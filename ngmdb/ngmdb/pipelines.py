@@ -1,0 +1,83 @@
+# Define your item pipelines here
+#
+# Don't forget to add your pipeline to the ITEM_PIPELINES setting
+# See: https://docs.scrapy.org/en/latest/topics/item-pipeline.html
+
+
+# useful for handling different item types with a single interface
+from itemadapter import ItemAdapter
+import re
+
+
+class NgmdbPipeline:
+    def process_item(self, item, spider):
+        # Log missing downloads
+        if not item.get("has_download"):
+            spider.logger.info(f"No data available for {item['publication_url']}")
+
+        # Save or process the item as needed
+        return item
+
+
+class filePipeline:
+    """
+    Pipeline to extract and filter download links from Scrapy responses.
+    """
+    def process_item(self, item, spider):
+        file_patterns = [r".*\.zip", r".*\.pdf", r".*.\shp"]
+        if "link_lake" in item:
+            link_lake = item["link_lake"]
+
+            filtered_links = []
+            for link in link_lake:
+                if any(re.match(pattern, link) for pattern in file_patterns):
+                    filtered_links.append(link)
+
+            filtered_links = list(set(filtered_links))
+
+            item["link_lake"] = [link for link in link_lake if link not in filtered_links]
+            item["direct_download_links"] = filtered_links
+        return item
+
+
+class countpubrefsPipeline:
+    """
+    Pipeline to extract links that point to the perl script /ngm-bin/count_pub_refs.pl.
+    """
+    def process_item(self, item, spider):
+        file_patterns = [r"\/ngm-bin\/count_pub_refs\.pl.*"]
+        if "link_lake" in item:
+            link_lake = item["link_lake"]
+
+            filtered_links = []
+            for link in link_lake:
+                if any(re.match(pattern, link) for pattern in file_patterns):
+                    filtered_links.append(link)
+
+            filtered_links = list(set(filtered_links))
+
+            item["link_lake"] = [link for link in link_lake if link not in filtered_links]
+            item["count_pub_ref_links"] = filtered_links
+        return item
+
+
+
+class arcgisPipeline:
+    """
+    Pipeline to extract links that point to arcgis.com.
+    """
+    def process_item(self, item, spider):
+        file_patterns = [r".*arcgis.com.*"]
+        if "link_lake" in item:
+            link_lake = item["link_lake"]
+
+            filtered_links = []
+            for link in link_lake:
+                if any(re.match(pattern, link) for pattern in file_patterns):
+                    filtered_links.append(link)
+
+            filtered_links = list(set(filtered_links))
+
+            item["link_lake"] = [link for link in link_lake if link not in filtered_links]
+            item["count_pub_ref_links"] = filtered_links
+        return item
