@@ -1,4 +1,4 @@
-# Scrapy settings for usgs_ngmdb project
+# Scrapy settings for ngmdb project
 #
 # For simplicity, this file contains only settings considered important or
 # commonly used. You can find more settings consulting the documentation:
@@ -7,16 +7,16 @@
 #     https://docs.scrapy.org/en/latest/topics/downloader-middleware.html
 #     https://docs.scrapy.org/en/latest/topics/spider-middleware.html
 
-BOT_NAME = "usgs_ngmdb"
+BOT_NAME = "ngmdb"
 
-SPIDER_MODULES = ["usgs_ngmdb.spiders"]
-NEWSPIDER_MODULE = "usgs_ngmdb.spiders"
+SPIDER_MODULES = ["ngmdb.spiders"]
+NEWSPIDER_MODULE = "ngmdb.spiders"
 
 ADDONS = {}
 
 
 # Crawl responsibly by identifying yourself (and your website) on the user-agent
-#USER_AGENT = "usgs_ngmdb (+http://www.yourdomain.com)"
+#USER_AGENT = "ngmdb (+http://www.yourdomain.com)"
 
 # Obey robots.txt rules
 ROBOTSTXT_OBEY = True
@@ -33,7 +33,7 @@ ROBOTSTXT_OBEY = True
 #CONCURRENT_REQUESTS_PER_IP = 16
 
 # Disable cookies (enabled by default)
-COOKIES_ENABLED = False
+#COOKIES_ENABLED = False
 
 # Disable Telnet Console (enabled by default)
 #TELNETCONSOLE_ENABLED = False
@@ -47,13 +47,13 @@ COOKIES_ENABLED = False
 # Enable or disable spider middlewares
 # See https://docs.scrapy.org/en/latest/topics/spider-middleware.html
 #SPIDER_MIDDLEWARES = {
-#    "usgs_ngmdb.middlewares.UsgsNgmdbSpiderMiddleware": 543,
+#    "ngmdb.middlewares.NgmdbSpiderMiddleware": 543,
 #}
 
 # Enable or disable downloader middlewares
 # See https://docs.scrapy.org/en/latest/topics/downloader-middleware.html
 #DOWNLOADER_MIDDLEWARES = {
-#    "usgs_ngmdb.middlewares.UsgsNgmdbDownloaderMiddleware": 543,
+#    "ngmdb.middlewares.NgmdbDownloaderMiddleware": 543,
 #}
 
 # Enable or disable extensions
@@ -65,7 +65,9 @@ COOKIES_ENABLED = False
 # Configure item pipelines
 # See https://docs.scrapy.org/en/latest/topics/item-pipeline.html
 ITEM_PIPELINES = {
-    "usgs_ngmdb.pipelines.UsgsNgmdbPipeline": 300,
+   "ngmdb.pipelines.NgmdbPipeline": 300,
+   "ngmdb.pipelines.filePipeline": 400,
+   "ngmdb.pipelines.countpubrefsPipeline": 500
 }
 
 # Enable and configure the AutoThrottle extension (disabled by default)
