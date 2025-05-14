@@ -28,7 +28,7 @@ class UsgsSpider(scrapy.Spider):
         # Grabs urls by data agency property. Hopefully filtering out redundant urls
         data_agency_links = response.css("a[data-agency]::attr(href)").getall()
 
-        item["link_lake"] = set(data_agency_links + download_links)
+        item["unclassified_links"] = set(data_agency_links + download_links)
 
         # count_pub_refs_links = [link for link in data_agency_links if "/ngm-bin/count_pub_refs.pl" in link]
 

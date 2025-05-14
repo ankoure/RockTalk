@@ -25,17 +25,17 @@ class filePipeline:
     """
     def process_item(self, item, spider):
         file_patterns = [r".*\.zip", r".*\.pdf", r".*.\shp"]
-        if "link_lake" in item:
-            link_lake = item["link_lake"]
+        if "unclassified_links" in item:
+            unclassified_links = item["unclassified_links"]
 
             filtered_links = []
-            for link in link_lake:
+            for link in unclassified_links:
                 if any(re.match(pattern, link) for pattern in file_patterns):
                     filtered_links.append(link)
 
             filtered_links = list(set(filtered_links))
 
-            item["link_lake"] = [link for link in link_lake if link not in filtered_links]
+            item["unclassified_links"] = [link for link in unclassified_links if link not in filtered_links]
             item["direct_download_links"] = filtered_links
         return item
 
@@ -46,17 +46,17 @@ class countpubrefsPipeline:
     """
     def process_item(self, item, spider):
         file_patterns = [r"\/ngm-bin\/count_pub_refs\.pl.*"]
-        if "link_lake" in item:
-            link_lake = item["link_lake"]
+        if "unclassified_links" in item:
+            unclassified_links = item["unclassified_links"]
 
             filtered_links = []
-            for link in link_lake:
+            for link in unclassified_links:
                 if any(re.match(pattern, link) for pattern in file_patterns):
                     filtered_links.append(link)
 
             filtered_links = list(set(filtered_links))
 
-            item["link_lake"] = [link for link in link_lake if link not in filtered_links]
+            item["unclassified_links"] = [link for link in unclassified_links if link not in filtered_links]
             item["count_pub_ref_links"] = filtered_links
         return item
 
@@ -67,17 +67,17 @@ class arcgisPipeline:
     Pipeline to extract links that point to arcgis.com.
     """
     def process_item(self, item, spider):
-        file_patterns = [r".*arcgis.com.*"]
-        if "link_lake" in item:
-            link_lake = item["link_lake"]
+        file_patterns = [r".*arcgis\.com.*"]
+        if "unclassified_links" in item:
+            unclassified_links = item["unclassified_links"]
 
             filtered_links = []
-            for link in link_lake:
+            for link in unclassified_links:
                 if any(re.match(pattern, link) for pattern in file_patterns):
                     filtered_links.append(link)
 
             filtered_links = list(set(filtered_links))
 
-            item["link_lake"] = [link for link in link_lake if link not in filtered_links]
-            item["count_pub_ref_links"] = filtered_links
+            item["unclassified_links"] = [link for link in unclassified_links if link not in filtered_links]
+            item["gis_data_links"] = filtered_links
         return item
