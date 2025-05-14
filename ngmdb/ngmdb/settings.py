@@ -67,7 +67,8 @@ ROBOTSTXT_OBEY = True
 ITEM_PIPELINES = {
    "ngmdb.pipelines.NgmdbPipeline": 300,
    "ngmdb.pipelines.filePipeline": 400,
-   "ngmdb.pipelines.countpubrefsPipeline": 500
+   "ngmdb.pipelines.countpubrefsPipeline": 500,
+   "ngmdb.pipelines.arcgisPipeline": 600
 }
 
 # Enable and configure the AutoThrottle extension (disabled by default)
