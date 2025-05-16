@@ -9,6 +9,7 @@ import scrapy
 class NgmdbItem(scrapy.Item):
     publication_title = scrapy.Field()
     publication_url = scrapy.Field()
+    s3_key = scrapy.Field()
     has_download = scrapy.Field()  # Boolean to track if download is available
     direct_download_links = scrapy.Field(default=[])  # List of download URLs (i.e .zip, .shp, etc)
     count_pub_ref_links = scrapy.Field(default=[])
