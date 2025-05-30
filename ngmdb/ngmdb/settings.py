@@ -65,12 +65,13 @@ ROBOTSTXT_OBEY = True
 # Configure item pipelines
 # See https://docs.scrapy.org/en/latest/topics/item-pipeline.html
 ITEM_PIPELINES = {
-   "ngmdb.pipelines.NgmdbPipeline": 300,
-   "ngmdb.pipelines.filePipeline": 400,
-   "ngmdb.pipelines.countpubrefsPipeline": 500,
-   "ngmdb.pipelines.arcgisPipeline": 600
+   
 }
-
+# "ngmdb.pipelines.NgmdbPipeline": 300,
+#    "ngmdb.pipelines.filePipeline": 400,
+#    "ngmdb.pipelines.gemsdownloadPipeline": 500,
+#    "ngmdb.pipelines.arcgisPipeline": 700,
+#    "ngmdb.pipelines.removesocialmediaPipeline": 800
 # Enable and configure the AutoThrottle extension (disabled by default)
 # See https://docs.scrapy.org/en/latest/topics/autothrottle.html
 #AUTOTHROTTLE_ENABLED = True
