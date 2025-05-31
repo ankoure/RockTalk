@@ -17,3 +17,15 @@ class NgmdbItem(scrapy.Item):
     cross_section = scrapy.Field()
     downloads = scrapy.Field(default=[])
     external_links = scrapy.Field(default=[])
+
+
+class AZGSItem(scrapy.Item):
+    url = scrapy.Field()
+    authors = scrapy.Field(default=[])
+    citations = scrapy.Field(default=[])
+    descriptions = scrapy.Field(default=[])
+    rights = scrapy.Field(default=[])
+    series_report_numbers = scrapy.Field(default=[])
+    additional_links = scrapy.Field(default=[])
+    issue_dates = scrapy.Field(default=[])
+    datasets = scrapy.Field(default=[])
