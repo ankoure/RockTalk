@@ -7,6 +7,9 @@
 # useful for handling different item types with a single interface
 from itemadapter import ItemAdapter
 import re
+import uuid
+from datetime import datetime
+from sqlalchemy import create_engine, text
 
 
 class NgmdbPipeline:
@@ -19,101 +22,60 @@ class NgmdbPipeline:
         return item
 
 
-class filePipeline:
-    """
-    Pipeline to extract and filter download links from Scrapy responses.
-    """
+class SaveFilesPipeline:
+    def __init__(self, db_uri, crawl_uuid):
+        self.db_uri = db_uri
+        self.crawl_uuid = crawl_uuid
+
+    @classmethod
+    def from_crawler(cls, crawler):
+        return cls(
+            db_uri=crawler.settings.get("DATABASE_URL"),
+            crawl_uuid=crawler.settings.get("CRAWL_RUN_ID")
+        )
+
+    def open_spider(self, spider):
+        try:
+            self.engine = create_engine(self.db_uri)
+            spider.logger.info("[PIPELINE] DB connection opened")
+        except Exception as e:
+            spider.logger.info(f"[PIPELINE ERROR] {e}")
+
     def process_item(self, item, spider):
-        file_patterns = [r".*\.zip", r".*\.pdf", r".*.\shp"]
-        if "unclassified_links" in item:
-            unclassified_links = item["unclassified_links"]
+        # Assume item["files"] is a list of dicts
+        page_id = item.get("url")
+        with self.engine.begin() as conn:
+            for file_obj in item.get("external_links", []):
+                link_url = file_obj.get("url")
+                isFile = None
+                file_type = None
 
-            filtered_links = []
-            for link in unclassified_links:
-                if any(re.match(pattern, link) for pattern in file_patterns):
-                    filtered_links.append(link)
+                file_endings = ('.pdf', '.zip', '.tif', '.shp')
+                matched_ending = next((fe for fe in file_endings if link_url.lower().endswith(fe)), None)
+                if matched_ending:
+                    isFile = True
+                    file_type = matched_ending[1:]
 
-            filtered_links = list(set(filtered_links))
+                if "gems_download" in link_url:
+                    isFile = True
+                    file_type = "GeMS Geodatabase"
 
-            item["unclassified_links"] = [link for link in unclassified_links if link not in filtered_links]
-            item["direct_download_links"] = filtered_links
-        return item
-    
-class gemsdownloadPipeline:
-    """
-    Pipeline to extract links that point to the perl script /ngm-bin/gems_download.pl.
-    """
-    def process_item(self, item, spider):
-        file_patterns = [r"\/ngm-bin\/gems_download\.pl.*"]
-        if "unclassified_links" in item:
-            unclassified_links = item["unclassified_links"]
+                try:
+                    stmt = text("""
+                        INSERT INTO ngmdb_item_xlink (xlink_uuid, ngmdb_item_fk, link_url, link_label, crawl_uuid, is_file, file_type)
+                        VALUES (:id, :page_id, :url, :link_label, :crawl_uuid, :is_file, :file_type)
+                    """)
+                    conn.execute(stmt, {
+                        "id": str(uuid.uuid4()),
+                        "page_id": int(page_id),
+                        "url": file_obj.get("url"),
+                        "link_label": file_obj.get("label"),
+                        "crawl_uuid": self.crawl_uuid,
+                        "is_file": isFile,
+                        "file_type": file_type
+                    })
+                    spider.logger.info(f"[PIPELINE] Inserted: {page_id}")
+                except Exception as e:
+                    spider.logger.info(f"[PIPELINE ERROR] Insert failed for {page_id}: {e}")
 
-            filtered_links = []
-            for link in unclassified_links:
-                if any(re.match(pattern, link) for pattern in file_patterns):
-                    filtered_links.append(link)
-
-            filtered_links = list(set(filtered_links))
-
-            #filter out zero length links
-            filtered_links = [link for link in filtered_links if link != ""]
-
-            item["unclassified_links"] = [link for link in unclassified_links if link not in filtered_links]
-            item["direct_download_links"] = filtered_links
-        return item
-
-class countpubrefsPipeline:
-    """
-    Pipeline to extract links that point to the perl script /ngm-bin/count_pub_refs.pl.
-    """
-    def process_item(self, item, spider):
-        file_patterns = [r"\/ngm-bin\/count_pub_refs\.pl.*"]
-        if "unclassified_links" in item:
-            unclassified_links = item["unclassified_links"]
-
-            filtered_links = []
-            for link in unclassified_links:
-                if any(re.match(pattern, link) for pattern in file_patterns):
-                    filtered_links.append(link)
-
-            filtered_links = list(set(filtered_links))
-
-            item["unclassified_links"] = [link for link in unclassified_links if link not in filtered_links]
-            item["count_pub_ref_links"] = filtered_links
-        return item
-
-
-
-class arcgisPipeline:
-    """
-    Pipeline to extract links that point to arcgis.com.
-    """
-    def process_item(self, item, spider):
-        file_patterns = [r".*arcgis\.com.*"]
-        if "unclassified_links" in item:
-            unclassified_links = item["unclassified_links"]
-
-            filtered_links = []
-            for link in unclassified_links:
-                if any(re.match(pattern, link) for pattern in file_patterns):
-                    filtered_links.append(link)
-
-            filtered_links = list(set(filtered_links))
-
-            item["unclassified_links"] = [link for link in unclassified_links if link not in filtered_links]
-            item["gis_data_links"] = filtered_links
-        return item
-
-
-class removesocialmediaPipeline:
-    #pipeline to remove commonly added links
-    def process_item(self, item, spider):
-        file_patterns = [".*facebook\.com\/usgeologicalsurvey",".*usgs\.gov\/foia",".*usgs\.gov\/ask",".*doi\.gov",".*instagram.com/usgs","/geochron/","/topoview/","^\/$",".*youtube\.com\/usgs",".*flickr\.com\/usgeologicalsurvey","\/Geolex\/Units\/.*","mailto.*", "\/ngm-bin\/count_pub_refs\.pl.*",".*ngmdb\.usgs\.gov\/Info\/standards\/GeMS\/"]
-        if "unclassified_links" in item:
-            unclassified_links = item["unclassified_links"]
-            filtered_links = [
-                link for link in unclassified_links
-                if not any(re.match(pattern,link) for pattern in file_patterns)
-            ]
-            item["unclassified_links"] = filtered_links
         return item
