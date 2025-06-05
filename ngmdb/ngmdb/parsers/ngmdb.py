@@ -71,8 +71,14 @@ def extract_ngmdb_metadata(html_content):
             href = link["href"]
             label = link.get_text(strip=True)
 
+            if href.startswith("/Geolex"):
+                continue
+
             if href.startswith("/"):
                 href = "https://ngmdb.usgs.gov" + href
+
+            if href in ['https://ngmdb.usgs.gov/Info/standards/GeMS/#bk', 'https://ngmdb.usgs.gov/Geolex/search']:
+                continue
 
             # Rather than classifying explicit types.
             # Save url, label to sort later
