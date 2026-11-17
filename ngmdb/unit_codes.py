@@ -1,0 +1,176 @@
+"""Unit-code normaliser (#7): the join key between features and map_unit.
+
+Features join to ``map_unit`` on ``(dataset_id, unit_code_norm)``. Codes come
+from attribute tables, DMU tables, lookup CSVs and PDF text, so they have to
+compare equal across all of them:
+
+- Unicode NFKC, trim, internal whitespace collapsed to one space.
+- Surrounding double quotes and brackets stripped (``"Qal"``, ``[Qal]``,
+  ``(Qal)``). A trailing prime is kept: ``b'`` is a code.
+- Subscripts and superscripts to digits (``Q₁`` -> ``Q1``, via NFKC).
+- Prime, apostrophe and the curly quotes all become ``'`` (``b′`` == ``b'``).
+- Unicode age letters (``Ꞓ`` Cambrian, ``Ʀ`` Triassic) to their ASCII
+  prefixes (``pꞒ`` -> ``pC``).
+- ``?`` is dropped and recorded as ``queried`` (``Qal?`` -> ``Qal``).
+- **Case is kept.** ``Tb`` and ``TB`` can be different units. ``fold`` is a
+  lower-cased copy used only as a fallback match (see the
+  ``feature_unit_match`` view, migration 012).
+- Composite labels (``Qal/Tb``, ``Qal+Qc``, ``Qa-Qc``) keep the whole label as
+  the norm and list their parts in ``components``; the coverage join counts a
+  match if the whole label or any part matches.
+
+FGDC GeoAge font: text typed in that font stores ASCII punctuation that the
+font draws as an age symbol (``^`` is the Triassic symbol). Pass
+``font_map=GEOAGE_FONT_MAP`` for text known to be in that font, i.e. PDF spans
+whose font is GeoAge (#6) and attribute columns typed in it. It is never
+applied by default because ``/`` and ``-`` are composite separators in
+ordinary text.
+
+Run ``python ngmdb/unit_codes.py 'Qal?' 'Q₁/Tb'`` to see how codes normalise.
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+import unicodedata
+from dataclasses import dataclass
+
+# FGDC GeoAge keyboard positions -> ASCII age prefix. From the USGS "ASCII
+# text substitutions for special geologic stratigraphic characters" table
+# (GeoAge_Character_Table.pdf, OF 2005-1235; the same keyboard map UGS and
+# NMBGMR ship). Epoch glyphs (Pleistocene `, Pliocene ~, Miocene !,
+# Oligocene @, Eocene #, Paleocene $) have no standard ASCII prefix and are
+# left as-is: they still compare equal when both sides were typed in the font.
+GEOAGE_FONT_MAP: dict[str, str] = {
+    "^": "TR",   # Triassic
+    "*": "IP",   # Pennsylvanian
+    "_": "C",    # Cambrian
+    "=": "pC",   # Precambrian
+    "/": "Pg",   # Paleogene
+    "{": "Cz",   # Cenozoic
+    "}": "Mz",   # Mesozoic
+    "|": "Pz",   # Paleozoic
+    ":": "Ph",   # Phanerozoic
+    "<": "Pt",   # Proterozoic
+}
+
+# Unicode age letters and prime-like marks seen in ordinary fonts.
+_CHAR_MAP: dict[str, str] = {
+    "Ꞓ": "C",    # Ꞓ  C with bar (Cambrian; pꞒ = Precambrian)
+    "ꞓ": "c",    # ꞓ
+    "Ʀ": "TR",   # Ʀ  (Triassic)
+    "′": "'",    # ′ prime
+    "’": "'",    # ’
+    "‘": "'",    # ‘
+    "ʹ": "'",    # ʹ modifier prime
+    "ʼ": "'",    # ʼ modifier apostrophe
+    "´": "'",    # ´ acute
+    "`": "'",
+    "″": "''",   # ″ double prime
+    " ": " ",
+}
+_CHAR_TABLE = str.maketrans(_CHAR_MAP)
+
+# Values GeMS tools and ArcGIS exports use for "no value".
+_NULLS = {"", "<null>", "null", "none", "nan", "-", "?"}
+
+_BRACKETS = {"(": ")", "[": "]", "{": "}", "<": ">"}
+_DQUOTES = "\"“”"
+# Composite separators: '/', '+', '&', ','. A dash ('Qa-Qc', 'Qa – Qc')
+# only splits when every part looks like a code of its own (letter first,
+# 2+ chars), so 'Tv-a' and 'Qal-1' stay whole.
+_SPLIT_RE = re.compile(r"\s*[/+&,]\s*")
+_DASH_RE = re.compile(r"\s*[-–—]\s*")
+_CODEISH = re.compile(r"[A-Za-z]\S+")
+
+
+@dataclass(frozen=True)
+class UnitCode:
+    raw: str
+    norm: str
+    fold: str
+    queried: bool = False
+    components: tuple[str, ...] = ()
+
+
+def _strip_enclosing(s: str) -> str:
+    changed = True
+    while changed and len(s) >= 2:
+        changed = False
+        if s[0] in _DQUOTES and s[-1] in _DQUOTES:
+            s, changed = s[1:-1].strip(), True
+        elif s[0] == "'" and s[-1] == "'" and len(s) > 2:
+            s, changed = s[1:-1].strip(), True
+        elif _BRACKETS.get(s[0]) == s[-1] and _balanced(s):
+            s, changed = s[1:-1].strip(), True
+    return s.strip(_DQUOTES).strip()
+
+
+def _balanced(s: str) -> bool:
+    """True if s[0]'s bracket closes at s[-1] (so '(a)(b)' is not stripped)."""
+    open_, close = s[0], _BRACKETS[s[0]]
+    depth = 0
+    for i, ch in enumerate(s):
+        if ch == open_:
+            depth += 1
+        elif ch == close:
+            depth -= 1
+            if depth == 0:
+                return i == len(s) - 1
+    return False
+
+
+def fold_unit_code(norm: str | None) -> str | None:
+    """Case-folded fallback key. ``str.lower`` (not casefold) so it matches
+    Postgres ``lower()`` on the same text."""
+    return norm.lower() if norm is not None else None
+
+
+def parse_unit_code(raw, *, font_map: dict[str, str] | None = None) -> UnitCode | None:
+    """Normalise ``raw``; ``None`` for empty / placeholder values."""
+    if raw is None:
+        return None
+    if isinstance(raw, float) and raw != raw:  # NaN
+        return None
+    if isinstance(raw, bytes):
+        raw = raw.decode("utf-8", errors="replace")
+    raw_s = str(raw)
+    s = raw_s
+    if font_map:
+        s = "".join(font_map.get(ch, ch) for ch in s)
+    s = s.translate(_CHAR_TABLE)
+    s = unicodedata.normalize("NFKC", s).translate(_CHAR_TABLE)
+    s = re.sub(r"\s+", " ", s).strip()
+    if s.lower() in _NULLS:
+        return None
+    s = _strip_enclosing(s)
+
+    queried = "?" in s
+    if queried:
+        s = s.replace("(?)", "").replace("?", "")
+        s = re.sub(r"\s+", " ", s).strip()
+        s = _strip_enclosing(s)
+    if not s:
+        return None
+
+    parts = []
+    for p in (_strip_enclosing(x) for x in _SPLIT_RE.split(s)):
+        sub = [q for q in _DASH_RE.split(p) if q]
+        parts.extend(sub if len(sub) > 1 and all(_CODEISH.fullmatch(q) for q in sub) else [p])
+    parts = [p for p in parts if p]
+    components = tuple(dict.fromkeys(parts)) if len(parts) > 1 else ()
+    return UnitCode(raw=raw_s, norm=s, fold=fold_unit_code(s),
+                    queried=queried, components=components)
+
+
+def normalize_unit_code(raw, *, font_map: dict[str, str] | None = None) -> str | None:
+    """The ``unit_code_norm`` join key for ``raw`` (``None`` if empty)."""
+    u = parse_unit_code(raw, font_map=font_map)
+    return u.norm if u else None
+
+
+if __name__ == "__main__":
+    geoage = "--geoage" in sys.argv
+    for a in (a for a in sys.argv[1:] if a != "--geoage"):
+        print(repr(a), "->", parse_unit_code(a, font_map=GEOAGE_FONT_MAP if geoage else None))
