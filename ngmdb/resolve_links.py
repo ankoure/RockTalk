@@ -66,6 +66,7 @@ from ngmdb.resolvers.direct_file import DirectFileResolver
 from ngmdb.resolvers.dogami import DogamiResolver
 from ngmdb.resolvers.doi import follow_doi, is_doi
 from ngmdb.resolvers.dspace7 import DSpace7Resolver
+from ngmdb.resolvers.esploro import EsploroResolver
 from ngmdb.resolvers.fgs import FgsResolver
 from ngmdb.resolvers.generic_html import GenericHtmlResolver
 from ngmdb.resolvers.handle import follow_handle, hop, is_handle
@@ -83,6 +84,8 @@ from ngmdb.resolvers.nebraska_csd import NebraskaCsdResolver
 from ngmdb.resolvers.nmbgmr import NmbgmrResolver
 from ngmdb.resolvers.nps_datastore import NpsDataStoreResolver
 from ngmdb.resolvers.ogs import OgsOgqCatalogResolver, OgsOgqFileResolver
+from ngmdb.resolvers.ojs import OjsResolver
+from ngmdb.resolvers.pa_dcnr import PaDcnrResolver
 from ngmdb.resolvers.scgs import SCGSPublicationsCatalogResolver
 from ngmdb.resolvers.sciencebase import ScienceBaseResolver
 from ngmdb.resolvers.sdgs import SdgsResolver
@@ -122,6 +125,8 @@ RESOLVERS = [
     ArcGISItemResolver(),
     ArcGISRestResolver(),
     DSPACE7,
+    # Iowa GS (#42): claims 10.25820 DOIs, so they're not followed to the SPA.
+    EsploroResolver(),
     ScienceBaseResolver(),
     AZLibraryResolver(),
     NpsDataStoreResolver(),
@@ -149,6 +154,9 @@ RESOLVERS = [
     DggsResolver(),
     CgsResolver(),
     UsgsPubsResolver(),
+    # Long tail A (#42): Indiana GWS journal galleys, Pennsylvania GS pages.
+    OjsResolver(),
+    PaDcnrResolver(),
     DirectFileResolver(),
     ContentTypeSniffer(),
     GenericHtmlResolver(),
@@ -179,6 +187,8 @@ GENERIC_URL_PATTERNS = (
     r"^https?://(?:www\.)?gsa\.state\.al\.us/gsa/geologic/mapping/?$",  # 2 records
     r"deq\.nc\.gov/.*/ncgs-publications/?$",  # 2 records
     r"^https?://(?:www\.)?floridadep\.gov/fgs/?$",  # 1 record
+    # Pennsylvania GS publications-and-data landing page (#42), 1 record.
+    r"^https?://(?:www\.)?dcnr\.pa\.gov/Geology/PublicationsAnddata/Pages/default\.aspx$",
 )
 
 # Wrapper -> DOI -> landing page is 2 hops; leave headroom, avoid loops.

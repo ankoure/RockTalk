@@ -37,7 +37,7 @@ _DOWNLOAD_RES = [
         r"/server/api/core/bitstreams/[0-9a-f-]{36}/content",  # DSpace 7 REST
         r"/bitstreams?/[0-9a-f-]{36}/download",  # DSpace 7 UI
         r"/DataStore/DownloadFile/\d+",  # NPS IRMA
-        r"/downloads/[a-z0-9]+/?$",  # Hyrax (IU DataCORE)
+        r"/downloads/[a-z0-9]+/?(?:\?|$)",  # Hyrax (IU DataCORE; links carry ?locale=en)
         r"/viewcontent\.cgi\?(?:.*&)?article=",  # bepress Digital Commons
         r"^https?://[^/]*\bbox\.com/s/[a-z0-9]+",  # Box shared link (LGS)
         r"/sharing/rest/content/items/[0-9a-f]{32}/data\b",  # ArcGIS Online item data
