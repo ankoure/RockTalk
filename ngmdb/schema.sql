@@ -281,6 +281,7 @@ CREATE TABLE map_unit (
 
     unit_code_raw VARCHAR(255),          -- exactly as found ('Qal?', 'Jgs', 'b''')
     unit_code_norm VARCHAR(255),         -- join key with features (#7 normaliser)
+    unit_code_fold VARCHAR(255),         -- lower(unit_code_norm); fallback match only
     name TEXT,
     full_name TEXT,
     age_text TEXT,
@@ -323,6 +324,7 @@ CREATE INDEX idx_map_unit_name_trgm ON map_unit USING GIN (name gin_trgm_ops);
 CREATE UNIQUE INDEX idx_map_unit_dataset_code_source
     ON map_unit(dataset_id, unit_code_norm, description_source);
 CREATE INDEX idx_map_unit_dataset ON map_unit(dataset_id);
+CREATE INDEX idx_map_unit_dataset_fold ON map_unit(dataset_id, unit_code_fold);
 
 -- Description-source priority; lower is more trusted. Shared by
 -- map_unit_best and the GET /units search (#11).
@@ -346,6 +348,76 @@ SELECT DISTINCT ON (dataset_id, unit_code_norm) *
   FROM map_unit
  WHERE unit_code_norm IS NOT NULL
  ORDER BY dataset_id, unit_code_norm, map_unit_source_rank(description_source);
+
+-- ==========================
+-- feature_unit_codes Table / unit_join_coverage View
+-- Distinct normalised unit codes per dataset parquet and their join
+-- coverage against map_unit_best (issue #7; see migration 012).
+-- ==========================
+CREATE TABLE feature_unit_codes (
+    dataset_id UUID NOT NULL REFERENCES Dataset(id) ON DELETE CASCADE,
+    unit_code_raw VARCHAR(255) NOT NULL,   -- as found in the unit column
+    unit_code_norm VARCHAR(255) NOT NULL,  -- unit_codes.normalize_unit_code
+    unit_code_fold VARCHAR(255) NOT NULL,
+    queried BOOLEAN NOT NULL DEFAULT FALSE,
+    components TEXT[] NOT NULL DEFAULT '{}',  -- parts of a composite label
+    unit_column VARCHAR(128),
+    n_features INTEGER NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (dataset_id, unit_code_raw)
+);
+CREATE INDEX idx_feature_unit_codes_norm
+    ON feature_unit_codes(dataset_id, unit_code_norm);
+
+CREATE VIEW feature_unit_match AS
+SELECT f.dataset_id,
+       f.unit_code_raw,
+       f.unit_code_norm,
+       f.queried,
+       f.n_features,
+       m.map_unit_id,
+       m.match_method,
+       m.matched_code,
+       (m.map_unit_id IS NOT NULL
+        AND length(btrim(coalesce(m.description, ''))) > 0
+        AND coalesce(m.paragraph_style, '') NOT ILIKE 'heading%') AS has_description
+  FROM feature_unit_codes f
+  LEFT JOIN LATERAL (
+      SELECT mu.id AS map_unit_id, mu.unit_code_norm AS matched_code,
+             mu.description, mu.paragraph_style, k.method AS match_method
+        FROM (
+              SELECT 1 AS rank, 'exact' AS method, f.unit_code_norm AS key, FALSE AS folded
+              UNION ALL SELECT 2, 'fold', f.unit_code_fold, TRUE
+              UNION ALL SELECT 3, 'component', c, FALSE FROM unnest(f.components) c
+              UNION ALL SELECT 4, 'component_fold', lower(c), TRUE FROM unnest(f.components) c
+             ) k
+        JOIN map_unit_best mu
+          ON mu.dataset_id = f.dataset_id
+         AND ((NOT k.folded AND mu.unit_code_norm = k.key)
+              OR (k.folded AND mu.unit_code_fold = k.key
+                  AND (SELECT count(*) FROM map_unit_best m2
+                        WHERE m2.dataset_id = f.dataset_id
+                          AND m2.unit_code_fold = k.key) = 1))
+       ORDER BY k.rank
+       LIMIT 1
+  ) m ON TRUE;
+
+CREATE VIEW unit_join_coverage AS
+SELECT fm.dataset_id,
+       count(DISTINCT fm.unit_code_norm)                                          AS codes_in_features,
+       count(DISTINCT fm.unit_code_norm) FILTER (WHERE fm.map_unit_id IS NOT NULL) AS codes_matched,
+       count(DISTINCT fm.unit_code_norm) FILTER (WHERE fm.has_description)        AS codes_with_description,
+       round(count(DISTINCT fm.unit_code_norm) FILTER (WHERE fm.map_unit_id IS NOT NULL)::numeric
+             / nullif(count(DISTINCT fm.unit_code_norm), 0), 4)                   AS match_rate,
+       round(count(DISTINCT fm.unit_code_norm) FILTER (WHERE fm.has_description)::numeric
+             / nullif(count(DISTINCT fm.unit_code_norm), 0), 4)                   AS description_rate,
+       sum(fm.n_features)                                                         AS features,
+       coalesce(sum(fm.n_features) FILTER (WHERE fm.map_unit_id IS NOT NULL), 0)  AS features_matched,
+       count(DISTINCT fm.unit_code_norm) FILTER (WHERE fm.match_method <> 'exact') AS codes_matched_fallback,
+       array_agg(DISTINCT fm.unit_code_norm ORDER BY fm.unit_code_norm)
+           FILTER (WHERE fm.map_unit_id IS NULL)                                  AS unmatched_codes
+  FROM feature_unit_match fm
+ GROUP BY fm.dataset_id;
 
 -- ==========================
 -- record_status Table / record_triage View
@@ -435,5 +507,8 @@ COMMENT ON TABLE catalog_match IS 'Per-record match of a seed page to one entry 
 COMMENT ON VIEW dataset_file IS 'Dataset -> FileReference via seed page -> Link -> destination page -> page_filereference (or catalog_match for shared catalog pages)';
 COMMENT ON TABLE map_unit IS 'Map unit descriptions per dataset, one row per (unit, description source)';
 COMMENT ON VIEW map_unit_best IS 'Best map_unit row per (dataset, unit) by description_source priority';
+COMMENT ON TABLE feature_unit_codes IS 'Distinct unit codes per dataset feature parquet, normalised (issue #7)';
+COMMENT ON VIEW feature_unit_match IS 'Best map_unit_best match per feature unit code: exact, fold, component';
+COMMENT ON VIEW unit_join_coverage IS 'Per-dataset unit-code join coverage: the acceptance metric (issue #7)';
 COMMENT ON TABLE record_status IS 'Per-record triage status: auto roll-up or manual (issue #9)';
 COMMENT ON VIEW record_triage IS 'Every ngmdb_item with file counts and triage status';

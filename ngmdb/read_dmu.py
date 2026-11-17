@@ -26,22 +26,11 @@ import pandas as pd
 import pyogrio
 
 from detect_schema import CANONICAL_COLUMNS, Family, Layer
+from unit_codes import fold_unit_code, normalize_unit_code
 
 
 # Placeholder values GeMS tools and ArcGIS exports use for "no value".
 _NULLS = {"", "<null>", "null", "none", "nan", "-"}
-
-
-def normalize_unit_code(raw: str | None) -> str | None:
-    """Stand-in for the #7 unit-code normaliser: trim only.
-
-    Kept deliberately conservative (``Qal?`` and ``Qal`` stay distinct)
-    until #7 defines the real rules.
-    """
-    if raw is None:
-        return None
-    s = str(raw).strip()
-    return s or None
 
 
 def _clean(v):
@@ -132,6 +121,7 @@ def map_rows(df: pd.DataFrame, family: Family, columns: dict | None = None) -> l
             continue  # fully blank row
         out["unit_code_raw"] = out.pop("unit_code")
         out["unit_code_norm"] = normalize_unit_code(out["unit_code_raw"])
+        out["unit_code_fold"] = fold_unit_code(out["unit_code_norm"])
         rows.append(out)
     return rows
 
