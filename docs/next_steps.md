@@ -7,6 +7,7 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 - [x] Fresh `ngmdb` schema in the `surficialgeology` database (legacy notebook tables — `ngmdb_item`, `ngmdb_item_xlink`, `crawl_metadata` — stay untouched in `public`)
 - [x] Apply schema: `psql "$CONNECTION_STRING" -f ngmdb/schema.sql` (the URL's `options=-csearch_path%3Dngmdb,public` targets the `ngmdb` schema; `schema.sql` already includes migrations 001 and 002)
 - [ ] Existing DBs: `psql "$CONNECTION_STRING" -f ngmdb/migrations/004_catalog_match.sql` (adds `catalog_match`, `filereference.catalog_key`, and the catalog filter on `dataset_file`; fresh installs get it from `schema.sql`)
+- [ ] Existing DBs, after 004: `psql "$CONNECTION_STRING" -f ngmdb/migrations/005_dataset_file_catalog_key.sql` (`dataset_file` joins catalog files on `(resolver, catalog_key)`, so a catalog linked under several URLs, like OGS `ou.edu/ogs` and `ou.edu/ogs/maps/ogq`, still reaches every matched record)
 - [x] `uv sync` (creates `.venv` from `pyproject.toml` / `uv.lock`; pyogrio wheels bundle GDAL 3.12 incl. OpenFileGDB on Linux x86_64)
 - [ ] Fill in `.env` (copy `.env.example`): `CONNECTION_STRING`, `BUCKET_NAME`, `AWS_PROFILE` (or access keys), `AWS_REGION`
 
