@@ -18,6 +18,7 @@ from sqlalchemy import create_engine, text
 
 from ngmdb.resolvers.arcgis_rest import ArcGISRestResolver
 from ngmdb.resolvers.azgs import AZGSResolver
+from ngmdb.resolvers.cgs import CgsResolver
 from ngmdb.resolvers.direct_file import DirectFileResolver
 from ngmdb.resolvers.generic_html import GenericHtmlResolver
 from ngmdb.resolvers.handle import follow_handle, is_handle
@@ -40,6 +41,7 @@ RESOLVERS = [
     ScienceBaseResolver(),
     AZGSResolver(),
     NpsDataStoreResolver(),
+    CgsResolver(),
     DirectFileResolver(),
     GenericHtmlResolver(),
 ]
