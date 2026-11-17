@@ -31,6 +31,7 @@ from ngmdb.resolvers.handle import follow_handle, is_handle
 from ngmdb.resolvers.catalog import SeedRecord
 from ngmdb.resolvers.mgs import MGSQuadrangleCatalogResolver
 from ngmdb.resolvers.nps_datastore import NpsDataStoreResolver
+from ngmdb.resolvers.ogs import OgsOgqCatalogResolver, OgsOgqFileResolver
 from ngmdb.resolvers.sciencebase import ScienceBaseResolver
 
 
@@ -49,6 +50,7 @@ RESOLVERS = [
     ScienceBaseResolver(),
     AZGSResolver(),
     NpsDataStoreResolver(),
+    OgsOgqFileResolver(),  # before DirectFile: adds the entry's GIS zip
     DirectFileResolver(),
     GenericHtmlResolver(),
 ]
@@ -58,6 +60,7 @@ RESOLVERS = [
 # every record linking it).
 CATALOG_RESOLVERS = [
     MGSQuadrangleCatalogResolver(),
+    OgsOgqCatalogResolver(),
 ]
 
 
