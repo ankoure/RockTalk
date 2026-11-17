@@ -1,4 +1,5 @@
-"""Shared resolver for DSpace 7 institutional repositories.
+"""Shared resolver for DSpace 7 institutional repositories
+(UMN Conservancy, AZGS on repository.arizona.edu, UMass ScholarWorks).
 
 DSpace 7 front ends are Angular apps: the `/handle/...` and `/items/...`
 pages either return a JS shell or, on conservancy.umn.edu, a 403 to a
@@ -46,11 +47,16 @@ from ngmdb.resolvers.direct_file import _FILE_EXTENSIONS
 REPOSITORIES = {
     # Minnesota Geological Survey (University Digital Conservancy).
     "conservancy.umn.edu": "https://conservancy.umn.edu/server/api",
+    # Arizona Geological Survey (UA Campus Repository).
+    "repository.arizona.edu": "https://repository.arizona.edu/server/api",
+    # Massachusetts State Geologist (UMass ScholarWorks).
+    "scholarworks.umass.edu": "https://scholarworks.umass.edu/server/api",
 }
 
 # handle prefix -> host in REPOSITORIES.
 HANDLE_PREFIXES = {
     "11299": "conservancy.umn.edu",
+    "10150": "repository.arizona.edu",
 }
 
 _HANDLE_HOSTS = {"hdl.handle.net", "handle.net"}
@@ -140,6 +146,8 @@ class DSpace7Resolver(Resolver):
             raise DSpaceItemUnavailable(f"{kind} {value}: item lookup HTTP {status}")
         if data.get("type") != "item":
             raise DSpaceItemUnavailable(f"{kind} {value} is a {data.get('type')}, not an item")
+        if data.get("withdrawn"):
+            raise DSpaceItemUnavailable(f"item {data.get('uuid')} is withdrawn")
         return data
 
     def _pages(self, url, key):
@@ -163,13 +171,20 @@ class DSpace7Resolver(Resolver):
         )
         return list(self._pages(url, "bitstreams"))
 
-    def bundles(self, api, item_uuid):
+    def bundles(self, api, item_uuid, names=EMIT_BUNDLES):
+        """Yield (bundle, bitstreams) for the bundles named in `names`.
+
+        Other bundles (THUMBNAIL, LICENSE) are skipped before their
+        bitstreams are listed.
+        """
         url = _with_params(
             f"{api}/core/items/{item_uuid}/bundles",
             embed="bitstreams/accessStatus",
             size=_PAGE_SIZE,
         )
         for bundle in self._pages(url, "bundles"):
+            if names is not None and bundle.get("name") not in names:
+                continue
             yield bundle, self._bitstreams(api, bundle)
 
     def resolve(self, url: str):

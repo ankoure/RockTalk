@@ -1,0 +1,100 @@
+{
+  "_embedded" : {
+    "bundles" : [ {
+      "uuid" : "fa3367fe-4f99-4f1a-a1c2-a60e26154370",
+      "name" : "TEXT",
+      "handle" : null,
+      "metadata" : {
+        "dc.title" : [ {
+          "value" : "TEXT",
+          "language" : null,
+          "authority" : null,
+          "confidence" : -1,
+          "place" : 0
+        } ]
+      },
+      "type" : "bundle",
+      "_links" : {
+        "item" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bundles/fa3367fe-4f99-4f1a-a1c2-a60e26154370/item"
+        },
+        "bitstreams" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bundles/fa3367fe-4f99-4f1a-a1c2-a60e26154370/bitstreams"
+        },
+        "primaryBitstream" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bundles/fa3367fe-4f99-4f1a-a1c2-a60e26154370/primaryBitstream"
+        },
+        "self" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bundles/fa3367fe-4f99-4f1a-a1c2-a60e26154370"
+        }
+      }
+    }, {
+      "uuid" : "210fa9a9-adb3-4db2-8c13-01a5e48a6a6a",
+      "name" : "THUMBNAIL",
+      "handle" : null,
+      "metadata" : {
+        "dc.title" : [ {
+          "value" : "THUMBNAIL",
+          "language" : null,
+          "authority" : null,
+          "confidence" : -1,
+          "place" : 0
+        } ]
+      },
+      "type" : "bundle",
+      "_links" : {
+        "item" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bundles/210fa9a9-adb3-4db2-8c13-01a5e48a6a6a/item"
+        },
+        "bitstreams" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bundles/210fa9a9-adb3-4db2-8c13-01a5e48a6a6a/bitstreams"
+        },
+        "primaryBitstream" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bundles/210fa9a9-adb3-4db2-8c13-01a5e48a6a6a/primaryBitstream"
+        },
+        "self" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bundles/210fa9a9-adb3-4db2-8c13-01a5e48a6a6a"
+        }
+      }
+    }, {
+      "uuid" : "f71815c7-476a-4b2c-a28b-11f9e3bbca5c",
+      "name" : "ORIGINAL",
+      "handle" : null,
+      "metadata" : {
+        "dc.title" : [ {
+          "value" : "ORIGINAL",
+          "language" : null,
+          "authority" : null,
+          "confidence" : -1,
+          "place" : 0
+        } ]
+      },
+      "type" : "bundle",
+      "_links" : {
+        "item" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bundles/f71815c7-476a-4b2c-a28b-11f9e3bbca5c/item"
+        },
+        "bitstreams" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bundles/f71815c7-476a-4b2c-a28b-11f9e3bbca5c/bitstreams"
+        },
+        "primaryBitstream" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bundles/f71815c7-476a-4b2c-a28b-11f9e3bbca5c/primaryBitstream"
+        },
+        "self" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bundles/f71815c7-476a-4b2c-a28b-11f9e3bbca5c"
+        }
+      }
+    } ]
+  },
+  "_links" : {
+    "self" : {
+      "href" : "https://repository.arizona.edu/server/api/core/items/c61ed567-4323-4053-bc3e-06d663801c3c/bundles?size=100"
+    }
+  },
+  "page" : {
+    "number" : 0,
+    "size" : 100,
+    "totalPages" : 1,
+    "totalElements" : 3
+  }
+}
