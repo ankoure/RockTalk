@@ -1,0 +1,29 @@
+{
+ "0": {
+  "series_id": "OFR-586dm",
+  "pub_year": "2011",
+  "pub_publisher": "UGS",
+  "pub_name": "Interim geologic map of the Provo 30' x 60' quadrangle, Utah, Wasatch, and Salt Lake Counties, Utah",
+  "pub_author": "Kurt N. Constenius, Donald L. Clark, Jon K. King, and J. Buck Ehler",
+  "pub_scale": "1:62,500",
+  "notes": null,
+  "keywords": "Geology--Utah--Provo--Maps\r\nGeology--Utah--Utah County--Maps\r--geoindex intermediate",
+  "series": "Open File Report",
+  "pub_thumb": "100k/Provo.jpg",
+  "bookstore_url": "y",
+  "pdf": "https://ugspub.nr.utah.gov/publications/open_file_reports/ofr-586.pdf",
+  "isbn": null,
+  "pages": null,
+  "full_citation": "Interim geologic map of the Provo 30' x 60' quadrangle, Salt Lake, Utah, and Wasatch Counties, by Kurt N. Constenius, Donald L. Clark, Jon K. King, and J. Buck Ehler, DVD (42 p., 2 pl. [contains GIS data]), scale 1:62,500, 11/11, $24.95",
+  "related_pubs": null
+ },
+ "downloads": {
+  "Report": "https://ugspub.nr.utah.gov/publications/open_file_reports/ofr-586.pdf",
+  "GIS Data - Zip": "https://ugspub.nr.utah.gov/publications/GIS_maps/Provo30x60_OFR-586DM.zip",
+  "GeoTiff - Zip": "https://ugspub.nr.utah.gov/publications/geotifs/100k/Provo30x60_OFR-586DM.zip"
+ },
+ "preview": {
+  "0": " <a target='_blank' href='https://ugspub.nr.utah.gov/publications/open_file_reports/ofr-586.pdf'>Publication</a>",
+  "preview_map": " <a href='https://geology.utah.gov/apps/intgeomap/index.html?sid=OFR-586dm&layers=100k' target='_blank'>Interactive Map</a>"
+ }
+}
