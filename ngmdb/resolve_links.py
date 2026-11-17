@@ -32,6 +32,7 @@ from ngmdb.resolvers.catalog import SeedRecord
 from ngmdb.resolvers.mgs import MGSQuadrangleCatalogResolver
 from ngmdb.resolvers.nps_datastore import NpsDataStoreResolver
 from ngmdb.resolvers.ogs import OgsOgqCatalogResolver, OgsOgqFileResolver
+from ngmdb.resolvers.scgs import SCGSPublicationsCatalogResolver
 from ngmdb.resolvers.sciencebase import ScienceBaseResolver
 
 
@@ -61,6 +62,7 @@ RESOLVERS = [
 CATALOG_RESOLVERS = [
     MGSQuadrangleCatalogResolver(),
     OgsOgqCatalogResolver(),
+    SCGSPublicationsCatalogResolver(),
 ]
 
 
