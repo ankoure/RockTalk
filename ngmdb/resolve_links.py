@@ -23,6 +23,7 @@ from ngmdb.resolvers.generic_html import GenericHtmlResolver
 from ngmdb.resolvers.handle import follow_handle, is_handle
 from ngmdb.resolvers.nps_datastore import NpsDataStoreResolver
 from ngmdb.resolvers.sciencebase import ScienceBaseResolver
+from ngmdb.resolvers.ugs import UgsPubsResolver
 
 
 load_dotenv()
@@ -40,6 +41,7 @@ RESOLVERS = [
     ScienceBaseResolver(),
     AZGSResolver(),
     NpsDataStoreResolver(),
+    UgsPubsResolver(),
     DirectFileResolver(),
     GenericHtmlResolver(),
 ]
@@ -71,9 +73,9 @@ def insert_file_reference(conn, page_id, candidate):
     conn.execute(
         text("""
             INSERT INTO filereference
-                (id, url, source_page_id, file_type, resolver, status)
+                (id, url, source_page_id, file_type, resolver, status, last_error)
             VALUES
-                (:id, :url, :page_id, :file_type, :resolver, 'pending')
+                (:id, :url, :page_id, :file_type, :resolver, :status, :last_error)
             ON CONFLICT (url) DO NOTHING
         """),
         {
@@ -82,6 +84,8 @@ def insert_file_reference(conn, page_id, candidate):
             "page_id": page_id,
             "file_type": candidate.file_type,
             "resolver": candidate.resolver,
+            "status": "skipped" if candidate.skip_reason else "pending",
+            "last_error": candidate.skip_reason,
         },
     )
 

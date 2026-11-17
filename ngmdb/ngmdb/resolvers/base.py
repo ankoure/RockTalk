@@ -20,6 +20,10 @@ class FileCandidate:
     file_type: Optional[str] = None
     # Name of the resolver that produced this candidate (for auditing).
     resolver: str = ""
+    # When set, the row is recorded with status='skipped' and this reason
+    # in last_error instead of being queued for download (e.g.
+    # "raster_only: GeoTiff - Zip").
+    skip_reason: Optional[str] = None
 
 
 class Resolver:
