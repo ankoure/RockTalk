@@ -31,7 +31,13 @@ dev = [
     # Notebooks (get_NGMDB_Publications.ipynb, ngmdb/ArizonaTest.ipynb)
     "ipykernel",
     "pandas",
+    "pytest",
 ]
+
+[tool.pytest.ini_options]
+# Scripts import the Scrapy project as `ngmdb.*` from inside ngmdb/.
+pythonpath = ["ngmdb"]
+testpaths = ["tests"]
 
 [tool.uv]
 # Scripts and a Scrapy project, not an installable package.
