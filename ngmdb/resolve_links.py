@@ -23,6 +23,7 @@ from ngmdb.resolvers.generic_html import GenericHtmlResolver
 from ngmdb.resolvers.handle import follow_handle, is_handle
 from ngmdb.resolvers.nps_datastore import NpsDataStoreResolver
 from ngmdb.resolvers.sciencebase import ScienceBaseResolver
+from ngmdb.resolvers.wgnhs import WgnhsResolver
 
 
 load_dotenv()
@@ -40,6 +41,7 @@ RESOLVERS = [
     ScienceBaseResolver(),
     AZGSResolver(),
     NpsDataStoreResolver(),
+    WgnhsResolver(),
     DirectFileResolver(),
     GenericHtmlResolver(),
 ]
