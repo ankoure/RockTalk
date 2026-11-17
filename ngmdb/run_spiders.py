@@ -23,6 +23,8 @@ bucket_name = os.getenv("BUCKET_NAME")
 
 if not connection:
     raise SystemExit("CONNECTION_STRING env var is required")
+if not os.getenv("CRAWLER_CONTACT_EMAIL", "").strip():
+    log.warning("CRAWLER_CONTACT_EMAIL is not set; User-Agent will carry no contact address")
 
 engine = create_engine(connection)
 crawl_run_id = str(uuid.uuid4())
