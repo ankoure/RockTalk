@@ -86,7 +86,7 @@ def bitstream_ids(candidates):
         ("http://hdl.handle.net/11299/256920?locatt=view", (API, "handle", "11299/256920")),
         (f"https://conservancy.umn.edu/items/{S1_UUID}", (API, "item", S1_UUID)),
         (f"https://conservancy.umn.edu/entities/publication/{S1_UUID.upper()}", (API, "item", S1_UUID)),
-        ("https://hdl.handle.net/10150/630944", None),  # prefix not registered
+        ("https://hdl.handle.net/2027.42/12345", None),  # prefix not registered
         ("https://conservancy.umn.edu/search?query=geology", None),
         ("https://conservancy.umn.edu/server/api/core/bitstreams/x/content", None),
         ("https://example.com/handle/11299/60085", None),

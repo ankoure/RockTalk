@@ -26,7 +26,7 @@ from sqlalchemy import create_engine, text
 
 from ngmdb.resolvers.arcgis_item import ArcGISItemResolver
 from ngmdb.resolvers.arcgis_rest import ArcGISRestResolver
-from ngmdb.resolvers.azgs import AZGSResolver
+from ngmdb.resolvers.azlibrary import AZLibraryResolver
 from ngmdb.resolvers.base import Unobtainable
 from ngmdb.resolvers.box import BoxSharedLinkResolver
 from ngmdb.resolvers.catalog import SeedRecord
@@ -87,7 +87,7 @@ RESOLVERS = [
     ArcGISRestResolver(),
     DSPACE7,
     ScienceBaseResolver(),
-    AZGSResolver(),
+    AZLibraryResolver(),
     NpsDataStoreResolver(),
     OgsOgqFileResolver(),  # before DirectFile: adds the entry's GIS zip
     CGSDocumentResolver(),
