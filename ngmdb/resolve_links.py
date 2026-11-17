@@ -17,8 +17,9 @@ from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
 from ngmdb.resolvers.arcgis_rest import ArcGISRestResolver
-from ngmdb.resolvers.azgs import AZGSResolver
+from ngmdb.resolvers.azlibrary import AZLibraryResolver
 from ngmdb.resolvers.direct_file import DirectFileResolver
+from ngmdb.resolvers.dspace7 import DSpace7Resolver
 from ngmdb.resolvers.generic_html import GenericHtmlResolver
 from ngmdb.resolvers.handle import follow_handle, is_handle
 from ngmdb.resolvers.nps_datastore import NpsDataStoreResolver
@@ -38,7 +39,8 @@ log = logging.getLogger("resolve_links")
 RESOLVERS = [
     ArcGISRestResolver(),
     ScienceBaseResolver(),
-    AZGSResolver(),
+    DSpace7Resolver(),
+    AZLibraryResolver(),
     NpsDataStoreResolver(),
     DirectFileResolver(),
     GenericHtmlResolver(),
