@@ -24,6 +24,9 @@ dependencies = [
     "fastapi",
     "uvicorn[standard]",
     "duckdb",
+    # PDF DMU extraction (#6). OCR fallback also needs the ocrmypdf CLI
+    # (Tesseract) on PATH: brew install ocrmypdf / apt install ocrmypdf.
+    "pymupdf>=2.1",
 ]
 
 [dependency-groups]
