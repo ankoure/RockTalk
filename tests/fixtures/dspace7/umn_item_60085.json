@@ -1,0 +1,146 @@
+{
+  "id" : "3ea19cd3-7737-4375-832e-2659c57d6587",
+  "uuid" : "3ea19cd3-7737-4375-832e-2659c57d6587",
+  "name" : "S-01 Geologic map of Minnesota, Quaternary geology",
+  "handle" : "11299/60085",
+  "metadata" : {
+    "dc.contributor.author" : [ {
+      "value" : "Hobbs, H.C.",
+      "language" : null,
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    }, {
+      "value" : "Goebel, J.E.",
+      "language" : null,
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 1
+    } ],
+    "dc.date.accessioned" : [ {
+      "value" : "2010-04-01T16:40:12Z",
+      "language" : null,
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.date.available" : [ {
+      "value" : "2010-04-01T16:40:12Z",
+      "language" : null,
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.date.issued" : [ {
+      "value" : "1982",
+      "language" : null,
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.description" : [ {
+      "value" : "Scale 1:500,000.",
+      "language" : "en",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.description.suggestedcitation" : [ {
+      "value" : "Hobbs, H.C.; Goebel, J.E.. (1982). S-01 Geologic map of Minnesota, Quaternary geology. Retrieved from the University Digital Conservancy, https://hdl.handle.net/11299/60085.",
+      "language" : "en_US",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.identifier.uri" : [ {
+      "value" : "https://hdl.handle.net/11299/60085",
+      "language" : "en_US",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.language.iso" : [ {
+      "value" : "en_US",
+      "language" : "en",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.publisher" : [ {
+      "value" : "Minnesota Geological Survey",
+      "language" : "en",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.relation.ispartofseries" : [ {
+      "value" : "S",
+      "language" : "en",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    }, {
+      "value" : "1",
+      "language" : "en",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 1
+    } ],
+    "dc.title" : [ {
+      "value" : "S-01 Geologic map of Minnesota, Quaternary geology",
+      "language" : "en",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.type" : [ {
+      "value" : "Map",
+      "language" : "en",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ]
+  },
+  "inArchive" : true,
+  "discoverable" : true,
+  "withdrawn" : false,
+  "lastModified" : "2016-05-18T18:48:46.107366Z",
+  "entityType" : null,
+  "type" : "item",
+  "uniqueType" : "core.item",
+  "_links" : {
+    "accessStatus" : {
+      "href" : "https://conservancy.umn.edu/server/api/core/items/3ea19cd3-7737-4375-832e-2659c57d6587/accessStatus"
+    },
+    "bundles" : {
+      "href" : "https://conservancy.umn.edu/server/api/core/items/3ea19cd3-7737-4375-832e-2659c57d6587/bundles"
+    },
+    "identifiers" : {
+      "href" : "https://conservancy.umn.edu/server/api/core/items/3ea19cd3-7737-4375-832e-2659c57d6587/identifiers"
+    },
+    "mappedCollections" : {
+      "href" : "https://conservancy.umn.edu/server/api/core/items/3ea19cd3-7737-4375-832e-2659c57d6587/mappedCollections"
+    },
+    "owningCollection" : {
+      "href" : "https://conservancy.umn.edu/server/api/core/items/3ea19cd3-7737-4375-832e-2659c57d6587/owningCollection"
+    },
+    "relationships" : {
+      "href" : "https://conservancy.umn.edu/server/api/core/items/3ea19cd3-7737-4375-832e-2659c57d6587/relationships"
+    },
+    "version" : {
+      "href" : "https://conservancy.umn.edu/server/api/core/items/3ea19cd3-7737-4375-832e-2659c57d6587/version"
+    },
+    "templateItemOf" : {
+      "href" : "https://conservancy.umn.edu/server/api/core/items/3ea19cd3-7737-4375-832e-2659c57d6587/templateItemOf"
+    },
+    "thumbnail" : {
+      "href" : "https://conservancy.umn.edu/server/api/core/items/3ea19cd3-7737-4375-832e-2659c57d6587/thumbnail"
+    },
+    "submitter" : {
+      "href" : "https://conservancy.umn.edu/server/api/core/items/3ea19cd3-7737-4375-832e-2659c57d6587/submitter"
+    },
+    "self" : {
+      "href" : "https://conservancy.umn.edu/server/api/core/items/3ea19cd3-7737-4375-832e-2659c57d6587"
+    }
+  }
+}
