@@ -23,3 +23,63 @@ from download_worker import _pick_basename
 )
 def test_pick_basename(url, disposition, expected):
     assert _pick_basename(url, disposition) == expected
+
+
+class _FakeStream:
+    def __init__(self, headers, chunks):
+        self.headers = headers
+        self.chunks = chunks
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def raise_for_status(self):
+        pass
+
+    def iter_content(self, chunk_size):
+        yield from self.chunks
+
+
+def _patch_get(monkeypatch, headers, chunks):
+    import download_worker
+
+    monkeypatch.setattr(
+        download_worker.requests, "get", lambda *a, **k: _FakeStream(headers, chunks)
+    )
+
+
+def test_stream_rejects_declared_size_over_cap(monkeypatch, tmp_path):
+    import download_worker
+
+    monkeypatch.setattr(download_worker.tempfile, "tempdir", str(tmp_path))
+    _patch_get(monkeypatch, {"Content-Length": str(10_700_000_000)}, [b"x"])
+    with pytest.raises(download_worker.TooLarge) as e:
+        download_worker._stream_to_temp("https://x/USGS_DR-1210_full-db_V2.zip", max_bytes=100)
+    assert e.value.exact and e.value.size == 10_700_000_000
+    assert list(tmp_path.iterdir()) == []  # temp file removed
+
+
+def test_stream_cuts_off_undeclared_size_at_cap(monkeypatch, tmp_path):
+    import download_worker
+
+    monkeypatch.setattr(download_worker.tempfile, "tempdir", str(tmp_path))
+    _patch_get(monkeypatch, {}, [b"x" * 60, b"x" * 60])
+    with pytest.raises(download_worker.TooLarge) as e:
+        download_worker._stream_to_temp("https://x/big.zip", max_bytes=100)
+    assert not e.value.exact
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_stream_under_cap_ok(monkeypatch):
+    import os
+
+    import download_worker
+
+    # Gzip transfer: Content-Length is the encoded size, so it's ignored.
+    _patch_get(monkeypatch, {"Content-Length": "999", "Content-Encoding": "gzip"}, [b"abc"])
+    path, checksum, size, _ = download_worker._stream_to_temp("https://x/a.zip", max_bytes=100)
+    os.unlink(path)
+    assert size == 3

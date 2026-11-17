@@ -20,9 +20,10 @@ from ngmdb.resolvers.arcgis_rest import ArcGISRestResolver
 from ngmdb.resolvers.azgs import AZGSResolver
 from ngmdb.resolvers.direct_file import DirectFileResolver
 from ngmdb.resolvers.generic_html import GenericHtmlResolver
-from ngmdb.resolvers.handle import follow_handle, is_handle
+from ngmdb.resolvers.handle import follow_handle, is_doi, is_handle
 from ngmdb.resolvers.nps_datastore import NpsDataStoreResolver
 from ngmdb.resolvers.sciencebase import ScienceBaseResolver
+from ngmdb.resolvers.usgs_pubs import UsgsPubsResolver
 
 
 load_dotenv()
@@ -33,16 +34,21 @@ log = logging.getLogger("resolve_links")
 
 # Ordered: first matching resolver wins. More specific hosts go first;
 # DirectFileResolver is last because it's the cheapest to match.
-# Handle.net is handled separately (see resolve_once) — it redirects
-# into one of these other hosts.
+# Handle.net and DOIs are handled separately (see resolve_once): they
+# redirect into one of these other hosts. USGS Pubs DOIs (10.3133) are the
+# exception; UsgsPubsResolver maps them to an indexId without a request.
 RESOLVERS = [
     ArcGISRestResolver(),
     ScienceBaseResolver(),
     AZGSResolver(),
     NpsDataStoreResolver(),
+    UsgsPubsResolver(),
     DirectFileResolver(),
     GenericHtmlResolver(),
 ]
+
+
+_USGS_PUBS = next(r for r in RESOLVERS if isinstance(r, UsgsPubsResolver))
 
 
 def iter_unresolved_pages(conn, after_id=None, batch_size=500):
@@ -94,11 +100,14 @@ def resolve_once(engine, after_id=None, batch_size=500):
         for page_id, url in pages:
             last_id = page_id
             target_url = url
-            if is_handle(target_url):
+            needs_redirect = is_handle(target_url) or (
+                is_doi(target_url) and not _USGS_PUBS.matches(target_url)
+            )
+            if needs_redirect:
                 try:
                     target_url = follow_handle(target_url)
                 except Exception as e:
-                    log.warning("handle redirect failed on %s: %s", url, e)
+                    log.warning("redirect failed on %s: %s", url, e)
                     continue
             for resolver in RESOLVERS:
                 if not resolver.matches(target_url):
