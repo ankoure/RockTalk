@@ -24,11 +24,11 @@ from datetime import datetime, timezone
 from urllib.parse import unquote, urlparse
 
 import boto3
-import requests
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
 from ngmdb.arcgis_export import NotALayerUrl, export_layer_geojson, is_layer_url
+from ngmdb.resolvers.http import session
 
 
 load_dotenv()
@@ -109,7 +109,7 @@ def _stream_to_temp(url: str, max_bytes: int = MAX_DOWNLOAD_BYTES):
     disposition = None
     tmp = tempfile.NamedTemporaryFile(delete=False)
     try:
-        with requests.get(url, stream=True, timeout=REQUEST_TIMEOUT, allow_redirects=True) as r:
+        with session().get(url, stream=True, timeout=REQUEST_TIMEOUT, allow_redirects=True) as r:
             r.raise_for_status()
             disposition = r.headers.get("Content-Disposition")
             declared = _content_length(r.headers)

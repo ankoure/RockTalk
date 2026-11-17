@@ -200,6 +200,8 @@ def test_resolve_links_routes_handle_without_redirect(monkeypatch):
 
     assert resolve_links.RESOLVERS.index(resolve_links.DSPACE7) < len(resolve_links.RESOLVERS) - 2
     url = "https://hdl.handle.net/11299/256920"
-    assert any(r.matches(url) for r in resolve_links.HANDLE_RESOLVERS)
+    # Claimed, so canonicalize() does not follow it to the (403) UI page.
+    assert resolve_links.claims_identifier(url)
+    assert resolve_links.canonicalize(url) == (url, [])
     first = next(r for r in resolve_links.RESOLVERS if r.matches(url))
     assert first is resolve_links.DSPACE7

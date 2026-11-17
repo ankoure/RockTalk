@@ -226,4 +226,5 @@ def test_town_page_harvests_body_files_only(monkeypatch):
     assert all(u.startswith("https://dec.vermont.gov/sites/dec/files/geo/") for u in urls)
     assert len(urls) == len(set(urls))
     assert {c.resolver for c in got} == {"vermont"}
-    assert {c.file_type for c in got} == {"pdf"}
+    # Scanned-map images count as files since direct_file learned .png/.jpg (#8).
+    assert {c.file_type for c in got} == {"pdf", "png"}
