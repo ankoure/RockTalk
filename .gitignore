@@ -2,6 +2,8 @@
 *.htm
 # ...except the API's map page, which is source, not scraped output
 !ngmdb/api/static/*.html
+# ...and saved store pages used as test fixtures (issue #36)
+!tests/fixtures/va_energy/*.html
 azgs_data
 
 # Created by https://www.toptal.com/developers/gitignore/api/python
@@ -181,6 +183,12 @@ pyrightconfig.json
 
 # End of https://www.toptal.com/developers/gitignore/api/python
 
-# Saved HTML pages used as test fixtures
+# Saved pages used as test fixtures are source, not scraped output
+!tests/fixtures/*.htm
+!tests/fixtures/*.html
 !tests/fixtures/**/*.htm
+!tests/fixtures/**/*.html
+# Saved HTML pages used as parser test fixtures
+# Saved test fixtures are source, not scraped output
+# Saved HTML pages used as test fixtures
 
