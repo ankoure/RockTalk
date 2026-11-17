@@ -13,6 +13,12 @@ dataset. The family's description / lookup table (GeMS
 DescriptionOfMapUnits, GRI <park>unit, UGS *_GeoUnitsAttributes.csv) is read
 by read_dmu.py into map_unit rows.
 
+Descriptions the family doesn't provide are then looked for in sidecar
+files in the same archive (sidecars.py, #5): lookup tables, plain-text
+unit descriptions and FGDC enumerated domains, anchored on the unit codes
+of the selected polygons. Every expanded archive's member list is stored
+in archive_member.
+
 A layer without a CRS is never assumed to be EPSG:4326: the .shp.xml and
 FGDC spref metadata are tried, and if those don't settle it the dataset
 fails with 'missing CRS'.
@@ -52,6 +58,7 @@ from sqlalchemy import create_engine, text
 
 import detect_schema
 import read_dmu
+import sidecars
 from detect_schema import Layer, Selection, UnsupportedFormat
 from ngmdb.fgdc_crs import find_metadata_crs
 
@@ -131,19 +138,26 @@ def _mark_failed(conn, dataset_id, err, attempts, final=False):
     })
 
 
-def _write_map_units(conn, dataset_id, ref_id, family, units):
-    """Replace this dataset's map_unit rows from this description source."""
+def _write_map_units(conn, dataset_id, ref_id, family, units, *,
+                     description_source=None, schema_family=None):
+    """Replace this dataset's map_unit rows from this description source.
+
+    The source and family default to ``family``'s; sidecar descriptions pass
+    their own (``family`` may then be None).
+    """
+    source = description_source or family.description_source
+    fam_name = schema_family if schema_family is not None else (family.name if family else None)
     conn.execute(text("""
         DELETE FROM map_unit
          WHERE dataset_id = :did AND description_source = :src
-    """), {"did": dataset_id, "src": family.description_source})
+    """), {"did": dataset_id, "src": source})
     seen: set[str] = set()
     for u in units:
         code = u["unit_code_norm"]
         if code is not None:
             if code in seen:  # unique (dataset, code, source): keep the first
                 log.warning("dataset=%s duplicate unit %r in %s; keeping first",
-                            dataset_id, code, u["source_locator"]["table"])
+                            dataset_id, code, u["source_locator"])
                 continue
             seen.add(code)
         conn.execute(text("""
@@ -157,7 +171,8 @@ def _write_map_units(conn, dataset_id, ref_id, family, units):
                 :dataset_id, :unit_code_raw, :unit_code_norm, :name, :full_name,
                 :age_text, :description, :hierarchy_key, :paragraph_style,
                 :geomaterial, :geomaterial_confidence, :description_source,
-                :source_filereference_id, CAST(:source_locator AS jsonb), 1.0,
+                :source_filereference_id, CAST(:source_locator AS jsonb),
+                :extraction_confidence,
                 :schema_family
             )
         """), {
@@ -166,11 +181,24 @@ def _write_map_units(conn, dataset_id, ref_id, family, units):
                 "description", "hierarchy_key", "paragraph_style", "geomaterial",
                 "geomaterial_confidence")},
             "dataset_id": dataset_id,
-            "description_source": family.description_source,
+            "description_source": source,
             "source_filereference_id": ref_id,
             "source_locator": json.dumps(u["source_locator"]),
-            "schema_family": family.name,
+            "extraction_confidence": u.get("extraction_confidence", 1.0),
+            "schema_family": fam_name,
         })
+
+
+def _write_archive_members(conn, ref_id, members):
+    """Replace a FileReference's member manifest (#5)."""
+    conn.execute(text("DELETE FROM archive_member WHERE filereference_id = :id"),
+                 {"id": ref_id})
+    for m in members:
+        conn.execute(text("""
+            INSERT INTO archive_member (filereference_id, path, size, kind, source)
+            VALUES (:id, :path, :size, :kind, 'local')
+            ON CONFLICT (filereference_id, path) DO NOTHING
+        """), {"id": ref_id, "path": m.path[:2048], "size": m.size, "kind": m.kind})
 
 
 # ---------------------------------------------------------------------------
@@ -434,6 +462,7 @@ class IngestResult:
     unit_column: str | None
     origin: object                  # FileReference row (or None for --local)
     root: Path
+    sidecars: list = None           # sidecars.SidecarUnits found in `root`
 
 
 def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
@@ -493,9 +522,39 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
         unit_column = next((f for f in sel.polygon.fields
                             if f.lower() == fam.unit_column.lower()), None)
 
+    found = find_sidecars(gdf, sel, units, unit_column, root)
+    if unit_column is None and found:
+        unit_column = max(found, key=lambda s: s.coverage).unit_column
+
     return IngestResult(features=features, selection=sel, units=units,
                         source_crs=_crs_label(crs), unit_column=unit_column,
-                        origin=sel.group.origin, root=root)
+                        origin=sel.group.origin, root=root, sidecars=found)
+
+
+def find_sidecars(gdf, sel: Selection, units: list[dict], unit_column: str | None,
+                  root: Path) -> list:
+    """Sidecar descriptions for the sources the family didn't already fill.
+
+    A GeMS DMU or family lookup table wins over a sidecar of the same
+    source (unique per dataset/code/source), so that source isn't searched.
+    """
+    fam = sel.family
+    taken = {fam.description_source} if fam and units else set()
+    wanted = tuple(s for s in ("lookup_table", "fgdc_metadata") if s not in taken)
+    if not wanted or not root.is_dir():
+        return []
+    exclude = []
+    if sel.unit_table is not None:
+        exclude.append(sel.unit_table.path)
+    p = sel.polygon.path
+    if p.is_file():
+        exclude += [p.with_suffix(ext) for ext in (".dbf", ".DBF")]
+    try:
+        return sidecars.find_sidecar_units(root, gdf, unit_column=unit_column,
+                                           exclude=tuple(exclude), sources=wanted)
+    except Exception as e:  # never fail an ingest over an optional sidecar
+        log.warning("sidecar search failed in %s: %s", root, e)
+        return []
 
 
 # ---------------------------------------------------------------------------
@@ -543,6 +602,13 @@ def process_one(engine, s3, bucket, with_contacts: bool = False) -> bool:
                 log.warning("ref %s unreadable: %s", ref["id"], e)
 
         try:
+            with engine.begin() as conn:
+                for ref, root in sources:
+                    _write_archive_members(conn, ref["id"], sidecars.build_manifest(root))
+        except Exception as e:  # the manifest is analytics, not ingest
+            log.warning("archive manifest not written for dataset=%s: %s", dataset_id, e)
+
+        try:
             res = ingest_sources(sources, workdir, with_contacts=with_contacts)
         except NoVectorSource as e:
             with engine.begin() as conn:
@@ -583,6 +649,10 @@ def process_one(engine, s3, bucket, with_contacts: bool = False) -> bool:
                 """), {"u": res.unit_column, "id": dataset_id})
             if fam and fam.description_source and res.units:
                 _write_map_units(conn, dataset_id, ref["id"], fam, res.units)
+            for sc in res.sidecars or []:
+                _write_map_units(conn, dataset_id, ref["id"], fam, sc.units,
+                                 description_source=sc.description_source,
+                                 schema_family=fam.name if fam else None)
         return True
 
     except (MissingCRS, UnsupportedFormat) as e:
@@ -626,6 +696,13 @@ def _print_local(res: IngestResult) -> None:
         "bbox": [round(float(v), 6) for v in res.features.total_bounds],
         "map_unit_rows": len(res.units),
         "map_unit_headings": sum(1 for u in res.units if u["unit_code_norm"] is None),
+        "sidecars": [{
+            "description_source": sc.description_source, "path": sc.path, "kind": sc.kind,
+            "unit_column": sc.unit_column, "coverage": round(sc.coverage, 3),
+            "units": len(sc.units),
+            "longest_description": max((len(u["description"] or "") for u in sc.units),
+                                       default=0),
+        } for sc in res.sidecars or []],
     }, indent=2))
 
 

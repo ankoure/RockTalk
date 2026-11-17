@@ -1,0 +1,404 @@
+"""Sidecar unit descriptions inside archives (#5): manifest, scoring,
+table / plain-text / FGDC parsers, ingester wiring, remote zip listing and
+the FGDC edom report. Fixtures are built on the fly; no network or DB."""
+
+from __future__ import annotations
+
+import io
+import json
+import zipfile
+from pathlib import Path
+
+import geopandas as gpd
+import pandas as pd
+import pyogrio
+import pytest
+from shapely.geometry import box
+
+import detect_schema as ds
+import fgdc_edom_report
+import ingest_features as ing
+import remote_zip
+import sidecars
+
+
+UTM = 26910
+CODES = ["Qal", "Qc", "Tb", "Tv", "Kgr", "Jm", "Qal?", "Tba"]
+
+
+def _shp(path: Path, col: str, codes, **extra) -> Path:
+    geoms = [box(500_000 + i * 10, 4_500_000, 500_009 + i * 10, 4_500_009)
+             for i in range(len(codes))]
+    gdf = gpd.GeoDataFrame({col: codes, **extra}, geometry=geoms, crs=UTM)
+    pyogrio.write_dataframe(gdf, path)
+    return path
+
+
+# ---------------------------------------------------------------------------
+# Manifest
+# ---------------------------------------------------------------------------
+
+def test_manifest_kinds(tmp_path):
+    _shp(tmp_path / "geo.shp", "UNIT", ["Qal"])
+    (tmp_path / "lookup.dbf").write_bytes(b"")             # DBF without a .shp
+    (tmp_path / "units.csv").write_text("a,b\n")
+    (tmp_path / "readme.txt").write_text("hello\n")
+    (tmp_path / "meta.txt").write_text("Identification_Information:\n  Citation:\n")
+    (tmp_path / "meta.xml").write_text("<metadata><idinfo/></metadata>")
+    (tmp_path / "other.xml").write_text("<config/>")
+    (tmp_path / "map.pdf").write_bytes(b"%PDF")
+    (tmp_path / "dem.tif").write_bytes(b"")
+    cov = tmp_path / "cov"
+    cov.mkdir()
+    (cov / "pal.adf").write_bytes(b"x" * 10)
+    (cov / "arc.adf").write_bytes(b"x" * 5)
+
+    kinds = {m.path: m.kind for m in sidecars.build_manifest(tmp_path)}
+    assert kinds["geo.shp"] == "shp" and kinds["geo.dbf"] == "shp"
+    assert kinds["lookup.dbf"] == "dbf_without_shp"
+    assert kinds["units.csv"] == "csv"
+    assert kinds["readme.txt"] == "txt"
+    assert kinds["meta.txt"] == "xml-fgdc" and kinds["meta.xml"] == "xml-fgdc"
+    assert kinds["other.xml"] == "xml"
+    assert kinds["map.pdf"] == "pdf" and kinds["dem.tif"] == "raster"
+    assert kinds["cov"] == "coverage-dir" and "cov/pal.adf" not in kinds
+    assert next(m for m in sidecars.build_manifest(tmp_path) if m.path == "cov").size == 15
+
+
+# ---------------------------------------------------------------------------
+# Lookup tables
+# ---------------------------------------------------------------------------
+
+def test_lookup_csv_with_generic_headers_and_inferred_unit_column(tmp_path):
+    d = tmp_path / "pub"
+    d.mkdir()
+    # No known family: polygon carries the code in 'SYMB', next to a name column.
+    _shp(d / "map_polys.shp", "SYMB", CODES, AREA=[str(i) for i in range(len(CODES))])
+    long = "Gravel, sand and silt deposited by modern streams. " * 10
+    pd.DataFrame({
+        "Map Symbol": CODES[:-1],
+        "Unit Name": [f"Unit {c}" for c in CODES[:-1]],
+        "Age": ["Holocene"] * 7,
+        "Description": [long] + ["short"] * 6,
+    }).to_csv(d / "units_lookup.csv", index=False)
+    # A field dictionary mentions none of the codes and must not win.
+    pd.DataFrame({"Field": ["SYMB", "AREA"], "Meaning": ["symbol", "area"]}) \
+        .to_csv(d / "field_defs.csv", index=False)
+
+    res = ing.ingest_local([d])
+    assert res.selection.family is None
+    assert res.unit_column == "SYMB"
+    [sc] = [s for s in res.sidecars if s.description_source == "lookup_table"]
+    assert sc.path == "units_lookup.csv" and sc.kind == "table"
+    assert sc.coverage == pytest.approx(7 / 8)
+    qal = next(u for u in sc.units if u["unit_code_norm"] == "Qal")
+    assert qal["name"] == "Unit Qal" and qal["age_text"] == "Holocene"
+    assert len(qal["description"]) > 254
+    assert qal["source_locator"] == {"path": "units_lookup.csv", "table": "units_lookup", "row": 0}
+
+
+def test_dbf_lookup_table_uses_family_crosswalk(tmp_path):
+    codes = ["Qal", "Tb", "Kgr"]
+    d = tmp_path / "pub"
+    d.mkdir()
+    _shp(d / "polys.shp", "UnitSymbol", codes)
+    pyogrio.write_dataframe(pd.DataFrame({
+        "UnitSymbol": codes, "UnitName": ["Alluvium", "Basalt", "Granite"],
+        "Descriptio": ["d1", "d2", "d3"], "Composition": ["sand", "basalt", "granite"],
+    }), d / "units_tbl.dbf", driver="ESRI Shapefile")
+    res = ing.ingest_local([d])
+    [sc] = [s for s in res.sidecars if s.description_source == "lookup_table"]
+    tb = next(u for u in sc.units if u["unit_code_norm"] == "Tb")
+    assert tb["name"] == "Basalt" and tb["geomaterial"] == "basalt"
+
+
+def test_code_list_without_text_is_not_a_sidecar(tmp_path):
+    d = tmp_path / "pub"
+    d.mkdir()
+    _shp(d / "polys.shp", "UNIT", CODES)
+    pd.DataFrame({"UNIT": CODES, "COLOR": ["1"] * 8}).to_csv(d / "colors.csv", index=False)
+    assert not ing.ingest_local([d]).sidecars
+
+
+def test_family_lookup_table_is_not_searched_again(tmp_path):
+    d = tmp_path / "ugs"
+    d.mkdir()
+    _shp(d / "A_GeologicUnits.shp", "UnitSymbol", ["Qal", "Tb"])
+    pd.DataFrame({"UnitSymbol": ["Qal", "Tb"], "UnitName": ["a", "b"],
+                  "Description": ["x", "y"]}).to_csv(d / "A_GeoUnitsAttributes.csv", index=False)
+    pd.DataFrame({"UnitSymbol": ["Qal", "Tb"], "Description": ["other", "copy"]}) \
+        .to_csv(d / "copy.csv", index=False)
+    res = ing.ingest_local([d])
+    assert res.selection.family.name == "ugs" and len(res.units) == 2
+    assert not [s for s in res.sidecars if s.description_source == "lookup_table"]
+
+
+# ---------------------------------------------------------------------------
+# Plain text
+# ---------------------------------------------------------------------------
+
+BENED_TEXT = """\
+GEOLOGIC MAP OF THE BENEDICT QUADRANGLE
+
+DESCRIPTION OF MAP UNITS
+
+Qal  Alluvium (Holocene)--Gravel, sand, silt and clay in stream valleys;
+     generally less than 3 m thick.
+
+Qc   Colluvium (Pleistocene)--Poorly sorted angular debris on slopes.
+Tb   Basalt. Dark-gray, fine-grained flows.
+     Columnar jointing common.
+Tv:  Volcanic rocks, undivided
+Kgr - Granite (Cretaceous)--Coarse pink granite.
+Jm   Mudstone
+
+REFERENCES
+
+Smith, J., 1990, Tb and Qal in Maryland: some journal.
+"""
+
+
+def test_parse_text_units_splits_on_code_lines():
+    paras = sidecars.parse_text_units(BENED_TEXT, set(CODES))
+    assert set(paras) == {"Qal", "Qc", "Tb", "Tv", "Kgr", "Jm"}
+    assert paras["Tb"][1] == "Basalt. Dark-gray, fine-grained flows. Columnar jointing common."
+    assert paras["Qal"][1].endswith("generally less than 3 m thick.")
+    assert "Smith" not in paras["Jm"][1]  # heading ends the last unit
+    assert paras["Qal"][0] == 5
+
+
+def test_plain_text_dmu_matches_at_least_90_percent(tmp_path):
+    codes = ["Qal", "Qc", "Tb", "Tv", "Kgr", "Jm"]
+    d = tmp_path / "bened"
+    (d / "Geologic_text").mkdir(parents=True)
+    _shp(d / "bened_geo83.shp", "PTYPE", codes)
+    (d / "Geologic_text" / "bened_text.txt").write_text(BENED_TEXT)
+    res = ing.ingest_local([d])
+    [sc] = res.sidecars
+    assert sc.kind == "text" and sc.path == "Geologic_text/bened_text.txt"
+    assert sc.coverage >= 0.9
+    qal = next(u for u in sc.units if u["unit_code_norm"] == "Qal")
+    assert qal["name"] == "Alluvium" and qal["age_text"] == "Holocene"
+    assert qal["source_locator"]["line"] == 5
+    assert qal["extraction_confidence"] == 0.8
+
+
+def test_text_without_codes_is_ignored(tmp_path):
+    d = tmp_path / "pub"
+    d.mkdir()
+    _shp(d / "polys.shp", "UNIT", CODES)
+    (d / "GISDescription.txt").write_text("This archive holds 13 e00 files.\nLayers:\n")
+    assert not ing.ingest_local([d]).sidecars
+
+
+# ---------------------------------------------------------------------------
+# FGDC
+# ---------------------------------------------------------------------------
+
+FGDC_XML = """<?xml version="1.0"?>
+<metadata><idinfo/><eainfo><detailed>
+  <attr><attrlabl>AREA</attrlabl></attr>
+  <attr><attrlabl>PTYPE</attrlabl>
+    <attrdomv><edom><edomv>Qal</edomv><edomvd>Alluvium: sand and
+       gravel</edomvd></edom></attrdomv>
+    <attrdomv><edom><edomv>Tb</edomv><edomvd>Basalt</edomvd></edom></attrdomv>
+    <attrdomv><edom><edomv>Kgr</edomv><edomvd>Granite</edomvd></edom></attrdomv>
+  </attr>
+</detailed></eainfo></metadata>
+"""
+
+FGDC_TXT = """Identification_Information:
+Entity_and_Attribute_Information:
+  Detailed_Description:
+    Attribute:
+      Attribute_Label: AREA
+      Attribute_Definition: area
+    Attribute:
+      Attribute_Label: PTYPE
+      Attribute_Domain_Values:
+        Enumerated_Domain:
+          Enumerated_Domain_Value: Qal
+          Enumerated_Domain_Value_Definition: Alluvium: sand
+            and gravel
+          Enumerated_Domain_Value_Definition_Source: author
+        Enumerated_Domain:
+          Enumerated_Domain_Value: Tb
+          Enumerated_Domain_Value_Definition: Basalt
+"""
+
+
+def test_parse_fgdc_domains_xml_and_text():
+    x = sidecars.parse_fgdc_domains(FGDC_XML)
+    assert x["AREA"] == []
+    assert x["PTYPE"][0] == ("Qal", "Alluvium: sand and gravel")
+    t = sidecars.parse_fgdc_domains(FGDC_TXT)
+    assert t["AREA"] == []
+    assert t["PTYPE"] == [("Qal", "Alluvium: sand and gravel"), ("Tb", "Basalt")]
+
+
+def test_fgdc_edom_becomes_fgdc_metadata_units(tmp_path):
+    d = tmp_path / "pub"
+    d.mkdir()
+    _shp(d / "geo_polygons.shp", "PTYPE", ["Qal", "Tb", "Kgr", "Jm"])
+    (d / "geo.met").write_text(FGDC_XML)
+    res = ing.ingest_local([d])
+    [sc] = res.sidecars
+    assert sc.description_source == "fgdc_metadata" and sc.coverage == 0.75
+    assert sc.units[1]["description"] == "Basalt"
+    assert sc.units[1]["source_locator"] == {"path": "geo.met", "attribute": "PTYPE", "row": 1}
+
+
+def test_edom_report_counts_unit_domains():
+    s = fgdc_edom_report.scan_text(FGDC_TXT, "a.zip", "m.txt")
+    assert (s.attributes, s.attributes_with_edom, s.unit_attribute) == (2, 1, "PTYPE")
+    assert s.unit_edom_with_definitions == 2
+    empty = fgdc_edom_report.scan_text("Identification_Information:\n", "b.zip", "m.txt")
+    summary = fgdc_edom_report.summarize([s, empty])
+    assert summary["fgdc_files"] == 2 and summary["files_with_unit_edom_definitions"] == 1
+
+
+# ---------------------------------------------------------------------------
+# DB writes
+# ---------------------------------------------------------------------------
+
+class _RecordingConn:
+    def __init__(self):
+        self.calls = []
+
+    def execute(self, stmt, params=None):
+        self.calls.append((str(stmt), params))
+
+
+def test_write_sidecar_units_with_own_source():
+    units = sidecars.parse_text_units(BENED_TEXT, {"Qal", "Tb"})
+    rows = [sidecars._unit(c, description=p, locator={"path": "t.txt", "row": i})
+            for i, (c, (_, p, _t)) in enumerate(units.items())]
+    conn = _RecordingConn()
+    ing._write_map_units(conn, "ds", "fr", None, rows,
+                         description_source="lookup_table", schema_family=None)
+    assert conn.calls[0][1]["src"] == "lookup_table"
+    inserts = [p for sql, p in conn.calls if "INSERT INTO map_unit" in sql]
+    assert {p["unit_code_norm"] for p in inserts} == {"Qal", "Tb"}
+    assert all(p["schema_family"] is None and p["extraction_confidence"] == 1.0 for p in inserts)
+    assert json.loads(inserts[0]["source_locator"])["path"] == "t.txt"
+
+
+def test_write_archive_members():
+    conn = _RecordingConn()
+    ing._write_archive_members(conn, "fr", [sidecars.Member("a/b.csv", 10, "csv")])
+    assert "DELETE FROM archive_member" in conn.calls[0][0]
+    assert conn.calls[1][1] == {"id": "fr", "path": "a/b.csv", "size": 10, "kind": "csv"}
+
+
+# ---------------------------------------------------------------------------
+# Remote zip (HTTP Range)
+# ---------------------------------------------------------------------------
+
+class _Resp:
+    def __init__(self, status, content=b"", headers=None, url="http://x/a.zip"):
+        self.status_code, self.content, self.headers, self.url = status, content, headers or {}, url
+
+    def raise_for_status(self):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        pass
+
+
+class _RangeServer:
+    """Serves ``blob`` honouring ``Range: bytes=a-b``; counts requests."""
+
+    def __init__(self, blob: bytes, ranges=True):
+        self.blob, self.ranges, self.requests = blob, ranges, 0
+
+    def get(self, url, headers=None, **kw):
+        self.requests += 1
+        rng = (headers or {}).get("Range")
+        if not (rng and self.ranges):
+            return _Resp(200, self.blob)
+        a, b = rng.split("=")[1].split("-")
+        a, b = int(a), min(int(b), len(self.blob) - 1)
+        return _Resp(206, self.blob[a:b + 1],
+                     {"Content-Range": f"bytes {a}-{b}/{len(self.blob)}"})
+
+
+def _big_zip() -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as zf:
+        zf.writestr("db/basemap.tif", b"\0" * 3_000_000)
+        zf.writestr("db/units.csv", "UnitSymbol,Description\nQal,Alluvium\n")
+        zf.writestr("db/geo.shp", b"x")
+        zf.writestr("db/geo.dbf", b"x")
+        zf.writestr("db/lookup.dbf", b"x")
+        zf.writestr("../evil.txt", b"x")
+    return buf.getvalue()
+
+
+def test_remote_zip_lists_central_directory_in_few_requests():
+    srv = _RangeServer(_big_zip())
+    members = remote_zip.list_members("http://x/a.zip", srv)
+    kinds = {m.path: m.kind for m in members}
+    assert kinds["db/basemap.tif"] == "raster" and kinds["db/units.csv"] == "csv"
+    assert kinds["db/geo.dbf"] == "shp" and kinds["db/lookup.dbf"] == "dbf_without_shp"
+    assert srv.requests <= 3
+    side = {m.path for m in remote_zip.sidecar_members(members)}
+    assert "db/units.csv" in side and "db/basemap.tif" not in side
+
+
+def test_remote_zip_extracts_only_named_members(tmp_path):
+    blob = _big_zip()
+    srv = _RangeServer(blob)
+    out = remote_zip.extract_members("http://x/a.zip", ["db/units.csv", "../evil.txt"],
+                                     tmp_path / "out", srv)
+    assert [p.name for p in out] == ["units.csv"]
+    assert "Qal,Alluvium" in out[0].read_text()
+    assert not (tmp_path / "evil.txt").exists()
+    assert srv.requests <= 4  # never pulled the 3 MB raster
+
+
+def test_remote_zip_requires_range_support():
+    with pytest.raises(remote_zip.RangeNotSupported):
+        remote_zip.list_members("http://x/a.zip", _RangeServer(_big_zip(), ranges=False))
+
+
+# ---------------------------------------------------------------------------
+# Layouts seen in the real MD BENED 2002 archive
+# ---------------------------------------------------------------------------
+
+BRACKET_TEXT = """[Qal]\r
+Alluvium\r
+\r
+Interbedded sand, gravel, and silt-clay.\r
+\r
+Alluvium underlies stream channels.\r
+\r
+\r
+[Tcsm]\r
+Choptank and St. Marys Formations (undifferentiated)\r
+\r
+Sand, sandy clay, and clay.\r
+"""
+
+
+def test_bracketed_code_with_title_line_and_water_excluded(tmp_path):
+    d = tmp_path / "bened"
+    d.mkdir()
+    # 'Water' polygons are not a map unit: 2/2 units covered, not 2/3.
+    _shp(d / "geo_polys.shp", "UNIT_LABEL", ["Qal", "Tcsm", "Water"])
+    (d / "bened_text.txt").write_text(BRACKET_TEXT)
+    [sc] = ing.ingest_local([d]).sidecars
+    assert sc.coverage == 1.0
+    qal, tcsm = sc.units
+    assert qal["name"] == "Alluvium"
+    assert qal["description"] == ("Interbedded sand, gravel, and silt-clay. "
+                                  "Alluvium underlies stream channels.")
+    assert tcsm["name"] == "Choptank and St. Marys Formations (undifferentiated)"
+
+
+def test_list_valued_columns_are_skipped():
+    import numpy as np
+    df = pd.DataFrame({"UNIT": ["Qal", "Tb"], "ARCS": [np.array([1, 2]), np.array([3])]})
+    assert set(sidecars.feature_code_sets(df)) == {"UNIT"}
