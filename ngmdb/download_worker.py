@@ -5,8 +5,10 @@ to a temp file, computes SHA-256, uploads to S3, and flips the row to
 status='downloaded' (or 'failed'). Dedupes by checksum: if two URLs
 produce identical bytes, both rows point at the same S3 object.
 
-ArcGIS service rows are deferred until a dedicated downloader branch
-lands — see plan step 8.
+ArcGIS layer rows (file_type='arcgis_service', `.../FeatureServer/<id>`)
+are exported to GeoJSON. A service-level row (no layer id, left by older
+resolver runs) is expanded into one pending row per layer and table,
+linked to the same pages, and marked skipped with an `expanded:` reason.
 
 Files over MAX_DOWNLOAD_BYTES (env, default 4 GiB) are not fetched: the row
 goes to status='deferred_large' with the size in last_error/file_size, so a
@@ -27,6 +29,7 @@ import logging
 import os
 import re
 import tempfile
+import uuid
 from datetime import datetime, timezone
 from urllib.parse import unquote, urlparse
 
@@ -35,9 +38,14 @@ from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
 import remote_zip
-from ngmdb.arcgis_export import NotALayerUrl, export_layer_geojson, is_layer_url
+from ngmdb.arcgis_export import (
+    NotALayerUrl,
+    export_layer_geojson,
+    is_layer_url,
+    service_layer_urls,
+)
 from ngmdb.resolvers.http import session
-from ngmdb.triage import classify_exception
+from ngmdb.triage import EXPANDED_PREFIX, classify_exception
 
 
 load_dotenv()
@@ -277,14 +285,54 @@ def _existing_by_checksum(conn, checksum):
     return row
 
 
+def _queue_layer(conn, service_row_id, layer_url):
+    """Insert a pending row for one layer of a service row, inheriting its
+    page, resolver and catalog key, and link it to all of its pages."""
+    conn.execute(
+        text("""
+            INSERT INTO filereference
+                (id, url, source_page_id, file_type, resolver, catalog_key, status)
+            SELECT :id, :url, source_page_id, 'arcgis_service', resolver, catalog_key, 'pending'
+              FROM filereference WHERE id = :service_id
+            ON CONFLICT (url) DO NOTHING
+        """),
+        {"id": str(uuid.uuid4()), "url": layer_url, "service_id": service_row_id},
+    )
+    conn.execute(
+        text("""
+            INSERT INTO page_filereference (page_id, filereference_id)
+            SELECT pf.page_id, f.id
+              FROM page_filereference pf
+              JOIN filereference f ON f.url = :url
+             WHERE pf.filereference_id = :service_id
+            ON CONFLICT DO NOTHING
+        """),
+        {"url": layer_url, "service_id": service_row_id},
+    )
+
+
+def _expand_service(engine, row_id, url, attempts):
+    """Replace a service-level row with one pending row per layer."""
+    try:
+        layers = service_layer_urls(url)
+    except Exception as e:
+        log.warning("arcgis layer enumeration failed %s: %s", url, e)
+        with engine.begin() as conn:
+            _mark_failed(conn, row_id, e, attempts, url)
+        return
+    with engine.begin() as conn:
+        if not layers:
+            _mark_skipped(conn, row_id, "webmap_only: ArcGIS service has no queryable layers")
+            return
+        for layer in layers:
+            _queue_layer(conn, row_id, layer)
+        _mark_skipped(conn, row_id, f"{EXPANDED_PREFIX} {len(layers)} layer row(s) queued")
+    log.info("expanded arcgis service %s into %d layer row(s)", url, len(layers))
+
+
 def _handle_arcgis(engine, s3, bucket, row_id, url, page_id, attempts):
     if not is_layer_url(url):
-        # Service-level URLs (no layer id) need per-layer enumeration
-        # that hasn't been implemented yet. Mark skipped so they don't
-        # churn through retries.
-        with engine.begin() as conn:
-            _mark_skipped(conn, row_id, "service-level ArcGIS URL; layer enumeration not implemented")
-        log.info("skipped arcgis service-level %s", url)
+        _expand_service(engine, row_id, url, attempts)
         return
 
     tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".geojson")

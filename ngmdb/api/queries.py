@@ -14,3 +14,16 @@ SELECT id::text AS id, s3_feature_key, unit_column,
    AND bbox_maxy >= :miny
    {classification_clause}
 """
+
+# Per-dataset unit-code join coverage (#7). {where} is "" or a dataset filter.
+COVERAGE_SQL = """
+SELECT c.dataset_id::text AS dataset_id, d.title, c.codes_in_features,
+       c.codes_matched, c.codes_with_description,
+       c.match_rate::float AS match_rate, c.description_rate::float AS description_rate,
+       c.features, c.features_matched, c.codes_matched_fallback,
+       coalesce(c.unmatched_codes, '{{}}') AS unmatched_codes
+  FROM unit_join_coverage c
+  JOIN dataset d ON d.id = c.dataset_id
+ {where}
+ ORDER BY c.match_rate NULLS FIRST, c.codes_in_features DESC
+"""
