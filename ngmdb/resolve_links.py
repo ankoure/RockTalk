@@ -11,15 +11,31 @@ to one entry, only matched entries' files are inserted (tagged with
 catalog_key), and every seed gets a catalog_match row (matched, or
 unmatched with a reason). See ngmdb/resolvers/catalog.py.
 
+Before dispatch, each URL is canonicalised:
+  1. NGMDB `count_pub_refs.pl?url=` click wrappers are unwrapped.
+  2. DOIs and handles are looked up to their registered landing URL,
+     unless a host-specific resolver claims the identifier URL itself
+     (e.g. UsgsPubsResolver for 10.3133 DOIs, DSpace 7 for known handle
+     prefixes).
+  3. Web-map-only targets (bbox-zoomed map viewers) are tagged and
+     never resolved.
+The final URL, the hops taken to reach it and the outcome are written
+back to the destination page (`page.resolved_url`, `resolve_chain`,
+`resolve_status`, `resolve_error`) so failures are queryable;
+`page.url` keeps the original link target.
+
 Re-runnable: inserting a duplicate URL is a no-op thanks to the unique
 index on filereference.url (the page is still linked to the existing
-row through page_filereference), and catalog pages with catalog_match
-rows are not picked up again.
+row through page_filereference), catalog pages with catalog_match
+rows are not picked up again, and other pages that produced no files
+are retried on the next run.
 """
 
+import json
 import logging
 import os
 import uuid
+from typing import NamedTuple, Optional
 
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
@@ -35,11 +51,11 @@ from ngmdb.resolvers.colorado_gs import CgsResolver
 from ngmdb.resolvers.dggs import DggsResolver
 from ngmdb.resolvers.direct_file import DirectFileResolver
 from ngmdb.resolvers.dogami import DogamiResolver
-from ngmdb.resolvers.doi import follow_doi, is_followable_doi
+from ngmdb.resolvers.doi import follow_doi, is_doi
 from ngmdb.resolvers.dspace7 import DSpace7Resolver
 from ngmdb.resolvers.fgs import FgsResolver
 from ngmdb.resolvers.generic_html import GenericHtmlResolver
-from ngmdb.resolvers.handle import follow_handle, is_handle
+from ngmdb.resolvers.handle import follow_handle, hop, is_handle
 from ngmdb.resolvers.igs import IdahoResolver
 from ngmdb.resolvers.isgs import IsgsResolver
 from ngmdb.resolvers.kgs import KgsResolver
@@ -55,12 +71,14 @@ from ngmdb.resolvers.ogs import OgsOgqCatalogResolver, OgsOgqFileResolver
 from ngmdb.resolvers.scgs import SCGSPublicationsCatalogResolver
 from ngmdb.resolvers.sciencebase import ScienceBaseResolver
 from ngmdb.resolvers.sdgs import SdgsResolver
+from ngmdb.resolvers.sniff import ContentTypeSniffer
 from ngmdb.resolvers.ugs import UgsPubsResolver
 from ngmdb.resolvers.unobtainable import UnobtainableResolver
 from ngmdb.resolvers.usgs_pubs import UsgsPubsResolver
 from ngmdb.resolvers.va_energy_store import VaEnergyStoreResolver
 from ngmdb.resolvers.vermont import VermontResolver
 from ngmdb.resolvers.wgnhs import WgnhsResolver
+from ngmdb.resolvers.wrappers import is_webmap_only, unwrap_ngmdb_wrapper
 
 
 load_dotenv()
@@ -69,16 +87,12 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(mes
 log = logging.getLogger("resolve_links")
 
 
-# Ordered: first matching resolver wins. More specific hosts go first;
-# DirectFileResolver is last because it's the cheapest to match.
+# Ordered: the first matching *exclusive* resolver ends the chain.
+# Host-specific resolvers go first, then direct files (cheapest), then
+# the content-type sniffer for extensionless URLs (non-exclusive: if the
+# URL isn't a file it falls through), and generic_html as a last resort.
 # UnobtainableResolver comes first so its known dead ends never reach a
 # network fetch.
-# Handle.net and DOIs with a known prefix (doi.FOLLOW_PREFIXES) are
-# followed first (see resolve_once): they redirect into one of these other
-# hosts. Other DOIs reach the chain unfollowed, so resolvers can claim
-# their own prefixes (e.g. UsgsPubsResolver maps 10.3133 DOIs to an
-# indexId without a request). A handle whose prefix a resolver in
-# HANDLE_RESOLVERS knows is not followed either.
 DSPACE7 = DSpace7Resolver()
 
 RESOLVERS = [
@@ -114,8 +128,13 @@ RESOLVERS = [
     CgsResolver(),
     UsgsPubsResolver(),
     DirectFileResolver(),
+    ContentTypeSniffer(),
     GenericHtmlResolver(),
 ]
+
+# The catch-all tail of RESOLVERS. Only the host-specific resolvers before
+# it may claim a DOI/handle URL and so stop canonicalize() from following it.
+_GENERIC_RESOLVERS = (DirectFileResolver, ContentTypeSniffer, GenericHtmlResolver)
 
 # Shared catalog pages. Checked before RESOLVERS so a catalog never falls
 # through to GenericHtmlResolver (which would attach every file on it to
@@ -127,20 +146,111 @@ CATALOG_RESOLVERS = [
     CGSCatalogResolver(),
 ]
 
+# A destination linked by this many records is a shared page:
+# generic_html would attach every file on it to all of them (#9).
+SHARED_PAGE_MIN_RECORDS = 3
 
-# Resolvers that accept hdl.handle.net URLs directly (by handle prefix).
-HANDLE_RESOLVERS = [DSPACE7]
+# Wrapper -> DOI -> landing page is 2 hops; leave headroom, avoid loops.
+MAX_HOPS = 5
+
+STATUS_RESOLVED = "resolved"
+STATUS_NO_FILES = "no_files"
+STATUS_WEBMAP_ONLY = "webmap_only"
+STATUS_SHARED_PAGE = "shared_page"
+STATUS_UNOBTAINABLE = "unobtainable"
+STATUS_ERROR = "error"
+
+
+class ResolveError(Exception):
+    def __init__(self, message, chain):
+        super().__init__(message)
+        self.chain = chain
+
+
+def claims_identifier(url: str) -> bool:
+    """True if a host-specific resolver handles this DOI/handle URL itself."""
+    if any(c.matches(url) for c in CATALOG_RESOLVERS):
+        return True
+    return any(
+        r.matches(url) for r in RESOLVERS if not isinstance(r, _GENERIC_RESOLVERS)
+    )
+
+
+def canonicalize(url: str, redirects: bool = True):
+    """Unwrap NGMDB wrappers and follow DOIs/handles to a landing URL.
+
+    Returns (final_url, chain) where chain is the list of hops taken,
+    e.g. [{"step": "unwrap", "url": ...}, {"step": "doi", "url": ...},
+    {"step": "redirect", "url": ..., "status": 200}]; empty if `url` was
+    used as-is. A DOI/handle that a host-specific resolver claims is not
+    followed. redirects=False stops at the registered URL of a DOI/handle
+    without contacting its host. Raises ResolveError (carrying the
+    partial chain) if an identifier can't be resolved.
+    """
+    current = url
+    chain = []
+    for _ in range(MAX_HOPS):
+        unwrapped = unwrap_ngmdb_wrapper(current)
+        if unwrapped:
+            current = unwrapped
+            chain.append(hop("unwrap", current))
+            continue
+        if (is_doi(current) or is_handle(current)) and not claims_identifier(current):
+            follow = follow_doi if is_doi(current) else follow_handle
+            try:
+                current = follow(current, chain, redirects)
+            except Exception as e:
+                raise ResolveError(f"identifier lookup failed for {current}: {e}", chain) from e
+            continue
+        return current, chain
+    raise ResolveError(f"more than {MAX_HOPS} wrapper/identifier hops from {url}", chain)
+
+
+class PageOutcome(NamedTuple):
+    resolved_url: Optional[str]
+    chain: list
+    status: str
+    candidates: list
+    error: Optional[str]
+
+
+def dispatch(url: str, n_records: int = 1):
+    """Run `url` through the resolver chain.
+
+    Returns (status, resolver_name, candidates, error). Never raises for
+    resolver failures; they come back as status='error' (or
+    'unobtainable' for a resolver's final "no free file here").
+    """
+    last_name = None
+    for resolver in RESOLVERS:
+        if not resolver.matches(url):
+            continue
+        last_name = resolver.name
+        if isinstance(resolver, GenericHtmlResolver) and n_records >= SHARED_PAGE_MIN_RECORDS:
+            return STATUS_SHARED_PAGE, resolver.name, [], f"linked by {n_records} records"
+        try:
+            candidates = list(resolver.resolve(url))
+        except Unobtainable as e:
+            return STATUS_UNOBTAINABLE, resolver.name, [], f"{e.status}: {e.reason}"
+        except Exception as e:
+            return STATUS_ERROR, resolver.name, [], f"{resolver.name}: {e}"
+        if candidates:
+            return STATUS_RESOLVED, resolver.name, candidates, None
+        if resolver.exclusive:
+            break
+    return STATUS_NO_FILES, last_name, [], None
 
 
 def iter_unresolved_pages(conn, after_id=None, batch_size=500):
-    """Yield (page_id, url) for destination pages not yet promoted.
+    """Return [(page_id, url, n_records)] for destination pages not yet promoted.
 
-    Paginates by page.id so repeat calls advance instead of re-scanning
-    the same URLs that no resolver matches.
+    n_records is the number of distinct fact pages linking the
+    destination. Paginates by page.id so repeat calls advance instead of
+    re-scanning the same URLs that no resolver matches.
     """
     result = conn.execute(
         text("""
-            SELECT DISTINCT p.id, p.url
+            SELECT p.id, p.url, count(DISTINCT l.source_page_id) AS n_records
             FROM page p
             JOIN link l ON l.destination_page_id = p.id
             LEFT JOIN page_filereference pf ON pf.page_id = p.id
@@ -149,6 +259,7 @@ def iter_unresolved_pages(conn, after_id=None, batch_size=500):
                   SELECT 1 FROM catalog_match cm WHERE cm.destination_page_id = p.id
               )
               AND (CAST(:after_id AS UUID) IS NULL OR p.id > CAST(:after_id AS UUID))
+            GROUP BY p.id, p.url
             ORDER BY p.id
             LIMIT :batch_size
         """),
@@ -277,52 +388,89 @@ def resolve_catalog_page(conn, page_id, url, resolver):
     return len(result.candidates)
 
 
+def record_outcome(conn, page_id, outcome: PageOutcome):
+    conn.execute(
+        text("""
+            UPDATE page
+               SET resolved_url = :resolved_url,
+                   resolve_chain = CAST(:chain AS JSONB),
+                   resolve_status = :status,
+                   resolve_error = :error,
+                   resolved_at = NOW()
+             WHERE id = :id
+        """),
+        {
+            "id": page_id,
+            "resolved_url": outcome.resolved_url,
+            "chain": json.dumps(outcome.chain),
+            "status": outcome.status,
+            "error": outcome.error[:4000] if outcome.error else None,
+        },
+    )
+
+
+def _outcome_for(target, chain, n_records) -> PageOutcome:
+    if is_webmap_only(target):
+        return PageOutcome(target, chain, STATUS_WEBMAP_ONLY, [], None)
+    status, _, candidates, error = dispatch(target, n_records)
+    return PageOutcome(target, chain, status, candidates, error)
+
+
+def resolve_page(url: str, n_records: int) -> PageOutcome:
+    """Canonicalise and dispatch a non-catalog page (no DB access)."""
+    try:
+        target, chain = canonicalize(url)
+    except ResolveError as e:
+        return PageOutcome(None, e.chain, STATUS_ERROR, [], str(e))
+    return _outcome_for(target, chain, n_records)
+
+
+def _resolve_catalog(engine, page_id, target, chain, catalog):
+    with engine.begin() as conn:
+        try:
+            with conn.begin_nested():
+                n = resolve_catalog_page(conn, page_id, target, catalog)
+            outcome = PageOutcome(
+                target, chain, STATUS_RESOLVED if n else STATUS_NO_FILES, [], None
+            )
+        except Exception as e:
+            log.warning("catalog %s failed on %s: %s", catalog.name, target, e)
+            n = 0
+            outcome = PageOutcome(target, chain, STATUS_ERROR, [], f"{catalog.name}: {e}")
+        record_outcome(conn, page_id, outcome)
+    return n
+
+
 def resolve_once(engine, after_id=None, batch_size=500):
     inserted = 0
     last_id = after_id
-    with engine.begin() as conn:
+    with engine.connect() as conn:
         pages = iter_unresolved_pages(conn, after_id=after_id, batch_size=batch_size)
-        for page_id, url in pages:
-            last_id = page_id
-            target_url = url
-            # Handles a resolver knows by prefix skip the redirect.
-            claimed = any(r.matches(target_url) for r in HANDLE_RESOLVERS)
-            follow = (
-                follow_handle if is_handle(target_url) and not claimed
-                else follow_doi if is_followable_doi(target_url)
-                else None
-            )
-            if follow is not None:
-                try:
-                    target_url = follow(target_url)
-                except Exception as e:
-                    log.warning("redirect failed on %s: %s", url, e)
-                    continue
-            catalog = next((c for c in CATALOG_RESOLVERS if c.matches(target_url)), None)
+    # Network I/O happens outside any long transaction; each page commits
+    # on its own so a crash mid-batch keeps the work already done.
+    for page_id, url, n_records in pages:
+        last_id = page_id
+        try:
+            target, chain = canonicalize(url)
+        except ResolveError as e:
+            outcome = PageOutcome(None, e.chain, STATUS_ERROR, [], str(e))
+        else:
+            catalog = next((c for c in CATALOG_RESOLVERS if c.matches(target)), None)
             if catalog is not None:
-                try:
-                    with conn.begin_nested():
-                        inserted += resolve_catalog_page(conn, page_id, target_url, catalog)
-                except Exception as e:
-                    log.warning("catalog %s failed on %s: %s", catalog.name, target_url, e)
+                # Catalog matching needs the seeds from the DB, so it runs
+                # inside the page's transaction.
+                inserted += _resolve_catalog(engine, page_id, target, chain, catalog)
                 continue
-            for resolver in RESOLVERS:
-                if not resolver.matches(target_url):
-                    continue
-                try:
-                    for candidate in resolver.resolve(target_url):
-                        insert_file_reference(conn, page_id, candidate)
-                        inserted += 1
-                except Unobtainable as e:
-                    # A final answer, not an error. Until issue #9 adds a
-                    # status table, the log line is the record.
-                    log.info(
-                        "unobtainable [%s] via %s on %s: %s",
-                        e.status, resolver.name, target_url, e.reason,
-                    )
-                except Exception as e:
-                    log.warning("resolver %s failed on %s: %s", resolver.name, target_url, e)
-                break
+            outcome = _outcome_for(target, chain, n_records)
+        if outcome.status == STATUS_UNOBTAINABLE:
+            log.info("unobtainable: %s (%s)", url, outcome.error)
+        elif outcome.error:
+            log.warning("%s: %s (%s)", outcome.status, url, outcome.error)
+        with engine.begin() as conn:
+            for candidate in outcome.candidates:
+                insert_file_reference(conn, page_id, candidate)
+                inserted += 1
+            record_outcome(conn, page_id, outcome)
     return len(pages), inserted, last_id
 
 

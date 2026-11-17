@@ -248,12 +248,15 @@ def test_stack_records_get_stack_folders(index):
 
 # --- DOI follow ------------------------------------------------------------
 
-@pytest.mark.parametrize("url, followable", [
+@pytest.mark.parametrize("url, followed", [
+    # USGS data release DOIs land on ScienceBase, so they are followed.
     ("https://doi.org/10.5066/P9B9F0GL", True),
     ("http://dx.doi.org/10.5066/P9B9F0GL", True),
+    # USGS Pubs DOIs are claimed by UsgsPubsResolver and not followed.
     ("https://doi.org/10.3133/i819", False),
-    ("https://www.sciencebase.gov/catalog/item/630fb899d34e36012efa0994", False),
-    ("https://doi.org/", False),
 ])
-def test_doi_followable(url, followable):
-    assert doi.is_followable_doi(url) is followable
+def test_doi_followed_unless_claimed(url, followed):
+    import resolve_links
+
+    assert doi.is_doi(url)
+    assert resolve_links.claims_identifier(url) is not followed

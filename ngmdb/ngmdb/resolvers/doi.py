@@ -1,40 +1,41 @@
-"""Follow DOIs whose landing pages an existing resolver understands.
+"""DOI resolver: `doi.org/<doi>` → the publisher's landing URL.
 
-Like handle.net, a `doi.org/<prefix>/<suffix>` URL is only a redirect.
-The resolver chain matches on the URL before redirects, so a DOI would
-otherwise fall through to `generic_html`.
-
-Only prefixes listed in FOLLOW_PREFIXES are followed. General DOI
-handling (other prefixes, metadata via content negotiation) is #8; this
-covers the prefix that lands on a resolver that already exists:
-
-    10.5066  USGS data releases -> sciencebase.gov/catalog/item/<id>
-             (e.g. Nebraska CSD's O'Neill 1x2 GeMS database, #29)
+A DOI is a handle under the doi.org proxy, so we use the same JSON API
+as handle.py. Crossref content negotiation also works for some
+prefixes but only returns bibliographic metadata, never file links, so
+it isn't used here.
 """
 
+import re
 from urllib.parse import unquote, urlparse
 
-from ngmdb.resolvers.handle import follow_handle
+from ngmdb.resolvers.handle import IdentifierError, hop, follow_redirects, lookup_handle
 
 
 _DOI_HOSTS = {"doi.org", "dx.doi.org", "www.doi.org"}
-FOLLOW_PREFIXES = {"10.5066"}
+_DOI_RE = re.compile(r"^(?:doi:)?(10\.\d{4,9}/\S+)$", re.IGNORECASE)
 
 
-def doi_prefix(url: str):
-    p = urlparse(url)
-    if p.netloc.lower() not in _DOI_HOSTS:
-        return None
-    doi = unquote(p.path).lstrip("/")
-    if not doi.startswith("10.") or "/" not in doi:
-        return None
-    return doi.split("/", 1)[0]
+def is_doi(url: str) -> bool:
+    return urlparse(url).netloc.lower() in _DOI_HOSTS
 
 
-def is_followable_doi(url: str) -> bool:
-    return doi_prefix(url) in FOLLOW_PREFIXES
+def doi_from_url(url: str) -> str:
+    path = unquote(urlparse(url).path).lstrip("/")
+    m = _DOI_RE.match(path)
+    if not m:
+        raise IdentifierError(f"not a DOI URL: {url}")
+    return m.group(1)
 
 
-def follow_doi(url: str) -> str:
-    """Return the DOI's landing URL (same redirect logic as handle.net)."""
-    return follow_handle(url)
+def follow_doi(url: str, chain=None, redirects: bool = True) -> str:
+    """Return the landing URL registered for a doi.org URL.
+
+    With redirects=False, return the registered URL without contacting
+    the publisher. Appends hops to `chain` if given. Raises IdentifierError
+    (malformed/unregistered DOI) or a requests exception (network).
+    """
+    registered = lookup_handle("doi.org", doi_from_url(url))
+    if chain is not None:
+        chain.append(hop("doi", registered))
+    return follow_redirects(registered, chain) if redirects else registered
