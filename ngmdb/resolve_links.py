@@ -35,12 +35,12 @@ from ngmdb.resolvers.fgs import FgsResolver
 from ngmdb.resolvers.generic_html import GenericHtmlResolver
 from ngmdb.resolvers.handle import follow_handle, is_handle
 from ngmdb.resolvers.igs import IdahoResolver
+from ngmdb.resolvers.isgs import IsgsResolver
 from ngmdb.resolvers.kgs import KgsResolver
 from ngmdb.resolvers.mdeq import MDEQResolver
 from ngmdb.resolvers.mgs import MGSQuadrangleCatalogResolver
 from ngmdb.resolvers.nbmg import NbmgResolver
 from ngmdb.resolvers.nmbgmr import NmbgmrResolver
-from ngmdb.resolvers.isgs import IsgsResolver
 from ngmdb.resolvers.nps_datastore import NpsDataStoreResolver
 from ngmdb.resolvers.ogs import OgsOgqCatalogResolver, OgsOgqFileResolver
 from ngmdb.resolvers.scgs import SCGSPublicationsCatalogResolver
