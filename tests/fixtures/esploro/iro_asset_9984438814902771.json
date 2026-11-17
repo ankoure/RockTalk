@@ -1,0 +1,442 @@
+{
+ "esploroAssetForPortalFullAssetPage": {
+  "resourceTypeValue": "other.map",
+  "displaySubTypeInTitle": true,
+  "displayProjectTypeInTitle": true,
+  "title": "Surficial Geologic Map of Benton County, IA",
+  "publicationDetailsLine": "Open file map series (Iowa Geological Survey (2014)), Vol.OFM-21-1",
+  "conferenceDetailsLine": "",
+  "eventDetailsLine": "",
+  "seriesDetailsLine": "Iowa Geological Survey, IIHR-Hydroscience & Engineering, University of Iowa",
+  "etdDetailsLine": "",
+  "date": "10/2021",
+  "description": "",
+  "researchTopics": [],
+  "researchKeywords": [
+   "Benton County"
+  ],
+  "openAccessIndicator": "Yes",
+  "creators": [
+   {
+    "displayName": "Phil Kerr",
+    "nameForSearch": "Kerr Phil",
+    "source": "existingResearcher",
+    "affiliationName": "University of Iowa, Iowa Geological Survey",
+    "affiliationNameList": [
+     "University of Iowa, Iowa Geological Survey"
+    ],
+    "affiliationCode": "01IOWA_INST___2840z2",
+    "isAffiliated": true
+   },
+   {
+    "displayName": "Stephanie Tassier-Surine",
+    "nameForSearch": "Tassier-Surine Stephanie",
+    "source": "existingResearcher",
+    "affiliationName": "University of Iowa, Iowa Geological Survey",
+    "affiliationNameList": [
+     "University of Iowa, Iowa Geological Survey"
+    ],
+    "affiliationCode": "01IOWA_INST___2840z2",
+    "isAffiliated": true
+   },
+   {
+    "displayName": "Daniel Bloch",
+    "source": "existingResearcher",
+    "affiliationName": "University of Iowa, Iowa Geological Survey",
+    "affiliationNameList": [
+     "University of Iowa, Iowa Geological Survey"
+    ],
+    "affiliationCode": "01IOWA_INST___2840z2",
+    "isAffiliated": false
+   },
+   {
+    "displayName": "Greg Brennan",
+    "nameForSearch": "Brennan Greg",
+    "source": "existingResearcher",
+    "affiliationName": "University of Iowa, Iowa Geological Survey",
+    "affiliationNameList": [
+     "University of Iowa, Iowa Geological Survey"
+    ],
+    "affiliationCode": "01IOWA_INST___2840z2",
+    "isAffiliated": true
+   },
+   {
+    "displayName": "Richard Langel",
+    "nameForSearch": "Langel Richard",
+    "source": "existingResearcher",
+    "affiliationName": "University of Iowa, Iowa Geological Survey",
+    "affiliationNameList": [
+     "University of Iowa, Iowa Geological Survey"
+    ],
+    "affiliationCode": "01IOWA_INST___2840z2",
+    "isAffiliated": true
+   },
+   {
+    "displayName": "Huaibao Liu",
+    "nameForSearch": "Liu Huaibao",
+    "source": "existingResearcher",
+    "affiliationName": "University of Iowa, Iowa Geological Survey",
+    "affiliationNameList": [
+     "University of Iowa, Iowa Geological Survey"
+    ],
+    "affiliationCode": "01IOWA_INST___2840z2",
+    "isAffiliated": true
+   },
+   {
+    "displayName": "Ryan Clark",
+    "nameForSearch": "Clark Ryan",
+    "source": "existingResearcher",
+    "affiliationName": "University of Iowa, Iowa Geological Survey",
+    "affiliationNameList": [
+     "University of Iowa, Iowa Geological Survey"
+    ],
+    "affiliationCode": "01IOWA_INST___2840z2",
+    "isAffiliated": true
+   }
+  ],
+  "contributors": [],
+  "grants": [],
+  "relations": [],
+  "isExternalDOI": false,
+  "isExternalHandle": false,
+  "filesMetadata": [
+   {
+    "esploroFileModel": {
+     "fileId": "88895097920002771",
+     "fileOrder": 0,
+     "creationDate": "2024-07-11 12:58:54",
+     "createdBy": "System",
+     "modificationDate": "2024-07-11 12:58:54",
+     "mmsId": "9984438814902771",
+     "repId": "12889550610002771",
+     "label": "2021-11-12_13-11-42_ofm-21-1",
+     "fileOriginalPath": "01IOWA_INST/storage/alma/E1/D3/EC/FC/B1/F9/CC/00/20/20/F0/AA/37/A8/EB/49/2021-11-12_13-11-42_ofm-21-1.pdf",
+     "fileOriginalName": "2021-11-12_13-11-42_ofm-21-1.pdf",
+     "fileExtension": "pdf",
+     "fileMIMEType": "application/pdf",
+     "fileSizeBytes": "34156144",
+     "fileSupplementalEsploro": "no",
+     "fileEmbargoExpiryDateEsploro": "",
+     "inStorage": true,
+     "mid": "13889561670002771"
+    },
+    "haveAccessRight": false,
+    "accessRightStatement": "Open Access",
+    "viewerLink": "https://iro.uiowa.edu/esploro/outputs/map/Surficial-Geologic-Map-of-Benton-County/9984438814902771/filesAndLinks?index=0",
+    "displayName": "2021-11-12_13-11-42_ofm-21-1",
+    "downloadURL": "https://iro.uiowa.edu/view/pdfCoverPage?instCode=01IOWA_INST&filePid=13889561670002771&download=true"
+   }
+  ],
+  "linksMetadata": [],
+  "details": [
+   {
+    "code": "title",
+    "value": "Surficial Geologic Map of Benton County, IA"
+   },
+   {
+    "code": "creatorsDetailsLine",
+    "value": "Phil Kerr - University of Iowa, Iowa Geological Survey$$EStephanie Tassier-Surine - University of Iowa, Iowa Geological Survey$$EDaniel Bloch - University of Iowa, Iowa Geological Survey$$EGreg Brennan - University of Iowa, Iowa Geological Survey$$ERichard Langel - University of Iowa, Iowa Geological Survey$$EHuaibao Liu - University of Iowa, Iowa Geological Survey$$ERyan Clark - University of Iowa, Iowa Geological Survey"
+   },
+   {
+    "code": "esploroAssetModel.resourceType.value",
+    "value": "Map"
+   },
+   {
+    "code": "publicationDetails",
+    "value": "Open file map series (Iowa Geological Survey (2014)), Vol.OFM-21-1"
+   },
+   {
+    "code": "esploroAssetModel.identifiers.doi",
+    "value": "10.25820/map.006647"
+   },
+   {
+    "code": "publisher",
+    "value": "Iowa Geological Survey, IIHR-Hydroscience & Engineering, University of Iowa; Iowa City, Iowa, USA"
+   },
+   {
+    "code": "esploroAssetModel.localFields.localField2",
+    "value": "scale 1:100,000"
+   },
+   {
+    "code": "esploroAssetModel.general.pages",
+    "value": "1 sheet"
+   },
+   {
+    "code": "esploroAssetModel.access.copyright",
+    "value": "Publication of the State of Iowa. This publication is a public record."
+   },
+   {
+    "code": "esploroAssetModel.general.grantsNote",
+    "value": "Supported in part by the U.S. Geological Survey Cooperative Agreement Number G20AC00243 National Cooperative Geologic Mapping Program (STATEMAP). This work was partially supported by a National Science Foundation Award: Improving Undergraduate STEM Education Grant  GP-IMPACT-1600429."
+   },
+   {
+    "code": "esploroAssetModel.general.language",
+    "value": "English"
+   },
+   {
+    "code": "esploroAssetModel.dates.datePublished",
+    "value": "10/2021"
+   },
+   {
+    "code": "esploroAssetModel.general.assetAffiliation",
+    "value": "Iowa Geological Survey; Open File Maps; IIHR--Hydroscience and Engineering"
+   },
+   {
+    "code": "mmsId",
+    "value": "9984438814902771"
+   }
+  ],
+  "sdgs": [],
+  "creatorsDetailsLine": "Phil Kerr - University of Iowa, Iowa Geological Survey$$EStephanie Tassier-Surine - University of Iowa, Iowa Geological Survey$$EDaniel Bloch - University of Iowa, Iowa Geological Survey$$EGreg Brennan - University of Iowa, Iowa Geological Survey$$ERichard Langel - University of Iowa, Iowa Geological Survey$$EHuaibao Liu - University of Iowa, Iowa Geological Survey$$ERyan Clark - University of Iowa, Iowa Geological Survey",
+  "contributorsDetailsLine": "",
+  "grantsDetailsLine": "",
+  "permalink": "https://doi.org/10.25820/map.006647",
+  "thumbnailUrl": "/view/delivery/thumbnail/01IOWA_INST/9984438814902771?calculateAccessRights=true",
+  "pdfFileGSUrl": "https://iro.uiowa.edu/esploro/fulltext/map/Surficial-Geologic-Map-of-Benton-County/9984438814902771?repId=12889550610002771&mId=13889561670002771&institution=01IOWA_INST",
+  "skipAssetFlattening": false,
+  "mmsId": 9984438814902771,
+  "entity": {
+   "mmsId": 9984438814902771,
+   "entityModelValue": "{\n  \"repId\": 12889550610002771,\n  \n  \n  \n  \n  \n  \"resourceType\": \"OTHER_MAP\",\n  \"identifiers\": {\n    \"assetIdentifiers\": {\n      \"DOI\": [\n        \"10.25820/map.006647\"\n      ]\n    }\n  },\n  \"dates\": {\n    \"assetDates\": {\n      \"DATE_PUBLISHED\": {\n        \"dateType\": \"DATE_PUBLISHED\",\n        \"datesList\": [\n          \"202110\"\n        ]\n      }\n    }\n  },\n  \"titles\": {\n    \"titles\": {\n      \"MAIN\": {\n        \"titleType\": \"MAIN\",\n        \"titlesList\": {\n          \"translationMap\": {\n            \"und\": [\n              \"Surficial Geologic Map of Benton County, IA\"\n            ]\n          },\n          \"translatableType\": \"LIST\",\n          \"translationMethod\": \"NOT_TRANSLATED\"\n        },\n        \"subTitlesList\": {\n          \"translationMap\": {\n            \"und\": [\n              \"\"\n            ]\n          },\n          \"translatableType\": \"LIST\",\n          \"translationMethod\": \"NOT_TRANSLATED\"\n        }\n      }\n    }\n  },\n  \n  \"publicationDetails\": {\n    \"title\": \"Open file map series (Iowa Geological Survey (2014))\",\n    \"volume\": \"OFM-21-1\"\n  },\n  \n  \"publisher\": {\n    \"publisherName\": \"Iowa Geological Survey, IIHR-Hydroscience \\u0026 Engineering, University of Iowa\",\n    \"publicationPlace\": [\n      \"Iowa City, Iowa, USA\"\n    ]\n  },\n  \n  \n  \"access\": {\n    \"openAccess\": \"UNKNOWN\",\n    \"copyright\": \"Publication of the State of Iowa. This publication is a public record.\",\n    \"accessRightsPolicyId\": 16510755460002771\n  },\n  \"keywords\": {\n    \"translationMap\": {\n      \"und\": [\n        \"Benton County\"\n      ]\n    },\n    \"translatableType\": \"LIST\",\n    \"translationMethod\": \"NOT_TRANSLATED\"\n  },\n  \n  \n  \n  \n  \n  \"general\": {\n    \n    \n    \n    \n    \"language\": [\n      \"eng\"\n    ],\n    \"pages\": \"1 sheet\",\n    \"assetAffiliation\": [\n      \"01IOWA_INST___2840z2\",\n      \"01IOWA_INST___2840z2d\",\n      \"01IOWA_INST___2840\"\n    ],\n    \"depositStatus\": \"imported\",\n    \"grantsNote\": \"Supported in part by the U.S. Geological Survey Cooperative Agreement Number G20AC00243 National Cooperative Geologic Mapping Program (STATEMAP). This work was partially supported by a National Science Foundation Award: Improving Undergraduate STEM Education Grant  GP-IMPACT-1600429.\"\n  },\n  \"originalRepository\": {\n    \"assetId\": \"9984438814902771\"\n  },\n  \n  \n  \n  \"localFields\": {\n    \"fields\": {\n      \"1\": {\n        \"fieldNumber\": 1\n      },\n      \"2\": {\n        \"fieldNumber\": 2,\n        \"fieldValue\": \"scale 1:100,000\"\n      },\n      \"3\": {\n        \"fieldNumber\": 3\n      },\n      \"4\": {\n        \"fieldNumber\": 4\n      },\n      \"5\": {\n        \"fieldNumber\": 5\n      },\n      \"6\": {\n        \"fieldNumber\": 6\n      }\n    }\n  },\n  \n  \n  \"teachingAndLearning\": {\n    \"mobileCompatibility\": \"UNKNOWN\",\n    \"sourceCodeAvailability\": \"UNKNOWN\"\n  },\n  \"filesModel\": {\n    \"files\": [\n      {\n        \"fileId\": \"88895097920002771\",\n        \"fileOrder\": 0,\n        \"creationDate\": \"2024-07-11 12:58:54\",\n        \"createdBy\": \"System\",\n        \"modificationDate\": \"2024-07-11 12:58:54\",\n        \"mmsId\": \"9984438814902771\",\n        \"repId\": \"12889550610002771\",\n        \"label\": \"2021-11-12_13-11-42_ofm-21-1\",\n        \"fileOriginalPath\": \"01IOWA_INST/storage/alma/E1/D3/EC/FC/B1/F9/CC/00/20/20/F0/AA/37/A8/EB/49/2021-11-12_13-11-42_ofm-21-1.pdf\",\n        \"fileOriginalName\": \"2021-11-12_13-11-42_ofm-21-1.pdf\",\n        \"fileExtension\": \"pdf\",\n        \"fileMIMEType\": \"application/pdf\",\n        \"fileSizeBytes\": \"34156144\",\n        \"fileSupplementalEsploro\": \"no\",\n        \"inStorage\": true,\n        \"mid\": \"13889561670002771\"\n      }\n    ]\n  }\n}",
+   "entityType": "ASSET",
+   "orgFields": {
+    "customerId": 2770,
+    "institutionId": 2771
+   },
+   "modificationHistory": "2024-11-05 06:49:29 41977299220002771;2024-10-08 05:36:24 41486750860002771;2024-09-04 06:27:33 40931436700002771;2024-08-06 05:26:34 40492427700002771;2024-07-12 05:19:25 39853685500002771;2024-07-11 17:58:54 39852351760002771;2023-09-30 05:00:28 33897287520002771;2023-09-29 15:19:41 33893350770002771;2023-09-29 14:15:16 9781379D3AA64975AA3BA9BA502DD2BA.app04.na03.prod.alma.dc04.hosted.exlibrisgroup.com:1801/2EYTCOau3a;2023-07-11 05:00:44 32701363390002771;2023-07-10 21:30:04 142EE54BC1C4C28B952BE31B951A144D.app04.na03.prod.alma.dc04.hosted.exlibrisgroup.com:1801/hxB99GAuEQ;2023-07-07 15:24:27 3CE960EF16849B3977D0C05145C48098.app04.na03.prod.alma.dc04.hosted.exlibrisgroup.com:1801/1vfGJz7XR8;2023-07-07 15:22:30 3CE960EF16849B3977D0C05145C48098.app04.na03.prod.alma.dc04.hosted.exlibrisgroup.com:1801/oe4a22k6Aq;2023-07-06 21:26:25 D50A0C28FE6DFC7859556BBDDCADE686.app02.na03.prod.alma.dc04.hosted.exlibrisgroup.com:1801/qSttlm9fOa;2023-07-06 21:25:27 32651303510002771;2023-07-06 21:23:42 ",
+   "modifiedByJob": 41977299220002771,
+   "creator": "System",
+   "modifiedBy": "System",
+   "createDate": {
+    "year": 2023,
+    "month": 6,
+    "dayOfMonth": 6,
+    "hourOfDay": 21,
+    "minute": 23,
+    "second": 41
+   },
+   "createDateDummy": {
+    "day": 6,
+    "month": 7,
+    "year": 2023,
+    "calendar": {
+     "year": 2023,
+     "month": 6,
+     "dayOfMonth": 6,
+     "hourOfDay": 21,
+     "minute": 23,
+     "second": 41
+    },
+    "dateNeverSet": false,
+    "dateIsKnownError": false
+   },
+   "modificationDate": {
+    "year": 2024,
+    "month": 10,
+    "dayOfMonth": 5,
+    "hourOfDay": 6,
+    "minute": 49,
+    "second": 29
+   },
+   "modificationDateDummy": {
+    "day": 5,
+    "month": 11,
+    "year": 2024,
+    "calendar": {
+     "year": 2024,
+     "month": 10,
+     "dayOfMonth": 5,
+     "hourOfDay": 6,
+     "minute": 49,
+     "second": 29
+    },
+    "dateNeverSet": false,
+    "dateIsKnownError": false
+   },
+   "id": 32651301450002771
+  },
+  "entityModel": {
+   "repId": 12889550610002771,
+   "assessmentProfilesModel": {
+    "assessmentProfilesList": []
+   },
+   "internalNotesModel": {
+    "internalNotes": []
+   },
+   "statusUpdatesModel": {
+    "statusUpdates": []
+   },
+   "communicationsModel": {
+    "communications": []
+   },
+   "metricsModel": {
+    "metricsSourceToTotalCount": {}
+   },
+   "resourceType": "OTHER_MAP",
+   "identifiers": {
+    "assetIdentifiers": {
+     "DOI": [
+      "10.25820/map.006647"
+     ]
+    }
+   },
+   "dates": {
+    "assetDates": {
+     "DATE_PUBLISHED": {
+      "dateType": "DATE_PUBLISHED",
+      "datesList": [
+       "202110"
+      ]
+     }
+    }
+   },
+   "titles": {
+    "titles": {
+     "MAIN": {
+      "titleType": "MAIN",
+      "titlesList": {
+       "translationMap": {
+        "und": [
+         "Surficial Geologic Map of Benton County, IA"
+        ]
+       },
+       "translatableType": "LIST",
+       "translationMethod": "NOT_TRANSLATED"
+      },
+      "subTitlesList": {
+       "translationMap": {
+        "und": [
+         ""
+        ]
+       },
+       "translatableType": "LIST",
+       "translationMethod": "NOT_TRANSLATED"
+      }
+     }
+    }
+   },
+   "descriptions": {
+    "assetDescriptions": {}
+   },
+   "publicationDetails": {
+    "title": "Open file map series (Iowa Geological Survey (2014))",
+    "volume": "OFM-21-1"
+   },
+   "conference": {
+    "audience": []
+   },
+   "publisher": {
+    "publisherName": "Iowa Geological Survey, IIHR-Hydroscience & Engineering, University of Iowa",
+    "publicationPlace": [
+     "Iowa City, Iowa, USA"
+    ]
+   },
+   "series": {},
+   "event": {},
+   "access": {
+    "openAccess": "UNKNOWN",
+    "copyright": "Publication of the State of Iowa. This publication is a public record.",
+    "accessRightsPolicyId": 16510755460002771
+   },
+   "keywords": {
+    "translationMap": {
+     "und": [
+      "Benton County"
+     ]
+    },
+    "translatableType": "LIST",
+    "translationMethod": "NOT_TRANSLATED"
+   },
+   "subjectEsploro": [],
+   "subjectAnzFor": {
+    "subjects": []
+   },
+   "subjectAnzSeo": {
+    "subjects": []
+   },
+   "sdgList": [],
+   "disciplineSummon": [],
+   "general": {
+    "size": [],
+    "format": [],
+    "medium": [],
+    "comments": [],
+    "language": [
+     "eng"
+    ],
+    "pages": "1 sheet",
+    "assetAffiliation": [
+     "01IOWA_INST___2840z2",
+     "01IOWA_INST___2840z2d",
+     "01IOWA_INST___2840"
+    ],
+    "depositStatus": "imported",
+    "grantsNote": "Supported in part by the U.S. Geological Survey Cooperative Agreement Number G20AC00243 National Cooperative Geologic Mapping Program (STATEMAP). This work was partially supported by a National Science Foundation Award: Improving Undergraduate STEM Education Grant  GP-IMPACT-1600429."
+   },
+   "originalRepository": {
+    "assetId": "9984438814902771"
+   },
+   "links": {
+    "links": []
+   },
+   "patent": {},
+   "etd": {
+    "degreeGrantor": [],
+    "degreeDiscipline": [],
+    "citizenshipAuthor": []
+   },
+   "localFields": {
+    "fields": {
+     "1": {
+      "fieldNumber": 1
+     },
+     "2": {
+      "fieldNumber": 2,
+      "fieldValue": "scale 1:100,000"
+     },
+     "3": {
+      "fieldNumber": 3
+     },
+     "4": {
+      "fieldNumber": 4
+     },
+     "5": {
+      "fieldNumber": 5
+     },
+     "6": {
+      "fieldNumber": 6
+     }
+    }
+   },
+   "depositPolicy": {},
+   "geoLocation": {},
+   "teachingAndLearning": {
+    "mobileCompatibility": "UNKNOWN",
+    "sourceCodeAvailability": "UNKNOWN"
+   },
+   "filesModel": {
+    "files": [
+     {
+      "fileId": "88895097920002771",
+      "fileOrder": 0,
+      "creationDate": "2024-07-11 12:58:54",
+      "createdBy": "System",
+      "modificationDate": "2024-07-11 12:58:54",
+      "mmsId": "9984438814902771",
+      "repId": "12889550610002771",
+      "label": "2021-11-12_13-11-42_ofm-21-1",
+      "fileOriginalPath": "01IOWA_INST/storage/alma/E1/D3/EC/FC/B1/F9/CC/00/20/20/F0/AA/37/A8/EB/49/2021-11-12_13-11-42_ofm-21-1.pdf",
+      "fileOriginalName": "2021-11-12_13-11-42_ofm-21-1.pdf",
+      "fileExtension": "pdf",
+      "fileMIMEType": "application/pdf",
+      "fileSizeBytes": "34156144",
+      "fileSupplementalEsploro": "no",
+      "fileEmbargoExpiryDateEsploro": "",
+      "inStorage": true,
+      "mid": "13889561670002771"
+     }
+    ]
+   }
+  }
+ }
+}
