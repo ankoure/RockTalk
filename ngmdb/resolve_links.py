@@ -33,6 +33,7 @@ from ngmdb.resolvers.catalog import SeedRecord
 from ngmdb.resolvers.cgs import CGSCatalogResolver, CGSDocumentResolver
 from ngmdb.resolvers.direct_file import DirectFileResolver
 from ngmdb.resolvers.dogami import DogamiResolver
+from ngmdb.resolvers.doi import follow_doi, is_followable_doi
 from ngmdb.resolvers.fgs import FgsResolver
 from ngmdb.resolvers.generic_html import GenericHtmlResolver
 from ngmdb.resolvers.handle import follow_handle, is_handle
@@ -44,9 +45,8 @@ from ngmdb.resolvers.mbmg import MbmgResolver
 from ngmdb.resolvers.mdeq import MDEQResolver
 from ngmdb.resolvers.mgs import MGSQuadrangleCatalogResolver
 from ngmdb.resolvers.nbmg import NbmgResolver
-from ngmdb.resolvers.nmbgmr import NmbgmrResolver
-from ngmdb.resolvers.doi import follow_doi, is_followable_doi
 from ngmdb.resolvers.nebraska_csd import NebraskaCsdResolver
+from ngmdb.resolvers.nmbgmr import NmbgmrResolver
 from ngmdb.resolvers.nps_datastore import NpsDataStoreResolver
 from ngmdb.resolvers.ogs import OgsOgqCatalogResolver, OgsOgqFileResolver
 from ngmdb.resolvers.scgs import SCGSPublicationsCatalogResolver
