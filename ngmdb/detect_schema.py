@@ -1,0 +1,547 @@
+"""Detect the schema family of an expanded GIS archive and pick its layers.
+
+A downloaded archive may hold several geodatabases, shapefiles, CSV exports,
+basemap layers and topology-error layers. This module turns an expanded
+archive into an inventory of *groups* (one per file geodatabase, GeoPackage,
+personal geodatabase, E00 file or coverage, plus one group for all loose
+shapefile/CSV/DBF files), detects which known schema family each group
+follows, and picks:
+
+* exactly one map-unit polygon layer (never "all layers"),
+* optionally the ContactsAndFaults line layer, and
+* the unit description / lookup table, if the family has one.
+
+The crosswalk below maps each family's source columns onto the canonical
+``map_unit`` columns (see migrations/004_map_unit.sql and issue #3).
+
+Matching is by layer/table name, case-insensitive, ignoring spaces and
+hyphens, and tolerant of prefixes: ``GM_MapUnitPolys`` and
+``Allentown_surficial_MapUnitPolys`` both match ``mapunitpolys``, but
+``CS_CSAMapUnitPolys`` (a cross-section) does not.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pyogrio
+
+
+log = logging.getLogger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Name helpers
+# ---------------------------------------------------------------------------
+
+def normalize_name(name: str) -> str:
+    """Lowercase, drop spaces and hyphens: 'Description of Map Units' -> 'descriptionofmapunits'."""
+    return re.sub(r"[\s\-]+", "", name).lower()
+
+
+def named(sig: str) -> re.Pattern:
+    """Pattern for a table name, optionally behind an underscore-delimited prefix."""
+    return re.compile(rf"^(?P<prefix>.*_)?(?:{sig})$")
+
+
+# Topology-error layers (T_1_DirtyAreas, ...), annotation feature classes,
+# correlation-of-map-units and cross-section feature classes.
+_AUX_LAYER = re.compile(
+    r"^t_\d+_"                       # ArcGIS topology errors
+    r"|anno\d*$"                     # annotation
+    r"|(?:^|_)cmu"                   # correlation of map units (CMUMapUnitPolys, COMU_...)
+    r"|(?:^|_)cs[a-z]?(?:_|mapunitpolys|contactsandfaults|cartographiclines|orientationpoints)"
+)
+
+# Basemap / reference data: matched against every path component of the
+# group (gdb name, folders, file stem) and against layer names.
+# Word-ish boundaries so 'Geodatabase' does not match 'base'.
+_BASEMAP = re.compile(
+    r"(?:^|[_\W\d])(?:basemap|base|topo|topographic|hillshade|hillshd)(?:[_\W\d]|$)"
+    r"|^vector_",
+    re.IGNORECASE,
+)
+
+
+def is_auxiliary_layer(name: str) -> bool:
+    return bool(_AUX_LAYER.search(normalize_name(name)))
+
+
+def is_basemap_name(name: str) -> bool:
+    return bool(_BASEMAP.search(name))
+
+
+# ---------------------------------------------------------------------------
+# Crosswalk
+# ---------------------------------------------------------------------------
+
+# Canonical map_unit columns a family's unit table can feed.
+CANONICAL_COLUMNS = (
+    "unit_code", "name", "full_name", "age_text", "description",
+    "hierarchy_key", "geomaterial", "geomaterial_confidence", "paragraph_style",
+)
+
+_GEMS_DMU_COLUMNS = {
+    "unit_code": "MapUnit",
+    "name": "Name",
+    "full_name": "FullName",
+    "age_text": "Age",
+    "description": "Description",
+    "hierarchy_key": "HierarchyKey",
+    "geomaterial": "GeoMaterial",
+    "geomaterial_confidence": "GeoMaterialConfidence",
+    "paragraph_style": "ParagraphStyle",
+}
+
+
+@dataclass(frozen=True)
+class Family:
+    """One schema family's detection signature and crosswalk."""
+
+    name: str
+    # Every pattern must match some layer/table name in the group.
+    requires: tuple[re.Pattern, ...]
+    # Pattern for the map-unit polygon layer.
+    polygon: re.Pattern
+    # Column(s) that must exist on the polygon layer (any one, case-insensitive).
+    polygon_columns: tuple[str, ...] = ()
+    # Non-spatial unit description / lookup table, if the family has one.
+    unit_table: re.Pattern | None = None
+    description_source: str | None = None
+    # canonical column -> source column, or a tuple of source columns joined with '; '.
+    columns: dict = field(default_factory=dict)
+    # Column on the polygon layer that carries the unit code.
+    unit_column: str | None = None
+
+
+_MUP = named("mapunitpolys")
+_DMU = named("descriptionofmapunits")
+
+# Order matters: the first family whose signature matches wins.
+FAMILIES: tuple[Family, ...] = (
+    Family(
+        name="gems",
+        requires=(_MUP, _DMU, named("geomaterialdict")),
+        polygon=_MUP,
+        unit_table=_DMU,
+        description_source="gems_dmu",
+        columns=_GEMS_DMU_COLUMNS,
+        unit_column="MapUnit",
+    ),
+    Family(
+        name="ncgmp09",
+        requires=(_MUP, _DMU, named("standardlithology")),
+        polygon=_MUP,
+        unit_table=_DMU,
+        description_source="gems_dmu",
+        columns={
+            **_GEMS_DMU_COLUMNS,
+            "geomaterial": "GeneralLithology",
+            "geomaterial_confidence": "GeneralLithologyConfidence",
+        },
+        unit_column="MapUnit",
+    ),
+    # GeMS-shaped but missing the GeoMaterialDict / StandardLithology tables
+    # (early GeMS drafts and partial exports). The DMU is still authoritative.
+    Family(
+        name="gems_partial",
+        requires=(_MUP, _DMU),
+        polygon=_MUP,
+        unit_table=_DMU,
+        description_source="gems_dmu",
+        columns=_GEMS_DMU_COLUMNS,
+        unit_column="MapUnit",
+    ),
+    # NPS Geologic Resources Inventory: <park>glg polygons + <park>unit table.
+    Family(
+        name="nps_gri",
+        requires=(named("[a-z]{4}glg"), named("[a-z]{4}unit")),
+        polygon=named("[a-z]{4}glg"),
+        unit_table=named("[a-z]{4}unit"),
+        description_source="lookup_table",
+        columns={
+            "unit_code": "GLG_SYM",
+            "name": "GLG_NAME",
+            "age_text": "AGE_TEXT",
+            "geomaterial": "MJ_LITH",
+        },
+        unit_column="GLG_SYM",
+    ),
+    # Utah Geological Survey: *_GeologicUnits + *_GeoUnitsAttributes.csv.
+    Family(
+        name="ugs",
+        requires=(named("geologicunits"), named("geounitsattributes")),
+        polygon=named("geologicunits"),
+        unit_table=named("geounitsattributes"),
+        description_source="lookup_table",
+        columns={
+            "unit_code": "UnitSymbol",
+            "name": "UnitName",
+            "age_text": "Age_Strat",
+            "description": "Description",
+            "geomaterial": ("Composition", "Genesis"),
+        },
+        unit_column="UnitSymbol",
+    ),
+    # Montana BMG: MapUnitPolys carrying the description as attributes.
+    Family(
+        name="mbmg",
+        requires=(_MUP,),
+        polygon=_MUP,
+        polygon_columns=("MapUnitNam", "MapUnitDes"),
+        unit_column="MapUnit",
+    ),
+    # South Dakota GS: <Quad>_Geology.
+    Family(
+        name="sdgs",
+        requires=(named("geology"),),
+        polygon=named("geology"),
+        polygon_columns=("Formation_Symbol",),
+        unit_column="Formation_Symbol",
+    ),
+    # DOGAMI legacy: map_polygons.
+    Family(
+        name="dogami_legacy",
+        requires=(named("map_polygons"),),
+        polygon=named("map_polygons"),
+        polygon_columns=("UNIT",),
+        unit_column="UNIT",
+    ),
+    # USGS legacy ARC/INFO: <name>_polygons with only PTYPE.
+    Family(
+        name="usgs_arcinfo",
+        requires=(named(r"\w*polygons|pal"),),
+        polygon=named(r"\w*polygons|pal"),
+        polygon_columns=("PTYPE",),
+        unit_column="PTYPE",
+    ),
+)
+
+FAMILY_BY_NAME = {f.name: f for f in FAMILIES}
+
+_CONTACTS = named("contactsandfaults")
+
+
+# ---------------------------------------------------------------------------
+# Inventory
+# ---------------------------------------------------------------------------
+
+# Container kinds, best first. Shapefile DBF text is capped at 254 chars,
+# so a geodatabase/GeoPackage beats the loose shapefile export.
+CONTAINER_RANK = {"gdb": 5, "gpkg": 4, "pgeo": 4, "loose": 2, "e00": 1, "coverage": 1}
+
+LOOSE_VECTOR_EXTS = {".shp", ".geojson", ".json", ".kml", ".tab"}
+TABLE_EXTS = {".csv", ".dbf"}
+
+
+@dataclass
+class Layer:
+    path: Path              # what to hand pyogrio (gdb dir, .shp, .csv, ...)
+    layer: str | None       # pyogrio layer name; None for single-layer files
+    name: str               # name used for matching (layer name or file stem)
+    geom_type: str | None   # None for non-spatial tables
+    fields: tuple[str, ...] = ()
+    feature_count: int = -1
+
+    @property
+    def is_table(self) -> bool:
+        return self.geom_type is None
+
+    @property
+    def is_polygon(self) -> bool:
+        return bool(self.geom_type) and "polygon" in self.geom_type.lower()
+
+    def has_column(self, col: str) -> bool:
+        return col.lower() in {f.lower() for f in self.fields}
+
+    def label(self) -> str:
+        return self.layer or self.path.name
+
+
+@dataclass
+class Group:
+    kind: str               # key of CONTAINER_RANK
+    path: Path              # gdb dir / gpkg file / loose root
+    layers: list[Layer]
+    origin: object = None   # caller's tag, e.g. the FileReference row it came from
+
+
+@dataclass
+class Selection:
+    group: Group
+    family: Family | None
+    polygon: Layer
+    contacts: Layer | None
+    unit_table: Layer | None
+
+
+class UnsupportedFormat(Exception):
+    """The archive holds data we know about but cannot read here."""
+
+
+def is_file_gdb(p: Path) -> bool:
+    """A real File GDB directory, not a folder that merely ends in '.gdb'.
+
+    The PA Allentown release nests ``X.gdb/X.gdb/``; only the inner one holds
+    ``*.gdbtable`` files.
+    """
+    return p.is_dir() and p.suffix.lower() == ".gdb" and any(p.glob("*.gdbtable"))
+
+
+def is_coverage(p: Path) -> bool:
+    """ArcInfo binary coverage directory (AVCBin)."""
+    return p.is_dir() and ((p / "arc.adf").exists() or (p / "pal.adf").exists())
+
+
+def _rel_parts(p: Path, root: Path) -> tuple[str, ...]:
+    try:
+        return p.relative_to(root).parts
+    except ValueError:
+        return p.parts
+
+
+def _in_basemap(p: Path, root: Path) -> bool:
+    return any(is_basemap_name(Path(part).stem) for part in _rel_parts(p, root))
+
+
+def _geom(geom_type) -> str | None:
+    return None if geom_type is None or str(geom_type).lower() == "none" else str(geom_type)
+
+
+def _layer_info(path: Path, layer: str | None, name: str, geom_type) -> Layer:
+    geom = _geom(geom_type)
+    fields: tuple[str, ...] = ()
+    count = -1
+    try:
+        info = pyogrio.read_info(path, layer=layer)
+        fields = tuple(str(f) for f in info["fields"])
+        count = int(info["features"])
+    except Exception as e:  # unreadable layer: keep it, it just can't win on counts
+        log.debug("read_info failed for %s:%s: %s", path, layer, e)
+    return Layer(path=path, layer=layer, name=name, geom_type=geom, fields=fields,
+                 feature_count=count)
+
+
+def _multi_layer_group(kind: str, path: Path) -> Group:
+    layers = [
+        _layer_info(path, str(name), str(name), gt)
+        for name, gt in pyogrio.list_layers(path)
+    ]
+    return Group(kind=kind, path=path, layers=layers)
+
+
+def _loose_group(root: Path, skip_dirs: list[Path]) -> Group | None:
+    layers: list[Layer] = []
+    for p in sorted(root.rglob("*")):
+        if not p.is_file() or any(d in p.parents for d in skip_dirs):
+            continue
+        if _in_basemap(p, root):
+            continue
+        ext = p.suffix.lower()
+        if ext in LOOSE_VECTOR_EXTS:
+            try:
+                info = pyogrio.read_info(p)
+            except Exception as e:
+                log.debug("unreadable %s: %s", p, e)
+                continue
+            layers.append(Layer(path=p, layer=None, name=p.stem,
+                                geom_type=_geom(info.get("geometry_type")),
+                                fields=tuple(str(f) for f in info["fields"]),
+                                feature_count=int(info["features"])))
+        elif ext == ".csv":
+            layers.append(Layer(path=p, layer=None, name=p.stem, geom_type=None,
+                                fields=_csv_header(p)))
+        elif ext == ".dbf" and not p.with_suffix(".shp").exists() \
+                and not p.with_suffix(".SHP").exists():
+            layers.append(_layer_info(p, None, p.stem, None))
+    return Group(kind="loose", path=root, layers=layers) if layers else None
+
+
+def _csv_header(p: Path) -> tuple[str, ...]:
+    """Column names from the first line that looks like a header (>1 column)."""
+    import csv
+    with open(p, "rb") as fh:
+        for _ in range(10):
+            line = fh.readline().decode("utf-8-sig", errors="replace")
+            if not line:
+                break
+            cols = [c.strip() for c in next(csv.reader([line]), [])]
+            if sum(1 for c in cols if c) > 1:
+                return tuple(cols)
+    return ()
+
+
+def inventory(root: Path, workdir: Path | None = None) -> list[Group]:
+    """Inventory every readable container under an expanded archive root.
+
+    Basemap geodatabases/folders (``VECTOR_*``, ``*basemap*``, ``topo``,
+    ``hillshade``) are dropped here. Personal geodatabases (.mdb) need a GDAL
+    with the PGeo driver; if none is available they are converted with a
+    system ``ogr2ogr`` into ``workdir``, else :class:`UnsupportedFormat` is
+    raised when nothing else in the archive is readable.
+    """
+    root = Path(root)
+    if root.is_file():
+        ext = root.suffix.lower()
+        if ext == ".gpkg":
+            return [_multi_layer_group("gpkg", root)]
+        if ext == ".e00":
+            return [_multi_layer_group("e00", root)]
+        if ext in LOOSE_VECTOR_EXTS:
+            g = _loose_group(root.parent, [])
+            return [Group("loose", root.parent, [l for l in g.layers if l.path == root])] if g else []
+        return []
+
+    if is_file_gdb(root):
+        return [_multi_layer_group("gdb", root)]
+    if is_coverage(root):
+        return [_multi_layer_group("coverage", root)]
+
+    groups: list[Group] = []
+    container_dirs: list[Path] = []
+    unsupported: list[str] = []
+
+    for p in sorted(root.rglob("*")):
+        if any(d in p.parents for d in container_dirs):
+            continue
+        ext = p.suffix.lower()
+        if is_file_gdb(p) or is_coverage(p):
+            container_dirs.append(p)
+            if _in_basemap(p, root):
+                log.info("skipping basemap container %s", p.name)
+                continue
+            kind = "gdb" if ext == ".gdb" else "coverage"
+            try:
+                groups.append(_multi_layer_group(kind, p))
+            except Exception as e:
+                log.warning("cannot open %s: %s", p, e)
+        elif p.is_file() and ext in (".gpkg", ".e00") and not _in_basemap(p, root):
+            try:
+                groups.append(_multi_layer_group(ext[1:], p))
+            except Exception as e:
+                log.warning("cannot open %s: %s", p, e)
+        elif p.is_file() and ext in (".mdb", ".accdb") and not _in_basemap(p, root):
+            g = _open_pgeo(p, workdir or p.parent)
+            if g is None:
+                unsupported.append(p.name)
+            else:
+                groups.append(g)
+
+    loose = _loose_group(root, container_dirs)
+    if loose:
+        groups.append(loose)
+
+    if not groups and unsupported:
+        raise UnsupportedFormat(
+            "ESRI personal geodatabase needs GDAL with the PGeo driver "
+            f"(not in the pyogrio wheel; install system GDAL/ogr2ogr): {', '.join(unsupported)}"
+        )
+    return groups
+
+
+def _open_pgeo(mdb: Path, workdir: Path) -> Group | None:
+    import shutil
+    import subprocess
+
+    if "PGeo" in pyogrio.list_drivers():
+        return _multi_layer_group("pgeo", mdb)
+    ogr2ogr = shutil.which("ogr2ogr")
+    if not ogr2ogr:
+        log.warning("no PGeo driver and no ogr2ogr; cannot read %s", mdb.name)
+        return None
+    out = Path(workdir) / (mdb.stem + "_pgeo.gpkg")
+    # Argument list, no shell: archive member names are untrusted.
+    res = subprocess.run([ogr2ogr, "-f", "GPKG", str(out), str(mdb)],
+                         capture_output=True, text=True, timeout=600)
+    if res.returncode != 0 or not out.exists():
+        log.warning("ogr2ogr PGeo conversion failed for %s: %s", mdb.name, res.stderr[-500:])
+        return None
+    g = _multi_layer_group("pgeo", out)
+    return g
+
+
+# ---------------------------------------------------------------------------
+# Detection and selection
+# ---------------------------------------------------------------------------
+
+def _matching(layers: list[Layer], pat: re.Pattern) -> list[Layer]:
+    return [l for l in layers if pat.match(normalize_name(l.name))]
+
+
+def _rank_match(l: Layer, pat: re.Pattern) -> tuple:
+    """Prefer the plain name, then GM_ prefix, then non-auxiliary, then most features."""
+    n = normalize_name(l.name)
+    m = pat.match(n)
+    exact = bool(m) and m.group("prefix") is None
+    return (exact, n.startswith("gm_"), not is_auxiliary_layer(l.name), l.feature_count)
+
+
+def _best(layers: list[Layer], pat: re.Pattern) -> Layer | None:
+    hits = _matching(layers, pat)
+    return max(hits, key=lambda l: _rank_match(l, pat)) if hits else None
+
+
+def detect_family(group: Group) -> Family | None:
+    for fam in FAMILIES:
+        if not all(_matching(group.layers, pat) for pat in fam.requires):
+            continue
+        poly = _best([l for l in group.layers if l.is_polygon], fam.polygon)
+        if poly is None:
+            continue
+        if fam.polygon_columns and not any(poly.has_column(c) for c in fam.polygon_columns):
+            continue
+        if fam.unit_table is not None and _best(
+                [l for l in group.layers if l.is_table], fam.unit_table) is None:
+            continue
+        return fam
+    return None
+
+
+# Name hints for the fallback when no family is detected.
+_POLY_HINT = re.compile(
+    r"mapunit|geolog|geo_?unit|glg|formation|surficial|bedrock|lithol|unit|poly|pal$"
+)
+
+
+def _fallback_polygon(group: Group) -> Layer | None:
+    cands = [
+        l for l in group.layers
+        if l.geom_type and not is_auxiliary_layer(l.name) and not is_basemap_name(l.name)
+        and l.feature_count != 0
+    ]
+    if not cands:
+        return None
+    polys = [l for l in cands if l.is_polygon] or cands
+    return max(polys, key=lambda l: (bool(_POLY_HINT.search(normalize_name(l.name))),
+                                     l.feature_count))
+
+
+def select(groups: list[Group], with_contacts: bool = False) -> Selection | None:
+    """Pick the best group and, within it, one polygon layer (+ unit table).
+
+    Groups with a detected family beat groups without one; then the
+    container rank (gdb > gpkg > loose shapefiles); then polygon count.
+    """
+    candidates: list[tuple[tuple, Selection]] = []
+    for g in groups:
+        fam = detect_family(g)
+        if fam:
+            poly = _best([l for l in g.layers if l.is_polygon], fam.polygon)
+            table = _best([l for l in g.layers if l.is_table], fam.unit_table) \
+                if fam.unit_table is not None else None
+        else:
+            poly = _fallback_polygon(g)
+            table = None
+        if poly is None:
+            continue
+        contacts = _best([l for l in g.layers if l.geom_type and not l.is_polygon],
+                         _CONTACTS) if with_contacts else None
+        fam_rank = len(FAMILIES) - FAMILIES.index(fam) if fam else 0
+        key = (fam_rank, CONTAINER_RANK.get(g.kind, 0), poly.feature_count)
+        candidates.append((key, Selection(g, fam, poly, contacts, table)))
+    if not candidates:
+        return None
+    return max(candidates, key=lambda c: c[0])[1]
