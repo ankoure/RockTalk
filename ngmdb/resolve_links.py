@@ -36,6 +36,7 @@ from ngmdb.resolvers.dggs import DggsResolver
 from ngmdb.resolvers.direct_file import DirectFileResolver
 from ngmdb.resolvers.dogami import DogamiResolver
 from ngmdb.resolvers.doi import follow_doi, is_followable_doi
+from ngmdb.resolvers.dspace7 import DSpace7Resolver
 from ngmdb.resolvers.fgs import FgsResolver
 from ngmdb.resolvers.generic_html import GenericHtmlResolver
 from ngmdb.resolvers.handle import follow_handle, is_handle
@@ -76,11 +77,15 @@ log = logging.getLogger("resolve_links")
 # followed first (see resolve_once): they redirect into one of these other
 # hosts. Other DOIs reach the chain unfollowed, so resolvers can claim
 # their own prefixes (e.g. UsgsPubsResolver maps 10.3133 DOIs to an
-# indexId without a request).
+# indexId without a request). A handle whose prefix a resolver in
+# HANDLE_RESOLVERS knows is not followed either.
+DSPACE7 = DSpace7Resolver()
+
 RESOLVERS = [
     UnobtainableResolver(),
     ArcGISItemResolver(),
     ArcGISRestResolver(),
+    DSPACE7,
     ScienceBaseResolver(),
     AZGSResolver(),
     NpsDataStoreResolver(),
@@ -121,6 +126,10 @@ CATALOG_RESOLVERS = [
     SCGSPublicationsCatalogResolver(),
     CGSCatalogResolver(),
 ]
+
+
+# Resolvers that accept hdl.handle.net URLs directly (by handle prefix).
+HANDLE_RESOLVERS = [DSPACE7]
 
 
 def iter_unresolved_pages(conn, after_id=None, batch_size=500):
@@ -276,8 +285,10 @@ def resolve_once(engine, after_id=None, batch_size=500):
         for page_id, url in pages:
             last_id = page_id
             target_url = url
+            # Handles a resolver knows by prefix skip the redirect.
+            claimed = any(r.matches(target_url) for r in HANDLE_RESOLVERS)
             follow = (
-                follow_handle if is_handle(target_url)
+                follow_handle if is_handle(target_url) and not claimed
                 else follow_doi if is_followable_doi(target_url)
                 else None
             )
