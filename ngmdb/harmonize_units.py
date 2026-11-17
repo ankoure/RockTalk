@@ -1,6 +1,6 @@
 """Harmonise map_unit lithology (GeMS GeoMaterial) and age (ICS, Ma) - issue #12.
 
-Fills the columns added by migrations/011_harmonize_map_unit.sql. See
+Fills the columns added by migrations/014_harmonize_map_unit.sql. See
 ngmdb/harmonize/ for the vocabularies and rules.
 
 Run:

@@ -6,7 +6,7 @@
 * :mod:`harmonize.llm`: Claude classifier for prose-only units.
 
 :func:`harmonize_unit` maps one ``map_unit`` row to the columns added by
-migrations/011_harmonize_map_unit.sql.
+migrations/014_harmonize_map_unit.sql.
 """
 
 from __future__ import annotations

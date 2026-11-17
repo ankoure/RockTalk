@@ -1,0 +1,4 @@
+ngmdb_id,url,anchor_text,evidence
+108995,https://www.gsa.state.al.us/img/Geological/Quads/QS70/QS70_Plate.pdf,Publication,"No NGMDB link. GSA geo_maps.json entry QS70 'Geology of the Ashville 7.5-Minute Quadrangle' (series Quadrangle Map Series 70); GIS listed as QS.txt 'under construction' (checked 2026-11-17)"
+110530,https://www.gsa.state.al.us/img/Geological/Quads/QS72/QS72_Plate1.pdf,Plate 1,"No NGMDB link. GSA geo_maps.json entry QS72 'Geology of the Glencoe 7.5-Minute Quadrangle' (series Quadrangle Map Series 72); GIS listed as QS.txt 'under construction' (checked 2026-11-17)"
+110530,https://www.gsa.state.al.us/img/Geological/Quads/QS72/QS72_Plate2.pdf,Plate 2,"QS72 explanation plate from the same geo_maps.json entry"

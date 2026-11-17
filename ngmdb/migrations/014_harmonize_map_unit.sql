@@ -1,4 +1,4 @@
--- 011_harmonize_map_unit.sql
+-- 014_harmonize_map_unit.sql
 -- Controlled lithology (GeMS GeoMaterial) and numeric age per map unit
 -- (issue #12), filled by ngmdb/harmonize_units.py.
 --
@@ -50,17 +50,7 @@ CREATE OR REPLACE VIEW map_unit_best AS
 SELECT DISTINCT ON (dataset_id, unit_code_norm) *
   FROM map_unit
  WHERE unit_code_norm IS NOT NULL
- ORDER BY dataset_id, unit_code_norm,
-          CASE description_source
-              WHEN 'gems_dmu'      THEN 0
-              WHEN 'lookup_table'  THEN 1
-              WHEN 'attribute'     THEN 2
-              WHEN 'fgdc_metadata' THEN 3
-              WHEN 'pdf_text'      THEN 4
-              WHEN 'llm_extracted' THEN 5
-              WHEN 'pdf_ocr'       THEN 6
-              ELSE 7
-          END;
+ ORDER BY dataset_id, unit_code_norm, map_unit_source_rank(description_source);
 
 COMMENT ON COLUMN map_unit.geomaterial_std IS 'GeMS GeoMaterial term (issue #12)';
 COMMENT ON COLUMN map_unit.age_max_ma IS 'Oldest age bound, Ma (ICS chart)';

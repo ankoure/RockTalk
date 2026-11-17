@@ -7,6 +7,7 @@ page status (resolve_status + reason) is recorded.
 import pytest
 
 import resolve_links
+from ngmdb.resolvers import arcgis_item
 from ngmdb.resolvers.base import FileCandidate
 from ngmdb.resolvers.generic_html import GenericHtmlResolver
 from ngmdb.resolvers.sniff import ContentTypeSniffer
@@ -24,7 +25,6 @@ def generic(monkeypatch):
     monkeypatch.setattr(GenericHtmlResolver, "resolve", fake_generic)
     # The sniffer would HEAD extensionless URLs; make it pass them on.
     monkeypatch.setattr(ContentTypeSniffer, "resolve", lambda self, url: iter(()))
-    monkeypatch.setattr(resolve_links, "check_arcgis_item", lambda item_id, session: None)
     return calls
 
 
@@ -52,7 +52,9 @@ def test_blocked_shared_page_reports_the_block(generic, monkeypatch):
 
 
 def test_hand_listed_generic_page_is_shared_with_one_record(generic):
-    out = resolve_links.resolve_page("https://www.gsa.state.al.us/gsa/geologic/mapping", 1)
+    out = resolve_links.resolve_page(
+        "https://www.deq.nc.gov/about/divisions/energy-mineral-and-land-resources/"
+        "nc-geological-survey/ncgs-publications", 1)
     assert out.status == "needs_catalog_match" and out.candidates == []
 
 
@@ -75,11 +77,36 @@ def test_login_wall_wins_over_shared(generic):
 
 
 def test_dead_arcgis_item_recorded(generic, monkeypatch):
-    monkeypatch.setattr(resolve_links, "check_arcgis_item",
-                        lambda item_id, session: Outcome("dead_link", f"ArcGIS item {item_id} gone"))
+    # WVGES's "GIS data" link, shared by 35 records (#10).
+    monkeypatch.setattr(arcgis_item, "_get", lambda url, params: {"error": {
+        "code": 400, "messageCode": "CONT_0001",
+        "message": "Item does not exist or is inaccessible."}})
     out = resolve_links.resolve_page(
         "https://experience.arcgis.com/experience/9cbdcc9d316d462cbc6c8c6714c8570d", 35)
-    assert out.status == "dead_link" and generic == []
+    assert (out.status, out.http_status) == ("dead_link", 400)
+    assert "does not exist" in out.error and generic == []
+
+
+NJ_ITEM = "https://njdep.maps.arcgis.com/home/item.html?id=87b001bf832c46a58e554077324fda81"
+
+
+def test_document_link_to_landing_page_is_followed(generic, monkeypatch):
+    monkeypatch.setattr(arcgis_item, "fetch_item", lambda item_id: {
+        "id": item_id, "type": "Document Link",
+        "url": "https://www.nj.gov/dep/njgs/geodata/dgs99-3.htm"})
+    out = resolve_links.resolve_page(NJ_ITEM, 2)
+    assert out.status == "resolved"
+    assert [c.url for c in out.candidates] == ["https://www.nj.gov/dep/njgs/geodata/dgs99-3.htma.zip"]
+    assert out.resolved_url == "https://www.nj.gov/dep/njgs/geodata/dgs99-3.htm"
+    assert out.chain[0] == {"step": "arcgis_document_link",
+                            "url": "https://www.nj.gov/dep/njgs/geodata/dgs99-3.htm"}
+
+
+def test_document_link_loop_is_cut_off(generic, monkeypatch):
+    monkeypatch.setattr(arcgis_item, "fetch_item", lambda item_id: {
+        "id": item_id, "type": "Document Link", "url": NJ_ITEM})
+    out = resolve_links.resolve_page(NJ_ITEM, 1)
+    assert out.status == "unreachable" and "resolver hops" in out.error
 
 
 def test_unresolvable_page_recorded(generic, monkeypatch):

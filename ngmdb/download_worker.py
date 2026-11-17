@@ -5,14 +5,23 @@ to a temp file, computes SHA-256, uploads to S3, and flips the row to
 status='downloaded' (or 'failed'). Dedupes by checksum: if two URLs
 produce identical bytes, both rows point at the same S3 object.
 
-ArcGIS service rows are deferred until a dedicated downloader branch
-lands — see plan step 8.
+ArcGIS layer rows (file_type='arcgis_service', `.../FeatureServer/<id>`)
+are exported to GeoJSON. A service-level row (no layer id, left by older
+resolver runs) is expanded into one pending row per layer and table,
+linked to the same pages, and marked skipped with an `expanded:` reason.
 
 Files over MAX_DOWNLOAD_BYTES (env, default 4 GiB) are not fetched: the row
 goes to status='deferred_large' with the size in last_error/file_size, so a
 later pass with a bigger cap or a different machine can pick them up (e.g.
 USGS DR-1210's 10.7 GB full database). The size comes from Content-Length
 when the server sends it; otherwise the stream is cut off at the cap.
+
+For a deferred zip, the member list is still read from its central
+directory with HTTP Range requests (remote_zip.py, 1-3 requests) and
+stored in archive_member with source='remote', so sidecar unit
+descriptions inside it can be found without the download (#5). Set
+REMOTE_MANIFEST=0 to turn that off. `remote_zip.py URL --sidecars --out DIR`
+fetches just those members.
 """
 
 import hashlib
@@ -20,6 +29,7 @@ import logging
 import os
 import re
 import tempfile
+import uuid
 from datetime import datetime, timezone
 from urllib.parse import unquote, urlparse
 
@@ -27,9 +37,15 @@ import boto3
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
-from ngmdb.arcgis_export import NotALayerUrl, export_layer_geojson, is_layer_url
+import remote_zip
+from ngmdb.arcgis_export import (
+    NotALayerUrl,
+    export_layer_geojson,
+    is_layer_url,
+    service_layer_urls,
+)
 from ngmdb.resolvers.http import session
-from ngmdb.triage import classify_exception
+from ngmdb.triage import EXPANDED_PREFIX, classify_exception
 
 
 load_dotenv()
@@ -41,6 +57,7 @@ CHUNK = 1024 * 1024
 REQUEST_TIMEOUT = (15, 120)  # (connect, read) seconds
 MAX_ATTEMPTS = 3
 MAX_DOWNLOAD_BYTES = int(os.getenv("MAX_DOWNLOAD_BYTES", str(4 * 1024**3)))
+REMOTE_MANIFEST = os.getenv("REMOTE_MANIFEST", "1") not in ("0", "false", "no")
 
 
 class TooLarge(Exception):
@@ -226,6 +243,35 @@ def _mark_deferred_large(conn, row_id, err):
     )
 
 
+def _looks_like_zip(url, file_type):
+    ft = (file_type or "").lower().lstrip(".")
+    return ft == "zip" or urlparse(url).path.lower().endswith(".zip")
+
+
+def _record_remote_manifest(engine, row_id, url, file_type):
+    """List a deferred zip's members via Range reads into archive_member."""
+    if not (REMOTE_MANIFEST and _looks_like_zip(url, file_type)):
+        return
+    try:
+        members = remote_zip.list_members(url, session())
+    except Exception as e:  # no Range support, not a zip, ...: just no manifest
+        log.info("no remote manifest for %s: %s", url, e)
+        return
+    with engine.begin() as conn:
+        conn.execute(text("DELETE FROM archive_member WHERE filereference_id = :id"),
+                     {"id": row_id})
+        for m in members:
+            conn.execute(text("""
+                INSERT INTO archive_member
+                    (filereference_id, path, size, compressed_size, kind, source)
+                VALUES (:id, :path, :size, :csize, :kind, 'remote')
+                ON CONFLICT (filereference_id, path) DO NOTHING
+            """), {"id": row_id, "path": m.path[:2048], "size": m.size,
+                   "csize": m.compressed_size, "kind": m.kind})
+    log.info("remote manifest for %s: %d members, %d sidecar candidates",
+             url, len(members), len(remote_zip.sidecar_members(members)))
+
+
 def _existing_by_checksum(conn, checksum):
     row = conn.execute(
         text("""
@@ -239,14 +285,54 @@ def _existing_by_checksum(conn, checksum):
     return row
 
 
+def _queue_layer(conn, service_row_id, layer_url):
+    """Insert a pending row for one layer of a service row, inheriting its
+    page, resolver and catalog key, and link it to all of its pages."""
+    conn.execute(
+        text("""
+            INSERT INTO filereference
+                (id, url, source_page_id, file_type, resolver, catalog_key, status)
+            SELECT :id, :url, source_page_id, 'arcgis_service', resolver, catalog_key, 'pending'
+              FROM filereference WHERE id = :service_id
+            ON CONFLICT (url) DO NOTHING
+        """),
+        {"id": str(uuid.uuid4()), "url": layer_url, "service_id": service_row_id},
+    )
+    conn.execute(
+        text("""
+            INSERT INTO page_filereference (page_id, filereference_id)
+            SELECT pf.page_id, f.id
+              FROM page_filereference pf
+              JOIN filereference f ON f.url = :url
+             WHERE pf.filereference_id = :service_id
+            ON CONFLICT DO NOTHING
+        """),
+        {"url": layer_url, "service_id": service_row_id},
+    )
+
+
+def _expand_service(engine, row_id, url, attempts):
+    """Replace a service-level row with one pending row per layer."""
+    try:
+        layers = service_layer_urls(url)
+    except Exception as e:
+        log.warning("arcgis layer enumeration failed %s: %s", url, e)
+        with engine.begin() as conn:
+            _mark_failed(conn, row_id, e, attempts, url)
+        return
+    with engine.begin() as conn:
+        if not layers:
+            _mark_skipped(conn, row_id, "webmap_only: ArcGIS service has no queryable layers")
+            return
+        for layer in layers:
+            _queue_layer(conn, row_id, layer)
+        _mark_skipped(conn, row_id, f"{EXPANDED_PREFIX} {len(layers)} layer row(s) queued")
+    log.info("expanded arcgis service %s into %d layer row(s)", url, len(layers))
+
+
 def _handle_arcgis(engine, s3, bucket, row_id, url, page_id, attempts):
     if not is_layer_url(url):
-        # Service-level URLs (no layer id) need per-layer enumeration
-        # that hasn't been implemented yet. Mark skipped so they don't
-        # churn through retries.
-        with engine.begin() as conn:
-            _mark_skipped(conn, row_id, "service-level ArcGIS URL; layer enumeration not implemented")
-        log.info("skipped arcgis service-level %s", url)
+        _expand_service(engine, row_id, url, attempts)
         return
 
     tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".geojson")
@@ -329,6 +415,7 @@ def process_one(engine, s3, bucket):
         log.info("deferred %s: %s", url, e)
         with engine.begin() as conn:
             _mark_deferred_large(conn, row_id, e)
+        _record_remote_manifest(engine, row_id, url, file_type)
     except Exception as e:
         log.warning("failed %s: %s", url, e)
         with engine.begin() as conn:

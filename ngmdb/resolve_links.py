@@ -19,6 +19,9 @@ Before dispatch, each URL is canonicalised:
      prefixes).
   3. Web-map-only targets (bbox-zoomed map viewers) are tagged and
      never resolved.
+A resolver may answer that its URL only points elsewhere (an ArcGIS
+Document Link item, #10) by raising FollowUrl; the new URL is
+canonicalised and dispatched again, and the hop is recorded.
 The final URL, the hops taken to reach it and the outcome are written
 back to the destination page (`page.resolved_url`, `resolve_chain`,
 `resolve_status`, `resolve_error`) so failures are queryable;
@@ -57,6 +60,7 @@ from sqlalchemy import create_engine, text
 from ngmdb.resolvers.arcgis_item import ArcGISItemResolver
 from ngmdb.resolvers.arcgis_rest import ArcGISRestResolver
 from ngmdb.resolvers.azlibrary import AZLibraryResolver
+from ngmdb.resolvers.beg_store import BegStoreCatalogResolver, BegStoreResolver
 from ngmdb.resolvers.box import BoxSharedLinkResolver
 from ngmdb.resolvers.catalog import SeedRecord
 from ngmdb.resolvers.cgs import CGSCatalogResolver, CGSDocumentResolver
@@ -68,8 +72,8 @@ from ngmdb.resolvers.doi import follow_doi, is_doi
 from ngmdb.resolvers.dspace7 import DSpace7Resolver
 from ngmdb.resolvers.fgs import FgsResolver
 from ngmdb.resolvers.generic_html import GenericHtmlResolver
+from ngmdb.resolvers.gsa_alabama import GsaAlabamaCatalogResolver
 from ngmdb.resolvers.handle import follow_handle, hop, is_handle
-from ngmdb.resolvers.http import session
 from ngmdb.resolvers.igs import IdahoResolver
 from ngmdb.resolvers.indiana_dnr import IndianaDnrCatalogResolver
 from ngmdb.resolvers.isgs import IsgsResolver
@@ -78,6 +82,7 @@ from ngmdb.resolvers.lgs_index import LgsIndexResolver
 from ngmdb.resolvers.mbmg import MbmgResolver
 from ngmdb.resolvers.mdeq import MDEQResolver
 from ngmdb.resolvers.mgs import MGSQuadrangleCatalogResolver
+from ngmdb.resolvers.mn_dnr_cga import MnDnrCgaCatalogResolver
 from ngmdb.resolvers.nbmg import NbmgResolver
 from ngmdb.resolvers.nebraska_csd import NebraskaCsdResolver
 from ngmdb.resolvers.nmbgmr import NmbgmrResolver
@@ -93,14 +98,10 @@ from ngmdb.resolvers.usgs_pubs import UsgsPubsResolver
 from ngmdb.resolvers.va_energy_store import VaEnergyStoreResolver
 from ngmdb.resolvers.vermont import VermontResolver
 from ngmdb.resolvers.wgnhs import WgnhsResolver
+from ngmdb.resolvers.wsgs import WsgsResolver
 from ngmdb.resolvers.wrappers import is_webmap_only, unwrap_ngmdb_wrapper
-from ngmdb.triage import (
-    Outcome,
-    arcgis_item_id,
-    check_arcgis_item,
-    classify_exception,
-    classify_url,
-)
+from ngmdb.resolvers.base import FollowUrl
+from ngmdb.triage import Outcome, classify_exception, classify_url
 
 
 load_dotenv()
@@ -148,6 +149,8 @@ RESOLVERS = [
     NebraskaCsdResolver(),
     DggsResolver(),
     CgsResolver(),
+    BegStoreResolver(),
+    WsgsResolver(),
     UsgsPubsResolver(),
     DirectFileResolver(),
     ContentTypeSniffer(),
@@ -167,6 +170,9 @@ CATALOG_RESOLVERS = [
     SCGSPublicationsCatalogResolver(),
     CGSCatalogResolver(),
     IndianaDnrCatalogResolver(),
+    BegStoreCatalogResolver(),
+    GsaAlabamaCatalogResolver(),
+    MnDnrCgaCatalogResolver(),
 ]
 
 # A destination linked by this many records is a shared page:
@@ -176,7 +182,6 @@ SHARED_PAGE_MIN_RECORDS = 3
 # Generic pages linked by fewer than SHARED_PAGE_MIN_RECORDS records: the
 # hand-picked shared pages from the triage in issue #9.
 GENERIC_URL_PATTERNS = (
-    r"^https?://(?:www\.)?gsa\.state\.al\.us/gsa/geologic/mapping/?$",  # 2 records
     r"deq\.nc\.gov/.*/ncgs-publications/?$",  # 2 records
     r"^https?://(?:www\.)?floridadep\.gov/fgs/?$",  # 1 record
 )
@@ -259,6 +264,8 @@ class Dispatch(NamedTuple):
     error: Optional[str]
     http_status: Optional[int] = None
     evidence_url: Optional[str] = None
+    # Set when the resolver handed back another URL to resolve instead.
+    follow: Optional[FollowUrl] = None
 
 
 def _failed(outcome: Outcome, resolver_name, suffix="") -> Dispatch:
@@ -300,6 +307,8 @@ def dispatch(url: str, n_records: int = 1) -> Dispatch:
             return _diagnose_shared(resolver, url, n_records)
         try:
             candidates = list(resolver.resolve(url))
+        except FollowUrl as f:
+            return Dispatch("follow", resolver.name, [], None, follow=f)
         except Exception as e:
             return _failed(classify_exception(e, url), resolver.name)
         if candidates:
@@ -494,29 +503,38 @@ def _identifier_failure(url, e: "ResolveError") -> PageOutcome:
 
 
 def _precheck(target) -> Optional[Outcome]:
-    """Verdicts that need no resolver: web maps, deleted ArcGIS items, login URLs."""
+    """Verdicts that need no resolver: web maps and login URLs.
+
+    Deleted/private ArcGIS items are classified by ArcGISItemResolver,
+    which fetches the item JSON anyway.
+    """
     if is_webmap_only(target):
         return Outcome(STATUS_WEBMAP_ONLY, "interactive map viewer, not a publication", None, target)
-    item_id = arcgis_item_id(target)
-    if item_id:
-        try:
-            outcome = check_arcgis_item(item_id, session())
-        except Exception as e:
-            outcome = classify_exception(e, target)
-        if outcome:
-            return outcome
     # A login wall is a login wall even when many records share it (FGS).
     return classify_url(target)
 
 
 def _outcome_for(target, chain, n_records) -> PageOutcome:
-    pre = _precheck(target)
-    if pre:
-        return PageOutcome(target, chain, pre.status, [], pre.reason, pre.http_status,
-                           pre.evidence_url)
-    d = dispatch(target, n_records)
-    return PageOutcome(target, chain, d.status, d.candidates, d.error, d.http_status,
-                       d.evidence_url)
+    """Dispatch `target`, following any FollowUrl hops a resolver returns."""
+    chain = list(chain)
+    for _ in range(MAX_HOPS):
+        pre = _precheck(target)
+        if pre:
+            return PageOutcome(target, chain, pre.status, [], pre.reason, pre.http_status,
+                               pre.evidence_url)
+        d = dispatch(target, n_records)
+        if d.follow is None:
+            return PageOutcome(target, chain, d.status, d.candidates, d.error, d.http_status,
+                               d.evidence_url)
+        chain.append(hop(d.follow.step, d.follow.url))
+        try:
+            target, more = canonicalize(d.follow.url)
+        except ResolveError as e:
+            e.chain = chain + e.chain
+            return _identifier_failure(d.follow.url, e)
+        chain.extend(more)
+    return PageOutcome(target, chain, "unreachable", [],
+                       f"more than {MAX_HOPS} resolver hops from {chain[0]['url']}", None, target)
 
 
 def resolve_page(url: str, n_records: int) -> PageOutcome:
