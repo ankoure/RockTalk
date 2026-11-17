@@ -1,4 +1,4 @@
-"""Archive unpacking in ingest_features._maybe_unzip (issue #14: .tar.Z)."""
+"""Tarball unpacking in ingest_features.expand_archive (issue #14: .tar.Z)."""
 
 import io
 import shutil
@@ -7,7 +7,7 @@ import tarfile
 
 import pytest
 
-from ingest_features import _maybe_unzip
+from ingest_features import expand_archive
 
 
 def _make_tar(path, members):
@@ -26,7 +26,7 @@ def test_tar_z_is_unpacked(tmp_path):
     subprocess.run(["compress", "-f", str(tar)], check=True)
     work = tmp_path / "work"
     work.mkdir()
-    out = _maybe_unzip(tmp_path / "al_q1.tar.Z", work)
+    out = expand_archive(tmp_path / "al_q1.tar.Z", work / "out")
     assert (out / "al_q1" / "arc.adf").read_bytes() == b"cov"
     assert (out / "al_q1_readme.txt").exists()
 
@@ -40,11 +40,11 @@ def test_tar_gz_rejects_path_traversal(tmp_path):
     work = tmp_path / "work"
     work.mkdir()
     with pytest.raises(tarfile.FilterError):
-        _maybe_unzip(tgz, work)
+        expand_archive(tgz, work / "out")
     assert not (tmp_path / "escape.txt").exists()
 
 
 def test_other_files_pass_through(tmp_path):
     pdf = tmp_path / "map.pdf"
     pdf.write_bytes(b"%PDF")
-    assert _maybe_unzip(pdf, tmp_path) == pdf
+    assert expand_archive(pdf, tmp_path / "out") == pdf

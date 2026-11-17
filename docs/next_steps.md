@@ -28,6 +28,9 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 
 ## 4. Feature ingestion (steps 3–5) — smoke test first
 
+- [ ] Existing DBs: `psql "$CONNECTION_STRING" -f ngmdb/migrations/009_map_unit.sql` (adds `map_unit`, `map_unit_best`, `dataset.schema_family`; fresh DBs get it from `schema.sql`)
+- [ ] Dry-run on a local archive first (no DB/S3): `uv run python ngmdb/ingest_features.py --local path/to/archive.zip` prints the detected schema family, chosen polygon layer, DMU row count and bbox
+
 - [ ] Pick **one** known shapefile-backed dataset, run ingester, manually verify:
   - parquet written to `s3://$BUCKET/features/dataset_id=<id>/part.parquet`
   - `dataset.bbox_*` matches `ogrinfo -so` extent

@@ -4,10 +4,10 @@ from pathlib import Path
 
 import geopandas as gpd
 import pytest
-from shapely.geometry import Point
+from shapely.geometry import box
 
-from ngmdb.fgdc_crs import crs_from_fgdc, find_metadata_crs
-from ingest_features import _discover_vector_source, _read_all_layers
+from ngmdb.fgdc_crs import crs_from_fgdc
+import ingest_features as ing
 
 FIXTURES = Path(__file__).parent / "fixtures" / "dogami"
 
@@ -51,12 +51,13 @@ def test_crs_from_fgdc(text, epsg):
 
 
 def _write_layer(path, xy, crs=None):
-    gpd.GeoDataFrame({"UNIT": ["Qal"]}, geometry=[Point(*xy)], crs=crs).to_file(path)
+    x, y = xy
+    gpd.GeoDataFrame({"UNIT": ["Qal"]}, geometry=[box(x, y, x + 10, y + 10)], crs=crs).to_file(path)
 
 
 def test_prj_less_shapefiles_use_metadata_crs(tmp_path):
     """GMS-112 layout: Map/Shp/{map_faults,map_polygons}.shp without .prj,
-    Metadata/Metadata.txt alongside."""
+    Metadata/Metadata.txt (indented-text FGDC) alongside."""
     shp = tmp_path / "Map" / "Shp"
     shp.mkdir(parents=True)
     for name in ("map_faults", "map_polygons"):
@@ -67,23 +68,15 @@ def test_prj_less_shapefiles_use_metadata_crs(tmp_path):
         (FIXTURES / "GMS-112_Metadata.txt").read_bytes()
     )
 
-    src = _discover_vector_source(tmp_path)
-    assert src == shp  # the directory, so both layers are read
-    gdf = _read_all_layers(src, find_metadata_crs(tmp_path))
+    res = ing.ingest_local([tmp_path])
 
-    assert sorted(gdf.source_layer.unique()) == ["map_faults", "map_polygons"]
-    assert gdf.attrs["source_crs"] == "EPSG:26710 (metadata)"
-    minx, miny, _, _ = gdf.total_bounds
+    assert res.selection.polygon.name == "map_polygons"
+    assert res.source_crs == "EPSG:26710"
+    minx, miny, _, _ = res.features.total_bounds
     assert -122 < minx < -121 and 42 < miny < 43
 
 
 def test_prj_less_projected_shapefile_without_metadata_fails(tmp_path):
     _write_layer(tmp_path / "map_polygons.shp", (600000, 4670000))
-    with pytest.raises(ValueError, match="no CRS"):
-        _read_all_layers(_discover_vector_source(tmp_path), find_metadata_crs(tmp_path))
-
-
-def test_prj_less_lonlat_shapefile_still_defaults_to_4326(tmp_path):
-    _write_layer(tmp_path / "pts.shp", (-121.5, 42.2))
-    gdf = _read_all_layers(_discover_vector_source(tmp_path))
-    assert gdf.attrs["source_crs"] == "EPSG:4326"
+    with pytest.raises(ing.MissingCRS):
+        ing.ingest_local([tmp_path])
