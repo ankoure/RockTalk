@@ -7,6 +7,12 @@ produce identical bytes, both rows point at the same S3 object.
 
 ArcGIS service rows are deferred until a dedicated downloader branch
 lands — see plan step 8.
+
+Files over MAX_DOWNLOAD_BYTES (env, default 4 GiB) are not fetched: the row
+goes to status='deferred_large' with the size in last_error/file_size, so a
+later pass with a bigger cap or a different machine can pick them up (e.g.
+USGS DR-1210's 10.7 GB full database). The size comes from Content-Length
+when the server sends it; otherwise the stream is cut off at the cap.
 """
 
 import hashlib
@@ -33,6 +39,27 @@ log = logging.getLogger("download_worker")
 CHUNK = 1024 * 1024
 REQUEST_TIMEOUT = (15, 120)  # (connect, read) seconds
 MAX_ATTEMPTS = 3
+MAX_DOWNLOAD_BYTES = int(os.getenv("MAX_DOWNLOAD_BYTES", str(4 * 1024**3)))
+
+
+class TooLarge(Exception):
+    def __init__(self, size, cap, exact):
+        self.size = size
+        self.cap = cap
+        self.exact = exact
+        what = f"{size} bytes" if exact else f"more than {size} bytes (no Content-Length)"
+        super().__init__(f"{what} exceeds MAX_DOWNLOAD_BYTES={cap}")
+
+
+def _content_length(headers):
+    try:
+        n = int(headers.get("Content-Length", ""))
+    except ValueError:
+        return None
+    # Compressed transfer: the header is the encoded size, not the file size.
+    if headers.get("Content-Encoding", "identity").lower() not in ("", "identity"):
+        return None
+    return n if n >= 0 else None
 
 
 _EXT_RE = re.compile(r"^[a-z0-9]+(?:\.[a-z0-9]+)?$")
@@ -73,8 +100,10 @@ def _pick_basename(url: str, file_type=None, disposition=None) -> str:
     return (name or "download.bin")[:255]
 
 
-def _stream_to_temp(url: str):
-    """Download to a temp file. Returns (path, sha256, size, content_disposition)."""
+def _stream_to_temp(url: str, max_bytes: int = MAX_DOWNLOAD_BYTES):
+    """Download to a temp file. Returns (path, sha256, size, content_disposition).
+
+    Raises TooLarge if the file exceeds `max_bytes`."""
     h = hashlib.sha256()
     size = 0
     disposition = None
@@ -83,12 +112,17 @@ def _stream_to_temp(url: str):
         with requests.get(url, stream=True, timeout=REQUEST_TIMEOUT, allow_redirects=True) as r:
             r.raise_for_status()
             disposition = r.headers.get("Content-Disposition")
+            declared = _content_length(r.headers)
+            if declared is not None and declared > max_bytes:
+                raise TooLarge(declared, max_bytes, exact=True)
             for chunk in r.iter_content(chunk_size=CHUNK):
                 if not chunk:
                     continue
+                size += len(chunk)
+                if size > max_bytes:
+                    raise TooLarge(max_bytes, max_bytes, exact=False)
                 tmp.write(chunk)
                 h.update(chunk)
-                size += len(chunk)
         tmp.close()
         return tmp.name, h.hexdigest(), size, disposition
     except Exception:
@@ -171,6 +205,19 @@ def _mark_skipped(conn, row_id, reason):
              WHERE id = :id
         """),
         {"id": row_id, "err": reason[:4000]},
+    )
+
+
+def _mark_deferred_large(conn, row_id, err):
+    conn.execute(
+        text("""
+            UPDATE filereference
+               SET status = 'deferred_large',
+                   file_size = :size,
+                   last_error = :err
+             WHERE id = :id
+        """),
+        {"id": row_id, "size": err.size if err.exact else None, "err": str(err)[:4000]},
     )
 
 
@@ -273,6 +320,10 @@ def process_one(engine, s3, bucket):
                 os.unlink(path)
             except OSError:
                 pass
+    except TooLarge as e:
+        log.info("deferred %s: %s", url, e)
+        with engine.begin() as conn:
+            _mark_deferred_large(conn, row_id, e)
     except Exception as e:
         log.warning("failed %s: %s", url, e)
         with engine.begin() as conn:
