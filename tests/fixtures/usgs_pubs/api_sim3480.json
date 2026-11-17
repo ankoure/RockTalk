@@ -1,0 +1,298 @@
+{
+    "id": 70226624,
+    "text": "sim3480 - 2021 - Geologic map of the Aeolis Dorsa Region, Mars",
+    "interactions": [],
+    "lastModifiedDate": "2023-03-20T18:15:52.30554",
+    "indexId": "sim3480",
+    "displayToPublicDate": "2021-12-14T09:40:05",
+    "publicationYear": "2021",
+    "noYear": false,
+    "publicationType": {
+        "id": 18,
+        "text": "Report"
+    },
+    "publicationSubtype": {
+        "id": 5,
+        "text": "USGS Numbered Series"
+    },
+    "seriesTitle": {
+        "id": 333,
+        "text": "Scientific Investigations Map",
+        "code": "SIM",
+        "onlineIssn": "2329-132X",
+        "printIssn": "2329-1311",
+        "active": true,
+        "publicationSubtype": {
+            "id": 5
+        }
+    },
+    "seriesNumber": "3480",
+    "displayTitle": "Geologic Map of the Aeolis Dorsa Region, Mars",
+    "title": "Geologic map of the Aeolis Dorsa Region, Mars",
+    "docAbstract": "<p>The Aeolis Dorsa region of Mars, located just north of the global dichotomy boundary, includes the Aeolis and Zephyria Plana, and a depositional basin between them. This interplana region consists of extensive networks of ridges\u2014the eponymous Aeolis Dorsa\u2014and is interpreted as having formed by topographic inversion of fluvial and alluvial deposits. To the south is a nearly 1-km-deep trough (Aeolis Chaos) and the southern highlands. These elements of the map area compose a landscape of extensive erosional and depositional sedimentary processes. The plana are pervasively abraded into yardangs, and the interplana area shows scattered yardangs superposed on the underlying terrain. The Aeolis Dorsa fluvial deposits are concentrated within and around the margins of the interplana region, exposed and (or) inverted by this pervasive aeolian abrasion. During this period of extensive erosion and deposition, impacts have also redistributed material. The geologic mapping of this region, conducted at 1:500,000 scale to enable depiction of the fine-scale fluvial features, divides the landscape into six unit groups. The highlands units group comprises three units, located in the southwestern map area. These units, having the highest elevation in the map area, consist of mesas surrounded by more gently sloping terrain. The transitional units group, located northeast of the highlands units, includes the Aeolis Chaos, denoted as a chaos terrain unit, and two transitional units, differentiated on the basis of surface texture and relative elevation. The plana units group comprises five units. The oldest unit consists of mesas similar to those of the highlands mesas unit but located about 200 kilometers north of the highlands in Aeolis Planum. Three other plana units, located on the Aeolis and Zephyria Plana, are differentiated on the basis of yardang texture, crosscutting relations, and relative elevations. They are interpreted as abraded sedimentary and (or) volcaniclastic deposits. The fifth plana unit, which crops out in the north corners of the map area, is at low elevation, has numerous small craters, and is interpreted as cratered lava plains. The interplana units group hosts a hummocky unit and a mounds unit, differentiated on the basis of texture and relief. In the Aeolis Dorsa units group, four units are mapped on the basis of dorsa morphology and adjacent textures. Stratigraphic relations indicate a decrease in discharge over time. The crater units group includes a crater unit, found throughout the map area although concentrated within the interplana region, and a crater fill unit that is found within several craters in this interplana region. Based on this mapping, the interpretation of the regional geologic record begins with emplacement of the highlands terrain during the Noachian Period. Emplacement was followed during the Early Hesperian by erosion and redistribution of this high-standing terrain to form the transitional units, and Aeolis Chaos formed after deposition of the other transitional units. The high-standing plana were emplaced and eroded repeatedly throughout the Hesperian and Early Amazonian time, and impact cratering occurred at decreasing crater sizes. The fluvial and alluvial activity that gave rise to the Aeolis Dorsa also extended throughout this time, leaving their diagnostic signature on this region.</p>",
+    "language": "English",
+    "publisher": "U.S. Geological Survey",
+    "publisherLocation": "Reston, VA",
+    "doi": "10.3133/sim3480",
+    "collaboration": "Prepared for the National Aeronautics and Space Administration",
+    "usgsCitation": "Burr, D.M., Jacobsen, R.E., Lefort A., Borden R.M., and Peel, S.E., 2021, Geologic map of the Aeolis Dorsa Region, Mars: U.S. Geological Survey Scientific Investigations Map 3480, pamphlet 11 p., 1 sheet, scale 1:500,000, https://doi.org/10.3133/sim3480.",
+    "productDescription": "Report: iv, 11 p.; 1 Sheet: 52.47 x 51.39 inches;Data Set; Metadata; Read Me",
+    "numberOfPages": "11",
+    "onlineOnly": "N",
+    "additionalOnlineFiles": "Y",
+    "ipdsId": "IP-106181",
+    "costCenters": [
+        {
+            "id": 131,
+            "text": "Astrogeology Science Center",
+            "active": true,
+            "usgs": true
+        }
+    ],
+    "links": [
+        {
+            "id": 436090,
+            "rank": 10,
+            "type": {
+                "id": 30,
+                "text": "Data Release"
+            },
+            "url": "https://doi.org/10.5066/P9338VHZ",
+            "text": "USGS data release",
+            "linkHelpText": "Interactive Map: USGS SIM 3480 Geologic Map of the Aeolis Dorsa Region, Mars"
+        },
+        {
+            "id": 392283,
+            "rank": 1,
+            "type": {
+                "id": 24,
+                "text": "Thumbnail"
+            },
+            "url": "https://pubs.usgs.gov/sim/3480/covrthb.jpg"
+        },
+        {
+            "id": 392404,
+            "rank": 2,
+            "type": {
+                "id": 16,
+                "text": "Metadata"
+            },
+            "url": "https://pubs.usgs.gov/sim/3480/sim3480_metadata.txt",
+            "size": "5 KB",
+            "linkFileType": {
+                "id": 2,
+                "text": "txt"
+            }
+        },
+        {
+            "id": 392405,
+            "rank": 3,
+            "type": {
+                "id": 16,
+                "text": "Metadata"
+            },
+            "url": "https://pubs.usgs.gov/sim/3480/sim3480_metadata.xml",
+            "size": "5 KB",
+            "linkFileType": {
+                "id": 8,
+                "text": "xml"
+            }
+        },
+        {
+            "id": 405426,
+            "rank": 9,
+            "type": {
+                "id": 2,
+                "text": "Additional Report Piece"
+            },
+            "url": "https://doi.org/10.5066/P9338VHZ",
+            "text": "Interactive map",
+            "description": "Burr, D.M., Jacobsen, R.E., Lefort A., Borden R.M., and Peel, S.E., 2021, Geologic map of the Aeolis Dorsa Region, Mars: U.S. Geological Survey Scientific Investigations Map 3480, pamphlet 11 p., 1 sheet, scale 1:500,000, https://doi.org/10.3133/sim3480",
+            "linkHelpText": "- Geologic Map of Aeolis Dorsa, 1:500K. Burr et al. (2021)"
+        },
+        {
+            "id": 392859,
+            "rank": 8,
+            "type": {
+                "id": 28,
+                "text": "Dataset"
+            },
+            "url": "https://pubs.usgs.gov/sim/3480/sim3480_gis2.zip.002",
+            "text": "GIS Files and Database Part 2 of 2",
+            "size": "4 GB",
+            "linkFileType": {
+                "id": 6,
+                "text": "zip"
+            },
+            "linkHelpText": "- Both files need to be downloaded before unzipping"
+        },
+        {
+            "id": 392409,
+            "rank": 7,
+            "type": {
+                "id": 28,
+                "text": "Dataset"
+            },
+            "url": "https://pubs.usgs.gov/sim/3480/sim3480_gis1.zip.001",
+            "text": "GIS Files and Database Part 1 of 2",
+            "size": "7 GB",
+            "linkFileType": {
+                "id": 6,
+                "text": "zip"
+            },
+            "linkHelpText": "- Both files need to be downloaded before unzipping"
+        },
+        {
+            "id": 392408,
+            "rank": 6,
+            "type": {
+                "id": 26,
+                "text": "Sheet"
+            },
+            "url": "https://pubs.usgs.gov/sim/3480/sim3480_sheet.pdf",
+            "size": "32 MB",
+            "linkFileType": {
+                "id": 1,
+                "text": "pdf"
+            },
+            "linkHelpText": "- Geologic Map of the Aeolis Dorsa Region, Mars"
+        },
+        {
+            "id": 392407,
+            "rank": 5,
+            "type": {
+                "id": 11,
+                "text": "Document"
+            },
+            "url": "https://pubs.usgs.gov/sim/3480/sim3480_pamphlet.pdf",
+            "size": "1 MB",
+            "linkFileType": {
+                "id": 1,
+                "text": "pdf"
+            }
+        },
+        {
+            "id": 392406,
+            "rank": 4,
+            "type": {
+                "id": 20,
+                "text": "Read Me"
+            },
+            "url": "https://pubs.usgs.gov/sim/3480/sim3480_readme.txt",
+            "size": "5 KB",
+            "linkFileType": {
+                "id": 2,
+                "text": "txt"
+            }
+        }
+    ],
+    "otherGeospatial": "Mars",
+    "contact": "<p><a href=\"https://www.usgs.gov/centers/astrogeology-science-center/connect\" target=\"_blank\" rel=\"noopener\" data-mce-href=\"https://www.usgs.gov/centers/astrogeology-science-center/connect\">Contact Astrogeology Research Program staff</a><br><a href=\"https://www.usgs.gov/centers/astrogeology-science-center\" target=\"_blank\" rel=\"noopener\" data-mce-href=\"https://www.usgs.gov/centers/astrogeology-science-center\">Astrogeology Science Center</a><br><a href=\"https://usgs.gov/\" target=\"_blank\" rel=\"noopener\" data-mce-href=\"https://usgs.gov\">U.S. Geological Survey</a><br>2255 N. Gemini Dr.<br>Flagstaff, AZ 86001</p>",
+    "tableOfContents": "<ul><li>Introduction&nbsp;&nbsp;</li><li>Geography&nbsp;&nbsp;</li><li>Base Map and Data&nbsp;&nbsp;</li><li>Methodology&nbsp;&nbsp;</li><li>Age Determinations&nbsp;&nbsp;</li><li>Geologic Summary&nbsp;&nbsp;</li><li>Acknowledgments&nbsp;&nbsp;</li><li>References Cited</li></ul>",
+    "publishingServiceCenter": {
+        "id": 14,
+        "text": "Menlo Park PSC"
+    },
+    "publishedDate": "2021-12-14",
+    "noUsgsAuthors": false,
+    "publicationDate": "2021-12-14",
+    "publicationStatus": "PW",
+    "contributors": {
+        "authors": [
+            {
+                "text": "Burr, Devon M.",
+                "contributorId": 229491,
+                "corporation": false,
+                "usgs": false,
+                "family": "Burr",
+                "given": "Devon M.",
+                "affiliations": [
+                    {
+                        "id": 12698,
+                        "text": "Northern Arizona University",
+                        "active": true,
+                        "usgs": false
+                    }
+                ],
+                "preferred": false,
+                "id": 827521,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 1
+            },
+            {
+                "text": "Jacobsen, Robert E.",
+                "contributorId": 12572,
+                "corporation": false,
+                "usgs": true,
+                "family": "Jacobsen",
+                "given": "Robert",
+                "email": "",
+                "middleInitial": "E.",
+                "affiliations": [],
+                "preferred": false,
+                "id": 827522,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 2
+            },
+            {
+                "text": "Lefort, Alexandra",
+                "contributorId": 210512,
+                "corporation": false,
+                "usgs": false,
+                "family": "Lefort",
+                "given": "Alexandra",
+                "email": "",
+                "affiliations": [],
+                "preferred": false,
+                "id": 827523,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 3
+            },
+            {
+                "text": "Borden, Rose M.",
+                "contributorId": 269603,
+                "corporation": false,
+                "usgs": true,
+                "family": "Borden",
+                "given": "Rose",
+                "email": "",
+                "middleInitial": "M.",
+                "affiliations": [],
+                "preferred": true,
+                "id": 827524,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 4
+            },
+            {
+                "text": "Peel, Samantha E.",
+                "contributorId": 269604,
+                "corporation": false,
+                "usgs": true,
+                "family": "Peel",
+                "given": "Samantha",
+                "email": "",
+                "middleInitial": "E.",
+                "affiliations": [],
+                "preferred": true,
+                "id": 827525,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 5
+            }
+        ]
+    }
+}

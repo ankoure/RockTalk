@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta http-equiv="x-ua-compatible" content="IE=edge">
+		<meta name="viewport" content="width=device-width,initial-scale=1">
+		<title>RI 2017-5 - Surficial geologic map of the Shaktoolik area, Norton Bay Quadrangle, Alaska</title>
+		<meta name="viewport" content="width=device-width, initial-scale=1.0">
+		<link rel="stylesheet" href="//dggs.alaska.gov/template/css/apptmpl-responsive.css">
+		<link rel="stylesheet" href="//dggs.alaska.gov/template/css/dggs-extra.css">
+		<link rel="stylesheet" href="../js/leaflet.css"><link rel="stylesheet" href="../js/leaflet.mouseposition.css"><link rel="stylesheet" href="../css/footprint.css"></head>
+	<body onload="init()">
+		<div class="soa-tmpl-topbar">
+			<div class="soa-tmpl-topbar-container">
+				<a class="soa-tmpl-topbar-logo" href="http://alaska.gov/"><img src="img/soa-logo.png" alt="State of Alaska"></a>
+				<div class="soa-tmpl-topbar-tray">
+					<a href="https://my.alaska.gov/">myAlaska</a>
+					<a href="http://alaska.gov/akdir1.html">Departments</a>
+					<a href="http://alaska.gov/employeeHome.html">State Employees</a>
+				</div>
+				<div class="soa-tmpl-topbar-sm-tray">
+					<a href="#soa-tmpl-footer">Statewide Links</a>
+				</div>
+			</div>
+		</div>
+		<div class="soa-tmpl-content-header">
+			<div class="soa-tmpl-title">
+				<a href="//dggs.alaska.gov"><img class="soa-tmpl-title-seal" src="img/dggs-seal.png" alt="DGGS"></a> <!-- need alt attribute here -->
+				<div class="soa-tmpl-title-minor">
+					<a href="//dggs.alaska.gov">Department of Natural Resources</a>
+				</div>
+				<div class="soa-tmpl-title-major">
+					<a href="//dggs.alaska.gov">GEOLOGICAL &amp; GEOPHYSICAL SURVEYS</a>
+				</div>
+			</div>
+			<div class="soa-tmpl-search">
+				<form method="get" action="https://google.com/search">
+					<input type="hidden" name="sitesearch" value="http://dggs.alaska.gov">
+					<input class="soa-tmpl-search-text" type="text" name="q" id="soa-search" size="17" placeholder="Search DGGS...">
+					<input class="soa-tmpl-search-submit" type="submit" name="soa-search-submit" value="Search">
+				</form>
+			</div>
+			<div style="clear:both"></div>
+		</div>
+
+		<div class="soa-tmpl-menu">
+			<ul>
+				<li><a href="/index.html">HOME</a></li>
+				<li><a href="/popular-geology/index.html">POPULAR GEOLOGY</a>
+					<ul>
+						<li><a href="/popular-geology/alaska.html">Geology of Alaska</a></li>
+						<li><a href="/popular-geology/oil-gas.html">Oil &amp; Gas</a></li>
+						<li><a href="/popular-geology/rocks-minerals.html">Rocks &amp; Minerals</a></li>
+						<li><a href="/popular-geology/flooding-landslides.html">Flooding &amp; Landslides </a></li>
+						<li><a href="/popular-geology/volcanoes-glaciers.html">Volcanoes &amp; Glaciers</a></li>
+						<li><a href="/popular-geology/climate-change.html">Climate Change</a></li>
+						<li><a href="/popular-geology/earthquakes-tsunamis.html">Earthquakes &amp; Tsunamis</a></li>
+						<li><a href="/popular-geology/fossils-dinosaurs.html">Fossils &amp; Dinosaurs</a></li>
+						<li><a href="/popular-geology/roadside-geology.html">Roadside Geology</a></li>
+						<li><a href="/popular-geology/kids/index.html">Kids Rock</a></li>
+					</ul>
+				</li>
+				<li><a href="/maps-data/index.html">MAPS &amp; DATA</a>
+					<ul>
+						<li><a href="/maps-data/interactive-maps.html">Interactive Maps</a></li>
+						<li><a href="/pubs/keyword/alaska-statewide-maps">Alaska Maps</a></li>
+						<li><a href="http://maps.dggs.alaska.gov/mapindex">Geologic Map Search</a></li>
+						<li><a href="/geophysics/get-data.html">Geophysics</a></li>
+						<li><a href="//maps.dggs.alaska.gov/geochem">Geochemistry</a></li>
+						<li><a href="//geoportal.dggs.dnr.alaska.gov/portal/home/">Geoportal</a></li>
+						<li><a href="/climatehazards/weatherstations/">Weather Stations</a></li>
+					</ul>
+				</li>
+				<li><a href="/pubs">PUBLICATIONS</a>
+					<ul>
+						<li><a href="/pubs">Search Publications</a></li>
+						<li><a href="/pubs/newreports">New Releases</a></li>
+						<li><a href="/pubs/sales">Sales</a></li>
+						<li><a href="/pubs/keyword/theses-and-dissertations">Theses &amp; Dissertations</a></li>
+						<!--<li><a href="http://maps.dggs.alaska.gov/agdi">Unpublished Info</a></li>-->
+					</ul>
+				</li>
+				<li><a href="/gmc/index.html">GEOLOGIC MATERIALS CENTER</a>
+					<ul>
+						<li><a href="/gmc/index.html">General Information</a></li>
+						<li><a href="//maps.dggs.alaska.gov/gmc/">Inventory</a></li>
+						<li><a href="/gmc/seismic-order.html">Seismic &amp; Well Data</a></li>
+						<li><a href="/gmc/access-samples.html">Access Samples</a></li>
+						<li><a href="/gmc/research-publications.html">Research &amp; Publications</a></li>
+						<li><a href="/gmc/community-education.html">Community &amp; Education</a></li>
+						<li><a href="/gmc/donations.html">Geologic Donations</a></li>
+					</ul>
+				</li>
+				<li><a href="/links/index.html">LINKS</a>
+					<ul>
+						<li><a href="//avo.alaska.edu/">Alaska Volcano Observatory</a></li>
+						<li><a href="/ago/index.html">Alaska Geospatial Office</a></li>
+						<li><a href="//seismic.alaska.gov/">Alaska Seismic Hazards Safety Commission</a></li>
+					</ul>
+				</li>
+				<li><a href="/about-us/organization.html">ABOUT US</a>
+					<ul>
+						<li><a href="/about-us/statutes-mission.html">Statutes &amp; Mission</a></li>
+						<li><a href="/about-us/organization.html">Organization</a></li>
+						<li><a href="/pubs/series/dggs/annual-report">Annual Reports</a></li>
+						<li><a href="/about-us/staff-directory.html">Staff Directory</a></li>
+						<li><a href="/about-us/employment.html">Employment</a></li>
+						<li><a href="/about-us/in-the-news.html">DGGS in the News</a></li>
+						<li><a href="/about-us/contact.html">Contact Us</a></li>
+						<li><a href="/about-us/faq.html">FAQ</a></li>
+					</ul>
+				</li>
+			</ul>
+		</div>
+		<div class="soa-tmpl-content">
+			<div class="soa-tmpl-breadcrumb">
+				<a href="http://alaska.gov">
+					<span class="soa-tmpl-breadcrumb-lg">State of Alaska</span>
+					<span class="soa-tmpl-breadcrumb-sm">Alaska</span>
+				</a> /
+				<a href="http://dnr.alaska.gov">
+					<span class="soa-tmpl-breadcrumb-lg">Natural Resources</span>
+					<span class="soa-tmpl-breadcrumb-sm">DNR</span>
+				</a> /
+				<a href="//dggs.alaska.gov">
+					<span class="soa-tmpl-breadcrumb-lg">Geological &amp; Geophysical Surveys</span>
+					<span class="soa-tmpl-breadcrumb-sm">DGGS</span>
+				</a>
+				 / <a href='/pubs'><span class='soa-tmpl-breadcrumb-lg'>Publications</span><span class='soa-tmpl-breadcrumb-sm'>Pubs</span></a> / <a href='#'><span class='soa-tmpl-breadcrumb-lg'>RI 2017-5</span><span class='soa-tmpl-breadcrumb-sm'>RI 2017-5</span></a></div><h1>DGGS&nbsp;RI 2017-5 - Surficial geologic map of the Shaktoolik area, Norton Bay Quadrangle, Alaska</h1>
+	<div class="soa-tmpl-container">
+	<a id="top"></a>
+<!-- thumbnails -->
+<!-- MAP STUFF -->
+		<script src="../js/leaflet.js"></script>
+		<script src="../js/leaflet.mouseposition.js"></script>
+		<script src="../js/util.js"></script>
+		<div id="map"></div>
+		<script>
+		var map, features;
+		function init()
+		{
+			var geog = {
+					"type":"Polygon",
+					"coordinates":[[[-161.53367949637212,64.1884521745946],[-161.53367949637212,64.49931409012017],[-160.70655495830727,64.49931409012017],[-160.70655495830727,64.1884521745946],[-161.53367949637212,64.1884521745946]]]
+			};
+			if(geog !== null){
+				features = mirroredLayer(null, function(f){
+					return {
+						color: f.properties.color,
+						opacity: 0.5,
+						weight: 2,
+						radius: 6,
+						fill: false,
+						'z-index': 20
+					};
+				});
+
+				map = L.map('map', {
+					closePopupOnClick: false,
+					worldCopyJump: true,
+					attributionControl: false,
+					zoomControl: false,
+					minZoom: 3,
+					maxZoom: 19,
+					center: L.latLng(64.34489560039175, -161.0217286599592),
+					zoom: 3,
+					layers: [
+						baselayers['Open Street Maps'],
+						features
+					]
+				});
+				
+				map.fitBounds([[64.1884521745946, -161.53367949637212],[64.49931409012017, -160.70655495830727]]);
+				
+				// Add mouse position control
+				map.addControl(L.control.mousePosition({
+					emptyString: 'Unknown', numDigits: 4
+				}));
+
+				// Add scale control
+				map.addControl(L.control.scale());
+
+				// Add zoom controls
+				map.addControl(L.control.zoom({ position: 'topleft' }));
+
+				// Add layer control
+				map.addControl(L.control.layers(
+					baselayers, overlays, {
+						position: 'bottomright', autoZIndex: false
+					}
+				));
+
+				var geojson = {
+					type: 'Feature',
+					properties: { color: '#FF0000' },
+					geometry: geog
+				};
+				features.addData(geojson);
+			}
+		}
+		</script>
+		<!--end map -->
+	<!-- details -->
+		<ul class="dggs-details-list">
+			<li><h3>Title:</h3>Surficial geologic map of the Shaktoolik area, Norton Bay Quadrangle, Alaska</li>
+			<li><h3>Authors:</h3>DeRaps, M.R., Kinsman, N.E.M., Stevens, D.S.P., and Overbeck, J.R.</li>
+			<li><h3>Publication Date:</h3>May 2017</li>
+			<li><h3>Publisher:</h3>Alaska Division of Geological & Geophysical Surveys&nbsp;</li>
+			<li><h3>Publication Number:</h3>Report of Investigation 2017-5</li><li><h3>Print Price:</h3>$13.00</li><li><h3>Ordering Info:</h3>
+					Download below for free or see our <a href="/pubs/sales">publication sales page</a> to order a hard copy.
+				</li>
+			<li><h3>Quadrangle(s):</h3>Norton Bay</li><!--  project -->
+			<li><h3>Related project(s):</h3>
+				<a href="/pubs/project/908">Alaska Coastal Geohazards Program</a></li>
+			<!--  supersedes -->
+			<!--  stations/samples -->
+			<li><h3>Stations/Samples:</h3> <a href="/sample/pubs/id/29723">View list</a></li>
+			<li><h3>Citation ID:</h3>29723</li>
+		</ul><!--  end publication details -->
+	<h2>Bibliographic Reference</h2>
+		<p>DeRaps, M.R., Kinsman, N.E.M., Stevens, D.S.P., and Overbeck, J.R., 2017, Surficial geologic map of the Shaktoolik area, Norton Bay Quadrangle, Alaska: Alaska Division of Geological & Geophysical Surveys Report of Investigation 2017-5, 1 sheet, scale 1:50,000. <a href="https://doi.org/10.14509/29723">https://doi.org/10.14509/29723</a></p>
+	<h2>Publication Products</h2>
+		<ul class="dggs-details-list">
+	<!--  outsideUrlLink-->
+	<!--  supersedes -->
+		<!-- larger works -->
+		<!-- reports and zips  -->
+		<!-- interactive maps -->
+		<!-- supplemental files -->
+		<!--  links -->
+		<!-- disks -->
+		<!-- gis service -->
+		<!-- metadata -->
+		<!-- smaller Works -->
+		<!-- map/oversized items -->
+		<li>
+				<h3><img class="pubs-product-icon" src="img/maps.png" alt="Maps &amp; Other Oversized Sheets">Maps &amp; Other Oversized Sheets</h3>
+				<ul class="dggs-details-list">
+				<li><a id="1"></a><a title="ri2017_005_sh001.pdf (archived)" href="//dggs.alaska.gov/webpubs/dggs/ri/oversized/ri2017_005_sh001.pdf">Sheet 1, Surficial geologic map of the Shaktoolik area, Norton Bay Quadrangle, Alaska, scale 1:50,000</a>  (74.0 M) (archived)</li>
+				</ul>
+			</li>
+		<!-- digital geospatial data -->
+		<script type="text/javascript" src="/pubs/js/pubs.js"></script>
+			<li><a id="0"></a><a id="digitaldata"></a>
+				<h2><img class="pubs-product-icon" src="img/digital-data.png" alt="Geospatial and Analytical Data">Geospatial &amp; Analytical Data</h2>
+				<table class="pubs-data-download">
+				<tr>
+						<th scope="col"><a id="5123"></a>Surficial geologic map of the Shaktoolik area, Norton Bay Quadrangle</th>
+						<th scope="col">Data File Format</th>
+						<th scope="col">File Size</th>
+						<th scope="col">Info</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/ri2017_005_shaktoolik_surficial_ak_gems_db.zip">Download ri2017_005_shaktoolik_surficial_ak_gems_db</a></td>
+						<td>Database files</td>
+						<td>19.7 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/RI2017-5.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6696">Read me</a></td>
+					  </tr>
+					<tr>
+						<td><a href="/webpubs/data/ri2017_005_shaktoolik_surficial_gems_db.zip">Download ri2017_005_shaktoolik_surficial_gems_db</a></td>
+						<td>Database files</td>
+						<td>18.8 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/RI2017-5.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6697">Read me</a></td>
+					  </tr>
+					<tr>
+						<td><a href="/webpubs/data/ri2017_005_shaktoolik_surficial_gems_geopackage.zip">Download ri2017_005_shaktoolik_surficial_gems_geopackage</a></td>
+						<td>Database files</td>
+						<td>49.2 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/RI2017-5.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6698">Read me</a></td>
+					  </tr>
+					<tr>
+						<td><a href="/webpubs/data/ri2017_005_shaktoolik_surficial_gems_shapefile.zip">Download ri2017_005_shaktoolik_surficial_gems_shapefile</a></td>
+						<td>Shapefile</td>
+						<td>1.8 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/RI2017-5.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6699">Read me</a></td>
+					  </tr>
+					</table>
+			</li>
+		</ul><!--  end ul for publication products -->
+		<h2>Keywords</h2>
+		<p>Afternoon Creek; Alluvial; Alluvium; Analyses and Sampling; Bluff; C14; Cenozoic; Chert; Clay; Coastal; Coastal and River; Colluvium; Conglomerate; Construction Materials; Engineering; Engineering Geology; Eolian; Erosion; Fan; Flood; Floodplain; Fluvial; Gelifluction; GeMS DB L3 Compliant; GeMS DB v2; Geochronology; Geologic; Geologic Hazards; Geologic Map; Geology; Geomorphology; geoscientificInformation; Geotechnical; Gravel; Hazards; Holocene; Ice; Icing; Image Interpretation; Interpretation; Inundation; Iyatayet; Koyuk Mining District; Lacustrine; Lakes; Liquefaction; Madjujuinuk; Malikfik Bay; Meltwater; Mudflow; Norton Sound; Peat; Pebble; Permafrost; Permafrost and Periglacial; Quaternary; Reindeer Hills; Resource Assessment; Resources; Rockfall; Rocks; Sand; Sand and Gravel; Sandstone; Sediment; Sedimentation; Shaktoolik; Shaktoolik Bay; Shaktoolik River; Shelf; Silt; Sineak River; Slides; Slope; Slump; Solifluction; Subsidence; Surface; Surficial; Surficial Geologic Map; Surficial Geology; Tagoomenik River; Terrace; Thaw Lakes; Thawing Permafrost; Thermokarst; Third Creek; Vegetation</p>
+		<p><a href="#top">Top of Page</a></p>
+	</div>
+<div class="soa-tmpl-clear"></div> 
+		</div> <!-- close div soa-tmpl-content  -->
+		<div id="soa-tmpl-content-footer" class="soa-tmpl-content-footer">
+			<div class="soa-tmpl-content-footer-left">
+				<div class="soa-tmpl-content-footer-social">
+					<a href="http://www.facebook.com/AKDGGS">
+						<img alt="DGGS on Facebook" src="img/facebook.png">
+					</a>
+					<a href="http://feeds.feedburner.com/DggsNews">
+						<img alt="DGGS RSS Feed" src="img/rss.png">
+					</a>
+				</div>
+				<div class="soa-tmpl-content-footer-links">
+					<a href="//dnr.alaska.gov/shared/notices/accessibility.htm">Accessibility</a>
+					<a href="//dnr.alaska.gov/shared/notices/privacy.htm">Privacy</a>
+					<a href="//dnr.alaska.gov/shared/notices/copyright.htm">Copyright</a>
+				</div>
+			</div><!-- TODO: will want content footer center, these will be links to the individual sections -->
+			<div class="soa-tmpl-content-footer-right">
+				<div class="soa-tmpl-content-footer-address-head">
+					Alaska Division of Geological &amp; Geophysical Surveys
+				</div>
+				<div>3354 College Road</div>
+				<div>Fairbanks, Alaska 99709</div>
+				<div>Phone: (907) 451-5000</div>
+				<div>Fax: (907) 451-5050</div>
+				<div>Email: <a href="mailto:dggspubs@alaska.gov">dggspubs@alaska.gov</a></div>
+			</div>
+		</div>
+		<div class="soa-tmpl-tail">
+			<div class="soa-tmpl-tail-links">
+				<a href="//alaska.gov/">State of Alaska</a>
+				<a href="//my.alaska.gov/">myAlaska</a>
+				<a href="//alaska.gov/akdir1.html">Departments</a>
+				<a href="//alaska.gov/employeeHome.html">State Employees</a>
+			</div>
+			Copyright &copy; 2026 &middot;
+			<a href="//alaska.gov">State of Alaska</a> &middot;
+			<a href="//dggs.alaska.gov">Division of Geological &amp; Geophysical Surveys</a> &middot;
+			<a href="mailto:dnr.dggs.webapps@alaska.gov">Webmaster</a>
+		</div>
+	</body>
+</html>
