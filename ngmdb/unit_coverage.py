@@ -5,7 +5,7 @@ unit codes in the features match a ``map_unit`` row, and how many of those
 have a description.
 
 ``--refresh`` backfills ``feature_unit_codes`` from each ingested dataset's
-parquet (for datasets ingested before migration 011, or tagged later by
+parquet (for datasets ingested before migration 012, or tagged later by
 tag_unit_columns.py) and renormalises existing ``map_unit`` codes with
 :mod:`unit_codes`.
 

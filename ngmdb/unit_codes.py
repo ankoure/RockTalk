@@ -14,7 +14,7 @@ compare equal across all of them:
 - ``?`` is dropped and recorded as ``queried`` (``Qal?`` -> ``Qal``).
 - **Case is kept.** ``Tb`` and ``TB`` can be different units. ``fold`` is a
   lower-cased copy used only as a fallback match (see the
-  ``feature_unit_match`` view, migration 011).
+  ``feature_unit_match`` view, migration 012).
 - Composite labels (``Qal/Tb``, ``Qal+Qc``, ``Qa-Qc``) keep the whole label as
   the norm and list their parts in ``components``; the coverage join counts a
   match if the whole label or any part matches.

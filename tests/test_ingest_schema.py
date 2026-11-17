@@ -444,3 +444,8 @@ def test_sample_archives(fname, family, dmu_rows):
     assert len(layers) == 1 and ds.named("mapunitpolys").match(ds.normalize_name(layers.pop()))
     if dmu_rows is not None:
         assert len(res.units) == dmu_rows
+    # Every DMU row is a gems_dmu map_unit row that says where it came from.
+    assert res.selection.family.description_source == "gems_dmu"
+    assert all(ds.normalize_name(u["source_locator"]["table"]).endswith("descriptionofmapunits")
+               for u in res.units)
+    assert [u["source_locator"]["row"] for u in res.units] == list(range(len(res.units)))

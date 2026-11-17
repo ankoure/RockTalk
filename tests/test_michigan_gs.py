@@ -9,7 +9,6 @@ import pytest
 import add_curated_links
 from download_worker import _pick_basename
 from ngmdb.resolvers.arcgis_item import (
-    ArcGISItemError,
     ArcGISItemResolver,
     candidates_for_item,
     data_url,
@@ -17,6 +16,7 @@ from ngmdb.resolvers.arcgis_item import (
 )
 from ngmdb.resolvers.direct_file import DirectFileResolver
 from ngmdb.resolvers.unobtainable import UnobtainableResolver
+from ngmdb.triage import Unresolvable
 
 MUSKEGON = "9f3936163d444d79aad732ccb6f7300c"
 
@@ -33,8 +33,7 @@ MUSKEGON = "9f3936163d444d79aad732ccb6f7300c"
         ("https://michigan-geological-survey-hub-wmugeography.hub.arcgis.com/documents/"
          "596ede4737d3487a8008fd5d1e227ada/about", "596ede4737d3487a8008fd5d1e227ada"),
         (f"https://www.arcgis.com/sharing/rest/content/items/{MUSKEGON.upper()}", MUSKEGON),
-        # Not item URLs.
-        ("https://gis-vtanr.hub.arcgis.com/documents/pico-peak/about", None),
+        # Not item URLs (a Hub slug is matched, but via hub_slug_from_url).
         ("https://wmugeography.maps.arcgis.com/home/item.html?id=nope", None),
         ("https://services.arcgis.com/x/arcgis/rest/services/Geo/FeatureServer/0", None),
         (f"https://example.com/sharing/rest/content/items/{MUSKEGON}/data", None),
@@ -74,16 +73,10 @@ def test_document_link_follows_file_url():
     assert (c.url, c.file_type) == (item["url"], "zip")
 
 
-def test_feature_service_is_deferred_to_arcgis_export():
-    item = {"id": "a" * 32, "type": "Feature Service",
-            "url": "https://services.arcgis.com/x/arcgis/rest/services/Geo/FeatureServer/"}
-    [c] = candidates_for_item(item, "arcgis_item")
-    assert (c.url, c.file_type) == (item["url"].rstrip("/"), "arcgis_service")
-
-
 def test_unsupported_item_type_raises():
-    with pytest.raises(ArcGISItemError, match="Web Map"):
-        candidates_for_item({"id": "b" * 32, "type": "Web Map"}, "arcgis_item")
+    with pytest.raises(Unresolvable, match="Notebook") as e:
+        candidates_for_item({"id": "b" * 32, "type": "Notebook"}, "arcgis_item")
+    assert e.value.status == "no_files"
 
 
 # --- Known dead ends ------------------------------------------------------

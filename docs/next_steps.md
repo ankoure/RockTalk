@@ -30,6 +30,7 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 
 - [ ] Existing DBs: `psql "$CONNECTION_STRING" -f ngmdb/migrations/009_map_unit.sql` (adds `map_unit`, `map_unit_best`, `dataset.schema_family`; fresh DBs get it from `schema.sql`)
 - [ ] Existing DBs: `psql "$CONNECTION_STRING" -f ngmdb/migrations/010_triage_status.sql` (triage statuses in `page.resolve_status`, `page.resolve_http_status` / `resolve_evidence_url`, `filereference.failure_status`, `record_status`, view `record_triage`; fresh DBs get it from `schema.sql`). It clears old `error` / `unobtainable` page statuses so the next `resolve_links.py` run classifies them
+- [ ] Existing DBs: `psql "$CONNECTION_STRING" -f ngmdb/migrations/011_map_unit_search.sql` (`pg_trgm`, generated `map_unit.description_tsv` + GIN, trigram index on `map_unit.name`, `map_unit_source_rank()`, and `map_unit_best` re-created on top of it; backs `GET /units`, issue #11). The `ALTER TABLE ... ADD COLUMN ... STORED` rewrites `map_unit`, so run it before bulk-loading units if you can
 
 ### Triage: dead links, blocks, shared pages (issue #9)
 
@@ -61,7 +62,7 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 
 ### Unit join coverage (#7)
 
-- [ ] Apply `ngmdb/migrations/011_unit_join_coverage.sql`
+- [ ] Apply `ngmdb/migrations/012_unit_join_coverage.sql`
 - [ ] `uv run python ngmdb/unit_coverage.py --refresh` once: backfills `feature_unit_codes` for datasets ingested before 011 and renormalises existing `map_unit` codes (they were trim-only)
 - [ ] `uv run python ngmdb/unit_coverage.py --unmatched` (or `GET /coverage`): per-dataset match and description rates. Every source issue reports this as its acceptance metric
 
