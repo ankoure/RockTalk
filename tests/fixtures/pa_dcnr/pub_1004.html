@@ -1,0 +1,117 @@
+
+
+<!DOCTYPE html>
+<html lang="en" xmlns="http://www.w3.org/1999/xhtml">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>
+	Publication Details
+</title>
+
+  <!-- Bootstrap 5.3 -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+
+  <style>
+    body {
+      background-color: #f8f9fa;
+      font-family: Tahoma, sans-serif;
+    }
+
+    #report-card {
+      max-width: 900px;
+      margin: 2rem auto;
+      background-color: #fff;
+      border-radius: 1rem;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+      overflow: hidden;
+    }
+
+    #series {
+      background-color: #e9f5ff;
+      color: #198754;
+      font-size: 1.25rem;
+      font-weight: 600;
+      text-align: center;
+      padding: 1rem;
+    }
+
+    #title {
+      color: #0d6efd;
+      font-size: 1.75rem;
+      text-align: center;
+      margin-bottom: 0.5rem;
+    }
+
+    .subtitle {
+      font-size: 1rem;
+      text-align: center;
+      color: #212529;
+      margin-bottom: 1.5rem;
+    }
+
+    .report-section h5 {
+      color: #0d6efd;
+      font-weight: 600;
+      margin-top: 1.5rem;
+    }
+
+    .report-section p {
+      font-size: 1rem;
+      color: #212529;
+    }
+
+    #thumb {
+      max-width: 100%;
+      border-radius: .5rem;
+    }
+  </style>
+</head>
+
+<body>
+  <form method="post" action="./Default.aspx?id=1004" id="form1">
+<input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="/wEPDwULLTE0Mzg2MjY0MDIPZBYCAgMPZBYOAgEPFgIeCWlubmVyaHRtbAUNTWFwIDIz4oCTMDIuMGQCAw8WAh8ABdABU3VyZmljaWFsIGdlb2xvZ2ljIG1hcCBvZiB0aGUgTWVzb3pvaWMgYmFzaW4gaW4gdGhlIEFtYmxlciwgSGF0Ym9ybywgYW5kIExhbmdob3JuZSA3LjUtbWludXRlIHF1YWRyYW5nbGVzLCBCdWNrcyBDb3VudHksIFBlbm5zeWx2YW5pYTxici8+PHNwYW4gc3R5bGU9J2ZvbnQtc2l6ZToxMnB0Jz48YnIvPmJ5PGJyLz5CaWVybHksIEEuIEQuPGJyLz4yMDIzPC9zcGFuPmQCBw9kFgICAQ8PFgIeCEltYWdlVXJsBRhpbWFnZXMvTUFQIDIz4oCTMDIuMC5wbmdkZAIJDw8WAh4EVGV4dAWFAkJpZXJseSwgQS4gRC4sIDIwMjMsIFN1cmZpY2lhbCBnZW9sb2dpYyBtYXAgb2YgdGhlIE1lc296b2ljIGJhc2luIGluIHRoZSBBbWJsZXIsIEhhdGJvcm8sIGFuZCBMYW5naG9ybmUgNy41LW1pbnV0ZSBxdWFkcmFuZ2xlcywgQnVja3MgQ291bnR5LCBQZW5uc3lsdmFuaWE6IFBlbm5zeWx2YW5pYSBHZW9sb2dpY2FsIFN1cnZleSwgNHRoIHNlci4sIE1hcCAyM+KAkzAyLjAsIHNjYWxlIDE6MjQsMDAwLCBnZW9kYXRhYmFzZS4gW0F2YWlsYWJsZSBvbmxpbmUuXWRkAgsPDxYCHwIFlwRUaGlzIHB1YmxpY2F0aW9uIGluY2x1ZGVzIGEgUERGIGZpbGUgb2YgYSAxOjI0LDAwMC1zY2FsZSBzdXJmaWNpYWwgZ2VvbG9naWMgbWFwIGFuZCBhIGZpbGUgZ2VvZGF0YWJhc2Ugb2YgdGhlIGdlb2xvZ2ljIGRhdGEgc2hvd24gb24gdGhlIG1hcC4gVGhlIG1hcCwgd2hpY2ggaXMgb2YgdGhlIE1lc296b2ljIGJhc2luIGluIHBhcnQgb2Ygc291dGhlcm4gQnVja3MgQ291bnR5LCBQZW5uc3lsdmFuaWEsIHNob3dzIFF1YXRlcm5hcnkgYW5kIE5lb2dlbmUgc3VyZmljaWFsIGRlcG9zaXRzLCB3aGljaCBhcmUgbWFpbmx5IGxvY2F0ZWQgYWxvbmcgc3RyZWFtIHZhbGxleXMuIEl0IGFsc28gZGVsaW5lYXRlcyBhcmVhcyBvZiB3YXRlciwgZmlsbCwgIGFuZCBxdWFycmllcy4gTW9zdCBvZiB0aGUgbWFwIGFyZWEgY29uc2lzdHMgb2YgdW5kaWZmZXJlbnRpYXRlZCBiZWRyb2NrLCBjb2xsdXZpdW0sIGFuZCByZXNpZHV1bSBvZiBtaXhlZCBhZ2VzLiBCZWRyb2NrIHVuaXRzIGZvciB0aGlzIGFyZWEgYXJlIHNob3duIG9uIE1hcCAyM+KAkzAxLjAuZGQCDQ9kFgQCAQ8PFgIeC05hdmlnYXRlVXJsBV5odHRwczovL2VsaWJyYXJ5LmRjbnIucGEuZ292L0dldERvY3VtZW50P2RvY0lkPTUwODYyNjImRG9jTmFtZT1NYXAyMy0wMl9TdXJmR2VvX016QmFzaW5CdWNrc0NvZGQCAw8PFgIfAgUTJm5ic3A7Jm5ic3A7KDMzIE1CKWRkAg8PD2QPEBYBZhYBFgIeDlBhcmFtZXRlclZhbHVlBQQxMDA0FgECBGRkZEOY/80YUUg2hcS9BxlNlPi0U/RouiwHl7pfvtcNz81Y" />
+
+<input type="hidden" name="__VIEWSTATEGENERATOR" id="__VIEWSTATEGENERATOR" value="44C29787" />
+    <div id="report-card" class="container-fluid p-0">
+      <!-- Header / Series -->
+      <div id="series" class="text-center fw-semibold py-3">Map 23–02.0</div>
+
+      <div class="p-4">
+        <!-- Title -->
+        <div id="title" class="mb-2 text-center">Surficial geologic map of the Mesozoic basin in the Ambler, Hatboro, and Langhorne 7.5-minute quadrangles, Bucks County, Pennsylvania<br/><span style='font-size:12pt'><br/>by<br/>Bierly, A. D.<br/>2023</span></div>
+        <div id="subtitle" class="subtitle"></div>
+
+        <!-- Image + Info Grid -->
+        <div class="row align-items-start g-4">
+          <div id="pic" class="col-md-4 text-center">
+            <img id="thumb" class="img-fluid rounded" src="images/MAP%2023%e2%80%9302.0.png" />
+          </div>
+
+          <div class="col-md-8">
+            <div class="report-section">
+              <h5>Suggested Citation</h5>
+              <span id="sugcitation" class="d-block sugcitText">Bierly, A. D., 2023, Surficial geologic map of the Mesozoic basin in the Ambler, Hatboro, and Langhorne 7.5-minute quadrangles, Bucks County, Pennsylvania: Pennsylvania Geological Survey, 4th ser., Map 23–02.0, scale 1:24,000, geodatabase. [Available online.]</span>
+            </div>
+
+            <div class="report-section">
+              <h5>Description</h5>
+              <span id="desc" class="d-block sugcitText">This publication includes a PDF file of a 1:24,000-scale surficial geologic map and a file geodatabase of the geologic data shown on the map. The map, which is of the Mesozoic basin in part of southern Bucks County, Pennsylvania, shows Quaternary and Neogene surficial deposits, which are mainly located along stream valleys. It also delineates areas of water, fill,  and quarries. Most of the map area consists of undifferentiated bedrock, colluvium, and residuum of mixed ages. Bedrock units for this area are shown on Map 23–01.0.</span>
+            </div>
+
+            <div class="report-section">
+              <h5>Download Publication</h5>
+              <div id="dload">
+                <a id="dload_url" class="btn btn-primary btn-sm me-2" href="https://elibrary.dcnr.pa.gov/GetDocument?docId=5086262&amp;DocName=Map23-02_SurfGeo_MzBasinBucksCo" target="_blank">Click Here</a>
+                <span id="lblFile_Size" class="text-muted">&nbsp;&nbsp;(33 MB)</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Original DataSource -->
+    
+  </form>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
