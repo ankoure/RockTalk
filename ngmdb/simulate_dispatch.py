@@ -7,8 +7,9 @@ the first resolver that would handle it:
   - `sniff` when the URL is extensionless and matches a known download
     pattern; other extensionless URLs fall through to generic_html, as
     they would when the HEAD says "HTML"
-  - `shared_page` when generic_html would run on a page linked by
-    >= SHARED_PAGE_MIN_RECORDS records (it is skipped, see #9)
+  - `shared_page` when generic_html would run on a shared page (linked by
+    >= SHARED_PAGE_MIN_RECORDS records or hand-listed; recorded as
+    needs_catalog_match, see #9)
 
 By default DOIs and handles are NOT looked up and are reported as
 `doi (unfollowed)` / `handle (unfollowed)`. Pass --follow to resolve
@@ -32,9 +33,9 @@ from dotenv import load_dotenv
 
 from resolve_links import (
     RESOLVERS,
-    SHARED_PAGE_MIN_RECORDS,
     ResolveError,
     canonicalize,
+    is_shared_page,
 )
 from ngmdb.resolvers.doi import is_doi
 from ngmdb.resolvers.generic_html import GenericHtmlResolver
@@ -64,7 +65,7 @@ def static_bucket(url: str, n_records: int, follow: bool, redirects: bool = True
             if looks_like_download(url):
                 return resolver.name
             continue
-        if isinstance(resolver, GenericHtmlResolver) and n_records >= SHARED_PAGE_MIN_RECORDS:
+        if isinstance(resolver, GenericHtmlResolver) and is_shared_page(url, n_records):
             return "shared_page"
         return resolver.name
     return "none"
