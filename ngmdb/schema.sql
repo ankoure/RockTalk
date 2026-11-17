@@ -19,6 +19,25 @@ CREATE TABLE CrawlRun (
 );
 
 -- ==========================
+-- ngmdb_item Table
+-- Seed list for the USGS spider: one row per NGMDB catalog entry.
+-- Filled by seed_ngmdb_items.py from the NGMDB catalog search API;
+-- the spider crawls proddesc_<ngmdb_id>.htm for every row.
+-- ==========================
+CREATE TABLE ngmdb_item (
+    ngmdb_id INTEGER PRIMARY KEY,
+    title TEXT,
+    authors TEXT,
+    publisher VARCHAR(512),
+    series VARCHAR(512),
+    publication_year INTEGER,
+    map_scale VARCHAR(64),
+    parent_id INTEGER,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+-- ==========================
 -- Page Table
 -- Stores crawled page data
 -- ==========================
@@ -79,11 +98,67 @@ CREATE TABLE FileReference (
     file_size BIGINT,
     checksum VARCHAR(128),
     downloaded_at TIMESTAMP,
-    created_at TIMESTAMP DEFAULT NOW()
+    created_at TIMESTAMP DEFAULT NOW(),
+    status VARCHAR(32) NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending','downloading','downloaded','failed','skipped','deferred_arcgis')),
+    storage_key VARCHAR(1024),
+    resolver VARCHAR(64),
+    last_error TEXT,
+    attempts INT NOT NULL DEFAULT 0
 );
 
 CREATE INDEX idx_filereference_source ON FileReference(source_page_id);
 CREATE UNIQUE INDEX idx_filereference_url ON FileReference(url);
+CREATE INDEX idx_filereference_status ON FileReference(status);
+
+-- ==========================
+-- Dataset Table
+-- Catalog of ingestable geospatial datasets (one row per Page at backfill,
+-- optionally split per-layer by the ingester).
+-- ==========================
+CREATE TABLE Dataset (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    source_page_id UUID NOT NULL REFERENCES Page(id) ON DELETE CASCADE,
+    source_url VARCHAR(2048),
+
+    title VARCHAR(1024),
+    authors TEXT,
+    publisher VARCHAR(512),
+    series VARCHAR(512),
+    publication_date VARCHAR(64),
+    map_scale VARCHAR(64),
+
+    classification VARCHAR(32) NOT NULL DEFAULT 'other'
+        CHECK (classification IN ('surficial','bedrock','mixed','other')),
+
+    bbox_minx DOUBLE PRECISION,
+    bbox_miny DOUBLE PRECISION,
+    bbox_maxx DOUBLE PRECISION,
+    bbox_maxy DOUBLE PRECISION,
+
+    feature_count BIGINT,
+    source_crs VARCHAR(64),
+    source_layer VARCHAR(255),
+    unit_column VARCHAR(128),
+
+    s3_feature_key VARCHAR(1024),
+
+    status VARCHAR(32) NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending','ingested','failed','skipped')),
+    last_error TEXT,
+    attempts INT NOT NULL DEFAULT 0,
+
+    ingested_at TIMESTAMP,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX idx_dataset_source_page_backfill
+    ON Dataset(source_page_id) WHERE source_layer IS NULL;
+CREATE INDEX idx_dataset_bbox
+    ON Dataset(bbox_minx, bbox_miny, bbox_maxx, bbox_maxy);
+CREATE INDEX idx_dataset_classification ON Dataset(classification);
+CREATE INDEX idx_dataset_status ON Dataset(status);
 
 -- ==========================
 -- Foreign Key Constraints
@@ -102,7 +177,9 @@ ALTER TABLE FileReference
 -- Completed Schema
 -- ==========================
 COMMENT ON TABLE CrawlRun IS 'Logs each individual crawl session';
+COMMENT ON TABLE ngmdb_item IS 'NGMDB catalog entries the USGS spider seeds from';
 COMMENT ON TABLE Page IS 'Stores crawled page data';
 COMMENT ON TABLE Link IS 'Represents relationships between pages as graph edges';
 COMMENT ON TABLE Metadata IS 'Stores key-value metadata for each page';
 COMMENT ON TABLE FileReference IS 'Tracks links pointing to external files';
+COMMENT ON TABLE Dataset IS 'Catalog of ingestable geospatial datasets derived from Page/FileReference';
