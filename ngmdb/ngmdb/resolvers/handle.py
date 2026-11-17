@@ -1,4 +1,4 @@
-"""Handle.net persistent-identifier resolver.
+"""Persistent-identifier redirects: handle.net and doi.org.
 
 `hdl.handle.net/<prefix>/<suffix>` URLs are redirects to wherever the
 landing page actually lives (e.g. repository.arizona.edu). This
@@ -12,11 +12,16 @@ import requests
 
 
 _HANDLE_HOSTS = {"hdl.handle.net", "handle.net"}
+_DOI_HOSTS = {"doi.org", "dx.doi.org", "www.doi.org"}
 _TIMEOUT = (10, 30)
 
 
 def is_handle(url: str) -> bool:
     return urlparse(url).netloc.lower() in _HANDLE_HOSTS
+
+
+def is_doi(url: str) -> bool:
+    return urlparse(url).netloc.lower() in _DOI_HOSTS
 
 
 def follow_handle(url: str) -> str:

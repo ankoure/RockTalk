@@ -1,0 +1,985 @@
+{
+ "objectIdFieldName": "ObjectId",
+ "uniqueIdField": {
+  "name": "ObjectId",
+  "isSystemMaintained": true
+ },
+ "globalIdFieldName": "",
+ "fields": [
+  {
+   "name": "region",
+   "type": "esriFieldTypeString",
+   "alias": "region",
+   "sqlType": "sqlTypeNVarchar",
+   "length": 4000,
+   "domain": null,
+   "defaultValue": null
+  },
+  {
+   "name": "quadrangle",
+   "type": "esriFieldTypeString",
+   "alias": "quadrangle",
+   "sqlType": "sqlTypeNVarchar",
+   "length": 4000,
+   "domain": null,
+   "defaultValue": null
+  },
+  {
+   "name": "map_url",
+   "type": "esriFieldTypeString",
+   "alias": "map_url",
+   "sqlType": "sqlTypeNVarchar",
+   "length": 4000,
+   "domain": null,
+   "defaultValue": null
+  },
+  {
+   "name": "shapefile_url",
+   "type": "esriFieldTypeString",
+   "alias": "shapefile_url",
+   "sqlType": "sqlTypeNVarchar",
+   "length": 4000,
+   "domain": null,
+   "defaultValue": null
+  },
+  {
+   "name": "pamphlet_url",
+   "type": "esriFieldTypeString",
+   "alias": "pamphlet_url",
+   "sqlType": "sqlTypeNVarchar",
+   "length": 4000,
+   "domain": null,
+   "defaultValue": null
+  },
+  {
+   "name": "ObjectId",
+   "type": "esriFieldTypeOID",
+   "alias": "ObjectId",
+   "sqlType": "sqlTypeInteger",
+   "domain": null,
+   "defaultValue": null
+  }
+ ],
+ "features": [
+  {
+   "attributes": {
+    "region": "Alexandria",
+    "quadrangle": "Rock Hill",
+    "map_url": "https://lsu.box.com/s/qo5n7c6ck720kls9uovcdyczczkqbpu1",
+    "shapefile_url": "https://lsu.box.com/s/ncq25so9py7n4nfhbzvc7xt3kqakngf4",
+    "pamphlet_url": null,
+    "ObjectId": 1
+   }
+  },
+  {
+   "attributes": {
+    "region": "Alexandria",
+    "quadrangle": "Ball",
+    "map_url": "https://lsu.box.com/s/33xqxjhss2z8mjukxveksvygrpostqyw",
+    "shapefile_url": "https://lsu.box.com/s/tk61ho1ucq69ydga8u2j3esys1fb477g",
+    "pamphlet_url": null,
+    "ObjectId": 2
+   }
+  },
+  {
+   "attributes": {
+    "region": "Alexandria",
+    "quadrangle": "Green Gables",
+    "map_url": "https://lsu.box.com/s/77figlkpaufq12qy7vofndiqg6bu68mb",
+    "shapefile_url": "https://lsu.box.com/s/ad4dnj31u1tbhum5tibbbuk7l795646y",
+    "pamphlet_url": null,
+    "ObjectId": 3
+   }
+  },
+  {
+   "attributes": {
+    "region": "Alexandria",
+    "quadrangle": "Rapides",
+    "map_url": "https://lsu.box.com/s/btmrt8jq260efek7f1irs014usrwb0fp",
+    "shapefile_url": "https://lsu.box.com/s/w7ri0bh4rck30knb5ks3p5coe0170pf1",
+    "pamphlet_url": null,
+    "ObjectId": 4
+   }
+  },
+  {
+   "attributes": {
+    "region": "Alexandria",
+    "quadrangle": "Alexandria",
+    "map_url": "https://lsu.box.com/s/w0cjlwg5jwruy78n2tw8lxmf87s6vza8",
+    "shapefile_url": "https://lsu.box.com/s/bzfhbgrnudhxxjsj8kfmle1qiat84urb",
+    "pamphlet_url": null,
+    "ObjectId": 5
+   }
+  },
+  {
+   "attributes": {
+    "region": "Alexandria",
+    "quadrangle": "Libuse",
+    "map_url": "https://lsu.box.com/s/wfx81jd5yrvm59h2g7o6kwhurv224xis",
+    "shapefile_url": "https://lsu.box.com/s/ncovj9s78rxe2icu3ebkbwfbmy84thki",
+    "pamphlet_url": null,
+    "ObjectId": 6
+   }
+  },
+  {
+   "attributes": {
+    "region": "Alexandria",
+    "quadrangle": "LaCamp",
+    "map_url": "https://lsu.box.com/s/sq5sr76bp6pto4xr4cmlxpdpig1sre3y",
+    "shapefile_url": "https://lsu.box.com/s/ealjxq57awello22gs82nots12dze4r5",
+    "pamphlet_url": null,
+    "ObjectId": 7
+   }
+  },
+  {
+   "attributes": {
+    "region": "Alexandria",
+    "quadrangle": "Fullerton Lake",
+    "map_url": "https://lsu.box.com/s/0tqmmxhsetytgb993ixjawoc721h2cmy",
+    "shapefile_url": "https://lsu.box.com/s/urlhar2ybajwxcu6497hb9tglzru2pdd",
+    "pamphlet_url": null,
+    "ObjectId": 8
+   }
+  },
+  {
+   "attributes": {
+    "region": "Amite",
+    "quadrangle": "Chipola",
+    "map_url": "https://lsu.box.com/s/gq20ueovz9welfxef3d658eumgh6r101",
+    "shapefile_url": "https://lsu.box.com/s/r6j6rmonttrdn3b9hczoz7ekm1rie73s",
+    "pamphlet_url": "https://lsu.box.com/s/hncvndp8x4bu9k4wxbjomkbmtnfix023",
+    "ObjectId": 9
+   }
+  },
+  {
+   "attributes": {
+    "region": "Amite",
+    "quadrangle": "Hatchersville",
+    "map_url": "https://lsu.box.com/s/zfu7uvyvc1kxexins22ef4ch47elyf4p",
+    "shapefile_url": "https://lsu.box.com/s/dsw26g4c39avm3ctpwuyjv1mxcta0rk0",
+    "pamphlet_url": null,
+    "ObjectId": 10
+   }
+  },
+  {
+   "attributes": {
+    "region": "Amite",
+    "quadrangle": "Greensburg",
+    "map_url": "https://lsu.box.com/s/gabw84jfdo3qb3wn0f21dsifotzwxj5s",
+    "shapefile_url": "https://lsu.box.com/s/ltv5n2b8yctqnbqkcbykfkbbevssc7mb",
+    "pamphlet_url": null,
+    "ObjectId": 11
+   }
+  },
+  {
+   "attributes": {
+    "region": "Amite",
+    "quadrangle": "Pride",
+    "map_url": "https://lsu.box.com/s/41l9niobibbnhaqe73bft4kvmjkkbmbl",
+    "shapefile_url": "https://lsu.box.com/s/qpilgt59chzxnjaopfo8s0fs82m0wcok",
+    "pamphlet_url": "https://lsu.box.com/s/s8cs3yqfoihbmjidud6o9imw9yn8ytc6",
+    "ObjectId": 12
+   }
+  },
+  {
+   "attributes": {
+    "region": "Amite",
+    "quadrangle": "Pine Grove",
+    "map_url": "https://lsu.box.com/s/j4jzm626z303bgj1dakuygffi020x6hz",
+    "shapefile_url": "https://lsu.box.com/s/h60zfc7z9xmdr6tmkq6d1x8rayt5hd3b",
+    "pamphlet_url": "https://lsu.box.com/s/ht35r4ghom1fnizev6bgx2mcxl7wchno",
+    "ObjectId": 13
+   }
+  },
+  {
+   "attributes": {
+    "region": "Amite",
+    "quadrangle": "Watson",
+    "map_url": "https://lsu.box.com/s/syoi35i3fa4eb0mqaju26yngsdms4z2o",
+    "shapefile_url": "https://lsu.box.com/s/wb8enkzo2wxm5913tl9po7ynqnjj32pg",
+    "pamphlet_url": "https://lsu.box.com/s/6g6pc86gupk7oajy23clyfhsykbbo2b9",
+    "ObjectId": 14
+   }
+  },
+  {
+   "attributes": {
+    "region": "Amite",
+    "quadrangle": "Satsuma",
+    "map_url": "https://lsu.box.com/s/o4br6wp47qxwi6nwvgso05piklja8jjn",
+    "shapefile_url": "https://lsu.box.com/s/f6oydqhfbmzoo7onuwddkm3am9xl0a1l",
+    "pamphlet_url": "https://lsu.box.com/s/0s29v73vr8ktkjgbhlf82cy2aqhttidi",
+    "ObjectId": 15
+   }
+  },
+  {
+   "attributes": {
+    "region": "Amite",
+    "quadrangle": "Holden",
+    "map_url": "https://lsu.box.com/s/gkowlq3geuuiiy3dvg0jwcv38pvx9ygb",
+    "shapefile_url": null,
+    "pamphlet_url": "Open File - Shapefiles not yet available",
+    "ObjectId": 16
+   }
+  },
+  {
+   "attributes": {
+    "region": "Amite",
+    "quadrangle": "Albany",
+    "map_url": "https://lsu.box.com/s/lnmkmhco69iybsbur0lro2vzqe2nxmxv",
+    "shapefile_url": null,
+    "pamphlet_url": "Open File - Shapefiles not yet available",
+    "ObjectId": 17
+   }
+  },
+  {
+   "attributes": {
+    "region": "Amite",
+    "quadrangle": "Hammond",
+    "map_url": "https://lsu.box.com/s/mvsfsmk6ochn4hpjiyf6hfon794wk3vu",
+    "shapefile_url": "https://lsu.box.com/s/6w9uirfctxnshm3njcq19clfjdxtwcbn",
+    "pamphlet_url": null,
+    "ObjectId": 18
+   }
+  },
+  {
+   "attributes": {
+    "region": "Amite",
+    "quadrangle": "Waldheim",
+    "map_url": "https://lsu.box.com/s/2mvabucu128m3vxaygoldvsfxnoprm5s",
+    "shapefile_url": "https://lsu.box.com/s/l2hy3ty71nebi2jg4yecq5exwwkaeh8y",
+    "pamphlet_url": "https://lsu.box.com/s/dg4qisf57jwzswbovhzfbma1g927ry6e",
+    "ObjectId": 19
+   }
+  },
+  {
+   "attributes": {
+    "region": "Atchafalaya Bay",
+    "quadrangle": "Pioneer",
+    "map_url": "https://lsu.box.com/s/ykrgyhykm2xf2zggq7dioqv1d06l2z8y",
+    "shapefile_url": "https://lsu.box.com/s/xu4dkb7ulo7nebpllykeigs1kfbox3z3",
+    "pamphlet_url": "https://lsu.box.com/s/cny4zdlybza26ma2v9pry0vfsz62x28c",
+    "ObjectId": 20
+   }
+  },
+  {
+   "attributes": {
+    "region": "Atchafalaya Bay",
+    "quadrangle": "Epps",
+    "map_url": "https://lsu.box.com/s/cfjqox4o2spfd8cx1eo7fur4kyisakdw",
+    "shapefile_url": "https://lsu.box.com/s/gbhom2egxwz0vilcfemqvl508vo5cbpf",
+    "pamphlet_url": "https://lsu.box.com/s/0f7mh1j9b0x5iveqpmvgyfyexki07uha",
+    "ObjectId": 21
+   }
+  },
+  {
+   "attributes": {
+    "region": "Baton Rouge",
+    "quadrangle": "Maringouin NW",
+    "map_url": "https://lsu.box.com/s/8u7v0skiopzhwpe30k8fhoaxwkt8itqt",
+    "shapefile_url": "https://lsu.box.com/s/6p5x85y7lz2r06vnvs73jtdbvxnex1e9",
+    "pamphlet_url": null,
+    "ObjectId": 22
+   }
+  },
+  {
+   "attributes": {
+    "region": "Baton Rouge",
+    "quadrangle": "Lobdell",
+    "map_url": "https://lsu.box.com/s/55vxflf9jdvgk5fzt310flz3vo074mzr",
+    "shapefile_url": "https://lsu.box.com/s/pvm7tdvvrx5r2hbt8t2gikin7x600fm0",
+    "pamphlet_url": null,
+    "ObjectId": 23
+   }
+  },
+  {
+   "attributes": {
+    "region": "Baton Rouge",
+    "quadrangle": "Baton Rouge West",
+    "map_url": "https://lsu.box.com/s/sau2jfqsad53dzbiydcz6pvt04mlg1y0",
+    "shapefile_url": "https://lsu.box.com/s/v4vqed87lmtuve91zlrqlv9txryw52aj",
+    "pamphlet_url": null,
+    "ObjectId": 24
+   }
+  },
+  {
+   "attributes": {
+    "region": "Baton Rouge",
+    "quadrangle": "Baton Rouge East",
+    "map_url": "https://lsu.box.com/s/g6jb72euzgouz0914s4hdeqy5ivsljyo",
+    "shapefile_url": "https://lsu.box.com/s/5ns8d9mfb2e8eb0hqfcrjbky5sgbsxsw",
+    "pamphlet_url": null,
+    "ObjectId": 25
+   }
+  },
+  {
+   "attributes": {
+    "region": "Baton Rouge",
+    "quadrangle": "Breaux Bridge",
+    "map_url": "https://lsu.box.com/s/s1pliq5vetq9lrcpj376h8sj3ageg11l",
+    "shapefile_url": "https://lsu.box.com/s/husf0lvgj5vhpso34c0sny01bm2itqe3",
+    "pamphlet_url": "https://lsu.box.com/s/j4i7pkna7qj9r4iexgb9inbc0rhqkn45",
+    "ObjectId": 26
+   }
+  },
+  {
+   "attributes": {
+    "region": "Baton Rouge",
+    "quadrangle": "Addis",
+    "map_url": "https://lsu.box.com/s/2yo2alg9ggd7lhedpyttpc0qcpvciz7a",
+    "shapefile_url": "https://lsu.box.com/s/sa9qiyfusyksmbeqsw1wr3t5ywbifeud",
+    "pamphlet_url": null,
+    "ObjectId": 27
+   }
+  },
+  {
+   "attributes": {
+    "region": "Baton Rouge",
+    "quadrangle": "Plaquemine",
+    "map_url": "https://lsu.box.com/s/0h0xvt6ue8ujzm4hecqnkwk39uugh03s",
+    "shapefile_url": "https://lsu.box.com/s/az4yv7lm5j3r7hd9qijx8mcpsa36880p",
+    "pamphlet_url": "https://lsu.box.com/s/viq4heigdav6jvolmdbiqzrbx1g32eur",
+    "ObjectId": 28
+   }
+  },
+  {
+   "attributes": {
+    "region": "Baton Rouge",
+    "quadrangle": "Saint Gabriel",
+    "map_url": "https://lsu.box.com/s/8p21hcdk9hdhgqmnajlwk1k2ba45uj5t",
+    "shapefile_url": "https://lsu.box.com/s/6utyyvoquyhxl1gszg81co5lxsho5c34",
+    "pamphlet_url": null,
+    "ObjectId": 29
+   }
+  },
+  {
+   "attributes": {
+    "region": "Baton Rouge",
+    "quadrangle": "Broussard",
+    "map_url": "https://lsu.box.com/s/48y9dhbxtwsud3k9i59v5ajwpcj7bqlu",
+    "shapefile_url": "https://lsu.box.com/s/q7omalda8kfr8i4dz93kyxtmmbx7ezyl",
+    "pamphlet_url": "https://lsu.box.com/s/8fg35t2llqbldzj7h5zm1c3f4kp9mikg",
+    "ObjectId": 30
+   }
+  },
+  {
+   "attributes": {
+    "region": "Baton Rouge",
+    "quadrangle": "Youngsville",
+    "map_url": "https://lsu.box.com/s/f7ol7iou2xmfbswzahfp1jmzoa7o59p0",
+    "shapefile_url": "https://lsu.box.com/s/4u7gg7qh76pguo6gsx7gsj9sit4buyco",
+    "pamphlet_url": "https://lsu.box.com/s/elbkdwwsp44j67al1elpp928uticl4x9",
+    "ObjectId": 31
+   }
+  },
+  {
+   "attributes": {
+    "region": "Baton Rouge",
+    "quadrangle": "New Iberia North",
+    "map_url": "https://lsu.box.com/s/u69f7xzqunu7cfnh7myohurax7lb0pt9",
+    "shapefile_url": "https://lsu.box.com/s/8qhem24vcur1g4m6vp9pqr1a0jixazfl",
+    "pamphlet_url": null,
+    "ObjectId": 32
+   }
+  },
+  {
+   "attributes": {
+    "region": "Black Bay",
+    "quadrangle": "Bush",
+    "map_url": "https://lsu.box.com/s/k69j5k3kfnrii4j51zbibp0yu8x7go75",
+    "shapefile_url": "https://lsu.box.com/s/mkv4g6rcqj7jym8yzeg9m23598uctobu",
+    "pamphlet_url": null,
+    "ObjectId": 33
+   }
+  },
+  {
+   "attributes": {
+    "region": "Black Bay",
+    "quadrangle": "Industrial",
+    "map_url": "https://lsu.box.com/s/65muwz3eune25azm9turvlyoulauswgj",
+    "shapefile_url": "https://lsu.box.com/s/i65eoczx7yeokiwc3xx7u43i4hnqezvt",
+    "pamphlet_url": null,
+    "ObjectId": 34
+   }
+  },
+  {
+   "attributes": {
+    "region": "Lake Charles",
+    "quadrangle": "Mire",
+    "map_url": "https://lsu.box.com/s/ef6tj9zj58hrn5z97bztah3dg704lbek",
+    "shapefile_url": "https://lsu.box.com/s/2lbwdtiocohnvnuh7gu5no0zza1xe7uf",
+    "pamphlet_url": null,
+    "ObjectId": 35
+   }
+  },
+  {
+   "attributes": {
+    "region": "Lake Charles",
+    "quadrangle": "Carencro",
+    "map_url": "https://lsu.box.com/s/xnfodgm06sirn4hy68p5ez35me9nyxhi",
+    "shapefile_url": "https://lsu.box.com/s/v6ru5ciy9qnke0rdf86g4vzeydoyu42g",
+    "pamphlet_url": "https://lsu.box.com/s/gga3qqhp15gs2isjcuz9211qilbjt6x4",
+    "ObjectId": 36
+   }
+  },
+  {
+   "attributes": {
+    "region": "Lake Charles",
+    "quadrangle": "Duson",
+    "map_url": "https://lsu.box.com/s/ar8mveha4hjmvjx056lw5j6tqc0zjiyo",
+    "shapefile_url": "https://lsu.box.com/s/e2rvz2la45sjmvf8h2yweyrbdmx3vdq6",
+    "pamphlet_url": "https://lsu.box.com/s/tir3o12obycg7r0tws6o55n3q4kk5g36",
+    "ObjectId": 37
+   }
+  },
+  {
+   "attributes": {
+    "region": "Lake Charles",
+    "quadrangle": "Lafayette",
+    "map_url": "https://lsu.box.com/s/3h84xsftih6ealu1yr6lp5i0kpykrm6e",
+    "shapefile_url": "https://lsu.box.com/s/z175am2l1v59vby8eif6g9f6i9ddy3cb",
+    "pamphlet_url": "https://lsu.box.com/s/8tk42ayckj4rabgkc6gipqs7vuhb003g",
+    "ObjectId": 38
+   }
+  },
+  {
+   "attributes": {
+    "region": "Lake Charles",
+    "quadrangle": "Milton",
+    "map_url": "https://lsu.box.com/s/0jyw4xxgbsnpy4lio39kmbcfgjxgtxa9",
+    "shapefile_url": "https://lsu.box.com/s/6ymj0e80mtyukk2cr359y8ucao4vg9h2",
+    "pamphlet_url": "https://lsu.box.com/s/yi00r2zzkiuztqd70gbiflnw9dlpw1gl",
+    "ObjectId": 39
+   }
+  },
+  {
+   "attributes": {
+    "region": "Pontchatoula",
+    "quadrangle": "Saint Tammany",
+    "map_url": "https://lsu.box.com/s/x7tlrskpoohzhi3071b1zgtzm3ovg414",
+    "shapefile_url": "https://lsu.box.com/s/su7olu6a47itojzic8zr5dnh0dauigom",
+    "pamphlet_url": null,
+    "ObjectId": 40
+   }
+  },
+  {
+   "attributes": {
+    "region": "Pontchatoula",
+    "quadrangle": "Hickory",
+    "map_url": "https://lsu.box.com/s/upbsqoqqawqen444kjjcvcukxbh4zrp9",
+    "shapefile_url": "https://lsu.box.com/s/e76jdd99qx7m0htb2ojgl80utgj4mcgk",
+    "pamphlet_url": null,
+    "ObjectId": 41
+   }
+  },
+  {
+   "attributes": {
+    "region": "Pontchatoula",
+    "quadrangle": "Nicholson",
+    "map_url": "https://lsu.box.com/s/07ctbtojf6rkw7dcrf4x6l6ejtvw7s8o",
+    "shapefile_url": "https://lsu.box.com/s/z6imh3ucwmhmgt7q6ky84grztnja2iex",
+    "pamphlet_url": null,
+    "ObjectId": 42
+   }
+  },
+  {
+   "attributes": {
+    "region": "Pontchatoula",
+    "quadrangle": "LaCombe",
+    "map_url": "https://lsu.box.com/s/n1plmcbi2yx8ezha0y3uww9kfa2ywwos",
+    "shapefile_url": "https://lsu.box.com/s/163hrlg4xznagnhfqki5ogwcc7r1pu3v",
+    "pamphlet_url": null,
+    "ObjectId": 43
+   }
+  },
+  {
+   "attributes": {
+    "region": "Pontchatoula",
+    "quadrangle": "Slidell",
+    "map_url": "https://lsu.box.com/s/t0g8wbpmtzoz0ztpnvcekop95u44gw4y",
+    "shapefile_url": "https://lsu.box.com/s/16l7wersn46n07a8dkbd7ugoqzj2trvk",
+    "pamphlet_url": null,
+    "ObjectId": 44
+   }
+  },
+  {
+   "attributes": {
+    "region": "Pontchatoula",
+    "quadrangle": "Haaswood",
+    "map_url": "https://lsu.box.com/s/3hmux9m9cw5a08sgrgcybi6720dmhfhb",
+    "shapefile_url": "https://lsu.box.com/s/pjkra05wt46c0r1ob7tfso4ee4okbvoi",
+    "pamphlet_url": null,
+    "ObjectId": 45
+   }
+  },
+  {
+   "attributes": {
+    "region": "Pontchatoula",
+    "quadrangle": "Buhler",
+    "map_url": "https://lsu.box.com/s/v71a9v30k00ub760g1hdnb1a6qdjp3lv",
+    "shapefile_url": "https://lsu.box.com/s/fio46fxf92brpfdp8f1m1jb6dsy82tx5",
+    "pamphlet_url": "https://lsu.box.com/s/4qrm9672r1v5blamvprktlilyeb8ufum",
+    "ObjectId": 46
+   }
+  },
+  {
+   "attributes": {
+    "region": "Pontchatoula",
+    "quadrangle": "Moss Bluff",
+    "map_url": "https://lsu.box.com/s/6iw6et4d766ivqbdyok8m5casilk3fei",
+    "shapefile_url": "https://lsu.box.com/s/flerwk70qb5fa9p8ishhunn98y6xrjuk",
+    "pamphlet_url": "https://lsu.box.com/s/68big0k274qgn3mzuugmsjmi46tibl42",
+    "ObjectId": 47
+   }
+  },
+  {
+   "attributes": {
+    "region": "Pontchatoula",
+    "quadrangle": "Westlake",
+    "map_url": "https://lsu.box.com/s/kbyx1fvzhksk0dyp9aaag4me7o86612z",
+    "shapefile_url": "https://lsu.box.com/s/9cr9huq5ynqa3pl632kcucy5g21vg3f5",
+    "pamphlet_url": "https://lsu.box.com/s/4znihr0brwo4r6b2mtltjjz93rfdq6en",
+    "ObjectId": 48
+   }
+  },
+  {
+   "attributes": {
+    "region": "Leesville",
+    "quadrangle": "Peason",
+    "map_url": "https://lsu.box.com/s/x4npag94lhczkbg7ko3bt0cjvux817dc",
+    "shapefile_url": "https://lsu.box.com/s/qgjley9a90ftjma0nit1c0n0g76nvm6c",
+    "pamphlet_url": null,
+    "ObjectId": 49
+   }
+  },
+  {
+   "attributes": {
+    "region": "Leesville",
+    "quadrangle": "Kisatchie",
+    "map_url": "https://lsu.box.com/s/lx6sle5a30muzg170ej1y9ft19b9oz1a",
+    "shapefile_url": "https://lsu.box.com/s/535c4udi4i7329vgqhb8667ux3qo72cs",
+    "pamphlet_url": null,
+    "ObjectId": 50
+   }
+  },
+  {
+   "attributes": {
+    "region": "Leesville",
+    "quadrangle": "Dowden Creek",
+    "map_url": "https://lsu.box.com/s/tdb7vczs66z4qtaf193zdzc7y0ifgffj",
+    "shapefile_url": "https://lsu.box.com/s/c6ue0u0oh7ohcjo1gpafhjyzahuyan7w",
+    "pamphlet_url": null,
+    "ObjectId": 51
+   }
+  },
+  {
+   "attributes": {
+    "region": "Leesville",
+    "quadrangle": "Kurthwood",
+    "map_url": "https://lsu.box.com/s/977o7lilfc468ek9k8z5arrf2i22h0wd",
+    "shapefile_url": "https://lsu.box.com/s/38kgtdciekzbkl65ir0t0r84are886nf",
+    "pamphlet_url": null,
+    "ObjectId": 52
+   }
+  },
+  {
+   "attributes": {
+    "region": "Leesville",
+    "quadrangle": "Slagle",
+    "map_url": "https://lsu.box.com/s/ob5k9jksxbhx4smenhjwocr1e014zc61",
+    "shapefile_url": "https://lsu.box.com/s/2774753gn6wj49lbrdud2tbt6fep11io",
+    "pamphlet_url": null,
+    "ObjectId": 53
+   }
+  },
+  {
+   "attributes": {
+    "region": "Leesville",
+    "quadrangle": "Simpson South",
+    "map_url": "https://lsu.box.com/s/fk1bmyci4sbpop16p9i9f6inu29jkwxl",
+    "shapefile_url": "https://lsu.box.com/s/npb028x33ki2zp0cw8n2n6rfj8snemjy",
+    "pamphlet_url": null,
+    "ObjectId": 54
+   }
+  },
+  {
+   "attributes": {
+    "region": "Leesville",
+    "quadrangle": "Fort Polk",
+    "map_url": "https://lsu.box.com/s/a1oa5s6w013lr3x5pful9txlkl0gffuh",
+    "shapefile_url": "https://lsu.box.com/s/rcjcuinhb471w5jujmizwau9ryklm9sj",
+    "pamphlet_url": null,
+    "ObjectId": 55
+   }
+  },
+  {
+   "attributes": {
+    "region": "Leesville",
+    "quadrangle": "Birds Creek",
+    "map_url": "https://lsu.box.com/s/0iolnxzd17pse5367w2qxiozrasjkzl2",
+    "shapefile_url": "https://lsu.box.com/s/jry38k64xekmlrndlgwcxfywoxmd3qsc",
+    "pamphlet_url": null,
+    "ObjectId": 56
+   }
+  },
+  {
+   "attributes": {
+    "region": "Monroe South",
+    "quadrangle": "West Monroe South",
+    "map_url": "https://lsu.box.com/s/ot80crxdj2b5tjmz2amz5noyq5axs2c7",
+    "shapefile_url": "https://lsu.box.com/s/6ogb5o8tm3plfdd7dhvrssx4skdryfhu",
+    "pamphlet_url": null,
+    "ObjectId": 57
+   }
+  },
+  {
+   "attributes": {
+    "region": "Monroe South",
+    "quadrangle": "Monroe South",
+    "map_url": "https://lsu.box.com/s/axh62on41zes7gx7hnfrc029678hvdgu",
+    "shapefile_url": "https://lsu.box.com/s/zw9scl0jmf2nx777d5deekspdy9f965k",
+    "pamphlet_url": null,
+    "ObjectId": 58
+   }
+  },
+  {
+   "attributes": {
+    "region": "Monroe South",
+    "quadrangle": "Luna",
+    "map_url": "https://lsu.box.com/s/12uxldamo9zwhakgdbg1bikgq2ob3ovj",
+    "shapefile_url": "https://lsu.box.com/s/c2da7s6ev2doe2t2zni688xgb6x2kg60",
+    "pamphlet_url": null,
+    "ObjectId": 59
+   }
+  },
+  {
+   "attributes": {
+    "region": "Monroe South",
+    "quadrangle": "Bosco",
+    "map_url": "https://lsu.box.com/s/s5nw659wafupbtjwbfrcjzdlo6n7rz2h",
+    "shapefile_url": "https://lsu.box.com/s/g031vw2rnr3e4wzc1lctj9o30eo2g32l",
+    "pamphlet_url": null,
+    "ObjectId": 60
+   }
+  },
+  {
+   "attributes": {
+    "region": "Natchez",
+    "quadrangle": "Aimwell",
+    "map_url": "https://lsu.box.com/s/dwjbpu2en1vuf4kyh11hupnqtv3bsgfl",
+    "shapefile_url": "https://lsu.box.com/s/999gluxfe6dwvnmn0k1dwm9nfshh8p34",
+    "pamphlet_url": null,
+    "ObjectId": 61
+   }
+  },
+  {
+   "attributes": {
+    "region": "Natchez",
+    "quadrangle": "Harrisonburg",
+    "map_url": "https://lsu.box.com/s/z95lhvvg49zhavt079w32flr7ihjpxbi",
+    "shapefile_url": "https://lsu.box.com/s/f9mof77ntvz4aaw3cylnu7pe7dglclkh",
+    "pamphlet_url": null,
+    "ObjectId": 62
+   }
+  },
+  {
+   "attributes": {
+    "region": "Natchez",
+    "quadrangle": "Sicily Island",
+    "map_url": "https://lsu.box.com/s/5tbc53fetsz3h1v7iv8bgvg9bhdxq847",
+    "shapefile_url": "https://lsu.box.com/s/temji8k8fqo8c09lokh8laloq6qzc11d",
+    "pamphlet_url": null,
+    "ObjectId": 63
+   }
+  },
+  {
+   "attributes": {
+    "region": "Baton Rouge Port Hudson",
+    "quadrangle": "Port Hudson",
+    "map_url": "https://lsu.box.com/s/i3415846z4t1xx2nv7g1iojnzbkba46z",
+    "shapefile_url": "https://lsu.box.com/s/nlwoj456b47st80prr0kdnnwwyhhzfrx",
+    "pamphlet_url": null,
+    "ObjectId": 64
+   }
+  },
+  {
+   "attributes": {
+    "region": "Baton Rouge Port Hudson",
+    "quadrangle": "Zachary",
+    "map_url": "https://lsu.box.com/s/87blei67bx1thvsf2fmnss6bcfa9w6yc",
+    "shapefile_url": "https://lsu.box.com/s/dy595xm02528mjkgfiw0rsbrnje7pgmc",
+    "pamphlet_url": null,
+    "ObjectId": 65
+   }
+  },
+  {
+   "attributes": {
+    "region": "Baton Rouge Port Hudson",
+    "quadrangle": "Fred",
+    "map_url": "https://lsu.box.com/s/cahhmgt4nuaf1obzshmfkz06e3sa4z9n",
+    "shapefile_url": "https://lsu.box.com/s/vsqk2yvntvbizm74qnfo8mnxf0ifpz2n",
+    "pamphlet_url": null,
+    "ObjectId": 66
+   }
+  },
+  {
+   "attributes": {
+    "region": "Baton Rouge Port Hudson",
+    "quadrangle": "Lottie",
+    "map_url": "https://lsu.box.com/s/rcx0h4p4robx558djpdvlxuucp3ll6lb",
+    "shapefile_url": "https://lsu.box.com/s/8t2r65qg1z3dqa1oex26i0fye8i4liso",
+    "pamphlet_url": null,
+    "ObjectId": 67
+   }
+  },
+  {
+   "attributes": {
+    "region": "Baton Rouge Port Hudson",
+    "quadrangle": "Walls",
+    "map_url": "https://lsu.box.com/s/t6p56qlzjmzsipih9ukszt4r5eoz4mm7",
+    "shapefile_url": "https://lsu.box.com/s/ouxmeoshmtmpv0vlsb8k0w3c6sqcn6pf",
+    "pamphlet_url": null,
+    "ObjectId": 68
+   }
+  },
+  {
+   "attributes": {
+    "region": "Baton Rouge Port Hudson",
+    "quadrangle": "Scotlandville",
+    "map_url": "https://lsu.box.com/s/tnktpke1vkb7wh3xv08y8z8aen74zm9o",
+    "shapefile_url": "https://lsu.box.com/s/u916bx73663e8o98zm9q1emsvz7p57xr",
+    "pamphlet_url": null,
+    "ObjectId": 69
+   }
+  },
+  {
+   "attributes": {
+    "region": "Baton Rouge Port Hudson",
+    "quadrangle": "Comite",
+    "map_url": "https://lsu.box.com/s/1cx2656ml9g1j15volo0h9s9j4wv6xbr",
+    "shapefile_url": "https://lsu.box.com/s/4cgxtytilvjtlr92tumukxcccsah2ivb",
+    "pamphlet_url": null,
+    "ObjectId": 70
+   }
+  },
+  {
+   "attributes": {
+    "region": "Pontchatoula New Roads",
+    "quadrangle": "Denham Springs",
+    "map_url": "https://lsu.box.com/s/h1mgpxnmokx3g741j48gejlkw9bgz5xp",
+    "shapefile_url": "https://lsu.box.com/s/dqdubrgmio24zr05yrbr098v9lgjbswb",
+    "pamphlet_url": null,
+    "ObjectId": 71
+   }
+  },
+  {
+   "attributes": {
+    "region": "Pontchatoula New Roads",
+    "quadrangle": "Walker",
+    "map_url": "https://lsu.box.com/s/un8oaydi75gtifhflrh87jong8w2sb5v",
+    "shapefile_url": "https://lsu.box.com/s/ebxq81s80vlcg8i5rshc9aop5cvaacvb",
+    "pamphlet_url": null,
+    "ObjectId": 72
+   }
+  },
+  {
+   "attributes": {
+    "region": "Pontchatoula New Roads",
+    "quadrangle": "Frost",
+    "map_url": "https://lsu.box.com/s/3lmb036k4o1pti2hv97ov7110wjgfs58",
+    "shapefile_url": "https://lsu.box.com/s/1xjnf6jlysihoy9o3f2umdln6xorvea1",
+    "pamphlet_url": null,
+    "ObjectId": 73
+   }
+  },
+  {
+   "attributes": {
+    "region": "Pontchatoula New Roads",
+    "quadrangle": "Springfield",
+    "map_url": "https://lsu.box.com/s/5fke9rd32argb6a0dfxdxuko8f7ju3j5",
+    "shapefile_url": "https://lsu.box.com/s/c4wn3nghxnfzqb0v4hbuzicwybh2cfs2",
+    "pamphlet_url": null,
+    "ObjectId": 74
+   }
+  },
+  {
+   "attributes": {
+    "region": "Pontchatoula New Roads",
+    "quadrangle": "Ponchatoula",
+    "map_url": "https://lsu.box.com/s/zbj3sv6mzswq9janv2eg46i3lr7qah1g",
+    "shapefile_url": "https://lsu.box.com/s/scjfs3cr30byiqav2ukk4bgp08vyldwo",
+    "pamphlet_url": null,
+    "ObjectId": 75
+   }
+  },
+  {
+   "attributes": {
+    "region": "Pontchatoula New Roads",
+    "quadrangle": "Ponchatoula NE",
+    "map_url": "https://lsu.box.com/s/hryd09lyx9rx60zgmvjvm2kkecvcvj0e",
+    "shapefile_url": null,
+    "pamphlet_url": null,
+    "ObjectId": 76
+   }
+  },
+  {
+   "attributes": {
+    "region": "Pontchatoula New Roads",
+    "quadrangle": "Madisonville",
+    "map_url": "https://lsu.box.com/s/nrn9ernm8fkpd11hqw71c1szsxjy3l1w",
+    "shapefile_url": "https://lsu.box.com/s/1daokgmh24pegea4f6t0fo439z9wdzgf",
+    "pamphlet_url": "https://lsu.box.com/s/teo9v0rbdpisfrems2rjjr8y8wjubuae",
+    "ObjectId": 77
+   }
+  },
+  {
+   "attributes": {
+    "region": "Pontchatoula New Roads",
+    "quadrangle": "Covington",
+    "map_url": "https://lsu.box.com/s/pweagp6qa4dp8uhvya1asv6mcif69uy4",
+    "shapefile_url": "https://lsu.box.com/s/hkwxhohooxd3ge10ulmuzh27v73r6t9l",
+    "pamphlet_url": "https://lsu.box.com/s/lylk0vs4l33zwf7gnh999b5jgqnc38dp",
+    "ObjectId": 78
+   }
+  },
+  {
+   "attributes": {
+    "region": "Pontchatoula New Roads",
+    "quadrangle": "Prairieville",
+    "map_url": "https://lsu.box.com/s/5868l7glzss5qh74mbwz96sig50bun5k",
+    "shapefile_url": "https://lsu.box.com/s/knoeo3gkxygpah7gjgvgzcapaz4vlrm9",
+    "pamphlet_url": null,
+    "ObjectId": 79
+   }
+  },
+  {
+   "attributes": {
+    "region": "Pontchatoula New Roads",
+    "quadrangle": "French Settlement",
+    "map_url": "https://lsu.box.com/s/d9wb2cqtierxrtexpybfdpr547wueu19",
+    "shapefile_url": "https://lsu.box.com/s/iaoeridogyj3wmb6xds13rz06qumrdeb",
+    "pamphlet_url": "https://lsu.box.com/s/5rav3muwaz531mvjgzduli8yzgxujowy",
+    "ObjectId": 80
+   }
+  },
+  {
+   "attributes": {
+    "region": "Pontchatoula New Roads",
+    "quadrangle": "Whitehall",
+    "map_url": "https://lsu.box.com/s/3gpbhz09je36bp8jt0urnsvoihcwds9c",
+    "shapefile_url": "https://lsu.box.com/s/d0igv00xnrhja6d979c9gblf7z69fjy2",
+    "pamphlet_url": null,
+    "ObjectId": 81
+   }
+  },
+  {
+   "attributes": {
+    "region": "Pontchatoula New Roads",
+    "quadrangle": "Killian",
+    "map_url": "https://lsu.box.com/s/9j3duvelr5x5ew32r5xmuecgp3kbbs43",
+    "shapefile_url": "https://lsu.box.com/s/r9cijv6jd068mpt1ar9309f8w39v8u1d",
+    "pamphlet_url": null,
+    "ObjectId": 82
+   }
+  },
+  {
+   "attributes": {
+    "region": "Pontchatoula New Roads",
+    "quadrangle": "Gonzales",
+    "map_url": "https://lsu.box.com/s/a7ihqsqvtc97f1s30bdfqvfh3o8biowu",
+    "shapefile_url": "https://lsu.box.com/s/hf6xxb2by7wpqix4csc5r1lwpqvx81f3",
+    "pamphlet_url": null,
+    "ObjectId": 83
+   }
+  },
+  {
+   "attributes": {
+    "region": "Pontchatoula New Roads",
+    "quadrangle": "Sorrento",
+    "map_url": "https://lsu.box.com/s/368yiqait4y0xxvuagoh2222g3ywthz2",
+    "shapefile_url": "https://lsu.box.com/s/59sx8zedxckzgta0z8bxrok93lehn779",
+    "pamphlet_url": null,
+    "ObjectId": 84
+   }
+  },
+  {
+   "attributes": {
+    "region": "Pontchatoula New Roads",
+    "quadrangle": "Convent",
+    "map_url": "https://lsu.box.com/s/597afkfijbeu5mcm7xovdra1r7f2xwkl",
+    "shapefile_url": "https://lsu.box.com/s/hyez43lkoomeesrpzrtoxzcxc5jp4gva",
+    "pamphlet_url": null,
+    "ObjectId": 85
+   }
+  },
+  {
+   "attributes": {
+    "region": "Pontchatoula New Roads",
+    "quadrangle": "Lutcher",
+    "map_url": "https://lsu.box.com/s/ce1pdo18wb4ix85ymajt7segn7voc9d1",
+    "shapefile_url": "https://lsu.box.com/s/ixnp1gi1lthakjz3tmo5otcbprlonp51",
+    "pamphlet_url": null,
+    "ObjectId": 86
+   }
+  },
+  {
+   "attributes": {
+    "region": "Shreveport",
+    "quadrangle": "Mooringsport",
+    "map_url": "https://lsu.box.com/s/hkt0tpl6qfuvq8bj0mbhi0jm7nzoverp",
+    "shapefile_url": "https://lsu.box.com/s/tityvek615iem26mfwwn3p44pju8a6lw",
+    "pamphlet_url": null,
+    "ObjectId": 87
+   }
+  },
+  {
+   "attributes": {
+    "region": "Shreveport",
+    "quadrangle": "Blanchard",
+    "map_url": "https://lsu.box.com/s/qu95qvrtxmx9jcx52m3lq372lva1m0v2",
+    "shapefile_url": "https://lsu.box.com/s/8tcnewjadyfmnhhlslt6981ayrkn7gue",
+    "pamphlet_url": null,
+    "ObjectId": 88
+   }
+  },
+  {
+   "attributes": {
+    "region": "Shreveport",
+    "quadrangle": "North Highlands",
+    "map_url": "https://lsu.box.com/s/1tnn1jp07sixixpnopk92uwz6anx0yfx",
+    "shapefile_url": "https://lsu.box.com/s/wzqtrv5100mromk6csdqaxvketbn5awt",
+    "pamphlet_url": null,
+    "ObjectId": 89
+   }
+  },
+  {
+   "attributes": {
+    "region": "Shreveport",
+    "quadrangle": "Fryeburg",
+    "map_url": "https://lsu.box.com/s/kr37qx8htgwkupysa4ptc28h5je1h9lc",
+    "shapefile_url": "https://lsu.box.com/s/xv3f8fagj0kl801yyd11a2yxd1wxo3pz",
+    "pamphlet_url": null,
+    "ObjectId": 90
+   }
+  },
+  {
+   "attributes": {
+    "region": "Shreveport",
+    "quadrangle": "Ashland",
+    "map_url": "https://lsu.box.com/s/fcqluptk5sr75y5buht4vwspq2qg490r",
+    "shapefile_url": "https://lsu.box.com/s/uo17qbx8fyj8z6jzllx34cavowjfe0sl",
+    "pamphlet_url": null,
+    "ObjectId": 91
+   }
+  },
+  {
+   "attributes": {
+    "region": "Winnfield",
+    "quadrangle": "Elizabeth",
+    "map_url": "https://lsu.box.com/s/wyibd1qzu4tb6neq7vuedbvgwewwzlx1",
+    "shapefile_url": "https://lsu.box.com/s/311wvyis44d3tl073w8u0jj4dhc8f3gj",
+    "pamphlet_url": "https://lsu.box.com/s/az4rmabu1rejs1pvt6wap9ab4jsnnsoi",
+    "ObjectId": 92
+   }
+  }
+ ]
+}
