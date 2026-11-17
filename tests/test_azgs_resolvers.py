@@ -1,4 +1,4 @@
-"""Tests for the DSpace 7 and AZLibrary resolvers (issue #15).
+"""Tests for the DSpace 7 (AZGS) and AZLibrary resolvers (issue #15).
 
 Fixtures are saved API responses (2026-11-17):
 - tests/fixtures/dspace: repository.arizona.edu/server/api for
@@ -15,12 +15,7 @@ import pytest
 
 from ngmdb.resolvers import azlibrary, dspace7
 from ngmdb.resolvers.azlibrary import AZLibraryItemUnavailable, AZLibraryResolver
-from ngmdb.resolvers.dspace7 import (
-    DSpace7Resolver,
-    DSpaceItemUnavailable,
-    parse_item_ref,
-    select_bitstreams,
-)
+from ngmdb.resolvers.dspace7 import DSpace7Resolver, DSpaceItemUnavailable, parse_target
 
 FIXTURES = Path(__file__).parent / "fixtures"
 AZ_API = "https://repository.arizona.edu/server/api"
@@ -51,7 +46,7 @@ def install(monkeypatch, module, routes):
     inline data, or a (status, body) tuple. Unknown URLs return 404."""
     calls = []
 
-    def get(url, params=None, timeout=None, allow_redirects=True):
+    def get(url, params=None, timeout=None, allow_redirects=True, headers=None):
         key = f"{url}?{urlencode(params)}" if params else url
         calls.append(key)
         entry = routes.get(key, (404, None))
@@ -64,19 +59,34 @@ def install(monkeypatch, module, routes):
     return calls
 
 
+BUNDLES_URL = f"{AZ_API}/core/items/{ITEM_UUID}/bundles?embed=bitstreams/accessStatus&size=100"
+
+
+def bitstreams_url(bundle_uuid):
+    return f"{AZ_API}/core/bundles/{bundle_uuid}/bitstreams?embed=accessStatus&size=100"
+
+
 def dspace_routes(**overrides):
     routes = {
-        f"{AZ_API}/pid/find?id=hdl%3A10150%2F630944": "dspace/item_630944.json",
+        f"{AZ_API}/pid/find?id=hdl:10150/630944": "dspace/item_630944.json",
         f"{AZ_API}/core/items/{ITEM_UUID}": "dspace/item_630944.json",
-        f"{AZ_API}/core/items/{ITEM_UUID}/bundles?size=100": "dspace/bundles_630944.json",
-        f"{AZ_API}/core/bundles/{ORIGINAL}/bitstreams?size=100": "dspace/bitstreams_original_630944.json",
-        f"{AZ_API}/core/bundles/{TEXT}/bitstreams?size=100": "dspace/bitstreams_text_630944.json",
+        BUNDLES_URL: "dspace/bundles_630944.json",
+        bitstreams_url(ORIGINAL): "dspace/bitstreams_original_630944.json",
+        bitstreams_url(TEXT): "dspace/bitstreams_text_630944.json",
     }
     routes.update(overrides)
     return routes
 
 
-# --- DSpace 7 -----------------------------------------------------------
+def names_by_href():
+    return {
+        b["_links"]["content"]["href"]: b["name"]
+        for f in ("bitstreams_original_630944.json", "bitstreams_text_630944.json")
+        for b in load(f"dspace/{f}")["_embedded"]["bitstreams"]
+    }
+
+
+# --- DSpace 7 (AZGS on repository.arizona.edu) --------------------------
 
 
 @pytest.mark.parametrize(
@@ -89,52 +99,58 @@ def dspace_routes(**overrides):
         ("https://conservancy.umn.edu/handle/11299/59779", True),
         ("https://repository.arizona.edu/", False),
         ("https://example.edu/handle/10150/630944", False),
-        ("http://hdl.handle.net/10150/630944", False),  # followed first, then matched
+        # Known handle prefix: resolved through the API, no redirect.
+        ("http://hdl.handle.net/10150/630944", True),
     ],
 )
 def test_dspace_matches(url, ok):
     assert DSpace7Resolver().matches(url) is ok
 
 
-def test_parse_item_ref():
-    assert parse_item_ref("https://repository.arizona.edu/handle/10150/630944?show=full") == (
+def test_parse_target():
+    assert parse_target("https://repository.arizona.edu/handle/10150/630944?show=full") == (
+        AZ_API,
         "handle",
         "10150/630944",
     )
-    assert parse_item_ref(f"https://x/entities/publication/{ITEM_UUID.upper()}") == ("uuid", ITEM_UUID)
+    assert parse_target(f"https://repository.arizona.edu/entities/publication/{ITEM_UUID.upper()}") == (
+        AZ_API,
+        "item",
+        ITEM_UUID,
+    )
 
 
-def test_dspace_handle_yields_original_then_text(monkeypatch):
+def test_dspace_handle_yields_original_and_text(monkeypatch):
     calls = install(monkeypatch, dspace7, dspace_routes())
     cands = list(DSpace7Resolver().resolve("https://repository.arizona.edu/handle/10150/630944"))
 
-    assert calls[0] == f"{AZ_API}/pid/find?id=hdl%3A10150%2F630944"
-    # THUMBNAIL bundle is never listed.
+    assert calls[0] == f"{AZ_API}/pid/find?id=hdl:10150/630944"
+    # THUMBNAIL bundle's bitstreams are never listed.
     assert not any("210fa9a9" in c for c in calls)
 
-    names = {
-        b["_links"]["content"]["href"]: b["name"]
-        for f in ("bitstreams_original_630944.json", "bitstreams_text_630944.json")
-        for b in load(f"dspace/{f}")["_embedded"]["bitstreams"]
+    names = names_by_href()
+    got = {names[c.url]: c.file_type for c in cands}
+    assert got == {
+        "DGM-21 Plate(PDF) v.3.pdf": "pdf",
+        "DGM-21 Report(PDF) v.3.pdf": "pdf",
+        "KMZ.zip": "zip",
+        "OroValley.zip": "zip",
+        "simple.zip": "zip",
+        "ncgmp09.zip": "zip",
+        "oro_valley_layout.pdf.txt": "txt",
+        "DGM-21_v.3.pdf.txt": "txt",
+        "DGM-21 Plate(PDF) v.3.pdf.txt": "txt",
+        "DGM-21 Report(PDF) v.3.pdf.txt": "txt",
     }
-    got = [(names[c.url], c.file_type) for c in cands]
-    assert got[:6] == [
-        ("DGM-21 Plate(PDF) v.3.pdf", "pdf"),
-        ("DGM-21 Report(PDF) v.3.pdf", "pdf"),
-        ("KMZ.zip", "zip"),
-        ("OroValley.zip", "zip"),
-        ("simple.zip", "zip"),
-        ("ncgmp09.zip", "zip"),
-    ]
-    assert [n for n, _ in got[6:]] == [
-        "oro_valley_layout.pdf.txt",
-        "DGM-21_v.3.pdf.txt",
-        "DGM-21 Plate(PDF) v.3.pdf.txt",
-        "DGM-21 Report(PDF) v.3.pdf.txt",
-    ]
-    assert {t for _, t in got[6:]} == {"txt"}
     assert all(c.url.endswith("/content") for c in cands)
     assert {c.resolver for c in cands} == {"dspace7"}
+
+
+def test_dspace_hdl_handle_net_skips_redirect(monkeypatch):
+    calls = install(monkeypatch, dspace7, dspace_routes())
+    cands = list(DSpace7Resolver().resolve("http://hdl.handle.net/10150/630944"))
+    assert calls[0] == f"{AZ_API}/pid/find?id=hdl:10150/630944"
+    assert len(cands) == 10
 
 
 def test_dspace_uuid_url(monkeypatch):
@@ -155,9 +171,9 @@ def test_dspace_follows_bitstream_pagination(monkeypatch):
         dspace7,
         dspace_routes(
             **{
-                f"{AZ_API}/core/bundles/{ORIGINAL}/bitstreams?size=100": first,
+                bitstreams_url(ORIGINAL): first,
                 nxt: second,
-                f"{AZ_API}/core/bundles/{TEXT}/bitstreams?size=100": {"_embedded": {"bitstreams": []}},
+                bitstreams_url(TEXT): {"_embedded": {"bitstreams": []}},
             }
         ),
     )
@@ -167,14 +183,14 @@ def test_dspace_follows_bitstream_pagination(monkeypatch):
 
 def test_dspace_unknown_handle_raises(monkeypatch):
     install(monkeypatch, dspace7, {})
-    with pytest.raises(DSpaceItemUnavailable, match=r"handle 10150/999 not found \(HTTP 404\)"):
+    with pytest.raises(DSpaceItemUnavailable, match=r"handle 10150/999: item lookup HTTP 404"):
         list(DSpace7Resolver().resolve("https://repository.arizona.edu/handle/10150/999"))
 
 
 def test_dspace_withdrawn_item_raises(monkeypatch):
     item = load("dspace/item_630944.json")
     item["withdrawn"] = True
-    install(monkeypatch, dspace7, dspace_routes(**{f"{AZ_API}/pid/find?id=hdl%3A10150%2F630944": item}))
+    install(monkeypatch, dspace7, dspace_routes(**{f"{AZ_API}/pid/find?id=hdl:10150/630944": item}))
     with pytest.raises(DSpaceItemUnavailable, match="withdrawn"):
         list(DSpace7Resolver().resolve("https://repository.arizona.edu/handle/10150/630944"))
 
@@ -184,21 +200,9 @@ def test_dspace_no_kept_bundles_raises(monkeypatch):
     bundles["_embedded"]["bundles"] = [
         b for b in bundles["_embedded"]["bundles"] if b["name"] == "THUMBNAIL"
     ]
-    install(
-        monkeypatch,
-        dspace7,
-        dspace_routes(**{f"{AZ_API}/core/items/{ITEM_UUID}/bundles?size=100": bundles}),
-    )
-    with pytest.raises(DSpaceItemUnavailable, match="no files in ORIGINAL/TEXT"):
+    install(monkeypatch, dspace7, dspace_routes(**{BUNDLES_URL: bundles}))
+    with pytest.raises(DSpaceItemUnavailable, match="no open ORIGINAL bitstreams"):
         list(DSpace7Resolver().resolve("https://repository.arizona.edu/handle/10150/630944"))
-
-
-def test_select_bitstreams_drops_missing_links_and_other_bundles():
-    bs = lambda n, href=True: {"name": n, "_links": {"content": {"href": f"u/{n}"}} if href else {}}
-    got = select_bitstreams(
-        {"TEXT": [bs("a.txt")], "LICENSE": [bs("license.txt")], "ORIGINAL": [bs("b.zip"), bs("c", False)]}
-    )
-    assert [b["name"] for b in got] == ["b.zip", "a.txt"]
 
 
 # --- AZLibrary ----------------------------------------------------------
