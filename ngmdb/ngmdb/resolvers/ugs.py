@@ -20,7 +20,7 @@ The UGS DOI suffix *is* the pub id, so DOIs are resolved without a
 redirect hop. Unknown ids make data.php return the literal `null`.
 
 Raster-only entries (GeoTIFF zips, image files) are emitted with a
-`skip_reason` so they're recorded but not downloaded: the GeoTIFF zips
+`status='skipped'` and a `reason` so they're recorded but not downloaded: the GeoTIFF zips
 run to hundreds of MB and carry no unit attributes.
 """
 
@@ -88,12 +88,14 @@ def candidates_from_data(data, resolver_name="ugs"):
         if url in seen:
             continue
         seen.add(url)
+        raster = is_raster_only(label, url)
         out.append(
             FileCandidate(
                 url=url,
                 file_type=_extension_of(url),
                 resolver=resolver_name,
-                skip_reason=f"raster_only: {label}" if is_raster_only(label, url) else None,
+                status="skipped" if raster else "pending",
+                reason=f"raster_only: {label}" if raster else None,
             )
         )
     return out
