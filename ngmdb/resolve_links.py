@@ -46,6 +46,7 @@ from ngmdb.resolvers.sciencebase import ScienceBaseResolver
 from ngmdb.resolvers.ugs import UgsPubsResolver
 from ngmdb.resolvers.unobtainable import UnobtainableResolver
 from ngmdb.resolvers.va_energy_store import VaEnergyStoreResolver
+from ngmdb.resolvers.wgnhs import WgnhsResolver
 
 
 load_dotenv()
@@ -77,6 +78,7 @@ RESOLVERS = [
     NbmgResolver(),
     DogamiResolver(),
     KgsResolver(),
+    WgnhsResolver(),
     DirectFileResolver(),
     GenericHtmlResolver(),
 ]
