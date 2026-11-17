@@ -1,6 +1,6 @@
 """Tests for the Colorado Geological Survey resolver (issue #20).
 
-Fixtures in tests/fixtures/cgs are the <main> of real publication pages
+Fixtures in tests/fixtures/colorado_gs are the <main> of real publication pages
 (scripts/svg stripped), fetched 2026-11-17.
 """
 
@@ -9,10 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from ngmdb.resolvers import cgs
-from ngmdb.resolvers.cgs import CgsPublicationUnavailable, CgsResolver, extract_downloads
+from ngmdb.resolvers import colorado_gs as cgs
+from ngmdb.resolvers.colorado_gs import CgsPublicationUnavailable, CgsResolver, extract_downloads
 
-FIXTURES = Path(__file__).parent / "fixtures" / "cgs"
+FIXTURES = Path(__file__).parent / "fixtures" / "colorado_gs"
 BASE = "https://coloradogeologicalsurvey.org/publications"
 
 WINDSOR = f"{BASE}/geologic-map-windsor-quadrangle-larimer-weld-colorado/"
@@ -109,7 +109,7 @@ def test_resolve_follows_doi_to_publication_page(monkeypatch):
 
     assert calls == [doi]
     assert [(c.url, c.file_type, c.resolver) for c in out] == [
-        ("https://coloradogeologicalsurvey.org/wp-content/uploads/2025/04/OF-22-08.zip", "zip", "cgs")
+        ("https://coloradogeologicalsurvey.org/wp-content/uploads/2025/04/OF-22-08.zip", "zip", "colorado_gs")
     ]
 
 
@@ -131,5 +131,5 @@ def test_registered_before_generic_html():
     from resolve_links import RESOLVERS
 
     names = [r.name for r in RESOLVERS]
-    assert names.index("cgs") < names.index("generic_html")
-    assert names.index("cgs") < names.index("direct_file")
+    assert names.index("colorado_gs") < names.index("generic_html")
+    assert names.index("colorado_gs") < names.index("direct_file")
