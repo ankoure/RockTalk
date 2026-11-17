@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>NGMDB bbox report</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+  <style>
+    html, body { margin:0; padding:0; height:100%; font-family: system-ui, sans-serif; }
+    #app { display:grid; grid-template-columns: 1fr 420px; height:100vh; }
+    #map { height:100%; }
+    #panel { border-left:1px solid #ddd; overflow:auto; padding:12px; font-size:13px; background:#fafafa; }
+    #toolbar { position:absolute; top:10px; left:10px; z-index:10; background:#fff; padding:8px; border-radius:6px; box-shadow:0 1px 3px rgba(0,0,0,.2); }
+    button { font:inherit; padding:6px 10px; margin-right:4px; cursor:pointer; }
+    .ds { border:1px solid #ddd; border-radius:4px; padding:8px; margin-bottom:8px; background:#fff; }
+    .ds h3 { margin:0 0 4px; font-size:14px; }
+    .ds .meta { color:#555; font-size:12px; margin-bottom:4px; }
+    .ds .count { color:#0a6; font-weight:600; }
+    .chip { display:inline-block; padding:1px 6px; border-radius:10px; background:#eef; font-size:11px; margin-right:4px; }
+    select { padding:4px; }
+    .empty { color:#888; }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div style="position:relative;">
+      <div id="toolbar">
+        <button id="draw">Draw bbox</button>
+        <button id="clear">Clear</button>
+        <select id="classification">
+          <option value="">any classification</option>
+          <option value="surficial">surficial</option>
+          <option value="bedrock">bedrock</option>
+          <option value="mixed">mixed</option>
+          <option value="other">other</option>
+        </select>
+      </div>
+      <div id="map"></div>
+    </div>
+    <div id="panel"><div class="empty">Draw a bounding box to query datasets.</div></div>
+  </div>
+
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script>
+    const map = new maplibregl.Map({
+      container: 'map',
+      style: 'https://demotiles.maplibre.org/style.json',
+      center: [-98, 39],
+      zoom: 3,
+    });
+
+    // Lightweight drag-to-draw-rectangle (avoids pulling in a draw library).
+    let start = null;
+    let dragging = false;
+    let bbox = null;
+    const BOX_SRC = 'bbox-src';
+    const BOX_LAYER = 'bbox-layer';
+    const RESULT_SRC = 'result-src';
+    const RESULT_LAYER = 'result-layer';
+
+    map.on('load', () => {
+      map.addSource(BOX_SRC, { type:'geojson', data:{type:'FeatureCollection', features:[]} });
+      map.addLayer({ id:BOX_LAYER, type:'line', source:BOX_SRC,
+        paint:{ 'line-color':'#d33', 'line-width':2, 'line-dasharray':[2,2] } });
+
+      map.addSource(RESULT_SRC, { type:'geojson', data:{type:'FeatureCollection', features:[]} });
+      map.addLayer({ id:RESULT_LAYER+'-fill', type:'fill', source:RESULT_SRC,
+        paint:{ 'fill-color':'#06c', 'fill-opacity':0.25 } });
+      map.addLayer({ id:RESULT_LAYER, type:'line', source:RESULT_SRC,
+        paint:{ 'line-color':'#06c', 'line-width':1 } });
+    });
+
+    const boxFeature = (a, b) => ({
+      type:'Feature', geometry:{ type:'Polygon', coordinates:[[
+        [a.lng, a.lat], [b.lng, a.lat], [b.lng, b.lat], [a.lng, b.lat], [a.lng, a.lat]
+      ]] }, properties:{}
+    });
+
+    document.getElementById('draw').onclick = () => {
+      map.getCanvas().style.cursor = 'crosshair';
+      map.dragPan.disable();
+      const down = (e) => { start = e.lngLat; dragging = true; };
+      const move = (e) => {
+        if (!dragging || !start) return;
+        map.getSource(BOX_SRC).setData({ type:'FeatureCollection', features:[ boxFeature(start, e.lngLat) ] });
+      };
+      const up = (e) => {
+        if (!dragging) return;
+        dragging = false;
+        map.dragPan.enable();
+        map.getCanvas().style.cursor = '';
+        const a = start, b = e.lngLat;
+        bbox = [Math.min(a.lng,b.lng), Math.min(a.lat,b.lat), Math.max(a.lng,b.lng), Math.max(a.lat,b.lat)];
+        map.off('mousedown', down); map.off('mousemove', move); map.off('mouseup', up);
+        submit();
+      };
+      map.on('mousedown', down); map.on('mousemove', move); map.on('mouseup', up);
+    };
+
+    document.getElementById('clear').onclick = () => {
+      map.getSource(BOX_SRC).setData({ type:'FeatureCollection', features:[] });
+      map.getSource(RESULT_SRC).setData({ type:'FeatureCollection', features:[] });
+      document.getElementById('panel').innerHTML = '<div class="empty">Draw a bounding box to query datasets.</div>';
+      bbox = null;
+    };
+
+    async function submit() {
+      if (!bbox) return;
+      const [minx, miny, maxx, maxy] = bbox;
+      const cls = document.getElementById('classification').value;
+      const url = new URL('/report', location.origin);
+      url.searchParams.set('minx', minx); url.searchParams.set('miny', miny);
+      url.searchParams.set('maxx', maxx); url.searchParams.set('maxy', maxy);
+      if (cls) url.searchParams.set('classification', cls);
+
+      const panel = document.getElementById('panel');
+      panel.innerHTML = '<div class="empty">Loading…</div>';
+      try {
+        const r = await fetch(url);
+        if (!r.ok) throw new Error(await r.text());
+        const data = await r.json();
+        render(data);
+      } catch (e) {
+        panel.innerHTML = `<div class="empty">Error: ${e.message}</div>`;
+      }
+    }
+
+    function render(data) {
+      const panel = document.getElementById('panel');
+      const ds = data.datasets || [];
+      if (ds.length === 0) { panel.innerHTML = '<div class="empty">No datasets intersect this bbox.</div>'; return; }
+
+      const all = [];
+      panel.innerHTML = ds.map(d => {
+        for (const f of d.features) if (f.geometry) all.push({ type:'Feature', geometry:f.geometry, properties:{ dataset_id:d.id } });
+        return `
+          <div class="ds">
+            <h3>${escape(d.title || '(untitled)')}</h3>
+            <div class="meta">
+              <span class="chip">${d.classification}</span>
+              ${d.map_scale ? `<span class="chip">1:${escape(d.map_scale)}</span>` : ''}
+              ${d.publication_date ? `<span class="chip">${escape(d.publication_date)}</span>` : ''}
+            </div>
+            <div class="meta">${escape(d.authors || '')}</div>
+            <div><span class="count">${d.feature_count_in_bbox}</span> features in bbox</div>
+            ${d.source_url ? `<div><a href="${escape(d.source_url)}" target="_blank">source page</a></div>` : ''}
+          </div>`;
+      }).join('');
+      map.getSource(RESULT_SRC).setData({ type:'FeatureCollection', features: all });
+    }
+
+    function escape(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  </script>
+</body>
+</html>
