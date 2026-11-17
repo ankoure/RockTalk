@@ -48,12 +48,23 @@ CREATE TABLE Page (
     content TEXT,
     crawl_run_id UUID REFERENCES CrawlRun(id) ON DELETE CASCADE,
     is_seed BOOLEAN DEFAULT FALSE,
+    -- Set by resolve_links.py on destination pages: the URL after
+    -- unwrapping NGMDB wrappers and following DOIs/handles (url keeps
+    -- the original link target), and the outcome of resolving it.
+    resolved_url VARCHAR(2048),
+    -- Hops from url to resolved_url: [{"step": "unwrap"|"doi"|"handle"|"redirect", "url": …, "status"?: …, "error"?: …}]
+    resolve_chain JSONB,
+    resolve_status VARCHAR(32)
+        CHECK (resolve_status IN ('resolved','no_files','webmap_only','shared_page','error')),
+    resolve_error TEXT,
+    resolved_at TIMESTAMP,
     created_at TIMESTAMP DEFAULT NOW(),
     updated_at TIMESTAMP DEFAULT NOW()
 );
 
 CREATE INDEX idx_page_url ON Page(url);
 CREATE INDEX idx_page_crawl_run_id ON Page(crawl_run_id);
+CREATE INDEX idx_page_resolve_status ON Page(resolve_status);
 
 -- ==========================
 -- Link Table
@@ -100,7 +111,7 @@ CREATE TABLE FileReference (
     downloaded_at TIMESTAMP,
     created_at TIMESTAMP DEFAULT NOW(),
     status VARCHAR(32) NOT NULL DEFAULT 'pending'
-        CHECK (status IN ('pending','downloading','downloaded','failed','skipped','deferred_arcgis')),
+        CHECK (status IN ('pending','downloading','downloaded','failed','skipped','deferred_arcgis','deferred_large')),
     storage_key VARCHAR(1024),
     resolver VARCHAR(64),
     last_error TEXT,

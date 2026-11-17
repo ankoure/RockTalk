@@ -7,6 +7,10 @@ produce identical bytes, both rows point at the same S3 object.
 
 ArcGIS service rows are deferred until a dedicated downloader branch
 lands — see plan step 8.
+
+Files larger than MAX_DOWNLOAD_BYTES (env, default 2 GiB) are parked
+with status='deferred_large' instead of being downloaded; the check
+uses Content-Length up front and the running byte count otherwise.
 """
 
 import hashlib
@@ -17,11 +21,12 @@ from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 import boto3
-import requests
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
 from ngmdb.arcgis_export import NotALayerUrl, export_layer_geojson, is_layer_url
+from ngmdb.resolvers.http import session
+from ngmdb.resolvers.sniff import filename_from_disposition
 
 
 load_dotenv()
@@ -32,28 +37,49 @@ log = logging.getLogger("download_worker")
 CHUNK = 1024 * 1024
 REQUEST_TIMEOUT = (15, 120)  # (connect, read) seconds
 MAX_ATTEMPTS = 3
+MAX_DOWNLOAD_BYTES = int(os.getenv("MAX_DOWNLOAD_BYTES") or 2 * 1024**3)
 
 
-def _pick_basename(url: str) -> str:
-    name = os.path.basename(urlparse(url).path) or "download.bin"
+class TooLarge(Exception):
+    def __init__(self, size, known):
+        self.size = size
+        self.known = known  # True if size came from Content-Length
+        qual = "" if known else "more than "
+        super().__init__(f"{qual}{size} bytes exceeds MAX_DOWNLOAD_BYTES={MAX_DOWNLOAD_BYTES}")
+
+
+def _pick_basename(url: str, disposition_name=None) -> str:
+    # Extensionless endpoints (DSpace .../content, FileDirector.asp)
+    # carry the real filename in Content-Disposition.
+    name = disposition_name or os.path.basename(urlparse(url).path) or "download.bin"
     return name[:255]
 
 
 def _stream_to_temp(url: str):
+    """Download to a temp file; return (path, sha256, size, filename).
+
+    filename is from Content-Disposition, or None. Raises TooLarge.
+    """
     h = hashlib.sha256()
     size = 0
     tmp = tempfile.NamedTemporaryFile(delete=False)
     try:
-        with requests.get(url, stream=True, timeout=REQUEST_TIMEOUT, allow_redirects=True) as r:
+        with session().get(url, stream=True, timeout=REQUEST_TIMEOUT, allow_redirects=True) as r:
             r.raise_for_status()
+            length = r.headers.get("Content-Length")
+            if length and length.isdigit() and int(length) > MAX_DOWNLOAD_BYTES:
+                raise TooLarge(int(length), known=True)
+            filename = filename_from_disposition(r.headers.get("Content-Disposition"))
             for chunk in r.iter_content(chunk_size=CHUNK):
                 if not chunk:
                     continue
                 tmp.write(chunk)
                 h.update(chunk)
                 size += len(chunk)
+                if size > MAX_DOWNLOAD_BYTES:
+                    raise TooLarge(size, known=False)
         tmp.close()
-        return tmp.name, h.hexdigest(), size
+        return tmp.name, h.hexdigest(), size, filename
     except Exception:
         tmp.close()
         try:
@@ -137,6 +163,19 @@ def _mark_skipped(conn, row_id, reason):
     )
 
 
+def _mark_deferred_large(conn, row_id, err):
+    conn.execute(
+        text("""
+            UPDATE filereference
+               SET status = 'deferred_large',
+                   file_size = :size,
+                   last_error = :err
+             WHERE id = :id
+        """),
+        {"id": row_id, "size": err.size if err.known else None, "err": str(err)},
+    )
+
+
 def _existing_by_checksum(conn, checksum):
     row = conn.execute(
         text("""
@@ -214,7 +253,7 @@ def process_one(engine, s3, bucket):
 
     try:
         log.info("downloading %s", url)
-        path, checksum, size = _stream_to_temp(url)
+        path, checksum, size, filename = _stream_to_temp(url)
         try:
             with engine.begin() as conn:
                 existing = _existing_by_checksum(conn, checksum)
@@ -222,7 +261,7 @@ def process_one(engine, s3, bucket):
                 storage_key = existing[0]
                 log.info("dedup hit for %s -> %s", url, storage_key)
             else:
-                basename = _pick_basename(url)
+                basename = _pick_basename(url, filename)
                 storage_key = f"ngmdb/{page_id}/{checksum}/{basename}"
                 _upload(s3, bucket, storage_key, path)
                 log.info("uploaded s3://%s/%s (%d bytes)", bucket, storage_key, size)
@@ -236,6 +275,10 @@ def process_one(engine, s3, bucket):
                 os.unlink(path)
             except OSError:
                 pass
+    except TooLarge as e:
+        log.info("deferred %s: %s", url, e)
+        with engine.begin() as conn:
+            _mark_deferred_large(conn, row_id, e)
     except Exception as e:
         log.warning("failed %s: %s", url, e)
         with engine.begin() as conn:
