@@ -281,20 +281,27 @@ def arcgis_item_id(url) -> str | None:
     return None
 
 
+def classify_arcgis_error(label, err, evidence) -> Outcome:
+    """Status for an ArcGIS REST `error` body (sharing API or a service).
+
+    `label` names the object, e.g. "ArcGIS item <id>".
+    """
+    code = err.get("code")
+    message = err.get("message") or ""
+    if code in (498, 499) or "token" in message.lower() or code == 403:
+        return Outcome("login_required", f"{label} requires sign-in", code, evidence)
+    if code in (400, 404) or "does not exist" in message.lower():
+        return Outcome("dead_link", f"{label}: {message or 'does not exist'}", code, evidence)
+    return Outcome("unreachable", f"{label}: {code} {message}".strip(), code, evidence)
+
+
 def classify_arcgis_item_json(item_id, payload) -> Outcome | None:
     """Status for an ArcGIS sharing-API item response; None if the item is live."""
     err = (payload or {}).get("error")
     if not err:
         return None
-    code = err.get("code")
-    message = err.get("message") or ""
     evidence = _ARCGIS_ITEM_URL.format(id=item_id) + "?f=json"
-    if code in (498, 499) or "token" in message.lower() or code == 403:
-        return Outcome("login_required", f"ArcGIS item {item_id} requires sign-in", code, evidence)
-    if code in (400, 404) or "does not exist" in message.lower():
-        return Outcome("dead_link", f"ArcGIS item {item_id}: {message or 'does not exist'}",
-                       code, evidence)
-    return Outcome("unreachable", f"ArcGIS item {item_id}: {code} {message}".strip(), code, evidence)
+    return classify_arcgis_error(f"ArcGIS item {item_id}", err, evidence)
 
 
 def check_arcgis_item(item_id, session, timeout=(10, 30)) -> Outcome | None:
@@ -354,9 +361,20 @@ class LinkEvidence:
         self.files = self.files or []
 
 
+# download_worker marks a service-level ArcGIS row with this reason once it
+# has queued one row per layer; the layer rows carry the verdict.
+EXPANDED_PREFIX = "expanded:"
+
+
 def _file_verdict(link: LinkEvidence) -> Outcome:
     verdicts = []
-    for f in link.files:
+    files = [f for f in link.files if not (f.last_error or "").startswith(EXPANDED_PREFIX)]
+    if not files:
+        return Outcome("webmap_only", "ArcGIS service expanded into layers that are not linked here",
+                       None, link.url)
+    for f in files:
+        # Resolvers may lead a skip reason with a status ("raster_only: GeoTiff - Zip").
+        prefix = (f.last_error or "").split(":", 1)[0].strip()
         if f.status == "failed":
             status = f.failure_status or "unreachable"
             err = (f.last_error or "").splitlines()[0][:160] if f.last_error else "unknown error"
@@ -364,12 +382,11 @@ def _file_verdict(link: LinkEvidence) -> Outcome:
         elif f.status == "deferred_large":
             verdicts.append(Outcome("unreachable", f"not downloaded: {f.last_error or 'over MAX_DOWNLOAD_BYTES'}",
                                     None, link.url))
-        elif f.status == "deferred_arcgis" or f.file_type == "arcgis_service":
+        elif (f.status == "deferred_arcgis" or f.file_type == "arcgis_service") \
+                and prefix not in STATUSES:
             verdicts.append(Outcome("webmap_only", f.last_error or "ArcGIS service not exported (#10)",
                                     None, link.url))
         else:  # skipped
-            # Resolvers may lead the reason with a status ("raster_only: GeoTiff - Zip").
-            prefix = (f.last_error or "").split(":", 1)[0].strip()
             status = prefix if prefix in STATUSES else "no_files"
             verdicts.append(Outcome(status, f"download skipped: {f.last_error or 'no reason'}",
                                     None, link.url))
