@@ -9,6 +9,8 @@ Flow:
   3. Regroup features by dataset_id, merge with Postgres metadata, return JSON
 
 GET /map -> static MapLibre page that calls /report.
+
+GET /coverage[?dataset_id=] -> per-dataset unit-code join coverage (#7)
 """
 
 from __future__ import annotations
@@ -25,7 +27,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import create_engine, text
 
-from ngmdb.api.queries import CATALOG_SQL
+from ngmdb.api.queries import CATALOG_SQL, COVERAGE_SQL
 
 
 load_dotenv()
@@ -164,6 +166,17 @@ def report(
         })
 
     return {"bbox": [minx, miny, maxx, maxy], "datasets": datasets}
+
+
+@app.get("/coverage")
+def coverage(dataset_id: list[str] | None = Query(None)):
+    """Rows of the unit_join_coverage view, worst match rate first."""
+    where = "WHERE c.dataset_id::text = ANY(:ids)" if dataset_id else ""
+    with engine.connect() as conn:
+        rows = conn.execute(text(COVERAGE_SQL.format(where=where)),
+                            {"ids": dataset_id or []}).mappings().all()
+    return {"datasets": [{**r, "unmatched_codes": list(r["unmatched_codes"] or [])}
+                         for r in rows]}
 
 
 @app.get("/map")
