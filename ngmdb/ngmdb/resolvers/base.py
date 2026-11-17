@@ -8,6 +8,12 @@ Each candidate is a dict that the resolver worker will INSERT into the
 Keep resolvers stateless and cheap to construct. `matches()` must be a
 pure function of the URL. `resolve()` may perform network I/O but should
 tolerate failures by raising — the worker catches and records the error.
+
+A resolver can also record that a URL is a known dead end (a store page,
+a generic landing page) by yielding a candidate with status='skipped'
+and a `reason`. The row is then queryable instead of the URL silently
+producing nothing and being re-fetched on every run. Reasons start with
+a #9 status word, e.g. "paywalled: ...".
 """
 
 from dataclasses import dataclass
@@ -24,6 +30,10 @@ class FileCandidate:
     # Restricts the file to the seed records matched to that entry (see
     # the catalog_match table and the dataset_file view).
     catalog_key: Optional[str] = None
+    # 'pending' rows go to the downloader; 'skipped' rows are recorded
+    # with `reason` (stored in filereference.last_error) and left alone.
+    status: str = "pending"
+    reason: Optional[str] = None
 
 
 class Resolver:
