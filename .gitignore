@@ -181,6 +181,11 @@ pyrightconfig.json
 
 # End of https://www.toptal.com/developers/gitignore/api/python
 
-# Saved HTML responses used as test fixtures.
+# Saved pages used as test fixtures are source, not scraped output
 !tests/fixtures/**/*.htm
 !tests/fixtures/**/*.html
+!tests/fixtures/*.htm
+!tests/fixtures/*.html
+
+# Review queue written by ngmdb/extract_pdf_dmu.py
+review/

@@ -35,11 +35,13 @@ REQUEST_TIMEOUT = (15, 120)  # (connect, read) seconds
 MAX_ATTEMPTS = 3
 
 
+_EXT_RE = re.compile(r"^[a-z0-9]+(?:\.[a-z0-9]+)?$")
 # Lenient on purpose: irma.nps.gov sends `atttachment; filename="x.zip"`.
 _DISPOSITION_RE = re.compile(r"""filename\*?=(?:UTF-8'[^']*')?"?([^";]+)"?""", re.IGNORECASE)
 
 
 def _disposition_filename(header):
+    """File name from a Content-Disposition header, or None."""
     if not header:
         return None
     m = _DISPOSITION_RE.search(header)
@@ -53,18 +55,26 @@ def _disposition_filename(header):
 _SCRIPT_EXTENSIONS = (".php", ".asp", ".aspx", ".jsp", ".cgi", ".pl")
 
 
-def _pick_basename(url: str, disposition: str | None = None) -> str:
-    """Name the S3 object after the URL path, unless the path has no
-    extension or is a script (DataStore's `/DownloadFile/<id>`, Box's
-    `index.php?rm=box_download_shared_file`) and the server named the
-    file. The ingester relies on the suffix to unzip."""
+def _pick_basename(url: str, file_type=None, disposition=None) -> str:
+    """Object name for the S3 key.
+
+    Uses the URL basename unless it has no extension or names a server
+    script, in which case the server's Content-Disposition name (DataStore's
+    `/DownloadFile/<id>`, Box's `index.php?rm=box_download_shared_file`) or,
+    failing that, the resolver's file_type is used (ArcGIS
+    `/items/<id>/data` -> `data.zip`). The ingester relies on the suffix
+    to unzip.
+    """
     name = os.path.basename(urlparse(url).path)
     if "." not in name or name.lower().endswith(_SCRIPT_EXTENSIONS):
         name = _disposition_filename(disposition) or name
+    if name and "." not in name and file_type and _EXT_RE.match(file_type):
+        name = f"{name}.{file_type}"
     return (name or "download.bin")[:255]
 
 
 def _stream_to_temp(url: str):
+    """Download to a temp file. Returns (path, sha256, size, content_disposition)."""
     h = hashlib.sha256()
     size = 0
     disposition = None
@@ -249,7 +259,7 @@ def process_one(engine, s3, bucket):
                 storage_key = existing[0]
                 log.info("dedup hit for %s -> %s", url, storage_key)
             else:
-                basename = _pick_basename(url, disposition)
+                basename = _pick_basename(url, file_type, disposition)
                 storage_key = f"ngmdb/{page_id}/{checksum}/{basename}"
                 _upload(s3, bucket, storage_key, path)
                 log.info("uploaded s3://%s/%s (%d bytes)", bucket, storage_key, size)
