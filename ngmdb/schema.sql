@@ -162,6 +162,7 @@ CREATE TABLE Dataset (
     source_crs VARCHAR(64),
     source_layer VARCHAR(255),
     unit_column VARCHAR(128),
+    schema_family VARCHAR(32),           -- detected by ingest (gems, ncgmp09, ...)
 
     s3_feature_key VARCHAR(1024),
 
@@ -258,6 +259,62 @@ SELECT d.id          AS dataset_id,
                        AND fr.catalog_key = cm.catalog_key;
 
 -- ==========================
+-- map_unit Table
+-- One row per map unit per description source (GeMS DMU, lookup tables,
+-- later PDF/LLM extraction). DMU heading rows keep a NULL unit code.
+-- ==========================
+CREATE TABLE map_unit (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    dataset_id UUID NOT NULL REFERENCES Dataset(id) ON DELETE CASCADE,
+
+    unit_code_raw VARCHAR(255),          -- exactly as found ('Qal?', 'Jgs', 'b''')
+    unit_code_norm VARCHAR(255),         -- join key with features (#7 normaliser)
+    name TEXT,
+    full_name TEXT,
+    age_text TEXT,
+    description TEXT,                    -- full text, never truncated
+    hierarchy_key VARCHAR(255),
+    paragraph_style VARCHAR(255),        -- GeMS ParagraphStyle: unit vs heading
+    geomaterial TEXT,
+    geomaterial_confidence VARCHAR(64),
+
+    description_source VARCHAR(32) NOT NULL
+        CHECK (description_source IN (
+            'attribute', 'gems_dmu', 'lookup_table', 'fgdc_metadata',
+            'pdf_text', 'pdf_ocr', 'llm_extracted', 'manual')),
+    source_filereference_id UUID REFERENCES FileReference(id) ON DELETE SET NULL,
+    source_locator JSONB,                -- {"table": "DescriptionOfMapUnits", ...}
+    extraction_confidence REAL CHECK (extraction_confidence BETWEEN 0 AND 1),
+    schema_family VARCHAR(32),
+    unit_kind VARCHAR(32) NOT NULL DEFAULT 'geologic'
+        CHECK (unit_kind IN ('geologic', 'hydrostratigraphic')),
+
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX idx_map_unit_dataset_code_source
+    ON map_unit(dataset_id, unit_code_norm, description_source);
+CREATE INDEX idx_map_unit_dataset ON map_unit(dataset_id);
+
+-- One description per (dataset, unit), by source priority. Headings excluded.
+CREATE VIEW map_unit_best AS
+SELECT DISTINCT ON (dataset_id, unit_code_norm) *
+  FROM map_unit
+ WHERE unit_code_norm IS NOT NULL
+ ORDER BY dataset_id, unit_code_norm,
+          CASE description_source
+              WHEN 'gems_dmu'      THEN 0
+              WHEN 'lookup_table'  THEN 1
+              WHEN 'attribute'     THEN 2
+              WHEN 'fgdc_metadata' THEN 3
+              WHEN 'pdf_text'      THEN 4
+              WHEN 'llm_extracted' THEN 5
+              WHEN 'pdf_ocr'       THEN 6
+              ELSE 7
+          END;
+
+-- ==========================
 -- Completed Schema
 -- ==========================
 COMMENT ON TABLE CrawlRun IS 'Logs each individual crawl session';
@@ -269,3 +326,5 @@ COMMENT ON TABLE FileReference IS 'Tracks links pointing to external files';
 COMMENT ON TABLE Dataset IS 'Catalog of ingestable geospatial datasets derived from Page/FileReference';
 COMMENT ON TABLE catalog_match IS 'Per-record match of a seed page to one entry of a shared catalog page';
 COMMENT ON VIEW dataset_file IS 'Dataset -> FileReference via seed page -> Link -> destination page -> page_filereference (or catalog_match for shared catalog pages)';
+COMMENT ON TABLE map_unit IS 'Map unit descriptions per dataset, one row per (unit, description source)';
+COMMENT ON VIEW map_unit_best IS 'Best map_unit row per (dataset, unit) by description_source priority';

@@ -3,7 +3,7 @@
 import io
 import zipfile
 
-from ingest_features import _discover_vector_source, _maybe_unzip
+from ingest_features import MAX_ZIP_DEPTH, expand_archive
 
 
 def _zip_bytes(files):
@@ -30,11 +30,11 @@ def test_nested_gdb_zip_is_found(tmp_path):
 
     workdir = tmp_path / "work"
     workdir.mkdir()
-    root = _maybe_unzip(outer, workdir)
+    root = expand_archive(outer, workdir / "out")
 
-    src = _discover_vector_source(root)
-    assert src is not None and src.name == "eagle_a1.gdb"
-    # Only one level of nesting is expanded.
+    assert [p.name for p in root.rglob("*.gdb")] == ["eagle_a1.gdb"]
+    # Nesting is expanded up to MAX_ZIP_DEPTH archives deep.
+    assert MAX_ZIP_DEPTH == 2
     assert not list(root.rglob("too_deep.gdb"))
 
 
@@ -43,5 +43,5 @@ def test_flat_zip_unchanged(tmp_path):
     outer.write_bytes(_zip_bytes({"map.shp": b"x", "map.dbf": b"x"}))
     workdir = tmp_path / "work"
     workdir.mkdir()
-    root = _maybe_unzip(outer, workdir)
-    assert _discover_vector_source(root).name == "map.shp"
+    root = expand_archive(outer, workdir / "out")
+    assert sorted(p.name for p in root.iterdir()) == ["map.dbf", "map.shp"]
