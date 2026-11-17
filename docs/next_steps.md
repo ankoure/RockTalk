@@ -63,8 +63,29 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 ### Unit join coverage (#7)
 
 - [ ] Apply `ngmdb/migrations/012_unit_join_coverage.sql`
-- [ ] `uv run python ngmdb/unit_coverage.py --refresh` once: backfills `feature_unit_codes` for datasets ingested before 011 and renormalises existing `map_unit` codes (they were trim-only)
+- [ ] `uv run python ngmdb/unit_coverage.py --refresh` once: backfills `feature_unit_codes` for datasets ingested before 012 and renormalises existing `map_unit` codes (they were trim-only)
 - [ ] `uv run python ngmdb/unit_coverage.py --unmatched` (or `GET /coverage`): per-dataset match and description rates. Every source issue reports this as its acceptance metric
+
+### Lithology and age harmonisation (issue #12)
+
+`ngmdb/harmonize_units.py` gives every `map_unit` row a GeMS GeoMaterial term (`geomaterial_std`) and an age interval in Ma (`age_max_ma` / `age_min_ma` plus the interval names). Each value records its method (`source|rule|llm|manual`), a 0–1 score, and the evidence that decided it. The source columns (`geomaterial`, `age_text`) are left as ingested.
+
+- Vocabularies live in `ngmdb/harmonize/vocab/`:
+  - `geomaterial_dict.csv`: the GeMS tools' `GeoMaterialDict`, 101 terms.
+  - `geomaterial_crosswalk.csv`: legacy GeMS terms and NCGMP09 GeneralLithology terms. Add rows as `report` surfaces new values.
+  - `geologic_time.csv`: the ICS 2023/09 chart, plus Tertiary, USGS Precambrian W/X/Y/Z, Wisconsinan/Illinoian and Historical.
+- [ ] Existing DBs: `psql "$CONNECTION_STRING" -f ngmdb/migrations/014_harmonize_map_unit.sql` (fresh DBs get it from `schema.sql`)
+- [ ] `uv run python ngmdb/harmonize_units.py run` runs the rules only, on rows not yet harmonised. Use `--redo` to recompute everything except `manual` values, or `--dry-run` to write nothing.
+- [ ] `uv run python ngmdb/harmonize_units.py report`. Acceptance: `gems_passthrough.rate` ≥ 0.95. `gems_values_not_in_vocab` and `top_unparsed_age_text` show what to add to the crosswalk and the time vocab.
+- [ ] Optional: `run --redo --llm` classifies units the rules leave below 0.7 with Claude (`claude-opus-5-5`, effort `low`; needs `ANTHROPIC_API_KEY` or `ant auth login`). These are billed calls, one per low-confidence unit; try `--dataset-id` or `--limit` first.
+- [ ] Review: low-confidence rows are appended to `review/harmonize_queue.csv`, next to #6's `review/pdf_dmu_queue.csv`. Fill `manual_geomaterial` (a vocab term) and/or `manual_age_text`, then run `harmonize_units.py apply-review review/harmonize_queue.csv`. Manual values are never overwritten.
+- [ ] Evaluation:
+  1. `harmonize_units.py sample --n 100` draws a sample stratified by schema family and archetype A/B/C into `review/harmonize_sample.csv`.
+  2. Hand-label `gold_geomaterial` and `gold_age_text` (or `gold_age_max_ma` / `gold_age_min_ma`).
+  3. `harmonize_units.py evaluate review/harmonize_sample.csv [--llm] [--scored-out scored.csv]`. Targets: GeoMaterial exact ≥ 0.85, age-interval overlap ≥ 0.90.
+- Answers to the issue's open questions:
+  - GeoMaterial is granular enough for surficial units. It has till (sandy/silty/clayey), ice-contact/outwash (coarse/fine), loess and dune sand.
+  - Anthropogenic units (fill, mine waste, disturbed ground) map to `"Made" or human-engineered land`, with age "Historical" (0.0005–0 Ma by convention).
 
 ## 6. API + map (steps 7–8)
 

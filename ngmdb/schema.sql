@@ -315,7 +315,26 @@ CREATE TABLE map_unit (
             coalesce(age_text, '') || ' ' || coalesce(geomaterial, '')), 'B') ||
         setweight(to_tsvector('english'::regconfig,
             coalesce(description, '')), 'C')
-    ) STORED
+    ) STORED,
+    -- Harmonised lithology and age (issue #12, migrations/014_harmonize_map_unit.sql),
+    -- filled by harmonize_units.py; 'manual' rows are never overwritten.
+    geomaterial_std TEXT,                -- GeMS GeoMaterialDict term
+    geomaterial_std_hkey VARCHAR(32),
+    geomaterial_method VARCHAR(16)
+        CHECK (geomaterial_method IN ('source', 'rule', 'llm', 'manual')),
+    geomaterial_score REAL CHECK (geomaterial_score BETWEEN 0 AND 1),
+    geomaterial_evidence TEXT,
+    age_max_ma DOUBLE PRECISION,         -- oldest bound, Ma (ICS chart)
+    age_min_ma DOUBLE PRECISION,         -- youngest bound, Ma
+    age_max_name VARCHAR(64),
+    age_min_name VARCHAR(64),
+    age_method VARCHAR(16)
+        CHECK (age_method IN ('source', 'rule', 'llm', 'manual')),
+    age_score REAL CHECK (age_score BETWEEN 0 AND 1),
+    age_evidence TEXT,
+    harmonized_at TIMESTAMP,
+    CONSTRAINT map_unit_age_order_check
+        CHECK (age_min_ma IS NULL OR age_max_ma IS NULL OR age_min_ma <= age_max_ma)
 );
 
 CREATE INDEX idx_map_unit_description_tsv ON map_unit USING GIN (description_tsv);
@@ -324,6 +343,8 @@ CREATE INDEX idx_map_unit_name_trgm ON map_unit USING GIN (name gin_trgm_ops);
 CREATE UNIQUE INDEX idx_map_unit_dataset_code_source
     ON map_unit(dataset_id, unit_code_norm, description_source);
 CREATE INDEX idx_map_unit_dataset ON map_unit(dataset_id);
+CREATE INDEX idx_map_unit_geomaterial_std ON map_unit(geomaterial_std);
+CREATE INDEX idx_map_unit_age ON map_unit(age_max_ma, age_min_ma);
 CREATE INDEX idx_map_unit_dataset_fold ON map_unit(dataset_id, unit_code_fold);
 
 -- Description-source priority; lower is more trusted. Shared by
