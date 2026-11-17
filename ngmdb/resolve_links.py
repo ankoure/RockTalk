@@ -16,12 +16,14 @@ import uuid
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
+from ngmdb.resolvers.arcgis_item import ArcGISItemResolver
 from ngmdb.resolvers.arcgis_rest import ArcGISRestResolver
 from ngmdb.resolvers.azgs import AZGSResolver
 from ngmdb.resolvers.direct_file import DirectFileResolver
 from ngmdb.resolvers.generic_html import GenericHtmlResolver
 from ngmdb.resolvers.handle import follow_handle, is_handle
 from ngmdb.resolvers.sciencebase import ScienceBaseResolver
+from ngmdb.resolvers.unobtainable import UnobtainableResolver
 
 
 load_dotenv()
@@ -32,9 +34,13 @@ log = logging.getLogger("resolve_links")
 
 # Ordered: first matching resolver wins. More specific hosts go first;
 # DirectFileResolver is last because it's the cheapest to match.
+# UnobtainableResolver comes first so its known dead ends never reach a
+# network fetch.
 # Handle.net is handled separately (see resolve_once) — it redirects
 # into one of these other hosts.
 RESOLVERS = [
+    UnobtainableResolver(),
+    ArcGISItemResolver(),
     ArcGISRestResolver(),
     ScienceBaseResolver(),
     AZGSResolver(),
@@ -69,9 +75,9 @@ def insert_file_reference(conn, page_id, candidate):
     conn.execute(
         text("""
             INSERT INTO filereference
-                (id, url, source_page_id, file_type, resolver, status)
+                (id, url, source_page_id, file_type, resolver, status, last_error)
             VALUES
-                (:id, :url, :page_id, :file_type, :resolver, 'pending')
+                (:id, :url, :page_id, :file_type, :resolver, :status, :reason)
             ON CONFLICT (url) DO NOTHING
         """),
         {
@@ -80,6 +86,8 @@ def insert_file_reference(conn, page_id, candidate):
             "page_id": page_id,
             "file_type": candidate.file_type,
             "resolver": candidate.resolver,
+            "status": candidate.status,
+            "reason": candidate.reason,
         },
     )
 
