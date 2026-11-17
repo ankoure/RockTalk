@@ -1,22 +1,36 @@
-"""Export an ArcGIS REST layer to GeoJSON.
+"""ArcGIS REST helpers: layer enumeration, table reads and GeoJSON export.
 
-Given a layer URL like
-    <host>/arcgis/rest/services/<folder>/<name>/FeatureServer/<layerId>
+A service URL looks like
+    <host>/arcgis/rest/services/<folder>/<name>/FeatureServer
+and each of its layers and tables is `<service>/<id>`.
 
-pages through `query?f=geojson` honoring the service's
-`maxRecordCount` / `exceededTransferLimit` and streams a single
-GeoJSON FeatureCollection into `out_path`.
+- `service_layer_urls()` lists a service's exportable layers and tables
+  (resolvers emit one `arcgis_service` filereference per layer).
+- `query_rows()` reads every row's attributes from a layer or table
+  (e.g. the LGS `LGS_24k_geology_links` index).
+- `export_layer_geojson()` streams one layer to a GeoJSON file
+  (download_worker).
 
-Service-level URLs (no trailing `/<layerId>`) are not handled here —
-the caller should skip them or enumerate layers first.
+The REST API reports errors as HTTP 200 with an `error` body; those are
+raised as `Unresolvable` with a triage status (login_required for token
+errors, dead_link for missing services).
 """
 
 import json
 import re
+from urllib.parse import urlsplit
 
 import requests
+from requests.utils import requote_uri
+
+from ngmdb.triage import Unresolvable, classify_arcgis_error
 
 
+_SERVICE_RE = re.compile(
+    r"^(?P<service>.*?/rest/services/.+?/(?P<kind>FeatureServer|MapServer|ImageServer))"
+    r"(?:/(?P<layer>\d+))?(?:/.*)?$",
+    re.IGNORECASE,
+)
 _LAYER_RE = re.compile(
     r"/rest/services/.+?/(?:FeatureServer|MapServer)/(\d+)/?$",
     re.IGNORECASE,
@@ -24,9 +38,41 @@ _LAYER_RE = re.compile(
 _TIMEOUT = (15, 180)
 _PAGE_SIZE = 2000  # capped below by server's maxRecordCount
 
+# Layer types the query endpoint can export. Group layers have no rows;
+# raster layers in a MapServer can't be queried.
+_QUERYABLE_TYPES = {None, "Feature Layer", "Table", "Annotation Layer"}
+
 
 class NotALayerUrl(ValueError):
     pass
+
+
+def split_service_url(url: str):
+    """(service_url, kind, layer_id or None) for a REST service URL, else None.
+
+    The service URL is normalised (no query, no trailing slash, spaces
+    percent-encoded) so every link form of one layer dedupes to one row:
+    `.../LA 24k Quads/FeatureServer/0/query?where=1=1` ->
+    (`.../LA%2024k%20Quads/FeatureServer`, "FeatureServer", 0).
+    """
+    parts = urlsplit(url.strip())
+    if not parts.scheme or not parts.netloc:
+        return None
+    m = _SERVICE_RE.match(parts.path)
+    if not m:
+        return None
+    service = requote_uri(f"{parts.scheme}://{parts.netloc}{m['service']}")
+    layer = int(m["layer"]) if m["layer"] is not None else None
+    return service, m["kind"], layer
+
+
+def normalize_service_url(url: str) -> str | None:
+    """Canonical service or layer URL, or None if `url` isn't one."""
+    split = split_service_url(url)
+    if not split:
+        return None
+    service, _, layer = split
+    return service if layer is None else f"{service}/{layer}"
 
 
 def is_layer_url(url: str) -> bool:
@@ -40,7 +86,59 @@ def _layer_base(url: str) -> str:
 def _get_json(url: str, params: dict):
     r = requests.get(url, params=params, timeout=_TIMEOUT)
     r.raise_for_status()
-    return r.json()
+    body = r.json()
+    if isinstance(body, dict) and "error" in body:
+        raise Unresolvable(classify_arcgis_error(f"ArcGIS service {url}", body["error"], url))
+    return body
+
+
+def layers_from_service_json(service_url: str, meta: dict) -> list:
+    """Exportable `<service>/<id>` URLs from a service's `?f=json`. Pure."""
+    urls = []
+    for entry in (meta.get("layers") or []) + (meta.get("tables") or []):
+        if entry.get("subLayerIds") or entry.get("type") not in _QUERYABLE_TYPES:
+            continue
+        if entry.get("id") is None:
+            continue
+        urls.append(f"{service_url}/{entry['id']}")
+    return urls
+
+
+def service_layer_urls(url: str) -> list:
+    """Every exportable layer and table URL of the service behind `url`.
+
+    A layer URL is returned as-is (normalised). Image services have no
+    queryable layers and return [].
+    """
+    split = split_service_url(url)
+    if not split:
+        raise NotALayerUrl(url)
+    service, kind, layer = split
+    if layer is not None:
+        return [f"{service}/{layer}"]
+    if kind.lower() == "imageserver":
+        return []
+    return layers_from_service_json(service, _get_json(service, {"f": "json"}))
+
+
+def query_rows(layer_url: str, where: str = "1=1", out_fields: str = "*") -> list:
+    """Attributes of every row in a layer or table, paging by resultOffset."""
+    base = _layer_base(layer_url)
+    rows = []
+    offset = 0
+    while True:
+        page = _get_json(f"{base}/query", {
+            "where": where,
+            "outFields": out_fields,
+            "returnGeometry": "false",
+            "resultOffset": offset,
+            "f": "json",
+        })
+        features = page.get("features") or []
+        rows.extend(f.get("attributes") or {} for f in features)
+        if not page.get("exceededTransferLimit") or not features:
+            return rows
+        offset += len(features)
 
 
 def export_layer_geojson(url: str, out_path: str) -> int:
