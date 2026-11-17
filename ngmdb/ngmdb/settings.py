@@ -7,6 +7,14 @@
 #     https://docs.scrapy.org/en/latest/topics/downloader-middleware.html
 #     https://docs.scrapy.org/en/latest/topics/spider-middleware.html
 
+import os
+
+from dotenv import load_dotenv
+
+# Pick up the repo-root .env even when launched via `scrapy crawl` rather
+# than run_spiders.py (which loads it itself; existing env vars win).
+load_dotenv()
+
 BOT_NAME = "ngmdb"
 
 SPIDER_MODULES = ["ngmdb.spiders"]
@@ -15,9 +23,11 @@ NEWSPIDER_MODULE = "ngmdb.spiders"
 ADDONS = {}
 
 
-# Crawl responsibly by identifying yourself (and your website) on the user-agent
-#USER_AGENT = "ngmdb (+http://www.yourdomain.com)"
-USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+# Crawl responsibly by identifying yourself on the user-agent, with a contact
+# address (CRAWLER_CONTACT_EMAIL in .env) so the site operator can reach us.
+# Lowercase name so Scrapy doesn't pick it up as a setting.
+_contact_email = os.getenv("CRAWLER_CONTACT_EMAIL", "").strip()
+USER_AGENT = "ngmdb-research-crawler/0.1" + (f" (+mailto:{_contact_email})" if _contact_email else "")
 
 # For storing data in AWS S3
 # FEEDS = {
@@ -31,8 +41,8 @@ USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTM
 
 
 
-# Obey robots.txt rules
-ROBOTSTXT_OBEY = False
+# Obey robots.txt rules (ngmdb.usgs.gov allows /Prodesc/ fact pages)
+ROBOTSTXT_OBEY = True
 
 # Configure maximum concurrent requests performed by Scrapy (default: 16)
 CONCURRENT_REQUESTS = 16
@@ -100,8 +110,10 @@ ITEM_PIPELINES = {
 # Enable and configure the AutoThrottle extension (disabled by default)
 # See https://docs.scrapy.org/en/latest/topics/autothrottle.html
 AUTOTHROTTLE_ENABLED = True
-# The initial download delay
-AUTOTHROTTLE_START_DELAY = 60
+# The initial download delay. AutoThrottle converges on the server's latency
+# within ~10 responses (NGMDB fact pages: ~0.9s), so a long start only adds
+# warm-up time.
+AUTOTHROTTLE_START_DELAY = 5
 # The maximum download delay to be set in case of high latencies
 AUTOTHROTTLE_MAX_DELAY = 600
 # The average number of requests Scrapy should be sending in parallel to
