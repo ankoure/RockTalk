@@ -30,7 +30,13 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(mes
 log = logging.getLogger("tag_unit_columns")
 
 
-CANDIDATES_CI = {"mapunit", "unit_code", "ptype", "symbol", "unit", "unitname"}
+CANDIDATES_CI = {"mapunit", "unit_code", "ptype", "symbol", "unit", "unitname",
+                 # NPS Geologic Resources Inventory (<park>glg layers)
+                 "glg_sym",
+                 # South Dakota GS (<Quad>_Geology layers)
+                 "formation_symbol",
+                 # Vermont GS town/quad surficial (*contact* polygon layers)
+                 "lithcode"}
 
 
 def _s3_url(bucket: str, key: str) -> str:
