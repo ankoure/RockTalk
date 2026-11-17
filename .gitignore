@@ -180,3 +180,6 @@ poetry.toml
 pyrightconfig.json
 
 # End of https://www.toptal.com/developers/gitignore/api/python!tests/fixtures/*.htm
+
+# Review queue written by ngmdb/extract_pdf_dmu.py
+review/
