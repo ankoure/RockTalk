@@ -29,4 +29,4 @@ from download_worker import _pick_basename
     ],
 )
 def test_pick_basename(url, disposition, expected):
-    assert _pick_basename(url, disposition) == expected
+    assert _pick_basename(url, disposition=disposition) == expected
