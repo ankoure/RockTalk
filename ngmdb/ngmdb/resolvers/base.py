@@ -26,6 +26,10 @@ class FileCandidate:
     file_type: Optional[str] = None
     # Name of the resolver that produced this candidate (for auditing).
     resolver: str = ""
+    # Set by catalog resolvers: which catalog entry this file belongs to.
+    # Restricts the file to the seed records matched to that entry (see
+    # the catalog_match table and the dataset_file view).
+    catalog_key: Optional[str] = None
     # 'pending' rows go to the downloader; 'skipped' rows are recorded
     # with `reason` (stored in filereference.last_error) and left alone.
     status: str = "pending"

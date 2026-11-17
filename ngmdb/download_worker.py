@@ -15,7 +15,7 @@ import os
 import re
 import tempfile
 from datetime import datetime, timezone
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 import boto3
 import requests
@@ -36,38 +36,43 @@ MAX_ATTEMPTS = 3
 
 
 _EXT_RE = re.compile(r"^[a-z0-9]+(?:\.[a-z0-9]+)?$")
-_DISPOSITION_RE = re.compile(r'filename\*?=(?:UTF-8\'\')?"?([^";]+)"?', re.IGNORECASE)
+# Lenient on purpose: irma.nps.gov sends `atttachment; filename="x.zip"`.
+_DISPOSITION_RE = re.compile(r"""filename\*?=(?:UTF-8'[^']*')?"?([^";]+)"?""", re.IGNORECASE)
 
 
 def _disposition_filename(header):
     """File name from a Content-Disposition header, or None."""
-    m = _DISPOSITION_RE.search(header or "")
+    if not header:
+        return None
+    m = _DISPOSITION_RE.search(header)
     if not m:
         return None
-    name = os.path.basename(m.group(1).strip().replace("\\", "/"))
+    name = os.path.basename(unquote(m.group(1)).strip().replace("\\", "/"))
     return name or None
 
 
 def _pick_basename(url: str, file_type=None, disposition=None) -> str:
     """Object name for the S3 key.
 
-    Prefers the server's Content-Disposition name. Otherwise uses the URL
-    basename and, when that has no extension (ArcGIS `/items/<id>/data`),
-    appends the resolver's file_type, so the ingester's suffix checks
-    (`.zip` -> unzip) still work.
+    Uses the URL basename unless it has no extension, in which case the
+    server's Content-Disposition name (e.g. DataStore's `/DownloadFile/<id>`)
+    or, failing that, the resolver's file_type is used (ArcGIS
+    `/items/<id>/data` -> `data.zip`). The ingester relies on the suffix
+    to unzip.
     """
-    name = _disposition_filename(disposition)
-    if not name:
-        name = os.path.basename(urlparse(url).path) or "download"
-        if "." not in name and file_type and _EXT_RE.match(file_type):
-            name = f"{name}.{file_type}"
-    return name[:255]
+    name = os.path.basename(urlparse(url).path)
+    if "." not in name:
+        name = _disposition_filename(disposition) or name
+    if name and "." not in name and file_type and _EXT_RE.match(file_type):
+        name = f"{name}.{file_type}"
+    return (name or "download.bin")[:255]
 
 
 def _stream_to_temp(url: str):
     """Download to a temp file. Returns (path, sha256, size, content_disposition)."""
     h = hashlib.sha256()
     size = 0
+    disposition = None
     tmp = tempfile.NamedTemporaryFile(delete=False)
     try:
         with requests.get(url, stream=True, timeout=REQUEST_TIMEOUT, allow_redirects=True) as r:
