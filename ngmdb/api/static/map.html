@@ -19,6 +19,18 @@
     .chip { display:inline-block; padding:1px 6px; border-radius:10px; background:#eef; font-size:11px; margin-right:4px; }
     select { padding:4px; }
     .empty { color:#888; }
+    #q { padding:5px; width:220px; font:inherit; }
+    .unit { border:1px solid #ddd; border-radius:4px; padding:8px; margin-bottom:8px; background:#fff; cursor:pointer; }
+    .unit:hover, .unit.active { border-color:#e67700; }
+    .unit h3 { margin:0 0 4px; font-size:14px; }
+    .unit .code { font-family:ui-monospace, monospace; background:#f1f1f1; padding:0 4px; border-radius:3px; }
+    .unit .snippet { margin:4px 0; color:#333; }
+    .unit mark { background:#ffe58a; }
+    .badge { display:inline-block; padding:1px 6px; border-radius:10px; font-size:11px; margin-right:4px; color:#fff; }
+    .badge.trusted { background:#2b8a3e; }
+    .badge.derived { background:#e67700; }
+    .badge.machine { background:#c92a2a; }
+    label.opt { font-size:12px; margin-left:4px; }
   </style>
 </head>
 <body>
@@ -34,10 +46,15 @@
           <option value="mixed">mixed</option>
           <option value="other">other</option>
         </select>
+        <div style="margin-top:6px;">
+          <input id="q" type="search" placeholder='Search units: loess, "varved clay", lahar -debris' />
+          <button id="search">Search</button>
+          <label class="opt" title="Hide descriptions extracted by OCR or an LLM"><input id="hide-machine" type="checkbox" /> hide OCR/LLM</label>
+        </div>
       </div>
       <div id="map"></div>
     </div>
-    <div id="panel"><div class="empty">Draw a bounding box to query datasets.</div></div>
+    <div id="panel"><div class="empty">Draw a bounding box to query datasets, or search unit descriptions.</div></div>
   </div>
 
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
@@ -57,6 +74,19 @@
     const BOX_LAYER = 'bbox-layer';
     const RESULT_SRC = 'result-src';
     const RESULT_LAYER = 'result-layer';
+    const HIT_SRC = 'hit-src';
+    const HIT_LAYER = 'hit-layer';
+    const SOURCES = ['gems_dmu','lookup_table','attribute','fgdc_metadata','pdf_text','pdf_ocr','llm_extracted','manual'];
+    const MACHINE = new Set(['pdf_ocr','llm_extracted']);
+    const SOURCE_BADGE = {
+      gems_dmu:['GeMS DMU','trusted'], lookup_table:['lookup table','trusted'],
+      attribute:['attribute','trusted'], manual:['manual','trusted'],
+      fgdc_metadata:['FGDC metadata','derived'], pdf_text:['PDF text','derived'],
+      pdf_ocr:['OCR','machine'], llm_extracted:['LLM','machine'],
+    };
+    const MAX_HIGHLIGHT = 25;
+    let unitResults = [];
+    const unitFeatures = new Map();   // unit id -> GeoJSON features
 
     map.on('load', () => {
       map.addSource(BOX_SRC, { type:'geojson', data:{type:'FeatureCollection', features:[]} });
@@ -68,6 +98,12 @@
         paint:{ 'fill-color':'#06c', 'fill-opacity':0.25 } });
       map.addLayer({ id:RESULT_LAYER, type:'line', source:RESULT_SRC,
         paint:{ 'line-color':'#06c', 'line-width':1 } });
+
+      map.addSource(HIT_SRC, { type:'geojson', data:{type:'FeatureCollection', features:[]} });
+      map.addLayer({ id:HIT_LAYER+'-fill', type:'fill', source:HIT_SRC,
+        paint:{ 'fill-color':'#e67700', 'fill-opacity':0.45 } });
+      map.addLayer({ id:HIT_LAYER, type:'line', source:HIT_SRC,
+        paint:{ 'line-color':'#a34f00', 'line-width':1.5 } });
     });
 
     const boxFeature = (a, b) => ({
@@ -92,7 +128,7 @@
         const a = start, b = e.lngLat;
         bbox = [Math.min(a.lng,b.lng), Math.min(a.lat,b.lat), Math.max(a.lng,b.lng), Math.max(a.lat,b.lat)];
         map.off('mousedown', down); map.off('mousemove', move); map.off('mouseup', up);
-        submit();
+        if (query()) searchUnits(); else submit();
       };
       map.on('mousedown', down); map.on('mousemove', move); map.on('mouseup', up);
     };
@@ -100,9 +136,127 @@
     document.getElementById('clear').onclick = () => {
       map.getSource(BOX_SRC).setData({ type:'FeatureCollection', features:[] });
       map.getSource(RESULT_SRC).setData({ type:'FeatureCollection', features:[] });
-      document.getElementById('panel').innerHTML = '<div class="empty">Draw a bounding box to query datasets.</div>';
+      map.getSource(HIT_SRC).setData({ type:'FeatureCollection', features:[] });
+      document.getElementById('panel').innerHTML = '<div class="empty">Draw a bounding box to query datasets, or search unit descriptions.</div>';
       bbox = null;
+      unitResults = [];
+      unitFeatures.clear();
     };
+
+    document.getElementById('search').onclick = () => searchUnits();
+    document.getElementById('q').addEventListener('keydown', (e) => { if (e.key === 'Enter') searchUnits(); });
+    document.getElementById('hide-machine').onchange = () => { if (query()) searchUnits(); };
+
+    const query = () => document.getElementById('q').value.trim();
+
+    function setBbox(url) {
+      if (!bbox) return;
+      url.searchParams.set('bbox', bbox.join(','));
+    }
+
+    async function searchUnits() {
+      const q = query();
+      if (!q) { submit(); return; }
+      const url = new URL('/units', location.origin);
+      url.searchParams.set('q', q);
+      url.searchParams.set('limit', '100');
+      setBbox(url);
+      if (document.getElementById('hide-machine').checked) {
+        for (const s of SOURCES) if (!MACHINE.has(s)) url.searchParams.append('source', s);
+      }
+      const panel = document.getElementById('panel');
+      panel.innerHTML = '<div class="empty">Searching…</div>';
+      map.getSource(HIT_SRC).setData({ type:'FeatureCollection', features:[] });
+      unitFeatures.clear();
+      try {
+        const r = await fetch(url);
+        if (!r.ok) throw new Error(await r.text());
+        const data = await r.json();
+        unitResults = data.units || [];
+        renderUnits(data);
+        highlightUnits(unitResults.filter(u => u.has_features).slice(0, MAX_HIGHLIGHT));
+      } catch (e) {
+        panel.innerHTML = `<div class="empty">Error: ${escape(e.message)}</div>`;
+      }
+    }
+
+    function badge(src) {
+      const [label, cls] = SOURCE_BADGE[src] || [src, 'derived'];
+      return `<span class="badge ${cls}" title="description source: ${escape(src)}">${escape(label)}</span>`;
+    }
+
+    function renderUnits(data) {
+      const panel = document.getElementById('panel');
+      const units = data.units || [];
+      const where = data.bbox ? ' in this bbox' : '';
+      if (units.length === 0) { panel.innerHTML = `<div class="empty">No units match “${escape(data.q)}”${where}.</div>`; return; }
+      panel.innerHTML = `<div class="meta" style="margin-bottom:8px;">${units.length}${units.length === data.limit ? '+' : ''} units match “${escape(data.q)}”${where}.</div>`
+        + units.map((u, i) => {
+          const d = u.dataset || {};
+          const year = d.publication_date ? String(d.publication_date).slice(0, 4) : '';
+          const conf = u.extraction_confidence != null ? `<span class="chip" title="extraction confidence">${Math.round(u.extraction_confidence*100)}%</span>` : '';
+          return `
+          <div class="unit" data-i="${i}">
+            <h3><span class="code">${escape(u.unit_code || u.unit_code_norm)}</span> ${escape(u.name || u.full_name || '')}</h3>
+            <div class="meta">${badge(u.description_source)}${conf}
+              ${u.age ? `<span class="chip">${escape(u.age)}</span>` : ''}
+              ${u.geomaterial ? `<span class="chip">${escape(u.geomaterial)}</span>` : ''}
+              ${u.has_features ? '' : '<span class="chip" title="no feature parquet or unit column for this dataset">no polygons</span>'}
+            </div>
+            ${u.snippet_html ? `<div class="snippet">${u.snippet_html}</div>` : ''}
+            <div class="meta">${escape(d.title || '(untitled)')}
+              ${d.map_scale ? ` · 1:${escape(d.map_scale)}` : ''}${year ? ` · ${escape(year)}` : ''}
+              ${d.source_url ? ` · <a href="${escape(d.source_url)}" target="_blank" onclick="event.stopPropagation()">source</a>` : ''}
+            </div>
+          </div>`;
+        }).join('');
+      for (const el of panel.querySelectorAll('.unit')) {
+        el.onclick = () => focusUnit(Number(el.dataset.i), el);
+      }
+    }
+
+    async function fetchUnitFeatures(u) {
+      if (unitFeatures.has(u.id)) return unitFeatures.get(u.id);
+      const url = new URL(`/units/${encodeURIComponent(u.id)}/features`, location.origin);
+      setBbox(url);
+      try {
+        const r = await fetch(url);
+        const fc = r.ok ? await r.json() : { features: [] };
+        const feats = (fc.features || []).filter(f => f.geometry);
+        unitFeatures.set(u.id, feats);
+        return feats;
+      } catch (e) {
+        unitFeatures.set(u.id, []);
+        return [];
+      }
+    }
+
+    async function highlightUnits(units) {
+      const all = (await Promise.all(units.map(fetchUnitFeatures))).flat();
+      map.getSource(HIT_SRC).setData({ type:'FeatureCollection', features: all });
+    }
+
+    async function focusUnit(i, el) {
+      const u = unitResults[i];
+      if (!u) return;
+      for (const other of document.querySelectorAll('.unit.active')) other.classList.remove('active');
+      el.classList.add('active');
+      const feats = u.has_features ? await fetchUnitFeatures(u) : [];
+      map.getSource(HIT_SRC).setData({ type:'FeatureCollection', features: feats });
+      const b = boundsOf(feats);
+      if (b) map.fitBounds(b, { padding: 40, maxZoom: 13 });
+    }
+
+    function boundsOf(features) {
+      let b = null;
+      const visit = (c) => {
+        if (typeof c[0] === 'number') {
+          b = b ? [Math.min(b[0],c[0]), Math.min(b[1],c[1]), Math.max(b[2],c[0]), Math.max(b[3],c[1])] : [c[0],c[1],c[0],c[1]];
+        } else for (const x of c) visit(x);
+      };
+      for (const f of features) if (f.geometry && f.geometry.coordinates) visit(f.geometry.coordinates);
+      return b && [[b[0], b[1]], [b[2], b[3]]];
+    }
 
     async function submit() {
       if (!bbox) return;
@@ -121,7 +275,7 @@
         const data = await r.json();
         render(data);
       } catch (e) {
-        panel.innerHTML = `<div class="empty">Error: ${e.message}</div>`;
+        panel.innerHTML = `<div class="empty">Error: ${escape(e.message)}</div>`;
       }
     }
 
