@@ -296,7 +296,8 @@ def test_shared_file_links_every_page(tmp_path):
         conn.execute(text("""
             CREATE TABLE filereference (
                 id TEXT PRIMARY KEY, url TEXT UNIQUE, source_page_id TEXT,
-                file_type TEXT, resolver TEXT, status TEXT)
+                file_type TEXT, resolver TEXT, catalog_key TEXT,
+                status TEXT, last_error TEXT)
         """))
         conn.execute(text("""
             CREATE TABLE page_filereference (
