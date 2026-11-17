@@ -2,6 +2,8 @@
 *.htm
 # ...except the API's map page, which is source, not scraped output
 !ngmdb/api/static/*.html
+# ...and saved store pages used as test fixtures (issue #36)
+!tests/fixtures/va_energy/*.html
 azgs_data
 
 # Created by https://www.toptal.com/developers/gitignore/api/python
