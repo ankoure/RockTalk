@@ -186,3 +186,4 @@ pyrightconfig.json
 !tests/fixtures/*.html
 !tests/fixtures/**/*.htm
 !tests/fixtures/**/*.html
+# Saved HTML pages used as parser test fixtures
