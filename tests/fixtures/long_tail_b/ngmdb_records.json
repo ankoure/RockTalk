@@ -1,0 +1,500 @@
+[
+ {
+  "ngmdb_id": 37057,
+  "publisher": "Wyoming State Geological Survey",
+  "series": "Geologic Hazards Section Digital Map HSDM 99-1",
+  "year": 1999,
+  "title": "Preliminary digital geologic map of the Gillette 30 minute x 60 minute Quadrangle, Campbell, Crook, and Weston Counties, northeastern Wyoming [GIS data]",
+  "links": []
+ },
+ {
+  "ngmdb_id": 81579,
+  "publisher": "Geological Survey of Alabama",
+  "series": "Quadrangle Series 46",
+  "year": 2007,
+  "title": "Geology of the Cottondale 7.5-minute quadrangle, Tuscaloosa County, Alabama",
+  "links": [
+   "https://www.ogb.state.al.us/gsa/geologic/mapping"
+  ]
+ },
+ {
+  "ngmdb_id": 81580,
+  "publisher": "Geological Survey of Alabama",
+  "series": "Quadrangle Series 47",
+  "year": 2007,
+  "title": "Geology of the Birmingham South 7.5-minute quadrangle, Jefferson and Shelby Counties, Alabama",
+  "links": [
+   "https://www.ogb.state.al.us/gsa/geologic/mapping"
+  ]
+ },
+ {
+  "ngmdb_id": 93787,
+  "publisher": "Geological Survey of Alabama",
+  "series": "Quadrangle Series 53",
+  "year": 2010,
+  "title": "Geology of the Guntersville Dam 7.5 minute quadrangle, Madison and Marshall Counties, Alabama",
+  "links": [
+   "https://www.ogb.state.al.us/gsa/geologic/mapping"
+  ]
+ },
+ {
+  "ngmdb_id": 93788,
+  "publisher": "Geological Survey of Alabama",
+  "series": "Quadrangle Series 54",
+  "year": 2010,
+  "title": "Geology of the Mt. Carmel 7.5-minute quadrangle, Marshall County, Alabama",
+  "links": [
+   "https://www.ogb.state.al.us/gsa/geologic/mapping"
+  ]
+ },
+ {
+  "ngmdb_id": 94401,
+  "publisher": "Geological Survey of Alabama",
+  "series": "Quadrangle Series 55",
+  "year": 2010,
+  "title": "Geology of the Swearengin 7.5-minute quadrangle, Marshall and Jackson Counties, Alabama",
+  "links": [
+   "https://www.ogb.state.al.us/gsa/geologic/mapping"
+  ]
+ },
+ {
+  "ngmdb_id": 95574,
+  "publisher": "Geological Survey of Alabama",
+  "series": "Quadrangle Series 56",
+  "year": 2011,
+  "title": "Geology of the Francis Mill 7.5-minute quadrangle, St. Clair, Calhoun, and Talladega Counties, Alabama",
+  "links": [
+   "https://www.ogb.state.al.us/gsa/geologic/mapping"
+  ]
+ },
+ {
+  "ngmdb_id": 99231,
+  "publisher": "Minnesota Department of Natural Resources, Division of Waters",
+  "series": "County Atlas Series C-11 [Part B]",
+  "year": 2002,
+  "title": "Geologic atlas of Mower County, Minnesota [Part B]",
+  "links": [
+   "https://www.dnr.state.mn.us/waters/groundwater_section/mapping/county-geo-atlas.html"
+  ]
+ },
+ {
+  "ngmdb_id": 99232,
+  "publisher": "Minnesota Department of Natural Resources, Division of Waters",
+  "series": "County Atlas Series C-15 [Part B]",
+  "year": 2006,
+  "title": "Geologic atlas of Pope County, Minnesota [Part B]",
+  "links": [
+   "https://www.dnr.state.mn.us/waters/groundwater_section/mapping/county-geo-atlas.html"
+  ]
+ },
+ {
+  "ngmdb_id": 99236,
+  "publisher": "Minnesota Department of Natural Resources, Division of Waters",
+  "series": "County Atlas Series C-14 [Part B]",
+  "year": 2005,
+  "title": "Geologic atlas of Wabasha County, Minnesota [Part B]",
+  "links": [
+   "https://www.dnr.state.mn.us/waters/groundwater_section/mapping/county-geo-atlas.html"
+  ]
+ },
+ {
+  "ngmdb_id": 103206,
+  "publisher": "Missouri Geological Survey",
+  "series": "Open File Map OFM-2014-652-GS",
+  "year": 2014,
+  "title": "Geologic map of the Buckner, Mo 7.5' quadrangle, Jackson, Ray and Clay counties, Missouri with special emphasis on buried bedrock paleovalleys (revised 2015)",
+  "links": []
+ },
+ {
+  "ngmdb_id": 105955,
+  "publisher": "Geological Survey of Alabama",
+  "series": "Quadrangle Series 66",
+  "year": 2017,
+  "title": "Geology of the Hyatt Gap 7.5-Minute Quadrangle, St.Clair, Blount, and Etowah Counties, Alabama",
+  "links": [
+   "https://www.ogb.state.al.us/gsa/geologic/mapping"
+  ]
+ },
+ {
+  "ngmdb_id": 106772,
+  "publisher": "Tennessee Geological Survey",
+  "series": "Geologic Quadrangle Map 429-NW",
+  "year": 2017,
+  "title": "Geologic map of the Friendship quadrangle, Tennessee",
+  "links": []
+ },
+ {
+  "ngmdb_id": 108054,
+  "publisher": "Geological Survey of Alabama",
+  "series": "Quadrangle Series 69",
+  "year": 2018,
+  "title": "Geology of the Steele 7.5-minute quadrangle, St. Clair and Etowah Counties, Alabama",
+  "links": [
+   "https://www.ogb.state.al.us/gsa/geologic/mapping"
+  ]
+ },
+ {
+  "ngmdb_id": 108995,
+  "publisher": "Alabama Geological Survey",
+  "series": "Quadrangle Map Series 70",
+  "year": 2019,
+  "title": "Geology of the Ashville 7.5-Minute Quadrangle, St. Clair and Blount Counties, Alabama",
+  "links": []
+ },
+ {
+  "ngmdb_id": 110530,
+  "publisher": "Alabama Geological Survey",
+  "series": "Quadrangle Map Series 72",
+  "year": 2020,
+  "title": "Geology of the Glencoe 7.5-minute quadrangle, Etowah and Calhoun Counties, Alabama",
+  "links": []
+ },
+ {
+  "ngmdb_id": 111459,
+  "publisher": "Wyoming State Geological Survey",
+  "series": "Open File Report 2021-3",
+  "year": 2021,
+  "title": "Preliminary surficial geologic map of the western half of the Jackson Lake 30' x 60' quadrangle, Teton County, Wyoming",
+  "links": [
+   "https://sales.wsgs.wyo.gov/preliminary-surficial-geologic-map-of-the-west-half-of-the-jackson-lake-30-x-60-quadrangle-teton-county-wyoming-2021/"
+  ]
+ },
+ {
+  "ngmdb_id": 113139,
+  "publisher": "Wyoming State Geological Survey",
+  "series": "Open File Report 22-4",
+  "year": 2022,
+  "title": "Preliminary Surficial Geologic Map of the East Half of the Jackson Lake 30' x 60' Quadrangle, Teton, Fremont, and Park counties, Wyoming",
+  "links": [
+   "https://sales.wsgs.wyo.gov/preliminary-surficial-geologic-map-of-the-east-half-of-the-jackson-lake-30-x-60-quadrangle-teton-fremont-and-park-counties-wyoming-2022/"
+  ]
+ },
+ {
+  "ngmdb_id": 115031,
+  "publisher": "Wyoming State Geological Survey",
+  "series": "Open File Report 23-1",
+  "year": 2023,
+  "title": "Preliminary surficial geologic map of the west half of the Ramshorn 30' X 60' quadrangle, Fremont and Park Counties, Wyoming",
+  "links": [
+   "https://sales.wsgs.wyo.gov/preliminary-surficial-geologic-map-of-the-west-half-of-the-ramshorn-30-x-60-quadrangle-fremont-and-park-counties-wyoming-2023/"
+  ]
+ },
+ {
+  "ngmdb_id": 115862,
+  "publisher": "University of Texas at Austin, Bureau of Economic Geology",
+  "series": "Open-File Map No. 266",
+  "year": 2023,
+  "title": "Geologic map of the Anahuac quadrangle, Texas Gulf of Mexico coast",
+  "links": [
+   "https://store.beg.utexas.edu/"
+  ]
+ },
+ {
+  "ngmdb_id": 115864,
+  "publisher": "University of Texas at Austin, Bureau of Economic Geology",
+  "series": "Open-File Map No. 272",
+  "year": 2023,
+  "title": "Geologic map of the Dolan Springs quadrangle, Val Verde County, Texas",
+  "links": [
+   "https://doi.org/10.23867/OFM0272"
+  ]
+ },
+ {
+  "ngmdb_id": 115867,
+  "publisher": "University of Texas at Austin, Bureau of Economic Geology",
+  "series": "Open-File Map No. 268",
+  "year": 2023,
+  "title": "Geologic map of the Tivoli SW quadrangle, Texas Gulf of Mexico coast",
+  "links": [
+   "https://store.beg.utexas.edu/"
+  ]
+ },
+ {
+  "ngmdb_id": 115868,
+  "publisher": "University of Texas at Austin, Bureau of Economic Geology",
+  "series": "Open-File Map No. 269",
+  "year": 2023,
+  "title": "Geologic map of the Rockport quadrangle, Texas Gulf of Mexico coast",
+  "links": [
+   "https://store.beg.utexas.edu/"
+  ]
+ },
+ {
+  "ngmdb_id": 115869,
+  "publisher": "University of Texas at Austin, Bureau of Economic Geology",
+  "series": "Open-File Map No. 267",
+  "year": 2023,
+  "title": "Geologic map of the Tivoli SE quadrangle, Texas Gulf of Mexico coast",
+  "links": [
+   "https://store.beg.utexas.edu/"
+  ]
+ },
+ {
+  "ngmdb_id": 115871,
+  "publisher": "University of Texas at Austin, Bureau of Economic Geology",
+  "series": "Open-File Map No. 276",
+  "year": 2023,
+  "title": "Geologic map of the central Matagorda Bay area, Texas Gulf of Mexico coast",
+  "links": [
+   "https://store.beg.utexas.edu/"
+  ]
+ },
+ {
+  "ngmdb_id": 115872,
+  "publisher": "University of Texas at Austin, Bureau of Economic Geology",
+  "series": "Open-File Map No. 275",
+  "year": 2023,
+  "title": "Geologic map of Galveston East Bay, upper Texas Gulf of Mexico coast",
+  "links": [
+   "https://store.beg.utexas.edu/"
+  ]
+ },
+ {
+  "ngmdb_id": 115874,
+  "publisher": "University of Texas at Austin, Bureau of Economic Geology",
+  "series": "Open-File Map No. 279",
+  "year": 2023,
+  "title": "Geologic map of the Sixteen Mountains quadrangle, Texas",
+  "links": [
+   "https://store.beg.utexas.edu/"
+  ]
+ },
+ {
+  "ngmdb_id": 115875,
+  "publisher": "University of Texas at Austin, Bureau of Economic Geology",
+  "series": "Open-File Map No. 280",
+  "year": 2023,
+  "title": "Geologic map of the Cerro Diablo quadrangle, Texas",
+  "links": [
+   "https://store.beg.utexas.edu/"
+  ]
+ },
+ {
+  "ngmdb_id": 115911,
+  "publisher": "North Carolina Geological Survey",
+  "series": "Open-File Report 2024-02",
+  "year": 2024,
+  "title": "Digital database of the compiled geologic map with borehole database and stratigraphic framework (top of Bedrock and top of Cretaceous formation structural contours) for the Coastal Plain portion of the Raleigh 30' x 60' Quadrangle (Raleigh 100K), North Carolina (in GeMS Level 3)",
+  "links": []
+ },
+ {
+  "ngmdb_id": 116126,
+  "publisher": "Colorado State University",
+  "series": "EDMAP unpublished map",
+  "year": 2022,
+  "title": "Geologic map of the western flank of the Sangre de Cristo Range near Crestone, Colorado",
+  "links": []
+ },
+ {
+  "ngmdb_id": 118197,
+  "publisher": "Wyoming State Geological Survey",
+  "series": "Open File Report 2024-1",
+  "year": 2024,
+  "title": "Preliminary geologic map of the Firehole Canyon 30’ x 60’ quadrangle, Sweetwater County, Wyoming, Daggett County, Utah, and Moffat County, Colorado",
+  "links": [
+   "https://www.wsgs.wyo.gov/pubs-maps/publication-search.aspx?PubID=OFR-2024-1"
+  ]
+ },
+ {
+  "ngmdb_id": 118605,
+  "publisher": "Wyoming State Geological Survey",
+  "series": "Map Series 110",
+  "year": 2025,
+  "title": "Geologic map of the Rawlins 30' x 60' quadrangle, Carbon and Sweetwater counties, Wyoming",
+  "links": [
+   "https://www.wsgs.wyo.gov/pubs-maps/publication-search.aspx?PubID=MS-110"
+  ]
+ },
+ {
+  "ngmdb_id": 118606,
+  "publisher": "Wyoming State Geological Survey",
+  "series": "Map Series 111",
+  "year": 2025,
+  "title": "Geologic map of the Red Desert Basin 30’ x 60’ quadrangle, Sweetwater County, Wyoming",
+  "links": [
+   "https://www.wsgs.wyo.gov/pubs-maps/publication-search.aspx?PubID=MS-111"
+  ]
+ },
+ {
+  "ngmdb_id": 118881,
+  "publisher": "Geological Survey of Alabama",
+  "series": "Quadrangle Series 82",
+  "year": 2025,
+  "title": "Geology of the Rodentown 7.5-minute quadrangle, DeKalb, Etowah, and Marshall Counties, Alabama",
+  "links": [
+   "https://www.gsa.state.al.us/gsa/geologic/mapping"
+  ]
+ },
+ {
+  "ngmdb_id": 118904,
+  "publisher": "Tennessee Geological Survey",
+  "series": "Geologic Quadrangle Map 420-NE",
+  "year": 2024,
+  "title": "Geologic map of the Lane quadrangle, Tennessee",
+  "links": []
+ },
+ {
+  "ngmdb_id": 118922,
+  "publisher": "Geological Survey of Alabama",
+  "series": "Quadrangle Series 84",
+  "year": 2025,
+  "title": "Geology of the Alabama portion of the Indian Mountain 7.5-minute quadrangle, Cherokee County, Alabama",
+  "links": [
+   "https://www.gsa.state.al.us/gsa/geologic/mapping"
+  ]
+ },
+ {
+  "ngmdb_id": 119168,
+  "publisher": "Wyoming State Geological Survey",
+  "series": "Map Series 75",
+  "year": 2007,
+  "title": "Geologic map of the Howell quadrangle, Albany County, Wyoming",
+  "links": [
+   "https://www.wsgs.wyo.gov/pubs-maps/publication-search.aspx?PubID=MS-75"
+  ]
+ },
+ {
+  "ngmdb_id": 119169,
+  "publisher": "Wyoming State Geological Survey",
+  "series": "Map Series 76",
+  "year": 2007,
+  "title": "Geologic map of the Red Buttes quadrangle, Albany County, Wyoming",
+  "links": [
+   "https://www.wsgs.wyo.gov/pubs-maps/publication-search.aspx?PubID=MS-76"
+  ]
+ },
+ {
+  "ngmdb_id": 119173,
+  "publisher": "University of Texas at Austin, Bureau of Economic Geology",
+  "series": "Open-File Map 297",
+  "year": 2025,
+  "title": "Geologic map of the Cove and Umbrella Point quadrangles, Texas Gulf Coast",
+  "links": [
+   "https://doi.org/10.23867/OFM0297"
+  ]
+ },
+ {
+  "ngmdb_id": 119174,
+  "publisher": "University of Texas at Austin, Bureau of Economic Geology",
+  "series": "Open-File Map 298",
+  "year": 2025,
+  "title": "Geologic map of the Mesquite Bay quadrangle, Texas Gulf Coast",
+  "links": [
+   "https://doi.org/10.23867/OFM0298"
+  ]
+ },
+ {
+  "ngmdb_id": 119175,
+  "publisher": "University of Texas at Austin, Bureau of Economic Geology",
+  "series": "Open-File Map 299",
+  "year": 2025,
+  "title": "Geologic map of the Taft quadrangle, Texas Gulf Coast",
+  "links": [
+   "https://doi.org/10.23867/OFM0299"
+  ]
+ },
+ {
+  "ngmdb_id": 119176,
+  "publisher": "University of Texas at Austin, Bureau of Economic Geology",
+  "series": "Open-File Map 300",
+  "year": 2025,
+  "title": "Geologic map of the Port Ingleside quadrangle, Texas Gulf of America coast",
+  "links": [
+   "https://doi.org/10.23867/OFM0300"
+  ]
+ },
+ {
+  "ngmdb_id": 119180,
+  "publisher": "University of Texas at Austin, Bureau of Economic Geology",
+  "series": "Open-File Map 307",
+  "year": 2025,
+  "title": "Geologic map of Trinity Bay, Texas Gulf Coast",
+  "links": [
+   "https://doi.org/10.23867/OFM0307"
+  ]
+ },
+ {
+  "ngmdb_id": 119182,
+  "publisher": "University of Texas at Austin, Bureau of Economic Geology",
+  "series": "Open-File Map 305",
+  "year": 2025,
+  "title": "Geologic map of the Diablo Canyon East quadrangle, Texas",
+  "links": [
+   "https://doi.org/10.23867/OFM0305"
+  ]
+ },
+ {
+  "ngmdb_id": 119184,
+  "publisher": "University of Texas at Austin, Bureau of Economic Geology",
+  "series": "Open-File Map 308",
+  "year": 2025,
+  "title": "Geologic map of the Copano Bay area, Texas Gulf Coast",
+  "links": [
+   "https://doi.org/10.23867/OFM0308"
+  ]
+ },
+ {
+  "ngmdb_id": 119587,
+  "publisher": "North Carolina Geological Survey",
+  "series": "Open-File Report 04",
+  "year": 2026,
+  "title": "Map of geomorphic landform elements in the Red Oak 7.5-Minute Quadrangle, North Carolina",
+  "links": [
+   "https://www.deq.nc.gov/about/divisions/energy-mineral-and-land-resources/nc-geological-survey/ncgs-publications"
+  ]
+ },
+ {
+  "ngmdb_id": 119588,
+  "publisher": "North Carolina Geological Survey",
+  "series": "Open-File Report 03",
+  "year": 2026,
+  "title": "Map of geomorphic landform elements in the Drake 7.5-Minute Quadrangle, North Carolina",
+  "links": [
+   "https://www.deq.nc.gov/about/divisions/energy-mineral-and-land-resources/nc-geological-survey/ncgs-publications"
+  ]
+ },
+ {
+  "ngmdb_id": 119687,
+  "publisher": "University of Texas at Austin, Bureau of Economic Geology",
+  "series": "Open-File Map 284",
+  "year": 2024,
+  "title": "Geologic map of the Lamar quadrangle, Texas Gulf coast",
+  "links": [
+   "https://store.beg.utexas.edu/publications/open-file-map/ofm0284"
+  ]
+ },
+ {
+  "ngmdb_id": 119718,
+  "publisher": "University of Texas at Austin, Bureau of Economic Geology",
+  "series": "Open-File Map 285",
+  "year": 2024,
+  "title": "Geologic map of the Aransas Pass quadrangle, Texas Gulf coast",
+  "links": [
+   "https://store.beg.utexas.edu/publications/open-file-map/ofm0285"
+  ]
+ },
+ {
+  "ngmdb_id": 119829,
+  "publisher": "Tennessee Geological Survey",
+  "series": "Geologic Quadrangle Map 423-NE",
+  "year": 2026,
+  "title": "Geologic Map and Mineral Resources Summary of the Dancyville Quadrangle, Tennessee",
+  "links": []
+ },
+ {
+  "ngmdb_id": 119830,
+  "publisher": "Tennessee Geological Survey",
+  "series": "",
+  "year": 2026,
+  "title": "Geologic Map of the Nashville 30x60-Minute Quadrangle, Tennessee",
+  "links": []
+ },
+ {
+  "ngmdb_id": 119831,
+  "publisher": "Tennessee Geological Survey",
+  "series": "Geologic Quadrangle Map 420-NW",
+  "year": 2026,
+  "title": "Geologic Map and Mineral Resources Summary of the Miston Quadrangle, Tennessee",
+  "links": []
+ }
+]

@@ -57,6 +57,7 @@ from sqlalchemy import create_engine, text
 from ngmdb.resolvers.arcgis_item import ArcGISItemResolver
 from ngmdb.resolvers.arcgis_rest import ArcGISRestResolver
 from ngmdb.resolvers.azlibrary import AZLibraryResolver
+from ngmdb.resolvers.beg_store import BegStoreCatalogResolver, BegStoreResolver
 from ngmdb.resolvers.box import BoxSharedLinkResolver
 from ngmdb.resolvers.catalog import SeedRecord
 from ngmdb.resolvers.cgs import CGSCatalogResolver, CGSDocumentResolver
@@ -68,6 +69,7 @@ from ngmdb.resolvers.doi import follow_doi, is_doi
 from ngmdb.resolvers.dspace7 import DSpace7Resolver
 from ngmdb.resolvers.fgs import FgsResolver
 from ngmdb.resolvers.generic_html import GenericHtmlResolver
+from ngmdb.resolvers.gsa_alabama import GsaAlabamaCatalogResolver
 from ngmdb.resolvers.handle import follow_handle, hop, is_handle
 from ngmdb.resolvers.http import session
 from ngmdb.resolvers.igs import IdahoResolver
@@ -78,6 +80,7 @@ from ngmdb.resolvers.lgs_index import LgsIndexResolver
 from ngmdb.resolvers.mbmg import MbmgResolver
 from ngmdb.resolvers.mdeq import MDEQResolver
 from ngmdb.resolvers.mgs import MGSQuadrangleCatalogResolver
+from ngmdb.resolvers.mn_dnr_cga import MnDnrCgaCatalogResolver
 from ngmdb.resolvers.nbmg import NbmgResolver
 from ngmdb.resolvers.nebraska_csd import NebraskaCsdResolver
 from ngmdb.resolvers.nmbgmr import NmbgmrResolver
@@ -93,6 +96,7 @@ from ngmdb.resolvers.usgs_pubs import UsgsPubsResolver
 from ngmdb.resolvers.va_energy_store import VaEnergyStoreResolver
 from ngmdb.resolvers.vermont import VermontResolver
 from ngmdb.resolvers.wgnhs import WgnhsResolver
+from ngmdb.resolvers.wsgs import WsgsResolver
 from ngmdb.resolvers.wrappers import is_webmap_only, unwrap_ngmdb_wrapper
 from ngmdb.triage import (
     Outcome,
@@ -148,6 +152,8 @@ RESOLVERS = [
     NebraskaCsdResolver(),
     DggsResolver(),
     CgsResolver(),
+    BegStoreResolver(),
+    WsgsResolver(),
     UsgsPubsResolver(),
     DirectFileResolver(),
     ContentTypeSniffer(),
@@ -167,6 +173,9 @@ CATALOG_RESOLVERS = [
     SCGSPublicationsCatalogResolver(),
     CGSCatalogResolver(),
     IndianaDnrCatalogResolver(),
+    BegStoreCatalogResolver(),
+    GsaAlabamaCatalogResolver(),
+    MnDnrCgaCatalogResolver(),
 ]
 
 # A destination linked by this many records is a shared page:
@@ -176,7 +185,6 @@ SHARED_PAGE_MIN_RECORDS = 3
 # Generic pages linked by fewer than SHARED_PAGE_MIN_RECORDS records: the
 # hand-picked shared pages from the triage in issue #9.
 GENERIC_URL_PATTERNS = (
-    r"^https?://(?:www\.)?gsa\.state\.al\.us/gsa/geologic/mapping/?$",  # 2 records
     r"deq\.nc\.gov/.*/ncgs-publications/?$",  # 2 records
     r"^https?://(?:www\.)?floridadep\.gov/fgs/?$",  # 1 record
 )
