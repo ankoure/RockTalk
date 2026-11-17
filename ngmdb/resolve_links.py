@@ -36,8 +36,8 @@ from ngmdb.resolvers.dggs import DggsResolver
 from ngmdb.resolvers.direct_file import DirectFileResolver
 from ngmdb.resolvers.dogami import DogamiResolver
 from ngmdb.resolvers.doi import follow_doi, is_followable_doi
-from ngmdb.resolvers.fgs import FgsResolver
 from ngmdb.resolvers.dspace7 import DSpace7Resolver
+from ngmdb.resolvers.fgs import FgsResolver
 from ngmdb.resolvers.generic_html import GenericHtmlResolver
 from ngmdb.resolvers.handle import follow_handle, is_handle
 from ngmdb.resolvers.igs import IdahoResolver
