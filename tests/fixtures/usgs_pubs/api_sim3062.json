@@ -1,0 +1,161 @@
+{
+    "id": 97345,
+    "text": "sim3062 - 2009 - Geologic Map of the Needles 7.5' quadrangle, California and Arizona",
+    "interactions": [],
+    "lastModifiedDate": "2023-04-10T21:48:17.010864",
+    "indexId": "sim3062",
+    "displayToPublicDate": "2009-03-11T00:00:00",
+    "publicationYear": "2009",
+    "noYear": false,
+    "publicationType": {
+        "id": 18,
+        "text": "Report"
+    },
+    "publicationSubtype": {
+        "id": 5,
+        "text": "USGS Numbered Series"
+    },
+    "seriesTitle": {
+        "id": 333,
+        "text": "Scientific Investigations Map",
+        "code": "SIM",
+        "onlineIssn": "2329-132X",
+        "printIssn": "2329-1311",
+        "active": true,
+        "publicationSubtype": {
+            "id": 5
+        }
+    },
+    "seriesNumber": "3062",
+    "title": "Geologic Map of the Needles 7.5' quadrangle, California and Arizona",
+    "docAbstract": "The Needles 7.5' quadrangle straddles the Colorado River in the southern part of the Mohave Valley, in Mohave County, Arizona, and San Bernardino County, California. The quadrangle contains part of the Havasu National Wildlife Refuge, sections of the Fort Mojave Indian Reservation, most of the city of Needles, and several major interstate highways and railroads. The quadrangle is underlain by structurally undeformed sediments of Pliocene and younger age that were deposited by the Colorado River, as well as alluvial fan deposits on the piedmonts that flank the Black Mountains (in Arizona) and the Sacramento Mountains (in California). \r\n\r\nMultiple cycles of aggradation of the Colorado River, each followed by episodes of downcutting, are recorded by Pliocene through historic deposits on the piedmonts that border the floodplain. Regionally, the complex stratigraphy related to the Colorado River has been the subject of geologic interest for over 150 years. The California and Arizona piedmont portions of the Needles quadrangle expose a subset of this incompletely understood stratigraphic record. Thus, the stratigraphic sequence presented on this map is a version of the stratigraphy of the Colorado River as interpreted locally. \r\n\r\nThe deposits in the recently active Colorado River valley floor support riparian habitat and irrigated agriculture. The distributions of sand-rich channel deposits and mud-rich floodplain deposits in the valley are mapped on the basis of the history of the movement of the Colorado River in the quadrangle, which has been documented in sequential aerial photographs since 1937 and maps dating to 1857.",
+    "language": "English",
+    "publisher": "U.S. Geological Survey",
+    "doi": "10.3133/sim3062",
+    "usgsCitation": "Malmon, D.V., Howard, K.A., and Priest, S.S., 2009, Geologic Map of the Needles 7.5' quadrangle, California and Arizona (Version 1.0): U.S. Geological Survey Scientific Investigations Map 3062, Report: ii, 31 p.; Map: 37 x 29.5 inches; Image; ReadMe; Metadata; Geodatabase; Shapefiles, https://doi.org/10.3133/sim3062.",
+    "productDescription": "Report: ii, 31 p.; Map: 37 x 29.5 inches; Image; ReadMe; Metadata; Geodatabase; Shapefiles",
+    "onlineOnly": "N",
+    "additionalOnlineFiles": "Y",
+    "costCenters": [
+        {
+            "id": 647,
+            "text": "Western Earth Surface Processes",
+            "active": false,
+            "usgs": true
+        }
+    ],
+    "links": [
+        {
+            "id": 195027,
+            "rank": 1,
+            "type": {
+                "id": 24,
+                "text": "Thumbnail"
+            },
+            "url": "https://pubs.usgs.gov/thumbnails/usgs_thumb.jpg"
+        },
+        {
+            "id": 110808,
+            "rank": 3,
+            "type": {
+                "id": 36,
+                "text": "NGMDB Index Page"
+            },
+            "url": "https://ngmdb.usgs.gov/Prodesc/proddesc_86429.htm",
+            "linkFileType": {
+                "id": 5,
+                "text": "html"
+            },
+            "description": "86429"
+        },
+        {
+            "id": 12403,
+            "rank": 2,
+            "type": {
+                "id": 15,
+                "text": "Index Page"
+            },
+            "url": "https://pubs.usgs.gov/sim/3062/",
+            "linkFileType": {
+                "id": 5,
+                "text": "html"
+            }
+        }
+    ],
+    "scale": "24000",
+    "projection": "Polyconic",
+    "country": "United States",
+    "state": "Arizona, California",
+    "otherGeospatial": "Needles 7.5' quadrangle",
+    "geographicExtents": "{\n  \"type\": \"FeatureCollection\",\n  \"features\": [\n    {\n      \"type\": \"Feature\",\n      \"properties\": {},\n      \"geometry\": {\n        \"type\": \"Polygon\",\n        \"coordinates\": [\n          [\n            [\n              -114.625,\n              34.75\n            ],\n            [\n              -114.625,\n              34.875\n            ],\n            [\n              -114.5,\n              34.875\n            ],\n            [\n              -114.5,\n              34.75\n            ],\n            [\n              -114.625,\n              34.75\n            ]\n          ]\n        ]\n      }\n    }\n  ]\n}",
+    "edition": "Version 1.0",
+    "noUsgsAuthors": false,
+    "publicationStatus": "PW",
+    "scienceBaseUri": "4f4e4b1ae4b07f02db6a848e",
+    "contributors": {
+        "authors": [
+            {
+                "text": "Malmon, Daniel V.",
+                "contributorId": 89998,
+                "corporation": false,
+                "usgs": true,
+                "family": "Malmon",
+                "given": "Daniel",
+                "email": "",
+                "middleInitial": "V.",
+                "affiliations": [],
+                "preferred": false,
+                "id": 301775,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 1
+            },
+            {
+                "text": "Howard, Keith A. 0000-0002-6462-2947 khoward@usgs.gov",
+                "orcid": "https://orcid.org/0000-0002-6462-2947",
+                "contributorId": 3439,
+                "corporation": false,
+                "usgs": true,
+                "family": "Howard",
+                "given": "Keith",
+                "email": "khoward@usgs.gov",
+                "middleInitial": "A.",
+                "affiliations": [
+                    {
+                        "id": 312,
+                        "text": "Geology, Minerals, Energy, and Geophysics Science Center",
+                        "active": true,
+                        "usgs": true
+                    }
+                ],
+                "preferred": true,
+                "id": 301773,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 2
+            },
+            {
+                "text": "Priest, Susan S. spriest@usgs.gov",
+                "contributorId": 30204,
+                "corporation": false,
+                "usgs": true,
+                "family": "Priest",
+                "given": "Susan",
+                "email": "spriest@usgs.gov",
+                "middleInitial": "S.",
+                "affiliations": [],
+                "preferred": false,
+                "id": 301774,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 3
+            }
+        ]
+    }
+}

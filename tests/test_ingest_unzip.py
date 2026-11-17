@@ -1,0 +1,47 @@
+"""Nested-zip expansion in the feature ingester (issue #17)."""
+
+import io
+import zipfile
+
+from ingest_features import _discover_vector_source, _maybe_unzip
+
+
+def _zip_bytes(files):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for name, data in files.items():
+            zf.writestr(name, data)
+    return buf.getvalue()
+
+
+def test_nested_gdb_zip_is_found(tmp_path):
+    # Shape of DGGS pir2002_001c_..._fed_gems.zip: inner db package + metadata.
+    inner = _zip_bytes({"eagle_a1.gdb/a00000001.gdbtable": b"x"})
+    deeper = _zip_bytes({"too_deep.gdb/a00000001.gdbtable": b"x"})
+    outer = tmp_path / "pir2002_001c_fed_gems.zip"
+    outer.write_bytes(_zip_bytes({
+        "eagle_a1_fed_gems_db_pkg.zip": inner,
+        "metadata/PIR2002-1C.xml": b"<metadata/>",
+        "README.txt": b"readme",
+    }))
+    nested_twice = _zip_bytes({"level2.zip": deeper})
+    with zipfile.ZipFile(outer, "a") as zf:
+        zf.writestr("extras/level1.zip", nested_twice)
+
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    root = _maybe_unzip(outer, workdir)
+
+    src = _discover_vector_source(root)
+    assert src is not None and src.name == "eagle_a1.gdb"
+    # Only one level of nesting is expanded.
+    assert not list(root.rglob("too_deep.gdb"))
+
+
+def test_flat_zip_unchanged(tmp_path):
+    outer = tmp_path / "map.zip"
+    outer.write_bytes(_zip_bytes({"map.shp": b"x", "map.dbf": b"x"}))
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    root = _maybe_unzip(outer, workdir)
+    assert _discover_vector_source(root).name == "map.shp"
