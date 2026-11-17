@@ -189,4 +189,5 @@ pyrightconfig.json
 !tests/fixtures/**/*.htm
 !tests/fixtures/**/*.html
 # Saved HTML pages used as parser test fixtures
+# Saved test fixtures are source, not scraped output
 
