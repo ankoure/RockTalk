@@ -179,4 +179,11 @@ poetry.toml
 # LSP config files
 pyrightconfig.json
 
-# End of https://www.toptal.com/developers/gitignore/api/python!tests/fixtures/*.htm
+# End of https://www.toptal.com/developers/gitignore/api/python
+
+# Saved pages used as test fixtures are source, not scraped output
+!tests/fixtures/*.htm
+!tests/fixtures/*.html
+!tests/fixtures/**/*.htm
+!tests/fixtures/**/*.html
+# Saved HTML pages used as parser test fixtures

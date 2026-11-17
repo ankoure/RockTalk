@@ -1,0 +1,80 @@
+[
+    {
+        "userSort": 1,
+        "resourceId": 700406,
+        "lastUpdate": "2024-03-04T13:56:21.863",
+        "description": "GIS (file geodatabase format) data package with a Pro map (.mapx) file (dino_geology_gdb_pro.zip)",
+        "fileName": "dino_geology_gdb_pro.zip",
+        "fileSize": 10343675,
+        "extension": "zip",
+        "mimeType": "application/zip",
+        "downloadLink": "https://irma.nps.gov/DataStore/DownloadFile/700406",
+        "is508Compliant": false,
+        "externalId": 1437459
+    },
+    {
+        "userSort": 2,
+        "resourceId": 700407,
+        "lastUpdate": "2024-03-04T13:56:25.94",
+        "description": "GIS (geopackage format) data package with a QGIS project (.qgz) file (dino_geology_gpkg.zip)",
+        "fileName": "dino_geology_gpkg.zip",
+        "fileSize": 17557124,
+        "extension": "zip",
+        "mimeType": "application/zip",
+        "downloadLink": "https://irma.nps.gov/DataStore/DownloadFile/700407",
+        "is508Compliant": false,
+        "externalId": 1437460
+    },
+    {
+        "userSort": 3,
+        "resourceId": 700408,
+        "lastUpdate": "2024-03-04T13:56:26.447",
+        "description": "FAQ Metadata File",
+        "fileName": "dino_geology_metadata_faq.pdf",
+        "fileSize": 118248,
+        "extension": "pdf",
+        "mimeType": "application/pdf",
+        "downloadLink": "https://irma.nps.gov/DataStore/DownloadFile/700408",
+        "is508Compliant": false,
+        "externalId": 1437461
+    },
+    {
+        "userSort": 4,
+        "resourceId": 700409,
+        "lastUpdate": "2024-03-04T13:56:27.08",
+        "description": "GIS Readme Document",
+        "fileName": "dino_geology_gis_readme.pdf",
+        "fileSize": 1090698,
+        "extension": "pdf",
+        "mimeType": "application/pdf",
+        "downloadLink": "https://irma.nps.gov/DataStore/DownloadFile/700409",
+        "is508Compliant": false,
+        "externalId": 1437462
+    },
+    {
+        "userSort": 5,
+        "resourceId": 700410,
+        "lastUpdate": "2024-03-04T13:56:46.197",
+        "description": "Ancillary Map Information Document",
+        "fileName": "dino_geology.pdf",
+        "fileSize": 47491055,
+        "extension": "pdf",
+        "mimeType": "application/pdf",
+        "downloadLink": "https://irma.nps.gov/DataStore/DownloadFile/700410",
+        "is508Compliant": false,
+        "externalId": 1437463
+    },
+    {
+        "userSort": 6,
+        "resourceId": 700411,
+        "lastUpdate": "2024-03-04T14:14:48.233",
+        "description": "Google Earth (kml/kmz format) data package (dino_geology_kml.zip)",
+        "fileName": "dino_geology_kml.zip",
+        "fileSize": 19443328,
+        "extension": "zip",
+        "mimeType": "application/zip",
+        "downloadLink": "https://irma.nps.gov/DataStore/DownloadFile/700411",
+        "is508Compliant": false,
+        "externalId": 1437467
+    }
+]
