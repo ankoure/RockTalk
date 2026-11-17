@@ -12,7 +12,10 @@ follows, and picks:
 * the unit description / lookup table, if the family has one.
 
 The crosswalk below maps each family's source columns onto the canonical
-``map_unit`` columns (see migrations/009_map_unit.sql and issue #3).
+``map_unit`` columns (see migrations/009_map_unit.sql and issue #3): unit
+tables through ``Family.columns``, unit text stored on the polygon layer
+through ``Family.attribute_columns``. :func:`crosswalk_rows` flattens it into
+registry rows. tests/fixtures/crosswalk/ has a small sample per family.
 
 Matching is by layer/table name, case-insensitive, ignoring spaces and
 hyphens, and tolerant of prefixes: ``GM_MapUnitPolys`` and
@@ -111,10 +114,16 @@ class Family:
     # Non-spatial unit description / lookup table, if the family has one.
     unit_table: re.Pattern | None = None
     description_source: str | None = None
-    # canonical column -> source column, or a tuple of source columns joined with '; '.
+    # canonical column -> source column, or a tuple of source columns joined
+    # with '; '. Source names are case-insensitive and may be fnmatch globs
+    # ('MapUnitA_*'), which match every such column, in column order.
     columns: dict = field(default_factory=dict)
     # Column on the polygon layer that carries the unit code.
     unit_column: str | None = None
+    # Crosswalk for unit text carried as polygon attributes (one map_unit row
+    # per distinct unit code, description_source='attribute'). Used for
+    # families with no unit table; same format as ``columns``.
+    attribute_columns: dict = field(default_factory=dict)
 
 
 _MUP = named("mapunitpolys")
@@ -193,6 +202,12 @@ FAMILIES: tuple[Family, ...] = (
         polygon=_MUP,
         polygon_columns=("MapUnitNam", "MapUnitDes"),
         unit_column="MapUnit",
+        attribute_columns={
+            "unit_code": "MapUnit",
+            "name": "MapUnitNam",
+            "age_text": "MapUnitA_*",
+            "description": "MapUnitDes",   # capped at 254 in the shapefile
+        },
     ),
     # South Dakota GS: <Quad>_Geology.
     Family(
@@ -201,6 +216,10 @@ FAMILIES: tuple[Family, ...] = (
         polygon=named("geology"),
         polygon_columns=("Formation_Symbol",),
         unit_column="Formation_Symbol",
+        attribute_columns={
+            "unit_code": "Formation_Symbol",
+            "name": "Formation_Name",
+        },
     ),
     # DOGAMI legacy: map_polygons.
     Family(
@@ -209,6 +228,13 @@ FAMILIES: tuple[Family, ...] = (
         polygon=named("map_polygons"),
         polygon_columns=("UNIT",),
         unit_column="UNIT",
+        attribute_columns={
+            "unit_code": "UNIT",
+            # Shapefile-truncated Formation_name / Member_name / Informal_name.
+            "name": ("FORMATION_", "MEMBER_NAM", "INFORMAL_N"),
+            "age_text": "STRATIGRAP",
+            "description": "UNIT_DESCR",   # capped at 250 in the shapefile
+        },
     ),
     # USGS legacy ARC/INFO: <name>_polygons with only PTYPE.
     Family(
@@ -217,10 +243,36 @@ FAMILIES: tuple[Family, ...] = (
         polygon=named(r"\w*polygons|pal"),
         polygon_columns=("PTYPE",),
         unit_column="PTYPE",
+        # Code only: names and descriptions are in the pamphlet PDF.
+        attribute_columns={"unit_code": "PTYPE"},
     ),
 )
 
 FAMILY_BY_NAME = {f.name: f for f in FAMILIES}
+
+
+def crosswalk_rows() -> list[dict]:
+    """The crosswalk as registry rows (issue #3's ``schema_crosswalk``):
+    one ``(schema_family, source_table, source_column) -> canonical_column``
+    per mapped column. ``source_table`` is the family's unit-table or polygon
+    signature; ``description_source`` says which map_unit source it feeds."""
+    rows = []
+    for fam in FAMILIES:
+        for kind, cols, sig, src in (
+            ("unit_table", fam.columns, fam.unit_table, fam.description_source),
+            ("polygon", fam.attribute_columns, fam.polygon, "attribute"),
+        ):
+            for canon, source in cols.items():
+                for col in (source if isinstance(source, tuple) else (source,)):
+                    rows.append({
+                        "schema_family": fam.name,
+                        "source_kind": kind,
+                        "source_table": sig.pattern if sig is not None else None,
+                        "source_column": col,
+                        "canonical_column": canon,
+                        "description_source": src,
+                    })
+    return rows
 
 _CONTACTS = named("contactsandfaults")
 
