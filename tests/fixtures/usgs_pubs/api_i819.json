@@ -1,0 +1,138 @@
+{
+    "id": 67587,
+    "text": "i819 - 1973 - Bedrock geologic map showing thickness of overlying Quaternary deposits, Grand Island Quadrangle, Nebraska and Kansas",
+    "interactions": [],
+    "lastModifiedDate": "2012-02-10T00:11:27",
+    "indexId": "i819",
+    "displayToPublicDate": "1994-01-01T00:00:00",
+    "publicationYear": "1973",
+    "noYear": false,
+    "publicationType": {
+        "id": 18,
+        "text": "Report"
+    },
+    "publicationSubtype": {
+        "id": 5,
+        "text": "USGS Numbered Series"
+    },
+    "seriesTitle": {
+        "id": 320,
+        "text": "IMAP",
+        "code": "I",
+        "printIssn": "0160-0753",
+        "active": false,
+        "publicationSubtype": {
+            "id": 5
+        }
+    },
+    "seriesNumber": "819",
+    "subseriesTitle": "NONE",
+    "title": "Bedrock geologic map showing thickness of overlying Quaternary deposits, Grand Island Quadrangle, Nebraska and Kansas",
+    "language": "ENGLISH",
+    "doi": "10.3133/i819",
+    "usgsCitation": "Dreeszen, V., Reed, E., Burchett, R., and Prichard, G., 1973, Bedrock geologic map showing thickness of overlying Quaternary deposits, Grand Island Quadrangle, Nebraska and Kansas (Rev. 1971.): U.S. Geological Survey IMAP 819, 1 map :col. ;45 x 69 cm., folded to 26 x 23 cm. in envelope 30 x 24 cm., https://doi.org/10.3133/i819.",
+    "productDescription": "1 map :col. ;45 x 69 cm., folded to 26 x 23 cm. in envelope 30 x 24 cm.",
+    "costCenters": [],
+    "links": [
+        {
+            "id": 106990,
+            "rank": 700,
+            "type": {
+                "id": 15,
+                "text": "Index Page"
+            },
+            "url": "https://ngmdb.usgs.gov/Prodesc/proddesc_9648.htm",
+            "linkFileType": {
+                "id": 5,
+                "text": "html"
+            },
+            "description": "9648"
+        },
+        {
+            "id": 186669,
+            "rank": 0,
+            "type": {
+                "id": 24,
+                "text": "Thumbnail"
+            },
+            "url": "https://pubs.usgs.gov/thumbnails/usgs_thumb.jpg"
+        }
+    ],
+    "scale": "250000",
+    "geographicExtents": "{ \"type\": \"FeatureCollection\", \"features\": [ { \"type\": \"Feature\", \"properties\": {}, \"geometry\": { \"type\": \"Polygon\", \"coordinates\": [ [ [ -100,40 ], [ -100,41 ], [ -98,41 ], [ -98,40 ], [ -100,40 ] ] ] } } ] }",
+    "edition": "Rev. 1971.",
+    "noUsgsAuthors": false,
+    "publicationStatus": "PW",
+    "scienceBaseUri": "4f4e4a5fe4b07f02db63449e",
+    "contributors": {
+        "authors": [
+            {
+                "text": "Dreeszen, V. H.",
+                "contributorId": 8825,
+                "corporation": false,
+                "usgs": true,
+                "family": "Dreeszen",
+                "given": "V. H.",
+                "affiliations": [],
+                "preferred": false,
+                "id": 276819,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 1
+            },
+            {
+                "text": "Reed, E.C.",
+                "contributorId": 44237,
+                "corporation": false,
+                "usgs": true,
+                "family": "Reed",
+                "given": "E.C.",
+                "email": "",
+                "affiliations": [],
+                "preferred": false,
+                "id": 276820,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 2
+            },
+            {
+                "text": "Burchett, R.R.",
+                "contributorId": 74020,
+                "corporation": false,
+                "usgs": true,
+                "family": "Burchett",
+                "given": "R.R.",
+                "email": "",
+                "affiliations": [],
+                "preferred": false,
+                "id": 276821,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 3
+            },
+            {
+                "text": "Prichard, G.E.",
+                "contributorId": 108186,
+                "corporation": false,
+                "usgs": true,
+                "family": "Prichard",
+                "given": "G.E.",
+                "email": "",
+                "affiliations": [],
+                "preferred": false,
+                "id": 276822,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 4
+            }
+        ]
+    }
+}

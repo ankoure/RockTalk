@@ -48,12 +48,23 @@ CREATE TABLE Page (
     content TEXT,
     crawl_run_id UUID REFERENCES CrawlRun(id) ON DELETE CASCADE,
     is_seed BOOLEAN DEFAULT FALSE,
+    -- Set by resolve_links.py on destination pages: the URL after
+    -- unwrapping NGMDB wrappers and following DOIs/handles (url keeps
+    -- the original link target), and the outcome of resolving it.
+    resolved_url VARCHAR(2048),
+    -- Hops from url to resolved_url: [{"step": "unwrap"|"doi"|"handle"|"redirect", "url": …, "status"?: …, "error"?: …}]
+    resolve_chain JSONB,
+    resolve_status VARCHAR(32)
+        CHECK (resolve_status IN ('resolved','no_files','webmap_only','shared_page','unobtainable','error')),
+    resolve_error TEXT,
+    resolved_at TIMESTAMP,
     created_at TIMESTAMP DEFAULT NOW(),
     updated_at TIMESTAMP DEFAULT NOW()
 );
 
 CREATE INDEX idx_page_url ON Page(url);
 CREATE INDEX idx_page_crawl_run_id ON Page(crawl_run_id);
+CREATE INDEX idx_page_resolve_status ON Page(resolve_status);
 
 -- ==========================
 -- Link Table
@@ -100,16 +111,27 @@ CREATE TABLE FileReference (
     downloaded_at TIMESTAMP,
     created_at TIMESTAMP DEFAULT NOW(),
     status VARCHAR(32) NOT NULL DEFAULT 'pending'
-        CHECK (status IN ('pending','downloading','downloaded','failed','skipped','deferred_arcgis')),
+        CHECK (status IN ('pending','downloading','downloaded','failed','skipped','deferred_arcgis','deferred_large')),
     storage_key VARCHAR(1024),
     resolver VARCHAR(64),
     last_error TEXT,
-    attempts INT NOT NULL DEFAULT 0
+    attempts INT NOT NULL DEFAULT 0,
+    catalog_key VARCHAR(255)
 );
 
 CREATE INDEX idx_filereference_source ON FileReference(source_page_id);
 CREATE UNIQUE INDEX idx_filereference_url ON FileReference(url);
 CREATE INDEX idx_filereference_status ON FileReference(status);
+
+-- One file can be resolved from several landing pages (FileReference.url is
+-- unique), so page -> file is many-to-many. source_page_id above is the first.
+CREATE TABLE page_filereference (
+    page_id           UUID NOT NULL REFERENCES Page(id) ON DELETE CASCADE,
+    filereference_id  UUID NOT NULL REFERENCES FileReference(id) ON DELETE CASCADE,
+    created_at        TIMESTAMP DEFAULT NOW(),
+    PRIMARY KEY (page_id, filereference_id)
+);
+CREATE INDEX idx_page_filereference_fr ON page_filereference(filereference_id);
 
 -- ==========================
 -- Dataset Table
@@ -175,19 +197,66 @@ ALTER TABLE FileReference
     ADD CONSTRAINT fk_filereference_page FOREIGN KEY (source_page_id) REFERENCES Page(id) ON DELETE CASCADE;
 
 -- ==========================
+-- catalog_match Table
+-- Per-record match of a seed page to one entry of a shared catalog page
+-- (see migrations/004_catalog_match.sql).
+-- ==========================
+CREATE TABLE catalog_match (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    seed_page_id UUID NOT NULL REFERENCES Page(id) ON DELETE CASCADE,
+    destination_page_id UUID NOT NULL REFERENCES Page(id) ON DELETE CASCADE,
+    resolver VARCHAR(64) NOT NULL,
+    catalog_key VARCHAR(255),
+    status VARCHAR(32) NOT NULL CHECK (status IN ('matched', 'unmatched')),
+    method VARCHAR(64),
+    reason TEXT,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    CHECK ((status = 'matched') = (catalog_key IS NOT NULL))
+);
+
+CREATE UNIQUE INDEX idx_catalog_match_seed_dest
+    ON catalog_match(seed_page_id, destination_page_id);
+CREATE INDEX idx_catalog_match_dest_key
+    ON catalog_match(destination_page_id, catalog_key);
+
+-- ==========================
 -- dataset_file View
 -- Dataset.source_page_id is the seed (fact) page; FileReference rows hang off
 -- the *destination* pages the seed links to. Siblings (PDF + GIS zip of one
 -- publication) share a dataset_id here, not a FileReference source_page_id.
+-- Files from a shared catalog page (catalog_key set) only reach datasets
+-- whose seed was matched to that catalog entry. They are joined on
+-- (resolver, catalog_key), not on the destination page, because one
+-- catalog can be linked under several URLs and each file row is stored
+-- under only one of them (see migrations/005_dataset_file_catalog_key.sql).
 -- ==========================
+CREATE INDEX idx_filereference_resolver_catalog_key
+    ON FileReference(resolver, catalog_key)
+    WHERE catalog_key IS NOT NULL;
+
 CREATE VIEW dataset_file AS
+SELECT d.id          AS dataset_id,
+       pf.filereference_id,
+       l.id          AS via_link_id,
+       l.anchor_text AS anchor_text
+  FROM Dataset d
+  JOIN Link l           ON l.source_page_id = d.source_page_id
+  JOIN page_filereference pf ON pf.page_id = l.destination_page_id
+  JOIN FileReference fr ON fr.id = pf.filereference_id
+ WHERE fr.catalog_key IS NULL
+UNION ALL
 SELECT d.id          AS dataset_id,
        fr.id         AS filereference_id,
        l.id          AS via_link_id,
        l.anchor_text AS anchor_text
   FROM Dataset d
   JOIN Link l           ON l.source_page_id = d.source_page_id
-  JOIN FileReference fr ON fr.source_page_id = l.destination_page_id;
+  JOIN catalog_match cm ON cm.seed_page_id = d.source_page_id
+                       AND cm.destination_page_id = l.destination_page_id
+                       AND cm.status = 'matched'
+  JOIN FileReference fr ON fr.resolver = cm.resolver
+                       AND fr.catalog_key = cm.catalog_key;
 
 -- ==========================
 -- map_unit Table
@@ -255,6 +324,7 @@ COMMENT ON TABLE Link IS 'Represents relationships between pages as graph edges'
 COMMENT ON TABLE Metadata IS 'Stores key-value metadata for each page';
 COMMENT ON TABLE FileReference IS 'Tracks links pointing to external files';
 COMMENT ON TABLE Dataset IS 'Catalog of ingestable geospatial datasets derived from Page/FileReference';
-COMMENT ON VIEW dataset_file IS 'Dataset -> FileReference via seed page -> Link -> destination page';
+COMMENT ON TABLE catalog_match IS 'Per-record match of a seed page to one entry of a shared catalog page';
+COMMENT ON VIEW dataset_file IS 'Dataset -> FileReference via seed page -> Link -> destination page -> page_filereference (or catalog_match for shared catalog pages)';
 COMMENT ON TABLE map_unit IS 'Map unit descriptions per dataset, one row per (unit, description source)';
 COMMENT ON VIEW map_unit_best IS 'Best map_unit row per (dataset, unit) by description_source priority';

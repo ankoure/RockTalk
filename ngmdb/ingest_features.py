@@ -35,6 +35,8 @@ import logging
 import os
 import re
 import shutil
+import subprocess
+import tarfile
 import tempfile
 import zipfile
 from dataclasses import dataclass
@@ -51,6 +53,7 @@ from sqlalchemy import create_engine, text
 import detect_schema
 import read_dmu
 from detect_schema import Layer, Selection, UnsupportedFormat
+from ngmdb.fgdc_crs import find_metadata_crs
 
 
 load_dotenv()
@@ -205,21 +208,51 @@ def _safe_extract(zf: zipfile.ZipFile, out: Path) -> None:
             shutil.copyfileobj(src, dst)
 
 
+_TAR_SUFFIXES = (".tar", ".tar.gz", ".tgz", ".tar.z", ".taz")
+
+
+def _decompress_lzw(path: Path, dest: Path) -> None:
+    """Unix `compress` (.Z) files, common in 1990s USGS open-file reports.
+    Python's stdlib can't read LZW; gzip -d can."""
+    with open(dest, "wb") as out:
+        subprocess.run(["gzip", "-dc", str(path)], stdout=out, check=True)
+
+
+def _extract_tar(path: Path, out: Path) -> None:
+    """Expand a .tar / .tar.gz / .tgz / .tar.Z (LZW) archive into ``out``."""
+    tar_path = path
+    if path.name.lower().endswith((".tar.z", ".taz")):
+        tar_path = out.parent / (path.name + ".tar")
+        _decompress_lzw(path, tar_path)
+    with tarfile.open(tar_path) as tf:
+        total = sum(m.size for m in tf.getmembers())
+        if total > MAX_UNCOMPRESSED_BYTES:
+            raise ValueError(f"archive expands to {total} bytes; refusing")
+        # filter="data" rejects absolute paths, `..`, links out of the tree
+        # and device files; the archive is untrusted.
+        tf.extractall(out, filter="data")
+
+
 def expand_archive(path: Path, out: Path, depth: int = 1) -> Path:
     """Expand ``path`` into ``out`` and recurse into nested zips.
 
     Returns the root to inventory: ``out`` for archives, ``path`` itself for
     plain files. Nested ``foo.zip`` lands next to itself as ``foo_unz/``.
+    Tarballs (including Unix-compressed ``.tar.Z``) are expanded too.
     """
+    if path.is_file() and path.name.lower().endswith(_TAR_SUFFIXES):
+        out.mkdir(parents=True, exist_ok=True)
+        _extract_tar(path, out)
     # Sniff content, not the suffix: S3 keys inherit URL names, and e.g. the
     # AZGS collection endpoint serves a zip with no extension. KMZ/Office
     # files are zips too, but not archives of GIS data.
-    if path.is_dir() or path.suffix.lower() in NON_ARCHIVE_ZIPS \
+    elif path.is_dir() or path.suffix.lower() in NON_ARCHIVE_ZIPS \
             or not zipfile.is_zipfile(path):
         return path
-    out.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(path) as zf:
-        _safe_extract(zf, out)
+    else:
+        out.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(path) as zf:
+            _safe_extract(zf, out)
     for nested in sorted(out.rglob("*")):
         if nested.suffix.lower() != ".zip" or not nested.is_file():
             continue
@@ -332,6 +365,13 @@ def recover_crs(layer: Layer, root: Path) -> tuple[CRS | None, str | None]:
     if len(found) > 1:
         log.warning("metadata in archive disagrees on CRS (%s); not guessing",
                     ", ".join(v[1] for v in found.values()))
+        return None, None
+    # FGDC metadata in indented-text form (`Metadata.txt`) or with a
+    # projection crs_from_metadata doesn't know (Oregon Lambert), e.g.
+    # DOGAMI GMS-112 (#33).
+    epsg = find_metadata_crs(search)
+    if epsg:
+        return CRS.from_epsg(epsg), "FGDC metadata"
     return None, None
 
 

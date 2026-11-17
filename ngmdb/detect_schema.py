@@ -12,7 +12,7 @@ follows, and picks:
 * the unit description / lookup table, if the family has one.
 
 The crosswalk below maps each family's source columns onto the canonical
-``map_unit`` columns (see migrations/004_map_unit.sql and issue #3).
+``map_unit`` columns (see migrations/009_map_unit.sql and issue #3).
 
 Matching is by layer/table name, case-insensitive, ignoring spaces and
 hyphens, and tolerant of prefixes: ``GM_MapUnitPolys`` and

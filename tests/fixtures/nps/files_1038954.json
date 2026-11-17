@@ -1,0 +1,93 @@
+[
+    {
+        "userSort": 2,
+        "resourceId": 673468,
+        "lastUpdate": "2022-07-08T13:16:25.363",
+        "description": "GIS (file geodatabase format) data package with an ArcMap map document (.mxd) file (flfo_geology_gdb.zip)",
+        "fileName": "flfo_geology_gdb.zip",
+        "fileSize": 463059,
+        "extension": "zip",
+        "mimeType": "application/zip",
+        "downloadLink": "https://irma.nps.gov/DataStore/DownloadFile/673468",
+        "is508Compliant": false,
+        "externalId": 1259818
+    },
+    {
+        "userSort": 3,
+        "resourceId": 673469,
+        "lastUpdate": "2022-07-08T13:16:38.083",
+        "description": "GIS (geopackage format) data package with a QGIS project (.qgz) file (flfo_geology_gpkg.zip)",
+        "fileName": "flfo_geology_gpkg.zip",
+        "fileSize": 389267,
+        "extension": "zip",
+        "mimeType": "application/zip",
+        "downloadLink": "https://irma.nps.gov/DataStore/DownloadFile/673469",
+        "is508Compliant": false,
+        "externalId": 1259819
+    },
+    {
+        "userSort": 4,
+        "resourceId": 673470,
+        "lastUpdate": "2022-07-08T13:16:52.1",
+        "description": "Ancillary Map Information Document",
+        "fileName": "flfo_geology.pdf",
+        "fileSize": 883889,
+        "extension": "pdf",
+        "mimeType": "application/pdf",
+        "downloadLink": "https://irma.nps.gov/DataStore/DownloadFile/673470",
+        "is508Compliant": false,
+        "externalId": 1259820
+    },
+    {
+        "userSort": 5,
+        "resourceId": 673471,
+        "lastUpdate": "2022-07-08T13:17:05.203",
+        "description": "GIS Readme Document",
+        "fileName": "flfo_geology_gis_readme.pdf",
+        "fileSize": 1036728,
+        "extension": "pdf",
+        "mimeType": "application/pdf",
+        "downloadLink": "https://irma.nps.gov/DataStore/DownloadFile/673471",
+        "is508Compliant": false,
+        "externalId": 1259821
+    },
+    {
+        "userSort": 6,
+        "resourceId": 673472,
+        "lastUpdate": "2022-07-08T13:17:18.94",
+        "description": "FAQ Metadata File",
+        "fileName": "flfo_geology_metadata_faq.pdf",
+        "fileSize": 100725,
+        "extension": "pdf",
+        "mimeType": "application/pdf",
+        "downloadLink": "https://irma.nps.gov/DataStore/DownloadFile/673472",
+        "is508Compliant": false,
+        "externalId": 1259822
+    },
+    {
+        "userSort": 8,
+        "resourceId": 673473,
+        "lastUpdate": "2022-07-08T13:24:51.34",
+        "description": "Google Earth (kml/kmz format) data package (flfo_geology_kml.zip)",
+        "fileName": "flfo_geology_kml.zip",
+        "fileSize": 1107517,
+        "extension": "zip",
+        "mimeType": "application/zip",
+        "downloadLink": "https://irma.nps.gov/DataStore/DownloadFile/673473",
+        "is508Compliant": false,
+        "externalId": 1259823
+    },
+    {
+        "userSort": 7,
+        "resourceId": 677467,
+        "lastUpdate": "2022-10-24T16:02:41.877",
+        "description": "GIS (file geodatabase format) data package with a Pro map (.mapx) file (flfo_geology_gdb_pro.zip)",
+        "fileName": "flfo_geology_gdb_pro.zip",
+        "fileSize": 421924,
+        "extension": "zip",
+        "mimeType": "application/zip",
+        "downloadLink": "https://irma.nps.gov/DataStore/DownloadFile/677467",
+        "is508Compliant": false,
+        "externalId": 1306452
+    }
+]

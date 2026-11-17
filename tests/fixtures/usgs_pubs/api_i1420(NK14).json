@@ -1,0 +1,260 @@
+{
+    "id": 64573,
+    "text": "i1420(NK14) - 1994 - Quaternary Geologic Map of the Platte River 4 Degrees x 6 Degrees Quadrangle, United States",
+    "interactions": [],
+    "lastModifiedDate": "2018-10-25T18:22:31",
+    "indexId": "i1420(NK14)",
+    "displayToPublicDate": "1994-01-01T00:00:00",
+    "publicationYear": "1994",
+    "noYear": false,
+    "publicationType": {
+        "id": 18,
+        "text": "Report"
+    },
+    "publicationSubtype": {
+        "id": 5,
+        "text": "USGS Numbered Series"
+    },
+    "seriesTitle": {
+        "id": 320,
+        "text": "IMAP",
+        "code": "I",
+        "printIssn": "0160-0753",
+        "active": false,
+        "publicationSubtype": {
+            "id": 5
+        }
+    },
+    "seriesNumber": "1420(NK-14)",
+    "subseriesTitle": "GAUS",
+    "title": "Quaternary Geologic Map of the Platte River 4 Degrees x 6 Degrees Quadrangle, United States",
+    "docAbstract": "The Quaternary Geologic Map of the Platte River 4 degree x 6 degree Quadrangle was mapped as part of the Quaternary Geologic Atlas of the United States. The atlas was begun as an effort to depict the areal distribution of surficial geologic deposits and other materials that accumulated or formed during the past 2+ million years, the period that includes all activities of the human species. These materials are at the surface of the earth. They make up the 'ground' on which we walk, the 'dirt' in which we dig foundations, and the 'soil' in which we grow crops. Most of our human activity is related in one way or another to these surface materials that are referred to collectively by many geologists as regolith, the mantle of fragmental and generally unconsolidated material that overlies the bedrock foundation of the continent. The maps were compiled at 1:1,000,000 scale.\r\n\r\n\r\nThis map is part of the Quaternary Geologic Atlas of the United States (I-1420). It was first published as a printed edition in 1994. The geologic data have now been captured digitally and are presented here along with images of the printed map sheet and component parts as PDF files.",
+    "language": "ENGLISH",
+    "publisher": "U.S. Geological Survey",
+    "doi": "10.3133/i1420(NK14)",
+    "usgsCitation": "Dreeszen, V.H., Richmond, G.M., Tipton, M.J., Bretz, R.F., Steece, F.V., Hallberg, G.R., and Goebel, J.E., 1994, Quaternary Geologic Map of the Platte River 4 Degrees x 6 Degrees Quadrangle, United States (Version 1.0): U.S. Geological Survey IMAP 1420(NK-14), Map Sheet: 55.5 x 35.5 inches; Zip Files; Downloads Directory, https://doi.org/10.3133/i1420(NK14).",
+    "productDescription": "Map Sheet: 55.5 x 35.5 inches; Zip Files; Downloads Directory",
+    "onlineOnly": "N",
+    "additionalOnlineFiles": "Y",
+    "costCenters": [
+        {
+            "id": 595,
+            "text": "U.S. Geological Survey",
+            "active": false,
+            "usgs": true
+        }
+    ],
+    "links": [
+        {
+            "id": 106738,
+            "rank": 700,
+            "type": {
+                "id": 15,
+                "text": "Index Page"
+            },
+            "url": "https://ngmdb.usgs.gov/Prodesc/proddesc_9216.htm",
+            "linkFileType": {
+                "id": 5,
+                "text": "html"
+            },
+            "description": "9216"
+        },
+        {
+            "id": 187311,
+            "rank": 0,
+            "type": {
+                "id": 24,
+                "text": "Thumbnail"
+            },
+            "url": "https://pubs.usgs.gov/thumbnails/usgs_thumb.jpg"
+        },
+        {
+            "id": 11638,
+            "rank": 100,
+            "type": {
+                "id": 15,
+                "text": "Index Page"
+            },
+            "url": "https://pubs.usgs.gov/imap/i-1420/nk-14/",
+            "linkFileType": {
+                "id": 5,
+                "text": "html"
+            }
+        }
+    ],
+    "scale": "1000000",
+    "projection": "Modified Polyconic",
+    "geographicExtents": "{ \"type\": \"FeatureCollection\", \"features\": [ { \"type\": \"Feature\", \"properties\": {}, \"geometry\": { \"type\": \"Polygon\", \"coordinates\": [ [ [ -102,40 ], [ -102,44 ], [ -96,44 ], [ -96,40 ], [ -102,40 ] ] ] } } ] }",
+    "edition": "Version 1.0",
+    "noUsgsAuthors": false,
+    "publicationStatus": "PW",
+    "scienceBaseUri": "4f4e4a60e4b07f02db63531e",
+    "contributors": {
+        "compilers": [
+            {
+                "text": "Swinehart, James B.",
+                "contributorId": 85270,
+                "corporation": false,
+                "usgs": true,
+                "family": "Swinehart",
+                "given": "James",
+                "email": "",
+                "middleInitial": "B.",
+                "affiliations": [],
+                "preferred": false,
+                "id": 749881,
+                "contributorType": {
+                    "id": 3,
+                    "text": "Compilers"
+                },
+                "rank": 1
+            }
+        ],
+        "editors": [
+            {
+                "text": "Richmond, Gerald M.",
+                "contributorId": 87165,
+                "corporation": false,
+                "usgs": true,
+                "family": "Richmond",
+                "given": "Gerald M.",
+                "affiliations": [],
+                "preferred": false,
+                "id": 749880,
+                "contributorType": {
+                    "id": 2,
+                    "text": "Editors"
+                },
+                "rank": 1
+            }
+        ],
+        "authors": [
+            {
+                "text": "Dreeszen, Vincent H.",
+                "contributorId": 21640,
+                "corporation": false,
+                "usgs": true,
+                "family": "Dreeszen",
+                "given": "Vincent",
+                "email": "",
+                "middleInitial": "H.",
+                "affiliations": [],
+                "preferred": false,
+                "id": 271492,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 1
+            },
+            {
+                "text": "Richmond, Gerald Martin",
+                "contributorId": 89908,
+                "corporation": false,
+                "usgs": true,
+                "family": "Richmond",
+                "given": "Gerald",
+                "email": "",
+                "middleInitial": "Martin",
+                "affiliations": [],
+                "preferred": false,
+                "id": 271495,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 2
+            },
+            {
+                "text": "Tipton, Merlin J.",
+                "contributorId": 38230,
+                "corporation": false,
+                "usgs": true,
+                "family": "Tipton",
+                "given": "Merlin",
+                "email": "",
+                "middleInitial": "J.",
+                "affiliations": [],
+                "preferred": false,
+                "id": 271494,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 3
+            },
+            {
+                "text": "Bretz, Richard F.",
+                "contributorId": 16508,
+                "corporation": false,
+                "usgs": true,
+                "family": "Bretz",
+                "given": "Richard",
+                "email": "",
+                "middleInitial": "F.",
+                "affiliations": [],
+                "preferred": false,
+                "id": 271491,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 4
+            },
+            {
+                "text": "Steece, Fred V.",
+                "contributorId": 31833,
+                "corporation": false,
+                "usgs": true,
+                "family": "Steece",
+                "given": "Fred",
+                "email": "",
+                "middleInitial": "V.",
+                "affiliations": [],
+                "preferred": false,
+                "id": 271493,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 5
+            },
+            {
+                "text": "Hallberg, George R.",
+                "contributorId": 10492,
+                "corporation": false,
+                "usgs": true,
+                "family": "Hallberg",
+                "given": "George",
+                "email": "",
+                "middleInitial": "R.",
+                "affiliations": [],
+                "preferred": false,
+                "id": 271488,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 6
+            },
+            {
+                "text": "Goebel, Joseph E.",
+                "contributorId": 15279,
+                "corporation": false,
+                "usgs": true,
+                "family": "Goebel",
+                "given": "Joseph",
+                "email": "",
+                "middleInitial": "E.",
+                "affiliations": [],
+                "preferred": false,
+                "id": 271490,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 7
+            }
+        ]
+    }
+}
