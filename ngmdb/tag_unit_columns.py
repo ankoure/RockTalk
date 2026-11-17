@@ -3,7 +3,10 @@
 The ingester sets Dataset.unit_column itself when it detects a known schema
 family (GeMS/NCGMP09 'MapUnit', GRI 'GLG_SYM', UGS 'UnitSymbol', ...; see
 detect_schema.py). This script only handles the remaining datasets, whose
-unit_column is still NULL.
+unit_column is still NULL. Candidate column names come from the
+schema-family crosswalk in detect_schema.py plus a few generic names.
+Tagging a dataset also writes its feature_unit_codes rows, so it shows up in
+unit_join_coverage (#7).
 
 The ingester stores per-feature attributes as a JSON blob string in the
 `attrs` parquet column (to keep the schema stable across heterogeneous
@@ -29,19 +32,34 @@ import duckdb
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
+import detect_schema
+
 
 load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s")
 log = logging.getLogger("tag_unit_columns")
 
 
-CANDIDATES_CI = {"mapunit", "unit_code", "ptype", "symbol", "unit", "unitname",
-                 # NPS Geologic Resources Inventory (<park>glg layers)
-                 "glg_sym",
-                 # South Dakota GS (<Quad>_Geology layers)
-                 "formation_symbol",
-                 # Vermont GS town/quad surficial (*contact* polygon layers)
-                 "lithcode"}
+# Unit columns named by the schema-family crosswalk (#3): GeMS 'MapUnit',
+# NPS GRI 'GLG_SYM', UGS 'UnitSymbol', SDGS 'Formation_Symbol', DOGAMI
+# 'UNIT', USGS ARC/INFO 'PTYPE', plus each family's DMU unit_code column.
+CROSSWALK_COLUMNS = frozenset(
+    c.lower()
+    for f in detect_schema.FAMILIES
+    for c in (f.unit_column, f.columns.get("unit_code"))
+    if isinstance(c, str)
+)
+
+# Generic names seen outside the known families.
+GENERIC_COLUMNS = frozenset({
+    "unit_code", "symbol", "unit", "unitname", "unitsymbol", "map_unit",
+    # Vermont GS town/quad surficial (*contact* polygon layers)
+    "lithcode",
+    # Nebraska CSD quadrangle shapefiles
+    "geology",
+})
+
+CANDIDATES_CI = CROSSWALK_COLUMNS | GENERIC_COLUMNS
 
 
 def _s3_url(bucket: str, key: str) -> str:
@@ -79,6 +97,17 @@ def _attrs_keys(con, url: str) -> dict[str, list]:
 
 def _match_candidates(keys) -> list[str]:
     return [k for k in keys if k.lower() in CANDIDATES_CI]
+
+
+def _set_unit_column(engine, con, url, dataset_id, column):
+    """Tag the dataset and write its feature_unit_codes (#7 coverage)."""
+    from ingest_features import _write_feature_unit_codes, feature_unit_codes
+    attrs = [b for (b,) in con.execute(
+        "SELECT attrs FROM read_parquet(?) WHERE attrs IS NOT NULL", [url]).fetchall()]
+    with engine.begin() as c:
+        c.execute(text("UPDATE dataset SET unit_column = :u, updated_at = NOW() WHERE id = :id"),
+                  {"u": column, "id": dataset_id})
+        _write_feature_unit_codes(c, dataset_id, column, feature_unit_codes(attrs, column))
 
 
 def main():
@@ -119,17 +148,15 @@ def main():
 
         matches = _match_candidates(samples.keys())
         if len(matches) == 1:
-            with engine.begin() as c:
-                c.execute(text("UPDATE dataset SET unit_column = :u, updated_at = NOW() WHERE id = :id"),
-                          {"u": matches[0], "id": r["id"]})
+            _set_unit_column(engine, con, url, r["id"], matches[0])
             auto += 1
         elif matches:
-            ambiguous.append((r, samples, matches))
+            ambiguous.append((r, url, samples, matches))
 
     log.info("auto-tagged: %d ambiguous: %d", auto, len(ambiguous))
 
     if args.review and ambiguous:
-        for r, samples, matches in ambiguous:
+        for r, url, samples, matches in ambiguous:
             print("\n---")
             print(f"dataset={r['id']}  title={r['title']!r}")
             for i, k in enumerate(matches):
@@ -148,9 +175,7 @@ def main():
             except (ValueError, IndexError):
                 print("  invalid; skipped")
                 continue
-            with engine.begin() as c:
-                c.execute(text("UPDATE dataset SET unit_column = :u, updated_at = NOW() WHERE id = :id"),
-                          {"u": picked, "id": r["id"]})
+            _set_unit_column(engine, con, url, r["id"], picked)
 
 
 if __name__ == "__main__":

@@ -59,6 +59,12 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 - [ ] `uv run python ngmdb/tag_unit_columns.py --review` for ambiguous rows
 - [ ] Spot-check: pick 5 datasets, confirm `unit_column` value is actually the map unit label
 
+### Unit join coverage (#7)
+
+- [ ] Apply `ngmdb/migrations/011_unit_join_coverage.sql`
+- [ ] `uv run python ngmdb/unit_coverage.py --refresh` once: backfills `feature_unit_codes` for datasets ingested before 011 and renormalises existing `map_unit` codes (they were trim-only)
+- [ ] `uv run python ngmdb/unit_coverage.py --unmatched` (or `GET /coverage`): per-dataset match and description rates. Every source issue reports this as its acceptance metric
+
 ## 6. API + map (steps 7–8)
 
 - [ ] `uv run uvicorn ngmdb.api.main:app --reload` (from the repo root)
