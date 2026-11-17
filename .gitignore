@@ -191,4 +191,5 @@ pyrightconfig.json
 # Saved HTML pages used as parser test fixtures
 # Saved test fixtures are source, not scraped output
 # Saved HTML pages used as test fixtures
+# Saved HTML responses used as test fixtures are source, not scraped output
 
