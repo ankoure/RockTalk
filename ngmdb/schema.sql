@@ -186,7 +186,34 @@ SELECT d.id          AS dataset_id,
        l.anchor_text AS anchor_text
   FROM Dataset d
   JOIN Link l           ON l.source_page_id = d.source_page_id
-  JOIN FileReference fr ON fr.source_page_id = l.destination_page_id;
+  JOIN FileReference fr ON fr.source_page_id = l.destination_page_id
+UNION ALL
+-- Catalog-matched files (match_catalogs.py) hang directly off the seed page.
+SELECT d.id          AS dataset_id,
+       fr.id         AS filereference_id,
+       NULL::uuid    AS via_link_id,
+       NULL::varchar(512) AS anchor_text
+  FROM Dataset d
+  JOIN FileReference fr ON fr.source_page_id = d.source_page_id;
+
+-- ==========================
+-- catalog_match Table
+-- Per-record match of a seed page against a shared catalog page
+-- (match_catalogs.py). Unmatched rows carry the reason.
+-- ==========================
+CREATE TABLE catalog_match (
+    seed_page_id UUID NOT NULL REFERENCES Page(id) ON DELETE CASCADE,
+    catalog      VARCHAR(64)   NOT NULL,
+    catalog_url  VARCHAR(2048) NOT NULL,
+    entry_key    VARCHAR(255),
+    method       VARCHAR(32),
+    status       VARCHAR(32)   NOT NULL CHECK (status IN ('matched', 'unmatched')),
+    reason       TEXT,
+    checked_at   TIMESTAMP     NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (seed_page_id, catalog)
+);
+
+CREATE INDEX idx_catalog_match_status ON catalog_match(catalog, status);
 
 -- ==========================
 -- Completed Schema
@@ -198,4 +225,5 @@ COMMENT ON TABLE Link IS 'Represents relationships between pages as graph edges'
 COMMENT ON TABLE Metadata IS 'Stores key-value metadata for each page';
 COMMENT ON TABLE FileReference IS 'Tracks links pointing to external files';
 COMMENT ON TABLE Dataset IS 'Catalog of ingestable geospatial datasets derived from Page/FileReference';
-COMMENT ON VIEW dataset_file IS 'Dataset -> FileReference via seed page -> Link -> destination page';
+COMMENT ON VIEW dataset_file IS 'Dataset -> FileReference via seed page -> Link -> destination page, plus catalog-matched files on the seed page';
+COMMENT ON TABLE catalog_match IS 'Per-record match of a seed page against a shared catalog page';

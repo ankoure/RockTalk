@@ -52,6 +52,8 @@ def _find_filereferences(conn, dataset_id):
     Dataset.source_page_id is the seed page, but FileReference rows are
     attached to the destination pages it links to, so go through the
     dataset_file view (seed page -> link -> destination page -> file).
+    Catalog-matched files (match_catalogs.py) sit on the seed page itself;
+    the view covers both.
     """
     return conn.execute(text("""
         SELECT fr.id, fr.url, fr.storage_key, fr.file_type, fr.checksum,
