@@ -1,0 +1,80 @@
+[
+    {
+        "userSort": 1,
+        "resourceId": 716261,
+        "lastUpdate": "2025-02-13T13:23:07.87",
+        "description": "GIS (file geodatabase format) data package with a Pro map (.mapx) file (gsam_geology_gdb_pro.zip)",
+        "fileName": "gsam_geology_gdb_pro.zip",
+        "fileSize": 1670297,
+        "extension": "zip",
+        "mimeType": "application/zip",
+        "downloadLink": "https://irma.nps.gov/DataStore/DownloadFile/716261",
+        "is508Compliant": false,
+        "externalId": 1568198
+    },
+    {
+        "userSort": 2,
+        "resourceId": 716262,
+        "lastUpdate": "2025-02-13T13:23:10.757",
+        "description": "GIS (geopackage format) data package with a QGIS project (.qgz) file (gsam_geology_gpkg.zip)",
+        "fileName": "gsam_geology_gpkg.zip",
+        "fileSize": 1823632,
+        "extension": "zip",
+        "mimeType": "application/zip",
+        "downloadLink": "https://irma.nps.gov/DataStore/DownloadFile/716262",
+        "is508Compliant": false,
+        "externalId": 1568199
+    },
+    {
+        "userSort": 3,
+        "resourceId": 716263,
+        "lastUpdate": "2025-02-13T13:23:11.247",
+        "description": "FAQ Metadata File",
+        "fileName": "gsam_geology_metadata_faq.pdf",
+        "fileSize": 106409,
+        "extension": "pdf",
+        "mimeType": "application/pdf",
+        "downloadLink": "https://irma.nps.gov/DataStore/DownloadFile/716263",
+        "is508Compliant": false,
+        "externalId": 1568200
+    },
+    {
+        "userSort": 4,
+        "resourceId": 716264,
+        "lastUpdate": "2025-02-13T13:23:12.52",
+        "description": "GIS Readme Document",
+        "fileName": "grsa_geology_gis_readme.pdf",
+        "fileSize": 857212,
+        "extension": "pdf",
+        "mimeType": "application/pdf",
+        "downloadLink": "https://irma.nps.gov/DataStore/DownloadFile/716264",
+        "is508Compliant": false,
+        "externalId": 1568201
+    },
+    {
+        "userSort": 5,
+        "resourceId": 716265,
+        "lastUpdate": "2025-02-13T13:23:31.557",
+        "description": "Ancillary Map Information Document",
+        "fileName": "grsa_geology.pdf",
+        "fileSize": 60994209,
+        "extension": "pdf",
+        "mimeType": "application/pdf",
+        "downloadLink": "https://irma.nps.gov/DataStore/DownloadFile/716265",
+        "is508Compliant": false,
+        "externalId": 1568202
+    },
+    {
+        "userSort": 6,
+        "resourceId": 716266,
+        "lastUpdate": "2025-02-13T13:28:27.313",
+        "description": "Google Earth (kml/kmz format) data package (gsam_geology_kml.zip)",
+        "fileName": "gsam_geology_kml.zip",
+        "fileSize": 2910026,
+        "extension": "zip",
+        "mimeType": "application/zip",
+        "downloadLink": "https://irma.nps.gov/DataStore/DownloadFile/716266",
+        "is508Compliant": false,
+        "externalId": 1568203
+    }
+]
