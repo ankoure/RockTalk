@@ -33,6 +33,7 @@ from ngmdb.resolvers.catalog import SeedRecord
 from ngmdb.resolvers.cgs import CGSCatalogResolver, CGSDocumentResolver
 from ngmdb.resolvers.direct_file import DirectFileResolver
 from ngmdb.resolvers.dogami import DogamiResolver
+from ngmdb.resolvers.doi import follow_doi, is_followable_doi
 from ngmdb.resolvers.fgs import FgsResolver
 from ngmdb.resolvers.generic_html import GenericHtmlResolver
 from ngmdb.resolvers.handle import follow_handle, is_handle
@@ -44,6 +45,7 @@ from ngmdb.resolvers.mbmg import MbmgResolver
 from ngmdb.resolvers.mdeq import MDEQResolver
 from ngmdb.resolvers.mgs import MGSQuadrangleCatalogResolver
 from ngmdb.resolvers.nbmg import NbmgResolver
+from ngmdb.resolvers.nebraska_csd import NebraskaCsdResolver
 from ngmdb.resolvers.nmbgmr import NmbgmrResolver
 from ngmdb.resolvers.nps_datastore import NpsDataStoreResolver
 from ngmdb.resolvers.ogs import OgsOgqCatalogResolver, OgsOgqFileResolver
@@ -69,6 +71,8 @@ log = logging.getLogger("resolve_links")
 # network fetch.
 # Handle.net is handled separately (see resolve_once) — it redirects
 # into one of these other hosts.
+# Handle.net and DOIs with a known prefix are followed first (see
+# resolve_once): they redirect into one of these other hosts.
 RESOLVERS = [
     UnobtainableResolver(),
     ArcGISItemResolver(),
@@ -96,6 +100,7 @@ RESOLVERS = [
     LgsIndexResolver(),
     BoxSharedLinkResolver(),
     MbmgResolver(),
+    NebraskaCsdResolver(),
     DirectFileResolver(),
     GenericHtmlResolver(),
 ]
@@ -264,11 +269,16 @@ def resolve_once(engine, after_id=None, batch_size=500):
         for page_id, url in pages:
             last_id = page_id
             target_url = url
-            if is_handle(target_url):
+            follow = (
+                follow_handle if is_handle(target_url)
+                else follow_doi if is_followable_doi(target_url)
+                else None
+            )
+            if follow is not None:
                 try:
-                    target_url = follow_handle(target_url)
+                    target_url = follow(target_url)
                 except Exception as e:
-                    log.warning("handle redirect failed on %s: %s", url, e)
+                    log.warning("redirect failed on %s: %s", url, e)
                     continue
             catalog = next((c for c in CATALOG_RESOLVERS if c.matches(target_url)), None)
             if catalog is not None:
