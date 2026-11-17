@@ -4,6 +4,8 @@
 
 -- Enable UUID extension
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+-- Trigram index on map_unit.name for fuzzy formation-name search (#11)
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
 -- ==========================
 -- CrawlRun Table
@@ -300,29 +302,50 @@ CREATE TABLE map_unit (
         CHECK (unit_kind IN ('geologic', 'hydrostratigraphic')),
 
     created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+
+    -- Full-text search (#11): code/name/full_name (A), age/geomaterial (B),
+    -- description (C).
+    description_tsv tsvector GENERATED ALWAYS AS (
+        setweight(to_tsvector('english'::regconfig,
+            coalesce(unit_code_raw, '') || ' ' || coalesce(name, '') || ' ' ||
+            coalesce(full_name, '')), 'A') ||
+        setweight(to_tsvector('english'::regconfig,
+            coalesce(age_text, '') || ' ' || coalesce(geomaterial, '')), 'B') ||
+        setweight(to_tsvector('english'::regconfig,
+            coalesce(description, '')), 'C')
+    ) STORED
 );
+
+CREATE INDEX idx_map_unit_description_tsv ON map_unit USING GIN (description_tsv);
+CREATE INDEX idx_map_unit_name_trgm ON map_unit USING GIN (name gin_trgm_ops);
 
 CREATE UNIQUE INDEX idx_map_unit_dataset_code_source
     ON map_unit(dataset_id, unit_code_norm, description_source);
 CREATE INDEX idx_map_unit_dataset ON map_unit(dataset_id);
+
+-- Description-source priority; lower is more trusted. Shared by
+-- map_unit_best and the GET /units search (#11).
+CREATE FUNCTION map_unit_source_rank(src TEXT) RETURNS INT
+LANGUAGE SQL IMMUTABLE PARALLEL SAFE AS $$
+    SELECT CASE src
+        WHEN 'gems_dmu'      THEN 0
+        WHEN 'lookup_table'  THEN 1
+        WHEN 'attribute'     THEN 2
+        WHEN 'fgdc_metadata' THEN 3
+        WHEN 'pdf_text'      THEN 4
+        WHEN 'llm_extracted' THEN 5
+        WHEN 'pdf_ocr'       THEN 6
+        ELSE 7
+    END
+$$;
 
 -- One description per (dataset, unit), by source priority. Headings excluded.
 CREATE VIEW map_unit_best AS
 SELECT DISTINCT ON (dataset_id, unit_code_norm) *
   FROM map_unit
  WHERE unit_code_norm IS NOT NULL
- ORDER BY dataset_id, unit_code_norm,
-          CASE description_source
-              WHEN 'gems_dmu'      THEN 0
-              WHEN 'lookup_table'  THEN 1
-              WHEN 'attribute'     THEN 2
-              WHEN 'fgdc_metadata' THEN 3
-              WHEN 'pdf_text'      THEN 4
-              WHEN 'llm_extracted' THEN 5
-              WHEN 'pdf_ocr'       THEN 6
-              ELSE 7
-          END;
+ ORDER BY dataset_id, unit_code_norm, map_unit_source_rank(description_source);
 
 -- ==========================
 -- record_status Table / record_triage View
