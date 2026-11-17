@@ -29,6 +29,8 @@ import pyogrio
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
+from ngmdb.fgdc_crs import find_metadata_crs
+
 
 load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s")
@@ -133,8 +135,14 @@ def _discover_vector_source(root: Path) -> Path | None:
     # Prefer richer formats first
     for ext in (".gpkg", ".shp", ".geojson", ".json", ".kml", ".kmz", ".tab", ".e00"):
         hits = sorted(root.rglob(f"*{ext}"))
-        if hits:
-            return hits[0]
+        if not hits:
+            continue
+        # Several shapefiles in one directory (e.g. DOGAMI legacy
+        # map_faults.shp + map_polygons.shp): open the directory so GDAL
+        # exposes each as a layer, instead of reading only the first.
+        if ext == ".shp" and sum(1 for h in hits if h.parent == hits[0].parent) > 1:
+            return hits[0].parent
+        return hits[0]
     return None
 
 
@@ -147,7 +155,37 @@ def _is_raster_only(root: Path) -> bool:
     return all(p.suffix.lower() in RASTER_EXTS for p in files)
 
 
-def _read_all_layers(src: Path) -> gpd.GeoDataFrame:
+def _looks_lonlat(gdf: gpd.GeoDataFrame) -> bool:
+    minx, miny, maxx, maxy = gdf.total_bounds
+    return -180 <= minx <= maxx <= 180 and -90 <= miny <= maxy <= 90
+
+
+def _assign_missing_crs(gdf: gpd.GeoDataFrame, fallback_epsg: int | None):
+    """Give a CRS-less layer one, without guessing 4326 for projected data.
+
+    Returns (frame, inferred) where inferred is True when the CRS came from
+    metadata rather than the file itself.
+    """
+    if gdf.crs is not None:
+        return gdf, False
+    if fallback_epsg:
+        return gdf.set_crs(fallback_epsg), True
+    if _looks_lonlat(gdf):
+        return gdf.set_crs(4326), False
+    layer = gdf["source_layer"].iloc[0] if "source_layer" in gdf else "?"
+    raise ValueError(
+        f"layer {layer} has no CRS (.prj missing), no FGDC metadata CRS was found, "
+        f"and its bounds {tuple(round(float(v)) for v in gdf.total_bounds)} are not lon/lat"
+    )
+
+
+def _read_all_layers(src: Path, fallback_epsg: int | None = None) -> gpd.GeoDataFrame:
+    """Read every geometry layer, reprojected to EPSG:4326.
+
+    `fallback_epsg` (usually from FGDC metadata, see ngmdb.fgdc_crs) is used
+    for layers without their own CRS, e.g. legacy shapefiles shipped with no
+    .prj.
+    """
     layers = pyogrio.list_layers(src)
     frames = []
     # list_layers returns an ndarray of [name, geom_type] rows
@@ -176,13 +214,16 @@ def _read_all_layers(src: Path) -> gpd.GeoDataFrame:
         raise ValueError("no non-empty geometry layers found")
 
     # Unify CRS: reproject each to 4326; track the first source CRS seen.
-    src_crs = frames[0].crs
+    assigned = [_assign_missing_crs(f, fallback_epsg) for f in frames]
+    src_crs, inferred = assigned[0][0].crs, assigned[0][1]
     out = gpd.GeoDataFrame(
-        gpd.pd.concat([f.to_crs(4326) if f.crs else f.set_crs(4326, allow_override=True) for f in frames],
-                      ignore_index=True),
+        gpd.pd.concat([f.to_crs(4326) for f, _ in assigned], ignore_index=True),
         geometry="geom", crs="EPSG:4326",
     )
-    out.attrs["source_crs"] = str(src_crs) if src_crs else None
+    label = src_crs.to_string() if src_crs else None
+    if label and inferred:
+        label += " (metadata)"
+    out.attrs["source_crs"] = label
     return out
 
 
@@ -231,7 +272,7 @@ def process_one(engine, s3, bucket) -> bool:
                 if src is None:
                     continue
 
-                chosen = (ref, src)
+                chosen = (ref, expanded, src)
                 break
             except Exception as e:
                 log.warning("ref %s unreadable: %s", ref["id"], e)
@@ -244,10 +285,13 @@ def process_one(engine, s3, bucket) -> bool:
             log.info("skipped %s: no vector source", dataset_id)
             return True
 
-        ref, src = chosen
+        ref, expanded, src = chosen
         log.info("ingesting dataset=%s ref=%s src=%s", dataset_id, ref["id"], src.name)
 
-        gdf = _read_all_layers(src)
+        fallback_epsg = find_metadata_crs(expanded)
+        if fallback_epsg:
+            log.info("metadata CRS for %s: EPSG:%d", src.name, fallback_epsg)
+        gdf = _read_all_layers(src, fallback_epsg)
         minx, miny, maxx, maxy = gdf.total_bounds
         feature_count = len(gdf)
         source_crs = gdf.attrs.get("source_crs")
