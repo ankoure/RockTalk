@@ -56,6 +56,7 @@ from ngmdb.resolvers.sciencebase import ScienceBaseResolver
 from ngmdb.resolvers.sdgs import SdgsResolver
 from ngmdb.resolvers.ugs import UgsPubsResolver
 from ngmdb.resolvers.unobtainable import UnobtainableResolver
+from ngmdb.resolvers.usgs_pubs import UsgsPubsResolver
 from ngmdb.resolvers.va_energy_store import VaEnergyStoreResolver
 from ngmdb.resolvers.vermont import VermontResolver
 from ngmdb.resolvers.wgnhs import WgnhsResolver
@@ -71,10 +72,11 @@ log = logging.getLogger("resolve_links")
 # DirectFileResolver is last because it's the cheapest to match.
 # UnobtainableResolver comes first so its known dead ends never reach a
 # network fetch.
-# Handle.net is handled separately (see resolve_once) — it redirects
-# into one of these other hosts.
-# Handle.net and DOIs with a known prefix are followed first (see
-# resolve_once): they redirect into one of these other hosts.
+# Handle.net and DOIs with a known prefix (doi.FOLLOW_PREFIXES) are
+# followed first (see resolve_once): they redirect into one of these other
+# hosts. Other DOIs reach the chain unfollowed, so resolvers can claim
+# their own prefixes (e.g. UsgsPubsResolver maps 10.3133 DOIs to an
+# indexId without a request).
 RESOLVERS = [
     UnobtainableResolver(),
     ArcGISItemResolver(),
@@ -105,6 +107,7 @@ RESOLVERS = [
     NebraskaCsdResolver(),
     DggsResolver(),
     CgsResolver(),
+    UsgsPubsResolver(),
     DirectFileResolver(),
     GenericHtmlResolver(),
 ]

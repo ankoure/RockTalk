@@ -18,6 +18,8 @@ import json
 import logging
 import os
 import shutil
+import subprocess
+import tarfile
 import tempfile
 import zipfile
 from datetime import datetime, timezone
@@ -107,22 +109,46 @@ def _download_from_s3(s3, bucket, key, dest_dir: Path) -> Path:
     return local
 
 
+_TAR_SUFFIXES = (".tar", ".tar.gz", ".tgz", ".tar.z", ".taz")
+
+
+def _decompress_lzw(path: Path, dest: Path) -> None:
+    """Unix `compress` (.Z) files, common in 1990s USGS open-file reports.
+    Python's stdlib can't read LZW; gzip -d can."""
+    with open(dest, "wb") as out:
+        subprocess.run(["gzip", "-dc", str(path)], stdout=out, check=True)
+
+
 def _maybe_unzip(path: Path, workdir: Path) -> Path:
-    if path.suffix.lower() != ".zip":
+    name = path.name.lower()
+    if name.endswith(".zip"):
+        out = workdir / (path.stem + "_unz")
+        out.mkdir()
+        with zipfile.ZipFile(path) as zf:
+            zf.extractall(out)
+        # Some packages nest the real archive one level down (Alaska DGGS
+        # `*_fed_gems.zip` wraps `*_gems_db_pkg.zip` next to metadata). Expand
+        # inner zips in place, but only one level.
+        for inner in sorted(out.rglob("*.zip")):
+            if inner.is_file():
+                dest = inner.with_name(inner.stem + "_unz")
+                dest.mkdir(exist_ok=True)
+                with zipfile.ZipFile(inner) as zf:
+                    zf.extractall(dest)
+        return out
+
+    if not name.endswith(_TAR_SUFFIXES):
         return path
-    out = workdir / (path.stem + "_unz")
+    out = workdir / (path.name + "_untar")
     out.mkdir()
-    with zipfile.ZipFile(path) as zf:
-        zf.extractall(out)
-    # Some packages nest the real archive one level down (Alaska DGGS
-    # `*_fed_gems.zip` wraps `*_gems_db_pkg.zip` next to metadata). Expand
-    # inner zips in place, but only one level.
-    for inner in sorted(out.rglob("*.zip")):
-        if inner.is_file():
-            dest = inner.with_name(inner.stem + "_unz")
-            dest.mkdir(exist_ok=True)
-            with zipfile.ZipFile(inner) as zf:
-                zf.extractall(dest)
+    tar_path = path
+    if name.endswith((".tar.z", ".taz")):
+        tar_path = workdir / (path.name + ".tar")
+        _decompress_lzw(path, tar_path)
+    # filter="data" rejects absolute paths, `..`, links out of the tree and
+    # device files; the archive is untrusted.
+    with tarfile.open(tar_path) as tf:
+        tf.extractall(out, filter="data")
     return out
 
 
