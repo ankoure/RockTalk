@@ -19,6 +19,7 @@ from sqlalchemy import create_engine, text
 from ngmdb.resolvers.arcgis_rest import ArcGISRestResolver
 from ngmdb.resolvers.azgs import AZGSResolver
 from ngmdb.resolvers.direct_file import DirectFileResolver
+from ngmdb.resolvers.dspace7 import DSpace7Resolver
 from ngmdb.resolvers.generic_html import GenericHtmlResolver
 from ngmdb.resolvers.handle import follow_handle, is_handle
 from ngmdb.resolvers.nps_datastore import NpsDataStoreResolver
@@ -34,15 +35,23 @@ log = logging.getLogger("resolve_links")
 # Ordered: first matching resolver wins. More specific hosts go first;
 # DirectFileResolver is last because it's the cheapest to match.
 # Handle.net is handled separately (see resolve_once) — it redirects
-# into one of these other hosts.
+# into one of these other hosts, unless a resolver in HANDLE_RESOLVERS
+# knows the handle prefix and can skip the redirect.
+DSPACE7 = DSpace7Resolver()
+
 RESOLVERS = [
     ArcGISRestResolver(),
+    DSPACE7,
     ScienceBaseResolver(),
     AZGSResolver(),
     NpsDataStoreResolver(),
     DirectFileResolver(),
     GenericHtmlResolver(),
 ]
+
+
+# Resolvers that accept hdl.handle.net URLs directly (by handle prefix).
+HANDLE_RESOLVERS = [DSPACE7]
 
 
 def iter_unresolved_pages(conn, after_id=None, batch_size=500):
@@ -94,7 +103,7 @@ def resolve_once(engine, after_id=None, batch_size=500):
         for page_id, url in pages:
             last_id = page_id
             target_url = url
-            if is_handle(target_url):
+            if is_handle(target_url) and not any(r.matches(target_url) for r in HANDLE_RESOLVERS):
                 try:
                     target_url = follow_handle(target_url)
                 except Exception as e:
