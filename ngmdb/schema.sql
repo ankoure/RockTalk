@@ -204,8 +204,15 @@ CREATE INDEX idx_catalog_match_dest_key
 -- the *destination* pages the seed links to. Siblings (PDF + GIS zip of one
 -- publication) share a dataset_id here, not a FileReference source_page_id.
 -- Files from a shared catalog page (catalog_key set) only reach datasets
--- whose seed was matched to that catalog entry.
+-- whose seed was matched to that catalog entry. They are joined on
+-- (resolver, catalog_key), not on the destination page, because one
+-- catalog can be linked under several URLs and each file row is stored
+-- under only one of them (see migrations/005_dataset_file_catalog_key.sql).
 -- ==========================
+CREATE INDEX idx_filereference_resolver_catalog_key
+    ON FileReference(resolver, catalog_key)
+    WHERE catalog_key IS NOT NULL;
+
 CREATE VIEW dataset_file AS
 SELECT d.id          AS dataset_id,
        fr.id         AS filereference_id,
@@ -215,12 +222,18 @@ SELECT d.id          AS dataset_id,
   JOIN Link l           ON l.source_page_id = d.source_page_id
   JOIN FileReference fr ON fr.source_page_id = l.destination_page_id
  WHERE fr.catalog_key IS NULL
-    OR EXISTS (
-        SELECT 1 FROM catalog_match cm
-         WHERE cm.seed_page_id = d.source_page_id
-           AND cm.destination_page_id = l.destination_page_id
-           AND cm.catalog_key = fr.catalog_key
-    );
+UNION ALL
+SELECT d.id          AS dataset_id,
+       fr.id         AS filereference_id,
+       l.id          AS via_link_id,
+       l.anchor_text AS anchor_text
+  FROM Dataset d
+  JOIN Link l           ON l.source_page_id = d.source_page_id
+  JOIN catalog_match cm ON cm.seed_page_id = d.source_page_id
+                       AND cm.destination_page_id = l.destination_page_id
+                       AND cm.status = 'matched'
+  JOIN FileReference fr ON fr.resolver = cm.resolver
+                       AND fr.catalog_key = cm.catalog_key;
 
 -- ==========================
 -- Completed Schema
