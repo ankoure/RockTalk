@@ -1,0 +1,27 @@
+{
+ "0": {
+  "series_id": "M-255DM",
+  "pub_year": "2013",
+  "pub_publisher": "UGS",
+  "pub_name": "Geologic map of the Short Canyon quadrangle, Emery County, Utah",
+  "pub_author": "Hellmut H. Doelling, Paul Kuehne",
+  "pub_scale": "1:24,000",
+  "notes": null,
+  "keywords": "geoindex 24k",
+  "series": "Map",
+  "pub_thumb": "24k/m-255.jpg",
+  "bookstore_url": "m255",
+  "pdf": "https://ugspub.nr.utah.gov/publications/maps/m-255.pdf",
+  "isbn": null,
+  "pages": null,
+  "full_citation": "Geologic map of the Short Canyon quadrangle, Emery County, Utah, by Hellmut H. Doelling and Paul A. Kuehne, cd (13 p., 2 pl. [contains gis data]), scale 1:24,000, isbn 978-1-55791-862-8, 3/13, $24.95",
+  "related_pubs": null
+ },
+ "downloads": {
+  "Report": "https://ugspub.nr.utah.gov/publications/maps/m-255.pdf"
+ },
+ "preview": {
+  "0": " <a target='_blank' href='https://ugspub.nr.utah.gov/publications/maps/m-255.pdf'>Publication</a>",
+  "preview_map": " <a href='https://geology.utah.gov/apps/intgeomap/index.html?sid=M-255DM&layers=24k' target='_blank'>Interactive Map</a>"
+ }
+}

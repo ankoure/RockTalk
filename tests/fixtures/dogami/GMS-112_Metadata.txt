@@ -1,0 +1,463 @@
+Identification_Information:  
+	Citation:  
+		Citation_Information:  
+			Originator:  Frank R. Hladky
+			Publication_Date:  2003
+			Publication_Time:  Unknown
+			Title:  Geologic Map of the Dairy Quadrangle, Klamath County, Oregon
+			Edition:  Version 1
+			Geospatial_Data_Presentation_Form:  Vector digital data
+			Series_Information:  
+				Series_Name:  Geological Map Series
+				Issue_Identification:  112
+			Publication_Information:  
+				Publication_Place:  Portland, OR
+				Publisher:  Oregon Deparment of Geology and Mineral Industries
+	Description:  
+		Abstract:  This map represents the general distribution of bedrock and surficial deposits of the Dairy 7.5' quadrangle, Klamath County, Oregon, at a scale of 1:24,000. The Dairy quadrangle is located in the Klamath Basin approximately 10 km (6 mi) east of Klamath Falls, Oregon. Northwest-trending valleys and ridges across the quadrangle are typical of the Basin and Range geomorphic province which extends from Klamath Falls to the Wasatch Range in Utah. The Lost River meanders from east to west across the quadrangle, cutting a gap in a prominent northwest-trending ridge at Olene Hot Springs. The valleys are elongate, and grassy or marshy, now developed into pasture. The ranges rise more than 460 m (1,500 ft) above the valley floors and are timbered primarily with juniper but also Ponderosa pine and Douglas fir. Most of the timbered land is held by privately owned Jeld-Wen and the Bureau of Land Management (BLM). Elevations range from 1,767 m (5,796 ft) on the ridge south of Olene Hot Springs to 1,246 m (4,088 ft) at the Lost River.
+			Continental sedimentary rocks were deposited on unexposed volcanic rocks in late Miocene to Pliocene time. Lacustrine mudstones are most common in surface outcrop and drill holes, but sandstone beds and paleosols indicate fluvial and deltaic influences. Beginning about 4.5 Ma and continuing until about 3.8 Ma, extensive basaltic andesitic volcanism built numerous volcanoes that coalesced into ranges. These ranges were built upon the thin sedimentary veneer, concurrent with tectonic extension. Pliocene volcanism began with surge deposits indicating explosive water-lava interactions near the lava-sediment interface. Large volumes of primarily basaltic andesite lava flows from Strombolian-style eruptions built elongate volcanic edifices that closely follow the predominant northwesterly trend of today’s ranges and faults. Dikes, the source conduits for erupting lava flows, also trend mostly northwest. Volcanism ended in Pliocene time, but, basin sedimentation and seismic extension have continued intermittently to the present. Present sedimentation is focused mainly at alluvial fans near range fronts and at enclosed basins such as Alkali Lake. Although most of the streams are cutting their beds, the Lost River shows little evidence of having eroded its bed during Holocene time.
+			Crushed rock resources are abundant, particularly on ridges where soil development is minimal. Cinder resources are much less abundant and all surface deposits have been discovered, although most of the resource has not been exploited. Prior studies indicate geothermal resources at Olene Hot Springs.
+			The quadrangle lies within the seismically active Basin and Range province. Major faults in the Klamath Falls region have historically generated Richter-magnitude 6.0 and have the potential to produce magnitude 7.3 earthquakes. Some Quaternary-age alluvial fan deposits in the Dairy quadrangle may have developed in response to Quaternary-age fault movement.
+		Purpose:  Any application involving the need for geologic data in the Dairy 7.5' quadrangle, Klamath County, Oregon. This map is released as an interim product as part of an ongoing project to map the geology of the Klamath Basin, southwest Oregon.The Dairy quadrangle is one of several 7.5-minute quadrangles being mapped in the Klamath Basin in conjunction with earthquake hazards and groundwater availability studies being conducted by various state and federal agencies. This mapping was funded in part under the STATEMAP program of the U.S. Geological Survey. This study has delineated geologic structures, including volcanic dikes, vent rocks, and faults, and characterized lithologic units and rock geochemistry, and provided absolute and relative age constraints for volcanism and sedimentation.
+		Supplemental_Information:  Digital files include various map coverages created in MapInfo Professional version 7.0 (.tab) and a screen graphic of the map in Adobe PDF format. Also, map coverages are provided in ESRI's ArcView version 3.3 Shapefile (.shp) format. A text accompanies the digital map files (see GMS112text.pdf). This text contains a detailed map unit description, a discussion of the quadrangle's geologic history, and an assessment of the quadrangle's geologic hazards and resources. The following digital geologic map entities are provided: map_polygons and map_faults. The plotfiles (PDF format) will generate a map sheet and DOGAMI Geologic Map Series Report. The author was given digital data sets and paper plots for checking against the source map(s) to verify the linework and attributes. Also, the author was asked to check the metadata and accompanying files for completeness and accuracy.                                                                                                     Geologic mapping for this project was accomplished by a combination of field traverses both on foot and by vehicle, visual analysis and interpretation of color infrared aerial photographs and black-and-white digital orthophotoquadrangles, and integration of petrographic thin section analyses, geochemical analyses, and isotopic age data. Twenty days over a period of five months were spent in the field mapping the Dairy quadrangle, with five of those accompanied by Oregon State University student and temporary DOGAMI employee, Robert Newman, who was assigned independent sampling traverses. Contacts observed in the field could often be extended using photographic data. Subtle variations in relief are accentuated when viewed stereographically and often indicate changes in rock type beneath thinning soil cover. Field inspections on a case-by-case basis either confirmed or dispelled this notion. Poor exposure, however, due to  lava rock colluvium and soil cover that are extensive on virtually all slopes, made contact delineation difficult even on foot. Rock identifications from the field were compared against petrographic and geochemical data. A review of previous literature combined with the new isotopic ages found in GMS112text.pdf helped to determine the age ranges of units.
+	Time_Period_of_Content:  
+		Time_Period_Information:  
+			Range_of_Dates/Times:  
+				Beginning_Date:  19980101
+				Beginning_Time:  Unknown
+				Ending_Date:  19990630
+				Ending_Time:  Unknown
+		Currentness_Reference:  Publication date
+	Status:  
+		Progress:  Complete
+		Maintenance_and_Update_Frequency:  As needed
+	Spatial_Domain:  
+		Bounding_Coordinates:  
+			West_Bounding_Coordinate:  -121.479
+			East_Bounding_Coordinate:  -122.629
+			North_Bounding_Coordinate:  42.2516
+			South_Bounding_Coordinate:  42.1234
+	Keywords:  
+		Theme:  
+			Theme_Keyword_Thesaurus:  None
+			Theme_Keyword:  Geology
+			Theme_Keyword:  Geologic faults
+			Theme_Keyword:  Geologic map
+			Theme_Keyword:  Faults
+			Theme_Keyword:  Bedrock geology
+		Place:  
+			Place_Keyword_Thesaurus:  Klamath Basin
+			Place_Keyword:  Oregon
+			Place_Keyword:  Klamath County
+			Place_Keyword:  Dairy 7.5' quadrangle
+			Place_Keyword:  Klamath Basin
+			Place_Keyword:  Poe Valley
+			Place_Keyword:  Lost River
+			Place_Keyword:  Olene Hot Springs
+		Stratum:  
+			Stratum_Keyword_Thesaurus:  Late Miocene
+	Access_Constraints:  None
+	Use_Constraints:  The Dairy 7.5' geologic-map database should be used to evaluate and understand the geologic character of the Dairy quadrangle as a whole. The data should not be used for purposes of site-specific land-use planning or site-specific geologic evaluations.  The database is sufficiently detailed to identify and characterize geologic materials and     structures.  However, it is not sufficiently detailed for site-specific determinations. There is uncertainity in the position of geologic contacts from the field mapping process. It may be inappropriate to use this data set at scales smaller than originally intended. The fact that this database was compiled and edited at a scale of 1:24,000 means that higher resolution information may not have been uniformly retained in the dataset.  Plotting at scales larger than 1:24,000 will not yield greater real detail, although it may reveal fine-scale irregularities below the intended resolution of the database.  Similarly, although higher resolution data is incorporated in most of the map, the resolution of the combined output will be limited by the lower resolution data.  Acknowledgment of the Department of Geology and Mineral Industries and partial funding from the U.S. Geological Survey would be appreciated in products derived from these data.
+	Point_of_Contact:  
+		Contact_Information:  
+			Contact_Person_Primary:  
+				Contact_Person:  Frank R. Hladky
+				Contact_Organization:  Oregon Department of Geology and Mineral Industries
+			Contact_Position:  Geologist, Southwest Oregon Section
+			Contact_Address:  
+				Address_Type:  mailing and physical address
+				Address:  5375 Monument Drive
+				City:  Grants Pass
+				State_or_Province:  Oregon
+				Postal_Code:  97526-8513
+				Country:  USA
+			Contact_Voice_Telephone:  541/476-2496
+			Contact_Facsimile_Telephone:  541/265-5241
+			Contact_Electronic_Mail_Address:  frank.hladky@dogami.state.or.us
+			Hours_of_Service:  7:30 a.m. to 4:30 p.m. Mondary through Friday
+	Browse_Graphic:  
+		Browse_Graphic_File_Name:  GMS112map.pdf
+		Browse_Graphic_File_Description:  Map showing extent and file names of map data
+		Browse_Graphic_File_Type:  PDF
+	Browse_Graphic:  
+		Browse_Graphic_File_Name:  GMS112text.pdf
+		Browse_Graphic_File_Description:  Text describing rock units, their geologic history, and geologic resources and hazards in the quadrangle
+		Browse_Graphic_File_Type:  PDF
+	Data_Set_Credit:  Geologic mapping of the Dairy 7.5' quadrangle was partially funded by the U.S. Geological Survey National Cooperative Geologic Mapping Program, under assistance award no. 99HQAG0036. Clark Niewendorp formatted the report, annotated and formatted the map (GMS112map.pdf), and wrote the metadata for the digital file to conform to DOGAMI and USGS publication standards (where applicable).
+	Native_Data_Set_Environment:  PC MapInfo Professional 7.0
+	Cross_Reference:  
+		Citation_Information:  
+			Originator:  Frank R. Hladky
+			Publication_Date:  2003
+			Publication_Time:  Unknown
+			Title:  Geologic Map of the Dairy Quadrangle, Klamath County, Oregon
+			Edition:  Version 1
+			Geospatial_Data_Presentation_Form:  Vector digital data
+			Series_Information:  
+				Series_Name:  Geological Map Series
+				Issue_Identification:  112
+			Publication_Information:  
+				Publication_Place:  Portland, OR
+				Publisher:  Oregon Deparment of Geology and Mineral Industries
+Data_Quality_Information:  
+	Attribute_Accuracy:  
+		Attribute_Accuracy_Report:  Polygon and polyline entities were entered and checked by the geologist who made the observations.
+	Logical_Consistency_Report:  Note that MapInfo Professional version 7.0 cannot establish dataset topology. This version of MapInfo can check regions (polygons) for misalignment errors such as gaps (slivers), region overlaps, self intersections, and duplicate nodes. If found, these errors were corrected, followed by editing the resulting spatial dataset.
+	Completeness_Report:  This set of digital coverages delineate the geologicl features within the Dairy 7.5' quadrangle, Klamath County, Oregon, at a scale of 1:24,000. It does not include the files used to create the information shown in collar, or margins, of the paper version and graphic versions of the complete publication.
+	Positional_Accuracy:  
+		Horizontal_Positional_Accuracy:  
+			Horizontal_Positional_Accuracy_Report:  Users of this digital geologic map should respect the intentions of the original mapper and the limitations of the map. Geologic mapping for this project was accomplished by a combination of field traverses both on foot and by vehicle, visual analysis and interpretation of color infrared aerial photographs and black-and-white digital orthophotoquadrangles. Stratigraphic and fault contacts are accurate to ±40 feet at best. Because of colluvium that obscures most contacts, positional accuracy may be degraded as much as four to five times the best possible solution of ±40 feet. To preserve cartagraphic clarity, some structural symbols may have been moved slightly (±100 feet) from their field position. Sample positions are accurate to ±40 feet at best, but probably not worse than twice that accuracy, having been determined by altimeter and field map interpretation. Well locations were located by Oregon Water Resources Department by GPS to better than ±40 feet except where noted in the text.There is no elevation data in the database.
+	Lineage:  
+		Source_Information:  
+			Source_Citation:  
+				Citation_Information:  
+					Originator:  Frank R. Hladky
+					Publication_Date:  2003
+					Publication_Time:  Unknown
+					Title:  Geologic Map of the Dairy Quadrangle, Klamath County, Oregon
+					Edition:  Version 1
+					Geospatial_Data_Presentation_Form:  Vector digital data
+					Series_Information:  
+						Series_Name:  Geological Map Series
+						Issue_Identification:  112
+					Publication_Information:  
+						Publication_Place:  Portland, OR
+						Publisher:  Oregon Deparment of Geology and Mineral Industries
+			Source_Scale_Denominator:  24000
+			Type_of_Source_Media:  CD-ROM
+			Source_Time_Period_of_Content:  
+				Time_Period_Information:  
+					Range_of_Dates/Times:  
+						Beginning_Date:  19990101
+						Beginning_Time:  Unknown
+						Ending_Date:  19991231
+						Ending_Time:  Unknown
+				Source_Currentness_Reference:  publication date
+			Source_Citation_Abbreviation:  GMS-112
+			Source_Contribution:  Frank R. Hladky
+		Process_Step:  
+			Process_Description:  The spatial databases in this publication were compiled in MapInfo Professional geographic information system software version 7.0. Polygon boundaries and fault lines were digitized on screen by the geologist from field map manuscripts. The publication's datasets were reviewed for completeness and consistency. Polygon and line cleanup was performed prior to final publication release using MapInfo Profession version 7.0's cleanup tools..
+			Process_Date:  2003
+			Process_Contact:  
+				Contact_Information:  
+					Contact_Person_Primary:  
+						Contact_Person:  Clark Niewendorp
+						Contact_Organization:  Oregon Department of Geology and Mineral Industries
+					Contact_Position:  Cartographer
+					Contact_Address:  
+						Address_Type:  mailing and physical address
+						Address:  800 NE Oregon Street #5, Suite 965
+						City:  Portland
+						State_or_Province:  Oregon
+						Postal_Code:  97232
+						Country:  USA
+					Contact_Voice_Telephone:  503/731-4100 x219
+					Contact_Facsimile_Telephone:  503/731-4066
+					Contact_Electronic_Mail_Address:  clark.niewendorp@state.or.us
+					Hours_of_Service:  7:30 a.m. to 4:30 p.m. Monday through Friday
+	Cloud_Cover:  Unknown
+Spatial_Data_Organization_Information:  
+	Direct_Spatial_Reference_Method:  Vector
+Spatial_Reference_Information:  
+	Horizontal_Coordinate_System_Definition:  
+		Planar:  
+			Grid_Coordinate_System:  
+				Grid_Coordinate_System_Name:  Universal Transverse Mercator 1927
+				Universal_Transverse_Mercator:  
+					UTM_Zone_Number:  10
+					Transverse_Mercator:  
+						Scale_Factor_at_Central_Meridian:  0.9996
+						Longitude_of_Central_Meridian:  -123
+						Latitude_of_Projection_Origin:  0
+						False_Easting:  500000
+						False_Northing:  0
+			Planar_Coordinate_Information:  
+				Planar_Coordinate_Encoding_Method:  Coordinate Pair
+				Coordinate_Representation:  
+					Abscissa_Resolution:  0.01
+					Ordinate_Resolution:  0.01
+				Planar_Distance_Units:  meters
+		Geodetic_Model:  
+			Horizontal_Datum_Name:  North American Datum of 1927
+			Ellipsoid_Name:  Clarke 1866
+			Semi-major_Axis:  6378206
+			Denominator_of_Flattening_Ratio:  294.9786982
+Entity_and_Attribute_Information:  
+	Detailed_Description:  
+		Entity_Type:  
+			Entity_Type_Label:  map_polygons
+			Entity_Type_Definition:  This attribute identifies the geology of each polygon by stratigraphic unit, age, and/or lithology
+			Entity_Type_Definition_Source:  Oregon Department of Geology and Mineral Industries
+		Attribute:  
+			Attribute_Label:  Chemistry
+			Attribute_Definition:  Geochemistry of selected rock samples used for classification of igneous rocks (see GMS96text.pdf for analytical data and map file for sample locations)
+			Attribute_Definition_Source:  Data acquired by the mapper
+			Attribute_Domain_Values:  
+				Enumerated_Domain:  
+					Enumerated_Domain_Value:  Logical
+					Enumerated_Domain_Value_Definition:  True or False
+		Attribute:  
+			Attribute_Label:  Formation_name
+			Attribute_Definition:  Name of formation
+			Attribute_Definition_Source:  Formally or informally named
+		Attribute:  
+			Attribute_Label:  Fossils
+			Attribute_Definition:  Trace fossils or the presence of fossils
+			Attribute_Definition_Source:  Identified by the mapper
+			Attribute_Domain_Values:  
+				Enumerated_Domain:  
+					Enumerated_Domain_Value:  Logical
+					Enumerated_Domain_Value_Definition:  True or False
+		Attribute:  
+			Attribute_Label:  Group_name
+			Attribute_Definition:  Name of group
+			Attribute_Definition_Source:  Two or more contiguous or associated formations having significant lithologic features in common, formally or informally named
+		Attribute:  
+			Attribute_Label:  Informal_name
+			Attribute_Definition:  Informal name
+			Attribute_Definition_Source:  Named by mapper
+		Attribute:  
+			Attribute_Label:  Member_name
+			Attribute_Definition:  Name of member
+			Attribute_Definition_Source:  Subdivision of the formation, formally or informally named
+		Attribute:  
+			Attribute_Label:  Notes
+			Attribute_Definition:  Geologist notes
+			Attribute_Definition_Source:  Field also used for additional unit description
+		Attribute:  
+			Attribute_Label:  Polarity
+			Attribute_Definition:  Availability of geophysical data
+			Attribute_Definition_Source:  Data acquired by the mapper
+			Attribute_Domain_Values:  
+				Enumerated_Domain:  
+					Enumerated_Domain_Value:  Logical
+					Enumerated_Domain_Value_Definition:  True or False
+		Attribute:  
+			Attribute_Label:  Polygon_ID
+			Attribute_Definition:  Polygon identification - A unique integar that identifies each polygon, not a locator, linked to data tabel.
+			Attribute_Definition_Source:  Computed
+			Attribute_Domain_Values:  
+				Enumerated_Domain:  
+					Enumerated_Domain_Value:  Sequential unique positive integar
+				Unrepresentable_Domain:  Every polygon has a unique ID number
+		Attribute:  
+			Attribute_Label:  Stratgraphic_age
+			Attribute_Definition:  Geological time periods
+			Attribute_Definition_Source:  Geological time period when the rock was deposited based on geochronology (if available), field relationships (stratigraphic or structural), or both. Time scale after Berggren and others (1985)
+		Attribute:  
+			Attribute_Label:  Unit_description
+			Attribute_Definition:  Description of the unit
+			Attribute_Definition_Source:  see GMS96text.pdf for full description of the rock units
+		Attribute:  
+			Attribute_Label:  Unit_label
+			Attribute_Definition:  Label for unit
+			Attribute_Definition_Source:  User-defined unique text/integar label that identifies the rock unit.
+			Attribute_Domain_Values:  
+				Enumerated_Domain:  
+					Enumerated_Domain_Value:  Qal
+					Enumerated_Domain_Value_Definition:  Alluvium (Holocene)
+					Enumerated_Domain_Value:  Qaf
+					Enumerated_Domain_Value_Definition:  Alluvial fan deposits (Holocene and Pleistocene)
+					Enumerated_Domain_Value:  Qap
+					Enumerated_Domain_Value_Definition:  Playa deposits (Holocene and Pleistocene)
+					Enumerated_Domain_Value:  Qc
+					Enumerated_Domain_Value_Definition:  Colluvium (Holocene and Pleistocene)
+					Enumerated_Domain_Value:  Qs
+					Enumerated_Domain_Value_Definition:  Lacustrine sediments (Holocene and Pleistocene)
+					Enumerated_Domain_Value:  Tba
+					Enumerated_Domain_Value_Definition:  Tertiary basaltic andesite (Pliocene)
+					Enumerated_Domain_Value:  Tbag
+					Enumerated_Domain_Value_Definition:  Tertiary basaltic andesite agglutinate (Pliocene)
+					Enumerated_Domain_Value:  Tvc
+					Enumerated_Domain_Value_Definition:  Basaltic andesite cinder deposits (Pliocene)
+					Enumerated_Domain_Value:  Tvl
+					Enumerated_Domain_Value_Definition:  Lahar deposits (Pliocene)
+					Enumerated_Domain_Value:  Tvb
+					Enumerated_Domain_Value_Definition:  Volcanic breccia (Pliocene)
+					Enumerated_Domain_Value:  Tvs
+					Enumerated_Domain_Value_Definition:  Volcanic surge deposits (Pliocene)
+					Enumerated_Domain_Value:  Tms
+					Enumerated_Domain_Value_Definition:  Mudstone, siltstone, and sandstone (Pliocene and Miocene)
+					Enumerated_Domain_Value:  Ts
+					Enumerated_Domain_Value_Definition:  Sandstone (Pliocene and Miocene)
+					Enumerated_Domain_Value:  Tm
+					Enumerated_Domain_Value_Definition:  Diatomaceous and tuffaceous mudstone (Pliocene and Miocene)
+					Enumerated_Domain_Value:  Tbu
+					Enumerated_Domain_Value_Definition:  Basaltic andesite (shown only in cross sections, Miocene?)
+					Enumerated_Domain_Value:  Tbd
+					Enumerated_Domain_Value_Definition:  Basaltic andesite dikes (Pliocene)
+	Detailed_Description:  
+		Entity_Type:  
+			Entity_Type_Label:  map_fault
+			Entity_Type_Definition:  Polyline feature and attributes
+			Entity_Type_Definition_Source:  Oregon Department of Geology and Mineral Industries
+		Attribute:  
+			Attribute_Label:  Attitude
+			Attribute_Definition:  Attitude
+			Attribute_Definition_Source:  Strike and dip measurement of the fault surface
+			Attribute_Domain_Values:  
+				Enumerated_Domain:  
+					Enumerated_Domain_Value:  Logical
+					Enumerated_Domain_Value_Definition:  True or False
+		Attribute:  
+			Attribute_Label:  Fault_Id
+			Attribute_Definition:  Internal feature number
+			Attribute_Definition_Source:  Computed
+			Attribute_Domain_Values:  
+				Enumerated_Domain:  
+					Enumerated_Domain_Value:  Sequential unique positive real numbers
+		Attribute:  
+			Attribute_Label:  Fault_Name
+			Attribute_Definition:  Name of fault
+			Attribute_Definition_Source:  Formal or author's informal name assigned to fault
+		Attribute:  
+			Attribute_Label:  Notes
+			Attribute_Definition:  Field notes or comments
+		Attribute:  
+			Attribute_Label:  Side_Down
+			Attribute_Definition:  Slip (displacement) of faults when absolute directions of movement can be determined
+			Attribute_Definition_Source:  Side of down-though block determined from stratigraphic or structural relationships
+			Attribute_Domain_Values:  
+				Enumerated_Domain:  
+					Enumerated_Domain_Value:  N
+					Enumerated_Domain_Value_Definition:  North
+					Enumerated_Domain_Value:  NE
+					Enumerated_Domain_Value_Definition:  Northeast
+					Enumerated_Domain_Value:  SE
+					Enumerated_Domain_Value_Definition:  Southeast
+					Enumerated_Domain_Value:  S
+					Enumerated_Domain_Value_Definition:  South
+					Enumerated_Domain_Value:  SW
+					Enumerated_Domain_Value_Definition:  Southwest
+					Enumerated_Domain_Value:  W
+					Enumerated_Domain_Value_Definition:  West
+					Enumerated_Domain_Value:  NW
+					Enumerated_Domain_Value_Definition:  Northwest
+		Attribute:  
+			Attribute_Label:  Style
+			Attribute_Definition:  Geometric classification of faults
+			Attribute_Definition_Source:  Normal, reverse, thrust, or strike-slip
+		Attribute:  
+			Attribute_Label:  Trace_type
+			Attribute_Definition:  Trace of the fault
+			Attribute_Definition_Source:  Describes levels of uncertainty for the trace of the fault: certain, approximate, or concealed
+	Overview_Description:  
+		Entity_and_Attribute_Overview:  The digital map information contains polygon and polyline entities. Polygon data (map_polygons) is provided for each rock unit within the quadrangle. Each polygon contains the following polygon attributes:  polygon_id, unit_label, group_name, formation_name, member_name, informal_name, stratigraphic_age, unit_descriptioin, polarity, fossils, chemistry, and notes. Polyline data is provided for each fault segment within the quadrangle. Each polyline (map_faults) contains the following polyline attributes: fault_id, trace_type, style, fault_name, side_down, attitude, and notes. For a description of the regional setting, resources, and hazards, in addition to information relating to the data entities and attributes, please see the text that accompanies this publication.
+		Entity_and_Attribute_Detail_Citation:  GMS-112 Geologic Map of the Dairy Quadrangle, Klamath County, Oregon
+Distribution_Information:  
+	Distributor:  
+		Contact_Information:  
+			Contact_Person_Primary:  
+				Contact_Person:  Donald Haines
+				Contact_Organization:  Nature of the Northwest Information Center
+			Contact_Position:  Manager
+			Contact_Address:  
+				Address_Type:  Mailing and physical address
+				Address:  800 NE Oregon Street #5
+				City:  Portland
+				State_or_Province:  Oregon
+				Postal_Code:  97232
+				Country:  USA
+			Contact_Address:  
+				Address_Type:  mailing and physical address
+				Address:  800 NE Oregon Street
+				City:  Portland
+				State_or_Province:  Oregon
+				Postal_Code:  97232
+				Country:  USA
+			Contact_Voice_Telephone:  503/872-2750
+			Contact_TDD/TTY_Telephone:  Unavailable
+			Contact_Facsimile_Telephone:  503/731-4066
+			Contact_Electronic_Mail_Address:  don.haines@state.or.us
+			Hours_of_Service:  9:00 a.m. to 5:00 p.m. Monday through Friday
+	Resource_Description:  Oregon Department of Geology and Mineral Industries Geologic Map Series GMS-112
+	Distribution_Liability:  Although these data have been processed successfully on a computer system at the Oregon Department of Geology and Mineral Industries (DOGAMI), no warranty expressed or implied is made regarding the accuracy or utility of the data on any other system or for general or scientific purposes, nor shall the act of distribution constitute any such warranty. This disclaimer applies both to individual use of the data and aggregate use with other data. It is strongly recommended that these data are directly acquired from DOGAMI, and not indirectly through other sources which may have changed the data in some way. It is also strongly recommended that careful attention be paid to the contents of the metadata file associated with these data. The Oregon Department of Geology and Mineral Industries shall not be held liable for improper or incorrect use of the data described and/or contained herein. This digital, geologic map database of the Fort Klamath 7.5'quadrangle, 1:24,000 map-scale, and any derivative maps thereof, is not meant to be used or displayed at any scale larger than 1:24,000 (e.g., 1:12,000).
+	Standard_Order_Process:  
+		Digital_Form:  
+			Digital_Transfer_Information:  
+				Format_Name:  MapInfo .tab
+				Format_Version_Number:  version 7.0
+				Format_Specification:  None
+				Format_Information_Content:  None
+				File_Decompression_Technique:  None
+			Digital_Transfer_Option:  
+				Offline_Option:  
+					Offline_Media:  CD-ROM
+					Recording_Format:  ISO 9660
+		Digital_Form:  
+			Digital_Transfer_Information:  
+				Format_Name:  MapInfo .TAB
+				Format_Version_Number:  7.0
+				Format_Specification:  Standard MapInfo GIS file format
+				Format_Information_Content:  Polygon
+			Digital_Transfer_Option:  
+				Offline_Option:  
+					Offline_Media:  CD-ROM
+		Digital_Form:  
+			Digital_Transfer_Information:  
+				Format_Name:  ArcView .SHP
+				Format_Version_Number:  3.3
+				Format_Specification:  Standard file format for ArcView GIS software
+				Format_Information_Content:  Polygon
+			Digital_Transfer_Option:  
+				Offline_Option:  
+					Offline_Media:  CD-ROM
+		Fees:  $10
+	Standard_Order_Process:  
+		Digital_Form:  
+			Digital_Transfer_Information:  
+				Format_Name:  MapInfo .TAB
+				Format_Version_Number:  7.0
+				Format_Specification:  Standard MapInfo GIS file format
+				Format_Information_Content:  Polygon
+			Digital_Transfer_Option:  
+				Offline_Option:  
+					Offline_Media:  CD-ROM
+		Digital_Form:  
+			Digital_Transfer_Information:  
+				Format_Name:  ArcView .SHP
+				Format_Version_Number:  3.3
+				Format_Specification:  Standard file format for ArcView GIS software
+				Format_Information_Content:  Polygon
+			Digital_Transfer_Option:  
+				Offline_Option:  
+					Offline_Media:  CD-ROM
+		Fees:  $10
+	Standard_Order_Process:  
+		Non-digital_Form:  A 34 x 44 inch, full-color plot on standard plotter paper.
+		Fees:  $15
+	Available_Time_Period:  
+		Time_Period_Information:  
+			Single_Date/Time:  
+				Calendar_Date:  19980101
+				Time_of_Day:  Unknown
+Metadata_Reference_Information:  
+	Metadata_Date:  20030430
+	Metadata_Review_Date:  20030430
+	Metadata_Future_Review_Date:  
+	Metadata_Contact:  
+		Contact_Information:  
+			Contact_Person_Primary:  
+				Contact_Person:  Clark Niewendorp
+				Contact_Organization:  Oregon Department of Geology and Mineral Industries
+			Contact_Position:  Cartographer
+			Contact_Address:  
+				Address_Type:  mailing and physical address
+				Address:  800 NE Oregon Street #5, Suite 965
+				City:  Portland
+				State_or_Province:  Oregon
+				Postal_Code:  97232
+				Country:  USA
+			Contact_Voice_Telephone:  503/731-4100 x219
+			Contact_Facsimile_Telephone:  503/731-4066
+			Contact_Electronic_Mail_Address:  clark.niewendorp@state.or.us
+			Hours_of_Service:  7:30 a.m. to 4:30 p.m. Monday through Friday
+	Metadata_Standard_Name:  FGDC Content Standards for Digital Geospatial Metadata
+	Metadata_Standard_Version:  June 8, 1994 (Version 1.0)
+	Metadata_Time_Convention:  local time
+	Metadata_Access_Constraints:  None
+	Metadata_Use_Constraints:  None
+	Metadata_Security_Information:  
+		Metadata_Security_Classification_System:  None
+		Metadata_Security_Classification:  Unclassified
+		Metadata_Security_Handling_Description:  None
