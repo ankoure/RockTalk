@@ -1,0 +1,6 @@
+UnitSymbol,UnitName,Age_Strat,Description,Composition,Genesis
+Qal1,Stream alluvium,Holocene,"Moderately to well-sorted sand, silt, clay, and pebble to boulder gravel deposited in active channels and floodplains; thickness less than 20 feet. Grades into alluvial-fan deposits near range fronts, where clasts are angular and poorly sorted, and into lacustrine silt near the valley axis. Mapped where the deposits are thick enough to conceal bedrock across most of the polygon area.",sand; gravel,fluvial
+Qaf2,Older alluvial-fan deposits,Pleistocene,Poorly sorted gravel and sand forming dissected fans.,gravel; sand,alluvial fan
+Qmc,Colluvium and talus,Holocene and Pleistocene,Angular rubble on steep slopes.,rubble,mass movement
+Tgr,Green River Formation,Eocene,Lacustrine oil shale and marlstone.,shale; marlstone,lacustrine
+Kmv,Mesaverde Group,Upper Cretaceous,Interbedded sandstone and coal-bearing shale.,sandstone; shale,
