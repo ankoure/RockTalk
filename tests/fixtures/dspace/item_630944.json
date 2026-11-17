@@ -1,0 +1,366 @@
+{
+  "id" : "c61ed567-4323-4053-bc3e-06d663801c3c",
+  "uuid" : "c61ed567-4323-4053-bc3e-06d663801c3c",
+  "name" : "Geologic Map of the Oro Valley 7.5' Quadrangle and the Pusch Peak area, Northeastern Pima County, Arizona, v. 3.0",
+  "handle" : "10150/630944",
+  "metadata" : {
+    "csdgm.bounding.east" : [ {
+      "value" : "-110.875",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "csdgm.bounding.north" : [ {
+      "value" : "32.5",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "csdgm.bounding.south" : [ {
+      "value" : "32.375",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "csdgm.bounding.west" : [ {
+      "value" : "-111",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.contributor.author" : [ {
+      "value" : "Spencer, J.E.",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    }, {
+      "value" : "Pearthree, P.A.",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 1
+    } ],
+    "dc.date.accessioned" : [ {
+      "value" : "2018-11-13T23:27:18Z",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.date.available" : [ {
+      "value" : "2018-11-13T23:27:18Z",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.date.issued" : [ {
+      "value" : "2019",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.description" : [ {
+      "value" : "The Oro Valley 7.5' Quadrangle covers an area, located approximately 25 km north of downtown Tucson, that extends over much of Oro Valley and includes parts of the adjacent Tortolita Mountains and Santa Catalina Mountains. The area was mapped during November 2001 through April 2002 as part of a multiyear mapping program directed at producing complete geologic map coverage for the Phoenix-Tucson metropolitan corridor. A 1:24,000 scale map is the primary product of this study. Previous geologic maps of the area by Banks (1976) and Dickinson (1994), and maps of adjacent areas by Banks et al. (1977), Skotnicki (2000), and Force (2002) were used to focus mapping on areas of interest, but all of the mapping shown on Plate 1 is new and was produced by the authors. The accompanying text describes rock units and other geologic features. This mapping was done under the joint State-Federal STATEMAP program, as specified in the National Geologic Mapping Act of 1992. Mapping was jointly funded by the Arizona Geological Survey and the U.S. Geological Survey under STATEMAP Program Contract #01HQAG0098.       The Santa Catalina and Tortolita Mountains are part of the Catalina metamorphic core complex, an area where low- to moderate-angle normal faulting has accommodated uplift and exhumation of rocks that formerly resided in the middle crust, at depths of perhaps 5 to 15 km. The mylonitic fabrics on the south side of Pusch Ridge and locally exposed in the southeastern Tortolita Mountains are the product of deep-seated shearing during this uplift and exhumation process (e.g., Davis, 1980; Davis and Lister, 1988; Spencer and Reynolds, 1989; Dickinson, 1991; Force, 1997). Most of the rocks exposed, however, are not mylonitic and were apparently not deeply enough buried to be at temperatures sufficient for mylonitization (e.g., Banks, 1980). Approximately 5 km of displacement on the steeply west-dipping Pirate normal fault uplifted the steep west side of the Santa Catalina Mountains and down-dropped the bedrock beneath what is now Oro Valley (Budden, 1975; Dickinson, 1994).",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.description.collectioninformation" : [ {
+      "value" : "Documents in the AZGS Document Repository collection are made available by the Arizona Geological Survey (AZGS) and the University Libraries at the University of Arizona. For more information about items in this collection, please contact azgs-info@email.arizona.edu.",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.identifier.citation" : [ {
+      "value" : "Spencer, J.E., and Pearthree, P.A., 2019, Geologic Map of the Oro Valley 7.5' Quadrangle and the Pusch Peak area, Northeastern Pima County, Arizona: Arizona Geological Survey Digital Geologic Map DGM-21, version 3.0, map scale 1:24,000.",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.identifier.uri" : [ {
+      "value" : "http://hdl.handle.net/10150/630944",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.language.iso" : [ {
+      "value" : "en",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.publisher" : [ {
+      "value" : "Arizona Geological Survey (Tucson, AZ)",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.relation.ispartofseries" : [ {
+      "value" : "DGM-21",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.relation.url" : [ {
+      "value" : "https://library.azgs.arizona.edu/item/ADGM-1567549214895-820",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.rights" : [ {
+      "value" : "Arizona Geological Survey. All rights reserved.",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.subject" : [ {
+      "value" : "Arizona Geological Survey Digital Geologic Maps",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    }, {
+      "value" : "Coronado National Forest",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 1
+    }, {
+      "value" : "Pusch Ridge",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 2
+    }, {
+      "value" : "Tortolita Mountains",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 3
+    }, {
+      "value" : "Santa Catalina Mountains",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 4
+    }, {
+      "value" : "Sutherland Wash",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 5
+    }, {
+      "value" : "Big Wash",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 6
+    }, {
+      "value" : "Cañada del Oro",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 7
+    }, {
+      "value" : "Pima County",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 8
+    }, {
+      "value" : "Catalina",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 9
+    }, {
+      "value" : "Arizona",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 10
+    }, {
+      "value" : "Oro Valley",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 11
+    }, {
+      "value" : "Pirate Fault",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 12
+    }, {
+      "value" : "surficial geology",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 13
+    }, {
+      "value" : "bedrock geology",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 14
+    }, {
+      "value" : "digital geologic map",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 15
+    }, {
+      "value" : "digital cartography",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 16
+    }, {
+      "value" : "metasedimentary",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 17
+    }, {
+      "value" : "Holocene",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 18
+    }, {
+      "value" : "Mid-Tertiary",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 19
+    }, {
+      "value" : "Paleozoic",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 20
+    }, {
+      "value" : "Proterozoic",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 21
+    }, {
+      "value" : "Tertiary",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 22
+    }, {
+      "value" : "Quaternary",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 23
+    }, {
+      "value" : "Catalina Granite",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 24
+    }, {
+      "value" : "pegmatite",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 25
+    }, {
+      "value" : "dike",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 26
+    }, {
+      "value" : "granitoid",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 27
+    } ],
+    "dc.title" : [ {
+      "value" : "Geologic Map of the Oro Valley 7.5' Quadrangle and the Pusch Peak area, Northeastern Pima County, Arizona, v. 3.0",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "refterms.dateFOA" : [ {
+      "value" : "2018-11-13T23:27:18Z",
+      "language" : "",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ]
+  },
+  "inArchive" : true,
+  "discoverable" : true,
+  "withdrawn" : false,
+  "lastModified" : "2023-04-05T05:47:01.436+00:00",
+  "entityType" : null,
+  "type" : "item",
+  "_links" : {
+    "accessStatus" : {
+      "href" : "https://repository.arizona.edu/server/api/core/items/c61ed567-4323-4053-bc3e-06d663801c3c/accessStatus"
+    },
+    "bundles" : {
+      "href" : "https://repository.arizona.edu/server/api/core/items/c61ed567-4323-4053-bc3e-06d663801c3c/bundles"
+    },
+    "identifiers" : {
+      "href" : "https://repository.arizona.edu/server/api/core/items/c61ed567-4323-4053-bc3e-06d663801c3c/identifiers"
+    },
+    "mappedCollections" : {
+      "href" : "https://repository.arizona.edu/server/api/core/items/c61ed567-4323-4053-bc3e-06d663801c3c/mappedCollections"
+    },
+    "owningCollection" : {
+      "href" : "https://repository.arizona.edu/server/api/core/items/c61ed567-4323-4053-bc3e-06d663801c3c/owningCollection"
+    },
+    "relationships" : {
+      "href" : "https://repository.arizona.edu/server/api/core/items/c61ed567-4323-4053-bc3e-06d663801c3c/relationships"
+    },
+    "version" : {
+      "href" : "https://repository.arizona.edu/server/api/core/items/c61ed567-4323-4053-bc3e-06d663801c3c/version"
+    },
+    "templateItemOf" : {
+      "href" : "https://repository.arizona.edu/server/api/core/items/c61ed567-4323-4053-bc3e-06d663801c3c/templateItemOf"
+    },
+    "thumbnail" : {
+      "href" : "https://repository.arizona.edu/server/api/core/items/c61ed567-4323-4053-bc3e-06d663801c3c/thumbnail"
+    },
+    "citations" : {
+      "href" : "https://repository.arizona.edu/server/api/core/items/c61ed567-4323-4053-bc3e-06d663801c3c/citations"
+    },
+    "accessConditionsOptions" : {
+      "href" : "https://repository.arizona.edu/server/api/core/items/c61ed567-4323-4053-bc3e-06d663801c3c/accessConditionsOptions"
+    },
+    "accessConditions" : {
+      "href" : "https://repository.arizona.edu/server/api/core/items/c61ed567-4323-4053-bc3e-06d663801c3c/accessConditions"
+    },
+    "self" : {
+      "href" : "https://repository.arizona.edu/server/api/core/items/c61ed567-4323-4053-bc3e-06d663801c3c"
+    },
+    "atmireAvsConfig" : {
+      "href" : "https://repository.arizona.edu/server/api/core/item/c61ed567-4323-4053-bc3e-06d663801c3c/atmireavsconfig"
+    }
+  }
+}

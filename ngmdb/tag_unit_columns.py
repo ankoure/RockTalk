@@ -1,4 +1,9 @@
-"""Tag each ingested Dataset with its unit-label column.
+"""Tag each ingested Dataset with its unit-label column (fallback only).
+
+The ingester sets Dataset.unit_column itself when it detects a known schema
+family (GeMS/NCGMP09 'MapUnit', GRI 'GLG_SYM', UGS 'UnitSymbol', ...; see
+detect_schema.py). This script only handles the remaining datasets, whose
+unit_column is still NULL.
 
 The ingester stores per-feature attributes as a JSON blob string in the
 `attrs` parquet column (to keep the schema stable across heterogeneous
@@ -30,7 +35,13 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(mes
 log = logging.getLogger("tag_unit_columns")
 
 
-CANDIDATES_CI = {"mapunit", "unit_code", "ptype", "symbol", "unit", "unitname"}
+CANDIDATES_CI = {"mapunit", "unit_code", "ptype", "symbol", "unit", "unitname",
+                 # NPS Geologic Resources Inventory (<park>glg layers)
+                 "glg_sym",
+                 # South Dakota GS (<Quad>_Geology layers)
+                 "formation_symbol",
+                 # Vermont GS town/quad surficial (*contact* polygon layers)
+                 "lithcode"}
 
 
 def _s3_url(bucket: str, key: str) -> str:

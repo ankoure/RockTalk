@@ -1,33 +1,59 @@
-"""Feature ingester v1.
+"""Feature ingester v2: schema-aware.
 
-Polls Dataset rows with status='pending', resolves their source FileReference
-archives from S3, reads vector layers via pyogrio, reprojects to EPSG:4326,
-writes one GeoParquet per dataset back to S3, and updates the Dataset row
-with bbox / feature_count / source_crs / s3_feature_key.
+Polls Dataset rows with status='pending', pulls every non-document
+FileReference reachable from the dataset from S3, expands archives
+(including nested zips, depth <= 2), and inventories the geodatabases /
+GeoPackages / shapefiles / CSV exports inside.
 
-v1 handles single-file vector formats: shapefile (.zip), GeoPackage (.gpkg),
-GeoJSON (.geojson/.json). GeoDatabase / E00 / KML come in steps 4–5.
+detect_schema.py then detects the schema family (GeMS, NCGMP09, NPS GRI,
+UGS, ...) and picks exactly one map-unit polygon layer (never "all layers";
+basemap, cross-section, CMU and T_1_* topology layers are never chosen).
+That layer is reprojected to EPSG:4326 and written as one GeoParquet per
+dataset. The family's description / lookup table (GeMS
+DescriptionOfMapUnits, GRI <park>unit, UGS *_GeoUnitsAttributes.csv) is read
+by read_dmu.py into map_unit rows.
+
+A layer without a CRS is never assumed to be EPSG:4326: the .shp.xml and
+FGDC spref metadata are tried, and if those don't settle it the dataset
+fails with 'missing CRS'.
 
 Mirrors the shape of download_worker.py: FOR UPDATE SKIP LOCKED claim,
 per-row try/except, attempts counter with MAX_ATTEMPTS before final 'failed'.
+
+Run:
+    uv run python ngmdb/ingest_features.py                  # DB/S3 queue
+    uv run python ngmdb/ingest_features.py --with-contacts  # also ContactsAndFaults
+    uv run python ngmdb/ingest_features.py --local a.zip    # dry run, no DB/S3
 """
 
 from __future__ import annotations
 
+import argparse
+import html
 import json
 import logging
 import os
+import re
 import shutil
+import subprocess
+import tarfile
 import tempfile
 import zipfile
+from dataclasses import dataclass
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import boto3
 import geopandas as gpd
-import pyogrio
+import pandas as pd
 from dotenv import load_dotenv
+from pyproj import CRS
 from sqlalchemy import create_engine, text
+
+import detect_schema
+import read_dmu
+from detect_schema import Layer, Selection, UnsupportedFormat
+from ngmdb.fgdc_crs import find_metadata_crs
 
 
 load_dotenv()
@@ -37,14 +63,31 @@ log = logging.getLogger("ingest_features")
 
 MAX_ATTEMPTS = 3
 
-VECTOR_EXTS = {".shp", ".gpkg", ".geojson", ".json", ".tab", ".kml", ".kmz", ".e00"}
-VECTOR_FILE_TYPES = {
-    "shapefile", "zip", "geopackage", "gpkg", "geojson", "json",
-    "arcgis_service",
+# Nested zips are expanded this many levels deep (outer zip = 1).
+MAX_ZIP_DEPTH = 2
+# Refuse archives that would expand past this (zip-bomb guard).
+MAX_UNCOMPRESSED_BYTES = 8 * 1024**3
+
+NON_ARCHIVE_ZIPS = {".kmz", ".docx", ".xlsx", ".pptx", ".odt"}
+RASTER_EXTS = {".tif", ".tiff", ".img", ".jp2", ".ecw", ".sid", ".asc", ".dem"}
+# File types never worth downloading for feature ingest.
+DOCUMENT_TYPES = {
+    "pdf", "doc", "docx", "htm", "html", "txt", "jpg", "jpeg", "png", "gif",
+    "tif", "tiff", "sid", "jp2", "ecw", "arcgis_service",
 }
 
-RASTER_EXTS = {".tif", ".tiff", ".img", ".jp2", ".ecw", ".sid", ".asc", ".dem"}
 
+class MissingCRS(Exception):
+    """No usable coordinate reference system; never guess EPSG:4326."""
+
+
+class NoVectorSource(Exception):
+    """Nothing readable as a vector map-unit layer."""
+
+
+# ---------------------------------------------------------------------------
+# DB helpers
+# ---------------------------------------------------------------------------
 
 def _find_filereferences(conn, dataset_id):
     """Downloaded files reachable from the dataset's seed page.
@@ -61,18 +104,7 @@ def _find_filereferences(conn, dataset_id):
          WHERE df.dataset_id = :did
            AND fr.status = 'downloaded'
            AND fr.storage_key IS NOT NULL
-         ORDER BY
-             CASE fr.file_type
-                 WHEN 'shapefile'    THEN 0
-                 WHEN 'geopackage'   THEN 1
-                 WHEN 'gpkg'         THEN 1
-                 WHEN 'geojson'      THEN 2
-                 WHEN 'json'         THEN 3
-                 WHEN 'zip'          THEN 4
-                 WHEN 'arcgis_service' THEN 5
-                 ELSE 9
-             END,
-             fr.file_size DESC NULLS LAST
+         ORDER BY fr.file_size DESC NULLS LAST
     """), {"did": dataset_id}).mappings().all()
 
 
@@ -84,8 +116,8 @@ def _mark(conn, dataset_id, **fields):
     """), params)
 
 
-def _mark_failed(conn, dataset_id, err, attempts):
-    final = attempts >= MAX_ATTEMPTS
+def _mark_failed(conn, dataset_id, err, attempts, final=False):
+    final = final or attempts >= MAX_ATTEMPTS
     conn.execute(text("""
         UPDATE dataset
            SET status = :status,
@@ -99,43 +131,139 @@ def _mark_failed(conn, dataset_id, err, attempts):
     })
 
 
+def _write_map_units(conn, dataset_id, ref_id, family, units):
+    """Replace this dataset's map_unit rows from this description source."""
+    conn.execute(text("""
+        DELETE FROM map_unit
+         WHERE dataset_id = :did AND description_source = :src
+    """), {"did": dataset_id, "src": family.description_source})
+    seen: set[str] = set()
+    for u in units:
+        code = u["unit_code_norm"]
+        if code is not None:
+            if code in seen:  # unique (dataset, code, source): keep the first
+                log.warning("dataset=%s duplicate unit %r in %s; keeping first",
+                            dataset_id, code, u["source_locator"]["table"])
+                continue
+            seen.add(code)
+        conn.execute(text("""
+            INSERT INTO map_unit (
+                dataset_id, unit_code_raw, unit_code_norm, name, full_name,
+                age_text, description, hierarchy_key, paragraph_style,
+                geomaterial, geomaterial_confidence, description_source,
+                source_filereference_id, source_locator, extraction_confidence,
+                schema_family
+            ) VALUES (
+                :dataset_id, :unit_code_raw, :unit_code_norm, :name, :full_name,
+                :age_text, :description, :hierarchy_key, :paragraph_style,
+                :geomaterial, :geomaterial_confidence, :description_source,
+                :source_filereference_id, CAST(:source_locator AS jsonb), 1.0,
+                :schema_family
+            )
+        """), {
+            **{k: u.get(k) for k in (
+                "unit_code_raw", "unit_code_norm", "name", "full_name", "age_text",
+                "description", "hierarchy_key", "paragraph_style", "geomaterial",
+                "geomaterial_confidence")},
+            "dataset_id": dataset_id,
+            "description_source": family.description_source,
+            "source_filereference_id": ref_id,
+            "source_locator": json.dumps(u["source_locator"]),
+            "schema_family": family.name,
+        })
+
+
+# ---------------------------------------------------------------------------
+# Archives
+# ---------------------------------------------------------------------------
+
 def _download_from_s3(s3, bucket, key, dest_dir: Path) -> Path:
+    dest_dir.mkdir(parents=True, exist_ok=True)
     local = dest_dir / Path(key).name
     s3.download_file(bucket, key, str(local))
     return local
 
 
-def _maybe_unzip(path: Path, workdir: Path) -> Path:
-    if path.suffix.lower() != ".zip":
-        return path
-    out = workdir / (path.stem + "_unz")
-    out.mkdir()
-    with zipfile.ZipFile(path) as zf:
-        zf.extractall(out)
-    return out
+def _safe_extract(zf: zipfile.ZipFile, out: Path) -> None:
+    """Extract without escaping ``out``. Contents are data only, never run."""
+    total = sum(i.file_size for i in zf.infolist())
+    if total > MAX_UNCOMPRESSED_BYTES:
+        raise ValueError(f"archive expands to {total} bytes; refusing")
+    out = out.resolve()
+    for info in zf.infolist():
+        parts = PurePosixPath(info.filename.replace("\\", "/")).parts
+        if not parts or info.filename.startswith(("/", "\\")) or ".." in parts \
+                or re.match(r"^[A-Za-z]:", parts[0]):
+            log.warning("skipping unsafe archive member %r", info.filename)
+            continue
+        target = (out / Path(*parts)).resolve()
+        if out not in target.parents and target != out:
+            log.warning("skipping unsafe archive member %r", info.filename)
+            continue
+        if info.is_dir():
+            target.mkdir(parents=True, exist_ok=True)
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with zf.open(info) as src, open(target, "wb") as dst:
+            shutil.copyfileobj(src, dst)
 
 
-def _discover_vector_source(root: Path) -> Path | None:
-    """Return a path pyogrio can open for vector reads.
+_TAR_SUFFIXES = (".tar", ".tar.gz", ".tgz", ".tar.z", ".taz")
 
-    For file geodatabases, GDAL's OpenFileGDB driver wants the .gdb directory
-    itself, not a file inside. So directories with a .gdb suffix take priority.
+
+def _decompress_lzw(path: Path, dest: Path) -> None:
+    """Unix `compress` (.Z) files, common in 1990s USGS open-file reports.
+    Python's stdlib can't read LZW; gzip -d can."""
+    with open(dest, "wb") as out:
+        subprocess.run(["gzip", "-dc", str(path)], stdout=out, check=True)
+
+
+def _extract_tar(path: Path, out: Path) -> None:
+    """Expand a .tar / .tar.gz / .tgz / .tar.Z (LZW) archive into ``out``."""
+    tar_path = path
+    if path.name.lower().endswith((".tar.z", ".taz")):
+        tar_path = out.parent / (path.name + ".tar")
+        _decompress_lzw(path, tar_path)
+    with tarfile.open(tar_path) as tf:
+        total = sum(m.size for m in tf.getmembers())
+        if total > MAX_UNCOMPRESSED_BYTES:
+            raise ValueError(f"archive expands to {total} bytes; refusing")
+        # filter="data" rejects absolute paths, `..`, links out of the tree
+        # and device files; the archive is untrusted.
+        tf.extractall(out, filter="data")
+
+
+def expand_archive(path: Path, out: Path, depth: int = 1) -> Path:
+    """Expand ``path`` into ``out`` and recurse into nested zips.
+
+    Returns the root to inventory: ``out`` for archives, ``path`` itself for
+    plain files. Nested ``foo.zip`` lands next to itself as ``foo_unz/``.
+    Tarballs (including Unix-compressed ``.tar.Z``) are expanded too.
     """
-    if root.is_file():
-        if root.suffix.lower() in VECTOR_EXTS:
-            return root
-        return None
-
-    gdbs = [p for p in root.rglob("*.gdb") if p.is_dir()]
-    if gdbs:
-        return gdbs[0]
-
-    # Prefer richer formats first
-    for ext in (".gpkg", ".shp", ".geojson", ".json", ".kml", ".kmz", ".tab", ".e00"):
-        hits = sorted(root.rglob(f"*{ext}"))
-        if hits:
-            return hits[0]
-    return None
+    if path.is_file() and path.name.lower().endswith(_TAR_SUFFIXES):
+        out.mkdir(parents=True, exist_ok=True)
+        _extract_tar(path, out)
+    # Sniff content, not the suffix: S3 keys inherit URL names, and e.g. the
+    # AZGS collection endpoint serves a zip with no extension. KMZ/Office
+    # files are zips too, but not archives of GIS data.
+    elif path.is_dir() or path.suffix.lower() in NON_ARCHIVE_ZIPS \
+            or not zipfile.is_zipfile(path):
+        return path
+    else:
+        out.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(path) as zf:
+            _safe_extract(zf, out)
+    for nested in sorted(out.rglob("*")):
+        if nested.suffix.lower() != ".zip" or not nested.is_file():
+            continue
+        if depth >= MAX_ZIP_DEPTH:
+            log.info("not expanding %s: nested deeper than %d", nested.name, MAX_ZIP_DEPTH)
+            continue
+        try:
+            expand_archive(nested, nested.with_name(nested.stem + "_unz"), depth + 1)
+        except (zipfile.BadZipFile, ValueError) as e:
+            log.warning("nested archive %s unreadable: %s", nested.name, e)
+    return out
 
 
 def _is_raster_only(root: Path) -> bool:
@@ -147,49 +275,237 @@ def _is_raster_only(root: Path) -> bool:
     return all(p.suffix.lower() in RASTER_EXTS for p in files)
 
 
-def _read_all_layers(src: Path) -> gpd.GeoDataFrame:
-    layers = pyogrio.list_layers(src)
-    frames = []
-    # list_layers returns an ndarray of [name, geom_type] rows
-    for row in layers:
-        name = row[0] if hasattr(row, "__len__") else row
-        geom_type = row[1] if hasattr(row, "__len__") and len(row) > 1 else None
-        if geom_type is None or str(geom_type).lower() == "none":
+def _is_document(ref) -> bool:
+    ft = (ref.get("file_type") or "").lower().lstrip(".")
+    if not ft:
+        ft = Path((ref.get("url") or "").split("?")[0]).suffix.lower().lstrip(".")
+    return ft in DOCUMENT_TYPES
+
+
+# ---------------------------------------------------------------------------
+# CRS
+# ---------------------------------------------------------------------------
+
+_WKT = re.compile(r"<WKT>\s*((?:PROJCS|GEOGCS|PROJCRS|GEOGCRS)\[.*?)\s*</WKT>", re.S)
+_IDENT = re.compile(r'<identCode\s+code="(\d{4,6})"')
+
+
+def _datum(dn: str) -> str | None:
+    d = dn.lower()
+    if "1983" in d or "nad83" in d or "nad 83" in d:
+        return "nad83"
+    if "1927" in d or "nad27" in d or "nad 27" in d:
+        return "nad27"
+    if "wgs" in d and "84" in d:
+        return "wgs84"
+    return None
+
+
+def crs_from_metadata(xml_text: str) -> CRS | None:
+    """CRS from an ArcGIS .shp.xml (Esri WKT / identCode) or FGDC <spref>."""
+    t = html.unescape(xml_text)
+    m = _WKT.search(t)
+    if m:
+        try:
+            return CRS.from_wkt(m.group(1))
+        except Exception:
+            pass
+    m = _IDENT.search(t)
+    if m:
+        try:
+            return CRS.from_epsg(int(m.group(1)))
+        except Exception:
+            pass
+    spref = re.search(r"<spref>(.*?)</spref>", t, re.S | re.I)
+    if not spref:
+        return None
+    s = spref.group(1)
+    dn = re.search(r"<horizdn>(.*?)</horizdn>", s, re.S | re.I)
+    datum = _datum(dn.group(1)) if dn else None
+    zone = re.search(r"<utmzone>\s*(-?\d+)\s*</utmzone>", s, re.I)
+    if zone and datum:
+        z = int(zone.group(1))
+        if z < 0:
+            return None  # southern hemisphere: not in scope, don't guess
+        base = {"nad83": 26900, "nad27": 26700, "wgs84": 32600}[datum]
+        if (datum == "wgs84" and 1 <= z <= 60) or (datum != "wgs84" and 1 <= z <= 23):
+            return CRS.from_epsg(base + z)
+        return None
+    if re.search(r"<geograph\b", s, re.I) and not re.search(r"<planar>", s, re.I) and datum:
+        return CRS.from_epsg({"nad83": 4269, "nad27": 4267, "wgs84": 4326}[datum])
+    return None
+
+
+def recover_crs(layer: Layer, root: Path) -> tuple[CRS | None, str | None]:
+    """Look for a CRS in the layer's .shp.xml, then FGDC metadata in the archive.
+
+    Archive-wide metadata is only trusted if every file that states a CRS
+    agrees.
+    """
+    p = layer.path
+    if p.is_file():
+        for xml in (p.with_name(p.name + ".xml"), p.with_suffix(".xml")):
+            if xml.exists():
+                crs = crs_from_metadata(xml.read_text(errors="replace"))
+                if crs:
+                    return crs, xml.name
+    found: dict[str, tuple[CRS, str]] = {}
+    search = root if root.is_dir() else root.parent
+    for xml in sorted(search.rglob("*.xml")):
+        if any(part.lower().endswith(".gdb") for part in xml.parts):
             continue
-        gdf = gpd.read_file(src, layer=name, engine="pyogrio")
-        if gdf.empty or gdf.geometry.isna().all():
+        try:
+            crs = crs_from_metadata(xml.read_text(errors="replace"))
+        except Exception:
             continue
-        gdf = gdf.rename_geometry("geom") if gdf.geometry.name != "geom" else gdf
-        non_geom = [c for c in gdf.columns if c != "geom"]
-        # Collapse attribute columns into a single JSON 'attrs' blob to keep
-        # a stable parquet schema across heterogeneous layers. Unit-column
-        # promotion happens in step 6 against this stored attrs blob.
-        attrs = gdf[non_geom].astype(object).where(gdf[non_geom].notna(), None)
-        gdf = gpd.GeoDataFrame({
-            "source_layer": name,
-            "attrs": [json.dumps(r, default=str) for r in attrs.to_dict(orient="records")],
-            "geom": gdf.geometry.values,
-        }, geometry="geom", crs=gdf.crs)
-        frames.append(gdf)
-
-    if not frames:
-        raise ValueError("no non-empty geometry layers found")
-
-    # Unify CRS: reproject each to 4326; track the first source CRS seen.
-    src_crs = frames[0].crs
-    out = gpd.GeoDataFrame(
-        gpd.pd.concat([f.to_crs(4326) if f.crs else f.set_crs(4326, allow_override=True) for f in frames],
-                      ignore_index=True),
-        geometry="geom", crs="EPSG:4326",
-    )
-    out.attrs["source_crs"] = str(src_crs) if src_crs else None
-    return out
+        if crs:
+            found.setdefault(crs.to_wkt(), (crs, xml.name))
+    if len(found) == 1:
+        return next(iter(found.values()))
+    if len(found) > 1:
+        log.warning("metadata in archive disagrees on CRS (%s); not guessing",
+                    ", ".join(v[1] for v in found.values()))
+        return None, None
+    # FGDC metadata in indented-text form (`Metadata.txt`) or with a
+    # projection crs_from_metadata doesn't know (Oregon Lambert), e.g.
+    # DOGAMI GMS-112 (#33).
+    epsg = find_metadata_crs(search)
+    if epsg:
+        return CRS.from_epsg(epsg), "FGDC metadata"
+    return None, None
 
 
-def process_one(engine, s3, bucket) -> bool:
+def _crs_label(crs: CRS) -> str:
+    auth = crs.to_authority(min_confidence=70)
+    return f"{auth[0]}:{auth[1]}" if auth else (crs.name or "unknown")[:64]
+
+
+def _check_coordinates(gdf: gpd.GeoDataFrame, label: str) -> None:
+    """Fail when a geographic CRS is attached to projected-scale coordinates."""
+    if gdf.crs is None or not gdf.crs.is_geographic or gdf.empty:
+        return
+    minx, miny, maxx, maxy = gdf.total_bounds
+    if minx < -180.5 or maxx > 180.5 or miny < -90.5 or maxy > 90.5:
+        raise MissingCRS(
+            f"missing CRS: {label} is tagged {_crs_label(gdf.crs)} but its "
+            f"coordinates look projected (bounds {minx:.0f},{miny:.0f},{maxx:.0f},{maxy:.0f})"
+        )
+
+
+# ---------------------------------------------------------------------------
+# Reading
+# ---------------------------------------------------------------------------
+
+def read_layer(layer: Layer, root: Path) -> tuple[gpd.GeoDataFrame, CRS]:
+    gdf = gpd.read_file(layer.path, layer=layer.layer, engine="pyogrio")
+    if gdf.crs is None:
+        crs, where = recover_crs(layer, root)
+        if crs is None:
+            raise MissingCRS(
+                f"missing CRS: {layer.label()} has no .prj / spatial reference, "
+                "and no .shp.xml or FGDC spref states one"
+            )
+        log.info("CRS for %s recovered from %s: %s", layer.label(), where, _crs_label(crs))
+        gdf = gdf.set_crs(crs)
+    _check_coordinates(gdf, layer.label())
+    return gdf, gdf.crs
+
+
+def _to_feature_frame(gdf: gpd.GeoDataFrame, source_layer: str) -> gpd.GeoDataFrame:
+    gdf = gdf[gdf.geometry.notna() & ~gdf.geometry.is_empty]
+    gdf = gdf.rename_geometry("geom") if gdf.geometry.name != "geom" else gdf
+    non_geom = [c for c in gdf.columns if c != "geom"]
+    # Attribute columns collapse into a JSON 'attrs' blob to keep a stable
+    # parquet schema across datasets.
+    attrs = gdf[non_geom].astype(object).where(gdf[non_geom].notna(), None)
+    return gpd.GeoDataFrame({
+        "source_layer": source_layer,
+        "attrs": [json.dumps(r, default=str) for r in attrs.to_dict(orient="records")],
+        "geom": gdf.geometry.values,
+    }, geometry="geom", crs=gdf.crs)
+
+
+@dataclass
+class IngestResult:
+    features: gpd.GeoDataFrame      # EPSG:4326
+    selection: Selection
+    units: list[dict]
+    source_crs: str
+    unit_column: str | None
+    origin: object                  # FileReference row (or None for --local)
+    root: Path
+
+
+def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
+                   with_contacts: bool = False) -> IngestResult:
+    """Inventory expanded roots, select layers, read features and units.
+
+    ``sources`` is a list of ``(origin, expanded_root)``. Raises
+    NoVectorSource, UnsupportedFormat or MissingCRS.
+    """
+    groups = []
+    unsupported: UnsupportedFormat | None = None
+    roots: dict[int, Path] = {}
+    for origin, root in sources:
+        if _is_raster_only(root):
+            continue
+        try:
+            gs = detect_schema.inventory(root, workdir)
+        except UnsupportedFormat as e:
+            unsupported = e
+            continue
+        for g in gs:
+            g.origin = origin
+            roots[id(g)] = root
+        groups.extend(gs)
+
+    sel = detect_schema.select(groups, with_contacts=with_contacts)
+    if sel is None:
+        if unsupported:
+            raise unsupported
+        raise NoVectorSource("no vector-readable map-unit layer found among refs")
+
+    root = roots[id(sel.group)]
+    fam = sel.family
+    log.info("selected family=%s container=%s polygon=%s table=%s",
+             fam.name if fam else None, sel.group.path.name, sel.polygon.label(),
+             sel.unit_table.label() if sel.unit_table else None)
+
+    gdf, crs = read_layer(sel.polygon, root)
+    frames = [_to_feature_frame(gdf, sel.polygon.name).to_crs(4326)]
+    if sel.contacts is not None:
+        try:
+            cgdf, _ = read_layer(sel.contacts, root)
+            frames.append(_to_feature_frame(cgdf, sel.contacts.name).to_crs(4326))
+        except MissingCRS as e:
+            log.warning("dropping contacts layer: %s", e)
+    features = gpd.GeoDataFrame(pd.concat(frames, ignore_index=True),
+                                geometry="geom", crs="EPSG:4326")
+    if features.empty:
+        raise NoVectorSource(f"{sel.polygon.label()} has no non-empty geometries")
+
+    units: list[dict] = []
+    if fam and sel.unit_table is not None:
+        units = read_dmu.read_units(sel.unit_table, fam, root)
+
+    unit_column = None
+    if fam and fam.unit_column:
+        unit_column = next((f for f in sel.polygon.fields
+                            if f.lower() == fam.unit_column.lower()), None)
+
+    return IngestResult(features=features, selection=sel, units=units,
+                        source_crs=_crs_label(crs), unit_column=unit_column,
+                        origin=sel.group.origin, root=root)
+
+
+# ---------------------------------------------------------------------------
+# Queue worker
+# ---------------------------------------------------------------------------
+
+def process_one(engine, s3, bucket, with_contacts: bool = False) -> bool:
     with engine.begin() as conn:
         row = conn.execute(text("""
-            SELECT id, attempts
+            SELECT id, source_page_id, attempts
               FROM dataset
              WHERE status = 'pending'
              ORDER BY created_at
@@ -198,7 +514,7 @@ def process_one(engine, s3, bucket) -> bool:
         """)).fetchone()
         if not row:
             return False
-        dataset_id, attempts = row
+        dataset_id, page_id, attempts = row
         conn.execute(text("""
             UPDATE dataset
                SET attempts = attempts + 1,
@@ -208,57 +524,44 @@ def process_one(engine, s3, bucket) -> bool:
         attempts += 1
         refs = _find_filereferences(conn, dataset_id)
 
+    refs = [r for r in refs if not _is_document(r)]
     if not refs:
         with engine.begin() as conn:
             _mark(conn, dataset_id, status="skipped",
-                  last_error="no downloaded filereference rows linked from seed page",
-                  classification="other")
+                  last_error="no downloaded non-document filereference for dataset")
         log.info("skipped %s: no files", dataset_id)
         return True
 
     workdir = Path(tempfile.mkdtemp(prefix="ingest_"))
     try:
-        chosen = None
-        for ref in refs:
+        sources = []
+        for i, ref in enumerate(refs):
             try:
-                local = _download_from_s3(s3, bucket, ref["storage_key"], workdir)
-                expanded = _maybe_unzip(local, workdir)
-
-                if _is_raster_only(expanded):
-                    continue
-
-                src = _discover_vector_source(expanded)
-                if src is None:
-                    continue
-
-                chosen = (ref, src)
-                break
+                local = _download_from_s3(s3, bucket, ref["storage_key"], workdir / f"dl_{i}")
+                sources.append((ref, expand_archive(local, workdir / f"ref_{i}")))
             except Exception as e:
                 log.warning("ref %s unreadable: %s", ref["id"], e)
-                continue
 
-        if chosen is None:
+        try:
+            res = ingest_sources(sources, workdir, with_contacts=with_contacts)
+        except NoVectorSource as e:
             with engine.begin() as conn:
-                _mark(conn, dataset_id, status="skipped",
-                      last_error="no vector-readable file found among refs")
-            log.info("skipped %s: no vector source", dataset_id)
+                _mark(conn, dataset_id, status="skipped", last_error=str(e))
+            log.info("skipped %s: %s", dataset_id, e)
             return True
 
-        ref, src = chosen
-        log.info("ingesting dataset=%s ref=%s src=%s", dataset_id, ref["id"], src.name)
-
-        gdf = _read_all_layers(src)
-        minx, miny, maxx, maxy = gdf.total_bounds
-        feature_count = len(gdf)
-        source_crs = gdf.attrs.get("source_crs")
+        ref = res.origin
+        minx, miny, maxx, maxy = res.features.total_bounds
+        feature_count = len(res.features)
 
         parquet_local = workdir / "part.parquet"
-        gdf.to_parquet(parquet_local, index=False, compression="zstd")
-
+        res.features.to_parquet(parquet_local, index=False, compression="zstd")
         s3_key = f"features/dataset_id={dataset_id}/part.parquet"
         s3.upload_file(str(parquet_local), bucket, s3_key)
-        log.info("uploaded s3://%s/%s (%d features)", bucket, s3_key, feature_count)
+        log.info("uploaded s3://%s/%s (%d features, %d units)",
+                 bucket, s3_key, feature_count, len(res.units))
 
+        fam = res.selection.family
         with engine.begin() as conn:
             _mark(
                 conn, dataset_id,
@@ -266,13 +569,28 @@ def process_one(engine, s3, bucket) -> bool:
                 bbox_minx=float(minx), bbox_miny=float(miny),
                 bbox_maxx=float(maxx), bbox_maxy=float(maxy),
                 feature_count=int(feature_count),
-                source_crs=source_crs,
+                source_crs=res.source_crs,
                 s3_feature_key=s3_key,
+                schema_family=fam.name if fam else None,
                 ingested_at=datetime.now(timezone.utc),
                 last_error=None,
             )
+            if res.unit_column:
+                # Don't clobber a hand-tagged column (tag_unit_columns --review).
+                conn.execute(text("""
+                    UPDATE dataset SET unit_column = COALESCE(unit_column, :u)
+                     WHERE id = :id
+                """), {"u": res.unit_column, "id": dataset_id})
+            if fam and fam.description_source and res.units:
+                _write_map_units(conn, dataset_id, ref["id"], fam, res.units)
         return True
 
+    except (MissingCRS, UnsupportedFormat) as e:
+        # Deterministic: retrying won't help.
+        log.warning("failed dataset=%s: %s", dataset_id, e)
+        with engine.begin() as conn:
+            _mark_failed(conn, dataset_id, e, attempts, final=True)
+        return True
     except Exception as e:
         log.warning("failed dataset=%s: %s", dataset_id, e)
         with engine.begin() as conn:
@@ -282,7 +600,47 @@ def process_one(engine, s3, bucket) -> bool:
         shutil.rmtree(workdir, ignore_errors=True)
 
 
+def ingest_local(paths: list[Path], with_contacts: bool = False) -> IngestResult:
+    """Dry run on local archives/files: no DB, no S3."""
+    workdir = Path(tempfile.mkdtemp(prefix="ingest_local_"))
+    try:
+        sources = [(str(p), expand_archive(Path(p), workdir / f"ref_{i}"))
+                   for i, p in enumerate(paths)]
+        return ingest_sources(sources, workdir, with_contacts=with_contacts)
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
+def _print_local(res: IngestResult) -> None:
+    sel = res.selection
+    layers = res.features["source_layer"].value_counts().to_dict()
+    print(json.dumps({
+        "origin": res.origin,
+        "schema_family": sel.family.name if sel.family else None,
+        "container": f"{sel.group.kind}:{sel.group.path.name}",
+        "polygon_layer": sel.polygon.label(),
+        "unit_table": sel.unit_table.label() if sel.unit_table else None,
+        "unit_column": res.unit_column,
+        "source_crs": res.source_crs,
+        "features_by_layer": layers,
+        "bbox": [round(float(v), 6) for v in res.features.total_bounds],
+        "map_unit_rows": len(res.units),
+        "map_unit_headings": sum(1 for u in res.units if u["unit_code_norm"] is None),
+    }, indent=2))
+
+
 def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--with-contacts", action="store_true",
+                    help="also ingest the ContactsAndFaults line layer")
+    ap.add_argument("--local", nargs="+", type=Path, metavar="PATH",
+                    help="dry run on local archives (one publication); no DB/S3")
+    args = ap.parse_args()
+
+    if args.local:
+        _print_local(ingest_local(args.local, with_contacts=args.with_contacts))
+        return
+
     connection = os.getenv("CONNECTION_STRING")
     bucket = os.getenv("BUCKET_NAME")
     profile = os.getenv("AWS_PROFILE")
@@ -294,7 +652,7 @@ def main():
     engine = create_engine(connection)
 
     processed = 0
-    while process_one(engine, s3, bucket):
+    while process_one(engine, s3, bucket, with_contacts=args.with_contacts):
         processed += 1
     log.info("done. processed=%d", processed)
 
