@@ -23,6 +23,7 @@ import uuid
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
+from ngmdb.resolvers.arcgis_item import ArcGISItemResolver
 from ngmdb.resolvers.arcgis_rest import ArcGISRestResolver
 from ngmdb.resolvers.azgs import AZGSResolver
 from ngmdb.resolvers.catalog import SeedRecord
@@ -36,6 +37,7 @@ from ngmdb.resolvers.nps_datastore import NpsDataStoreResolver
 from ngmdb.resolvers.ogs import OgsOgqCatalogResolver, OgsOgqFileResolver
 from ngmdb.resolvers.scgs import SCGSPublicationsCatalogResolver
 from ngmdb.resolvers.sciencebase import ScienceBaseResolver
+from ngmdb.resolvers.unobtainable import UnobtainableResolver
 
 
 load_dotenv()
@@ -46,9 +48,13 @@ log = logging.getLogger("resolve_links")
 
 # Ordered: first matching resolver wins. More specific hosts go first;
 # DirectFileResolver is last because it's the cheapest to match.
+# UnobtainableResolver comes first so its known dead ends never reach a
+# network fetch.
 # Handle.net is handled separately (see resolve_once) — it redirects
 # into one of these other hosts.
 RESOLVERS = [
+    UnobtainableResolver(),
+    ArcGISItemResolver(),
     ArcGISRestResolver(),
     ScienceBaseResolver(),
     AZGSResolver(),
@@ -100,9 +106,11 @@ def insert_file_reference(conn, page_id, candidate):
     conn.execute(
         text("""
             INSERT INTO filereference
-                (id, url, source_page_id, file_type, resolver, catalog_key, status)
+                (id, url, source_page_id, file_type, resolver, catalog_key,
+                 status, last_error)
             VALUES
-                (:id, :url, :page_id, :file_type, :resolver, :catalog_key, 'pending')
+                (:id, :url, :page_id, :file_type, :resolver, :catalog_key,
+                 :status, :reason)
             ON CONFLICT (url) DO NOTHING
         """),
         {
@@ -112,6 +120,8 @@ def insert_file_reference(conn, page_id, candidate):
             "file_type": candidate.file_type,
             "resolver": candidate.resolver,
             "catalog_key": candidate.catalog_key,
+            "status": candidate.status,
+            "reason": candidate.reason,
         },
     )
 
