@@ -1,81 +1,145 @@
-# Define your item pipelines here
-#
-# Don't forget to add your pipeline to the ITEM_PIPELINES setting
-# See: https://docs.scrapy.org/en/latest/topics/item-pipeline.html
+"""Item pipelines that persist crawled NGMDB pages to the real schema.
 
+Tables written to (all defined in schema.sql):
+    page, metadata, link, filereference
 
-# useful for handling different item types with a single interface
-from itemadapter import ItemAdapter
-import re
+Unresolved outbound links are stored as shell Page rows + a Link edge so
+that the resolver stage can later pick them up and promote them to
+FileReference rows.
+"""
+
 import uuid
-from datetime import datetime
+
+from itemadapter import ItemAdapter
 from sqlalchemy import create_engine, text
 
 
-class NgmdbPipeline:
-    def process_item(self, item, spider):
-        # Log missing downloads
-        if not item.get("has_download"):
-            spider.logger.info(f"No data available for {item['publication_url']}")
+# Metadata keys written to the `metadata` table, pulled straight from the
+# parsed NgmdbItem fields. Extend this list when the parser learns new
+# fields.
+_METADATA_FIELDS = (
+    "title",
+    "authors",
+    "publisher",
+    "series",
+    "publication_date",
+    "map_scale",
+    "cross_section",
+)
 
-        # Save or process the item as needed
-        return item
 
-
-class SaveFilesPipeline:
-    def __init__(self, db_uri, crawl_uuid):
+class NgmdbDbPipeline:
+    def __init__(self, db_uri, crawl_run_id):
         self.db_uri = db_uri
-        self.crawl_uuid = crawl_uuid
+        self.crawl_run_id = crawl_run_id
 
     @classmethod
     def from_crawler(cls, crawler):
         return cls(
             db_uri=crawler.settings.get("DATABASE_URL"),
-            crawl_uuid=crawler.settings.get("CRAWL_RUN_ID")
+            crawl_run_id=crawler.settings.get("CRAWL_RUN_ID"),
         )
 
     def open_spider(self, spider):
-        try:
-            self.engine = create_engine(self.db_uri)
-            spider.logger.info("[PIPELINE] DB connection opened")
-        except Exception as e:
-            spider.logger.info(f"[PIPELINE ERROR] {e}")
+        self.engine = create_engine(self.db_uri)
+        spider.logger.info("[PIPELINE] DB connection opened")
 
     def process_item(self, item, spider):
-        # Assume item["files"] is a list of dicts
-        page_id = item.get("url")
+        adapter = ItemAdapter(item)
+        source_url = adapter.get("source_url") or adapter.get("url")
+        if not source_url:
+            spider.logger.warning("[PIPELINE] item has no source_url, skipping")
+            return item
+
+        title = adapter.get("title")
+
         with self.engine.begin() as conn:
-            for file_obj in item.get("external_links", []):
-                link_url = file_obj.get("url")
-                isFile = None
-                file_type = None
+            page_id = _upsert_page(
+                conn,
+                url=source_url,
+                title=title,
+                crawl_run_id=self.crawl_run_id,
+                is_seed=True,
+            )
 
-                file_endings = ('.pdf', '.zip', '.tif', '.shp')
-                matched_ending = next((fe for fe in file_endings if link_url.lower().endswith(fe)), None)
-                if matched_ending:
-                    isFile = True
-                    file_type = matched_ending[1:]
+            for field in _METADATA_FIELDS:
+                value = adapter.get(field)
+                if value is None:
+                    continue
+                if isinstance(value, list):
+                    value = ", ".join(str(v) for v in value)
+                _upsert_metadata(conn, page_id, field, str(value))
 
-                if "gems_download" in link_url:
-                    isFile = True
-                    file_type = "GeMS Geodatabase"
-
-                try:
-                    stmt = text("""
-                        INSERT INTO ngmdb_item_xlink (xlink_uuid, ngmdb_item_fk, link_url, link_label, crawl_uuid, is_file, file_type)
-                        VALUES (:id, :page_id, :url, :link_label, :crawl_uuid, :is_file, :file_type)
-                    """)
-                    conn.execute(stmt, {
-                        "id": str(uuid.uuid4()),
-                        "page_id": int(page_id),
-                        "url": file_obj.get("url"),
-                        "link_label": file_obj.get("label"),
-                        "crawl_uuid": self.crawl_uuid,
-                        "is_file": isFile,
-                        "file_type": file_type
-                    })
-                    spider.logger.info(f"[PIPELINE] Inserted: {page_id}")
-                except Exception as e:
-                    spider.logger.info(f"[PIPELINE ERROR] Insert failed for {page_id}: {e}")
+            for link_obj in adapter.get("external_links") or []:
+                link_url = link_obj.get("url")
+                if not link_url:
+                    continue
+                dest_id = _upsert_page(
+                    conn,
+                    url=link_url,
+                    title=None,
+                    crawl_run_id=self.crawl_run_id,
+                    is_seed=False,
+                )
+                _upsert_link(
+                    conn,
+                    source_page_id=page_id,
+                    destination_page_id=dest_id,
+                    anchor_text=link_obj.get("label"),
+                )
 
         return item
+
+
+def _upsert_page(conn, *, url, title, crawl_run_id, is_seed):
+    row = conn.execute(
+        text("""
+            INSERT INTO page (id, url, title, crawl_run_id, is_seed)
+            VALUES (:id, :url, :title, :crawl_run_id, :is_seed)
+            ON CONFLICT (url) DO UPDATE
+                SET title = COALESCE(EXCLUDED.title, page.title),
+                    updated_at = NOW()
+            RETURNING id
+        """),
+        {
+            "id": str(uuid.uuid4()),
+            "url": url,
+            "title": title,
+            "crawl_run_id": crawl_run_id,
+            "is_seed": is_seed,
+        },
+    ).fetchone()
+    return row[0]
+
+
+def _upsert_metadata(conn, page_id, key, value):
+    conn.execute(
+        text("""
+            INSERT INTO metadata (id, page_id, key, value)
+            VALUES (:id, :page_id, :key, :value)
+            ON CONFLICT (page_id, key) DO UPDATE
+                SET value = EXCLUDED.value
+        """),
+        {
+            "id": str(uuid.uuid4()),
+            "page_id": page_id,
+            "key": key,
+            "value": value,
+        },
+    )
+
+
+def _upsert_link(conn, *, source_page_id, destination_page_id, anchor_text):
+    conn.execute(
+        text("""
+            INSERT INTO link (id, source_page_id, destination_page_id, anchor_text)
+            VALUES (:id, :src, :dst, :anchor)
+            ON CONFLICT (source_page_id, destination_page_id) DO NOTHING
+        """),
+        {
+            "id": str(uuid.uuid4()),
+            "src": source_page_id,
+            "dst": destination_page_id,
+            "anchor": (anchor_text or "")[:512] or None,
+        },
+    )
