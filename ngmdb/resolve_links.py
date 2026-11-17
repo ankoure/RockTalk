@@ -49,6 +49,7 @@ from ngmdb.resolvers.sdgs import SdgsResolver
 from ngmdb.resolvers.ugs import UgsPubsResolver
 from ngmdb.resolvers.unobtainable import UnobtainableResolver
 from ngmdb.resolvers.va_energy_store import VaEnergyStoreResolver
+from ngmdb.resolvers.vermont import VermontResolver
 from ngmdb.resolvers.wgnhs import WgnhsResolver
 
 
@@ -86,6 +87,7 @@ RESOLVERS = [
     # Dead www.sdgs.usd.edu links -> sddenr.net; must precede DirectFile.
     SdgsResolver(),
     IsgsResolver(),
+    VermontResolver(),
     DirectFileResolver(),
     GenericHtmlResolver(),
 ]
