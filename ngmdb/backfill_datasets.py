@@ -1,8 +1,8 @@
-"""Backfill the Dataset catalog from Page + Metadata.
+"""Backfill the Dataset catalog from Page + Metadata (+ ngmdb_item).
 
-Creates one Dataset row per Page that has fact-page metadata, pivoting the
-key/value Metadata rows into typed columns. Spatial columns are left NULL
-for the ingester to populate.
+Creates one Dataset row per seed fact page, pivoting the key/value Metadata
+rows into typed columns and filling any gaps from the matching ngmdb_item
+catalog record. Spatial columns are left NULL for the ingester to populate.
 
 Idempotent: re-runs skip pages that already have a backfill row
 (source_layer IS NULL). Ingester-produced sibling rows (source_layer IS NOT
@@ -49,21 +49,39 @@ def classify(title: str | None, series: str | None) -> str:
     return "other"
 
 
+# One row per seed fact page. Fields come from the parsed fact page
+# (`metadata`) when present and fall back to the catalog API record in
+# `ngmdb_item`, which is populated for every seeded page. This keeps the
+# backfill working even if the fact-page parser misses a field.
 SELECT_PAGES = """
+WITH parsed AS (
+    SELECT
+        m.page_id,
+        MAX(CASE WHEN m.key = 'title'            THEN m.value END) AS title,
+        MAX(CASE WHEN m.key = 'authors'          THEN m.value END) AS authors,
+        MAX(CASE WHEN m.key = 'publisher'        THEN m.value END) AS publisher,
+        MAX(CASE WHEN m.key = 'series'           THEN m.value END) AS series,
+        MAX(CASE WHEN m.key = 'publication_date' THEN m.value END) AS publication_date,
+        MAX(CASE WHEN m.key = 'map_scale'        THEN m.value END) AS map_scale
+    FROM metadata m
+    WHERE m.key = ANY(:keys)
+    GROUP BY m.page_id
+)
 SELECT
     p.id   AS page_id,
     p.url  AS page_url,
-    MAX(CASE WHEN m.key = 'title'            THEN m.value END) AS title,
-    MAX(CASE WHEN m.key = 'authors'          THEN m.value END) AS authors,
-    MAX(CASE WHEN m.key = 'publisher'        THEN m.value END) AS publisher,
-    MAX(CASE WHEN m.key = 'series'           THEN m.value END) AS series,
-    MAX(CASE WHEN m.key = 'publication_date' THEN m.value END) AS publication_date,
-    MAX(CASE WHEN m.key = 'map_scale'        THEN m.value END) AS map_scale
+    COALESCE(md.title,            i.title)                  AS title,
+    COALESCE(md.authors,          i.authors)                AS authors,
+    COALESCE(md.publisher,        i.publisher)              AS publisher,
+    COALESCE(md.series,           i.series)                 AS series,
+    COALESCE(md.publication_date, i.publication_year::text) AS publication_date,
+    COALESCE(md.map_scale,        i.map_scale)              AS map_scale
 FROM page p
-JOIN metadata m ON m.page_id = p.id
-WHERE m.key = ANY(:keys)
-GROUP BY p.id, p.url
-HAVING MAX(CASE WHEN m.key = 'title' THEN m.value END) IS NOT NULL
+LEFT JOIN parsed md ON md.page_id = p.id
+LEFT JOIN ngmdb_item i
+       ON p.url = 'https://ngmdb.usgs.gov/Prodesc/proddesc_' || i.ngmdb_id || '.htm'
+WHERE (p.is_seed OR md.page_id IS NOT NULL)
+  AND COALESCE(md.title, i.title) IS NOT NULL
 """
 
 
