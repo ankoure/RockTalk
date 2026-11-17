@@ -1,0 +1,1213 @@
+[
+ {
+  "ngmdb_id": 63084,
+  "title": "Geologic map of the Monterey 30' x 60' quadrangle and adjacent areas, California",
+  "series": "Regional Geologic Map RGM-1",
+  "year": 2002,
+  "scale": "1:100,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/rgm/maps"
+  ]
+ },
+ {
+  "ngmdb_id": 71051,
+  "title": "Geologic map of the Lake Tahoe basin, California and Nevada",
+  "series": "Regional Geologic Map RGM-4",
+  "year": 2005,
+  "scale": "1:100,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/rgm/maps"
+  ]
+ },
+ {
+  "ngmdb_id": 78361,
+  "title": "Geologic map of the Yountville 7.5-minute quadrangle, Napa County, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-05-02",
+  "year": 2005,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 78362,
+  "title": "Geologic map of the Two Rock 7.5-minute quadrangle, Sonoma County, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-03-03",
+  "year": 2003,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 78363,
+  "title": "Geologic map of the Cotati 7.5-minute quadrangle, Sonoma County, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-03-01",
+  "year": 2003,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 78364,
+  "title": "Geologic map of the Glen Ellen 7.5-minute quadrangle, Sonoma County, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-03-02",
+  "year": 2003,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 78366,
+  "title": "Geologic map of the Napa 7.5-minute quadrangle, Napa County, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-04-02",
+  "year": 2004,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 78368,
+  "title": "Geologic map of the Fairfield North 7.5-minute quadrangle, Solano and Napa counties, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-06-02",
+  "year": 2006,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 78370,
+  "title": "Geologic map of the Petaluma River 7.5-minute quadrangle, Marin and Sonoma counties, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-02-04",
+  "year": 2002,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 78371,
+  "title": "Geologic map of the Sears Point 7.5-minute quadrangle, Sonoma, Solano and Napa counties, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-02-05",
+  "year": 2002,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 78373,
+  "title": "Geologic map of the Novato 7.5-minute quadrangle, Marin and Sonoma counties, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-02-02",
+  "year": 2002,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 78374,
+  "title": "Geologic map of the White Ledge Peak 7.5-minute quadrangle, Santa Barbara and Ventura counties, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-04-07",
+  "year": 2004,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 78376,
+  "title": "Geologic map of the Ojai 7.5-minute quadrangle, Ventura County, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-05-03",
+  "year": 2005,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 78377,
+  "title": "Geologic map of the Santa Paula Peak 7.5-minute quadrangle, Ventura County, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-05-04",
+  "year": 2005,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 78378,
+  "title": "Geologic map of the Pitas Point 7.5-minute quadrangle, Ventura County, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-03-05",
+  "year": 2003,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 78379,
+  "title": "Geologic map of the Ventura 7.5-minute quadrangle, Ventura County, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-03-07",
+  "year": 2003,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 78380,
+  "title": "Geologic map of the Saticoy 7.5-minute quadrangle, Ventura County, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-04-06",
+  "year": 2004,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 78381,
+  "title": "Geologic map of the Santa Paula 7.5-minute quadrangle, Ventura County, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-04-05",
+  "year": 2004,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 78382,
+  "title": "Geologic map of the Oxnard 7.5-minute quadrangle, Ventura County, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-03-04",
+  "year": 2003,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 78383,
+  "title": "Geologic map of the Camarillo 7.5-minute quadrangle, Ventura County, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-04-04",
+  "year": 2003,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 78384,
+  "title": "Geologic map of the Point Mugu 7.5-minute quadrangle, Ventura County, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-03-06",
+  "year": 2003,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 78447,
+  "title": "Geologic map of the Dana Point 7.5-minute quadrangle, Orange County, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-99-02",
+  "year": 1999,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 78448,
+  "title": "Geologic map of the San Clemente 7.5-minute quadrangle, Orange and San Diego counties, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-99-04",
+  "year": 1999,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 78449,
+  "title": "Geologic map of the Margarita Peak 7.5-minute quadrangle, San Diego County, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-01-02",
+  "year": 2001,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 78450,
+  "title": "Geologic map of the Fallbrook 7.5-minute quadrangle, San Diego and Riverside counties, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-00-02",
+  "year": 2000,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 78451,
+  "title": "Geologic map of the Temecula 7.5-minute quadrangle, San Diego and Riverside counties, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-00-05",
+  "year": 2000,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 78452,
+  "title": "Geologic map of the Pechanga 7.5-minute quadrangle, San Diego and Riverside counties, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-00-04",
+  "year": 2000,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 78453,
+  "title": "Geologic map of the Vail Lake 7.5-minute quadrangle, San Diego and Riverside counties, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-03-09",
+  "year": 2003,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 78454,
+  "title": "Geologic map of the Aguanga 7.5-minute quadrangle, San Diego and Riverside counties, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-03-08",
+  "year": 2003,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 78455,
+  "title": "Geologic map of the San Onofre Bluff 7.5-minute quadrangle, San Diego County, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-99-05",
+  "year": 1999,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 78456,
+  "title": "Geologic map of the Las Pulgas Canyon 7.5-minute quadrangle, San Diego County, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-01-01",
+  "year": 2001,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 78457,
+  "title": "Geologic map of the Morro Hill 7.5-minute quadrangle, San Diego County, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-01-03",
+  "year": 2001,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 78458,
+  "title": "Geologic map of the Bonsall 7.5-minute quadrangle, San Diego County, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-00-01",
+  "year": 2000,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 78459,
+  "title": "Geologic map of the Pala 7.5-minute quadrangle, San Diego County, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-00-03",
+  "year": 2000,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 78460,
+  "title": "Geologic map of the Valley Center 7.5-minute quadrangle, San Diego County, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-99-06",
+  "year": 1999,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 78461,
+  "title": "Geologic map of the Escondido 7.5-minute quadrangle, San Diego County, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-99-03",
+  "year": 1999,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 78655,
+  "title": "Geologic map of the San Vicente Reservoir 7.5-minute quadrangle, San Diego County, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-02-09",
+  "year": 2002,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 78656,
+  "title": "Geologic map of the El Cajon 7.5-minute quadrangle, San Diego County, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-02-06",
+  "year": 2002,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 78657,
+  "title": "Geologic map of the Jamul Mountains 7.5-minute quadrangle, San Diego County, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-02-07",
+  "year": 2002,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 78658,
+  "title": "Geologic map of the Otay Mesa 7.5-minute quadrangle, San Diego County, California: A digital database.",
+  "series": "Preliminary Geologic Map PGM-02-08",
+  "year": 2002,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 82677,
+  "title": "Geologic map of the Rutherford 7.5-minute quadrangle, Sonoma and Napa counties, California: A digital database",
+  "series": "Preliminary Geologic Map PGM-05-01",
+  "year": 2005,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 82679,
+  "title": "Geologic map of the Oceanside 30' x 60' quadrangle and adjacent areas, California",
+  "series": "Regional Geologic Map RGM-2",
+  "year": 2007,
+  "scale": "1:100,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/rgm/maps"
+  ]
+ },
+ {
+  "ngmdb_id": 84173,
+  "title": "Geologic map of the San Diego 30' x 60' quadrangle, California",
+  "series": "Regional Geologic Map RGM-3",
+  "year": 2008,
+  "scale": "1:100,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/rgm/maps"
+  ]
+ },
+ {
+  "ngmdb_id": 84268,
+  "title": "Geologic map of the Apple Valley North 7.5-minute quadrangle, San Bernardino County, California: A digital database",
+  "series": "Preliminary Geologic Map PGM-07-03",
+  "year": 2007,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 84269,
+  "title": "Geologic map of the San Pasqual 7.5-minute quadrangle, San Diego County, California: A digital database",
+  "series": "Preliminary Geologic Map PGM-07-04",
+  "year": 2007,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 84270,
+  "title": "Geologic map of the Kenwood 7.5-minute quadrangle, Sonoma and Napa counties, California: A digital database",
+  "series": "Preliminary Geologic Map PGM-07-01",
+  "year": 2007,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 84271,
+  "title": "Geologic map of the Mt. Vaca 7.5-minute quadrangle, Solano, Napa, and Yolo counties, California: A digital database",
+  "series": "Preliminary Geologic Map PGM-07-02",
+  "year": 2007,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 84273,
+  "title": "Geologic map of the Valley Ford 7.5-minute quadrangle, Sonoma and Marin counties, California: A digital database",
+  "series": "Preliminary Geologic Map PGM-08-02",
+  "year": 2008,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 84274,
+  "title": "Geologic map of the Ramona 7.5-minute quadrangle, San Diego County, California: A digital database",
+  "series": "Preliminary Geologic Map PGM-06-04.2007",
+  "year": 2007,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 84275,
+  "title": "Geologic map of the Victorville 7.5-minute quadrangle, San Bernardino County, California: A digital database",
+  "series": "Preliminary Geologic Map PGM-08-03",
+  "year": 2008,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 87141,
+  "title": "Geologic map of the Camp Meeker 7.5' quadrangle, Sonoma County, California: A digital database",
+  "series": "Preliminary Geologic Map PGM-09-01",
+  "year": 2009,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 87142,
+  "title": "Preliminary geologic map of the Ritter Ridge 7.5' quadrangle, Los Angeles County, California: A digital database",
+  "series": "Preliminary Geologic Map PGM-09-02",
+  "year": 2009,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 87143,
+  "title": "Geologic map of the Morro Bay South 7.5' quadrangle, San Luis Obispo County, California: A digital database",
+  "series": "Preliminary Geologic Map PGM-09-03",
+  "year": 2009,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 94515,
+  "title": "Geologic map of the Del Sur 7.5' quadrangle, Los Angeles County, California: A digital database",
+  "series": "Preliminary Geologic Map PGM-10-02",
+  "year": 2010,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 94516,
+  "title": "Geologic map of the San Luis Obispo 7.5' quadrangle, San Luis Obispo County, California: A digital database",
+  "series": "Preliminary Geologic Map PGM-10-04",
+  "year": 2010,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 94517,
+  "title": "Geologic map of the Lancaster West 7.5' quadrangle, Los Angeles County, California: A digital database",
+  "series": "Preliminary Geologic Map PGM-10-03",
+  "year": 2010,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 94518,
+  "title": "Geologic map of the Jimtown 7.5' quadrangle, Sonoma County, California: A digital database",
+  "series": "Preliminary Geologic Map PGM-10-01",
+  "year": 2010,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 96040,
+  "title": "Preliminary geologic map of the Healdsburg 7.5' quadrangle, Sonoma County, California: A digital database",
+  "series": "Preliminary Geologic Map PGM-11-01",
+  "year": 2011,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 96093,
+  "title": "Preliminary Geologic map of the Lake Hughes 7.5' quadrangle, Los Angeles County, California: A digital database",
+  "series": "Preliminary Geologic Map PGM-11-03",
+  "year": 2011,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 96094,
+  "title": "Preliminary Geologic map of the Fairmont Butte 7.5' quadrangle, Los Angeles County, California: A digital database",
+  "series": "Preliminary Geologic Map PGM-11-02",
+  "year": 2011,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 96095,
+  "title": "Preliminary Geologic map of the Lancaster East 7.5' quadrangle, Los Angeles County, California: A digital database",
+  "series": "Preliminary Geologic Map PGM-11-04",
+  "year": 2011,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 96096,
+  "title": "Preliminary Geologic map of the Pismo Beach 7.5' quadrangle, San Luis Obispo County, California: A digital database",
+  "series": "Preliminary Geologic Map PGM-11-05",
+  "year": 2011,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 96750,
+  "title": "Geologic map of California",
+  "series": "Geologic Data Map GDM-2.2010",
+  "year": 2010,
+  "scale": "1:750,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications",
+   "https://www.conservation.ca.gov/cgs/about/history"
+  ]
+ },
+ {
+  "ngmdb_id": 97577,
+  "title": "Preliminary geologic map of the Sleepy Valley 7.5' quadrangle, Los Angeles County, California: a digital database",
+  "series": "Preliminary Geologic Map PGM-12-03",
+  "year": 2012,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 97578,
+  "title": "Preliminary geologic map of the Atascadero 7.5' quadrangle, San Luis Obispo County, California: a digital database",
+  "series": "Preliminary Geologic Map PGM-12-04",
+  "year": 2012,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 97579,
+  "title": "Preliminary geologic map of the Little Buttes 7.5' quadrangle, Los Angeles and Kern Counties, California: a digital database",
+  "series": "Preliminary Geologic Map PGM-12-02",
+  "year": 2012,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 97624,
+  "title": "Preliminary geologic map of the Geyserville 7.5' quadrangle, Sonoma County, California: A digital database",
+  "series": "Preliminary Geologic Map PGM-12-01",
+  "year": 2012,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 98617,
+  "title": "Preliminary geologic map of the Palmdale 7.5' quadrangle, Los Angeles County, California:  A digital database",
+  "series": "Preliminary Geologic Map PGM-13-02",
+  "year": 2013,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 98618,
+  "title": "Preliminary geologic map of the Arroyo Grande NE 7.5' quadrangle, San Luis Obispo County, California:  a digital database",
+  "series": "Preliminary Geologic Map PGM-13-03",
+  "year": 2013,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 98619,
+  "title": "Preliminary geologic map of the Oceano 7.5' quadrangle, San Luis Obispo County, California:  a digital database",
+  "series": "Preliminary Geologic Map PGM-13-04",
+  "year": 2013,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 98620,
+  "title": "Preliminary geologic map of the Calistoga 7.5' Quadrangle, Napa and Sonoma Counties, California:  a digital database",
+  "series": "Preliminary Geologic Map PGM-13-01",
+  "year": 2013,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 100367,
+  "title": "Preliminary geologic map of the Grapevine 7.5' quadrangle, Kern County, California: A digital database version 1.0",
+  "series": "Preliminary Geologic Map PGM-14-01",
+  "year": 2014,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 100368,
+  "title": "Preliminary geologic map of the Nipomo 7.5' quadrangle, San Luis Obispo County, California: A digital database version 1.0",
+  "series": "Preliminary Geologic Map PGM-14-02",
+  "year": 2014,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 102180,
+  "title": "Preliminary Geologic Map of the Ione 7.5' Quadrangle, Amador County, California",
+  "series": "Preliminary Geologic Map PGM-15-01",
+  "year": 2015,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 102181,
+  "title": "Preliminary Geologic Map of the Santa Margarita 7.5' Quadrangle, San Luis Obispo County, California",
+  "series": "Preliminary Geologic Map PGM-15-04",
+  "year": 2015,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 104389,
+  "title": "Preliminary geologic map of the Frazier Mountain 7.5' quadrangle, Kern, Los Angeles, and Ventura counties, California",
+  "series": "Preliminary Geologic Map PGM-16-02",
+  "year": 2016,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 104390,
+  "title": "Preliminary geologic map of the Irish Hill 7.5' quadrangle, Amador county, California",
+  "series": "Preliminary Geologic Map PGM-16-01",
+  "year": 2016,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 104391,
+  "title": "Preliminary geologic map of the Morro Bay North 7.5' quadrangle, San Luis Obispo county, California",
+  "series": "Preliminary Geologic Map PGM-16-04",
+  "year": 2016,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 104392,
+  "title": "Preliminary geologic map of the Cayucos 7.5' quadrangle, San Luis Obispo county, California",
+  "series": "Preliminary Geologic Map PGM-16-03",
+  "year": 2016,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 105817,
+  "title": "Preliminary Geologic Map of the San Andreas 7.5' Quadrangle, Calaveras County, California",
+  "series": "Preliminary Geologic Map PGM-17-01",
+  "year": 2017,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 105818,
+  "title": "Preliminary Geologic Map of the Lebec 7.5' Quadrangle, Kern, Los Angeles, and Ventura Counties, California",
+  "series": "Preliminary Geologic Map PGM-17-02",
+  "year": 2017,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 106522,
+  "title": "Preliminary geologic map of the Boucher Hill 7.5' quadrangle, San Diego County, California: A digital database (revised 2014)",
+  "series": "Preliminary Geologic Map PGM-06-03.2014",
+  "year": 2014,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications"
+  ]
+ },
+ {
+  "ngmdb_id": 107615,
+  "title": "Preliminary Geologic Map of the Valley Springs SW 7.5' Quadrangle, Calaveras, San Joaquin, and Stanislaus Counties, California",
+  "series": "Preliminary Geologic Map PGM-18-02",
+  "year": 2018,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 107616,
+  "title": "Preliminary Geologic Map of the Angels Camp 7.5' Quadrangle, Calaveras County, California",
+  "series": "Preliminary Geologic Map PGM-18-01",
+  "year": 2018,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 108919,
+  "title": "Preliminary geologic map of the La Liebre Ranch 7.5' quadrangle, Kern and Los Angeles Counties, California",
+  "series": "Preliminary Geologic Map PGM-19-03",
+  "year": 2019,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 108920,
+  "title": "Preliminary geologic map of the Jackson 7.5' quadrangle, Amador and Calaveras Counties, California",
+  "series": "Preliminary Geologic Map PGM-19-01",
+  "year": 2019,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 108921,
+  "title": "Preliminary geologic map of the Jenny Lind 7.5' quadrangle, Calaveras and Stanislaus Counties, California",
+  "series": "Preliminary Geologic Map PGM-19-02",
+  "year": 2019,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 109536,
+  "title": "Preliminary geologic map of the Valley Springs 7.5' quadrangle, Amador and Calaveras Counties, California",
+  "series": "Preliminary Geologic Map PGM-15-02",
+  "year": 2015,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 109548,
+  "title": "Preliminary geologic map of the Wallace 7.5' quadrangle, Amador, Calaveras, and San Joaquin Counties, California",
+  "series": "Preliminary Geologic Map PGM-15-03",
+  "year": 2015,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 110797,
+  "title": "Preliminary geologic map of the Murphys 7.5' quadrangle, Calaveras and Tuolumne counties, California",
+  "series": "Preliminary Geologic Map PGM-20-02",
+  "year": 2020,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 110798,
+  "title": "Preliminary geologic map of the Ukiah 7.5' quadrangle, Mendocino County, California",
+  "series": "Preliminary Geologic Map PGM-20-01",
+  "year": 2020,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 111834,
+  "title": "Preliminary geologic map of the Whitaker Peak 7.5′ quadrangle, Los Angeles and Ventura Counties, California",
+  "series": "Preliminary Geologic Map PGM-21-03",
+  "year": 2021,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 111835,
+  "title": "Preliminary geologic map of the Redwood Valley 7.5′ quadrangle, Mendocino County, California",
+  "series": "Preliminary Geologic Map PGM-21-01",
+  "year": 2021,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 111836,
+  "title": "Preliminary geologic map of the Black Mountain 7.5′ quadrangle, Los Angeles and Ventura Counties, California (version 2,  2024)",
+  "series": "Preliminary Geologic Map PGM-21-02",
+  "year": 2021,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 111837,
+  "title": "Preliminary geologic map of the west half of the San Luis Obispo 30’ x 60’ quadrangle, California, version 2.0",
+  "series": "Preliminary Geologic Map PGM-18-03.2021",
+  "year": 2021,
+  "scale": "1:100,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 111838,
+  "title": "Preliminary geologic map of the east half of the Oakdale 30’ x 60’ quadrangle, California [superseded by PGM 22-09]",
+  "series": "Preliminary Geologic Map PGM-21-04",
+  "year": 2021,
+  "scale": "1:100,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 113341,
+  "title": "Mineral land classification of the northern half of the Kingman 1 x 2 degree quadrangle, San Bernardino County, California",
+  "series": "Open-File Report 85-15",
+  "year": 1987,
+  "scale": "1:48,000",
+  "urls": [
+   "https://maps.conservation.ca.gov/cgs/informationwarehouse/mlc/"
+  ]
+ },
+ {
+  "ngmdb_id": 114203,
+  "title": "Preliminary geologic map of the Elledge Peak 7.5’ quadrangle, Mendocino County, California",
+  "series": "Preliminary Geologic Map 22-05",
+  "year": 2022,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 114204,
+  "title": "Preliminary geologic map of the Burnt Peak 7.5′ quadrangle, Los Angeles County, California",
+  "series": "Preliminary Geologic Map 22-06",
+  "year": 2022,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 114205,
+  "title": "Preliminary geologic map of the Neenach School 7.5′ quadrangle, Los Angeles and Kern counties, California",
+  "series": "Preliminary Geologic Map 22-07",
+  "year": 2022,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 114206,
+  "title": "Preliminary geologic map of the Landers and Yucca Valley North (northern half) 7.5′ quadrangles, San Bernardino County, California",
+  "series": "Preliminary Geologic Map 22-08",
+  "year": 2022,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 114207,
+  "title": "Preliminary geologic map of the Merced 30’ x 60’ quadrangle, California",
+  "series": "Preliminary Geologic Map 22-10",
+  "year": 2022,
+  "scale": "1:100,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 114208,
+  "title": "Preliminary geologic map of the Oakdale 30’ x 60’ quadrangle, California",
+  "series": "Preliminary Geologic Map 22-09",
+  "year": 2022,
+  "scale": "1:100,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/maps-data/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 115248,
+  "title": "Geologic and geophysical maps of the Stockton 30' x 60' quadrangle, California",
+  "series": "Regional Geologic Map No. 5",
+  "year": 2023,
+  "scale": "1:100,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/rgm"
+  ]
+ },
+ {
+  "ngmdb_id": 115626,
+  "title": "Geologic compilation of Quaternary surficial deposits in southern California (2012 Revision)",
+  "series": "Special Report 217",
+  "year": 2012,
+  "scale": "1:100,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/publications/sr217"
+  ]
+ },
+ {
+  "ngmdb_id": 117091,
+  "title": "Preliminary geologic map of the Columbia 7.5′ Quadrangle, Calaveras and Tuolumne counties, California",
+  "series": "Preliminary Geologic Map PGM-23-01",
+  "year": 2023,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 117092,
+  "title": "Preliminary geologic map of the Liebre Mountain 7.5′ Quadrangle, Los Angeles County, California",
+  "series": "Preliminary Geologic Map PGM-23-02",
+  "year": 2023,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 117800,
+  "title": "Preliminary geologic map of the Hedges 7.5′ Quadrangle, Chocolate Mountains, Imperial County, California",
+  "series": "Preliminary Geologic Map PGM-24-04",
+  "year": 2024,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/documents/publications/regional-geologic-maps/preliminary-rgm/PGM_24-04-Hedges-24k-v1-a11y.pdf"
+  ]
+ },
+ {
+  "ngmdb_id": 117801,
+  "title": "Preliminary geologic map of the Ogilby 7.5′ Quadrangle, Cargo Muchacho Mountains, Imperial County, California",
+  "series": "Preliminary Geologic Map PGM-24-05",
+  "year": 2024,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/documents/publications/regional-geologic-maps/preliminary-rgm/PGM_24-05-Ogilby-24k-v1-a11y.pdf"
+  ]
+ },
+ {
+  "ngmdb_id": 117802,
+  "title": "Preliminary geologic map of the Picacho Peak 7.5′ Quadrangle, Chocolate Mountains, Imperial County, California",
+  "series": "Preliminary Geologic Map PGM-24-06",
+  "year": 2024,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/documents/publications/regional-geologic-maps/preliminary-rgm/PGM_24-06-PicachoPeak-24k-v1-a11y.pdf"
+  ]
+ },
+ {
+  "ngmdb_id": 118653,
+  "title": "Preliminary geologic map of the Warm Springs Mountain 7.5′ Quadrangle, Los Angeles County, California",
+  "series": "Preliminary Geologic Map PGM-24-03",
+  "year": 2025,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 118654,
+  "title": "Preliminary geologic map of the Willits 7.5′ Quadrangle, Mendocino County, California",
+  "series": "Preliminary Geologic Map PGM-24-01",
+  "year": 2024,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 118668,
+  "title": "Preliminary geologic map of the North Bloomfield 7.5' Quadrangle, Nevada County, California",
+  "series": "Preliminary Geologic Map PGM-24-02",
+  "year": 2024,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 119296,
+  "title": "Preliminary geologic map of the Castle Peaks 7.5′ quadrangle, New York Mountains, San Bernardino County, California, version 1.1",
+  "series": "Preliminary Geologic Map PGM-22-01",
+  "year": 2022,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/documents/publications/preliminary-geologic-maps/PGM_22-01-CastlePeaks-24k-v1-1-a11y.pdf"
+  ]
+ },
+ {
+  "ngmdb_id": 119297,
+  "title": "Preliminary geologic map of the Crescent Peak 7.5′ quadrangle, New York Mountains, San Bernardino County, California, version 1.1",
+  "series": "Preliminary Geologic Map PGM-22-02",
+  "year": 2022,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 119298,
+  "title": "Preliminary geologic map of the Ivanpah 7.5′ quadrangle, New York Mountains, San Bernardino County, California, version 1.1",
+  "series": "Preliminary Geologic Map PGM-22-03",
+  "year": 2022,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 119299,
+  "title": "Preliminary geologic map of the Pinto Valley 7.5′ quadrangle, New York Mountains, San Bernardino County, California, version 1.1",
+  "series": "Regional Geologic Map 22-04",
+  "year": 2022,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/rgm/preliminary"
+  ]
+ },
+ {
+  "ngmdb_id": 119451,
+  "title": "Geologic map of the Sierra Nevada, California and western Nevada",
+  "series": "Geologic Data Map 9",
+  "year": 2026,
+  "scale": "1:400,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/sierra-nevada-atlas"
+  ]
+ },
+ {
+  "ngmdb_id": 119452,
+  "title": "Preliminary Subsurface Geological Mapping of Portions of the Fresno and Bakersfield 1° x 2° Quadrangles, South-Central San Joaquin Basin, California",
+  "series": "",
+  "year": 2025,
+  "scale": "1:100,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/gcs/ssjb"
+  ]
+ },
+ {
+  "ngmdb_id": 119867,
+  "title": "Geologic map of the western Cady Mountains, San Bernardino County, California",
+  "series": "Map Sheet 68",
+  "year": 2025,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs/documents/publications/map-sheets/MS_068-WesternCadyMountains-24k-a11y.pdf"
+  ]
+ },
+ {
+  "ngmdb_id": 119868,
+  "title": "Geologic map of the Daggett and a portion of the Minneola 7.5′ quadrangles, San Bernardino County, California",
+  "series": "Map Sheet 70",
+  "year": 2026,
+  "scale": "1:24,000",
+  "urls": [
+   "https://www.conservation.ca.gov/cgs"
+  ]
+ }
+]
