@@ -1,0 +1,6 @@
+ID,UNIT,GROUP_NAME,FORMATION_,MEMBER_NAM,INFORMAL_N,STRATIGRAP,UNIT_DESCR,POLARITY,FOSSILS,CHEMISTRY,NOTES
+1,Tba,,,,Tertiary basaltic andesite,Pliocene,"Gray- or reddish-brown-weathering, dark-gray fine-grained seriate basalt, basaltic andesite, and trachybasaltic andesite. Calc-alkaline. Maximum thickness 600 m (2,000 ft)",False,False,True,
+4,Qs,,,,Lacustrine sediments,Holocene and Pleistocene,Unconsolidated very light gray or white and pale-pinkish-tan or very light brown silty sand and silty mud. Originally deposited in shallow lakes. Thickness about  12 m (40 ft),False,False,False,
+5,Tms,,,,"Mudstone, siltstone, and sandstone",Pliocene and Miocene,"White to cream-colored mudstone, also stratified olive-green sandstone, siltstone, massive to hackly pinkish-gray to pale-orange paleosols. Thickness over 30 m (100 ft)",False,False,False,
+7,Qap,,,,Playa deposits,Holocene and Pleistocene,"Cream to white, silt, mud, and alkali salts deposited in Alkali Lake in Yonna Valley. Thickness variable, to about 10 m (30 ft)",False,False,False,
+17,Tvc,,,,Basaltic andesite cinder deposits,Pliocene,"Partly consolidated to loose, reddish-brown or reddish-gray lapilli, ash, and minor tuff with sporadic agglutinate bombs. Thickness about  30 m (100 ft)",False,False,False,

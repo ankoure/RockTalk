@@ -5,6 +5,10 @@ a GeMS "-open" CSV export, or a standalone DBF), NPS GRI ``<park>unit`` and
 UGS ``*_GeoUnitsAttributes.csv``. Column names are mapped through the
 family's crosswalk in :mod:`detect_schema`.
 
+Families with no unit table (MBMG, SDGS, DOGAMI legacy, USGS ARC/INFO) carry
+unit text on the polygons; :func:`units_from_attributes` collapses those to
+one row per distinct unit code (``description_source='attribute'``).
+
 Every source row becomes a map_unit row, including DMU heading rows
 (``ParagraphStyle`` = ``Heading...``, no ``MapUnit``), so the row count
 matches the source table. Heading rows carry ``unit_code_raw = None``.
@@ -14,6 +18,8 @@ Descriptions are never truncated.
 from __future__ import annotations
 
 import math
+from collections import Counter
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 import pandas as pd
@@ -88,21 +94,38 @@ def _column_lookup(df: pd.DataFrame) -> dict[str, str]:
     return {c.lower(): c for c in df.columns}
 
 
-def map_rows(df: pd.DataFrame, family: Family) -> list[dict]:
-    """Map a source table onto canonical map_unit columns via the crosswalk."""
+def _resolve(cols: dict[str, str], src: str) -> list[str]:
+    """Actual column names for crosswalk entry ``src`` (case-insensitive, globs allowed)."""
+    key = src.lower()
+    if key in cols:
+        return [cols[key]]
+    if any(ch in key for ch in "*?["):
+        return [orig for low, orig in cols.items() if fnmatchcase(low, key)]
+    return []
+
+
+def map_rows(df: pd.DataFrame, family: Family, columns: dict | None = None) -> list[dict]:
+    """Map a source table onto canonical map_unit columns via the crosswalk.
+
+    ``columns`` defaults to the family's unit-table crosswalk.
+    """
+    columns = family.columns if columns is None else columns
     cols = _column_lookup(df)
-    if family.columns.get("unit_code", "").lower() not in cols:
+    if not _resolve(cols, columns.get("unit_code", "")):
         raise ValueError(
-            f"{family.name} unit table has no {family.columns.get('unit_code')!r} column; "
+            f"{family.name} unit table has no {columns.get('unit_code')!r} column; "
             f"columns: {list(df.columns)}"
         )
+    resolved = {
+        canon: [c for s in (src if isinstance(src, tuple) else (src,)) for c in _resolve(cols, s)]
+        for canon, src in columns.items()
+    }
 
     rows = []
     for rec in df.to_dict(orient="records"):
         out = {c: None for c in CANONICAL_COLUMNS}
-        for canon, src in family.columns.items():
-            srcs = src if isinstance(src, tuple) else (src,)
-            vals = [_clean(rec.get(cols[s.lower()])) for s in srcs if s.lower() in cols]
+        for canon, srcs in resolved.items():
+            vals = [_clean(rec.get(c)) for c in srcs]
             vals = [v for v in vals if v]
             out[canon] = "; ".join(vals) if vals else None
         if all(out[c] is None for c in CANONICAL_COLUMNS):
@@ -126,3 +149,48 @@ def read_units(layer: Layer, family: Family, locator_root: Path) -> list[dict]:
     for i, r in enumerate(rows):
         r["source_locator"] = {"table": table, "container": container, "row": i}
     return rows
+
+
+def _pick(values: list[str], longest: bool) -> str | None:
+    """Most common value (ties: longest), or simply the longest."""
+    if not values:
+        return None
+    if longest:
+        return max(values, key=len)
+    counts = Counter(values)
+    return max(counts, key=lambda v: (counts[v], len(v)))
+
+
+def units_from_attributes(df: pd.DataFrame, family: Family, layer_name: str,
+                          container: str | None = None) -> list[dict]:
+    """One map_unit dict per distinct unit code on a polygon layer.
+
+    Polygons with no unit code are ignored. Where polygons of one unit
+    disagree, the most common name/age wins and the longest description
+    wins (shapefile exports cut text at ~254 characters, so longer is
+    better). Rows carry ``description_source='attribute'``.
+    """
+    if not family.attribute_columns:
+        return []
+    per_poly = map_rows(df, family, family.attribute_columns)
+    by_code: dict[str, list[dict]] = {}
+    for r in per_poly:
+        if r["unit_code_norm"] is not None:
+            by_code.setdefault(r["unit_code_norm"], []).append(r)
+
+    unit_src = family.attribute_columns["unit_code"]
+    out = []
+    for code, polys in by_code.items():
+        row = {c: _pick([p[c] for p in polys if p.get(c)], longest=(c == "description"))
+               for c in CANONICAL_COLUMNS if c != "unit_code"}
+        row["unit_code_raw"] = _pick([p["unit_code_raw"] for p in polys], longest=False)
+        row["unit_code_norm"] = code
+        row["description_source"] = "attribute"
+        row["source_locator"] = {
+            "layer": layer_name,
+            **({"container": container} if container else {}),
+            "column": unit_src,
+            "polygons": len(polys),
+        }
+        out.append(row)
+    return out
