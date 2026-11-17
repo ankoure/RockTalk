@@ -40,6 +40,7 @@ from ngmdb.resolvers.nps_datastore import NpsDataStoreResolver
 from ngmdb.resolvers.ogs import OgsOgqCatalogResolver, OgsOgqFileResolver
 from ngmdb.resolvers.scgs import SCGSPublicationsCatalogResolver
 from ngmdb.resolvers.sciencebase import ScienceBaseResolver
+from ngmdb.resolvers.ugs import UgsPubsResolver
 from ngmdb.resolvers.unobtainable import UnobtainableResolver
 from ngmdb.resolvers.va_energy_store import VaEnergyStoreResolver
 
@@ -69,6 +70,7 @@ RESOLVERS = [
     MDEQResolver(),
     VaEnergyStoreResolver(),
     NmbgmrResolver(),
+    UgsPubsResolver(),
     DirectFileResolver(),
     GenericHtmlResolver(),
 ]
