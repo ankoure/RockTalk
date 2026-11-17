@@ -79,13 +79,14 @@ class ResolveError(Exception):
         self.chain = chain
 
 
-def canonicalize(url: str):
+def canonicalize(url: str, redirects: bool = True):
     """Unwrap NGMDB wrappers and follow DOIs/handles to a landing URL.
 
     Returns (final_url, chain) where chain is the list of hops taken,
     e.g. [{"step": "unwrap", "url": …}, {"step": "doi", "url": …},
     {"step": "redirect", "url": …, "status": 200}]; empty if `url` was
-    used as-is. Raises ResolveError (carrying the partial chain) if an
+    used as-is. redirects=False stops at the registered URL of a
+    DOI/handle without contacting its host. Raises ResolveError (carrying the partial chain) if an
     identifier can't be resolved.
     """
     current = url
@@ -98,10 +99,10 @@ def canonicalize(url: str):
             continue
         try:
             if is_doi(current):
-                current = follow_doi(current, chain)
+                current = follow_doi(current, chain, redirects)
                 continue
             if is_handle(current):
-                current = follow_handle(current, chain)
+                current = follow_handle(current, chain, redirects)
                 continue
         except Exception as e:
             raise ResolveError(f"identifier lookup failed for {current}: {e}", chain) from e
