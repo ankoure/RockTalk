@@ -37,6 +37,11 @@ dev = [
     "pytest>=9.2.0",
 ]
 
+[tool.pytest.ini_options]
+# Scripts import the Scrapy project as `ngmdb.*` from inside ngmdb/.
+pythonpath = ["ngmdb"]
+testpaths = ["tests"]
+
 [tool.uv]
 # Scripts and a Scrapy project, not an installable package.
 package = false

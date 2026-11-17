@@ -53,9 +53,11 @@ class _FakeStream:
 def _patch_get(monkeypatch, headers, chunks):
     import download_worker
 
-    monkeypatch.setattr(
-        download_worker.requests, "get", lambda *a, **k: _FakeStream(headers, chunks)
-    )
+    class _Session:
+        def get(self, *a, **k):
+            return _FakeStream(headers, chunks)
+
+    monkeypatch.setattr(download_worker, "session", lambda: _Session())
 
 
 def test_stream_rejects_declared_size_over_cap(monkeypatch, tmp_path):
