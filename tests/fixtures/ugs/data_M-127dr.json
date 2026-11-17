@@ -1,0 +1,31 @@
+{
+ "0": {
+  "series_id": "M-127DR",
+  "pub_year": "2018",
+  "pub_publisher": "UGS",
+  "pub_name": "Geologic map of Antelope Island, Davis County, Utah (GIS reproduction of UGS Map 127 [1990])",
+  "pub_author": "Hellmut H. Doelling, Grant C. Willis, Mark E. Jensen, S. Hecker, William F. Case, and John S. Hand",
+  "pub_scale": "1:24,000",
+  "notes": "No booklet",
+  "keywords": "Geology--Utah--Antelope Island--Maps\r--geoindex 24k",
+  "series": "Map",
+  "pub_thumb": "24k\\UGS_M-127_AntelopeIsland.jpg",
+  "bookstore_url": "m127",
+  "pdf": "https://ugspub.nr.utah.gov/publications/maps/m-127.pdf",
+  "isbn": null,
+  "pages": null,
+  "full_citation": "Geologic map of Antelope Island, Davis County, Utah (GIS reproduction of UGS Map 127 [1990]), by H.H. Doelling, G.C. Willis, M.E. Jensen, S. Hecker, W.F. Case, and J.S. Hand (with contributions by F.D. Davis, R.H. Klauk, J.W. Gwynn, C.E. Bishop, and G. Atwood), 1 pl., scale 1:24,000, M-127DR",
+  "related_pubs": null
+ },
+ "downloads": {
+  "Report": "https://ugspub.nr.utah.gov/publications/maps/m-127.pdf",
+  "GIS Data - Zip": "https://ugspub.nr.utah.gov/publications/GIS_maps/AntelopeIsland_M-127.zip",
+  "Cross Section": "https://ugspub.nr.utah.gov/publications/xsections/UGS_M-127.jpg",
+  "GeoTiff - Zip": "https://ugspub.nr.utah.gov/publications/geotifs/24k/UGMS_M-127_AntelopeIsland_ plate1.zip",
+  "Lithologic Column": "https://ugspub.nr.utah.gov/publications/lithcolumns/UGS_M-127.jpg"
+ },
+ "preview": {
+  "0": " <a target='_blank' href='https://ugspub.nr.utah.gov/publications/maps/m-127.pdf'>Publication</a>",
+  "preview_map": " <a href='https://geology.utah.gov/apps/intgeomap/index.html?sid=M-127DR&layers=24k' target='_blank'>Interactive Map</a>"
+ }
+}
