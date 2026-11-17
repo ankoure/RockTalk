@@ -1,0 +1,150 @@
+{
+  "_embedded" : {
+    "bitstreams" : [ {
+      "id" : "03a7f1fe-824e-4d2c-8c82-f6db6d18216e",
+      "uuid" : "03a7f1fe-824e-4d2c-8c82-f6db6d18216e",
+      "name" : "plate_6.pdf",
+      "handle" : null,
+      "metadata" : {
+        "dc.description" : [ {
+          "value" : "Plate 6, Bedrock topography and Depth to bedrock",
+          "language" : null,
+          "authority" : null,
+          "confidence" : -1,
+          "place" : 0
+        } ],
+        "dc.source" : [ {
+          "value" : "plate_6.pdf",
+          "language" : null,
+          "authority" : null,
+          "confidence" : -1,
+          "place" : 0
+        } ],
+        "dc.title" : [ {
+          "value" : "plate_6.pdf",
+          "language" : null,
+          "authority" : null,
+          "confidence" : -1,
+          "place" : 0
+        } ]
+      },
+      "bundleName" : "ORIGINAL",
+      "sizeBytes" : 13441684,
+      "checkSum" : {
+        "checkSumAlgorithm" : "MD5",
+        "value" : "33e958323751aa8083c1b00a3b9c5d81"
+      },
+      "sequenceId" : 1,
+      "type" : "bitstream",
+      "uniqueType" : "core.bitstream",
+      "_links" : {
+        "content" : {
+          "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/03a7f1fe-824e-4d2c-8c82-f6db6d18216e/content"
+        },
+        "bundle" : {
+          "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/03a7f1fe-824e-4d2c-8c82-f6db6d18216e/bundle"
+        },
+        "accessStatus" : {
+          "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/03a7f1fe-824e-4d2c-8c82-f6db6d18216e/accessStatus"
+        },
+        "format" : {
+          "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/03a7f1fe-824e-4d2c-8c82-f6db6d18216e/format"
+        },
+        "thumbnail" : {
+          "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/03a7f1fe-824e-4d2c-8c82-f6db6d18216e/thumbnail"
+        },
+        "self" : {
+          "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/03a7f1fe-824e-4d2c-8c82-f6db6d18216e"
+        }
+      },
+      "_embedded" : {
+        "accessStatus" : {
+          "status" : "open.access",
+          "embargoDate" : null,
+          "type" : "accessStatus"
+        }
+      }
+    }, {
+      "id" : "d2eb7abe-5149-49bf-8f0a-d1cbf1340b1b",
+      "uuid" : "d2eb7abe-5149-49bf-8f0a-d1cbf1340b1b",
+      "name" : "c55_dvd.zip",
+      "handle" : null,
+      "metadata" : {
+        "dc.description" : [ {
+          "value" : "Supplemental digital and GIS data",
+          "language" : null,
+          "authority" : null,
+          "confidence" : -1,
+          "place" : 0
+        } ],
+        "dc.source" : [ {
+          "value" : "c55_dvd.zip",
+          "language" : null,
+          "authority" : null,
+          "confidence" : -1,
+          "place" : 0
+        } ],
+        "dc.title" : [ {
+          "value" : "c55_dvd.zip",
+          "language" : null,
+          "authority" : null,
+          "confidence" : -1,
+          "place" : 0
+        } ]
+      },
+      "bundleName" : "ORIGINAL",
+      "sizeBytes" : 1818661296,
+      "checkSum" : {
+        "checkSumAlgorithm" : "MD5",
+        "value" : "493d8bfb1ff82f1894262f594e5b59ec"
+      },
+      "sequenceId" : 20,
+      "type" : "bitstream",
+      "uniqueType" : "core.bitstream",
+      "_links" : {
+        "content" : {
+          "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/d2eb7abe-5149-49bf-8f0a-d1cbf1340b1b/content"
+        },
+        "bundle" : {
+          "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/d2eb7abe-5149-49bf-8f0a-d1cbf1340b1b/bundle"
+        },
+        "accessStatus" : {
+          "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/d2eb7abe-5149-49bf-8f0a-d1cbf1340b1b/accessStatus"
+        },
+        "format" : {
+          "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/d2eb7abe-5149-49bf-8f0a-d1cbf1340b1b/format"
+        },
+        "thumbnail" : {
+          "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/d2eb7abe-5149-49bf-8f0a-d1cbf1340b1b/thumbnail"
+        },
+        "self" : {
+          "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/d2eb7abe-5149-49bf-8f0a-d1cbf1340b1b"
+        }
+      },
+      "_embedded" : {
+        "accessStatus" : {
+          "status" : "open.access",
+          "embargoDate" : null,
+          "type" : "accessStatus"
+        }
+      }
+    } ]
+  },
+  "page" : {
+    "number" : 1,
+    "size" : 5,
+    "totalPages" : 2,
+    "totalElements" : 7
+  },
+  "_links" : {
+    "prev" : {
+      "href" : "https://conservancy.umn.edu/server/api/core/bundles/a22f5b89-f3e0-4f19-a2d5-c6cd9aacd987/bitstreams?embed=accessStatus&page=0&size=5"
+    },
+    "self" : {
+      "href" : "https://conservancy.umn.edu/server/api/core/bundles/a22f5b89-f3e0-4f19-a2d5-c6cd9aacd987/bitstreams?embed=accessStatus&page=1&size=5"
+    },
+    "first" : {
+      "href" : "https://conservancy.umn.edu/server/api/core/bundles/a22f5b89-f3e0-4f19-a2d5-c6cd9aacd987/bitstreams?embed=accessStatus&page=0&size=5"
+    }
+  }
+}

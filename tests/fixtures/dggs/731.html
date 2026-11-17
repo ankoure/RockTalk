@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta http-equiv="x-ua-compatible" content="IE=edge">
+		<meta name="viewport" content="width=device-width,initial-scale=1">
+		<title>MP 29 - Mineral assessment of the Lime Peak-Mt. Prindle area, Alaska</title>
+		<meta name="viewport" content="width=device-width, initial-scale=1.0">
+		<link rel="stylesheet" href="//dggs.alaska.gov/template/css/apptmpl-responsive.css">
+		<link rel="stylesheet" href="//dggs.alaska.gov/template/css/dggs-extra.css">
+		<link rel="stylesheet" href="../js/leaflet.css"><link rel="stylesheet" href="../js/leaflet.mouseposition.css"><link rel="stylesheet" href="../css/footprint.css"></head>
+	<body onload="init()">
+		<div class="soa-tmpl-topbar">
+			<div class="soa-tmpl-topbar-container">
+				<a class="soa-tmpl-topbar-logo" href="http://alaska.gov/"><img src="img/soa-logo.png" alt="State of Alaska"></a>
+				<div class="soa-tmpl-topbar-tray">
+					<a href="https://my.alaska.gov/">myAlaska</a>
+					<a href="http://alaska.gov/akdir1.html">Departments</a>
+					<a href="http://alaska.gov/employeeHome.html">State Employees</a>
+				</div>
+				<div class="soa-tmpl-topbar-sm-tray">
+					<a href="#soa-tmpl-footer">Statewide Links</a>
+				</div>
+			</div>
+		</div>
+		<div class="soa-tmpl-content-header">
+			<div class="soa-tmpl-title">
+				<a href="//dggs.alaska.gov"><img class="soa-tmpl-title-seal" src="img/dggs-seal.png" alt="DGGS"></a> <!-- need alt attribute here -->
+				<div class="soa-tmpl-title-minor">
+					<a href="//dggs.alaska.gov">Department of Natural Resources</a>
+				</div>
+				<div class="soa-tmpl-title-major">
+					<a href="//dggs.alaska.gov">GEOLOGICAL &amp; GEOPHYSICAL SURVEYS</a>
+				</div>
+			</div>
+			<div class="soa-tmpl-search">
+				<form method="get" action="https://google.com/search">
+					<input type="hidden" name="sitesearch" value="http://dggs.alaska.gov">
+					<input class="soa-tmpl-search-text" type="text" name="q" id="soa-search" size="17" placeholder="Search DGGS...">
+					<input class="soa-tmpl-search-submit" type="submit" name="soa-search-submit" value="Search">
+				</form>
+			</div>
+			<div style="clear:both"></div>
+		</div>
+
+		<div class="soa-tmpl-menu">
+			<ul>
+				<li><a href="/index.html">HOME</a></li>
+				<li><a href="/popular-geology/index.html">POPULAR GEOLOGY</a>
+					<ul>
+						<li><a href="/popular-geology/alaska.html">Geology of Alaska</a></li>
+						<li><a href="/popular-geology/oil-gas.html">Oil &amp; Gas</a></li>
+						<li><a href="/popular-geology/rocks-minerals.html">Rocks &amp; Minerals</a></li>
+						<li><a href="/popular-geology/flooding-landslides.html">Flooding &amp; Landslides </a></li>
+						<li><a href="/popular-geology/volcanoes-glaciers.html">Volcanoes &amp; Glaciers</a></li>
+						<li><a href="/popular-geology/climate-change.html">Climate Change</a></li>
+						<li><a href="/popular-geology/earthquakes-tsunamis.html">Earthquakes &amp; Tsunamis</a></li>
+						<li><a href="/popular-geology/fossils-dinosaurs.html">Fossils &amp; Dinosaurs</a></li>
+						<li><a href="/popular-geology/roadside-geology.html">Roadside Geology</a></li>
+						<li><a href="/popular-geology/kids/index.html">Kids Rock</a></li>
+					</ul>
+				</li>
+				<li><a href="/maps-data/index.html">MAPS &amp; DATA</a>
+					<ul>
+						<li><a href="/maps-data/interactive-maps.html">Interactive Maps</a></li>
+						<li><a href="/pubs/keyword/alaska-statewide-maps">Alaska Maps</a></li>
+						<li><a href="http://maps.dggs.alaska.gov/mapindex">Geologic Map Search</a></li>
+						<li><a href="/geophysics/get-data.html">Geophysics</a></li>
+						<li><a href="//maps.dggs.alaska.gov/geochem">Geochemistry</a></li>
+						<li><a href="//geoportal.dggs.dnr.alaska.gov/portal/home/">Geoportal</a></li>
+						<li><a href="/climatehazards/weatherstations/">Weather Stations</a></li>
+					</ul>
+				</li>
+				<li><a href="/pubs">PUBLICATIONS</a>
+					<ul>
+						<li><a href="/pubs">Search Publications</a></li>
+						<li><a href="/pubs/newreports">New Releases</a></li>
+						<li><a href="/pubs/sales">Sales</a></li>
+						<li><a href="/pubs/keyword/theses-and-dissertations">Theses &amp; Dissertations</a></li>
+						<!--<li><a href="http://maps.dggs.alaska.gov/agdi">Unpublished Info</a></li>-->
+					</ul>
+				</li>
+				<li><a href="/gmc/index.html">GEOLOGIC MATERIALS CENTER</a>
+					<ul>
+						<li><a href="/gmc/index.html">General Information</a></li>
+						<li><a href="//maps.dggs.alaska.gov/gmc/">Inventory</a></li>
+						<li><a href="/gmc/seismic-order.html">Seismic &amp; Well Data</a></li>
+						<li><a href="/gmc/access-samples.html">Access Samples</a></li>
+						<li><a href="/gmc/research-publications.html">Research &amp; Publications</a></li>
+						<li><a href="/gmc/community-education.html">Community &amp; Education</a></li>
+						<li><a href="/gmc/donations.html">Geologic Donations</a></li>
+					</ul>
+				</li>
+				<li><a href="/links/index.html">LINKS</a>
+					<ul>
+						<li><a href="//avo.alaska.edu/">Alaska Volcano Observatory</a></li>
+						<li><a href="/ago/index.html">Alaska Geospatial Office</a></li>
+						<li><a href="//seismic.alaska.gov/">Alaska Seismic Hazards Safety Commission</a></li>
+					</ul>
+				</li>
+				<li><a href="/about-us/organization.html">ABOUT US</a>
+					<ul>
+						<li><a href="/about-us/statutes-mission.html">Statutes &amp; Mission</a></li>
+						<li><a href="/about-us/organization.html">Organization</a></li>
+						<li><a href="/pubs/series/dggs/annual-report">Annual Reports</a></li>
+						<li><a href="/about-us/staff-directory.html">Staff Directory</a></li>
+						<li><a href="/about-us/employment.html">Employment</a></li>
+						<li><a href="/about-us/in-the-news.html">DGGS in the News</a></li>
+						<li><a href="/about-us/contact.html">Contact Us</a></li>
+						<li><a href="/about-us/faq.html">FAQ</a></li>
+					</ul>
+				</li>
+			</ul>
+		</div>
+		<div class="soa-tmpl-content">
+			<div class="soa-tmpl-breadcrumb">
+				<a href="http://alaska.gov">
+					<span class="soa-tmpl-breadcrumb-lg">State of Alaska</span>
+					<span class="soa-tmpl-breadcrumb-sm">Alaska</span>
+				</a> /
+				<a href="http://dnr.alaska.gov">
+					<span class="soa-tmpl-breadcrumb-lg">Natural Resources</span>
+					<span class="soa-tmpl-breadcrumb-sm">DNR</span>
+				</a> /
+				<a href="//dggs.alaska.gov">
+					<span class="soa-tmpl-breadcrumb-lg">Geological &amp; Geophysical Surveys</span>
+					<span class="soa-tmpl-breadcrumb-sm">DGGS</span>
+				</a>
+				 / <a href='/pubs'><span class='soa-tmpl-breadcrumb-lg'>Publications</span><span class='soa-tmpl-breadcrumb-sm'>Pubs</span></a> / <a href='#'><span class='soa-tmpl-breadcrumb-lg'>MP 29</span><span class='soa-tmpl-breadcrumb-sm'>MP 29</span></a></div><h1>DGGS&nbsp;MP 29 - Mineral assessment of the Lime Peak-Mt. Prindle area, Alaska</h1>
+	<div class="soa-tmpl-container">
+	<a id="top"></a>
+<!-- thumbnails -->
+<!-- MAP STUFF -->
+		<script src="../js/leaflet.js"></script>
+		<script src="../js/leaflet.mouseposition.js"></script>
+		<script src="../js/util.js"></script>
+		<div id="map"></div>
+		<script>
+		var map, features;
+		function init()
+		{
+			var geog = {
+					"type":"Polygon",
+					"coordinates":[[[-147.000126,65.369971],[-147.000126,65.694647],[-145.607688,65.694647],[-145.607688,65.369971],[-147.000126,65.369971]]]
+			};
+			if(geog !== null){
+				features = mirroredLayer(null, function(f){
+					return {
+						color: f.properties.color,
+						opacity: 0.5,
+						weight: 2,
+						radius: 6,
+						fill: false,
+						'z-index': 20
+					};
+				});
+
+				map = L.map('map', {
+					closePopupOnClick: false,
+					worldCopyJump: true,
+					attributionControl: false,
+					zoomControl: false,
+					minZoom: 3,
+					maxZoom: 19,
+					center: L.latLng(65.53281440399522, -146.30390699999998),
+					zoom: 3,
+					layers: [
+						baselayers['Open Street Maps'],
+						features
+					]
+				});
+				
+				map.fitBounds([[65.369971, -147.000126],[65.694647, -145.607688]]);
+				
+				// Add mouse position control
+				map.addControl(L.control.mousePosition({
+					emptyString: 'Unknown', numDigits: 4
+				}));
+
+				// Add scale control
+				map.addControl(L.control.scale());
+
+				// Add zoom controls
+				map.addControl(L.control.zoom({ position: 'topleft' }));
+
+				// Add layer control
+				map.addControl(L.control.layers(
+					baselayers, overlays, {
+						position: 'bottomright', autoZIndex: false
+					}
+				));
+
+				var geojson = {
+					type: 'Feature',
+					properties: { color: '#FF0000' },
+					geometry: geog
+				};
+				features.addData(geojson);
+			}
+		}
+		</script>
+		<!--end map -->
+	<!-- details -->
+		<ul class="dggs-details-list">
+			<li><h3>Title:</h3>Mineral assessment of the Lime Peak-Mt. Prindle area, Alaska</li>
+			<li><h3>Authors:</h3>Smith, T.E., Pessel, G.H., and Wiltse, M.A., eds.</li>
+			<li><h3>Publication Date:</h3>1987</li>
+			<li><h3>Publisher:</h3>Alaska Division of Geological & Geophysical Surveys&nbsp;</li>
+			<li><h3>Publication Number:</h3>Miscellaneous Publication 29</li><li><h3>Comments:</h3>This publication supersedes the maps that were originally planned for release under publication number RI 87-4. Some of the scanned maps were never reprinted with the new publication number.</li><li><h3>Print Price:</h3>$48.00</li><li><h3>Ordering Info:</h3>
+					Download below for free or see our <a href="/pubs/sales">publication sales page</a> to order a hard copy.
+				</li>
+			<li><h3>Quadrangle(s):</h3>Circle; Livengood</li><!--  project -->
+			<li><h3>Related project(s):</h3>
+				<a href="/pubs/project/1665">North star gold belt</a>, <a href="/pubs/project/426">Steese-White Mountains 1980s</a></li>
+			<!--  supersedes -->
+			<li><h3>Supersedes:</h3>
+				<a href="/pubs/id/1292">PDF 86-91</a>, <a href="/pubs/id/29512">RI 87-4</a></li>
+			<!--  stations/samples -->
+			<li><h3>Stations/Samples:</h3> <a href="/sample/pubs/id/731">View list</a></li>
+			<li><h3>Citation ID:</h3>731</li>
+		</ul><!--  end publication details -->
+	<h2>Bibliographic Reference</h2>
+		<p>Smith, T.E., Pessel, G.H., and Wiltse, M.A., eds., 1987, Mineral assessment of the Lime Peak-Mt. Prindle area, Alaska: Alaska Division of Geological & Geophysical Surveys Miscellaneous Publication 29, 712 p., 13 sheets, scale 1:63,360. <a href="https://doi.org/10.14509/731">https://doi.org/10.14509/731</a></p>
+	<h2>Publication Products</h2>
+		<ul class="dggs-details-list">
+	<!--  outsideUrlLink-->
+	<!--  supersedes -->
+		<!-- larger works -->
+		<!-- reports and zips  -->
+		<li>
+				<h3><img class="pubs-product-icon" src="img/report.png" alt="Report">Report Information</h3>
+				<ul class="dggs-details-list">
+				<li><a title="mp029.pdf (archived)" href="//dggs.alaska.gov/webpubs/dggs/mp/text/mp029.pdf">mp029.pdf</a> (25.0&nbsp;M) (archived)</li>
+				</ul>
+			</li>
+			<!-- interactive maps -->
+		<li>
+			<h3><img class="pubs-product-icon" src="img/globe-search.png" alt="Interactive">Web Map</h3>
+				<ul class="dggs-details-list">
+					<li><a href="https://maps.dggs.alaska.gov/geochem/#show=250&search=citation%3A%22MP 29%22">View and download data from the DGGS Alaska geochemistry database</a></li>
+				</ul>
+			</li>
+		<!-- supplemental files -->
+		<!--  links -->
+		<!-- disks -->
+		<!-- gis service -->
+		<!-- metadata -->
+		<!-- smaller Works -->
+		<li>
+			<h3>Chapter information:</h3>
+				<ul class="dggs-details-list">
+				<li>
+							<a href="/pubs/id/732">MP 29A</a><br><span>Pessel, G.H., Reifenstuhl, R.R., and Albanese, M.D., 1987, Regional geology Lime Peak-Mt. Prindle area, p. 2.1-2.41.</span></a>
+						</li>
+				<li>
+							<a href="/pubs/id/733">MP 29B</a><br><span>Burns, L.E., and Newberry, R.J., 1987, Intrusive rocks of the Lime Peak - Mt. Prindle area:  Part A:  Tin-related granites of the Lime Peak-Mt. Prindle area, p. 3.1-3.62.</span></a>
+						</li>
+				<li>
+							<a href="/pubs/id/734">MP 29C</a><br><span>Burns, L.E., Newberry, R.J., and Reifenstuhl, R.R., 1987, Part B:  Gabbros, alkalic rocks, and the Pinnell Trail monzogranite, p. 4.1-4.20.</span></a>
+						</li>
+				<li>
+							<a href="/pubs/id/735">MP 29D</a><br><span>Rawlinson, S.E., 1987, Surficial geology, lineaments, and placer resources in the Lime Peak-Mt. Prindle and Pinnell Mountain Trail areas, east-central Alaska, p. 5.1-5.7.</span></a>
+						</li>
+				<li>
+							<a href="/pubs/id/736">MP 29E</a><br><span>Wiltse, M.A., 1987, Geochemistry of the Lime Peak - Mt. Prindle area west-central Circle Quadrangle, Alaska, p. 6.1-6.37.</span></a>
+						</li>
+				<li>
+							<a href="/pubs/id/737">MP 29F</a><br><span>Newberry, R.J., Smith, T.E., Albanese, M.D., Solie, D.N., Swainbank, R.C., Burton, P.J., Wiltse, M.A., Reifenstuhl, R.R., and Pessel, G.H., 1987, Lode mineralization in the Lime Peak-Mt. Prindle area, p. 7.1-7.81.</span></a>
+						</li>
+				<li>
+							<a href="/pubs/id/738">MP 29G</a><br><span>Pessel, G.H., and Newberry, R.J., 1987, Probabilistic estimation of mineral resources in the Lime Peak - Mt. Prindle area, p. 8.1-8.17.</span></a>
+						</li>
+				</ul>
+			</li>
+		<!-- map/oversized items -->
+		<li>
+				<h3><img class="pubs-product-icon" src="img/maps.png" alt="Maps &amp; Other Oversized Sheets">Maps &amp; Other Oversized Sheets</h3>
+				<ul class="dggs-details-list">
+				<li><a id="1"></a><a title="mp029_sh001.pdf (archived)" href="//dggs.alaska.gov/webpubs/dggs/mp/oversized/mp029_sh001.pdf">Plate 2-1A, Bedrock geologic map of the Lime Peak-Mt. Prindle area - east central Alaska, scale 1:63,360</a>  (6.0 M) (archived)</li>
+				<li><a id="2"></a><a title="mp029_sh002.pdf (archived)" href="//dggs.alaska.gov/webpubs/dggs/mp/oversized/mp029_sh002.pdf">Plate 2-1B, Structural sections and rock unit descriptions Lime Peak-Mt. Prindle area - east central Alaska, scale 1:63,360</a>  (4.0 M) (archived)</li>
+				<li><a id="3"></a><a title="mp029_sh003.pdf (archived)" href="//dggs.alaska.gov/webpubs/dggs/mp/oversized/mp029_sh003.pdf">Plate 2-2, Structural geologic map of the Lime Peak-Mt. Prindle area - east central Alaska, scale 1:63,360</a>  (10.0 M) (archived)</li>
+				<li><a id="4"></a><a title="mp029_sh004.pdf (archived)" href="//dggs.alaska.gov/webpubs/dggs/mp/oversized/mp029_sh004.pdf">Plate 4-1, Surficial geology of the Lime Peak-Mt. Prindle area - east central Alaska, scale 1:63,360</a>  (11.0 M) (archived)</li>
+				<li><a id="5"></a><a title="mp029_sh005.pdf (archived)" href="//dggs.alaska.gov/webpubs/dggs/mp/oversized/mp029_sh005.pdf">Plate 4-2, Photo-lineament map of the Lime Peak-Mt. Prindle area - east central Alaska, scale 1:63,360</a>  (10.0 M) (archived)</li>
+				<li><a id="6"></a><a title="mp029_sh006.pdf (archived)" href="//dggs.alaska.gov/webpubs/dggs/mp/oversized/mp029_sh006.pdf">Plate 4-3, Surficial geology and photo-lineament maps of the Pinnell Mountain Trail area, East Central Alaska, scale 1:63,360</a>  (4.0 M) (archived)</li>
+				<li><a id="7"></a><a title="mp029_sh007.pdf (archived)" href="//dggs.alaska.gov/webpubs/dggs/mp/oversized/mp029_sh007.pdf">Plate 5-1, Geochemical sample locations, Lime Peak-Mt. Prindle area - east central Alaska, scale 1:63,360</a>  (11.0 M) (archived)</li>
+				<li><a id="8"></a><a title="mp029_sh008.pdf (archived)" href="//dggs.alaska.gov/webpubs/dggs/mp/oversized/mp029_sh008.pdf">Plate 5-2, Sn, Ta, U and W in heavy mineral concentrations, Lime Peak-Mt. Prindle area - east central Alaska, scale 1:63,360</a>  (11.0 M) (archived)</li>
+				<li><a id="9"></a><a title="mp029_sh009.pdf (archived)" href="//dggs.alaska.gov/webpubs/dggs/mp/oversized/mp029_sh009.pdf">Plate 5-3, Ag, As, Au, Ba and Sb in heavy mineral concentrations, Lime Peak-Mt. Prindle area - east central Alaska, scale 1:63,360</a>  (14.0 M) (archived)</li>
+				<li><a id="10"></a><a title="mp029_sh010.pdf (archived)" href="//dggs.alaska.gov/webpubs/dggs/mp/oversized/mp029_sh010.pdf">Plate 5-4, Cu, Pb, Zn, Ba, U and Ag in stream-sediment samples, Lime Peak-Mt. Prindle area - east central Alaska, scale 1:63,360</a>  (12.0 M) (archived)</li>
+				<li><a id="11"></a><a title="mp029_sh011.pdf (archived)" href="//dggs.alaska.gov/webpubs/dggs/mp/oversized/mp029_sh011.pdf">Plate 5-5, Cu, Ag, Sb, Au and W in stream-sediment samples, Lime Peak-Mt. Prindle area - east central Alaska, scale 1:63,360</a>  (11.0 M) (archived)</li>
+				<li><a id="12"></a><a title="mp029_sh012.pdf (archived)" href="//dggs.alaska.gov/webpubs/dggs/mp/oversized/mp029_sh012.pdf">Plate 6-1, Compilation of known mineral occurrences, Lime Peak-Mt. Prindle area - east central Alaska, scale 1:63,360</a>  (12.0 M) (archived)</li>
+				<li><a id="13"></a><a title="mp029_sh013.pdf (archived)" href="//dggs.alaska.gov/webpubs/dggs/mp/oversized/mp029_sh013.pdf">Plate 6-2, Metallogenic map of the Lime Peak-Mt. Prindle area - east central Alaska, scale 1:63,360</a>  (11.0 M) (archived)</li>
+				</ul>
+			</li>
+		<!-- digital geospatial data -->
+		<script type="text/javascript" src="/pubs/js/pubs.js"></script>
+			<li><a id="0"></a><a id="digitaldata"></a>
+				<h2><img class="pubs-product-icon" src="img/digital-data.png" alt="Geospatial and Analytical Data">Geospatial &amp; Analytical Data</h2>
+				<p>These data products comply with our published <a href="https://dggs.alaska.gov/pubs/id/30669">AK GeMS standard</a>. Download the ak_gems_db product to receive the full AK GeMS database and associated files. Download the gems_db (a.k.a. fed_gems_db) product to receive the data converted into the <a href="https://pubs.er.usgs.gov/publication/tm11B10">GeMS standard</a> published by the USGS. Download the gems_shp (a.k.a. fed_gems_shp) product to receive simple shapefile representations of the data. For further information see the <a href="https://dggs.alaska.gov/pubs/project/1607">AK GeMS Database Project Page</a>.</p>
+				<table class="pubs-data-download">
+				<tr>
+						<th scope="col"><a id="4602"></a>Geologic map of the Lime Peak-Mt. Prindle, Steese-White Mountains area </th>
+						<th scope="col">Data File Format</th>
+						<th scope="col">File Size</th>
+						<th scope="col">Info</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/mp029_steese_white_mountains_ak_gems.zip">Download mp029_steese_white_mountains_ak_gems</a></td>
+						<td>Vector data</td>
+						<td>15.1 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/MP29.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5688">Read me</a></td>
+					  </tr>
+					<tr>
+						<td><a href="/webpubs/data/mp029_steese_white_mountains_gems.zip">Download mp029_steese_white_mountains_gems</a></td>
+						<td>Vector data</td>
+						<td>15.3 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/MP29.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5689">Read me</a></td>
+					  </tr>
+					<tr>
+						<td><a href="/webpubs/data/mp029_steese_white_mountains_gems_shp.zip">Download mp029_steese_white_mountains_gems_shp</a></td>
+						<td>Shapefile</td>
+						<td>2.6 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/MP29.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5690">Read me</a></td>
+					  </tr>
+					</table>
+			</li>
+		</ul><!--  end ul for publication products -->
+		<h2>Keywords</h2>
+		<p>Actinolite; Alluvial; Alluvium; American Creek; Amphibolite; Andalusite; Apatite; Arenite; Argillite; Arsenopyrite; Bachelor Creek; Basalt; Bear Creek; Bedrock; Bedrock Geologic Map; Bedrock Geology; Bibliography; Calcite; Cambrian; Chalcopyrite; Champion Creek; Charity Creek; Chert; Chlorite; Circle Mining District; Clay; Cleary Sequence; Colluvium; Conglomerate; Convert Creek; Copper; Cretaceous; DGGS; Diopside; Dolomite; Epidote; Fairbanks Mining District; Fairbanks Schist; Faith Creek; Fan; Feldspar; Felsic; Fluorite; Fluvial; Folding; Fossils; Gabbro; Garnet; GeMS DB L3 Compliant; GeMS DB v1pt1; Geochemistry; Geologic; Geology; geoscientificInformation; Glacial; Gold; Granite; Graphite; Gravel; Graywacke; Greenschist; Greisen; Holocene; Homestake Creek; Hope Creek; Hope Granite; Hornblende; Hornfels; Idaho Creek; Igneous; Iron; Jasperoid; Lamprophyre; Lime Peak; Limestone; Lithium; Little Champion Creek; Livengood; Lode; Loper Creek; Magnetite; Major Oxides; Marble; Mascot Creek; Metabasite; Metamorphic; Metamorphism; Mica; Mineral Assessment; Mineral Exploration; Mineral Localities; Mineral Resources; Mineralogy; Minerals; Mining; Modal Analysis; Molybdenum; Montana Creek; Moose Creek; Mount Prindle; Mudstone; Muscovite; Nickel; Nome Creek; Oldhamia; Ordovician; Outwash; Pegmatite; Phyllite; Pinnell Mountain Trail; Placer; Plagioclase; Pleistocene; Plutonic; Plutonic Hosted; Plutons; Porphyry; Potassium; Preacher Creek; Precambrian; Ptarmigan Creek; Pyrite; Pyrrhotite; Quartz; Quartz Creek; Quartzite; Rare Earth Elements; Resource Assessment; Rhyolite; Rocks; Sand; Sandstone; Schist; Sedimentary; Shale; Sheep Creek; Silt; Siltstone; Silver; Skarn; Slope; Soils; Sourdough Creek; Statistics; Structure; Syenite; Table Mountain; Tantalum; Terrace; Tertiary; Tin; Tolovana Mining District; Topaz; Tourmaline; Trace Metals; Tremolite; Tuff; Tungsten; Turbidites; Twelvemile Creek; Twelvemile Summit; Ultramafic; Unconformity; Uranium; Volcanic; Warren Creek; Willow Creek; Zephyr Creek; Zinnwaldite</p>
+		<p><a href="#top">Top of Page</a></p>
+	</div>
+<div class="soa-tmpl-clear"></div> 
+		</div> <!-- close div soa-tmpl-content  -->
+		<div id="soa-tmpl-content-footer" class="soa-tmpl-content-footer">
+			<div class="soa-tmpl-content-footer-left">
+				<div class="soa-tmpl-content-footer-social">
+					<a href="http://www.facebook.com/AKDGGS">
+						<img alt="DGGS on Facebook" src="img/facebook.png">
+					</a>
+					<a href="http://feeds.feedburner.com/DggsNews">
+						<img alt="DGGS RSS Feed" src="img/rss.png">
+					</a>
+				</div>
+				<div class="soa-tmpl-content-footer-links">
+					<a href="//dnr.alaska.gov/shared/notices/accessibility.htm">Accessibility</a>
+					<a href="//dnr.alaska.gov/shared/notices/privacy.htm">Privacy</a>
+					<a href="//dnr.alaska.gov/shared/notices/copyright.htm">Copyright</a>
+				</div>
+			</div><!-- TODO: will want content footer center, these will be links to the individual sections -->
+			<div class="soa-tmpl-content-footer-right">
+				<div class="soa-tmpl-content-footer-address-head">
+					Alaska Division of Geological &amp; Geophysical Surveys
+				</div>
+				<div>3354 College Road</div>
+				<div>Fairbanks, Alaska 99709</div>
+				<div>Phone: (907) 451-5000</div>
+				<div>Fax: (907) 451-5050</div>
+				<div>Email: <a href="mailto:dggspubs@alaska.gov">dggspubs@alaska.gov</a></div>
+			</div>
+		</div>
+		<div class="soa-tmpl-tail">
+			<div class="soa-tmpl-tail-links">
+				<a href="//alaska.gov/">State of Alaska</a>
+				<a href="//my.alaska.gov/">myAlaska</a>
+				<a href="//alaska.gov/akdir1.html">Departments</a>
+				<a href="//alaska.gov/employeeHome.html">State Employees</a>
+			</div>
+			Copyright &copy; 2026 &middot;
+			<a href="//alaska.gov">State of Alaska</a> &middot;
+			<a href="//dggs.alaska.gov">Division of Geological &amp; Geophysical Surveys</a> &middot;
+			<a href="mailto:dnr.dggs.webapps@alaska.gov">Webmaster</a>
+		</div>
+	</body>
+</html>

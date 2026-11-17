@@ -1,4 +1,4 @@
--- 004_map_unit.sql
+-- 009_map_unit.sql
 -- One row per map unit (code, name, age, description, lithology), aligned to
 -- the USGS GeMS DescriptionOfMapUnits, plus where each piece of text came
 -- from (issue #3). The ingester (#4) fills it from GeMS / NCGMP09 DMU tables
