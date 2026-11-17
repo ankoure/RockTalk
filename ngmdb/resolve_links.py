@@ -77,10 +77,8 @@ log = logging.getLogger("resolve_links")
 # followed first (see resolve_once): they redirect into one of these other
 # hosts. Other DOIs reach the chain unfollowed, so resolvers can claim
 # their own prefixes (e.g. UsgsPubsResolver maps 10.3133 DOIs to an
-# indexId without a request).
-# Handle.net is handled separately (see resolve_once) — it redirects
-# into one of these other hosts, unless a resolver in HANDLE_RESOLVERS
-# knows the handle prefix and can skip the redirect.
+# indexId without a request). A handle whose prefix a resolver in
+# HANDLE_RESOLVERS knows is not followed either.
 DSPACE7 = DSpace7Resolver()
 
 RESOLVERS = [
@@ -287,13 +285,14 @@ def resolve_once(engine, after_id=None, batch_size=500):
         for page_id, url in pages:
             last_id = page_id
             target_url = url
+            # Handles a resolver knows by prefix skip the redirect.
+            claimed = any(r.matches(target_url) for r in HANDLE_RESOLVERS)
             follow = (
-                follow_handle if is_handle(target_url)
+                follow_handle if is_handle(target_url) and not claimed
                 else follow_doi if is_followable_doi(target_url)
                 else None
             )
             if follow is not None:
-            if is_handle(target_url) and not any(r.matches(target_url) for r in HANDLE_RESOLVERS):
                 try:
                     target_url = follow(target_url)
                 except Exception as e:
