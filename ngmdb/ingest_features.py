@@ -52,6 +52,7 @@ from sqlalchemy import create_engine, text
 
 import detect_schema
 import read_dmu
+import unit_codes
 from detect_schema import Layer, Selection, UnsupportedFormat
 from ngmdb.fgdc_crs import find_metadata_crs
 
@@ -156,13 +157,13 @@ def _write_map_units(conn, dataset_id, ref_id, family, units):
             seen.add((code, src))
         conn.execute(text("""
             INSERT INTO map_unit (
-                dataset_id, unit_code_raw, unit_code_norm, name, full_name,
+                dataset_id, unit_code_raw, unit_code_norm, unit_code_fold, name, full_name,
                 age_text, description, hierarchy_key, paragraph_style,
                 geomaterial, geomaterial_confidence, description_source,
                 source_filereference_id, source_locator, extraction_confidence,
                 schema_family
             ) VALUES (
-                :dataset_id, :unit_code_raw, :unit_code_norm, :name, :full_name,
+                :dataset_id, :unit_code_raw, :unit_code_norm, :unit_code_fold, :name, :full_name,
                 :age_text, :description, :hierarchy_key, :paragraph_style,
                 :geomaterial, :geomaterial_confidence, :description_source,
                 :source_filereference_id, CAST(:source_locator AS jsonb), 1.0,
@@ -170,7 +171,7 @@ def _write_map_units(conn, dataset_id, ref_id, family, units):
             )
         """), {
             **{k: u.get(k) for k in (
-                "unit_code_raw", "unit_code_norm", "name", "full_name", "age_text",
+                "unit_code_raw", "unit_code_norm", "unit_code_fold", "name", "full_name", "age_text",
                 "description", "hierarchy_key", "paragraph_style", "geomaterial",
                 "geomaterial_confidence")},
             "dataset_id": dataset_id,
@@ -179,6 +180,59 @@ def _write_map_units(conn, dataset_id, ref_id, family, units):
             "source_locator": json.dumps(u["source_locator"]),
             "schema_family": family.name,
         })
+
+
+def feature_unit_codes(attrs, unit_column: str) -> list[dict]:
+    """Distinct unit codes in ``unit_column`` across feature ``attrs``.
+
+    ``attrs`` is an iterable of the parquet's JSON blobs (str or dict). The
+    column is matched case-insensitively. Returns one dict per distinct raw
+    value with its normalised code and feature count (#7).
+    """
+    want = unit_column.lower()
+    counts: dict[str, int] = {}
+    for a in attrs:
+        if isinstance(a, str):
+            try:
+                a = json.loads(a)
+            except ValueError:
+                continue
+        if not isinstance(a, dict):
+            continue
+        key = next((k for k in a if k.lower() == want), None)
+        v = a.get(key) if key is not None else None
+        if v is None:
+            continue
+        if isinstance(v, float) and v.is_integer():
+            v = int(v)  # numeric PTYPE-style codes: 12.0 -> '12'
+        raw = str(v).strip()
+        if raw:
+            counts[raw] = counts.get(raw, 0) + 1
+    out = []
+    for raw, n in sorted(counts.items()):
+        u = unit_codes.parse_unit_code(raw)
+        if u is None:
+            continue
+        out.append({"unit_code_raw": raw[:255], "unit_code_norm": u.norm[:255],
+                    "unit_code_fold": u.fold[:255], "queried": u.queried,
+                    "components": list(u.components), "n_features": n})
+    return out
+
+
+def _write_feature_unit_codes(conn, dataset_id, unit_column, codes):
+    """Replace this dataset's feature_unit_codes rows."""
+    conn.execute(text("DELETE FROM feature_unit_codes WHERE dataset_id = :did"),
+                 {"did": dataset_id})
+    for c in codes:
+        conn.execute(text("""
+            INSERT INTO feature_unit_codes (
+                dataset_id, unit_code_raw, unit_code_norm, unit_code_fold,
+                queried, components, unit_column, n_features
+            ) VALUES (
+                :dataset_id, :unit_code_raw, :unit_code_norm, :unit_code_fold,
+                :queried, :components, :unit_column, :n_features
+            )
+        """), {**c, "dataset_id": dataset_id, "unit_column": unit_column})
 
 
 # ---------------------------------------------------------------------------
@@ -599,6 +653,12 @@ def process_one(engine, s3, bucket, with_contacts: bool = False) -> bool:
                 """), {"u": res.unit_column, "id": dataset_id})
             if fam and res.units:
                 _write_map_units(conn, dataset_id, ref["id"], fam, res.units)
+            unit_col = conn.execute(text("SELECT unit_column FROM dataset WHERE id = :id"),
+                                    {"id": dataset_id}).scalar()
+            if unit_col:
+                polys = res.features[res.features["source_layer"] == res.selection.polygon.name]
+                _write_feature_unit_codes(conn, dataset_id, unit_col,
+                                          feature_unit_codes(polys["attrs"], unit_col))
         return True
 
     except (MissingCRS, UnsupportedFormat) as e:
@@ -642,7 +702,18 @@ def _print_local(res: IngestResult) -> None:
         "bbox": [round(float(v), 6) for v in res.features.total_bounds],
         "map_unit_rows": len(res.units),
         "map_unit_headings": sum(1 for u in res.units if u["unit_code_norm"] is None),
+        "coverage": local_coverage(res),
     }, indent=2))
+
+
+def local_coverage(res: IngestResult) -> dict | None:
+    """unit_join_coverage for a --local dry run, computed in Python."""
+    if not res.unit_column:
+        return None
+    import unit_coverage
+    polys = res.features[res.features["source_layer"] == res.selection.polygon.name]
+    return unit_coverage.compute_coverage(feature_unit_codes(polys["attrs"], res.unit_column),
+                                     res.units)
 
 
 def main():

@@ -64,12 +64,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import unicodedata
 from collections import defaultdict
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 import pymupdf
+
+from unit_codes import GEOAGE_FONT_MAP, fold_unit_code, normalize_unit_code
 
 log = logging.getLogger("extract_pdf_dmu")
 
@@ -83,33 +84,18 @@ DEFAULT_REVIEW_CSV = Path(__file__).resolve().parent.parent / "review" / "pdf_dm
 
 GEOAGE_FONT_RE = re.compile(r"geoage|geoafa", re.I)
 
-# FGDC GeoAge keyboard glyphs -> age prefix. Only glyphs confirmed on the
-# test sheets are listed (SDGS GQ24K-38: "^Ps" is the GIS code "TRPs").
-# The full table belongs to the #7 normaliser; pass extra entries with
-# --glyph-map until then.
-GEOAGE_GLYPHS: dict[str, str] = {"^": "TR"}
-
-# Unicode age symbols that show up in text layers in ordinary fonts.
-UNICODE_AGE_GLYPHS: dict[str, str] = {
-    "Ꞓ": "C",   # Ꞓ  C with bar (Cambrian; "pꞒ" = Precambrian)
-    "ꞓ": "c",
-    "Ʀ": "TR",  # Ʀ  (Triassic)
-    "′": "'",   # prime
-    "’": "'",
-}
-
-_SUBSCRIPTS = str.maketrans("₀₁₂₃₄₅₆₇₈₉⁰¹²³⁴⁵⁶⁷⁸⁹", "01234567890123456789")
+# FGDC GeoAge keyboard glyphs -> age prefix ("^Ps" is the GIS code "TRPs"
+# on SDGS GQ24K-38). The table lives with the #7 normaliser; --glyph-map
+# adds or overrides entries.
+GEOAGE_GLYPHS: dict[str, str] = dict(GEOAGE_FONT_MAP)
 
 
 def normalize_code(raw: str) -> str:
-    """Normalise a unit code for matching.
-
-    Stand-in for the #7 ``normalize_unit_code``: NFKC, glyph mapping, no
-    whitespace, sub/superscripts to digits. Case is kept.
-    """
-    s = "".join(UNICODE_AGE_GLYPHS.get(ch, ch) for ch in raw)
-    s = unicodedata.normalize("NFKC", s).translate(_SUBSCRIPTS)
-    return re.sub(r"\s+", "", s).strip("\"“”[]")
+    """Normalise a unit code for matching: the #7 ``normalize_unit_code``
+    after dropping all whitespace (PDF text splits codes at kerning gaps,
+    'Qc r'). ``Ꞓ``/``Ʀ``, sub/superscripts and primes are mapped; case is
+    kept; ``Qal?`` -> ``Qal``. Empty string for nothing usable."""
+    return normalize_unit_code(re.sub(r"\s+", "", raw)) or ""
 
 
 # A unit code: a short token, letters first, optional digits, an optional
@@ -949,10 +935,11 @@ def write_map_units(conn, dataset_id, filereference_id, rows: list[UnitRow]) -> 
         if not r.unit_code_norm:
             continue
         conn.execute(text("""
-            INSERT INTO map_unit (dataset_id, unit_code_raw, unit_code_norm, name, age_text,
+            INSERT INTO map_unit (dataset_id, unit_code_raw, unit_code_norm, unit_code_fold,
+                                  name, age_text,
                                   description, description_source, source_filereference_id,
                                   source_locator, extraction_confidence)
-            VALUES (:dataset_id, :raw, :norm, :name, :age, :descr, :src, :frid,
+            VALUES (:dataset_id, :raw, :norm, :fold, :name, :age, :descr, :src, :frid,
                     CAST(:loc AS jsonb), :conf)
             ON CONFLICT (dataset_id, unit_code_norm, description_source) DO UPDATE
                SET unit_code_raw = EXCLUDED.unit_code_raw, name = EXCLUDED.name,
@@ -963,7 +950,7 @@ def write_map_units(conn, dataset_id, filereference_id, rows: list[UnitRow]) -> 
                    updated_at = NOW()
         """), {
             "dataset_id": dataset_id, "raw": r.unit_code_raw or r.unit_code_norm,
-            "norm": r.unit_code_norm, "name": r.name, "age": r.age_text,
+            "norm": r.unit_code_norm, "fold": fold_unit_code(r.unit_code_norm), "name": r.name, "age": r.age_text,
             "descr": r.description, "src": r.description_source, "frid": filereference_id,
             "loc": json.dumps({"filereference_id": str(filereference_id), "page": r.page,
                                "bbox": r.bbox, "match_method": r.match_method,
