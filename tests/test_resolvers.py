@@ -93,7 +93,7 @@ def test_kgs_viewer_is_webmap_only(fake_http):
     assert out.status == "webmap_only"
     assert out.resolved_url.startswith("https://kgs.uky.edu/kgsmap/")
     assert out.chain == [{"step": "unwrap", "url": out.resolved_url}]
-    assert out.candidates == [] and out.error is None
+    assert out.candidates == [] and "map viewer" in out.error
     assert s.calls == []  # no network for wrappers or web maps
     assert not is_webmap_only("https://kgs.uky.edu/kgsweb/pubs/foo.pdf")
 
@@ -165,14 +165,14 @@ def test_wrapped_doi_chain_and_error_keeps_partial_chain(fake_http):
     wrapped = "https://ngmdb.usgs.gov/ngm-bin/count_pub_refs.pl?url=https%3A%2F%2Fdoi.org%2F10.9999%2Fnope"
     fake_http({("GET", "https://doi.org/api/handles/"): FakeResponse("", json_data={"responseCode": 100})})
     out = resolve_links.resolve_page(wrapped, 1)
-    assert out.status == "error"
+    assert out.status == "dead_link"  # unregistered DOI
     assert out.chain == [{"step": "unwrap", "url": "https://doi.org/10.9999/nope"}]
 
 
-def test_unregistered_doi_records_error(fake_http):
+def test_unregistered_doi_is_dead_link(fake_http):
     fake_http({("GET", "https://doi.org/api/handles/"): FakeResponse("", json_data={"responseCode": 100})})
     out = resolve_links.resolve_page("https://doi.org/10.9999/nope", 1)
-    assert out.status == "error" and out.resolved_url is None
+    assert out.status == "dead_link" and out.resolved_url is None
     assert "responseCode=100" in out.error
 
 
@@ -237,9 +237,9 @@ def test_sniffer_emits_file_and_falls_back_to_ranged_get(fake_http):
             "Content-Disposition": "attachment; filename=MBMG450_Belt.zip",
         }),
     })
-    status, name, candidates, _ = resolve_links.dispatch(url)
-    assert (status, name) == ("resolved", "sniff")
-    assert candidates == [FileCandidate(url=url, file_type="zip", resolver="sniff")]
+    d = resolve_links.dispatch(url)
+    assert (d.status, d.resolver) == ("resolved", "sniff")
+    assert d.candidates == [FileCandidate(url=url, file_type="zip", resolver="sniff")]
     assert [c[0] for c in s.calls] == ["HEAD", "GET"]
 
 
@@ -253,17 +253,24 @@ def test_sniffer_falls_through_to_generic_html_for_html(fake_http, monkeypatch):
         yield FileCandidate(url=u + "OF-21-01.zip", file_type="zip", resolver="generic_html")
 
     monkeypatch.setattr(resolve_links.GenericHtmlResolver, "resolve", fake_generic)
-    status, name, candidates, _ = resolve_links.dispatch(url, n_records=1)
-    assert (status, name) == ("resolved", "generic_html") and seen == [url]
+    d = resolve_links.dispatch(url, n_records=1)
+    assert (d.status, d.resolver) == ("resolved", "generic_html") and seen == [url]
 
 
-def test_generic_html_skipped_on_shared_pages(fake_http, monkeypatch):
-    url = "https://www.ou.edu/ogs/maps/ogq"
+def test_generic_html_files_dropped_on_shared_pages(fake_http, monkeypatch):
+    # The page is fetched to diagnose it, but its files are not attached to
+    # the 21 records that share it.
+    url = "https://geology.example.org/maps/"
     fake_http({("HEAD", url): FakeResponse(url, headers={"Content-Type": "text/html"})})
-    monkeypatch.setattr(resolve_links.GenericHtmlResolver, "resolve", lambda self, u: pytest.fail("ran"))
-    status, name, candidates, error = resolve_links.dispatch(url, n_records=21)
-    assert (status, name, candidates) == ("shared_page", "generic_html", [])
-    assert "21 records" in error
+
+    def fake_generic(self, u):
+        yield FileCandidate(url=u + "a.zip", file_type="zip", resolver="generic_html")
+
+    monkeypatch.setattr(resolve_links.GenericHtmlResolver, "resolve", fake_generic)
+    d = resolve_links.dispatch(url, n_records=21)
+    assert (d.status, d.resolver, d.candidates) == ("needs_catalog_match", "generic_html", [])
+    assert d.error == ("shared page linked by 21 record(s); page lists 1 file link(s); "
+                       "no catalog resolver yet")
 
 
 def test_exclusive_resolver_with_no_files_stops_chain(monkeypatch):
@@ -277,7 +284,9 @@ def test_exclusive_resolver_with_no_files_stops_chain(monkeypatch):
             return iter(())
 
     monkeypatch.setattr(resolve_links, "RESOLVERS", [Empty(), resolve_links.GenericHtmlResolver()])
-    assert resolve_links.dispatch("https://x/") == ("no_files", "empty", [], None)
+    d = resolve_links.dispatch("https://x/")
+    assert (d.status, d.resolver, d.candidates, d.error) == (
+        "no_files", "empty", [], "resolver empty returned no files")
 
 
 def test_resolver_exception_is_recorded(monkeypatch):
@@ -292,7 +301,9 @@ def test_resolver_exception_is_recorded(monkeypatch):
             yield
 
     monkeypatch.setattr(resolve_links, "RESOLVERS", [Boom()])
-    assert resolve_links.dispatch("https://x/") == ("error", "boom", [], "boom: HTTP 403")
+    d = resolve_links.dispatch("https://x/")
+    assert (d.status, d.resolver, d.candidates, d.error) == (
+        "unreachable", "boom", [], "RuntimeError: HTTP 403")
 
 
 # --- canonicalize --------------------------------------------------------------

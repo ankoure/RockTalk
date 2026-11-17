@@ -24,15 +24,29 @@ back to the destination page (`page.resolved_url`, `resolve_chain`,
 `resolve_status`, `resolve_error`) so failures are queryable;
 `page.url` keeps the original link target.
 
+Every page that yields no files gets a classified `resolve_status` (the
+issue #9 vocabulary in ngmdb/triage.py: dead_link, blocked, login_required,
+paywalled, webmap_only, unreachable, no_files, needs_catalog_match) with the
+reason in `resolve_error`, and is skipped on later runs unless --recheck.
+Shared pages (linked by >= SHARED_PAGE_MIN_RECORDS records, or listed in
+GENERIC_URL_PATTERNS) never get generic_html files: they are fetched only
+to diagnose them, and marked `needs_catalog_match`.
+triage_status.py rolls these up into one status per NGMDB record.
+
 Re-runnable: inserting a duplicate URL is a no-op thanks to the unique
 index on filereference.url (the page is still linked to the existing
 row through page_filereference), catalog pages with catalog_match
 rows are not picked up again, and other pages that produced no files
-are retried on the next run.
+are retried with --recheck.
+
+Run:
+    uv run python ngmdb/resolve_links.py [--recheck]
 """
 
+import argparse
 import json
 import logging
+import re
 import os
 import uuid
 from typing import NamedTuple, Optional
@@ -43,7 +57,6 @@ from sqlalchemy import create_engine, text
 from ngmdb.resolvers.arcgis_item import ArcGISItemResolver
 from ngmdb.resolvers.arcgis_rest import ArcGISRestResolver
 from ngmdb.resolvers.azlibrary import AZLibraryResolver
-from ngmdb.resolvers.base import Unobtainable
 from ngmdb.resolvers.box import BoxSharedLinkResolver
 from ngmdb.resolvers.catalog import SeedRecord
 from ngmdb.resolvers.cgs import CGSCatalogResolver, CGSDocumentResolver
@@ -56,6 +69,7 @@ from ngmdb.resolvers.dspace7 import DSpace7Resolver
 from ngmdb.resolvers.fgs import FgsResolver
 from ngmdb.resolvers.generic_html import GenericHtmlResolver
 from ngmdb.resolvers.handle import follow_handle, hop, is_handle
+from ngmdb.resolvers.http import session
 from ngmdb.resolvers.igs import IdahoResolver
 from ngmdb.resolvers.indiana_dnr import IndianaDnrCatalogResolver
 from ngmdb.resolvers.isgs import IsgsResolver
@@ -80,6 +94,13 @@ from ngmdb.resolvers.va_energy_store import VaEnergyStoreResolver
 from ngmdb.resolvers.vermont import VermontResolver
 from ngmdb.resolvers.wgnhs import WgnhsResolver
 from ngmdb.resolvers.wrappers import is_webmap_only, unwrap_ngmdb_wrapper
+from ngmdb.triage import (
+    Outcome,
+    arcgis_item_id,
+    check_arcgis_item,
+    classify_exception,
+    classify_url,
+)
 
 
 load_dotenv()
@@ -152,15 +173,28 @@ CATALOG_RESOLVERS = [
 # generic_html would attach every file on it to all of them (#9).
 SHARED_PAGE_MIN_RECORDS = 3
 
+# Generic pages linked by fewer than SHARED_PAGE_MIN_RECORDS records: the
+# hand-picked shared pages from the triage in issue #9.
+GENERIC_URL_PATTERNS = (
+    r"^https?://(?:www\.)?gsa\.state\.al\.us/gsa/geologic/mapping/?$",  # 2 records
+    r"deq\.nc\.gov/.*/ncgs-publications/?$",  # 2 records
+    r"^https?://(?:www\.)?floridadep\.gov/fgs/?$",  # 1 record
+)
+
 # Wrapper -> DOI -> landing page is 2 hops; leave headroom, avoid loops.
 MAX_HOPS = 5
 
+# page.resolve_status is 'resolved' or one of triage.STATUSES.
 STATUS_RESOLVED = "resolved"
 STATUS_NO_FILES = "no_files"
 STATUS_WEBMAP_ONLY = "webmap_only"
-STATUS_SHARED_PAGE = "shared_page"
-STATUS_UNOBTAINABLE = "unobtainable"
-STATUS_ERROR = "error"
+STATUS_SHARED_PAGE = "needs_catalog_match"
+
+
+def is_shared_page(url: str, n_records: int) -> bool:
+    return (n_records or 0) >= SHARED_PAGE_MIN_RECORDS or any(
+        re.search(p, url or "", re.I) for p in GENERIC_URL_PATTERNS
+    )
 
 
 class ResolveError(Exception):
@@ -213,42 +247,79 @@ class PageOutcome(NamedTuple):
     chain: list
     status: str
     candidates: list
+    error: Optional[str]  # the reason, for any status but 'resolved'
+    http_status: Optional[int] = None
+    evidence_url: Optional[str] = None
+
+
+class Dispatch(NamedTuple):
+    status: str
+    resolver: Optional[str]
+    candidates: list
     error: Optional[str]
+    http_status: Optional[int] = None
+    evidence_url: Optional[str] = None
 
 
-def dispatch(url: str, n_records: int = 1):
+def _failed(outcome: Outcome, resolver_name, suffix="") -> Dispatch:
+    return Dispatch(outcome.status, resolver_name, [], outcome.reason + suffix,
+                    outcome.http_status, outcome.evidence_url)
+
+
+def _diagnose_shared(resolver, url, n_records) -> Dispatch:
+    """Fetch a shared page to explain it, without creating any files.
+
+    A blocked or dead shared page is reported as such, not just as
+    'needs a catalog resolver'.
+    """
+    shared = f"shared page linked by {n_records or 0} record(s)"
+    try:
+        found = f"page lists {sum(1 for _ in resolver.resolve(url))} file link(s)"
+    except Exception as e:
+        outcome = classify_exception(e, url)
+        if outcome.status != STATUS_NO_FILES:
+            return _failed(outcome, resolver.name, f" ({shared})")
+        found = outcome.reason
+    return Dispatch(STATUS_SHARED_PAGE, resolver.name, [],
+                    f"{shared}; {found}; no catalog resolver yet", None, url)
+
+
+def dispatch(url: str, n_records: int = 1) -> Dispatch:
     """Run `url` through the resolver chain.
 
-    Returns (status, resolver_name, candidates, error). Never raises for
-    resolver failures; they come back as status='error' (or
-    'unobtainable' for a resolver's final "no free file here").
+    Never raises for resolver failures: they come back classified
+    (dead_link, blocked, ...; see ngmdb/triage.py) with the reason in
+    `error`.
     """
     last_name = None
     for resolver in RESOLVERS:
         if not resolver.matches(url):
             continue
         last_name = resolver.name
-        if isinstance(resolver, GenericHtmlResolver) and n_records >= SHARED_PAGE_MIN_RECORDS:
-            return STATUS_SHARED_PAGE, resolver.name, [], f"linked by {n_records} records"
+        if isinstance(resolver, GenericHtmlResolver) and is_shared_page(url, n_records):
+            return _diagnose_shared(resolver, url, n_records)
         try:
             candidates = list(resolver.resolve(url))
-        except Unobtainable as e:
-            return STATUS_UNOBTAINABLE, resolver.name, [], f"{e.status}: {e.reason}"
         except Exception as e:
-            return STATUS_ERROR, resolver.name, [], f"{resolver.name}: {e}"
+            return _failed(classify_exception(e, url), resolver.name)
         if candidates:
-            return STATUS_RESOLVED, resolver.name, candidates, None
+            return Dispatch(STATUS_RESOLVED, resolver.name, candidates, None)
         if resolver.exclusive:
-            break
-    return STATUS_NO_FILES, last_name, [], None
+            return Dispatch(STATUS_NO_FILES, resolver.name, [],
+                            f"resolver {resolver.name} returned no files", None, url)
+    if last_name is None:
+        scheme = url.split(":", 1)[0] if ":" in url else "?"
+        return Dispatch("unreachable", None, [], f"no resolver for URL scheme '{scheme}'", None, url)
+    return Dispatch(STATUS_NO_FILES, last_name, [], "no resolver produced files", None, url)
 
 
-def iter_unresolved_pages(conn, after_id=None, batch_size=500):
+def iter_unresolved_pages(conn, after_id=None, batch_size=500, recheck=False):
     """Return [(page_id, url, n_records)] for destination pages not yet promoted.
 
     n_records is the number of distinct fact pages linking the
     destination. Paginates by page.id so repeat calls advance instead of
-    re-scanning the same URLs that no resolver matches.
+    re-scanning the same URLs that no resolver matches. Pages that already
+    have a resolve_status are skipped unless `recheck`.
     """
     result = conn.execute(
         text("""
@@ -260,12 +331,13 @@ def iter_unresolved_pages(conn, after_id=None, batch_size=500):
               AND NOT EXISTS (
                   SELECT 1 FROM catalog_match cm WHERE cm.destination_page_id = p.id
               )
+              AND (CAST(:recheck AS BOOLEAN) OR p.resolve_status IS NULL)
               AND (CAST(:after_id AS UUID) IS NULL OR p.id > CAST(:after_id AS UUID))
             GROUP BY p.id, p.url
             ORDER BY p.id
             LIMIT :batch_size
         """),
-        {"after_id": after_id, "batch_size": batch_size},
+        {"after_id": after_id, "batch_size": batch_size, "recheck": recheck},
     )
     return list(result)
 
@@ -398,6 +470,8 @@ def record_outcome(conn, page_id, outcome: PageOutcome):
                    resolve_chain = CAST(:chain AS JSONB),
                    resolve_status = :status,
                    resolve_error = :error,
+                   resolve_http_status = :http_status,
+                   resolve_evidence_url = :evidence_url,
                    resolved_at = NOW()
              WHERE id = :id
         """),
@@ -407,15 +481,42 @@ def record_outcome(conn, page_id, outcome: PageOutcome):
             "chain": json.dumps(outcome.chain),
             "status": outcome.status,
             "error": outcome.error[:4000] if outcome.error else None,
+            "http_status": outcome.http_status,
+            "evidence_url": outcome.evidence_url,
         },
     )
 
 
-def _outcome_for(target, chain, n_records) -> PageOutcome:
+def _identifier_failure(url, e: "ResolveError") -> PageOutcome:
+    outcome = classify_exception(e.__cause__ or e, url)
+    return PageOutcome(None, e.chain, outcome.status, [], str(e), outcome.http_status,
+                       outcome.evidence_url)
+
+
+def _precheck(target) -> Optional[Outcome]:
+    """Verdicts that need no resolver: web maps, deleted ArcGIS items, login URLs."""
     if is_webmap_only(target):
-        return PageOutcome(target, chain, STATUS_WEBMAP_ONLY, [], None)
-    status, _, candidates, error = dispatch(target, n_records)
-    return PageOutcome(target, chain, status, candidates, error)
+        return Outcome(STATUS_WEBMAP_ONLY, "interactive map viewer, not a publication", None, target)
+    item_id = arcgis_item_id(target)
+    if item_id:
+        try:
+            outcome = check_arcgis_item(item_id, session())
+        except Exception as e:
+            outcome = classify_exception(e, target)
+        if outcome:
+            return outcome
+    # A login wall is a login wall even when many records share it (FGS).
+    return classify_url(target)
+
+
+def _outcome_for(target, chain, n_records) -> PageOutcome:
+    pre = _precheck(target)
+    if pre:
+        return PageOutcome(target, chain, pre.status, [], pre.reason, pre.http_status,
+                           pre.evidence_url)
+    d = dispatch(target, n_records)
+    return PageOutcome(target, chain, d.status, d.candidates, d.error, d.http_status,
+                       d.evidence_url)
 
 
 def resolve_page(url: str, n_records: int) -> PageOutcome:
@@ -423,7 +524,7 @@ def resolve_page(url: str, n_records: int) -> PageOutcome:
     try:
         target, chain = canonicalize(url)
     except ResolveError as e:
-        return PageOutcome(None, e.chain, STATUS_ERROR, [], str(e))
+        return _identifier_failure(url, e)
     return _outcome_for(target, chain, n_records)
 
 
@@ -432,22 +533,24 @@ def _resolve_catalog(engine, page_id, target, chain, catalog):
         try:
             with conn.begin_nested():
                 n = resolve_catalog_page(conn, page_id, target, catalog)
-            outcome = PageOutcome(
-                target, chain, STATUS_RESOLVED if n else STATUS_NO_FILES, [], None
-            )
+            # Per-record results (matched / unmatched + reason) are in catalog_match.
+            outcome = PageOutcome(target, chain, STATUS_RESOLVED, [], None)
         except Exception as e:
             log.warning("catalog %s failed on %s: %s", catalog.name, target, e)
             n = 0
-            outcome = PageOutcome(target, chain, STATUS_ERROR, [], f"{catalog.name}: {e}")
+            o = classify_exception(e, target)
+            outcome = PageOutcome(target, chain, o.status, [], f"{catalog.name}: {o.reason}",
+                                  o.http_status, o.evidence_url)
         record_outcome(conn, page_id, outcome)
     return n
 
 
-def resolve_once(engine, after_id=None, batch_size=500):
+def resolve_once(engine, after_id=None, batch_size=500, recheck=False):
     inserted = 0
     last_id = after_id
     with engine.connect() as conn:
-        pages = iter_unresolved_pages(conn, after_id=after_id, batch_size=batch_size)
+        pages = iter_unresolved_pages(conn, after_id=after_id, batch_size=batch_size,
+                                      recheck=recheck)
     # Network I/O happens outside any long transaction; each page commits
     # on its own so a crash mid-batch keeps the work already done.
     for page_id, url, n_records in pages:
@@ -455,7 +558,7 @@ def resolve_once(engine, after_id=None, batch_size=500):
         try:
             target, chain = canonicalize(url)
         except ResolveError as e:
-            outcome = PageOutcome(None, e.chain, STATUS_ERROR, [], str(e))
+            outcome = _identifier_failure(url, e)
         else:
             catalog = next((c for c in CATALOG_RESOLVERS if c.matches(target)), None)
             if catalog is not None:
@@ -464,10 +567,8 @@ def resolve_once(engine, after_id=None, batch_size=500):
                 inserted += _resolve_catalog(engine, page_id, target, chain, catalog)
                 continue
             outcome = _outcome_for(target, chain, n_records)
-        if outcome.status == STATUS_UNOBTAINABLE:
-            log.info("unobtainable: %s (%s)", url, outcome.error)
-        elif outcome.error:
-            log.warning("%s: %s (%s)", outcome.status, url, outcome.error)
+        if outcome.status != STATUS_RESOLVED:
+            log.info("%s: %s (%s)", outcome.status, url, outcome.error)
         with engine.begin() as conn:
             for candidate in outcome.candidates:
                 insert_file_reference(conn, page_id, candidate)
@@ -477,6 +578,11 @@ def resolve_once(engine, after_id=None, batch_size=500):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--recheck", action="store_true",
+                        help="re-run pages that already have a resolve_status")
+    args = parser.parse_args()
+
     connection = os.getenv("CONNECTION_STRING")
     if not connection:
         raise SystemExit("CONNECTION_STRING env var is required")
@@ -486,7 +592,7 @@ def main():
     total_inserted = 0
     cursor = None
     while True:
-        scanned, inserted, cursor = resolve_once(engine, after_id=cursor)
+        scanned, inserted, cursor = resolve_once(engine, after_id=cursor, recheck=args.recheck)
         total_scanned += scanned
         total_inserted += inserted
         log.info("batch: scanned=%d inserted=%d", scanned, inserted)
