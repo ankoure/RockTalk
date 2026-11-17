@@ -49,12 +49,17 @@ def _disposition_filename(header):
     return name or None
 
 
+# URL basenames that name a server script rather than the file it serves.
+_SCRIPT_EXTENSIONS = (".php", ".asp", ".aspx", ".jsp", ".cgi", ".pl")
+
+
 def _pick_basename(url: str, disposition: str | None = None) -> str:
     """Name the S3 object after the URL path, unless the path has no
-    extension and the server named the file (e.g. DataStore's
-    `/DownloadFile/<id>`). The ingester relies on the suffix to unzip."""
+    extension or is a script (DataStore's `/DownloadFile/<id>`, Box's
+    `index.php?rm=box_download_shared_file`) and the server named the
+    file. The ingester relies on the suffix to unzip."""
     name = os.path.basename(urlparse(url).path)
-    if "." not in name:
+    if "." not in name or name.lower().endswith(_SCRIPT_EXTENSIONS):
         name = _disposition_filename(disposition) or name
     return (name or "download.bin")[:255]
 
