@@ -30,6 +30,7 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 
 - [ ] Existing DBs: `psql "$CONNECTION_STRING" -f ngmdb/migrations/009_map_unit.sql` (adds `map_unit`, `map_unit_best`, `dataset.schema_family`; fresh DBs get it from `schema.sql`)
 - [ ] Existing DBs: `psql "$CONNECTION_STRING" -f ngmdb/migrations/010_triage_status.sql` (triage statuses in `page.resolve_status`, `page.resolve_http_status` / `resolve_evidence_url`, `filereference.failure_status`, `record_status`, view `record_triage`; fresh DBs get it from `schema.sql`). It clears old `error` / `unobtainable` page statuses so the next `resolve_links.py` run classifies them
+- [ ] Existing DBs: `psql "$CONNECTION_STRING" -f ngmdb/migrations/011_map_unit_search.sql` (`pg_trgm`, generated `map_unit.description_tsv` + GIN, trigram index on `map_unit.name`, `map_unit_source_rank()`, and `map_unit_best` re-created on top of it; backs `GET /units`, issue #11). The `ALTER TABLE ... ADD COLUMN ... STORED` rewrites `map_unit`, so run it before bulk-loading units if you can
 
 ### Triage: dead links, blocks, shared pages (issue #9)
 
@@ -59,6 +60,12 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 - [ ] `uv run python ngmdb/tag_unit_columns.py --review` for ambiguous rows
 - [ ] Spot-check: pick 5 datasets, confirm `unit_column` value is actually the map unit label
 
+### Unit join coverage (#7)
+
+- [ ] Apply `ngmdb/migrations/012_unit_join_coverage.sql`
+- [ ] `uv run python ngmdb/unit_coverage.py --refresh` once: backfills `feature_unit_codes` for datasets ingested before 012 and renormalises existing `map_unit` codes (they were trim-only)
+- [ ] `uv run python ngmdb/unit_coverage.py --unmatched` (or `GET /coverage`): per-dataset match and description rates. Every source issue reports this as its acceptance metric
+
 ### Lithology and age harmonisation (issue #12)
 
 `ngmdb/harmonize_units.py` gives every `map_unit` row a GeMS GeoMaterial term (`geomaterial_std`) and an age interval in Ma (`age_max_ma` / `age_min_ma` plus the interval names). Each value records its method (`source|rule|llm|manual`), a 0–1 score, and the evidence that decided it. The source columns (`geomaterial`, `age_text`) are left as ingested.
@@ -67,7 +74,7 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
   - `geomaterial_dict.csv`: the GeMS tools' `GeoMaterialDict`, 101 terms.
   - `geomaterial_crosswalk.csv`: legacy GeMS terms and NCGMP09 GeneralLithology terms. Add rows as `report` surfaces new values.
   - `geologic_time.csv`: the ICS 2023/09 chart, plus Tertiary, USGS Precambrian W/X/Y/Z, Wisconsinan/Illinoian and Historical.
-- [ ] Existing DBs: `psql "$CONNECTION_STRING" -f ngmdb/migrations/011_harmonize_map_unit.sql` (fresh DBs get it from `schema.sql`)
+- [ ] Existing DBs: `psql "$CONNECTION_STRING" -f ngmdb/migrations/014_harmonize_map_unit.sql` (fresh DBs get it from `schema.sql`)
 - [ ] `uv run python ngmdb/harmonize_units.py run` runs the rules only, on rows not yet harmonised. Use `--redo` to recompute everything except `manual` values, or `--dry-run` to write nothing.
 - [ ] `uv run python ngmdb/harmonize_units.py report`. Acceptance: `gems_passthrough.rate` ≥ 0.95. `gems_values_not_in_vocab` and `top_unparsed_age_text` show what to add to the crosswalk and the time vocab.
 - [ ] Optional: `run --redo --llm` classifies units the rules leave below 0.7 with Claude (`claude-opus-5-5`, effort `low`; needs `ANTHROPIC_API_KEY` or `ant auth login`). These are billed calls, one per low-confidence unit; try `--dataset-id` or `--limit` first.

@@ -1,0 +1,263 @@
+"""Unit-code normaliser and join coverage (#7)."""
+
+import json
+import os
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+import detect_schema as ds
+import ingest_features as ing
+import read_dmu
+import tag_unit_columns
+import unit_coverage as cov
+from unit_codes import GEOAGE_FONT_MAP, fold_unit_code, normalize_unit_code, parse_unit_code
+
+
+# ---------------------------------------------------------------------------
+# Normaliser
+# ---------------------------------------------------------------------------
+
+def test_queried():
+    u = parse_unit_code("Qal?")
+    assert (u.norm, u.queried, u.components) == ("Qal", True, ())
+    assert parse_unit_code("Qal (?)").norm == "Qal"
+    assert parse_unit_code("Qal").queried is False
+
+
+@pytest.mark.parametrize("raw,components", [
+    ("Qal/Tb", ("Qal", "Tb")),
+    ("Qal+Qc", ("Qal", "Qc")),
+    ("Qa-Qc", ("Qa", "Qc")),
+    ("Qa – Qc", ("Qa", "Qc")),
+    ("Qal / Tb?", ("Qal", "Tb")),
+    ("Tv-a", ()),        # suffix, not a second code
+    ("Qal-1", ()),
+])
+def test_composite(raw, components):
+    u = parse_unit_code(raw)
+    assert u.components == components
+    assert u.raw == raw  # original kept for display
+
+
+def test_composite_norm_keeps_whole_label():
+    assert normalize_unit_code("Qal/Tb") == "Qal/Tb"
+
+
+@pytest.mark.parametrize("raw", ["b'", "b′", "b’", "bʹ", "b´"])
+def test_prime_and_apostrophe_equal(raw):
+    assert normalize_unit_code(raw) == "b'"
+
+
+@pytest.mark.parametrize("raw,norm", [
+    ("Q₁", "Q1"), ("Qt²", "Qt2"), ("pꞒ", "pC"), ("Ʀc", "TRc"),
+])
+def test_subscripts_and_unicode_age_letters(raw, norm):
+    assert normalize_unit_code(raw) == norm
+
+
+def test_geoage_glyphs():
+    # SDGS GQ24K-38: '^Ps' typed in FGDC GeoAge is the GIS code 'TRPs'.
+    assert normalize_unit_code("^Ps", font_map=GEOAGE_FONT_MAP) == "TRPs"
+    assert normalize_unit_code("=W", font_map=GEOAGE_FONT_MAP) == "pCW"
+    assert normalize_unit_code("*Mm", font_map=GEOAGE_FONT_MAP) == "IPMm"
+    assert normalize_unit_code("_s", font_map=GEOAGE_FONT_MAP) == "Cs"
+    # Not applied unless the text is known to be in the font.
+    assert normalize_unit_code("^Ps") == "^Ps"
+
+
+@pytest.mark.parametrize("raw,norm", [
+    ("  Qal ", "Qal"), ("Qc   r", "Qc r"), ('"Qal"', "Qal"), ("“Qal”", "Qal"),
+    ("[Qal]", "Qal"), ("(Qal)", "Qal"), ("'Qal'", "Qal"),
+    ("tlx(e)", "tlx(e)"), ("(Qa)(Qb)", "(Qa)(Qb)"), ("Ｑａｌ", "Qal"),
+])
+def test_trim_quotes_brackets(raw, norm):
+    assert normalize_unit_code(raw) == norm
+
+
+@pytest.mark.parametrize("raw", [None, "", "  ", "?", "<Null>", "nan", float("nan")])
+def test_empty(raw):
+    assert normalize_unit_code(raw) is None
+
+
+def test_case_kept_fold_alongside():
+    assert normalize_unit_code("TB") != normalize_unit_code("Tb")
+    assert parse_unit_code("TB").fold == parse_unit_code("Tb").fold == "tb"
+    assert fold_unit_code(None) is None
+
+
+def test_read_dmu_uses_normaliser():
+    rows = read_dmu.map_rows(pd.DataFrame([
+        {"MapUnit": "Qal?", "Name": "Alluvium"},
+        {"MapUnit": "b′", "Name": "Basalt"},
+    ]), ds.FAMILY_BY_NAME["gems"])
+    assert [(r["unit_code_raw"], r["unit_code_norm"], r["unit_code_fold"]) for r in rows] == \
+        [("Qal?", "Qal", "qal"), ("b′", "b'", "b'")]
+
+
+# ---------------------------------------------------------------------------
+# Feature codes and coverage
+# ---------------------------------------------------------------------------
+
+def _attrs(*codes, col="MapUnit"):
+    return [json.dumps({col: c, "OBJECTID": i}) for i, c in enumerate(codes)]
+
+
+def test_feature_unit_codes_counts_and_normalises():
+    attrs = _attrs("Qal", "Qal", "Qal?", " Qc ", None, "", "Qal/Tb") + \
+        [json.dumps({"OTHER": 1}), {"mapunit": "Qt"}]
+    rows = {r["unit_code_raw"]: r for r in ing.feature_unit_codes(attrs, "MapUnit")}
+    assert rows["Qal"]["n_features"] == 2
+    assert rows["Qal?"]["unit_code_norm"] == "Qal" and rows["Qal?"]["queried"]
+    assert rows["Qc"]["unit_code_norm"] == "Qc"
+    assert rows["Qal/Tb"]["components"] == ["Qal", "Tb"]
+    assert rows["Qt"]["n_features"] == 1  # column matched case-insensitively
+    assert set(rows) == {"Qal", "Qal?", "Qc", "Qal/Tb", "Qt"}
+
+
+def test_feature_unit_codes_numeric_ptype():
+    rows = ing.feature_unit_codes([{"PTYPE": 12.0}, {"PTYPE": 12}], "PTYPE")
+    assert rows == [{"unit_code_raw": "12", "unit_code_norm": "12", "unit_code_fold": "12",
+                     "queried": False, "components": [], "n_features": 2}]
+
+
+def _unit(code, descr="text", style="Standard"):
+    norm = normalize_unit_code(code)
+    return {"unit_code_raw": code, "unit_code_norm": norm, "unit_code_fold": fold_unit_code(norm),
+            "description": descr, "paragraph_style": style}
+
+
+def test_compute_coverage():
+    feats = ing.feature_unit_codes(
+        _attrs("Qal", "Qal?", "QC", "Qal/Tx", "TB", "Zz", "Qt"), "MapUnit")
+    units = [
+        _unit(None, None, "Heading1"),
+        _unit("Qal"), _unit("Qc"), _unit("Tb"), _unit("tb"),  # Tb/tb: TB is ambiguous
+        _unit("Qt", descr="  "),
+    ]
+    c = cov.compute_coverage(feats, units)
+    assert c["codes_in_features"] == 6           # Qal and Qal? share a norm
+    assert c["codes_matched"] == 4               # Qal, QC (fold), Qal/Tx (component), Qt
+    assert c["codes_with_description"] == 3      # Qt has a blank description
+    assert c["codes_matched_fallback"] == 2
+    assert c["unmatched_codes"] == ["TB", "Zz"]
+    assert c["match_rate"] == round(4 / 6, 4)
+    assert c["features"] == 7 and c["features_matched"] == 5
+
+
+def test_heading_paragraph_style_is_not_a_description():
+    feats = ing.feature_unit_codes(_attrs("Qs"), "MapUnit")
+    c = cov.compute_coverage(feats, [_unit("Qs", "Surficial deposits", "Heading2")])
+    assert (c["codes_matched"], c["codes_with_description"]) == (1, 0)
+
+
+def test_empty_coverage():
+    c = cov.compute_coverage([], [_unit("Qal")])
+    assert c["codes_in_features"] == 0 and c["match_rate"] is None
+
+
+class _RecordingConn:
+    def __init__(self, results=()):
+        self.calls, self.results = [], list(results)
+
+    def execute(self, stmt, params=None):
+        self.calls.append((str(stmt), params))
+        return self.results.pop(0) if self.results else None
+
+
+def test_write_feature_unit_codes():
+    conn = _RecordingConn()
+    codes = ing.feature_unit_codes(_attrs("Qal", "Qal?"), "MapUnit")
+    ing._write_feature_unit_codes(conn, "ds-1", "MapUnit", codes)
+    assert "DELETE FROM feature_unit_codes" in conn.calls[0][0]
+    inserts = [p for sql, p in conn.calls if "INSERT INTO feature_unit_codes" in sql]
+    assert [(p["unit_code_raw"], p["unit_code_norm"], p["queried"]) for p in inserts] == \
+        [("Qal", "Qal", False), ("Qal?", "Qal", True)]
+    assert all(p["dataset_id"] == "ds-1" and p["unit_column"] == "MapUnit" for p in inserts)
+
+
+def test_write_map_units_stores_fold():
+    units = read_dmu.map_rows(pd.DataFrame([{"MapUnit": "QAL", "Name": "x"}]),
+                              ds.FAMILY_BY_NAME["gems"])
+    units[0]["source_locator"] = {"table": "DescriptionOfMapUnits", "row": 0}
+    conn = _RecordingConn()
+    ing._write_map_units(conn, "ds-1", "fr-1", ds.FAMILY_BY_NAME["gems"], units)
+    (ins,) = [p for sql, p in conn.calls if "INSERT INTO map_unit" in sql]
+    assert (ins["unit_code_norm"], ins["unit_code_fold"]) == ("QAL", "qal")
+
+
+class _Rows:
+    def __init__(self, rows):
+        self._rows = rows
+
+    def mappings(self):
+        return self
+
+    def all(self):
+        return self._rows
+
+
+def test_renormalize_map_units_dedupes_queried():
+    rows = [
+        {"id": "a", "unit_code_raw": "Qal?", "unit_code_norm": "Qal?", "unit_code_fold": None,
+         "description_source": "gems_dmu", "src_row": "1"},
+        {"id": "b", "unit_code_raw": "Qal", "unit_code_norm": "Qal", "unit_code_fold": None,
+         "description_source": "gems_dmu", "src_row": "2"},
+        {"id": "c", "unit_code_raw": "Q₁", "unit_code_norm": "Q₁", "unit_code_fold": None,
+         "description_source": "gems_dmu", "src_row": "3"},
+    ]
+    conn = _RecordingConn([_Rows(rows)])
+    stats = cov.renormalize_map_units(conn, "ds-1")
+    assert stats == {"renormalized": 2, "deleted_duplicates": 1}
+    delete = next(p for sql, p in conn.calls if "DELETE FROM map_unit" in sql)
+    assert delete["ids"] == ["a"]  # the queried 'Qal?' loses to 'Qal'
+    updates = {p["id"]: (p["norm"], p["fold"]) for sql, p in conn.calls
+               if "SET unit_code_norm = :norm" in sql}
+    assert updates == {"b": ("Qal", "qal"), "c": ("Q1", "q1")}
+
+
+def test_format_table():
+    out = cov.format_table([{
+        "dataset_id": "00000000-0000-0000-0000-000000000001", "title": "PIR 2002-1C",
+        "codes_in_features": 20, "codes_matched": 20, "codes_with_description": 16,
+        "match_rate": 1.0, "description_rate": 0.8, "features": 900,
+        "features_matched": 900, "codes_matched_fallback": 0, "unmatched_codes": [],
+    }])
+    assert "100.0%" in out and "80.0%" in out and "1 fully matched" in out
+
+
+# ---------------------------------------------------------------------------
+# Column discovery
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("col", ["GLG_SYM", "Formation_Symbol", "UnitSymbol", "MapUnit",
+                                 "PTYPE", "LITHCODE"])
+def test_tag_candidates_from_crosswalk(col):
+    assert tag_unit_columns._match_candidates([col, "Shape_Area", "OBJECTID"]) == [col]
+
+
+def test_every_family_unit_column_is_a_candidate():
+    for fam in ds.FAMILIES:
+        if fam.unit_column:
+            assert fam.unit_column.lower() in tag_unit_columns.CANDIDATES_CI
+
+
+# ---------------------------------------------------------------------------
+# Acceptance: AKDGGS PIR 2002-1C (opt-in, see test_ingest_schema.py)
+# ---------------------------------------------------------------------------
+
+SAMPLES = Path(os.environ.get("GEMS_SAMPLES_DIR", "/nonexistent"))
+
+
+def test_akdggs_pir2002_1c_full_coverage():
+    path = SAMPLES / "pir2002_001c_eagle_a1_surficial_geo_fed_gems.zip"
+    if not path.exists():
+        pytest.skip("PIR 2002-1C not in GEMS_SAMPLES_DIR")
+    res = ing.ingest_local([path])
+    c = ing.local_coverage(res)
+    assert c["match_rate"] == 1.0, c["unmatched_codes"]
+    assert (c["codes_in_features"], c["codes_with_description"]) == (16, 16)
+    # DMU: 23 rows, 16 with descriptions (the other 7 are headings).
+    assert len(res.units) == 23
+    assert sum(1 for u in res.units if (u.get("description") or "").strip()) == 16

@@ -1,0 +1,29 @@
+{
+ "operationalLayers": [
+  {
+   "id": "19e69b2637d-layer-5",
+   "layerType": "ArcGISFeatureLayer",
+   "title": "tl_2025_us_county",
+   "url": "https://services2.arcgis.com/njxlOVQKvDzk10uN/arcgis/rest/services/tl_2025_us_county/FeatureServer/0",
+   "itemId": "40cccf5ffcce43dba76234775068f3d6"
+  },
+  {
+   "id": "19c64af4ff8-layer-16",
+   "layerType": "ArcGISFeatureLayer",
+   "title": "LA 24k Surface Geology Quadrangles",
+   "url": "https://services2.arcgis.com/njxlOVQKvDzk10uN/arcgis/rest/services/LA 24k Surface Geology Quadrangles/FeatureServer/0",
+   "itemId": "44a617d62b094f1ca6f22200deb7f0e6"
+  }
+ ],
+ "tables": [
+  {
+   "id": "19c6494186f-layer-4",
+   "title": "LGS_24k_geology_links",
+   "url": "https://services2.arcgis.com/njxlOVQKvDzk10uN/arcgis/rest/services/LGS_24k_geology_links/FeatureServer/0",
+   "itemId": "ca581c3623f04f13bc28142fcef22a40"
+  }
+ ],
+ "baseMap": {
+  "title": "Topographic"
+ }
+}
