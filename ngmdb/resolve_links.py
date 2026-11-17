@@ -6,7 +6,8 @@ resolver chain, and writes resulting candidates as FileReference rows
 with status='pending'. Downloads happen in a separate worker.
 
 Re-runnable: inserting a duplicate URL is a no-op thanks to the unique
-index on filereference.url.
+index on filereference.url; the page is still linked to the existing row
+through page_filereference.
 """
 
 import logging
@@ -21,6 +22,7 @@ from ngmdb.resolvers.azgs import AZGSResolver
 from ngmdb.resolvers.direct_file import DirectFileResolver
 from ngmdb.resolvers.generic_html import GenericHtmlResolver
 from ngmdb.resolvers.handle import follow_handle, is_handle
+from ngmdb.resolvers.mbmg import MbmgResolver
 from ngmdb.resolvers.nps_datastore import NpsDataStoreResolver
 from ngmdb.resolvers.sciencebase import ScienceBaseResolver
 
@@ -40,6 +42,7 @@ RESOLVERS = [
     ScienceBaseResolver(),
     AZGSResolver(),
     NpsDataStoreResolver(),
+    MbmgResolver(),
     DirectFileResolver(),
     GenericHtmlResolver(),
 ]
@@ -56,8 +59,8 @@ def iter_unresolved_pages(conn, after_id=None, batch_size=500):
             SELECT DISTINCT p.id, p.url
             FROM page p
             JOIN link l ON l.destination_page_id = p.id
-            LEFT JOIN filereference fr ON fr.source_page_id = p.id
-            WHERE fr.id IS NULL
+            LEFT JOIN page_filereference pf ON pf.page_id = p.id
+            WHERE pf.page_id IS NULL
               AND (:after_id IS NULL OR p.id > CAST(:after_id AS UUID))
             ORDER BY p.id
             LIMIT :batch_size
@@ -68,6 +71,12 @@ def iter_unresolved_pages(conn, after_id=None, batch_size=500):
 
 
 def insert_file_reference(conn, page_id, candidate):
+    """Insert the file if it's new, and link it to this page either way.
+
+    Several landing pages can resolve to one file (MBMG OF-441 maps A/B/C
+    share one zip). The URL stays unique, and page_filereference holds
+    every page that produced it.
+    """
     conn.execute(
         text("""
             INSERT INTO filereference
@@ -83,6 +92,14 @@ def insert_file_reference(conn, page_id, candidate):
             "file_type": candidate.file_type,
             "resolver": candidate.resolver,
         },
+    )
+    conn.execute(
+        text("""
+            INSERT INTO page_filereference (page_id, filereference_id)
+            SELECT :page_id, id FROM filereference WHERE url = :url
+            ON CONFLICT DO NOTHING
+        """),
+        {"page_id": page_id, "url": candidate.url},
     )
 
 

@@ -111,6 +111,16 @@ CREATE INDEX idx_filereference_source ON FileReference(source_page_id);
 CREATE UNIQUE INDEX idx_filereference_url ON FileReference(url);
 CREATE INDEX idx_filereference_status ON FileReference(status);
 
+-- One file can be resolved from several landing pages (FileReference.url is
+-- unique), so page -> file is many-to-many. source_page_id above is the first.
+CREATE TABLE page_filereference (
+    page_id           UUID NOT NULL REFERENCES Page(id) ON DELETE CASCADE,
+    filereference_id  UUID NOT NULL REFERENCES FileReference(id) ON DELETE CASCADE,
+    created_at        TIMESTAMP DEFAULT NOW(),
+    PRIMARY KEY (page_id, filereference_id)
+);
+CREATE INDEX idx_page_filereference_fr ON page_filereference(filereference_id);
+
 -- ==========================
 -- Dataset Table
 -- Catalog of ingestable geospatial datasets (one row per Page at backfill,
@@ -181,12 +191,12 @@ ALTER TABLE FileReference
 -- ==========================
 CREATE VIEW dataset_file AS
 SELECT d.id          AS dataset_id,
-       fr.id         AS filereference_id,
+       pf.filereference_id,
        l.id          AS via_link_id,
        l.anchor_text AS anchor_text
   FROM Dataset d
   JOIN Link l           ON l.source_page_id = d.source_page_id
-  JOIN FileReference fr ON fr.source_page_id = l.destination_page_id;
+  JOIN page_filereference pf ON pf.page_id = l.destination_page_id;
 
 -- ==========================
 -- Completed Schema
@@ -198,4 +208,4 @@ COMMENT ON TABLE Link IS 'Represents relationships between pages as graph edges'
 COMMENT ON TABLE Metadata IS 'Stores key-value metadata for each page';
 COMMENT ON TABLE FileReference IS 'Tracks links pointing to external files';
 COMMENT ON TABLE Dataset IS 'Catalog of ingestable geospatial datasets derived from Page/FileReference';
-COMMENT ON VIEW dataset_file IS 'Dataset -> FileReference via seed page -> Link -> destination page';
+COMMENT ON VIEW dataset_file IS 'Dataset -> FileReference via seed page -> Link -> destination page -> page_filereference';
