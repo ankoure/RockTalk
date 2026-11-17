@@ -104,7 +104,8 @@ CREATE TABLE FileReference (
     storage_key VARCHAR(1024),
     resolver VARCHAR(64),
     last_error TEXT,
-    attempts INT NOT NULL DEFAULT 0
+    attempts INT NOT NULL DEFAULT 0,
+    catalog_key VARCHAR(255)
 );
 
 CREATE INDEX idx_filereference_source ON FileReference(source_page_id);
@@ -174,11 +175,44 @@ ALTER TABLE FileReference
     ADD CONSTRAINT fk_filereference_page FOREIGN KEY (source_page_id) REFERENCES Page(id) ON DELETE CASCADE;
 
 -- ==========================
+-- catalog_match Table
+-- Per-record match of a seed page to one entry of a shared catalog page
+-- (see migrations/004_catalog_match.sql).
+-- ==========================
+CREATE TABLE catalog_match (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    seed_page_id UUID NOT NULL REFERENCES Page(id) ON DELETE CASCADE,
+    destination_page_id UUID NOT NULL REFERENCES Page(id) ON DELETE CASCADE,
+    resolver VARCHAR(64) NOT NULL,
+    catalog_key VARCHAR(255),
+    status VARCHAR(32) NOT NULL CHECK (status IN ('matched', 'unmatched')),
+    method VARCHAR(64),
+    reason TEXT,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    CHECK ((status = 'matched') = (catalog_key IS NOT NULL))
+);
+
+CREATE UNIQUE INDEX idx_catalog_match_seed_dest
+    ON catalog_match(seed_page_id, destination_page_id);
+CREATE INDEX idx_catalog_match_dest_key
+    ON catalog_match(destination_page_id, catalog_key);
+
+-- ==========================
 -- dataset_file View
 -- Dataset.source_page_id is the seed (fact) page; FileReference rows hang off
 -- the *destination* pages the seed links to. Siblings (PDF + GIS zip of one
 -- publication) share a dataset_id here, not a FileReference source_page_id.
+-- Files from a shared catalog page (catalog_key set) only reach datasets
+-- whose seed was matched to that catalog entry. They are joined on
+-- (resolver, catalog_key), not on the destination page, because one
+-- catalog can be linked under several URLs and each file row is stored
+-- under only one of them (see migrations/005_dataset_file_catalog_key.sql).
 -- ==========================
+CREATE INDEX idx_filereference_resolver_catalog_key
+    ON FileReference(resolver, catalog_key)
+    WHERE catalog_key IS NOT NULL;
+
 CREATE VIEW dataset_file AS
 SELECT d.id          AS dataset_id,
        fr.id         AS filereference_id,
@@ -186,7 +220,20 @@ SELECT d.id          AS dataset_id,
        l.anchor_text AS anchor_text
   FROM Dataset d
   JOIN Link l           ON l.source_page_id = d.source_page_id
-  JOIN FileReference fr ON fr.source_page_id = l.destination_page_id;
+  JOIN FileReference fr ON fr.source_page_id = l.destination_page_id
+ WHERE fr.catalog_key IS NULL
+UNION ALL
+SELECT d.id          AS dataset_id,
+       fr.id         AS filereference_id,
+       l.id          AS via_link_id,
+       l.anchor_text AS anchor_text
+  FROM Dataset d
+  JOIN Link l           ON l.source_page_id = d.source_page_id
+  JOIN catalog_match cm ON cm.seed_page_id = d.source_page_id
+                       AND cm.destination_page_id = l.destination_page_id
+                       AND cm.status = 'matched'
+  JOIN FileReference fr ON fr.resolver = cm.resolver
+                       AND fr.catalog_key = cm.catalog_key;
 
 -- ==========================
 -- Completed Schema
@@ -198,4 +245,5 @@ COMMENT ON TABLE Link IS 'Represents relationships between pages as graph edges'
 COMMENT ON TABLE Metadata IS 'Stores key-value metadata for each page';
 COMMENT ON TABLE FileReference IS 'Tracks links pointing to external files';
 COMMENT ON TABLE Dataset IS 'Catalog of ingestable geospatial datasets derived from Page/FileReference';
+COMMENT ON TABLE catalog_match IS 'Per-record match of a seed page to one entry of a shared catalog page';
 COMMENT ON VIEW dataset_file IS 'Dataset -> FileReference via seed page -> Link -> destination page';
