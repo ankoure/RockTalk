@@ -1,0 +1,23 @@
+[
+    {
+        "referenceId": 1038936,
+        "referenceType": "Geospatial Dataset",
+        "dateOfIssue": "2013-04-10T12:00:00Z",
+        "lifecycle": "Active",
+        "visibility": "Public",
+        "fileCount": 7,
+        "fileAccess": "Public",
+        "title": "Unpublished Digital Geologic Map of Dinosaur National Monument and Vicinity, Colorado and Utah (NPS, GRD, GRI, DINO, DINO digital map) adapted from seventeen U.S. Geological Survey Geologic Quadrangle Maps by Hansen, Rowley, Carrara, Cullins, Kinney, Dyni and  Pipiringos (1968 to 1991)",
+        "publicationTitle": null,
+        "citation": "2013. Unpublished Digital Geologic Map of Dinosaur National Monument and Vicinity, Colorado and Utah (NPS, GRD, GRI, DINO, DINO digital map) adapted from seventeen U.S. Geological Survey Geologic Quadrangle Maps by Hansen, Rowley, Carrara, Cullins, Kinney, Dyni and  Pipiringos (1968 to 1991). NPS Geologic Resources Inventory Program. Lakewood, Colorado",
+        "allContactsDisplayCitation": "2013. Unpublished Digital Geologic Map of Dinosaur National Monument and Vicinity, Colorado and Utah (NPS, GRD, GRI, DINO, DINO digital map) adapted from seventeen U.S. Geological Survey Geologic Quadrangle Maps by Hansen, Rowley, Carrara, Cullins, Kinney, Dyni and  Pipiringos (1968 to 1991). NPS Geologic Resources Inventory Program. Lakewood, Colorado",
+        "referenceUrl": " https://irma.nps.gov/DataStore/Reference/Profile/1038936",
+        "contacts": null,
+        "referenceGroupType": "Datasets",
+        "typeName": "Geospatial Dataset",
+        "isDOI": "False",
+        "newVersion": 2302704,
+        "mostRecentVersion": 2302704,
+        "productCount": 0
+    }
+]
