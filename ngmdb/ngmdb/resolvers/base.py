@@ -53,6 +53,21 @@ class Unobtainable(Exception):
         self.evidence_url = evidence_url
 
 
+class FollowUrl(Exception):
+    """The URL is only a pointer: resolve `url` instead.
+
+    Raised by a resolver whose target names another URL it doesn't own
+    (an ArcGIS `Document Link` item pointing at a landing page). The
+    dispatcher records a hop named `step` and runs `url` through the whole
+    chain again (canonicalisation included).
+    """
+
+    def __init__(self, url: str, step: str):
+        super().__init__(f"{step} -> {url}")
+        self.url = url
+        self.step = step
+
+
 class Resolver:
     name: str = ""
     # When True (the default) the dispatcher stops at this resolver once
