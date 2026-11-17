@@ -6,6 +6,9 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 
 - [x] Fresh `ngmdb` schema in the `surficialgeology` database (legacy notebook tables — `ngmdb_item`, `ngmdb_item_xlink`, `crawl_metadata` — stay untouched in `public`)
 - [x] Apply schema: `psql "$CONNECTION_STRING" -f ngmdb/schema.sql` (the URL's `options=-csearch_path%3Dngmdb,public` targets the `ngmdb` schema; `schema.sql` already includes migrations 001 and 002)
+- [ ] Existing DBs: `psql "$CONNECTION_STRING" -f ngmdb/migrations/004_catalog_match.sql` (adds `catalog_match`, `filereference.catalog_key`, and the catalog filter on `dataset_file`; fresh installs get it from `schema.sql`)
+- [ ] Existing DBs, after 004: `psql "$CONNECTION_STRING" -f ngmdb/migrations/005_dataset_file_catalog_key.sql` (`dataset_file` joins catalog files on `(resolver, catalog_key)`, so a catalog linked under several URLs, like OGS `ou.edu/ogs` and `ou.edu/ogs/maps/ogq`, still reaches every matched record)
+- [ ] Apply `ngmdb/migrations/008_resolve_outcome.sql` to the existing DB (`page.resolved_url` / `resolve_chain` / `resolve_status`); fresh installs get it from `schema.sql`
 - [x] `uv sync` (creates `.venv` from `pyproject.toml` / `uv.lock`; pyogrio wheels bundle GDAL 3.12 incl. OpenFileGDB on Linux x86_64)
 - [ ] Fill in `.env` (copy `.env.example`): `CONNECTION_STRING`, `BUCKET_NAME`, `AWS_PROFILE` (or access keys), `AWS_REGION`
 
@@ -13,18 +16,10 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 
 - [ ] `uv run python ngmdb/seed_ngmdb_items.py` to fill `ngmdb_item` (the spider's seed list; ~2,386 rows)
 - [ ] `cd ngmdb && uv run python run_spiders.py` to refill `page`, `link`, `metadata`
+- [ ] `uv run python ngmdb/match_mdeq_catalog.py` to link the 4 MDEQ records that only point at the shared Open-File Reports listing (OF-320–323) to their own publication posts (#37). Run before `resolve_links.py`.
+- [ ] `uv run python ngmdb/match_fgs_catalog.py` to link the 69 Florida Geological Survey records (67 share a floridadep.gov login wall) to their files on `publicfiles.dep.state.fl.us` by series number, plus the MS146 ArcGIS layer (#25). Run before `resolve_links.py`.
 - [ ] `uv run python ngmdb/resolve_links.py` to turn outbound links into `filereference` rows (`status='pending'`). The spider no longer writes `filereference` itself, so this is required.
 - [ ] `uv run python ngmdb/download_worker.py` to pull archives into S3 (`filereference.status='downloaded'`)
-- [ ] Existing DBs: apply `ngmdb/migrations/004_triage_status.sql` (adds `page_status`, `record_status`, `catalog_entry`, `catalog_match`, `filereference.failure_status`, view `record_triage`; included in `schema.sql`)
-
-### Triage: catalog pages, dead links, blocks (issue #9)
-
-`resolve_links.py` now records why a page gave no files in `page_status` (dead link, WAF block, login wall, store, robots.txt, ...) and skips those pages on later runs (`--recheck` to retry). Shared pages (linked by ≥3 records, claimed by a catalog extractor, or hand-listed in `catalog_match.GENERIC_URL_PATTERNS`) never go through `generic_html`.
-
-- [ ] `uv run python ngmdb/match_catalogs.py --unmatched-csv unmatched.csv` after `resolve_links.py` and before `download_worker.py`: parses the OGS OGQ, Indiana DNR aquifer, Maryland quadrangle and CGS preliminary catalogs, matches records (series → quad/county → fuzzy title) and gives each matched record its own `filereference` rows. Expected match rates (2026-11-17): OGS 76/76, Indiana 90/90, MD 19/20, CGS 104/106; the 3 misses are in the CSV for manual review
-- [ ] After downloads: `uv run python ngmdb/triage_status.py load-manual` (hand-researched statuses in `ngmdb/triage_manual.csv`: WVGES price-list records, MA ScholarWorks relocation), then `triage_status.py rollup`, then `triage_status.py report`
-- [ ] Acceptance: `SELECT count(*) FROM record_triage WHERE triage_state = 'untriaged';` is 0, and the report's "generic_html files from shared/catalog pages" is 0 (`triage_status.py purge-shared-generic --yes` removes any from earlier runs)
-- [ ] Debug one URL without the DB: `uv run python ngmdb/triage_status.py probe <url>`
 
 ## 3. Catalog backfill (step 2)
 
@@ -32,6 +27,18 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 - [ ] Sanity check: `SELECT count(*), classification FROM dataset GROUP BY classification;` — expect ~2,305 rows based on prior scrape
 
 ## 4. Feature ingestion (steps 3–5) — smoke test first
+
+- [ ] Existing DBs: `psql "$CONNECTION_STRING" -f ngmdb/migrations/009_map_unit.sql` (adds `map_unit`, `map_unit_best`, `dataset.schema_family`; fresh DBs get it from `schema.sql`)
+- [ ] Existing DBs: `psql "$CONNECTION_STRING" -f ngmdb/migrations/010_triage_status.sql` (triage statuses in `page.resolve_status`, `page.resolve_http_status` / `resolve_evidence_url`, `filereference.failure_status`, `record_status`, view `record_triage`; fresh DBs get it from `schema.sql`). It clears old `error` / `unobtainable` page statuses so the next `resolve_links.py` run classifies them
+
+### Triage: dead links, blocks, shared pages (issue #9)
+
+`resolve_links.py` records why a page gave no files in `page.resolve_status` / `resolve_error` (dead link, WAF block, login wall, store, robots.txt, deleted ArcGIS item, ...) and skips those pages on later runs (`--recheck` to retry). Shared pages (linked by ≥3 records, or hand-listed in `resolve_links.GENERIC_URL_PATTERNS`) are fetched only to diagnose them and never get `generic_html` files; catalog resolvers record per-record matches in `catalog_match`.
+
+- [ ] After downloads: `uv run python ngmdb/triage_status.py load-manual` (hand-researched statuses in `ngmdb/triage_manual.csv`: WVGES price-list records, MA ScholarWorks relocation), then `triage_status.py rollup`, then `triage_status.py report`
+- [ ] Acceptance: `SELECT count(*) FROM record_triage WHERE triage_state = 'untriaged';` is 0, and the report's "generic_html files from shared pages" is 0 (`triage_status.py purge-shared-generic --yes` removes any from earlier runs)
+- [ ] Debug one URL without the DB: `uv run python ngmdb/triage_status.py probe <url>`
+- [ ] Dry-run on a local archive first (no DB/S3): `uv run python ngmdb/ingest_features.py --local path/to/archive.zip` prints the detected schema family, chosen polygon layer, DMU row count and bbox
 
 - [ ] Pick **one** known shapefile-backed dataset, run ingester, manually verify:
   - parquet written to `s3://$BUCKET/features/dataset_id=<id>/part.parquet`
@@ -76,7 +83,7 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 
 ## 9. Things deliberately skipped
 
-- **No test suite.** Nothing here is tested automatically. Add pytest coverage once shapes stabilize.
+- **Thin test suite.** Only the link resolvers are covered (`uv run pytest`, offline). Add coverage for the rest once shapes stabilize.
 - **No CI.** Fine for now; revisit before more than one person is committing.
 - **No auth on the API.** Assumes it runs behind a trusted network or gets auth bolted on at deploy time.
 - **No rate limiting / caching on `/report`.** A single large-bbox query over the full US will be slow and there's nothing stopping it.

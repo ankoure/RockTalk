@@ -1,0 +1,148 @@
+{
+    "id": 79376,
+    "text": "ofr20061276 - 2006 - Surficial geologic map and geodatabase of the Cuddeback Lake 30' x 60' quadrangle, San Bernardino and Kern Counties, California",
+    "interactions": [],
+    "lastModifiedDate": "2022-06-15T18:57:20.176106",
+    "indexId": "ofr20061276",
+    "displayToPublicDate": "2006-11-17T00:00:00",
+    "publicationYear": "2006",
+    "noYear": false,
+    "publicationType": {
+        "id": 18,
+        "text": "Report"
+    },
+    "publicationSubtype": {
+        "id": 5,
+        "text": "USGS Numbered Series"
+    },
+    "seriesTitle": {
+        "id": 330,
+        "text": "Open-File Report",
+        "code": "OFR",
+        "onlineIssn": "2331-1258",
+        "printIssn": "0196-1497",
+        "active": true,
+        "publicationSubtype": {
+            "id": 5
+        }
+    },
+    "seriesNumber": "2006-1276",
+    "title": "Surficial geologic map and geodatabase of the Cuddeback Lake 30' x 60' quadrangle, San Bernardino and Kern Counties, California",
+    "docAbstract": "A USGS surficial geologic mapping project, focused on the arid Southwest USA, conducted mapping and process studies to investigate landscape development and tectonic evolution. This project included the Cuddeback Lake 1:100,000-scale quadrangle located in the western Mojave Desert north-northeast of Los Angeles, between the southern Sierra Nevada and San Bernardino Mountains, in Kern and San Bernardino Counties, California. Geomorphic features include high-relief mountains, small hills, volcanic domes, pediments, broad alluvial valleys, and dry lakes. The mapped area includes pre-Tertiary plutonic, metavolcanic, metasedimentary, and other metamorphic rocks; Tertiary sedimentary and volcanic rocks; and Quaternary sediments and basalts. Included in the area are the El Paso, Lockhart, Blackwater, and Muroc faults as well as the central segment of the Garlock fault zone. The tectonically active western Mojave Desert and the variety of surficial materials have resulted in distinctive geomorphic features and terrains. \r\n\r\nMapping has shown that the tectonically active area near the Garlock fault zone and El Paso Fault influenced development of drainage networks; base level is controlled by fault offset. There is evidence of a late Tertiary drainage network preserved in remnants of alluvial fans and paleo-drainage deposits north of the El Paso Mountains, west of the Lava Mountains, and south and west of the Rand Mountains. Faults identified as being active in the Holocene based on displaced stream channels, scarps, and shutter ridges include the Cantil Valley, Lockhart, Garlock, and Rand Mountain faults. Previously unmapped Holocene and late Pleistocene fault strands identified near the Rand Mountains may represent a splay at the northwest termination of the Lockhart Fault. The informally named Grass Valley fault, NW of Black Mountain, is a right-lateral strike-slip fault that may be a splay of the Blackwater Fault. Holocene activity on the Grass Valley fault is indicated by one displaced early Holocene stream terrace. Mapped faults in Fremont Valley are tentatively identified as surficial expressions of the buried Cantil Valley fault.",
+    "language": "English",
+    "publisher": "U.S. Geological Survey",
+    "doi": "10.3133/ofr20061276",
+    "usgsCitation": "Amoroso, L., and Miller, D., 2006, Surficial geologic map and geodatabase of the Cuddeback Lake 30' x 60' quadrangle, San Bernardino and Kern Counties, California (Version 1.0): U.S. Geological Survey Open-File Report 2006-1276, Report: 30 p.; 1 Plate: 69.36 \u00d7 35.81 inches; Read Me; Metadata: Database, https://doi.org/10.3133/ofr20061276.",
+    "productDescription": "Report: 30 p.; 1 Plate: 69.36 \u00d7 35.81 inches; Read Me; Metadata: Database",
+    "numberOfPages": "30",
+    "additionalOnlineFiles": "Y",
+    "costCenters": [
+        {
+            "id": 647,
+            "text": "Western Earth Surface Processes",
+            "active": false,
+            "usgs": true
+        }
+    ],
+    "links": [
+        {
+            "id": 190660,
+            "rank": 0,
+            "type": {
+                "id": 24,
+                "text": "Thumbnail"
+            },
+            "url": "https://pubs.usgs.gov/thumbnails/usgs_thumb.jpg"
+        },
+        {
+            "id": 110688,
+            "rank": 700,
+            "type": {
+                "id": 36,
+                "text": "NGMDB Index Page"
+            },
+            "url": "https://ngmdb.usgs.gov/Prodesc/proddesc_78354.htm",
+            "linkFileType": {
+                "id": 5,
+                "text": "html"
+            },
+            "description": "78354"
+        },
+        {
+            "id": 8877,
+            "rank": 100,
+            "type": {
+                "id": 15,
+                "text": "Index Page"
+            },
+            "url": "https://pubs.usgs.gov/of/2006/1276/",
+            "linkFileType": {
+                "id": 5,
+                "text": "html"
+            }
+        }
+    ],
+    "scale": "100000",
+    "country": "United States",
+    "state": "California",
+    "county": "Kern County, San Bernardino County",
+    "otherGeospatial": "Cuddeback Lake 30' x 60' quadrangle",
+    "geographicExtents": "{ \"type\": \"FeatureCollection\", \"features\": [ { \"type\": \"Feature\", \"properties\": {}, \"geometry\": { \"type\": \"Polygon\", \"coordinates\": [ [ [ -118,35 ], [ -118,35.5 ], [ -117,35.5 ], [ -117,35 ], [ -118,35 ] ] ] } } ] }",
+    "edition": "Version 1.0",
+    "noUsgsAuthors": false,
+    "publicationStatus": "PW",
+    "scienceBaseUri": "4f4e4ae3e4b07f02db68981c",
+    "contributors": {
+        "authors": [
+            {
+                "text": "Amoroso, Lee lamoroso@usgs.gov",
+                "contributorId": 3069,
+                "corporation": false,
+                "usgs": true,
+                "family": "Amoroso",
+                "given": "Lee",
+                "email": "lamoroso@usgs.gov",
+                "affiliations": [
+                    {
+                        "id": 312,
+                        "text": "Geology, Minerals, Energy, and Geophysics Science Center",
+                        "active": true,
+                        "usgs": true
+                    }
+                ],
+                "preferred": true,
+                "id": 289732,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 1
+            },
+            {
+                "text": "Miller, David M. 0000-0003-3711-0441 dmiller@usgs.gov",
+                "orcid": "https://orcid.org/0000-0003-3711-0441",
+                "contributorId": 1707,
+                "corporation": false,
+                "usgs": true,
+                "family": "Miller",
+                "given": "David M.",
+                "email": "dmiller@usgs.gov",
+                "affiliations": [
+                    {
+                        "id": 312,
+                        "text": "Geology, Minerals, Energy, and Geophysics Science Center",
+                        "active": true,
+                        "usgs": true
+                    }
+                ],
+                "preferred": false,
+                "id": 289731,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 2
+            }
+        ]
+    }
+}

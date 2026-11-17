@@ -1,0 +1,30 @@
+{
+ "0": {
+  "series_id": "M-179DM",
+  "pub_year": "2000",
+  "pub_publisher": "UGS",
+  "pub_name": "Digital geologic map of Utah",
+  "pub_author": "Lehi F. Hintze, Grant C. Willis, D.Y.M. Laes, Douglas A. Sprinkel, and Kent D. Brown",
+  "pub_scale": "1:500,000",
+  "notes": null,
+  "keywords": "Geology - Utah - Maps\r\nGeologic mapping - Utah - Computer programs\r\nGeographic mapping - Utah - Computer programs\r",
+  "series": "Map",
+  "pub_thumb": "500k/utah-500k.jpg",
+  "bookstore_url": "m179",
+  "pdf": "https://ugspub.nr.utah.gov/publications/geologicmaps/M-179DM.pdf",
+  "isbn": null,
+  "pages": null,
+  "full_citation": "Digital geologic map of utah, by l.f. hintze, g.c. willis, d.y.m. laes, d.a. sprinkel, and k.d. brown, 1 cd-rom, 2000  1-55791-577-6   $19.95",
+  "related_pubs": null
+ },
+ "downloads": {
+  "Report": "https://ugspub.nr.utah.gov/publications/geologicmaps/M-179DM.pdf",
+  "GIS Data - Zip": "https://ugspub.nr.utah.gov/publications/GIS_maps/GeologicMapOfUtah.zip",
+  "GeoTiff - Zip": "https://ugspub.nr.utah.gov/publications/geotifs/500k/Rect_utah-500k_Nad27.zip",
+  "Cross Section": "https://ugspub.nr.utah.gov/publications/xsections/M-179DM_UtahState_500k.jpg "
+ },
+ "preview": {
+  "0": " <a target='_blank' href='https://ugspub.nr.utah.gov/publications/geologicmaps/M-179DM.pdf'>Publication</a>",
+  "preview_map": " <a href='https://geology.utah.gov/apps/intgeomap/index.html?sid=M-179DM&layers=500k' target='_blank'>Interactive Map</a>"
+ }
+}

@@ -1,11 +1,12 @@
 """Classify why a URL yields no files (issue #9).
 
 Pure functions that turn an HTTP response, a requests exception or a page
-with no file links into an `Outcome(status, reason)`. The resolver worker
-writes these to `page_status`; the downloader stores the status in
-`filereference.failure_status`; triage_status.py rolls both up per record.
+with no file links into an `Outcome(status, reason)`. resolve_links.py
+writes these to `page.resolve_status` / `resolve_error`; the downloader
+stores the status in `filereference.failure_status`; triage_status.py
+rolls both (and catalog_match) up into one `record_status` per record.
 
-The status vocabulary is the CHECK constraint in migrations/004.
+The status vocabulary is the CHECK constraint in migrations/010.
 """
 
 import html as html_lib
@@ -15,6 +16,8 @@ from dataclasses import dataclass
 from urllib.parse import parse_qs, urlsplit
 
 import requests
+
+from ngmdb.resolvers.base import Unobtainable
 
 
 STATUSES = (
@@ -45,11 +48,14 @@ class Outcome:
             raise ValueError(f"unknown triage status {self.status!r}")
 
 
-class Unresolvable(Exception):
-    """Raised by a resolver when a URL definitively yields no files."""
+class Unresolvable(Unobtainable):
+    """Raised by a resolver when a URL definitively yields no files.
+
+    An `Unobtainable` that carries a full Outcome (HTTP status included).
+    """
 
     def __init__(self, outcome: Outcome):
-        super().__init__(f"{outcome.status}: {outcome.reason}")
+        super().__init__(outcome.status, outcome.reason, outcome.evidence_url)
         self.outcome = outcome
 
 
@@ -156,6 +162,17 @@ def _is_dns_failure(exc) -> bool:
 def classify_exception(exc, url) -> Outcome:
     if isinstance(exc, Unresolvable):
         return exc.outcome
+    if isinstance(exc, Unobtainable):
+        status = exc.status if exc.status in STATUSES else "no_files"
+        return Outcome(status, exc.reason, None, exc.evidence_url or url)
+    # Host resolvers' "this item has no files" exceptions (DSpaceItemUnavailable,
+    # UgsPubUnavailable, CgsPublicationUnavailable, ...) and unregistered
+    # DOIs/handles (handle.IdentifierError).
+    name = type(exc).__name__
+    if name.endswith("Unavailable"):
+        return Outcome("no_files", str(exc)[:500] or name, None, url)
+    if name == "IdentifierError":
+        return Outcome("dead_link", str(exc)[:500], None, url)
     host = urlsplit(url).hostname or url
     if isinstance(exc, requests.HTTPError) and exc.response is not None:
         r = exc.response
@@ -322,12 +339,16 @@ class FileEvidence:
 @dataclass
 class LinkEvidence:
     url: str
+    # page.resolve_status: 'resolved', a STATUSES value, or None if the
+    # resolver hasn't reached the page yet.
     page_status: str | None = None
     page_reason: str | None = None
     evidence_url: str | None = None
     files: list = None  # list[FileEvidence]
-    # Link written by match_catalogs.py (anchor 'catalog:<extractor> ...').
-    via_catalog: bool = False
+    # Links to shared catalog pages: this record's catalog_match row.
+    catalog_status: str | None = None  # 'matched' | 'unmatched'
+    catalog_resolver: str | None = None
+    catalog_reason: str | None = None
 
     def __post_init__(self):
         self.files = self.files or []
@@ -340,16 +361,39 @@ def _file_verdict(link: LinkEvidence) -> Outcome:
             status = f.failure_status or "unreachable"
             err = (f.last_error or "").splitlines()[0][:160] if f.last_error else "unknown error"
             verdicts.append(Outcome(status, f"download failed: {err}", None, link.url))
+        elif f.status == "deferred_large":
+            verdicts.append(Outcome("unreachable", f"not downloaded: {f.last_error or 'over MAX_DOWNLOAD_BYTES'}",
+                                    None, link.url))
         elif f.status == "deferred_arcgis" or f.file_type == "arcgis_service":
             verdicts.append(Outcome("webmap_only", f.last_error or "ArcGIS service not exported (#10)",
                                     None, link.url))
         else:  # skipped
-            verdicts.append(Outcome("no_files", f"download skipped: {f.last_error or 'no reason'}",
+            # Resolvers may lead the reason with a status ("raster_only: GeoTiff - Zip").
+            prefix = (f.last_error or "").split(":", 1)[0].strip()
+            status = prefix if prefix in STATUSES else "no_files"
+            verdicts.append(Outcome(status, f"download skipped: {f.last_error or 'no reason'}",
                                     None, link.url))
     return min(verdicts, key=lambda o: ROLLUP_PRIORITY.index(o.status))
 
 
-def rollup_record(links: list, catalog_notes=()) -> Outcome | None:
+def _link_verdict(link: LinkEvidence) -> Outcome | None:
+    """Why this link gave the record no file; None if it isn't known yet."""
+    if link.files:
+        return _file_verdict(link)
+    if link.catalog_status == "unmatched":
+        return Outcome("needs_catalog_match",
+                       f"catalog {link.catalog_resolver}: {link.catalog_reason or 'unmatched'}",
+                       None, link.url)
+    if link.catalog_status == "matched":
+        return Outcome("no_files", f"catalog {link.catalog_resolver}: matched entry lists no files",
+                       None, link.url)
+    if link.page_status in STATUSES:
+        return Outcome(link.page_status, link.page_reason or link.page_status,
+                       None, link.evidence_url or link.url)
+    return None  # not resolved yet (or resolved and its files aren't in yet)
+
+
+def rollup_record(links: list) -> Outcome | None:
     """One status for a record from the evidence on all its links.
 
     Returns None when no status is needed (a usable file was downloaded) or
@@ -368,26 +412,16 @@ def rollup_record(links: list, catalog_notes=()) -> Outcome | None:
             return Outcome("raster_only", f"only scanned images downloaded ({', '.join(types)})")
         return None
 
-    matched_via_catalog = any(link.via_catalog for link in links)
     verdicts = []
     for link in links:
-        if link.files:
-            verdicts.append(_file_verdict(link))
-        elif link.page_status:
-            if link.page_status == "needs_catalog_match" and matched_via_catalog:
-                continue  # the catalog links' own outcomes explain this record
-            verdicts.append(Outcome(link.page_status, link.page_reason or link.page_status,
-                                    None, link.evidence_url or link.url))
-        else:
-            return None  # resolver hasn't reached this link yet
-    if not verdicts:
-        return None
+        verdict = _link_verdict(link)
+        if verdict is None:
+            return None
+        verdicts.append(verdict)
 
     verdicts.sort(key=lambda o: ROLLUP_PRIORITY.index(o.status))
     best = verdicts[0]
     reason = best.reason
-    if best.status == "needs_catalog_match" and catalog_notes:
-        reason += "; matcher: " + "; ".join(catalog_notes)
     others = []
     for v in verdicts[1:]:
         text = f"{v.status}: {v.reason}"

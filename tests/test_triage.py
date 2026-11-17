@@ -9,6 +9,7 @@ import pytest
 import requests
 import urllib3
 
+from ngmdb.resolvers.base import Unobtainable
 from ngmdb.triage import (
     FileEvidence,
     LinkEvidence,
@@ -97,6 +98,23 @@ def test_classify_exception(exc, expected):
     assert classify_exception(exc, "https://www.nysm.nysed.gov/x").status == expected
 
 
+def test_resolver_exceptions():
+    url = "https://x.org/item"
+    o = classify_exception(Unobtainable("paywalled", "$12.00 store item", "https://x.org/cart"), url)
+    assert (o.status, o.reason, o.evidence_url) == ("paywalled", "$12.00 store item", "https://x.org/cart")
+
+    class DSpaceItemUnavailable(Exception):
+        pass
+
+    o = classify_exception(DSpaceItemUnavailable("item 123 has no open ORIGINAL bitstreams"), url)
+    assert (o.status, o.reason) == ("no_files", "item 123 has no open ORIGINAL bitstreams")
+
+    class IdentifierError(Exception):
+        pass
+
+    assert classify_exception(IdentifierError("10.9999/x: responseCode=100"), url).status == "dead_link"
+
+
 def test_http_error_uses_response():
     r = requests.Response()
     r.status_code = 404
@@ -168,8 +186,11 @@ def test_deleted_arcgis_item_is_dead_link():
 # --- roll-up ---------------------------------------------------------------
 
 
-def link(url="https://a.org/", status=None, reason=None, files=(), via_catalog=False):
-    return LinkEvidence(url, status, reason, None, list(files), via_catalog)
+def link(url="https://a.org/", status=None, reason=None, files=(), catalog=None):
+    """catalog: (status, resolver, reason) of the record's catalog_match row."""
+    cat_status, cat_resolver, cat_reason = catalog or (None, None, None)
+    return LinkEvidence(url, status, reason, None, list(files),
+                        cat_status, cat_resolver, cat_reason)
 
 
 def test_no_links():
@@ -207,21 +228,33 @@ def test_wv_style_combination_keeps_both_reasons():
     assert o.evidence_url.endswith("pubcat_faqs.aspx")
 
 
-def test_catalog_notes_explain_unmatched_records():
-    links = [link(status="needs_catalog_match", reason="shared page; catalog extractor 'maryland_quads'")]
-    o = rollup_record(links, ["maryland_quads unmatched (series=FUNKSKST20091)"])
-    assert "matcher: maryland_quads unmatched" in o.reason
+def test_unmatched_catalog_record_needs_catalog_match():
+    links = [link("https://www.mgs.md.gov/publications/quadrangle_geo.html", "resolved",
+                  catalog=("unmatched", "mgs_quadrangle", "no catalog row for FUNKSKST20091"))]
+    o = rollup_record(links)
+    assert o.status == "needs_catalog_match"
+    assert o.reason == "catalog mgs_quadrangle: no catalog row for FUNKSKST20091"
 
 
-def test_failed_catalog_files_replace_needs_catalog_match():
+def test_failed_catalog_files_explain_the_record():
     links = [
-        link("https://www.ou.edu/ogs", "needs_catalog_match", "shared page"),
-        link("https://ou.edu/x.zip", via_catalog=True,
+        link("https://www.ou.edu/ogs/maps/ogq", "resolved", catalog=("matched", "ogs_ogq", None),
              files=[FileEvidence("failed", "zip", "dead_link", "404 Client Error: Not Found")]),
     ]
     o = rollup_record(links)
     assert o.status == "dead_link"
     assert "404" in o.reason
+
+
+def test_skip_reason_with_status_prefix():
+    f = FileEvidence("skipped", "zip", None, "raster_only: GeoTiff - Zip")
+    assert rollup_record([link(files=[f])]).status == "raster_only"
+
+
+def test_deferred_large_is_explained():
+    f = FileEvidence("deferred_large", "zip", None, "10700000000 bytes exceeds MAX_DOWNLOAD_BYTES")
+    o = rollup_record([link(files=[f])])
+    assert o.status == "unreachable" and "MAX_DOWNLOAD_BYTES" in o.reason
 
 
 def test_skipped_arcgis_service_is_webmap_only():

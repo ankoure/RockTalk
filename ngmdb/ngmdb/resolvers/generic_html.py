@@ -1,26 +1,29 @@
 """Last-resort resolver: fetch an HTML page and harvest any file-ish links.
 
 Emits one FileCandidate per outbound <a href> whose path ends in a
-known data/document extension. These rows are tagged with
+known data/document extension, or that matches a known extensionless
+download endpoint (sniff.looks_like_download; file_type is then left
+for the downloader to work out). These rows are tagged with
 resolver='generic_html' so they can be audited separately from the
 host-specific resolvers — expect noise (broken links, wrong files).
 
-Never run this on shared catalog pages (see catalog_match): it would
-attach every file on the page to every record that links it. The resolver
-worker routes those to the catalog matcher instead.
+Never run this on shared pages: it would attach every file on the page to
+every record that links it. resolve_links.py routes those to catalog
+resolvers, or records them as `needs_catalog_match`.
 
 When a page yields nothing, raises triage.Unresolvable with the reason
 (HTTP error, WAF challenge, login wall, store page, robots.txt, ...) so
-the worker can record it in page_status.
+the worker can record it in page.resolve_status.
 """
 
 from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup
 
-from ngmdb.http import polite_session, robots_allowed
 from ngmdb.resolvers.base import FileCandidate, Resolver
-from ngmdb.resolvers.direct_file import _extension_for
+from ngmdb.resolvers.direct_file import file_type_for
+from ngmdb.resolvers.http import TIMEOUT, robots_allowed, session
+from ngmdb.resolvers.sniff import looks_like_download
 from ngmdb.triage import (
     Outcome,
     Unresolvable,
@@ -29,16 +32,11 @@ from ngmdb.triage import (
     classify_url,
 )
 
-
-_TIMEOUT = (10, 60)
 _MAX_BYTES = 5 * 1024 * 1024  # don't try to parse a 500 MB HTML payload
 
 
 class GenericHtmlResolver(Resolver):
     name = "generic_html"
-
-    def __init__(self, session=None):
-        self.session = session or polite_session()
 
     def matches(self, url: str) -> bool:
         # Only applies to http(s) URLs that don't already look like a
@@ -53,7 +51,7 @@ class GenericHtmlResolver(Resolver):
             raise Unresolvable(outcome)
         if not robots_allowed(url):
             raise Unresolvable(Outcome("blocked", "robots.txt disallows our crawler", None, url))
-        r = self.session.get(url, timeout=_TIMEOUT, stream=True, allow_redirects=True)
+        r = session().get(url, timeout=TIMEOUT, stream=True, allow_redirects=True)
         try:
             body = r.raw.read(_MAX_BYTES, decode_content=True)
         finally:
@@ -76,15 +74,15 @@ class GenericHtmlResolver(Resolver):
             if not href or href.startswith(("#", "mailto:", "javascript:")):
                 continue
             abs_url = urljoin(r.url, href)
-            ext = _extension_for(abs_url)
-            if not ext:
+            file_type = file_type_for(abs_url)
+            if not file_type and not looks_like_download(abs_url):
                 continue
             if abs_url in seen:
                 continue
             seen.add(abs_url)
             yield FileCandidate(
                 url=abs_url,
-                file_type=ext,
+                file_type=file_type,
                 resolver=self.name,
             )
         if not seen:

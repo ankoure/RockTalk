@@ -48,12 +48,31 @@ CREATE TABLE Page (
     content TEXT,
     crawl_run_id UUID REFERENCES CrawlRun(id) ON DELETE CASCADE,
     is_seed BOOLEAN DEFAULT FALSE,
+    -- Set by resolve_links.py on destination pages: the URL after
+    -- unwrapping NGMDB wrappers and following DOIs/handles (url keeps
+    -- the original link target), and the outcome of resolving it.
+    resolved_url VARCHAR(2048),
+    -- Hops from url to resolved_url: [{"step": "unwrap"|"doi"|"handle"|"redirect", "url": …, "status"?: …, "error"?: …}]
+    resolve_chain JSONB,
+    -- 'resolved', or why the page gave no files (triage statuses, see
+    -- migrations/010_triage_status.sql and ngmdb/triage.py)
+    resolve_status VARCHAR(32)
+        CHECK (resolve_status IN (
+            'resolved',
+            'needs_catalog_match','login_required','blocked','dead_link','paywalled',
+            'webmap_only','raster_only','no_link','out_of_scope','relocated',
+            'unreachable','no_files')),
+    resolve_error TEXT,
+    resolve_http_status INT,
+    resolve_evidence_url VARCHAR(2048),
+    resolved_at TIMESTAMP,
     created_at TIMESTAMP DEFAULT NOW(),
     updated_at TIMESTAMP DEFAULT NOW()
 );
 
 CREATE INDEX idx_page_url ON Page(url);
 CREATE INDEX idx_page_crawl_run_id ON Page(crawl_run_id);
+CREATE INDEX idx_page_resolve_status ON Page(resolve_status);
 
 -- ==========================
 -- Link Table
@@ -100,18 +119,29 @@ CREATE TABLE FileReference (
     downloaded_at TIMESTAMP,
     created_at TIMESTAMP DEFAULT NOW(),
     status VARCHAR(32) NOT NULL DEFAULT 'pending'
-        CHECK (status IN ('pending','downloading','downloaded','failed','skipped','deferred_arcgis')),
+        CHECK (status IN ('pending','downloading','downloaded','failed','skipped','deferred_arcgis','deferred_large')),
     storage_key VARCHAR(1024),
     resolver VARCHAR(64),
     last_error TEXT,
+    -- Classified reason a download failed (dead_link, blocked, ...).
+    failure_status VARCHAR(32),
     attempts INT NOT NULL DEFAULT 0,
-    -- classified reason for the last download failure (see page_status)
-    failure_status VARCHAR(32)
+    catalog_key VARCHAR(255)
 );
 
 CREATE INDEX idx_filereference_source ON FileReference(source_page_id);
 CREATE UNIQUE INDEX idx_filereference_url ON FileReference(url);
 CREATE INDEX idx_filereference_status ON FileReference(status);
+
+-- One file can be resolved from several landing pages (FileReference.url is
+-- unique), so page -> file is many-to-many. source_page_id above is the first.
+CREATE TABLE page_filereference (
+    page_id           UUID NOT NULL REFERENCES Page(id) ON DELETE CASCADE,
+    filereference_id  UUID NOT NULL REFERENCES FileReference(id) ON DELETE CASCADE,
+    created_at        TIMESTAMP DEFAULT NOW(),
+    PRIMARY KEY (page_id, filereference_id)
+);
+CREATE INDEX idx_page_filereference_fr ON page_filereference(filereference_id);
 
 -- ==========================
 -- Dataset Table
@@ -142,6 +172,7 @@ CREATE TABLE Dataset (
     source_crs VARCHAR(64),
     source_layer VARCHAR(255),
     unit_column VARCHAR(128),
+    schema_family VARCHAR(32),           -- detected by ingest (gems, ncgmp09, ...)
 
     s3_feature_key VARCHAR(1024),
 
@@ -176,55 +207,129 @@ ALTER TABLE FileReference
     ADD CONSTRAINT fk_filereference_page FOREIGN KEY (source_page_id) REFERENCES Page(id) ON DELETE CASCADE;
 
 -- ==========================
+-- catalog_match Table
+-- Per-record match of a seed page to one entry of a shared catalog page
+-- (see migrations/004_catalog_match.sql).
+-- ==========================
+CREATE TABLE catalog_match (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    seed_page_id UUID NOT NULL REFERENCES Page(id) ON DELETE CASCADE,
+    destination_page_id UUID NOT NULL REFERENCES Page(id) ON DELETE CASCADE,
+    resolver VARCHAR(64) NOT NULL,
+    catalog_key VARCHAR(255),
+    status VARCHAR(32) NOT NULL CHECK (status IN ('matched', 'unmatched')),
+    method VARCHAR(64),
+    reason TEXT,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    CHECK ((status = 'matched') = (catalog_key IS NOT NULL))
+);
+
+CREATE UNIQUE INDEX idx_catalog_match_seed_dest
+    ON catalog_match(seed_page_id, destination_page_id);
+CREATE INDEX idx_catalog_match_dest_key
+    ON catalog_match(destination_page_id, catalog_key);
+
+-- ==========================
 -- dataset_file View
 -- Dataset.source_page_id is the seed (fact) page; FileReference rows hang off
 -- the *destination* pages the seed links to. Siblings (PDF + GIS zip of one
 -- publication) share a dataset_id here, not a FileReference source_page_id.
+-- Files from a shared catalog page (catalog_key set) only reach datasets
+-- whose seed was matched to that catalog entry. They are joined on
+-- (resolver, catalog_key), not on the destination page, because one
+-- catalog can be linked under several URLs and each file row is stored
+-- under only one of them (see migrations/005_dataset_file_catalog_key.sql).
 -- ==========================
+CREATE INDEX idx_filereference_resolver_catalog_key
+    ON FileReference(resolver, catalog_key)
+    WHERE catalog_key IS NOT NULL;
+
 CREATE VIEW dataset_file AS
+SELECT d.id          AS dataset_id,
+       pf.filereference_id,
+       l.id          AS via_link_id,
+       l.anchor_text AS anchor_text
+  FROM Dataset d
+  JOIN Link l           ON l.source_page_id = d.source_page_id
+  JOIN page_filereference pf ON pf.page_id = l.destination_page_id
+  JOIN FileReference fr ON fr.id = pf.filereference_id
+ WHERE fr.catalog_key IS NULL
+UNION ALL
 SELECT d.id          AS dataset_id,
        fr.id         AS filereference_id,
        l.id          AS via_link_id,
        l.anchor_text AS anchor_text
   FROM Dataset d
   JOIN Link l           ON l.source_page_id = d.source_page_id
-  JOIN FileReference fr ON fr.source_page_id = l.destination_page_id;
+  JOIN catalog_match cm ON cm.seed_page_id = d.source_page_id
+                       AND cm.destination_page_id = l.destination_page_id
+                       AND cm.status = 'matched'
+  JOIN FileReference fr ON fr.resolver = cm.resolver
+                       AND fr.catalog_key = cm.catalog_key;
 
 -- ==========================
--- Triage status (issue #9, migration 004)
--- page_status: why a destination page produced no files (resolve_links.py)
--- record_status: per-record roll-up or manual status (triage_status.py)
--- catalog_entry / catalog_match: shared catalog pages matched to records
--- record_triage: acceptance view; triage_state = 'untriaged' should be empty
+-- map_unit Table
+-- One row per map unit per description source (GeMS DMU, lookup tables,
+-- later PDF/LLM extraction). DMU heading rows keep a NULL unit code.
 -- ==========================
--- Shared by page_status, record_status and filereference.failure_status.
---   needs_catalog_match  shared/generic page; files must come from a catalog matcher
---   login_required       login wall (HTTP 401 or a login form)
---   blocked              WAF/bot challenge, HTTP 403, or robots.txt disallows us
---   dead_link            HTTP 404/410, DNS failure, or a deleted ArcGIS item
---   paywalled            store page or price list; no free download
---   webmap_only          only an interactive web map/app, no downloadable data
---   raster_only          only scanned images were downloaded
---   no_link              the fact page has no outbound links
---   out_of_scope         not a map product (manual)
---   relocated            files found at a new location (manual or relocator)
---   unreachable          TLS failure, timeout, 5xx, unsupported scheme; may be transient
---   no_files             page loads but links no downloadable files
+CREATE TABLE map_unit (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    dataset_id UUID NOT NULL REFERENCES Dataset(id) ON DELETE CASCADE,
 
-CREATE TABLE page_status (
-    page_id UUID PRIMARY KEY REFERENCES Page(id) ON DELETE CASCADE,
-    status VARCHAR(32) NOT NULL CHECK (status IN (
-        'needs_catalog_match','login_required','blocked','dead_link','paywalled',
-        'webmap_only','raster_only','no_link','out_of_scope','relocated',
-        'unreachable','no_files')),
-    reason TEXT NOT NULL,
-    http_status INT,
-    evidence_url VARCHAR(2048),
-    checked_at TIMESTAMP NOT NULL DEFAULT NOW()
+    unit_code_raw VARCHAR(255),          -- exactly as found ('Qal?', 'Jgs', 'b''')
+    unit_code_norm VARCHAR(255),         -- join key with features (#7 normaliser)
+    name TEXT,
+    full_name TEXT,
+    age_text TEXT,
+    description TEXT,                    -- full text, never truncated
+    hierarchy_key VARCHAR(255),
+    paragraph_style VARCHAR(255),        -- GeMS ParagraphStyle: unit vs heading
+    geomaterial TEXT,
+    geomaterial_confidence VARCHAR(64),
+
+    description_source VARCHAR(32) NOT NULL
+        CHECK (description_source IN (
+            'attribute', 'gems_dmu', 'lookup_table', 'fgdc_metadata',
+            'pdf_text', 'pdf_ocr', 'llm_extracted', 'manual')),
+    source_filereference_id UUID REFERENCES FileReference(id) ON DELETE SET NULL,
+    source_locator JSONB,                -- {"table": "DescriptionOfMapUnits", ...}
+    extraction_confidence REAL CHECK (extraction_confidence BETWEEN 0 AND 1),
+    schema_family VARCHAR(32),
+    unit_kind VARCHAR(32) NOT NULL DEFAULT 'geologic'
+        CHECK (unit_kind IN ('geologic', 'hydrostratigraphic')),
+
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_page_status_status ON page_status(status);
+CREATE UNIQUE INDEX idx_map_unit_dataset_code_source
+    ON map_unit(dataset_id, unit_code_norm, description_source);
+CREATE INDEX idx_map_unit_dataset ON map_unit(dataset_id);
 
+-- One description per (dataset, unit), by source priority. Headings excluded.
+CREATE VIEW map_unit_best AS
+SELECT DISTINCT ON (dataset_id, unit_code_norm) *
+  FROM map_unit
+ WHERE unit_code_norm IS NOT NULL
+ ORDER BY dataset_id, unit_code_norm,
+          CASE description_source
+              WHEN 'gems_dmu'      THEN 0
+              WHEN 'lookup_table'  THEN 1
+              WHEN 'attribute'     THEN 2
+              WHEN 'fgdc_metadata' THEN 3
+              WHEN 'pdf_text'      THEN 4
+              WHEN 'llm_extracted' THEN 5
+              WHEN 'pdf_ocr'       THEN 6
+              ELSE 7
+          END;
+
+-- ==========================
+-- record_status Table / record_triage View
+-- One triage status per NGMDB record (issue #9): rolled up from
+-- page.resolve_status, filereference.failure_status and catalog_match by
+-- triage_status.py, or entered by hand (triage_manual.csv).
+-- ==========================
 CREATE TABLE record_status (
     ngmdb_id INTEGER PRIMARY KEY REFERENCES ngmdb_item(ngmdb_id) ON DELETE CASCADE,
     status VARCHAR(32) NOT NULL CHECK (status IN (
@@ -239,35 +344,9 @@ CREATE TABLE record_status (
 
 CREATE INDEX idx_record_status_status ON record_status(status);
 
-CREATE TABLE catalog_entry (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    extractor VARCHAR(64) NOT NULL,
-    entry_key VARCHAR(512) NOT NULL,
-    catalog_url VARCHAR(2048) NOT NULL,
-    series_number VARCHAR(128),
-    place_names TEXT[],
-    scale VARCHAR(16),
-    title TEXT,
-    files JSONB NOT NULL DEFAULT '[]'::jsonb,
-    fetched_at TIMESTAMP NOT NULL DEFAULT NOW(),
-    UNIQUE (extractor, entry_key)
-);
-
--- One row per (record, extractor). catalog_entry_id is NULL when the record
--- could not be matched (method 'unmatched' or 'ambiguous'); those rows are
--- the manual-review list.
-CREATE TABLE catalog_match (
-    ngmdb_id INTEGER NOT NULL REFERENCES ngmdb_item(ngmdb_id) ON DELETE CASCADE,
-    extractor VARCHAR(64) NOT NULL,
-    catalog_entry_id UUID REFERENCES catalog_entry(id) ON DELETE CASCADE,
-    method VARCHAR(16) NOT NULL
-        CHECK (method IN ('series','place','title','unmatched','ambiguous')),
-    score DOUBLE PRECISION,
-    note TEXT,
-    matched_at TIMESTAMP NOT NULL DEFAULT NOW(),
-    PRIMARY KEY (ngmdb_id, extractor)
-);
-
+-- Files reachable by a record: through its links' destination pages
+-- (page_filereference), or through catalog_match for shared catalog pages
+-- (the same two branches as dataset_file).
 CREATE VIEW record_triage AS
 WITH seed AS (
     SELECT i.ngmdb_id, s.id AS seed_page_id
@@ -275,16 +354,27 @@ WITH seed AS (
       LEFT JOIN page s
         ON s.is_seed
        AND s.url = 'https://ngmdb.usgs.gov/Prodesc/proddesc_' || i.ngmdb_id || '.htm'
+), record_file AS (
+    SELECT seed.ngmdb_id, fr.id, fr.status
+      FROM seed
+      JOIN link l                ON l.source_page_id = seed.seed_page_id
+      JOIN page_filereference pf ON pf.page_id = l.destination_page_id
+      JOIN filereference fr      ON fr.id = pf.filereference_id
+     WHERE fr.catalog_key IS NULL
+    UNION
+    SELECT seed.ngmdb_id, fr.id, fr.status
+      FROM seed
+      JOIN catalog_match cm ON cm.seed_page_id = seed.seed_page_id AND cm.status = 'matched'
+      JOIN filereference fr ON fr.resolver = cm.resolver AND fr.catalog_key = cm.catalog_key
 ), counts AS (
     SELECT seed.ngmdb_id,
-           count(DISTINCT l.id)  AS n_links,
-           count(DISTINCT fr.id) AS n_files,
-           count(DISTINCT fr.id) FILTER (WHERE fr.status = 'downloaded') AS n_downloaded,
-           count(DISTINCT fr.id) FILTER (WHERE fr.status IN ('pending','downloading')) AS n_pending
+           (SELECT count(*) FROM link l WHERE l.source_page_id = seed.seed_page_id) AS n_links,
+           count(DISTINCT rf.id) AS n_files,
+           count(DISTINCT rf.id) FILTER (WHERE rf.status = 'downloaded') AS n_downloaded,
+           count(DISTINCT rf.id) FILTER (WHERE rf.status IN ('pending','downloading')) AS n_pending
       FROM seed
-      LEFT JOIN link l           ON l.source_page_id = seed.seed_page_id
-      LEFT JOIN filereference fr ON fr.source_page_id = l.destination_page_id
-     GROUP BY seed.ngmdb_id
+      LEFT JOIN record_file rf USING (ngmdb_id)
+     GROUP BY seed.ngmdb_id, seed.seed_page_id
 )
 SELECT i.ngmdb_id,
        i.publisher,
@@ -318,9 +408,9 @@ COMMENT ON TABLE Link IS 'Represents relationships between pages as graph edges'
 COMMENT ON TABLE Metadata IS 'Stores key-value metadata for each page';
 COMMENT ON TABLE FileReference IS 'Tracks links pointing to external files';
 COMMENT ON TABLE Dataset IS 'Catalog of ingestable geospatial datasets derived from Page/FileReference';
-COMMENT ON VIEW dataset_file IS 'Dataset -> FileReference via seed page -> Link -> destination page';
-COMMENT ON TABLE page_status IS 'Why a destination page produced no FileReference rows (issue #9)';
+COMMENT ON TABLE catalog_match IS 'Per-record match of a seed page to one entry of a shared catalog page';
+COMMENT ON VIEW dataset_file IS 'Dataset -> FileReference via seed page -> Link -> destination page -> page_filereference (or catalog_match for shared catalog pages)';
+COMMENT ON TABLE map_unit IS 'Map unit descriptions per dataset, one row per (unit, description source)';
+COMMENT ON VIEW map_unit_best IS 'Best map_unit row per (dataset, unit) by description_source priority';
 COMMENT ON TABLE record_status IS 'Per-record triage status: auto roll-up or manual (issue #9)';
-COMMENT ON TABLE catalog_entry IS 'Entries parsed from shared catalog pages by catalog_match extractors';
-COMMENT ON TABLE catalog_match IS 'Record -> catalog entry matches (NULL entry = manual review)';
 COMMENT ON VIEW record_triage IS 'Every ngmdb_item with file counts and triage status';
