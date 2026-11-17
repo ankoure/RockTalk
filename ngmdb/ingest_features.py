@@ -115,24 +115,43 @@ def _maybe_unzip(path: Path, workdir: Path) -> Path:
     return out
 
 
+def _is_basemap(path: Path, root: Path) -> bool:
+    """True for bundled topographic basemaps rather than the geologic data.
+
+    CGS open-file zips (e.g. OF-22-08) ship the USGS National Map topo
+    package next to the GeMS gdb:
+        OF-22-08_Windsor_Basemap/VECTOR_Windsor_CO_7_5_Min_GDB.gdb
+    """
+    parts = path.relative_to(root).parts
+    return any("basemap" in p.lower() for p in parts) or path.name.upper().startswith("VECTOR_")
+
+
+def _rank(paths, root: Path):
+    """Drop basemaps; order shallowest first, then by path, so the
+    choice doesn't depend on filesystem iteration order."""
+    keep = [p for p in paths if not _is_basemap(p, root)]
+    return sorted(keep, key=lambda p: (len(p.relative_to(root).parts), str(p)))
+
+
 def _discover_vector_source(root: Path) -> Path | None:
     """Return a path pyogrio can open for vector reads.
 
     For file geodatabases, GDAL's OpenFileGDB driver wants the .gdb directory
     itself, not a file inside. So directories with a .gdb suffix take priority.
+    Bundled topo basemaps are ignored (see `_is_basemap`).
     """
     if root.is_file():
         if root.suffix.lower() in VECTOR_EXTS:
             return root
         return None
 
-    gdbs = [p for p in root.rglob("*.gdb") if p.is_dir()]
+    gdbs = _rank((p for p in root.rglob("*.gdb") if p.is_dir()), root)
     if gdbs:
         return gdbs[0]
 
     # Prefer richer formats first
     for ext in (".gpkg", ".shp", ".geojson", ".json", ".kml", ".kmz", ".tab", ".e00"):
-        hits = sorted(root.rglob(f"*{ext}"))
+        hits = _rank(root.rglob(f"*{ext}"), root)
         if hits:
             return hits[0]
     return None
