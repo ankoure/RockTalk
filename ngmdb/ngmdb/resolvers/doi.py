@@ -28,13 +28,14 @@ def doi_from_url(url: str) -> str:
     return m.group(1)
 
 
-def follow_doi(url: str, chain=None) -> str:
+def follow_doi(url: str, chain=None, redirects: bool = True) -> str:
     """Return the landing URL registered for a doi.org URL.
 
-    Appends hops to `chain` if given. Raises IdentifierError
+    With redirects=False, return the registered URL without contacting
+    the publisher. Appends hops to `chain` if given. Raises IdentifierError
     (malformed/unregistered DOI) or a requests exception (network).
     """
     registered = lookup_handle("doi.org", doi_from_url(url))
     if chain is not None:
         chain.append(hop("doi", registered))
-    return follow_redirects(registered, chain)
+    return follow_redirects(registered, chain) if redirects else registered

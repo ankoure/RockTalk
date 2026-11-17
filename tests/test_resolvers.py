@@ -429,3 +429,12 @@ def test_download_cap_while_streaming_and_disposition_name(fake_http, monkeypatc
     os.unlink(path)
     assert (size, filename) == (4, "ncgmp09.zip")
     assert dw._pick_basename(url, filename) == "ncgmp09.zip"
+
+
+def test_no_redirects_stops_at_registered_url(fake_http):
+    registered = "http://www.dggs.alaska.gov/pubs/id/29718"
+    s = fake_http({("GET", "https://doi.org/api/handles/10.14509/29718"): handle_api(registered)})
+    url, chain = resolve_links.canonicalize("https://doi.org/10.14509/29718", redirects=False)
+    assert url == registered
+    assert chain == [{"step": "doi", "url": registered}]
+    assert [c[1] for c in s.calls] == ["https://doi.org/api/handles/10.14509/29718"]  # publisher never contacted

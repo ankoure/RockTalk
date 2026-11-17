@@ -12,12 +12,16 @@ the first resolver that would handle it:
 
 By default DOIs and handles are NOT looked up and are reported as
 `doi (unfollowed)` / `handle (unfollowed)`. Pass --follow to resolve
-them through the doi.org / hdl.handle.net APIs (network).
+them through the doi.org / hdl.handle.net APIs and then follow the
+publisher's redirects, as resolve_links.py does (network; slow when
+publishers are). --no-redirects does the API lookups only: fast, and
+enough to pick a resolver unless a registered URL redirects to a
+different host.
 
 Input: destination pages from the DB (CONNECTION_STRING), weighted by
 how many links point at them, or --urls FILE (one URL per line).
 
-    uv run python ngmdb/simulate_dispatch.py [--follow] [--urls FILE]
+    uv run python ngmdb/simulate_dispatch.py [--follow | --no-redirects] [--urls FILE]
 """
 
 import argparse
@@ -39,10 +43,10 @@ from ngmdb.resolvers.sniff import ContentTypeSniffer, looks_like_download
 from ngmdb.resolvers.wrappers import is_webmap_only, unwrap_ngmdb_wrapper
 
 
-def static_bucket(url: str, n_records: int, follow: bool) -> str:
+def static_bucket(url: str, n_records: int, follow: bool, redirects: bool = True) -> str:
     if follow:
         try:
-            url, _ = canonicalize(url)
+            url, _ = canonicalize(url, redirects=redirects)
         except ResolveError:
             return "error (identifier)"
     else:
@@ -94,14 +98,20 @@ def load_from_file(path):
 def main():
     load_dotenv()
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--follow", action="store_true", help="look up DOIs/handles (network)")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--follow", action="store_true",
+                      help="look up DOIs/handles and follow redirects (network)")
+    mode.add_argument("--no-redirects", action="store_true",
+                      help="look up DOIs/handles via the APIs only; don't contact publishers")
     ap.add_argument("--urls", help="file of URLs, one per line, instead of the DB")
     args = ap.parse_args()
 
     rows = load_from_file(args.urls) if args.urls else load_from_db()
     buckets = Counter()
     for url, n_links, n_records in rows:
-        buckets[static_bucket(url, n_records, args.follow)] += n_links
+        buckets[static_bucket(
+            url, n_records, args.follow or args.no_redirects, redirects=not args.no_redirects
+        )] += n_links
 
     total = sum(buckets.values())
     print(f"| resolver | links | % |\n|---|---:|---:|")

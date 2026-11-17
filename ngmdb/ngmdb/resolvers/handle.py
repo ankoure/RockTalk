@@ -21,6 +21,9 @@ from ngmdb.resolvers.http import session
 
 _HANDLE_HOSTS = {"hdl.handle.net", "handle.net", "www.handle.net"}
 _TIMEOUT = (10, 30)
+# The redirect follow is best-effort (the registered URL is kept on any
+# failure), so don't let a slow or blocking publisher stall the run.
+_REDIRECT_TIMEOUT = (5, 10)
 
 
 class IdentifierError(Exception):
@@ -75,10 +78,10 @@ def follow_redirects(url: str, chain=None) -> str:
     kept.
     """
     try:
-        r = session().head(url, allow_redirects=True, timeout=_TIMEOUT)
+        r = session().head(url, allow_redirects=True, timeout=_REDIRECT_TIMEOUT)
         if r.status_code >= 400:
             # Some servers only answer GET.
-            r = session().get(url, allow_redirects=True, stream=True, timeout=_TIMEOUT)
+            r = session().get(url, allow_redirects=True, stream=True, timeout=_REDIRECT_TIMEOUT)
             r.close()
     except Exception as e:
         if chain is not None:
@@ -94,14 +97,15 @@ def follow_redirects(url: str, chain=None) -> str:
     return r.url if r.status_code < 400 else url
 
 
-def follow_handle(url: str, chain=None) -> str:
+def follow_handle(url: str, chain=None, redirects: bool = True) -> str:
     """Return the landing URL for a handle.net URL.
 
-    Appends hops to `chain` if given. Raises IdentifierError
+    With redirects=False, return the registered URL without contacting
+    its host. Appends hops to `chain` if given. Raises IdentifierError
     (unregistered handle) or a requests exception (network) — caller
     decides how to record the failure.
     """
     registered = lookup_handle("hdl.handle.net", handle_from_url(url))
     if chain is not None:
         chain.append(hop("handle", registered))
-    return follow_redirects(registered, chain)
+    return follow_redirects(registered, chain) if redirects else registered
