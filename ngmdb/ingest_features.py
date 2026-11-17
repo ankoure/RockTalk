@@ -13,6 +13,12 @@ dataset. The family's description / lookup table (GeMS
 DescriptionOfMapUnits, GRI <park>unit, UGS *_GeoUnitsAttributes.csv) is read
 by read_dmu.py into map_unit rows.
 
+Descriptions the family doesn't provide are then looked for in sidecar
+files in the same archive (sidecars.py, #5): lookup tables, plain-text
+unit descriptions and FGDC enumerated domains, anchored on the unit codes
+of the selected polygons. Every expanded archive's member list is stored
+in archive_member.
+
 A layer without a CRS is never assumed to be EPSG:4326: the .shp.xml and
 FGDC spref metadata are tried, and if those don't settle it the dataset
 fails with 'missing CRS'.
@@ -52,6 +58,8 @@ from sqlalchemy import create_engine, text
 
 import detect_schema
 import read_dmu
+import sidecars
+import unit_codes
 from detect_schema import Layer, Selection, UnsupportedFormat
 from ngmdb.fgdc_crs import find_metadata_crs
 
@@ -131,46 +139,127 @@ def _mark_failed(conn, dataset_id, err, attempts, final=False):
     })
 
 
-def _write_map_units(conn, dataset_id, ref_id, family, units):
-    """Replace this dataset's map_unit rows from this description source."""
-    conn.execute(text("""
-        DELETE FROM map_unit
-         WHERE dataset_id = :did AND description_source = :src
-    """), {"did": dataset_id, "src": family.description_source})
-    seen: set[str] = set()
+def _unit_source(u: dict, family, default: str | None = None) -> str:
+    return u.get("description_source") or default or family.description_source
+
+
+def _write_map_units(conn, dataset_id, ref_id, family, units, *,
+                     description_source=None, schema_family=None):
+    """Replace this dataset's map_unit rows from the description source(s)
+    the units came from (the family's table source, or 'attribute').
+
+    Sidecar descriptions pass their own ``description_source`` and
+    ``schema_family`` (``family`` may then be None).
+    """
+    fam_name = schema_family if schema_family is not None else (family.name if family else None)
+    for src in dict.fromkeys(_unit_source(u, family, description_source) for u in units):
+        conn.execute(text("""
+            DELETE FROM map_unit
+             WHERE dataset_id = :did AND description_source = :src
+        """), {"did": dataset_id, "src": src})
+    seen: set[tuple[str, str]] = set()
     for u in units:
         code = u["unit_code_norm"]
+        src = _unit_source(u, family, description_source)
         if code is not None:
-            if code in seen:  # unique (dataset, code, source): keep the first
+            if (code, src) in seen:  # unique (dataset, code, source): keep the first
+                loc = u["source_locator"]
                 log.warning("dataset=%s duplicate unit %r in %s; keeping first",
-                            dataset_id, code, u["source_locator"]["table"])
+                            dataset_id, code, loc.get("table") or loc.get("layer") or loc)
                 continue
-            seen.add(code)
+            seen.add((code, src))
         conn.execute(text("""
             INSERT INTO map_unit (
-                dataset_id, unit_code_raw, unit_code_norm, name, full_name,
+                dataset_id, unit_code_raw, unit_code_norm, unit_code_fold, name, full_name,
                 age_text, description, hierarchy_key, paragraph_style,
                 geomaterial, geomaterial_confidence, description_source,
                 source_filereference_id, source_locator, extraction_confidence,
                 schema_family
             ) VALUES (
-                :dataset_id, :unit_code_raw, :unit_code_norm, :name, :full_name,
+                :dataset_id, :unit_code_raw, :unit_code_norm, :unit_code_fold, :name, :full_name,
                 :age_text, :description, :hierarchy_key, :paragraph_style,
                 :geomaterial, :geomaterial_confidence, :description_source,
-                :source_filereference_id, CAST(:source_locator AS jsonb), 1.0,
+                :source_filereference_id, CAST(:source_locator AS jsonb),
+                :extraction_confidence,
                 :schema_family
             )
         """), {
             **{k: u.get(k) for k in (
-                "unit_code_raw", "unit_code_norm", "name", "full_name", "age_text",
+                "unit_code_raw", "unit_code_norm", "unit_code_fold", "name", "full_name", "age_text",
                 "description", "hierarchy_key", "paragraph_style", "geomaterial",
                 "geomaterial_confidence")},
             "dataset_id": dataset_id,
-            "description_source": family.description_source,
+            "description_source": src,
             "source_filereference_id": ref_id,
             "source_locator": json.dumps(u["source_locator"]),
-            "schema_family": family.name,
+            "extraction_confidence": u.get("extraction_confidence", 1.0),
+            "schema_family": fam_name,
         })
+
+
+def _write_archive_members(conn, ref_id, members):
+    """Replace a FileReference's member manifest (#5)."""
+    conn.execute(text("DELETE FROM archive_member WHERE filereference_id = :id"),
+                 {"id": ref_id})
+    for m in members:
+        conn.execute(text("""
+            INSERT INTO archive_member (filereference_id, path, size, kind, source)
+            VALUES (:id, :path, :size, :kind, 'local')
+            ON CONFLICT (filereference_id, path) DO NOTHING
+        """), {"id": ref_id, "path": m.path[:2048], "size": m.size, "kind": m.kind})
+
+
+def feature_unit_codes(attrs, unit_column: str) -> list[dict]:
+    """Distinct unit codes in ``unit_column`` across feature ``attrs``.
+
+    ``attrs`` is an iterable of the parquet's JSON blobs (str or dict). The
+    column is matched case-insensitively. Returns one dict per distinct raw
+    value with its normalised code and feature count (#7).
+    """
+    want = unit_column.lower()
+    counts: dict[str, int] = {}
+    for a in attrs:
+        if isinstance(a, str):
+            try:
+                a = json.loads(a)
+            except ValueError:
+                continue
+        if not isinstance(a, dict):
+            continue
+        key = next((k for k in a if k.lower() == want), None)
+        v = a.get(key) if key is not None else None
+        if v is None:
+            continue
+        if isinstance(v, float) and v.is_integer():
+            v = int(v)  # numeric PTYPE-style codes: 12.0 -> '12'
+        raw = str(v).strip()
+        if raw:
+            counts[raw] = counts.get(raw, 0) + 1
+    out = []
+    for raw, n in sorted(counts.items()):
+        u = unit_codes.parse_unit_code(raw)
+        if u is None:
+            continue
+        out.append({"unit_code_raw": raw[:255], "unit_code_norm": u.norm[:255],
+                    "unit_code_fold": u.fold[:255], "queried": u.queried,
+                    "components": list(u.components), "n_features": n})
+    return out
+
+
+def _write_feature_unit_codes(conn, dataset_id, unit_column, codes):
+    """Replace this dataset's feature_unit_codes rows."""
+    conn.execute(text("DELETE FROM feature_unit_codes WHERE dataset_id = :did"),
+                 {"did": dataset_id})
+    for c in codes:
+        conn.execute(text("""
+            INSERT INTO feature_unit_codes (
+                dataset_id, unit_code_raw, unit_code_norm, unit_code_fold,
+                queried, components, unit_column, n_features
+            ) VALUES (
+                :dataset_id, :unit_code_raw, :unit_code_norm, :unit_code_fold,
+                :queried, :components, :unit_column, :n_features
+            )
+        """), {**c, "dataset_id": dataset_id, "unit_column": unit_column})
 
 
 # ---------------------------------------------------------------------------
@@ -434,6 +523,7 @@ class IngestResult:
     unit_column: str | None
     origin: object                  # FileReference row (or None for --local)
     root: Path
+    sidecars: list = None           # sidecars.SidecarUnits found in `root`
 
 
 def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
@@ -487,15 +577,53 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
     units: list[dict] = []
     if fam and sel.unit_table is not None:
         units = read_dmu.read_units(sel.unit_table, fam, root)
+    elif fam and fam.attribute_columns:
+        try:
+            container = str(sel.polygon.path.relative_to(root))
+        except ValueError:
+            container = sel.polygon.path.name
+        units = read_dmu.units_from_attributes(
+            pd.DataFrame(gdf.drop(columns=gdf.geometry.name)), fam,
+            sel.polygon.name, container)
 
     unit_column = None
     if fam and fam.unit_column:
         unit_column = next((f for f in sel.polygon.fields
                             if f.lower() == fam.unit_column.lower()), None)
 
+    found = find_sidecars(gdf, sel, units, unit_column, root)
+    if unit_column is None and found:
+        unit_column = max(found, key=lambda s: s.coverage).unit_column
+
     return IngestResult(features=features, selection=sel, units=units,
                         source_crs=_crs_label(crs), unit_column=unit_column,
-                        origin=sel.group.origin, root=root)
+                        origin=sel.group.origin, root=root, sidecars=found)
+
+
+def find_sidecars(gdf, sel: Selection, units: list[dict], unit_column: str | None,
+                  root: Path) -> list:
+    """Sidecar descriptions for the sources the family didn't already fill.
+
+    A GeMS DMU or family lookup table wins over a sidecar of the same
+    source (unique per dataset/code/source), so that source isn't searched.
+    """
+    fam = sel.family
+    taken = {fam.description_source} if fam and units else set()
+    wanted = tuple(s for s in ("lookup_table", "fgdc_metadata") if s not in taken)
+    if not wanted or not root.is_dir():
+        return []
+    exclude = []
+    if sel.unit_table is not None:
+        exclude.append(sel.unit_table.path)
+    p = sel.polygon.path
+    if p.is_file():
+        exclude += [p.with_suffix(ext) for ext in (".dbf", ".DBF")]
+    try:
+        return sidecars.find_sidecar_units(root, gdf, unit_column=unit_column,
+                                           exclude=tuple(exclude), sources=wanted)
+    except Exception as e:  # never fail an ingest over an optional sidecar
+        log.warning("sidecar search failed in %s: %s", root, e)
+        return []
 
 
 # ---------------------------------------------------------------------------
@@ -543,6 +671,13 @@ def process_one(engine, s3, bucket, with_contacts: bool = False) -> bool:
                 log.warning("ref %s unreadable: %s", ref["id"], e)
 
         try:
+            with engine.begin() as conn:
+                for ref, root in sources:
+                    _write_archive_members(conn, ref["id"], sidecars.build_manifest(root))
+        except Exception as e:  # the manifest is analytics, not ingest
+            log.warning("archive manifest not written for dataset=%s: %s", dataset_id, e)
+
+        try:
             res = ingest_sources(sources, workdir, with_contacts=with_contacts)
         except NoVectorSource as e:
             with engine.begin() as conn:
@@ -581,8 +716,18 @@ def process_one(engine, s3, bucket, with_contacts: bool = False) -> bool:
                     UPDATE dataset SET unit_column = COALESCE(unit_column, :u)
                      WHERE id = :id
                 """), {"u": res.unit_column, "id": dataset_id})
-            if fam and fam.description_source and res.units:
+            if fam and res.units:
                 _write_map_units(conn, dataset_id, ref["id"], fam, res.units)
+            for sc in res.sidecars or []:
+                _write_map_units(conn, dataset_id, ref["id"], fam, sc.units,
+                                 description_source=sc.description_source,
+                                 schema_family=fam.name if fam else None)
+            unit_col = conn.execute(text("SELECT unit_column FROM dataset WHERE id = :id"),
+                                    {"id": dataset_id}).scalar()
+            if unit_col:
+                polys = res.features[res.features["source_layer"] == res.selection.polygon.name]
+                _write_feature_unit_codes(conn, dataset_id, unit_col,
+                                          feature_unit_codes(polys["attrs"], unit_col))
         return True
 
     except (MissingCRS, UnsupportedFormat) as e:
@@ -626,7 +771,25 @@ def _print_local(res: IngestResult) -> None:
         "bbox": [round(float(v), 6) for v in res.features.total_bounds],
         "map_unit_rows": len(res.units),
         "map_unit_headings": sum(1 for u in res.units if u["unit_code_norm"] is None),
+        "sidecars": [{
+            "description_source": sc.description_source, "path": sc.path, "kind": sc.kind,
+            "unit_column": sc.unit_column, "coverage": round(sc.coverage, 3),
+            "units": len(sc.units),
+            "longest_description": max((len(u["description"] or "") for u in sc.units),
+                                       default=0),
+        } for sc in res.sidecars or []],
+        "coverage": local_coverage(res),
     }, indent=2))
+
+
+def local_coverage(res: IngestResult) -> dict | None:
+    """unit_join_coverage for a --local dry run, computed in Python."""
+    if not res.unit_column:
+        return None
+    import unit_coverage
+    polys = res.features[res.features["source_layer"] == res.selection.polygon.name]
+    return unit_coverage.compute_coverage(feature_unit_codes(polys["attrs"], res.unit_column),
+                                     res.units)
 
 
 def main():
