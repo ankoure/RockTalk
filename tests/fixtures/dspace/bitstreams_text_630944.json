@@ -1,0 +1,300 @@
+{
+  "_embedded" : {
+    "bitstreams" : [ {
+      "id" : "a969a226-d140-4838-91c3-ee757b8c9f45",
+      "uuid" : "a969a226-d140-4838-91c3-ee757b8c9f45",
+      "name" : "oro_valley_layout.pdf.txt",
+      "handle" : null,
+      "metadata" : {
+        "dc.description" : [ {
+          "value" : "Extracted text",
+          "language" : null,
+          "authority" : null,
+          "confidence" : -1,
+          "place" : 0
+        } ],
+        "dc.source" : [ {
+          "value" : "Written by FormatFilter org.dspace.app.mediafilter.PDFFilter on 2019-09-04T01:13:29Z (GMT).",
+          "language" : null,
+          "authority" : null,
+          "confidence" : -1,
+          "place" : 0
+        } ],
+        "dc.title" : [ {
+          "value" : "oro_valley_layout.pdf.txt",
+          "language" : null,
+          "authority" : null,
+          "confidence" : -1,
+          "place" : 0
+        } ]
+      },
+      "bundleName" : "TEXT",
+      "sizeBytes" : 50172,
+      "checkSum" : {
+        "checkSumAlgorithm" : "MD5",
+        "value" : "0a890ea82f5daf7daccccfa7b8d21f8a"
+      },
+      "sequenceId" : 4,
+      "type" : "bitstream",
+      "_links" : {
+        "content" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/a969a226-d140-4838-91c3-ee757b8c9f45/content"
+        },
+        "bundle" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/a969a226-d140-4838-91c3-ee757b8c9f45/bundle"
+        },
+        "format" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/a969a226-d140-4838-91c3-ee757b8c9f45/format"
+        },
+        "thumbnail" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/a969a226-d140-4838-91c3-ee757b8c9f45/thumbnail"
+        },
+        "accessConditionsOptions" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/a969a226-d140-4838-91c3-ee757b8c9f45/accessConditionsOptions"
+        },
+        "accessConditions" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/a969a226-d140-4838-91c3-ee757b8c9f45/accessConditions"
+        },
+        "requestAccessOption" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/a969a226-d140-4838-91c3-ee757b8c9f45/requestAccessOption"
+        },
+        "requestAccess" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/a969a226-d140-4838-91c3-ee757b8c9f45/requestAccess"
+        },
+        "self" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/a969a226-d140-4838-91c3-ee757b8c9f45"
+        },
+        "atmireAvsConfig" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstream/a969a226-d140-4838-91c3-ee757b8c9f45/atmireavsconfig"
+        },
+        "atmireAvsConversion" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/a969a226-d140-4838-91c3-ee757b8c9f45/atmireavsconversion"
+        }
+      }
+    }, {
+      "id" : "8e04335e-fb19-49ca-af4a-5aea58fd0d41",
+      "uuid" : "8e04335e-fb19-49ca-af4a-5aea58fd0d41",
+      "name" : "DGM-21_v.3.pdf.txt",
+      "handle" : null,
+      "metadata" : {
+        "dc.description" : [ {
+          "value" : "Extracted text",
+          "language" : null,
+          "authority" : null,
+          "confidence" : -1,
+          "place" : 0
+        } ],
+        "dc.source" : [ {
+          "value" : "Written by FormatFilter org.dspace.app.mediafilter.PDFFilter on 2020-03-11T01:07:08Z (GMT).",
+          "language" : null,
+          "authority" : null,
+          "confidence" : -1,
+          "place" : 0
+        } ],
+        "dc.title" : [ {
+          "value" : "DGM-21_v.3.pdf.txt",
+          "language" : null,
+          "authority" : null,
+          "confidence" : -1,
+          "place" : 0
+        } ]
+      },
+      "bundleName" : "TEXT",
+      "sizeBytes" : 49781,
+      "checkSum" : {
+        "checkSumAlgorithm" : "MD5",
+        "value" : "f98edbd3f112c083732ce37bee4bdb5a"
+      },
+      "sequenceId" : 7,
+      "type" : "bitstream",
+      "_links" : {
+        "content" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/8e04335e-fb19-49ca-af4a-5aea58fd0d41/content"
+        },
+        "bundle" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/8e04335e-fb19-49ca-af4a-5aea58fd0d41/bundle"
+        },
+        "format" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/8e04335e-fb19-49ca-af4a-5aea58fd0d41/format"
+        },
+        "thumbnail" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/8e04335e-fb19-49ca-af4a-5aea58fd0d41/thumbnail"
+        },
+        "accessConditionsOptions" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/8e04335e-fb19-49ca-af4a-5aea58fd0d41/accessConditionsOptions"
+        },
+        "accessConditions" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/8e04335e-fb19-49ca-af4a-5aea58fd0d41/accessConditions"
+        },
+        "requestAccessOption" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/8e04335e-fb19-49ca-af4a-5aea58fd0d41/requestAccessOption"
+        },
+        "requestAccess" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/8e04335e-fb19-49ca-af4a-5aea58fd0d41/requestAccess"
+        },
+        "self" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/8e04335e-fb19-49ca-af4a-5aea58fd0d41"
+        },
+        "atmireAvsConfig" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstream/8e04335e-fb19-49ca-af4a-5aea58fd0d41/atmireavsconfig"
+        },
+        "atmireAvsConversion" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/8e04335e-fb19-49ca-af4a-5aea58fd0d41/atmireavsconversion"
+        }
+      }
+    }, {
+      "id" : "7352795d-e7d7-4c9e-b5fe-29655fec3d54",
+      "uuid" : "7352795d-e7d7-4c9e-b5fe-29655fec3d54",
+      "name" : "DGM-21 Plate(PDF) v.3.pdf.txt",
+      "handle" : null,
+      "metadata" : {
+        "dc.description" : [ {
+          "value" : "Extracted text",
+          "language" : null,
+          "authority" : null,
+          "confidence" : -1,
+          "place" : 0
+        } ],
+        "dc.source" : [ {
+          "value" : "Written by FormatFilter org.dspace.app.mediafilter.PDFFilter on 2020-10-31T01:24:49Z (GMT).",
+          "language" : null,
+          "authority" : null,
+          "confidence" : -1,
+          "place" : 0
+        } ],
+        "dc.title" : [ {
+          "value" : "DGM-21 Plate(PDF) v.3.pdf.txt",
+          "language" : null,
+          "authority" : null,
+          "confidence" : -1,
+          "place" : 0
+        } ]
+      },
+      "bundleName" : "TEXT",
+      "sizeBytes" : 49781,
+      "checkSum" : {
+        "checkSumAlgorithm" : "MD5",
+        "value" : "f98edbd3f112c083732ce37bee4bdb5a"
+      },
+      "sequenceId" : 15,
+      "type" : "bitstream",
+      "_links" : {
+        "content" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/7352795d-e7d7-4c9e-b5fe-29655fec3d54/content"
+        },
+        "bundle" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/7352795d-e7d7-4c9e-b5fe-29655fec3d54/bundle"
+        },
+        "format" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/7352795d-e7d7-4c9e-b5fe-29655fec3d54/format"
+        },
+        "thumbnail" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/7352795d-e7d7-4c9e-b5fe-29655fec3d54/thumbnail"
+        },
+        "accessConditionsOptions" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/7352795d-e7d7-4c9e-b5fe-29655fec3d54/accessConditionsOptions"
+        },
+        "accessConditions" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/7352795d-e7d7-4c9e-b5fe-29655fec3d54/accessConditions"
+        },
+        "requestAccessOption" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/7352795d-e7d7-4c9e-b5fe-29655fec3d54/requestAccessOption"
+        },
+        "requestAccess" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/7352795d-e7d7-4c9e-b5fe-29655fec3d54/requestAccess"
+        },
+        "self" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/7352795d-e7d7-4c9e-b5fe-29655fec3d54"
+        },
+        "atmireAvsConfig" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstream/7352795d-e7d7-4c9e-b5fe-29655fec3d54/atmireavsconfig"
+        },
+        "atmireAvsConversion" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/7352795d-e7d7-4c9e-b5fe-29655fec3d54/atmireavsconversion"
+        }
+      }
+    }, {
+      "id" : "c99b2e2f-3887-4a6c-8f4a-f9577af19271",
+      "uuid" : "c99b2e2f-3887-4a6c-8f4a-f9577af19271",
+      "name" : "DGM-21 Report(PDF) v.3.pdf.txt",
+      "handle" : null,
+      "metadata" : {
+        "dc.description" : [ {
+          "value" : "Extracted text",
+          "language" : null,
+          "authority" : null,
+          "confidence" : -1,
+          "place" : 0
+        } ],
+        "dc.source" : [ {
+          "value" : "Written by FormatFilter org.dspace.app.mediafilter.PDFFilter on 2020-10-31T01:25:05Z (GMT).",
+          "language" : null,
+          "authority" : null,
+          "confidence" : -1,
+          "place" : 0
+        } ],
+        "dc.title" : [ {
+          "value" : "DGM-21 Report(PDF) v.3.pdf.txt",
+          "language" : null,
+          "authority" : null,
+          "confidence" : -1,
+          "place" : 0
+        } ]
+      },
+      "bundleName" : "TEXT",
+      "sizeBytes" : 46714,
+      "checkSum" : {
+        "checkSumAlgorithm" : "MD5",
+        "value" : "fcd780ca195e61cfb96468c914570004"
+      },
+      "sequenceId" : 17,
+      "type" : "bitstream",
+      "_links" : {
+        "content" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/c99b2e2f-3887-4a6c-8f4a-f9577af19271/content"
+        },
+        "bundle" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/c99b2e2f-3887-4a6c-8f4a-f9577af19271/bundle"
+        },
+        "format" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/c99b2e2f-3887-4a6c-8f4a-f9577af19271/format"
+        },
+        "thumbnail" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/c99b2e2f-3887-4a6c-8f4a-f9577af19271/thumbnail"
+        },
+        "accessConditionsOptions" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/c99b2e2f-3887-4a6c-8f4a-f9577af19271/accessConditionsOptions"
+        },
+        "accessConditions" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/c99b2e2f-3887-4a6c-8f4a-f9577af19271/accessConditions"
+        },
+        "requestAccessOption" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/c99b2e2f-3887-4a6c-8f4a-f9577af19271/requestAccessOption"
+        },
+        "requestAccess" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/c99b2e2f-3887-4a6c-8f4a-f9577af19271/requestAccess"
+        },
+        "self" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/c99b2e2f-3887-4a6c-8f4a-f9577af19271"
+        },
+        "atmireAvsConfig" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstream/c99b2e2f-3887-4a6c-8f4a-f9577af19271/atmireavsconfig"
+        },
+        "atmireAvsConversion" : {
+          "href" : "https://repository.arizona.edu/server/api/core/bitstreams/c99b2e2f-3887-4a6c-8f4a-f9577af19271/atmireavsconversion"
+        }
+      }
+    } ]
+  },
+  "_links" : {
+    "self" : {
+      "href" : "https://repository.arizona.edu/server/api/core/bundles/fa3367fe-4f99-4f1a-a1c2-a60e26154370/bitstreams?size=100"
+    }
+  },
+  "page" : {
+    "number" : 0,
+    "size" : 100,
+    "totalPages" : 1,
+    "totalElements" : 4
+  }
+}
