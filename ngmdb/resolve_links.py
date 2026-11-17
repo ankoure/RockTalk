@@ -57,6 +57,7 @@ from ngmdb.resolvers.fgs import FgsResolver
 from ngmdb.resolvers.generic_html import GenericHtmlResolver
 from ngmdb.resolvers.handle import follow_handle, hop, is_handle
 from ngmdb.resolvers.igs import IdahoResolver
+from ngmdb.resolvers.indiana_dnr import IndianaDnrCatalogResolver
 from ngmdb.resolvers.isgs import IsgsResolver
 from ngmdb.resolvers.kgs import KgsResolver
 from ngmdb.resolvers.lgs_index import LgsIndexResolver
@@ -144,6 +145,7 @@ CATALOG_RESOLVERS = [
     OgsOgqCatalogResolver(),
     SCGSPublicationsCatalogResolver(),
     CGSCatalogResolver(),
+    IndianaDnrCatalogResolver(),
 ]
 
 # A destination linked by this many records is a shared page:
