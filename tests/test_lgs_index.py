@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from ngmdb import arcgis_export
 from ngmdb.resolvers import box, lgs_index
 from ngmdb.resolvers.box import BoxItemUnavailable, BoxSharedLinkResolver, parse_shared_page
 from ngmdb.resolvers.direct_file import DirectFileResolver
@@ -68,7 +69,7 @@ def fake_get(box_pages, index="index.json"):
 def patch_get(monkeypatch):
     def install(box_pages, **kw):
         get, calls = fake_get(box_pages, **kw)
-        monkeypatch.setattr(lgs_index.requests, "get", get)
+        monkeypatch.setattr(arcgis_export.requests, "get", get)
         monkeypatch.setattr(box.requests, "get", get)
         return calls
 

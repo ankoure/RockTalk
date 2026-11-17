@@ -1,4 +1,4 @@
--- 011_unit_join_coverage.sql
+-- 012_unit_join_coverage.sql
 -- Unit-code join coverage per dataset (issue #7): the acceptance metric
 -- every source issue reports.
 --
@@ -29,22 +29,13 @@ UPDATE map_unit SET unit_code_fold = lower(unit_code_norm)
  WHERE unit_code_norm IS NOT NULL AND unit_code_fold IS NULL;
 CREATE INDEX IF NOT EXISTS idx_map_unit_dataset_fold ON map_unit(dataset_id, unit_code_fold);
 
--- map_unit_best is SELECT *; recreate so it carries unit_code_fold.
+-- map_unit_best is SELECT *; recreate so it carries unit_code_fold
+-- (map_unit_source_rank() comes from migration 011).
 CREATE OR REPLACE VIEW map_unit_best AS
 SELECT DISTINCT ON (dataset_id, unit_code_norm) *
   FROM map_unit
  WHERE unit_code_norm IS NOT NULL
- ORDER BY dataset_id, unit_code_norm,
-          CASE description_source
-              WHEN 'gems_dmu'      THEN 0
-              WHEN 'lookup_table'  THEN 1
-              WHEN 'attribute'     THEN 2
-              WHEN 'fgdc_metadata' THEN 3
-              WHEN 'pdf_text'      THEN 4
-              WHEN 'llm_extracted' THEN 5
-              WHEN 'pdf_ocr'       THEN 6
-              ELSE 7
-          END;
+ ORDER BY dataset_id, unit_code_norm, map_unit_source_rank(description_source);
 
 CREATE TABLE IF NOT EXISTS feature_unit_codes (
     dataset_id UUID NOT NULL REFERENCES Dataset(id) ON DELETE CASCADE,
