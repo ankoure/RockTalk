@@ -24,6 +24,10 @@ class FileCandidate:
 
 class Resolver:
     name: str = ""
+    # When True (the default) the dispatcher stops at this resolver once
+    # it matches, even if it yields nothing. A non-exclusive resolver
+    # that yields nothing hands the URL on to the next match.
+    exclusive: bool = True
 
     def matches(self, url: str) -> bool:
         raise NotImplementedError

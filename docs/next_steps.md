@@ -6,6 +6,7 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 
 - [x] Fresh `ngmdb` schema in the `surficialgeology` database (legacy notebook tables — `ngmdb_item`, `ngmdb_item_xlink`, `crawl_metadata` — stay untouched in `public`)
 - [x] Apply schema: `psql "$CONNECTION_STRING" -f ngmdb/schema.sql` (the URL's `options=-csearch_path%3Dngmdb,public` targets the `ngmdb` schema; `schema.sql` already includes migrations 001 and 002)
+- [ ] Apply `ngmdb/migrations/003_resolve_outcome.sql` to the existing DB (`page.resolved_url` / `resolve_status`, `filereference.status = 'deferred_large'`); fresh installs get it from `schema.sql`
 - [x] `uv sync` (creates `.venv` from `pyproject.toml` / `uv.lock`; pyogrio wheels bundle GDAL 3.12 incl. OpenFileGDB on Linux x86_64)
 - [ ] Fill in `.env` (copy `.env.example`): `CONNECTION_STRING`, `BUCKET_NAME`, `AWS_PROFILE` (or access keys), `AWS_REGION`
 
@@ -66,7 +67,7 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 
 ## 9. Things deliberately skipped
 
-- **No test suite.** Nothing here is tested automatically. Add pytest coverage once shapes stabilize.
+- **Thin test suite.** Only the link resolvers are covered (`uv run pytest`, offline). Add coverage for the rest once shapes stabilize.
 - **No CI.** Fine for now; revisit before more than one person is committing.
 - **No auth on the API.** Assumes it runs behind a trusted network or gets auth bolted on at deploy time.
 - **No rate limiting / caching on `/report`.** A single large-bbox query over the full US will be slow and there's nothing stopping it.
