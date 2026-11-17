@@ -35,18 +35,18 @@ import os
 import re
 from urllib.parse import urlparse
 
-import requests
-
+from ngmdb.arcgis_export import query_rows
 from ngmdb.resolvers import box
 from ngmdb.resolvers.base import FileCandidate, Resolver
 
 
-INDEX_URL = (
+# The table behind LGS's "Louisiana 24K Surface Geology Map Viewer"
+# Instant app; ArcGISItemResolver reaches the same layer from the app.
+INDEX_LAYER_URL = (
     "https://services2.arcgis.com/njxlOVQKvDzk10uN/arcgis/rest/services/"
-    "LGS_24k_geology_links/FeatureServer/0/query"
+    "LGS_24k_geology_links/FeatureServer/0"
 )
-_INDEX_PARAMS = {"where": "1=1", "outFields": "*", "returnGeometry": "false", "f": "json"}
-_TIMEOUT = (10, 60)
+INDEX_URL = INDEX_LAYER_URL + "/query"
 
 _HOSTS = {"www.lsu.edu", "lsu.edu"}
 _PATH_PREFIX = "/lgs/maps/"
@@ -109,15 +109,10 @@ class LgsIndexResolver(Resolver):
     def _load_index(self):
         """{quad key: attributes}. Fetched once per resolver instance."""
         if self._index is None:
-            r = requests.get(INDEX_URL, params=_INDEX_PARAMS, timeout=_TIMEOUT)
-            r.raise_for_status()
-            body = r.json()
-            if "error" in body:
-                raise RuntimeError(f"LGS index query failed: {body['error']}")
             self._index = {
-                _norm(f["attributes"].get("quadrangle")): f["attributes"]
-                for f in body.get("features", [])
-                if f.get("attributes", {}).get("quadrangle")
+                _norm(row["quadrangle"]): row
+                for row in query_rows(INDEX_LAYER_URL)
+                if row.get("quadrangle")
             }
         return self._index
 

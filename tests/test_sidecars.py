@@ -90,7 +90,8 @@ def test_lookup_csv_with_generic_headers_and_inferred_unit_column(tmp_path):
     assert res.unit_column == "SYMB"
     [sc] = [s for s in res.sidecars if s.description_source == "lookup_table"]
     assert sc.path == "units_lookup.csv" and sc.kind == "table"
-    assert sc.coverage == pytest.approx(7 / 8)
+    # "Qal?" normalises to "Qal" (queried, #7): 7 distinct codes, Tba undescribed.
+    assert sc.coverage == pytest.approx(6 / 7)
     qal = next(u for u in sc.units if u["unit_code_norm"] == "Qal")
     assert qal["name"] == "Unit Qal" and qal["age_text"] == "Holocene"
     assert len(qal["description"]) > 254
