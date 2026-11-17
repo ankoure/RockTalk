@@ -1,4 +1,4 @@
-"""Handle.net persistent-identifier resolver.
+"""Persistent-identifier redirects: handle.net and doi.org.
 
 `hdl.handle.net/<prefix>/<suffix>` URLs are redirects to wherever the
 landing page actually lives (e.g. repository.arizona.edu). We ask the

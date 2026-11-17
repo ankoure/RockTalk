@@ -1,0 +1,381 @@
+{
+ "source": "NGMDB catalog search (geolgensur+gis), publisher Nebraska CSD / Nebraska GS, links from proddesc pages, fetched 2026-11-17",
+ "records": [
+  {
+   "ngmdb_id": 115956,
+   "title": "Surficial geology of the Hire Southwest 7.5\u2019 Quadrangle, Nebraska",
+   "links": []
+  },
+  {
+   "ngmdb_id": 94534,
+   "title": "Surficial Geology of the Coleridge 7.5 Minute Quadrangle, Nebraska",
+   "links": [
+    "http://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmaps/Coleridge_Files/Coleridge_Quad.pdf"
+   ]
+  },
+  {
+   "ngmdb_id": 95853,
+   "title": "Surficial Geology of the Coleridge SE 7.5 Minute Quadrangle",
+   "links": [
+    "http://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmaps/Coleridge_SE_Files/Coleridge_SE_Quad.pdf"
+   ]
+  },
+  {
+   "ngmdb_id": 98649,
+   "title": "Surficial Geologic Map of the Hartington, Nebraska 7.5-Minute Quadrangle",
+   "links": [
+    "http://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmaps/Hartington_Files/Hartington_Quad.pdf"
+   ]
+  },
+  {
+   "ngmdb_id": 87558,
+   "title": "Surficial Geology of the Obert 7.5 Minute Quadrangle, Nebraska",
+   "links": [
+    "http://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmaps/Obert_Files/Obert_Quad.pdf"
+   ]
+  },
+  {
+   "ngmdb_id": 85268,
+   "title": "Surficial Geology of the Wynot 7.5-Minute Quadrangle",
+   "links": [
+    "http://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmaps/Wynot_files/Wynot_Quad.pdf"
+   ]
+  },
+  {
+   "ngmdb_id": 100739,
+   "title": "Surficial Geology of the Kearney 7.5 Minute Quadrangle, Nebraska",
+   "links": [
+    "http://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmaps/Kearney_Files/Kearney_Quad.pdf"
+   ]
+  },
+  {
+   "ngmdb_id": 114599,
+   "title": "Surficial Geology of the Leshara 7.5 Minute Quadrangle, Nebraska",
+   "links": [
+    "http://snr.unl.edu/data/geologysoils/STATEMAP/quadsearch.aspx"
+   ]
+  },
+  {
+   "ngmdb_id": 112739,
+   "title": "Surficial Geology of the Fremont West 7.5 Minute Quadrangle, Nebraska",
+   "links": [
+    "http://snr.unl.edu/data/geologysoils/STATEMAP/index.aspx"
+   ]
+  },
+  {
+   "ngmdb_id": 115955,
+   "title": "Surficial geology of the Central City West 7.5\u2019 Quadrangle, Nebraska",
+   "links": []
+  },
+  {
+   "ngmdb_id": 115954,
+   "title": "Surficial geology of the Belgrade SE 7.5\u2019 Quadrangle, Nebraska",
+   "links": []
+  },
+  {
+   "ngmdb_id": 82725,
+   "title": "Surficial Geology of the Columbus 7.5 Minute Quadrangle",
+   "links": [
+    "https://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmapscleaned/Columbus/Columbus_Quad.jpg"
+   ]
+  },
+  {
+   "ngmdb_id": 82724,
+   "title": "Surficial Geology of the Columbus SW 7.5 Minute Quadrangle",
+   "links": [
+    "https://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmapscleaned/Columbus_SW/Columbus_SW_Quad.jpg"
+   ]
+  },
+  {
+   "ngmdb_id": 85267,
+   "title": "Surficial Geology of the Silver Creek SE Quadrangle",
+   "links": [
+    "http://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmaps/Silver_Creek_SE_Files/Silver_Creek_SE_Quad.pdf"
+   ]
+  },
+  {
+   "ngmdb_id": 87556,
+   "title": "Surficial Geology and Interpretive Cross Section of the Duncan 7.5 Minute Quadrangle, Nebraska",
+   "links": [
+    "http://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmaps/Duncan_Files/Duncan_Quad.pdf"
+   ]
+  },
+  {
+   "ngmdb_id": 98647,
+   "title": "Surficial Geologic Map of the Emerald, Nebraska 7.5-Minute Quadrangle",
+   "links": [
+    "http://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmaps/Emerald_Files/Emerald_Quad.pdf"
+   ]
+  },
+  {
+   "ngmdb_id": 82788,
+   "title": "Surficial Geology of the Spoon Butte Quadrangle, Nebraska",
+   "links": []
+  },
+  {
+   "ngmdb_id": 82775,
+   "title": "Surficial Geology of the Walton 7.5 Minute Quadrangle, Nebraska",
+   "links": [
+    "https://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmapscleaned/Walton/Walton_Quad.jpg"
+   ]
+  },
+  {
+   "ngmdb_id": 98650,
+   "title": "Surficial Geologic Map of the Verdel Quadrangle, Nebraska Portion",
+   "links": [
+    "http://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmaps/Verdel_Files/Verdel_Quad.pdf"
+   ]
+  },
+  {
+   "ngmdb_id": 82770,
+   "title": "Surficial Geology of the Bennet Quadrangle, Nebraska",
+   "links": [
+    "https://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmapscleaned/Bennet/Bennet_Quad.jpg"
+   ]
+  },
+  {
+   "ngmdb_id": 82777,
+   "title": "Surficial Geology of the Roca Quadrangle, Nebraska",
+   "links": [
+    "https://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmapscleaned/Roca/Roc_Quad.jpg"
+   ]
+  },
+  {
+   "ngmdb_id": 82771,
+   "title": "Surficial Geology of the Cortland 7.5 Minute Quadrangle, Nebraska",
+   "links": [
+    "https://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmapscleaned/Cortland/Cortland_Quad.jpg"
+   ]
+  },
+  {
+   "ngmdb_id": 82772,
+   "title": "Surficial Geology of the Firth 7.5 Minute Quadrangle, Nebraska",
+   "links": [
+    "https://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmapscleaned/Firth/Firth_Quad.jpg"
+   ]
+  },
+  {
+   "ngmdb_id": 94535,
+   "title": "Surficial Geology of the Lynch 7.5 Minute Quadrangle, Nebraska",
+   "links": [
+    "http://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmaps/Lynch_Files/Lynch_Quad.pdf"
+   ]
+  },
+  {
+   "ngmdb_id": 98754,
+   "title": "Surficial geology of the Marty 7.5 minute quadrangle, Nebraska portion",
+   "links": [
+    "http://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmaps/Marty_Files/Marty_Quad.pdf"
+   ]
+  },
+  {
+   "ngmdb_id": 85269,
+   "title": "Surficial Geology of the Doniphan 7.5-Minute Quadrangle",
+   "links": [
+    "http://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmaps/Doniphan_Files/Doniphan_Quad.pdf"
+   ]
+  },
+  {
+   "ngmdb_id": 85270,
+   "title": "Surficial Geology of the Grand Island 7.5-Minute Quadrangle",
+   "links": [
+    "http://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmaps/Grand_Island_Files/Grand_Island_Quad.pdf"
+   ]
+  },
+  {
+   "ngmdb_id": 87557,
+   "title": "Surficial Geology of the Hallam 7.5 Minute Quadrangle, Nebraska",
+   "links": [
+    "http://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmaps/Hallam_Files/Hallam_Quad.pdf"
+   ]
+  },
+  {
+   "ngmdb_id": 114209,
+   "title": "Surficial Geology of the Springview 7.5 Minute Quadrangle, Nebraska",
+   "links": [
+    "http://snr.unl.edu/data/geologysoils/STATEMAP/quadsearch.aspx"
+   ]
+  },
+  {
+   "ngmdb_id": 82787,
+   "title": "Surficial Geology of the Fremont East Quadrangle, Nebraska",
+   "links": [
+    "https://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmapscleaned/Fremont_East/Fremont_East_Quad.jpg"
+   ]
+  },
+  {
+   "ngmdb_id": 114601,
+   "title": "Surficial Geology of the Meadville 7.5 Minute Quadrangle, Nebraska",
+   "links": [
+    "http://snr.unl.edu/data/geologysoils/STATEMAP/quadsearch.aspx"
+   ]
+  },
+  {
+   "ngmdb_id": 100740,
+   "title": "Surficial Geology of the Scotia 7.5 Minute Quadrangle, Nebraska",
+   "links": [
+    "http://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmaps/Scotia_Files/Scotia_Quad.pdf"
+   ]
+  },
+  {
+   "ngmdb_id": 95854,
+   "title": "Surficial Geology of the Ogallala Quadrangle",
+   "links": [
+    "https://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmapscleaned/Ogallala/Ogallala_Quad.pdf"
+   ]
+  },
+  {
+   "ngmdb_id": 100741,
+   "title": "Surficial Geology of the Table Rock 7.5 Minute Quadrangle",
+   "links": [
+    "http://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmaps/Table_Rock_Files/Table_Rock_Supplement.pdf"
+   ]
+  },
+  {
+   "ngmdb_id": 82791,
+   "title": "Surficial Geology of the Clinton SW 7.5 Minute Quadrangle, Nebraska",
+   "links": []
+  },
+  {
+   "ngmdb_id": 82794,
+   "title": "Surficial Geology of the Hay Springs NE 7.5 Minute Quadrangle, Nebraska",
+   "links": []
+  },
+  {
+   "ngmdb_id": 82793,
+   "title": "Surficial Geology of the Hay Springs SE 7.5 Minute Quadrangle, Nebraska",
+   "links": []
+  },
+  {
+   "ngmdb_id": 82790,
+   "title": "Surficial Geology of the Rushville 7.5 Minute Quadrangle, Nebraska",
+   "links": []
+  },
+  {
+   "ngmdb_id": 82789,
+   "title": "Surficial Geology of the Rushville SE 7.5 Minute Quadrangle, Nebraska",
+   "links": []
+  },
+  {
+   "ngmdb_id": 82792,
+   "title": "Surficial Geology of the Whiteclay SE 7.5 Minute Quadrangle, Nebraska",
+   "links": []
+  },
+  {
+   "ngmdb_id": 82784,
+   "title": "Stack Map of the Arlington Quadrangle, Nebraska",
+   "links": [
+    "https://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmapscleaned/Arlington_Stk/Arlington_Stk_Quad.jpg"
+   ]
+  },
+  {
+   "ngmdb_id": 82780,
+   "title": "Stack Map of the Valley Quadrangle, Nebraska",
+   "links": [
+    "https://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmapscleaned/Valley_Stk/Valley_Stk_Quad.jpg"
+   ]
+  },
+  {
+   "ngmdb_id": 82781,
+   "title": "Stack Map of the Wann Quadrangle, Nebraska",
+   "links": [
+    "https://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmapscleaned/Wann_Stk/Wann_Stk_Quad.jpg"
+   ]
+  },
+  {
+   "ngmdb_id": 82783,
+   "title": "Surficial Geology of the Arlington Quadrangle, Nebraska",
+   "links": [
+    "https://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmapscleaned/Arlington/Arlington_Quad.jpg"
+   ]
+  },
+  {
+   "ngmdb_id": 82779,
+   "title": "Surficial Geology of the Valley Quadrangle, Nebraska",
+   "links": [
+    "https://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmapscleaned/Valley/Valley_Quad.jpg"
+   ]
+  },
+  {
+   "ngmdb_id": 82782,
+   "title": "Surficial Geology of the Wann Quadrangle, Nebraska",
+   "links": [
+    "https://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmapscleaned/Wann/Wann_Quad.jpg"
+   ]
+  },
+  {
+   "ngmdb_id": 82785,
+   "title": "Stack Map of the Ashland East Quadrangle, Nebraska",
+   "links": []
+  },
+  {
+   "ngmdb_id": 82786,
+   "title": "Surficial Geology of the Ashland East Quadrangle, Nebraska",
+   "links": [
+    "https://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmapscleaned/Ashland_East/Ashland_East_Quad.jpg"
+   ]
+  },
+  {
+   "ngmdb_id": 114602,
+   "title": "Surficial Geology of the Richland 7.5 Minute Quadrangle, Nebraska",
+   "links": [
+    "http://snr.unl.edu/data/geologysoils/STATEMAP/quadsearch.aspx"
+   ]
+  },
+  {
+   "ngmdb_id": 114600,
+   "title": "Surficial Geology of the Mead 7.5 Minute Quadrangle, Nebraska",
+   "links": [
+    "http://snr.unl.edu/data/geologysoils/STATEMAP/quadsearch.aspx"
+   ]
+  },
+  {
+   "ngmdb_id": 114210,
+   "title": "Surficial Geology of the Wilber 7.5 Minute Quadrangle, Nebraska",
+   "links": [
+    "http://snr.unl.edu/data/geologysoils/STATEMAP/quadsearch.aspx"
+   ]
+  },
+  {
+   "ngmdb_id": 94532,
+   "title": "Surficial Geology of the Denton 7.5 Minute Quadrangle, Nebraska",
+   "links": [
+    "http://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmaps/Denton_Files/Denton_Quad.pdf"
+   ]
+  },
+  {
+   "ngmdb_id": 94533,
+   "title": "Surficial Geology of the Schuyler 7.5 Minute Quadrangle, Nebraska",
+   "links": [
+    "http://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmaps/Schuyler_Files/Schuyler_Quad.pdf"
+   ]
+  },
+  {
+   "ngmdb_id": 95852,
+   "title": "Surficial Geology and Geological Cross-Section of the North Platte West 7.5 Minute Quadrangle",
+   "links": [
+    "http://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmaps/North_Platte_West_Files/North_Platte_West_Quad.pdf"
+   ]
+  },
+  {
+   "ngmdb_id": 98648,
+   "title": "Surficial Geologic Map of the Gothenburg, Nebraska 7.5-Minute Quadrangle",
+   "links": [
+    "http://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmaps/Gothenburg_Files/Gothenburg_Quad.pdf"
+   ]
+  },
+  {
+   "ngmdb_id": 100738,
+   "title": "Surficial Geology of the Crete North 7.5 Minute Quadrangle",
+   "links": []
+  },
+  {
+   "ngmdb_id": 108044,
+   "title": "Geologic map of the O'Neill 1 x 2 quadrangle, Nebraska, with configuration maps of surfaces of formations (with accompanying pamphlet)",
+   "links": [
+    "https://digitalcommons.unl.edu/cgi/viewcontent.cgi?article=1306&context=natrespapers",
+    "https://doi.org/10.5066/P9B9F0GL"
+   ]
+  }
+ ]
+}

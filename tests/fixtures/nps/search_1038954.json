@@ -1,0 +1,23 @@
+[
+    {
+        "referenceId": 1038954,
+        "referenceType": "Geospatial Dataset",
+        "dateOfIssue": "2022-07-08T12:00:00Z",
+        "lifecycle": "Active",
+        "visibility": "Public",
+        "fileCount": 8,
+        "fileAccess": "Public",
+        "title": "Digital Geologic-GIS Map of Florissant Fossil Beds National Monument, Colorado (NPS, GRD, GRI, FLFO, FLFO digital map) adapted from a University of Colorado unpublished map map by Evanoff, Brill, de Toledo, Murphy and Cushman (1992)",
+        "publicationTitle": null,
+        "citation": "2022. Digital Geologic-GIS Map of Florissant Fossil Beds National Monument, Colorado (NPS, GRD, GRI, FLFO, FLFO digital map) adapted from a University of Colorado unpublished map map by Evanoff, Brill, de Toledo, Murphy and Cushman (1992). National Park Service (NPS) Geologic Resources Inventory (GRI) program. Lakewood, CO",
+        "allContactsDisplayCitation": "2022. Digital Geologic-GIS Map of Florissant Fossil Beds National Monument, Colorado (NPS, GRD, GRI, FLFO, FLFO digital map) adapted from a University of Colorado unpublished map map by Evanoff, Brill, de Toledo, Murphy and Cushman (1992). National Park Service (NPS) Geologic Resources Inventory (GRI) program. Lakewood, CO",
+        "referenceUrl": " https://irma.nps.gov/DataStore/Reference/Profile/1038954",
+        "contacts": null,
+        "referenceGroupType": "Datasets",
+        "typeName": "Geospatial Dataset",
+        "isDOI": "False",
+        "newVersion": null,
+        "mostRecentVersion": null,
+        "productCount": 0
+    }
+]

@@ -1,0 +1,233 @@
+{
+  "id" : "cb74bca6-926b-490d-8237-0c46c0b76a10",
+  "uuid" : "cb74bca6-926b-490d-8237-0c46c0b76a10",
+  "name" : "C-55, Geologic Atlas of Otter Tail County, Minnesota",
+  "handle" : "11299/256920",
+  "metadata" : {
+    "dc.contributor.author" : [ {
+      "value" : "Bauer, Emily J",
+      "language" : null,
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    }, {
+      "value" : "Cicha, Jarrod",
+      "language" : null,
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 1
+    }, {
+      "value" : "Radakovich Block, Amy",
+      "language" : null,
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 2
+    }, {
+      "value" : "Jirsa, Mark A",
+      "language" : null,
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 3
+    }, {
+      "value" : "Hirsch, Aaron C",
+      "language" : null,
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 4
+    }, {
+      "value" : "Meyer, Gary N",
+      "language" : null,
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 5
+    }, {
+      "value" : "Scott, Shawn B",
+      "language" : null,
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 6
+    }, {
+      "value" : "Lively, R. S.",
+      "language" : null,
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 7
+    } ],
+    "dc.date.accessioned" : [ {
+      "value" : "2023-09-18T14:34:57Z",
+      "language" : null,
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.date.available" : [ {
+      "value" : "2023-09-18T14:34:57Z",
+      "language" : null,
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.date.issued" : [ {
+      "value" : "2023",
+      "language" : null,
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.description" : [ {
+      "value" : "The printed Otter Tail County Geologic Atlas is comprised of 6 Plates. Plate1, Data-base Map; Plate2, Bedrock Geology; Plate3, Surficial Geology; Plate4, Quaternary Stratigraphy; Plate5, Supplemental Quaternary Stratigraphy and Sand-Distribution Model; and Plate6, Bedrock Topography and Depth to Bedrock. Digital files are included in the Supplemental digital and GIS data available for download or via DVD from the Minnesota Geological Survey.",
+      "language" : "en_US",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.description.abstract" : [ {
+      "value" : "A County Geologic Atlas project is a study of a county's geology, and its mineral and ground-water resources. The information collected during the project is used to develop maps, data-base files, and reports. This same information is also produced as digital files for use with computers. The map information is formatted as geographic information system (GIS) files with associated data bases. The maps and reports are also reproduced as portable document files (PDFs) that can be opened on virtually any computer using the free Acrobat Reader from Adobe.com.",
+      "language" : "en_US",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.description.sponsorship" : [ {
+      "value" : "Prepared and Published with the support of The Otter Tail County Board of Commissioners, The Minnesota Environment and Natural Resources Trust Fund as recommended by The Legislative-Citizen Commission on Minnesota Resources, The Minnesota Department of Natural Resources, and The Minnesota Legacy Amendment's Clean Water Fund",
+      "language" : "en_US",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.description.suggestedcitation" : [ {
+      "value" : "Bauer, Emily J; Cicha, Jarrod; Radakovich Block, Amy; Jirsa, Mark A; Hirsch, Aaron C; Meyer, Gary N; Scott, Shawn B; Lively, R. S.. (2023). C-55, Geologic Atlas of Otter Tail County, Minnesota. Retrieved from the University Digital Conservancy, https://hdl.handle.net/11299/256920.",
+      "language" : "en_US",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.identifier.uri" : [ {
+      "value" : "https://hdl.handle.net/11299/256920",
+      "language" : "en_US",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.language.iso" : [ {
+      "value" : "en",
+      "language" : "en_US",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.publisher" : [ {
+      "value" : "Minnesota Geological Survey",
+      "language" : "en_US",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.relation.ispartofseries" : [ {
+      "value" : "County Geologic Atlas;C-55",
+      "language" : null,
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.subject" : [ {
+      "value" : "geology",
+      "language" : "en_US",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    }, {
+      "value" : "glacial",
+      "language" : "en_US",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 1
+    }, {
+      "value" : "groundwater",
+      "language" : "en_US",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 2
+    }, {
+      "value" : "bedrock",
+      "language" : "en_US",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 3
+    }, {
+      "value" : "maps",
+      "language" : "en_US",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 4
+    }, {
+      "value" : "otter tail county",
+      "language" : "en_US",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 5
+    } ],
+    "dc.title" : [ {
+      "value" : "C-55, Geologic Atlas of Otter Tail County, Minnesota",
+      "language" : "en_US",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    } ],
+    "dc.type" : [ {
+      "value" : "Map",
+      "language" : "en_US",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 0
+    }, {
+      "value" : "Report",
+      "language" : "en_US",
+      "authority" : null,
+      "confidence" : -1,
+      "place" : 1
+    } ]
+  },
+  "inArchive" : true,
+  "discoverable" : true,
+  "withdrawn" : false,
+  "lastModified" : "2023-09-28T20:22:17.053Z",
+  "entityType" : null,
+  "type" : "item",
+  "uniqueType" : "core.item",
+  "_links" : {
+    "accessStatus" : {
+      "href" : "https://conservancy.umn.edu/server/api/core/items/cb74bca6-926b-490d-8237-0c46c0b76a10/accessStatus"
+    },
+    "bundles" : {
+      "href" : "https://conservancy.umn.edu/server/api/core/items/cb74bca6-926b-490d-8237-0c46c0b76a10/bundles"
+    },
+    "identifiers" : {
+      "href" : "https://conservancy.umn.edu/server/api/core/items/cb74bca6-926b-490d-8237-0c46c0b76a10/identifiers"
+    },
+    "mappedCollections" : {
+      "href" : "https://conservancy.umn.edu/server/api/core/items/cb74bca6-926b-490d-8237-0c46c0b76a10/mappedCollections"
+    },
+    "owningCollection" : {
+      "href" : "https://conservancy.umn.edu/server/api/core/items/cb74bca6-926b-490d-8237-0c46c0b76a10/owningCollection"
+    },
+    "relationships" : {
+      "href" : "https://conservancy.umn.edu/server/api/core/items/cb74bca6-926b-490d-8237-0c46c0b76a10/relationships"
+    },
+    "version" : {
+      "href" : "https://conservancy.umn.edu/server/api/core/items/cb74bca6-926b-490d-8237-0c46c0b76a10/version"
+    },
+    "templateItemOf" : {
+      "href" : "https://conservancy.umn.edu/server/api/core/items/cb74bca6-926b-490d-8237-0c46c0b76a10/templateItemOf"
+    },
+    "thumbnail" : {
+      "href" : "https://conservancy.umn.edu/server/api/core/items/cb74bca6-926b-490d-8237-0c46c0b76a10/thumbnail"
+    },
+    "submitter" : {
+      "href" : "https://conservancy.umn.edu/server/api/core/items/cb74bca6-926b-490d-8237-0c46c0b76a10/submitter"
+    },
+    "self" : {
+      "href" : "https://conservancy.umn.edu/server/api/core/items/cb74bca6-926b-490d-8237-0c46c0b76a10"
+    }
+  }
+}

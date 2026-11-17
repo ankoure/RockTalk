@@ -1,15 +1,17 @@
--- 003_resolve_outcome.sql
--- Records how resolve_links.py handled each destination page, and lets
--- the downloader park oversized files.
+-- 008_resolve_outcome.sql
+-- Records how resolve_links.py handled each destination page.
 --   page.resolved_url    final URL after unwrapping NGMDB count_pub_refs
 --                        wrappers and following DOIs/handles (page.url
 --                        keeps the original link target)
 --   page.resolve_chain   JSONB list of hops from url to resolved_url:
 --                        unwrap / doi / handle / redirect (with HTTP
 --                        status, or error), for audit and triage (#9)
---   page.resolve_status  resolved | no_files | webmap_only | shared_page | error
---   page.resolve_error   why, when status = 'error' (or shared_page)
---   filereference.status gains 'deferred_large' (over MAX_DOWNLOAD_BYTES)
+--   page.resolve_status  resolved | no_files | webmap_only | shared_page |
+--                        unobtainable | error
+--   page.resolve_error   why, when status = 'error', 'unobtainable' (the
+--                        resolver's status and reason) or 'shared_page'
+--
+-- (filereference.status 'deferred_large' is added by 007.)
 
 ALTER TABLE Page
     ADD COLUMN IF NOT EXISTS resolved_url VARCHAR(2048),
@@ -20,11 +22,6 @@ ALTER TABLE Page
 
 ALTER TABLE Page DROP CONSTRAINT IF EXISTS page_resolve_status_check;
 ALTER TABLE Page ADD CONSTRAINT page_resolve_status_check
-    CHECK (resolve_status IN ('resolved','no_files','webmap_only','shared_page','error'));
+    CHECK (resolve_status IN ('resolved','no_files','webmap_only','shared_page','unobtainable','error'));
 
 CREATE INDEX IF NOT EXISTS idx_page_resolve_status ON Page(resolve_status);
-
--- The inline CHECK from schema.sql / 001 is auto-named filereference_status_check.
-ALTER TABLE FileReference DROP CONSTRAINT IF EXISTS filereference_status_check;
-ALTER TABLE FileReference ADD CONSTRAINT filereference_status_check
-    CHECK (status IN ('pending','downloading','downloaded','failed','skipped','deferred_arcgis','deferred_large'));
