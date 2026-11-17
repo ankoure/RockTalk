@@ -31,6 +31,7 @@ from ngmdb.resolvers.base import Unobtainable
 from ngmdb.resolvers.box import BoxSharedLinkResolver
 from ngmdb.resolvers.catalog import SeedRecord
 from ngmdb.resolvers.cgs import CGSCatalogResolver, CGSDocumentResolver
+from ngmdb.resolvers.dggs import DggsResolver
 from ngmdb.resolvers.direct_file import DirectFileResolver
 from ngmdb.resolvers.dogami import DogamiResolver
 from ngmdb.resolvers.doi import follow_doi, is_followable_doi
@@ -101,6 +102,7 @@ RESOLVERS = [
     BoxSharedLinkResolver(),
     MbmgResolver(),
     NebraskaCsdResolver(),
+    DggsResolver(),
     DirectFileResolver(),
     GenericHtmlResolver(),
 ]
