@@ -184,3 +184,5 @@ pyrightconfig.json
 # Saved pages used as test fixtures are source, not scraped output
 !tests/fixtures/*.htm
 !tests/fixtures/*.html
+!tests/fixtures/**/*.htm
+!tests/fixtures/**/*.html
