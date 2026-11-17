@@ -260,3 +260,17 @@ def test_deferred_large_is_explained():
 def test_skipped_arcgis_service_is_webmap_only():
     f = FileEvidence("skipped", "arcgis_service", None, "service-level ArcGIS URL; layer enumeration not implemented")
     assert rollup_record([link(files=[f])]).status == "webmap_only"
+
+
+def test_out_of_scope_arcgis_service_keeps_its_status():
+    # USGS 118545: a 5.8 GB national compilation service (#10).
+    f = FileEvidence("skipped", "arcgis_service", None,
+                     "out_of_scope: 'Earth's Surface Geology' is a 5.8 GB ArcGIS service")
+    assert rollup_record([link(files=[f])]).status == "out_of_scope"
+
+
+def test_expanded_service_row_defers_to_its_layers():
+    service = FileEvidence("skipped", "arcgis_service", None, "expanded: 2 layer row(s) queued")
+    layer = FileEvidence("failed", "arcgis_service", "dead_link", "404 Not Found")
+    o = rollup_record([link(files=[service, layer])])
+    assert o.status == "dead_link" and "expanded" not in o.reason

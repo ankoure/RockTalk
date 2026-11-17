@@ -1,0 +1,20 @@
+{
+ "id": "8323586344b747c6b44731d399ec1307",
+ "owner": "drsoller@usgs.gov_USGS",
+ "orgId": "v01gqwM5QqNysAAi",
+ "title": "Cooperative National Geologic Map: Earth's Surface Geology (v.2, 2026)",
+ "type": "Feature Service",
+ "typeKeywords": [
+  "ArcGIS Server",
+  "Data",
+  "Feature Access",
+  "Feature Service",
+  "Metadata",
+  "Multilayer",
+  "Service",
+  "Hosted Service"
+ ],
+ "name": "National_Earth_Surface_v2",
+ "url": "https://services.arcgis.com/v01gqwM5QqNysAAi/arcgis/rest/services/National_Earth_Surface_v2/FeatureServer",
+ "size": 5845344256
+}

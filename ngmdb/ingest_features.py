@@ -132,21 +132,29 @@ def _mark_failed(conn, dataset_id, err, attempts, final=False):
     })
 
 
+def _unit_source(u: dict, family) -> str:
+    return u.get("description_source") or family.description_source
+
+
 def _write_map_units(conn, dataset_id, ref_id, family, units):
-    """Replace this dataset's map_unit rows from this description source."""
-    conn.execute(text("""
-        DELETE FROM map_unit
-         WHERE dataset_id = :did AND description_source = :src
-    """), {"did": dataset_id, "src": family.description_source})
-    seen: set[str] = set()
+    """Replace this dataset's map_unit rows from the description source(s)
+    the units came from (the family's table source, or 'attribute')."""
+    for src in dict.fromkeys(_unit_source(u, family) for u in units):
+        conn.execute(text("""
+            DELETE FROM map_unit
+             WHERE dataset_id = :did AND description_source = :src
+        """), {"did": dataset_id, "src": src})
+    seen: set[tuple[str, str]] = set()
     for u in units:
         code = u["unit_code_norm"]
+        src = _unit_source(u, family)
         if code is not None:
-            if code in seen:  # unique (dataset, code, source): keep the first
+            if (code, src) in seen:  # unique (dataset, code, source): keep the first
+                loc = u["source_locator"]
                 log.warning("dataset=%s duplicate unit %r in %s; keeping first",
-                            dataset_id, code, u["source_locator"]["table"])
+                            dataset_id, code, loc.get("table") or loc.get("layer"))
                 continue
-            seen.add(code)
+            seen.add((code, src))
         conn.execute(text("""
             INSERT INTO map_unit (
                 dataset_id, unit_code_raw, unit_code_norm, unit_code_fold, name, full_name,
@@ -167,7 +175,7 @@ def _write_map_units(conn, dataset_id, ref_id, family, units):
                 "description", "hierarchy_key", "paragraph_style", "geomaterial",
                 "geomaterial_confidence")},
             "dataset_id": dataset_id,
-            "description_source": family.description_source,
+            "description_source": src,
             "source_filereference_id": ref_id,
             "source_locator": json.dumps(u["source_locator"]),
             "schema_family": family.name,
@@ -541,6 +549,14 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
     units: list[dict] = []
     if fam and sel.unit_table is not None:
         units = read_dmu.read_units(sel.unit_table, fam, root)
+    elif fam and fam.attribute_columns:
+        try:
+            container = str(sel.polygon.path.relative_to(root))
+        except ValueError:
+            container = sel.polygon.path.name
+        units = read_dmu.units_from_attributes(
+            pd.DataFrame(gdf.drop(columns=gdf.geometry.name)), fam,
+            sel.polygon.name, container)
 
     unit_column = None
     if fam and fam.unit_column:
@@ -635,7 +651,7 @@ def process_one(engine, s3, bucket, with_contacts: bool = False) -> bool:
                     UPDATE dataset SET unit_column = COALESCE(unit_column, :u)
                      WHERE id = :id
                 """), {"u": res.unit_column, "id": dataset_id})
-            if fam and fam.description_source and res.units:
+            if fam and res.units:
                 _write_map_units(conn, dataset_id, ref["id"], fam, res.units)
             unit_col = conn.execute(text("SELECT unit_column FROM dataset WHERE id = :id"),
                                     {"id": dataset_id}).scalar()
