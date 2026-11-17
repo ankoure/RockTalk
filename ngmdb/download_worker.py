@@ -51,17 +51,22 @@ def _disposition_filename(header):
     return name or None
 
 
+# URL basenames that name a server script rather than the file it serves.
+_SCRIPT_EXTENSIONS = (".php", ".asp", ".aspx", ".jsp", ".cgi", ".pl")
+
+
 def _pick_basename(url: str, file_type=None, disposition=None) -> str:
     """Object name for the S3 key.
 
-    Uses the URL basename unless it has no extension, in which case the
-    server's Content-Disposition name (e.g. DataStore's `/DownloadFile/<id>`)
-    or, failing that, the resolver's file_type is used (ArcGIS
+    Uses the URL basename unless it has no extension or names a server
+    script, in which case the server's Content-Disposition name (DataStore's
+    `/DownloadFile/<id>`, Box's `index.php?rm=box_download_shared_file`) or,
+    failing that, the resolver's file_type is used (ArcGIS
     `/items/<id>/data` -> `data.zip`). The ingester relies on the suffix
     to unzip.
     """
     name = os.path.basename(urlparse(url).path)
-    if "." not in name:
+    if "." not in name or name.lower().endswith(_SCRIPT_EXTENSIONS):
         name = _disposition_filename(disposition) or name
     if name and "." not in name and file_type and _EXT_RE.match(file_type):
         name = f"{name}.{file_type}"
