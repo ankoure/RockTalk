@@ -12,8 +12,9 @@ catalog_key), and every seed gets a catalog_match row (matched, or
 unmatched with a reason). See ngmdb/resolvers/catalog.py.
 
 Re-runnable: inserting a duplicate URL is a no-op thanks to the unique
-index on filereference.url, and catalog pages with catalog_match rows
-are not picked up again.
+index on filereference.url (the page is still linked to the existing
+row through page_filereference), and catalog pages with catalog_match
+rows are not picked up again.
 """
 
 import logging
@@ -39,6 +40,7 @@ from ngmdb.resolvers.igs import IdahoResolver
 from ngmdb.resolvers.isgs import IsgsResolver
 from ngmdb.resolvers.kgs import KgsResolver
 from ngmdb.resolvers.lgs_index import LgsIndexResolver
+from ngmdb.resolvers.mbmg import MbmgResolver
 from ngmdb.resolvers.mdeq import MDEQResolver
 from ngmdb.resolvers.mgs import MGSQuadrangleCatalogResolver
 from ngmdb.resolvers.nbmg import NbmgResolver
@@ -93,6 +95,7 @@ RESOLVERS = [
     # Dead lsu.edu/lgs/maps/*.pdf|zip links; must precede DirectFileResolver.
     LgsIndexResolver(),
     BoxSharedLinkResolver(),
+    MbmgResolver(),
     DirectFileResolver(),
     GenericHtmlResolver(),
 ]
@@ -119,8 +122,8 @@ def iter_unresolved_pages(conn, after_id=None, batch_size=500):
             SELECT DISTINCT p.id, p.url
             FROM page p
             JOIN link l ON l.destination_page_id = p.id
-            LEFT JOIN filereference fr ON fr.source_page_id = p.id
-            WHERE fr.id IS NULL
+            LEFT JOIN page_filereference pf ON pf.page_id = p.id
+            WHERE pf.page_id IS NULL
               AND NOT EXISTS (
                   SELECT 1 FROM catalog_match cm WHERE cm.destination_page_id = p.id
               )
@@ -134,6 +137,12 @@ def iter_unresolved_pages(conn, after_id=None, batch_size=500):
 
 
 def insert_file_reference(conn, page_id, candidate):
+    """Insert the file if it's new, and link it to this page either way.
+
+    Several landing pages can resolve to one file (MBMG OF-441 maps A/B/C
+    share one zip). The URL stays unique, and page_filereference holds
+    every page that produced it.
+    """
     conn.execute(
         text("""
             INSERT INTO filereference
@@ -154,6 +163,14 @@ def insert_file_reference(conn, page_id, candidate):
             "status": candidate.status,
             "reason": candidate.reason,
         },
+    )
+    conn.execute(
+        text("""
+            INSERT INTO page_filereference (page_id, filereference_id)
+            SELECT :page_id, id FROM filereference WHERE url = :url
+            ON CONFLICT DO NOTHING
+        """),
+        {"page_id": page_id, "url": candidate.url},
     )
 
 
