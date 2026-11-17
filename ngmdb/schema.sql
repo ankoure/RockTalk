@@ -100,7 +100,7 @@ CREATE TABLE FileReference (
     downloaded_at TIMESTAMP,
     created_at TIMESTAMP DEFAULT NOW(),
     status VARCHAR(32) NOT NULL DEFAULT 'pending'
-        CHECK (status IN ('pending','downloading','downloaded','failed','skipped','deferred_arcgis')),
+        CHECK (status IN ('pending','downloading','downloaded','failed','skipped','deferred_arcgis','deferred_large')),
     storage_key VARCHAR(1024),
     resolver VARCHAR(64),
     last_error TEXT,

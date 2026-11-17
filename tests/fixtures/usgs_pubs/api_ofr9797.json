@@ -1,0 +1,214 @@
+{
+    "id": 23333,
+    "text": "ofr9797 - 1997 - Quaternary geology of Alameda County, and parts of Contra Costa, Santa Clara, San Mateo, San Francisco, Stanislaus, and San Joaquin Counties, California: A digital database",
+    "interactions": [],
+    "lastModifiedDate": "2023-06-08T14:41:28.882276",
+    "indexId": "ofr9797",
+    "displayToPublicDate": "1997-09-01T00:00:00",
+    "publicationYear": "1997",
+    "noYear": false,
+    "publicationType": {
+        "id": 18,
+        "text": "Report"
+    },
+    "publicationSubtype": {
+        "id": 5,
+        "text": "USGS Numbered Series"
+    },
+    "seriesTitle": {
+        "id": 330,
+        "text": "Open-File Report",
+        "code": "OFR",
+        "onlineIssn": "2331-1258",
+        "printIssn": "0196-1497",
+        "active": true,
+        "publicationSubtype": {
+            "id": 5
+        }
+    },
+    "seriesNumber": "97-97",
+    "title": "Quaternary geology of Alameda County, and parts of Contra Costa, Santa Clara, San Mateo, San Francisco, Stanislaus, and San Joaquin Counties, California: A digital database",
+    "docAbstract": "<p>Alameda County is located at the northern end of the Diablo Range of Central California. It is bounded on the north by the south flank of Mount Diablo, one of the highest peaks in the Bay Area, reaching an elevation of 1173 meters (3,849 ft). San Francisco Bay forms the western boundary, the San Joaquin Valley borders it on the east and an arbitrary line from the Bay into the Diablo Range forms the southern boundary. Alameda is one of the nine Bay Area counties tributary to San Francisco Bay. Most of the country is mountainous with steep rugged topography. Alameda County is covered by twenty-eight 7.5' topographic Quadrangles which are shown on the index map.</p>\n<br/>\n<p>The Quaternary deposits in Alameda County comprise three distinct depositional environments. One, forming a transgressive sequence of alluvial fan and fan-delta facies, is mapped in the western one-third of the county. The second, forming only alluvial fan facies, is mapped in the Livermore Valley and San Joaquin Valley in the eastern part of the county. The third, forming a combination of Eolian dune and estuarine facies, is restricted to the Alameda Island area in the northwestern corner of the county.</p>",
+    "language": "English",
+    "publisher": "U.S. Geological Survey",
+    "doi": "10.3133/ofr9797",
+    "usgsCitation": "Helley, E.J., and Graymer, R., 1997, Quaternary geology of Alameda County, and parts of Contra Costa, Santa Clara, San Mateo, San Francisco, Stanislaus, and San Joaquin Counties, California: A digital database: U.S. Geological Survey Open-File Report 97-97, Report: 13 p.; 2 Plates: 36.51 x 33.21 inches and 20.00 \u00d7 14.89 inches; Readme; Database; Maps: PostScript files, https://doi.org/10.3133/ofr9797.",
+    "productDescription": "Report: 13 p.; 2 Plates: 36.51 x 33.21 inches and 20.00 \u00d7 14.89 inches; Readme; Database; Maps: PostScript files",
+    "numberOfPages": "13",
+    "additionalOnlineFiles": "Y",
+    "costCenters": [
+        {
+            "id": 312,
+            "text": "Geology, Minerals, Energy, and Geophysics Science Center",
+            "active": true,
+            "usgs": true
+        }
+    ],
+    "links": [
+        {
+            "id": 284223,
+            "rank": 6,
+            "type": {
+                "id": 24,
+                "text": "Thumbnail"
+            },
+            "url": "https://pubs.usgs.gov/thumbnails/ofr9797.jpg"
+        },
+        {
+            "id": 1693,
+            "rank": 9,
+            "type": {
+                "id": 15,
+                "text": "Index Page"
+            },
+            "url": "https://pubs.usgs.gov/of/1997/0097/",
+            "linkFileType": {
+                "id": 5,
+                "text": "html"
+            }
+        },
+        {
+            "id": 404091,
+            "rank": 8,
+            "type": {
+                "id": 36,
+                "text": "NGMDB Index Page"
+            },
+            "url": "https://ngmdb.usgs.gov/Prodesc/proddesc_18708.htm",
+            "linkFileType": {
+                "id": 5,
+                "text": "html"
+            }
+        },
+        {
+            "id": 284217,
+            "rank": 5,
+            "type": {
+                "id": 20,
+                "text": "Read Me"
+            },
+            "url": "https://pubs.usgs.gov/of/1997/0097/al_q1_readme.txt"
+        },
+        {
+            "id": 284218,
+            "rank": 4,
+            "type": {
+                "id": 17,
+                "text": "Plate"
+            },
+            "url": "https://pubs.usgs.gov/of/1997/0097/pdf/alqmap.pdf",
+            "text": "Plate 1",
+            "linkFileType": {
+                "id": 1,
+                "text": "pdf"
+            }
+        },
+        {
+            "id": 284220,
+            "rank": 7,
+            "type": {
+                "id": 17,
+                "text": "Plate"
+            },
+            "url": "https://pubs.usgs.gov/of/1997/0097/pdf/alqexpl.pdf",
+            "text": "Plate 2",
+            "linkFileType": {
+                "id": 1,
+                "text": "pdf"
+            }
+        },
+        {
+            "id": 284222,
+            "rank": 2,
+            "type": {
+                "id": 7,
+                "text": "Companion Files"
+            },
+            "url": "https://pubs.usgs.gov/of/1997/0097/alqps.tar.Z"
+        },
+        {
+            "id": 284221,
+            "rank": 3,
+            "type": {
+                "id": 7,
+                "text": "Companion Files"
+            },
+            "url": "https://pubs.usgs.gov/of/1997/0097/al_q1.tar.Z"
+        },
+        {
+            "id": 284219,
+            "rank": 1,
+            "type": {
+                "id": 2,
+                "text": "Additional Report Piece"
+            },
+            "url": "https://pubs.usgs.gov/of/1997/0097/pdf/alqgeo.pdf",
+            "linkFileType": {
+                "id": 1,
+                "text": "pdf"
+            }
+        },
+        {
+            "id": 52632,
+            "rank": 10,
+            "type": {
+                "id": 11,
+                "text": "Document"
+            },
+            "url": "https://pubs.usgs.gov/of/1997/0097/pdf/of97-97.pdf",
+            "linkFileType": {
+                "id": 1,
+                "text": "pdf"
+            }
+        }
+    ],
+    "scale": "100000",
+    "projection": "Stateplane projection",
+    "country": "United States",
+    "state": "California",
+    "county": "Alameda County, Contra Costa County, San Francisco County, San Joaquin County, San Mateo County, Santa Clara County, Stanislaus County",
+    "otherGeospatial": "Diablo Range, Mount Diablo",
+    "geographicExtents": "{ \"type\": \"FeatureCollection\", \"features\": [ { \"type\": \"Feature\", \"properties\": {}, \"geometry\": { \"type\": \"Polygon\", \"coordinates\": [ [ [ -122.375,37.375 ], [ -122.375,38.0 ], [ -121.375,38.0 ], [ -121.375,37.375 ], [ -122.375,37.375 ] ] ] } } ] }",
+    "publicComments": "The USGS does not support this software or technical questions for the software associated with the publication.",
+    "noUsgsAuthors": false,
+    "publicationStatus": "PW",
+    "scienceBaseUri": "4f4e4a81e4b07f02db64a1a2",
+    "contributors": {
+        "authors": [
+            {
+                "text": "Helley, E. J.",
+                "contributorId": 76330,
+                "corporation": false,
+                "usgs": true,
+                "family": "Helley",
+                "given": "E.",
+                "email": "",
+                "middleInitial": "J.",
+                "affiliations": [],
+                "preferred": false,
+                "id": 189923,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 1
+            },
+            {
+                "text": "Graymer, R. W.",
+                "contributorId": 21174,
+                "corporation": false,
+                "usgs": true,
+                "family": "Graymer",
+                "given": "R. W.",
+                "affiliations": [],
+                "preferred": false,
+                "id": 189922,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 2
+            }
+        ]
+    }
+}
