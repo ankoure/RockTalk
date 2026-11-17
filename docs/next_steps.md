@@ -14,6 +14,7 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 - [ ] `uv run python ngmdb/seed_ngmdb_items.py` to fill `ngmdb_item` (the spider's seed list; ~2,386 rows)
 - [ ] `cd ngmdb && uv run python run_spiders.py` to refill `page`, `link`, `metadata`
 - [ ] `uv run python ngmdb/resolve_links.py` to turn outbound links into `filereference` rows (`status='pending'`). The spider no longer writes `filereference` itself, so this is required.
+- [ ] Apply `ngmdb/migrations/004_catalog_match.sql` (adds `catalog_match` and the seed-page branch of `dataset_file`), then `uv run python ngmdb/match_catalogs.py` to attach per-record files from shared catalog pages (Indiana DNR aquifer maps, #21). Check `SELECT status, count(*) FROM catalog_match GROUP BY status;`
 - [ ] `uv run python ngmdb/download_worker.py` to pull archives into S3 (`filereference.status='downloaded'`)
 
 ## 3. Catalog backfill (step 2)

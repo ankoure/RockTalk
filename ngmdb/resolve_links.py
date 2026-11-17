@@ -21,6 +21,7 @@ from ngmdb.resolvers.azgs import AZGSResolver
 from ngmdb.resolvers.direct_file import DirectFileResolver
 from ngmdb.resolvers.generic_html import GenericHtmlResolver
 from ngmdb.resolvers.handle import follow_handle, is_handle
+from ngmdb.resolvers.indiana_dnr import IndianaDnrResolver
 from ngmdb.resolvers.nps_datastore import NpsDataStoreResolver
 from ngmdb.resolvers.sciencebase import ScienceBaseResolver
 
@@ -40,6 +41,10 @@ RESOLVERS = [
     ScienceBaseResolver(),
     AZGSResolver(),
     NpsDataStoreResolver(),
+    # Claims the shared Indiana DNR aquifer catalog so generic_html doesn't
+    # attach all ~555 county files to every record; match_catalogs.py
+    # attaches files per record instead.
+    IndianaDnrResolver(),
     DirectFileResolver(),
     GenericHtmlResolver(),
 ]
