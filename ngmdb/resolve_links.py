@@ -32,6 +32,7 @@ from ngmdb.resolvers.direct_file import DirectFileResolver
 from ngmdb.resolvers.generic_html import GenericHtmlResolver
 from ngmdb.resolvers.handle import follow_handle, is_handle
 from ngmdb.resolvers.igs import IdahoResolver
+from ngmdb.resolvers.mdeq import MDEQResolver
 from ngmdb.resolvers.mgs import MGSQuadrangleCatalogResolver
 from ngmdb.resolvers.nps_datastore import NpsDataStoreResolver
 from ngmdb.resolvers.ogs import OgsOgqCatalogResolver, OgsOgqFileResolver
@@ -62,6 +63,7 @@ RESOLVERS = [
     OgsOgqFileResolver(),  # before DirectFile: adds the entry's GIS zip
     CGSDocumentResolver(),
     IdahoResolver(),
+    MDEQResolver(),
     DirectFileResolver(),
     GenericHtmlResolver(),
 ]
