@@ -52,7 +52,9 @@ def test_blocked_shared_page_reports_the_block(generic, monkeypatch):
 
 
 def test_hand_listed_generic_page_is_shared_with_one_record(generic):
-    out = resolve_links.resolve_page("https://www.gsa.state.al.us/gsa/geologic/mapping", 1)
+    out = resolve_links.resolve_page(
+        "https://www.deq.nc.gov/about/divisions/energy-mineral-and-land-resources/"
+        "nc-geological-survey/ncgs-publications", 1)
     assert out.status == "needs_catalog_match" and out.candidates == []
 
 
