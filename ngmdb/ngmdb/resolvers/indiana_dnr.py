@@ -22,10 +22,12 @@ Systems of X County, Indiana" heading, and each heading is followed by a
 After the lists come extra PDFs (high-capacity wells table, karst text).
 We skip those because they aren't part of the map publication.
 
-`IndianaDnrResolver` claims every link into the catalog tree so that
-`generic_html` never runs on it. It emits nothing and raises
-`NeedsCatalogMatch` instead. Files are attached per record by
-`match_catalogs.py`, which takes the county from the record title.
+`IndianaDnrCatalogResolver` is a CatalogResolver (see catalog.py) for
+every link into the catalog tree, including the 404 per-county pages, so
+`generic_html` never runs on it. It fetches the catalog page once per
+run, takes each linking record's county from its title (or the link
+slug), and emits only that county's files, tagged with
+`catalog_key = "<county>:<kind>"`.
 """
 
 import re
@@ -35,7 +37,8 @@ from urllib.parse import urljoin, urlparse, urlunparse
 import requests
 from bs4 import BeautifulSoup
 
-from ngmdb.resolvers.base import FileCandidate, Resolver
+from ngmdb.resolvers.base import FileCandidate
+from ngmdb.resolvers.catalog import CatalogMatch, CatalogResolver, CatalogResult
 from ngmdb.resolvers.direct_file import _extension_for
 
 
@@ -64,10 +67,6 @@ _ROLES = {
     "shape files": "shapefiles",
     "additional text": "text_pdf",
 }
-
-
-class NeedsCatalogMatch(Exception):
-    """The URL is a shared catalog (or a dead per-county page under it)."""
 
 
 def county_key(name):
@@ -122,14 +121,20 @@ class CountyEntry:
     # kind -> role -> url
     files: dict = field(default_factory=dict)
 
+    def catalog_key(self, kind="unconsolidated"):
+        return f"{self.key}:{kind}"
+
     def candidates(self, kind="unconsolidated"):
-        """Map PDF, shapefile zip and text PDF for one kind, in that order."""
+        """Shapefile zip, map PDF and text PDF for one kind, in that order."""
         roles = self.files.get(kind, {})
         out = []
         for role in ("shapefiles", "map_pdf", "text_pdf"):
             url = roles.get(role)
             if url:
-                out.append(FileCandidate(url=url, file_type=_extension_for(url), resolver=CATALOG))
+                out.append(FileCandidate(
+                    url=url, file_type=_extension_for(url), resolver=CATALOG,
+                    catalog_key=self.catalog_key(kind),
+                ))
         return out
 
 
@@ -210,17 +215,36 @@ def match_record(title, link_urls, catalog):
     return Match("matched", entry=entry, kind=kind, method=method, reason=reason)
 
 
-class IndianaDnrResolver(Resolver):
-    """Claims the catalog tree so generic_html can't fan out 555 files."""
+class IndianaDnrCatalogResolver(CatalogResolver):
+    """Per-record matching for the Indiana DNR aquifer catalog tree."""
 
     name = CATALOG
+
+    def __init__(self, fetch=fetch_catalog):
+        self._fetch = fetch
+        self._catalog = None  # fetched once per run, shared by every page
 
     def matches(self, url: str) -> bool:
         return is_catalog_url(url)
 
-    def resolve(self, url: str):
-        raise NeedsCatalogMatch(
-            f"{url} is the shared Indiana DNR aquifer catalog (or a 404 per-county page); "
-            "files are attached per record by match_catalogs.py"
-        )
-        yield  # pragma: no cover  (makes this a generator like other resolvers)
+    def catalog(self):
+        if self._catalog is None:
+            self._catalog = self._fetch()
+        return self._catalog
+
+    def resolve_catalog(self, url, seeds) -> CatalogResult:
+        catalog = self.catalog()
+        matches, candidates, seen = [], [], set()
+        for seed in seeds:
+            m = match_record(seed.title, [url], catalog)
+            if m.status != "matched":
+                matches.append(CatalogMatch(seed.seed_page_id, None, reason=m.reason))
+                continue
+            matches.append(CatalogMatch(
+                seed.seed_page_id, m.entry.catalog_key(m.kind), method=m.method, reason=m.reason,
+            ))
+            for c in m.entry.candidates(m.kind):
+                if c.url not in seen:
+                    seen.add(c.url)
+                    candidates.append(c)
+        return CatalogResult(matches=matches, candidates=candidates)

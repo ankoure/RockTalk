@@ -1,34 +1,38 @@
 -- 004_catalog_match.sql
--- Per-record matches against shared catalog pages (issues #9, #21).
+-- Shared catalog pages (one page listing files for many publications, e.g.
+-- the MGS quadrangle table) need per-record matching. Without it every file
+-- on the page reaches every dataset whose seed links the page.
 --
--- Some publishers' NGMDB links all point at one catalog page that lists
--- every publication (or at dead per-item pages under it). Resolving that
--- page attaches every file to every record. match_catalogs.py instead parses
--- the catalog, matches each seed (fact) page to its own entry, and inserts
--- that entry's FileReference rows with source_page_id = the *seed* page.
---
--- catalog_match records the outcome per (seed page, catalog), so unmatched
--- records have a queryable status and reason, not just zero files.
+-- * filereference.catalog_key: set by catalog resolvers to the entry a file
+--   belongs to. NULL for every other resolver.
+-- * catalog_match: one row per (seed page, catalog page). Matched rows carry
+--   the entry key and method; unmatched rows carry a reason, so the record
+--   has an explicit status instead of silently getting zero files.
+-- * dataset_file: files with a catalog_key only reach datasets whose seed
+--   page was matched to that key.
+
+ALTER TABLE FileReference
+    ADD COLUMN IF NOT EXISTS catalog_key VARCHAR(255);
 
 CREATE TABLE IF NOT EXISTS catalog_match (
-    seed_page_id UUID NOT NULL REFERENCES page(id) ON DELETE CASCADE,
-    catalog      VARCHAR(64)   NOT NULL,   -- e.g. 'indiana_dnr_aqsys'
-    catalog_url  VARCHAR(2048) NOT NULL,
-    entry_key    VARCHAR(255),             -- normalised county / quad / series
-    method       VARCHAR(32),              -- 'title', 'url_slug', ...
-    status       VARCHAR(32)   NOT NULL CHECK (status IN ('matched', 'unmatched')),
-    reason       TEXT,
-    checked_at   TIMESTAMP     NOT NULL DEFAULT NOW(),
-    PRIMARY KEY (seed_page_id, catalog)
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    seed_page_id UUID NOT NULL REFERENCES Page(id) ON DELETE CASCADE,
+    destination_page_id UUID NOT NULL REFERENCES Page(id) ON DELETE CASCADE,
+    resolver VARCHAR(64) NOT NULL,
+    catalog_key VARCHAR(255),
+    status VARCHAR(32) NOT NULL CHECK (status IN ('matched', 'unmatched')),
+    method VARCHAR(64),
+    reason TEXT,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    CHECK ((status = 'matched') = (catalog_key IS NOT NULL))
 );
 
-CREATE INDEX IF NOT EXISTS idx_catalog_match_status ON catalog_match(catalog, status);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_catalog_match_seed_dest
+    ON catalog_match(seed_page_id, destination_page_id);
+CREATE INDEX IF NOT EXISTS idx_catalog_match_dest_key
+    ON catalog_match(destination_page_id, catalog_key);
 
-COMMENT ON TABLE catalog_match IS
-    'Per-record match of a seed page against a shared catalog page';
-
--- dataset_file gains a second branch: catalog-matched files hang directly
--- off the seed page, with no Link in between (via_link_id/anchor_text NULL).
 CREATE OR REPLACE VIEW dataset_file AS
 SELECT d.id          AS dataset_id,
        fr.id         AS filereference_id,
@@ -37,14 +41,13 @@ SELECT d.id          AS dataset_id,
   FROM dataset d
   JOIN link l           ON l.source_page_id = d.source_page_id
   JOIN filereference fr ON fr.source_page_id = l.destination_page_id
-UNION ALL
-SELECT d.id          AS dataset_id,
-       fr.id         AS filereference_id,
-       NULL::uuid    AS via_link_id,
-       NULL::varchar(512) AS anchor_text
-  FROM dataset d
-  JOIN filereference fr ON fr.source_page_id = d.source_page_id;
+ WHERE fr.catalog_key IS NULL
+    OR EXISTS (
+        SELECT 1 FROM catalog_match cm
+         WHERE cm.seed_page_id = d.source_page_id
+           AND cm.destination_page_id = l.destination_page_id
+           AND cm.catalog_key = fr.catalog_key
+    );
 
-COMMENT ON VIEW dataset_file IS
-    'Dataset -> FileReference via seed page -> Link -> destination page, '
-    'plus catalog-matched files attached directly to the seed page';
+COMMENT ON TABLE catalog_match IS
+    'Per-record match of a seed page to one entry of a shared catalog page';
