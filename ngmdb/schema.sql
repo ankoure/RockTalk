@@ -325,6 +325,25 @@ SELECT DISTINCT ON (dataset_id, unit_code_norm) *
           END;
 
 -- ==========================
+-- archive_member Table
+-- Member manifest of each downloaded archive (#5): 'local' from the ingester,
+-- 'remote' from zip central-directory Range reads of deferred_large files.
+-- ==========================
+CREATE TABLE archive_member (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    filereference_id UUID NOT NULL REFERENCES FileReference(id) ON DELETE CASCADE,
+    path VARCHAR(2048) NOT NULL,
+    size BIGINT,
+    compressed_size BIGINT,
+    kind VARCHAR(32) NOT NULL,           -- sidecars.sniff_kind()
+    source VARCHAR(16) NOT NULL DEFAULT 'local' CHECK (source IN ('local','remote')),
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX idx_archive_member_ref_path ON archive_member(filereference_id, path);
+CREATE INDEX idx_archive_member_kind ON archive_member(kind);
+
+-- ==========================
 -- record_status Table / record_triage View
 -- One triage status per NGMDB record (issue #9): rolled up from
 -- page.resolve_status, filereference.failure_status and catalog_match by
