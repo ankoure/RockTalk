@@ -7,7 +7,8 @@ import scrapy
 
 
 class NgmdbItem(scrapy.Item):
-    url = scrapy.Field()
+    source_url = scrapy.Field()
+    ngmdb_id = scrapy.Field()
     title = scrapy.Field()
     authors = scrapy.Field(default=[])
     publisher = scrapy.Field()
