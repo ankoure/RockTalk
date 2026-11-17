@@ -184,4 +184,8 @@ pyrightconfig.json
 # Saved pages used as test fixtures are source, not scraped output
 !tests/fixtures/**/*.htm
 !tests/fixtures/**/*.html
+!tests/fixtures/*.htm
+!tests/fixtures/*.html
 
+# Review queue written by ngmdb/extract_pdf_dmu.py
+review/
