@@ -25,12 +25,12 @@ from sqlalchemy import create_engine, text
 
 from ngmdb.resolvers.arcgis_rest import ArcGISRestResolver
 from ngmdb.resolvers.azgs import AZGSResolver
+from ngmdb.resolvers.catalog import SeedRecord
+from ngmdb.resolvers.cgs import CGSCatalogResolver, CGSDocumentResolver
 from ngmdb.resolvers.direct_file import DirectFileResolver
 from ngmdb.resolvers.generic_html import GenericHtmlResolver
 from ngmdb.resolvers.handle import follow_handle, is_handle
-from ngmdb.resolvers.nps_datastore import NpsDataStoreResolver
-from ngmdb.resolvers.catalog import SeedRecord
-from ngmdb.resolvers.cgs import CGSCatalogResolver, CGSDocumentResolver
+from ngmdb.resolvers.igs import IdahoResolver
 from ngmdb.resolvers.mgs import MGSQuadrangleCatalogResolver
 from ngmdb.resolvers.nps_datastore import NpsDataStoreResolver
 from ngmdb.resolvers.ogs import OgsOgqCatalogResolver, OgsOgqFileResolver
@@ -55,6 +55,7 @@ RESOLVERS = [
     NpsDataStoreResolver(),
     OgsOgqFileResolver(),  # before DirectFile: adds the entry's GIS zip
     CGSDocumentResolver(),
+    IdahoResolver(),
     DirectFileResolver(),
     GenericHtmlResolver(),
 ]
