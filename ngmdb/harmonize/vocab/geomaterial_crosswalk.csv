@@ -1,0 +1,41 @@
+source_term,geomaterial,note
+glacial till-like deposit,Glacial till,GeMS draft vocabulary (pre-2018)
+eolian material,Eolian sediment,GeMS draft vocabulary (pre-2018)
+made or human-engineered land,"""Made"" or human-engineered land",quotes dropped by many exports
+made land,"""Made"" or human-engineered land",
+artificial fill,"""Made"" or human-engineered land",
+fill,"""Made"" or human-engineered land",
+disturbed ground,"""Made"" or human-engineered land",
+water,Water or ice,
+ice,Water or ice,
+unconsolidated,Sediment,NCGMP09 GeneralLithology
+unconsolidated deposit,Sediment,NCGMP09 GeneralLithology
+unconsolidated deposits,Sediment,
+unconsolidated sediment,Sediment,
+surficial deposits,Sediment,
+sedimentary,Sedimentary rock,
+sedimentary rock,Sedimentary rock,NCGMP09 GeneralLithology
+sedimentary rocks,Sedimentary rock,
+clastic sedimentary rock,Clastic sedimentary rock,
+sedimentary and volcanic rock,Sedimentary and extrusive igneous material,NCGMP09 GeneralLithology
+sedimentary and volcanic rocks,Sedimentary and extrusive igneous material,
+volcanic,Extrusive igneous material,
+volcanic rock,Extrusive igneous material,NCGMP09 GeneralLithology
+volcanic rocks,Extrusive igneous material,
+extrusive,Extrusive igneous material,
+plutonic,Intrusive igneous rock,
+plutonic rock,Intrusive igneous rock,NCGMP09 GeneralLithology
+plutonic rocks,Intrusive igneous rock,
+intrusive,Intrusive igneous rock,
+intrusive rock,Intrusive igneous rock,
+igneous,Igneous rock,
+igneous rock,Igneous rock,
+igneous and metamorphic rock,Igneous and metamorphic rock,NCGMP09 GeneralLithology
+igneous and metamorphic rocks,Igneous and metamorphic rock,
+metamorphic,Metamorphic rock,
+metamorphic rock,Metamorphic rock,NCGMP09 GeneralLithology
+metamorphic rocks,Metamorphic rock,
+metasedimentary rock,Metasedimentary rock,
+metaigneous rock,Metaigneous rock,
+rock,Rock,
+rock and sediment,Rock and sediment,
