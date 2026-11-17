@@ -1,0 +1,23 @@
+[
+    {
+        "referenceId": 1043023,
+        "referenceType": "Geospatial Dataset",
+        "dateOfIssue": "2018-08-07T12:00:00Z",
+        "lifecycle": "Active",
+        "visibility": "Public",
+        "fileCount": 6,
+        "fileAccess": "Public",
+        "title": "Unpublished Digital Geologic-GIS Map of Parts of Great Sand Dunes National Park and Preserve (Sangre de Cristo Mountains and part of the Dunes), Colorado (NPS, GRD, GRI, GRSA, GSAM digital map) adapted from U.S. Geological Survey Miscellaneous Field Studies Maps by Lindsey, Johnson, Bruce, Soulliere, Flores and Hafner (1985 to 1991)",
+        "publicationTitle": null,
+        "citation": "2018. Unpublished Digital Geologic-GIS Map of Parts of Great Sand Dunes National Park and Preserve (Sangre de Cristo Mountains and part of the Dunes), Colorado (NPS, GRD, GRI, GRSA, GSAM digital map) adapted from U.S. Geological Survey Miscellaneous Field Studies Maps by Lindsey, Johnson, Bruce, Soulliere, Flores and Hafner (1985 to 1991). National Park Service (NPS) Geologic Resources Inventory (GRI) program. Lakewood, CO",
+        "allContactsDisplayCitation": "2018. Unpublished Digital Geologic-GIS Map of Parts of Great Sand Dunes National Park and Preserve (Sangre de Cristo Mountains and part of the Dunes), Colorado (NPS, GRD, GRI, GRSA, GSAM digital map) adapted from U.S. Geological Survey Miscellaneous Field Studies Maps by Lindsey, Johnson, Bruce, Soulliere, Flores and Hafner (1985 to 1991). National Park Service (NPS) Geologic Resources Inventory (GRI) program. Lakewood, CO",
+        "referenceUrl": " https://irma.nps.gov/DataStore/Reference/Profile/1043023",
+        "contacts": null,
+        "referenceGroupType": "Datasets",
+        "typeName": "Geospatial Dataset",
+        "isDOI": "False",
+        "newVersion": 2308419,
+        "mostRecentVersion": 2308433,
+        "productCount": 0
+    }
+]

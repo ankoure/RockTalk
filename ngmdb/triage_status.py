@@ -2,8 +2,9 @@
 
 Every NGMDB record should end with a downloaded file or an explicit
 status saying why not. resolve_links.py records per-page outcomes in
-`page_status` and download_worker.py records `filereference.failure_status`;
-this script rolls them up into one `record_status` row per record.
+`page.resolve_status` (and per-record catalog results in `catalog_match`),
+and download_worker.py records `filereference.failure_status`; this script
+rolls them up into one `record_status` row per record.
 
 Subcommands:
     rollup                 recompute automatic statuses (manual rows are kept)
@@ -13,7 +14,7 @@ Subcommands:
     purge-shared-generic   delete generic_html files taken from shared pages
 
 Typical order after a crawl:
-    resolve_links.py -> match_catalogs.py -> download_worker.py
+    resolve_links.py -> download_worker.py
     -> triage_status.py load-manual -> triage_status.py rollup -> report
 
 Acceptance query:
@@ -30,9 +31,8 @@ from pathlib import Path
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
-from catalog_match import LINK_COUNTS_SQL, is_catalog_page
-from ngmdb.http import polite_session, robots_allowed
 from ngmdb.resolvers.generic_html import GenericHtmlResolver
+from ngmdb.resolvers.http import robots_allowed, session
 from ngmdb.triage import (
     STATUSES,
     FileEvidence,
@@ -42,6 +42,7 @@ from ngmdb.triage import (
     classify_exception,
     rollup_record,
 )
+from resolve_links import is_shared_page
 
 
 load_dotenv()
@@ -49,28 +50,54 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(mes
 log = logging.getLogger("triage_status")
 
 MANUAL_CSV = Path(__file__).with_name("triage_manual.csv")
-CATALOG_ANCHOR_PREFIX = "catalog:"
-
-EVIDENCE_SQL = """
-SELECT i.ngmdb_id,
-       l.id            AS link_id,
-       d.url           AS url,
-       l.anchor_text   AS anchor_text,
-       ps.status       AS page_status,
-       ps.reason       AS page_reason,
-       ps.evidence_url AS evidence_url,
-       fr.status       AS fr_status,
-       fr.file_type    AS file_type,
-       fr.failure_status,
-       fr.last_error
-  FROM ngmdb_item i
+SEED_JOIN = """
   JOIN page s
     ON s.is_seed
    AND s.url = 'https://ngmdb.usgs.gov/Prodesc/proddesc_' || i.ngmdb_id || '.htm'
+"""
+
+# One row per (record, link), with the destination's outcome and, for
+# shared catalog pages, this record's catalog_match row.
+LINKS_SQL = """
+SELECT i.ngmdb_id,
+       l.id                   AS link_id,
+       d.url                  AS url,
+       d.resolve_status       AS page_status,
+       d.resolve_error        AS page_reason,
+       d.resolve_evidence_url AS evidence_url,
+       cm.status              AS catalog_status,
+       cm.resolver            AS catalog_resolver,
+       cm.reason              AS catalog_reason
+  FROM ngmdb_item i
+""" + SEED_JOIN + """
   LEFT JOIN link l           ON l.source_page_id = s.id
   LEFT JOIN page d           ON d.id = l.destination_page_id
-  LEFT JOIN page_status ps   ON ps.page_id = d.id
-  LEFT JOIN filereference fr ON fr.source_page_id = d.id
+  LEFT JOIN catalog_match cm ON cm.seed_page_id = s.id AND cm.destination_page_id = d.id
+"""
+
+# Files per link: the destination's own files, or the matched catalog entry's.
+FILES_SQL = """
+SELECT l.id AS link_id, fr.status, fr.file_type, fr.failure_status, fr.last_error
+  FROM link l
+  JOIN page s                ON s.id = l.source_page_id AND s.is_seed
+  JOIN page_filereference pf ON pf.page_id = l.destination_page_id
+  JOIN filereference fr      ON fr.id = pf.filereference_id
+ WHERE fr.catalog_key IS NULL
+UNION ALL
+SELECT l.id, fr.status, fr.file_type, fr.failure_status, fr.last_error
+  FROM link l
+  JOIN catalog_match cm ON cm.seed_page_id = l.source_page_id
+                       AND cm.destination_page_id = l.destination_page_id
+                       AND cm.status = 'matched'
+  JOIN filereference fr ON fr.resolver = cm.resolver AND fr.catalog_key = cm.catalog_key
+"""
+
+# Destination page -> number of distinct seed (fact) pages linking it.
+LINK_COUNTS_SQL = """
+    SELECT l.destination_page_id, count(DISTINCT l.source_page_id) AS n_records
+      FROM link l
+      JOIN page s ON s.id = l.source_page_id AND s.is_seed
+     GROUP BY l.destination_page_id
 """
 
 UPSERT_AUTO = text("""
@@ -105,46 +132,36 @@ def _engine():
 
 def gather_evidence(conn):
     """ngmdb_id -> list[LinkEvidence] for every record with a crawled fact page."""
-    links = defaultdict(dict)
-    for r in conn.execute(text(EVIDENCE_SQL)).mappings():
+    files = defaultdict(list)
+    for r in conn.execute(text(FILES_SQL)).mappings():
+        files[r["link_id"]].append(FileEvidence(r["status"], r["file_type"], r["failure_status"],
+                                                r["last_error"]))
+    links = defaultdict(list)
+    for r in conn.execute(text(LINKS_SQL)).mappings():
         per_record = links[r["ngmdb_id"]]
         if r["link_id"] is None:
             continue
-        ev = per_record.get(r["link_id"])
-        if ev is None:
-            ev = per_record[r["link_id"]] = LinkEvidence(
-                url=r["url"],
-                page_status=r["page_status"],
-                page_reason=r["page_reason"],
-                evidence_url=r["evidence_url"],
-                via_catalog=(r["anchor_text"] or "").startswith(CATALOG_ANCHOR_PREFIX),
-            )
-        if r["fr_status"] is not None:
-            ev.files.append(FileEvidence(r["fr_status"], r["file_type"], r["failure_status"],
-                                         r["last_error"]))
-    return {k: list(v.values()) for k, v in links.items()}
-
-
-def catalog_notes(conn):
-    notes = defaultdict(list)
-    rows = conn.execute(text("""
-        SELECT ngmdb_id, extractor, method, note FROM catalog_match
-         WHERE catalog_entry_id IS NULL
-    """))
-    for ngmdb_id, extractor, method, note in rows:
-        notes[ngmdb_id].append(f"{extractor} {method}" + (f" ({note})" if note else ""))
-    return notes
+        per_record.append(LinkEvidence(
+            url=r["url"],
+            page_status=r["page_status"],
+            page_reason=r["page_reason"],
+            evidence_url=r["evidence_url"],
+            files=files.get(r["link_id"], []),
+            catalog_status=r["catalog_status"],
+            catalog_resolver=r["catalog_resolver"],
+            catalog_reason=r["catalog_reason"],
+        ))
+    return dict(links)
 
 
 def cmd_rollup(args):
     engine = _engine()
     with engine.begin() as conn:
         evidence = gather_evidence(conn)
-        notes = catalog_notes(conn)
         written = cleared = 0
         counts = defaultdict(int)
         for ngmdb_id, links in evidence.items():
-            outcome = rollup_record(links, notes.get(ngmdb_id, ()))
+            outcome = rollup_record(links)
             if outcome is None:
                 result = conn.execute(
                     text("DELETE FROM record_status WHERE ngmdb_id = :id AND source = 'auto'"),
@@ -192,15 +209,16 @@ def cmd_load_manual(args):
 
 
 def shared_generic_rows(conn):
-    """filereference rows generic_html took from catalog/shared pages."""
+    """filereference rows generic_html took from shared pages."""
     counts = {row[0]: row[1] for row in conn.execute(text(LINK_COUNTS_SQL))}
     rows = conn.execute(text("""
-        SELECT fr.id, fr.status, p.id AS page_id, p.url
+        SELECT DISTINCT fr.id, fr.status, p.id AS page_id, p.url
           FROM filereference fr
-          JOIN page p ON p.id = fr.source_page_id
+          JOIN page_filereference pf ON pf.filereference_id = fr.id
+          JOIN page p ON p.id = pf.page_id
          WHERE fr.resolver = 'generic_html'
     """)).mappings().all()
-    return [r for r in rows if is_catalog_page(r["url"], counts.get(r["page_id"], 0))]
+    return [r for r in rows if is_shared_page(r["url"], counts.get(r["page_id"], 0))]
 
 
 def cmd_report(args):
@@ -221,11 +239,11 @@ def cmd_report(args):
             print(f"  {n:>5}  {status:<20} {src:<6} {pub}")
 
         print("\n== catalog match rates")
-        for extractor, total, matched in conn.execute(text("""
-            SELECT extractor, count(*), count(catalog_entry_id)
+        for resolver, total, matched in conn.execute(text("""
+            SELECT resolver, count(*), count(*) FILTER (WHERE status = 'matched')
               FROM catalog_match GROUP BY 1 ORDER BY 1
         """)):
-            print(f"  {extractor:<22} {matched}/{total} ({matched / total:.0%})")
+            print(f"  {resolver:<22} {matched}/{total} ({matched / total:.0%})")
 
         untriaged = conn.execute(text(
             "SELECT count(*) FROM record_triage WHERE triage_state = 'untriaged'"
@@ -233,7 +251,7 @@ def cmd_report(args):
         violations = shared_generic_rows(conn)
         print("\n== acceptance")
         print(f"  records with neither a downloaded file nor a status: {untriaged}")
-        print(f"  generic_html files from shared/catalog pages:        {len(violations)}")
+        print(f"  generic_html files from shared pages:                {len(violations)}")
         if violations:
             print("  (run `triage_status.py purge-shared-generic --yes` to remove them)")
 
@@ -243,7 +261,7 @@ def cmd_purge_shared_generic(args):
     with engine.begin() as conn:
         rows = shared_generic_rows(conn)
         pages = sorted({r["url"] for r in rows})
-        print(f"{len(rows)} generic_html filereference rows on {len(pages)} shared/catalog pages")
+        print(f"{len(rows)} generic_html filereference rows on {len(pages)} shared pages")
         for url in pages[:20]:
             print("  ", url)
         if not args.yes:
@@ -251,25 +269,24 @@ def cmd_purge_shared_generic(args):
             return
         conn.execute(text("DELETE FROM filereference WHERE id = ANY(:ids)"),
                      {"ids": [r["id"] for r in rows]})
-        print(f"deleted {len(rows)} rows; re-run resolve_links.py to mark the pages")
+        print(f"deleted {len(rows)} rows; run `resolve_links.py --recheck` to mark the pages")
 
 
 def cmd_probe(args):
     """Classify one URL the way resolve_links.py would, without the DB."""
     url = args.url
-    session = polite_session()
     print(f"url:            {url}")
     print(f"robots allowed: {robots_allowed(url)}")
     item_id = arcgis_item_id(url)
     if item_id:
-        outcome = check_arcgis_item(item_id, session)
+        outcome = check_arcgis_item(item_id, session())
         print(f"arcgis item:    {item_id} -> {outcome.status + ': ' + outcome.reason if outcome else 'live'}")
         if outcome:
             return
-    if is_catalog_page(url, 0):
-        print("catalog page:   yes (resolve_links.py would not run generic_html on it)")
+    if is_shared_page(url, 0):
+        print("shared page:    yes (resolve_links.py would not keep generic_html files from it)")
     try:
-        files = list(GenericHtmlResolver(session).resolve(url))
+        files = list(GenericHtmlResolver().resolve(url))
         print(f"files:          {len(files)}")
         for f in files[:15]:
             print("  ", f.file_type, f.url)
