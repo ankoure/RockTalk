@@ -1,5 +1,7 @@
 *.html
 *.htm
+# ...except the API's map page, which is source, not scraped output
+!ngmdb/api/static/*.html
 azgs_data
 
 # Created by https://www.toptal.com/developers/gitignore/api/python
