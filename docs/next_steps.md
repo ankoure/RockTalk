@@ -13,6 +13,7 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 
 - [ ] `uv run python ngmdb/seed_ngmdb_items.py` to fill `ngmdb_item` (the spider's seed list; ~2,386 rows)
 - [ ] `cd ngmdb && uv run python run_spiders.py` to refill `page`, `link`, `metadata`
+- [ ] `uv run python ngmdb/match_fgs_catalog.py` to link the 69 Florida Geological Survey records (67 share a floridadep.gov login wall) to their files on `publicfiles.dep.state.fl.us` by series number, plus the MS146 ArcGIS layer (#25). Run before `resolve_links.py`.
 - [ ] `uv run python ngmdb/resolve_links.py` to turn outbound links into `filereference` rows (`status='pending'`). The spider no longer writes `filereference` itself, so this is required.
 - [ ] `uv run python ngmdb/download_worker.py` to pull archives into S3 (`filereference.status='downloaded'`)
 
