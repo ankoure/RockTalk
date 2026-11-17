@@ -18,9 +18,11 @@ from sqlalchemy import create_engine, text
 
 from ngmdb.resolvers.arcgis_rest import ArcGISRestResolver
 from ngmdb.resolvers.azgs import AZGSResolver
+from ngmdb.resolvers.box import BoxSharedLinkResolver
 from ngmdb.resolvers.direct_file import DirectFileResolver
 from ngmdb.resolvers.generic_html import GenericHtmlResolver
 from ngmdb.resolvers.handle import follow_handle, is_handle
+from ngmdb.resolvers.lgs_index import LgsIndexResolver
 from ngmdb.resolvers.nps_datastore import NpsDataStoreResolver
 from ngmdb.resolvers.sciencebase import ScienceBaseResolver
 
@@ -40,6 +42,9 @@ RESOLVERS = [
     ScienceBaseResolver(),
     AZGSResolver(),
     NpsDataStoreResolver(),
+    # Dead lsu.edu/lgs/maps/*.pdf|zip links; must precede DirectFileResolver.
+    LgsIndexResolver(),
+    BoxSharedLinkResolver(),
     DirectFileResolver(),
     GenericHtmlResolver(),
 ]
