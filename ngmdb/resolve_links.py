@@ -23,6 +23,7 @@ from ngmdb.resolvers.generic_html import GenericHtmlResolver
 from ngmdb.resolvers.handle import follow_handle, is_handle
 from ngmdb.resolvers.nps_datastore import NpsDataStoreResolver
 from ngmdb.resolvers.sciencebase import ScienceBaseResolver
+from ngmdb.resolvers.sdgs import SdgsResolver
 
 
 load_dotenv()
@@ -40,6 +41,8 @@ RESOLVERS = [
     ScienceBaseResolver(),
     AZGSResolver(),
     NpsDataStoreResolver(),
+    # Dead www.sdgs.usd.edu links -> sddenr.net; must precede DirectFile.
+    SdgsResolver(),
     DirectFileResolver(),
     GenericHtmlResolver(),
 ]
