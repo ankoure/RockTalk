@@ -1,0 +1,1762 @@
+{
+ "ogs_ogq": [
+  {
+   "ngmdb_id": 77124,
+   "title": "Geologic map of the Oklahoma City SW 7.5' quadrangle",
+   "series": "Oklahoma Geologic Quadrangle OGQ-23",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 77125,
+   "title": "Geologic map of the Oklahoma City SE 7.5' quadrangle",
+   "series": "Oklahoma Geologic Quadrangle OGQ-24",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 77126,
+   "title": "Geologic map of the Moore 7.5' quadrangle",
+   "series": "Oklahoma Geologic Quadrangle OGQ-25",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 77127,
+   "title": "Geologic map of the Franklin 7.5' quadrangle",
+   "series": "Oklahoma Geologic Quadrangle OGQ-26",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 77128,
+   "title": "Geologic map of the Blanchard 7.5' quadrangle",
+   "series": "Oklahoma Geologic Quadrangle OGQ-27",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 77129,
+   "title": "Geologic map of the Newcastle 7.5' quadrangle",
+   "series": "Oklahoma Geologic Quadrangle OGQ-28",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 77130,
+   "title": "Geologic map of the Norman 7.5' quadrangle",
+   "series": "Oklahoma Geologic Quadrangle OGQ-29",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 77131,
+   "title": "Geologic map of the Denver 7.5' quadrangle",
+   "series": "Oklahoma Geologic Quadrangle OGQ-30",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 77132,
+   "title": "Geologic map of the Luther 7.5' quadrangle",
+   "series": "Oklahoma Geologic Quadrangle OGQ-31",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 77133,
+   "title": "Geologic map of the Horseshoe Lake 7.5' quadrangle",
+   "series": "Oklahoma Geologic Quadrangle OGQ-32",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 77134,
+   "title": "Geologic map of the Harrah 7.5' quadrangle",
+   "series": "Oklahoma Geologic Quadrangle OGQ-33",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 77135,
+   "title": "Geologic map of the Stella 7.5' quadrangle",
+   "series": "Oklahoma Geologic Quadrangle OGQ-34",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 77136,
+   "title": "Geologic map of the Little Axe 7.5' quadrangle",
+   "series": "Oklahoma Geologic Quadrangle OGQ-35",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 77137,
+   "title": "Geologic map of the Guymon 30' X 60' quadrangle, Texas County, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-36",
+   "map_scale": "1:100,000"
+  },
+  {
+   "ngmdb_id": 77138,
+   "title": "Geologic map of the Beaver 30' X 60' quadrangle, Beaver, Ellis, Harper, and Texas Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-37",
+   "map_scale": "1:100,000"
+  },
+  {
+   "ngmdb_id": 77139,
+   "title": "Geologic map of the Oklahoma City 7.5' quadrangle",
+   "series": "Oklahoma Geologic Quadrangle OGQ-38",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 77140,
+   "title": "Geologic map of the Buffalo 30' X 60' quadrangle, Ellis, Harper, Woods, and Woodward Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-39",
+   "map_scale": "1:100,000"
+  },
+  {
+   "ngmdb_id": 77141,
+   "title": "Geologic map of the Woodward 30' X 60' quadrangle, Ellis, Dewey, Roger Mills, and Woodward Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-40",
+   "map_scale": "1:100,000"
+  },
+  {
+   "ngmdb_id": 77142,
+   "title": "Geologic map of the Fairview 30' X 60' quadrangle, Alfalfa, Blaine, Dewey, Garfield, Kingfisher, Major, Woods, and Woodward Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-41",
+   "map_scale": "1:100,000"
+  },
+  {
+   "ngmdb_id": 77143,
+   "title": "Geologic map of the Alva 30' X 60' quadrangle, Alfalfa, Grant, Major, Woods, and Woodward Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-42",
+   "map_scale": "1:100,000"
+  },
+  {
+   "ngmdb_id": 77144,
+   "title": "Geologic map of the Boise City 30' X 60' quadrangle, Cimarron and Texas Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-43",
+   "map_scale": "1:100,000"
+  },
+  {
+   "ngmdb_id": 77145,
+   "title": "Geologic map of the Elk City 30' X 60' quadrangle, Beckham, Custer, Greer, Harmon, Kiowa, Roger Mills, and Washita Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-44",
+   "map_scale": "1:100,000"
+  },
+  {
+   "ngmdb_id": 77146,
+   "title": "Geologic map of the Mustang 7.5' quadrangle, Oklahoma, Canadian, and Cleveland Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-45",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 77147,
+   "title": "Geologic map of the Midwest City 7.5' quadrangle",
+   "series": "Oklahoma Geologic Quadrangle OGQ-46",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 77148,
+   "title": "Geologic map of the Choctaw 7.5' quadrangle",
+   "series": "Oklahoma Geologic Quadrangle OGQ-47",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 77149,
+   "title": "Geologic map of the Bethany 7.5' quadrangle",
+   "series": "Oklahoma Geologic Quadrangle OGQ-48",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 77150,
+   "title": "Geologic map of the Britton 7.5' quadrangle",
+   "series": "Oklahoma Geologic Quadrangle OGQ-49",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 77151,
+   "title": "Geologic map of the Spencer 7.5' quadrangle",
+   "series": "Oklahoma Geologic Quadrangle OGQ-50",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 77152,
+   "title": "Geologic map of the Jones 7.5' quadrangle",
+   "series": "Oklahoma Geologic Quadrangle OGQ-51",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 77153,
+   "title": "Geologic map of the Piedmont 7.5' quadrangle",
+   "series": "Oklahoma Geologic Quadrangle OGQ-52",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 77154,
+   "title": "Geologic map of the Bethany NE 7.5' quadrangle",
+   "series": "Oklahoma Geologic Quadrangle OGQ-53",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 77155,
+   "title": "Geologic map of the Edmond 7.5' quadrangle",
+   "series": "Oklahoma Geologic Quadrangle OGQ-54",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 77156,
+   "title": "Geologic map of the Arcadia 7.5' quadrangle",
+   "series": "Oklahoma Geologic Quadrangle OGQ-55",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 77157,
+   "title": "Geologic map of the Sageeyah 7.5' quadrangle",
+   "series": "Oklahoma Geologic Quadrangle OGQ-56",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 77158,
+   "title": "Geologic map of the Claremore 7.5' quadrangle",
+   "series": "Oklahoma Geologic Quadrangle OGQ-57",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 77159,
+   "title": "Geologic map of the Anadarko 30' X 60' quadrangle, Caddo, Canadian, Custer, Grady, Kiowa and Washita Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-58",
+   "map_scale": "1:100,000"
+  },
+  {
+   "ngmdb_id": 77160,
+   "title": "Geologic map of the Oklahoma part of the Altus 30' x 60' quadrangle",
+   "series": "Oklahoma Geologic Quadrangle OGQ-59",
+   "map_scale": "1:100,000"
+  },
+  {
+   "ngmdb_id": 77161,
+   "title": "Geologic map of the Oklahoma part of the Vernon 30' X 60' quadrangle, Jackson and Tillman Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-60",
+   "map_scale": "1:100,000"
+  },
+  {
+   "ngmdb_id": 77162,
+   "title": "Geologic map of the Collinsville 7.5' quadrangle",
+   "series": "Oklahoma Geologic Quadrangle OGQ-61",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 77163,
+   "title": "Geologic map of the Sperry 7.5' quadrangle",
+   "series": "Oklahoma Geologic Quadrangle OGQ-62",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 77164,
+   "title": "Geologic map of the Lawton 30' X 60' quadrangle, Caddo, Comanche, Cotton, Grady, Kiowa, Stephens, and Tillman Counties",
+   "series": "Oklahoma Geologic Quadrangle OGQ-63",
+   "map_scale": "1:100,000"
+  },
+  {
+   "ngmdb_id": 81886,
+   "title": "Geologic map of the Ponca City 30' X 60' quadrangle, Garfield, Grant, Kay, Noble, Osage, and Pawnee Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-69",
+   "map_scale": "1:100,000"
+  },
+  {
+   "ngmdb_id": 81887,
+   "title": "Geologic map of the Catoosa 7.5' quadrangle, Rogers and Wagoner Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-64",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 81888,
+   "title": "Geologic map of the Mingo 7.5' quadrangle, Rogers, Tulsa, and Wagoner Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-70",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 81889,
+   "title": "Geologic map of the Oneta 7.5' quadrangle, Wagoner County, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-67",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 81890,
+   "title": "Geologic map of the Coweta 7.5' quadrangle, Wagoner County, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-68",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 81891,
+   "title": "Geologic map of the Picher 7.5' quadrangle, Ottawa County, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-66",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 81892,
+   "title": "Geologic map of the Oklahoma part of the Burkburnett 30' X 60' quadrangle, Comanche, Cotton, Jefferson, Stephens, and Tillman Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-65",
+   "map_scale": "1:100,000"
+  },
+  {
+   "ngmdb_id": 84959,
+   "title": "Geologic map of the Leonard quadrangle, Tulsa and Wagoner Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-72",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 84960,
+   "title": "Geologic map of the Broken Arrow quadrangle, Tulsa and Wagoner Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-71",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 84961,
+   "title": "Geologic map of the Enid 30' X 60' quadrangle, Garfield, Kingfisher, Logan, Noble, Osage, Pawnee, and Payne Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-73",
+   "map_scale": "1:100,000"
+  },
+  {
+   "ngmdb_id": 87398,
+   "title": "Geologic map of the Sapulpa South 7.5' quadrangle, Creek and Tulsa Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-76",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 87399,
+   "title": "Geologic map of the Bixby 7.5' quadrangle, Tulsa County, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-75",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 94289,
+   "title": "Geologic map of the Sand Springs 7.5' quadrangle, Osage and Tulsa Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-79",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 94290,
+   "title": "Geologic map of the Wekiwa 7.5' quadrangle, Osage, Pawnee, and Tulsa Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-80",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 94291,
+   "title": "Geologic map of the Pauls Valley 30' X 60' quadrangle (Preliminary), Carter, Cleveland, Garvin, Grady, McClain, Murray, Pottawatomie, and Stephens Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-81",
+   "map_scale": "1:100,000"
+  },
+  {
+   "ngmdb_id": 96261,
+   "title": "Geologic map of the Sapulpa North 7.5' quadrangle, Creek and Tulsa Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-83",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 96262,
+   "title": "Geologic map of the Lake Sahoma 7.5' quadrangle, Creek and Tulsa Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-82",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 97350,
+   "title": "Geologic map of the Kellyville 7.5' quadrangle, Creek County, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-84",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 97351,
+   "title": "Geologic map of the Jenks 7.5' quadrangle, Tulsa County, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-85",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 97352,
+   "title": "Preliminary geologic map of the Ardmore 30' X 60' quadrangle and the Oklahoma part of the Gainesville 30' X 60' quadrangle, Carter, Jefferson, Love, Murray, and Stephens Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-86",
+   "map_scale": "1:100,000"
+  },
+  {
+   "ngmdb_id": 98552,
+   "title": "Geologic map compilation of the Oklahoma City Metro Area, central Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-74",
+   "map_scale": "1:100,000"
+  },
+  {
+   "ngmdb_id": 98553,
+   "title": "Preliminary geologic map of the Watonga 30' x 60' quadrangle, Blaine, Caddo, Canadian, Custer, Dewey, and Kingfisher Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-77A",
+   "map_scale": "1:100,000"
+  },
+  {
+   "ngmdb_id": 98554,
+   "title": "Preliminary geologic map of the Foss Reservoir 30' x 60' quadrangle, Beckham, Custer, Dewey, Ellis, and Roger Mills Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-78A",
+   "map_scale": "1:100,000"
+  },
+  {
+   "ngmdb_id": 98822,
+   "title": "Geologic map of the Tulsa 7.5' quadrangle, Tulsa County, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGC-87",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 100926,
+   "title": "Geologic map of the Vanoss 7.5' quadrangle, Pontotoc County, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-89",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 100927,
+   "title": "Geologic map of the Tishomingo 30' X 60' quadrangle and the Oklahoma part of the Sherman 30' X 60' quadrangle, Atoka, Bryan, Choctaw, Coal, Johnston, Love, Marshall, Murray, and Pontotoc Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-88",
+   "map_scale": "1:100,000"
+  },
+  {
+   "ngmdb_id": 103751,
+   "title": "Geologic map of the Roff North 7.5' quadrangle, Pontotoc County, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-90",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 103752,
+   "title": "Geologic map of the Pawhuska 30' X 60' quadrangle, Kay, Noble, Osage, and Pawnee Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-91",
+   "map_scale": "1:100,000"
+  },
+  {
+   "ngmdb_id": 104529,
+   "title": "Geologic Map of the Keystone Lake 30' X 60' Quadrangle, Creek, Noble, Osage, Pawnee, Payne, Osage, Tulsa, and Washington Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-92",
+   "map_scale": "1:100,000"
+  },
+  {
+   "ngmdb_id": 104530,
+   "title": "Geologic map of the Ada 7.5' quadrangle, Pontotoc and Seminole Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-93",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 106089,
+   "title": "Geologic map of the Bristow 30' X 60' quadrangle, Creek, Lincoln, Okmulgee, Payne, and Tulsa Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-94",
+   "map_scale": "1:100,000"
+  },
+  {
+   "ngmdb_id": 107617,
+   "title": "Geologic map of the Shawnee 30' X 60' quadrangle, Hughes, Lincoln, Okfuskee, Okmulgee, Pittsburg, Pottawatomie, and Seminole Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-95",
+   "map_scale": "1:100,000"
+  },
+  {
+   "ngmdb_id": 108934,
+   "title": "Geologic map of the Miami NW 7.5' quadrangle, Craig and Ottawa Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle OGQ-96",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 117358,
+   "title": "Geologic map of the Muskogee 30X60-minute quadrangle, Cherokee, Creek, McIntosh, Muskogee, Okmulgee, Sequoyah, Tulsa, and Wagoner Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle 103",
+   "map_scale": "1:100,000"
+  },
+  {
+   "ngmdb_id": 117359,
+   "title": "Geologic map of the Woodward 2-degree sheet, Alfalfa, Blaine, Dewey, Ellis, Garfield, Grant, Kingfisher, Major, Roger Mills, Woods, and Woodward Counties, Oklahoma",
+   "series": "Oklahoma Geologic Quadrangle 102",
+   "map_scale": "1:250,000"
+  }
+ ],
+ "indiana_dnr_aquifer": [
+  {
+   "ngmdb_id": 84800,
+   "title": "Unconsolidated aquifer systems of Wabash County, Indiana",
+   "series": "Aquifer Systems Map 41-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84801,
+   "title": "Unconsolidated aquifer systems of Randolph County, Indiana",
+   "series": "Aquifer Systems Map 35-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84802,
+   "title": "Unconsolidated aquifer systems of Tipton County, Indiana",
+   "series": "Aquifer Systems Map 45-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84806,
+   "title": "Unconsolidated aquifer systems of Orange County, Indiana",
+   "series": "Aquifer Systems Map 10-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84808,
+   "title": "Unconsolidated aquifer systems of Martin County, Indiana",
+   "series": "Aquifer Systems Map 04-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84812,
+   "title": "Unconsolidated aquifer systems of Ohio County, Indiana",
+   "series": "Aquifer Systems Map 29-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84814,
+   "title": "Unconsolidated aquifer systems of Huntington County, Indiana",
+   "series": "Aquifer Systems Map 38-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84816,
+   "title": "Unconsolidated aquifer systems of Floyd County, Indiana",
+   "series": "Aquifer Systems Map 26-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84818,
+   "title": "Unconsolidated aquifer systems of Gibson County, Indiana",
+   "series": "Aquifer Systems Map 08-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84820,
+   "title": "Unconsolidated aquifer systems of Hancock County, Indiana",
+   "series": "Aquifer Systems Map 20-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84822,
+   "title": "Unconsolidated aquifer systems of Harrison County, Indiana",
+   "series": "Aquifer Systems Map 21-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84823,
+   "title": "Unconsolidated aquifer systems of Jennings County, Indiana",
+   "series": "Aquifer Systems Map 15-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84824,
+   "title": "Unconsolidated aquifer systems of Miami County, Indiana",
+   "series": "Aquifer Systems Map 42-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84826,
+   "title": "Unconsolidated aquifer systems of Rush County, Indiana",
+   "series": "Aquifer Systems Map 43-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84828,
+   "title": "Unconsolidated aquifer systems of Jackson County, Indiana",
+   "series": "Aquifer Systems Map 12-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84830,
+   "title": "Unconsolidated aquifer systems of Jay County, Indiana",
+   "series": "Aquifer Systems Map 37-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84832,
+   "title": "Unconsolidated aquifer systems of Jefferson County, Indiana",
+   "series": "Aquifer Systems Map 14-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84833,
+   "title": "Unconsolidated aquifer systems of Fulton County, Indiana",
+   "series": "Aquifer Systems Map 44-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84834,
+   "title": "Unconsolidated aquifer systems of Posey County, Indiana",
+   "series": "Aquifer Systems Map 30-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84836,
+   "title": "Unconsolidated aquifer systems of Henry County, Indiana",
+   "series": "Aquifer Systems Map 34-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84837,
+   "title": "Unconsolidated aquifer systems of Johnson County, Indiana",
+   "series": "Aquifer Systems Map 18-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84838,
+   "title": "Unconsolidated aquifer systems of Monroe County, Indiana",
+   "series": "Aquifer Systems Map 05-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84839,
+   "title": "Unconsolidated aquifer systems of Shelby County, Indiana",
+   "series": "Aquifer Systems Map 19-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84841,
+   "title": "Unconsolidated aquifer systems of Scott County, Indiana",
+   "series": "Aquifer Systems Map 16-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84843,
+   "title": "Unconsolidated aquifer systems of Ripley County, Indiana",
+   "series": "Aquifer Systems Map 13-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84844,
+   "title": "Unconsolidated aquifer systems of Spencer County, Indiana",
+   "series": "Aquifer Systems Map 27-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84845,
+   "title": "Unconsolidated aquifer systems of Bartholomew County, Indiana",
+   "series": "Aquifer Systems Map 17-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84846,
+   "title": "Unconsolidated aquifer systems of Whitley County, Indiana",
+   "series": "Aquifer Systems Map 40-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84847,
+   "title": "Unconsolidated aquifer systems of Delaware County, Indiana",
+   "series": "Aquifer Systems Map 33-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84849,
+   "title": "Unconsolidated aquifer systems of Decatur County, Indiana",
+   "series": "Aquifer Systems Map 25-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84851,
+   "title": "Unconsolidated aquifer systems of Dearborn County, Indiana",
+   "series": "Aquifer Systems Map 28-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84853,
+   "title": "Unconsolidated aquifer systems of Daviess County, Indiana",
+   "series": "Aquifer Systems Map 06-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84857,
+   "title": "Unconsolidated aquifer systems of Lawrence County, Indiana",
+   "series": "Aquifer Systems Map 09-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84863,
+   "title": "Unconsolidated aquifer systems of Wells County, Indiana",
+   "series": "Aquifer Systems Map 39-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84864,
+   "title": "Unconsolidated aquifer systems of Dubois County, Indiana",
+   "series": "Aquifer Systems Map 01-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84865,
+   "title": "Unconsolidated aquifer systems of Washington County, Indiana",
+   "series": "Aquifer Systems Map 11-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84867,
+   "title": "Unconsolidated aquifer systems of Warrick County, Indiana",
+   "series": "Aquifer Systems Map 31-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84869,
+   "title": "Unconsolidated aquifer systems of Vanderburgh County, Indiana",
+   "series": "Aquifer Systems Map 32-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84871,
+   "title": "Unconsolidated aquifer systems of Switzerland County, Indiana",
+   "series": "Aquifer Systems Map 22-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84874,
+   "title": "Unconsolidated aquifer systems of Blackford County, Indiana",
+   "series": "Aquifer Systems Map 36-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84876,
+   "title": "Unconsolidated aquifer systems of Brown County, Indiana",
+   "series": "Aquifer Systems Map 02-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84879,
+   "title": "Unconsolidated aquifer systems of Perry County, Indiana",
+   "series": "Aquifer Systems Map 23-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84882,
+   "title": "Unconsolidated aquifer systems of Pike County, Indiana",
+   "series": "Aquifer Systems Map 03-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84883,
+   "title": "Unconsolidated aquifer systems of Crawford County, Indiana",
+   "series": "Aquifer Systems Map 07-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 84887,
+   "title": "Unconsolidated aquifer systems of Clark County, Indiana",
+   "series": "Aquifer Systems Map 24-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 86964,
+   "title": "Unconsolidated aquifer systems of Kosciusko County, Indiana",
+   "series": "Aquifer Systems Map 46-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 86966,
+   "title": "Unconsolidated aquifer systems of Howard County, Indiana",
+   "series": "Aquifer Systems Map 47-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 86968,
+   "title": "Unconsolidated aquifer systems of Marshall County, Indiana",
+   "series": "Aquifer Systems Map 48-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 86970,
+   "title": "Unconsolidated aquifer systems of Cass County, Indiana",
+   "series": "Aquifer Systems Map 49-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 86972,
+   "title": "Unconsolidated aquifer systems of Noble County, Indiana",
+   "series": "Aquifer Systems Map 50-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 86974,
+   "title": "Unconsolidated aquifer systems of Pulaski County, Indiana",
+   "series": "Aquifer Systems Map 51-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 86976,
+   "title": "Unconsolidated aquifer systems of Clinton County, Indiana",
+   "series": "Aquifer Systems Map 52-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 86978,
+   "title": "Unconsolidated aquifer systems of Adams County, Indiana",
+   "series": "Aquifer Systems Map 53-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 86980,
+   "title": "Unconsolidated aquifer systems of Carroll County, Indiana",
+   "series": "Aquifer Systems Map 56-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 94221,
+   "title": "Unconsolidated aquifer systems of Boone County, Indiana",
+   "series": "Aquifer Systems Map 54-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 94223,
+   "title": "Unconsolidated aquifer systems of White County, Indiana",
+   "series": "Aquifer Systems Map 55-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 94225,
+   "title": "Unconsolidated aquifer systems of Allen County, Indiana",
+   "series": "Aquifer Systems Map 57-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 94227,
+   "title": "Unconsolidated aquifer systems of Tippecanoe County, Indiana",
+   "series": "Aquifer Systems Map 58-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 94229,
+   "title": "Unconsolidated aquifer systems of Grant County, Indiana",
+   "series": "Aquifer Systems Map 59-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 94231,
+   "title": "Unconsolidated aquifer systems of Benton County, Indiana",
+   "series": "Aquifer Systems Map 60-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 94233,
+   "title": "Unconsolidated aquifer systems of Warren County, Indiana",
+   "series": "Aquifer Systems Map 61-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 94235,
+   "title": "Unconsolidated aquifer systems of Vermillion County, Indiana",
+   "series": "Aquifer Systems Map 62-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 94237,
+   "title": "Unconsolidated aquifer systems of Montgomery County, Indiana",
+   "series": "Aquifer Systems Map 64-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 94239,
+   "title": "Unconsolidated aquifer systems of Parke County, Indiana",
+   "series": "Aquifer Systems Map 65-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 94241,
+   "title": "Unconsolidated aquifer systems of Vigo County, Indiana",
+   "series": "Aquifer Systems Map 66-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 94243,
+   "title": "Unconsolidated aquifer systems of Putnam County, Indiana",
+   "series": "Aquifer Systems Map 67-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 94245,
+   "title": "Unconsolidated aquifer systems of Morgan County, Indiana",
+   "series": "Aquifer Systems Map 70-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 95493,
+   "title": "Unconsolidated aquifer systems of Madison County, Indiana",
+   "series": "Aquifer Systems Map 71-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 95495,
+   "title": "Unconsolidated aquifer systems of Hamilton County, Indiana",
+   "series": "Aquifer Systems Map 68-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 95498,
+   "title": "Unconsolidated aquifer systems of Franklin County, Indiana",
+   "series": "Aquifer Systems Map 78-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 95499,
+   "title": "Unconsolidated aquifer systems of Hendricks County, Indiana",
+   "series": "Aquifer Systems Map 69-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 95500,
+   "title": "Unconsolidated aquifer systems of Fayette County, Indiana",
+   "series": "Aquifer Systems Map 79-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 95501,
+   "title": "Unconsolidated aquifer systems of Clay County, Indiana",
+   "series": "Aquifer Systems Map 73-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 95503,
+   "title": "Unconsolidated aquifer systems of Owen County, Indiana",
+   "series": "Aquifer Systems Map 74-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 95505,
+   "title": "Unconsolidated aquifer systems of Greene County, Indiana",
+   "series": "Aquifer Systems Map 82-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 95507,
+   "title": "Unconsolidated aquifer systems of Sullivan County, Indiana",
+   "series": "Aquifer Systems Map 72-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 95509,
+   "title": "Unconsolidated aquifer systems of Knox County, Indiana",
+   "series": "Aquifer Systems Map 76-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 95511,
+   "title": "Unconsolidated aquifer systems of Marion County, Indiana",
+   "series": "Aquifer Systems Map 81-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 95512,
+   "title": "Unconsolidated aquifer systems of LaPorte County, Indiana",
+   "series": "Aquifer Systems Map 94-4",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 95514,
+   "title": "Unconsolidated aquifer systems of Newton County, Indiana",
+   "series": "Aquifer Systems Map 90-3",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 95515,
+   "title": "Unconsolidated aquifer systems of Jasper County, Indiana",
+   "series": "Aquifer Systems Map 77-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 95517,
+   "title": "Unconsolidated aquifer systems of Starke County, Indiana",
+   "series": "Aquifer Systems Map 75-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 95519,
+   "title": "Unconsolidated aquifer systems of St. Joseph County, Indiana",
+   "series": "Aquifer Systems Map 94-4",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 95521,
+   "title": "Unconsolidated aquifer systems of Elkhart County, Indiana",
+   "series": "Aquifer Systems Map 90-3",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 95522,
+   "title": "Unconsolidated aquifer systems of Union County, Indiana",
+   "series": "Aquifer Systems Map 80-A",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 95523,
+   "title": "Unconsolidated aquifer systems of LaGrange County, Indiana",
+   "series": "Aquifer Systems Map 87-1",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 95526,
+   "title": "Unconsolidated aquifer systems of Lake County, Indiana",
+   "series": "Aquifer Systems Map 94-4",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 95527,
+   "title": "Unconsolidated aquifer systems of Porter County, Indiana",
+   "series": "Aquifer Systems Map 94-4",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 95529,
+   "title": "Unconsolidated aquifer systems of Steuben County, Indiana",
+   "series": "Aquifer Systems Map 96-5",
+   "map_scale": "1:48,000"
+  },
+  {
+   "ngmdb_id": 95531,
+   "title": "Unconsolidated aquifer systems of DeKalb County, Indiana",
+   "series": "Aquifer Systems Map 96-5",
+   "map_scale": "1:48,000"
+  }
+ ],
+ "maryland_quads": [
+  {
+   "ngmdb_id": 78123,
+   "title": "Geologic map of the Middletown quadrangle, Frederick and Washington Counties, Maryland",
+   "series": "Quadrangle Geologic Map ",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 87560,
+   "title": "Geologic map of the Keedysville and parts of Shepherdstown, Harpers Ferry and Charles Town quadrangles, Washington and Frederick Counties, Maryland",
+   "series": "Quadrangle Geologic Map ",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 87564,
+   "title": "Geologic map of the Myersville quadrangle and Maryland portion of the Smithsburg quadrangle, Washington and Frederick Counties, Maryland",
+   "series": "Quadrangle Geologic Map ",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 100873,
+   "title": "Geologic and Karst Features Map of the Maryland Portions of the Clear Spring and Hedgesville Quadrangles, Washington County, Maryland",
+   "series": "Quadrangle Geologic Map CL_HE2014.1",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 100874,
+   "title": "Geologic and Karst Features Map of the Williamsport Quadrangle, Washington County, Maryland",
+   "series": "Quadrangle Geologic Map WILLI2014.1",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 100877,
+   "title": "Geologic and Karst Features Map of the Mason and Dixon Quadrangle, Washington County, Maryland",
+   "series": "Quadrangle Geologic Map MASON2013.1",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 100878,
+   "title": "Geologic and Karst Features Map of the Hagerstown Quadrangle, Washington County, Maryland",
+   "series": "Quadrangle Geologic Map HAGER2013.1",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 100879,
+   "title": "Geologic Map of the Funkstown Quadrangle, Washington County, Maryland",
+   "series": "Quadrangle Geologic Map FUNKSGEO2009.1",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 100880,
+   "title": "Karst Features of the Funkstown Quadrangle, Washington County, Maryland",
+   "series": "Quadrangle Geologic Map FUNKSKST2009.1",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 111979,
+   "title": "Geologic Map of the Accident and McHenry Quadrangles, Garrett County, Maryland",
+   "series": "Quadrangle Geologic Map ACCID_McHEN2019.1.0",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 115717,
+   "title": "Open-File Geologic Map of the Maryland Portion of the Cecilton Quadrangle, Cecil and Kent Counties, Maryland",
+   "series": "Quadrangle Open File Geologic Map CECIL2023.OF",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 117214,
+   "title": "Revised Geologic Map of the New Windsor Quadrangle, Carroll and Frederick Counties, Maryland",
+   "series": "Quadrangle Geologic Map NEWWI2024.1",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 117215,
+   "title": "Revised Geologic Map of the Union Bridge Quadrangle, Frederick and Carroll Counties, Maryland",
+   "series": "Quadrangle Geologic Map UNION2024.1",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 119119,
+   "title": "Geologic Map of the Maryland Portion of the Sang Run Quadrangle, Garrett County, Maryland",
+   "series": "Quadrangle Geologic Map SANGR2025.1",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 119120,
+   "title": "Geologic Map of the Maryland Portion of the Friendsville Quadrangle, Garrett County, Maryland",
+   "series": "Quadrangle Geologic Map FRIEN2025.1",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 119121,
+   "title": "Geologic Map of the Maryland Portion of the Oakland Quadrangle, Garrett County, Maryland",
+   "series": "Quadrangle Geologic Map OAKLA2025.1",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 119123,
+   "title": "Geologic Map of the Germantown Quadrangle, Montgomery County, Maryland",
+   "series": "Quadrangle Geologic Map GERMA2025.1",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 119124,
+   "title": "Geologic Map of the Damascus Quadrangle, Carroll, Frederick, Howard, and Montgomery Counties, Maryland",
+   "series": "Quadrangle Geologic Map DAMAS2025.1",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 119125,
+   "title": "Geologic Map of the Sykesville Quadrangle, Howard, Carroll, and Baltimore Counties, Maryland",
+   "series": "Quadrangle Geologic Map SYKES2025.1",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 119126,
+   "title": "Geologic Map of the Maryland Portion of the Littlestown Quadrangle, Carroll County, Maryland",
+   "series": "Quadrangle Geologic Map LITTL2025.1",
+   "map_scale": "1:24,000"
+  }
+ ],
+ "cgs_preliminary": [
+  {
+   "ngmdb_id": 78361,
+   "title": "Geologic map of the Yountville 7.5-minute quadrangle, Napa County, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-05-02",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78362,
+   "title": "Geologic map of the Two Rock 7.5-minute quadrangle, Sonoma County, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-03-03",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78363,
+   "title": "Geologic map of the Cotati 7.5-minute quadrangle, Sonoma County, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-03-01",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78364,
+   "title": "Geologic map of the Glen Ellen 7.5-minute quadrangle, Sonoma County, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-03-02",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78366,
+   "title": "Geologic map of the Napa 7.5-minute quadrangle, Napa County, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-04-02",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78368,
+   "title": "Geologic map of the Fairfield North 7.5-minute quadrangle, Solano and Napa counties, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-06-02",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78370,
+   "title": "Geologic map of the Petaluma River 7.5-minute quadrangle, Marin and Sonoma counties, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-02-04",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78371,
+   "title": "Geologic map of the Sears Point 7.5-minute quadrangle, Sonoma, Solano and Napa counties, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-02-05",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78373,
+   "title": "Geologic map of the Novato 7.5-minute quadrangle, Marin and Sonoma counties, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-02-02",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78374,
+   "title": "Geologic map of the White Ledge Peak 7.5-minute quadrangle, Santa Barbara and Ventura counties, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-04-07",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78376,
+   "title": "Geologic map of the Ojai 7.5-minute quadrangle, Ventura County, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-05-03",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78377,
+   "title": "Geologic map of the Santa Paula Peak 7.5-minute quadrangle, Ventura County, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-05-04",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78378,
+   "title": "Geologic map of the Pitas Point 7.5-minute quadrangle, Ventura County, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-03-05",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78379,
+   "title": "Geologic map of the Ventura 7.5-minute quadrangle, Ventura County, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-03-07",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78380,
+   "title": "Geologic map of the Saticoy 7.5-minute quadrangle, Ventura County, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-04-06",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78381,
+   "title": "Geologic map of the Santa Paula 7.5-minute quadrangle, Ventura County, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-04-05",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78382,
+   "title": "Geologic map of the Oxnard 7.5-minute quadrangle, Ventura County, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-03-04",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78383,
+   "title": "Geologic map of the Camarillo 7.5-minute quadrangle, Ventura County, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-04-04",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78384,
+   "title": "Geologic map of the Point Mugu 7.5-minute quadrangle, Ventura County, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-03-06",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78447,
+   "title": "Geologic map of the Dana Point 7.5-minute quadrangle, Orange County, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-99-02",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78448,
+   "title": "Geologic map of the San Clemente 7.5-minute quadrangle, Orange and San Diego counties, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-99-04",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78449,
+   "title": "Geologic map of the Margarita Peak 7.5-minute quadrangle, San Diego County, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-01-02",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78450,
+   "title": "Geologic map of the Fallbrook 7.5-minute quadrangle, San Diego and Riverside counties, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-00-02",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78451,
+   "title": "Geologic map of the Temecula 7.5-minute quadrangle, San Diego and Riverside counties, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-00-05",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78452,
+   "title": "Geologic map of the Pechanga 7.5-minute quadrangle, San Diego and Riverside counties, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-00-04",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78453,
+   "title": "Geologic map of the Vail Lake 7.5-minute quadrangle, San Diego and Riverside counties, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-03-09",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78454,
+   "title": "Geologic map of the Aguanga 7.5-minute quadrangle, San Diego and Riverside counties, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-03-08",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78455,
+   "title": "Geologic map of the San Onofre Bluff 7.5-minute quadrangle, San Diego County, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-99-05",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78456,
+   "title": "Geologic map of the Las Pulgas Canyon 7.5-minute quadrangle, San Diego County, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-01-01",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78457,
+   "title": "Geologic map of the Morro Hill 7.5-minute quadrangle, San Diego County, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-01-03",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78458,
+   "title": "Geologic map of the Bonsall 7.5-minute quadrangle, San Diego County, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-00-01",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78459,
+   "title": "Geologic map of the Pala 7.5-minute quadrangle, San Diego County, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-00-03",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78460,
+   "title": "Geologic map of the Valley Center 7.5-minute quadrangle, San Diego County, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-99-06",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78461,
+   "title": "Geologic map of the Escondido 7.5-minute quadrangle, San Diego County, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-99-03",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78655,
+   "title": "Geologic map of the San Vicente Reservoir 7.5-minute quadrangle, San Diego County, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-02-09",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78656,
+   "title": "Geologic map of the El Cajon 7.5-minute quadrangle, San Diego County, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-02-06",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78657,
+   "title": "Geologic map of the Jamul Mountains 7.5-minute quadrangle, San Diego County, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-02-07",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 78658,
+   "title": "Geologic map of the Otay Mesa 7.5-minute quadrangle, San Diego County, California: A digital database.",
+   "series": "Preliminary Geologic Map PGM-02-08",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 82677,
+   "title": "Geologic map of the Rutherford 7.5-minute quadrangle, Sonoma and Napa counties, California: A digital database",
+   "series": "Preliminary Geologic Map PGM-05-01",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 84268,
+   "title": "Geologic map of the Apple Valley North 7.5-minute quadrangle, San Bernardino County, California: A digital database",
+   "series": "Preliminary Geologic Map PGM-07-03",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 84269,
+   "title": "Geologic map of the San Pasqual 7.5-minute quadrangle, San Diego County, California: A digital database",
+   "series": "Preliminary Geologic Map PGM-07-04",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 84270,
+   "title": "Geologic map of the Kenwood 7.5-minute quadrangle, Sonoma and Napa counties, California: A digital database",
+   "series": "Preliminary Geologic Map PGM-07-01",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 84271,
+   "title": "Geologic map of the Mt. Vaca 7.5-minute quadrangle, Solano, Napa, and Yolo counties, California: A digital database",
+   "series": "Preliminary Geologic Map PGM-07-02",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 84273,
+   "title": "Geologic map of the Valley Ford 7.5-minute quadrangle, Sonoma and Marin counties, California: A digital database",
+   "series": "Preliminary Geologic Map PGM-08-02",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 84274,
+   "title": "Geologic map of the Ramona 7.5-minute quadrangle, San Diego County, California: A digital database",
+   "series": "Preliminary Geologic Map PGM-06-04.2007",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 84275,
+   "title": "Geologic map of the Victorville 7.5-minute quadrangle, San Bernardino County, California: A digital database",
+   "series": "Preliminary Geologic Map PGM-08-03",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 87141,
+   "title": "Geologic map of the Camp Meeker 7.5' quadrangle, Sonoma County, California: A digital database",
+   "series": "Preliminary Geologic Map PGM-09-01",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 87142,
+   "title": "Preliminary geologic map of the Ritter Ridge 7.5' quadrangle, Los Angeles County, California: A digital database",
+   "series": "Preliminary Geologic Map PGM-09-02",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 87143,
+   "title": "Geologic map of the Morro Bay South 7.5' quadrangle, San Luis Obispo County, California: A digital database",
+   "series": "Preliminary Geologic Map PGM-09-03",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 94515,
+   "title": "Geologic map of the Del Sur 7.5' quadrangle, Los Angeles County, California: A digital database",
+   "series": "Preliminary Geologic Map PGM-10-02",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 94516,
+   "title": "Geologic map of the San Luis Obispo 7.5' quadrangle, San Luis Obispo County, California: A digital database",
+   "series": "Preliminary Geologic Map PGM-10-04",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 94517,
+   "title": "Geologic map of the Lancaster West 7.5' quadrangle, Los Angeles County, California: A digital database",
+   "series": "Preliminary Geologic Map PGM-10-03",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 94518,
+   "title": "Geologic map of the Jimtown 7.5' quadrangle, Sonoma County, California: A digital database",
+   "series": "Preliminary Geologic Map PGM-10-01",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 96040,
+   "title": "Preliminary geologic map of the Healdsburg 7.5' quadrangle, Sonoma County, California: A digital database",
+   "series": "Preliminary Geologic Map PGM-11-01",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 96093,
+   "title": "Preliminary Geologic map of the Lake Hughes 7.5' quadrangle, Los Angeles County, California: A digital database",
+   "series": "Preliminary Geologic Map PGM-11-03",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 96094,
+   "title": "Preliminary Geologic map of the Fairmont Butte 7.5' quadrangle, Los Angeles County, California: A digital database",
+   "series": "Preliminary Geologic Map PGM-11-02",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 96095,
+   "title": "Preliminary Geologic map of the Lancaster East 7.5' quadrangle, Los Angeles County, California: A digital database",
+   "series": "Preliminary Geologic Map PGM-11-04",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 96096,
+   "title": "Preliminary Geologic map of the Pismo Beach 7.5' quadrangle, San Luis Obispo County, California: A digital database",
+   "series": "Preliminary Geologic Map PGM-11-05",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 96750,
+   "title": "Geologic map of California",
+   "series": "Geologic Data Map GDM-2.2010",
+   "map_scale": "1:750,000"
+  },
+  {
+   "ngmdb_id": 97577,
+   "title": "Preliminary geologic map of the Sleepy Valley 7.5' quadrangle, Los Angeles County, California: a digital database",
+   "series": "Preliminary Geologic Map PGM-12-03",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 97578,
+   "title": "Preliminary geologic map of the Atascadero 7.5' quadrangle, San Luis Obispo County, California: a digital database",
+   "series": "Preliminary Geologic Map PGM-12-04",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 97579,
+   "title": "Preliminary geologic map of the Little Buttes 7.5' quadrangle, Los Angeles and Kern Counties, California: a digital database",
+   "series": "Preliminary Geologic Map PGM-12-02",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 97624,
+   "title": "Preliminary geologic map of the Geyserville 7.5' quadrangle, Sonoma County, California: A digital database",
+   "series": "Preliminary Geologic Map PGM-12-01",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 98617,
+   "title": "Preliminary geologic map of the Palmdale 7.5' quadrangle, Los Angeles County, California:  A digital database",
+   "series": "Preliminary Geologic Map PGM-13-02",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 98618,
+   "title": "Preliminary geologic map of the Arroyo Grande NE 7.5' quadrangle, San Luis Obispo County, California:  a digital database",
+   "series": "Preliminary Geologic Map PGM-13-03",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 98619,
+   "title": "Preliminary geologic map of the Oceano 7.5' quadrangle, San Luis Obispo County, California:  a digital database",
+   "series": "Preliminary Geologic Map PGM-13-04",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 98620,
+   "title": "Preliminary geologic map of the Calistoga 7.5' Quadrangle, Napa and Sonoma Counties, California:  a digital database",
+   "series": "Preliminary Geologic Map PGM-13-01",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 100367,
+   "title": "Preliminary geologic map of the Grapevine 7.5' quadrangle, Kern County, California: A digital database version 1.0",
+   "series": "Preliminary Geologic Map PGM-14-01",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 100368,
+   "title": "Preliminary geologic map of the Nipomo 7.5' quadrangle, San Luis Obispo County, California: A digital database version 1.0",
+   "series": "Preliminary Geologic Map PGM-14-02",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 102180,
+   "title": "Preliminary Geologic Map of the Ione 7.5' Quadrangle, Amador County, California",
+   "series": "Preliminary Geologic Map PGM-15-01",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 102181,
+   "title": "Preliminary Geologic Map of the Santa Margarita 7.5' Quadrangle, San Luis Obispo County, California",
+   "series": "Preliminary Geologic Map PGM-15-04",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 104389,
+   "title": "Preliminary geologic map of the Frazier Mountain 7.5' quadrangle, Kern, Los Angeles, and Ventura counties, California",
+   "series": "Preliminary Geologic Map PGM-16-02",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 104390,
+   "title": "Preliminary geologic map of the Irish Hill 7.5' quadrangle, Amador county, California",
+   "series": "Preliminary Geologic Map PGM-16-01",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 104391,
+   "title": "Preliminary geologic map of the Morro Bay North 7.5' quadrangle, San Luis Obispo county, California",
+   "series": "Preliminary Geologic Map PGM-16-04",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 104392,
+   "title": "Preliminary geologic map of the Cayucos 7.5' quadrangle, San Luis Obispo county, California",
+   "series": "Preliminary Geologic Map PGM-16-03",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 105817,
+   "title": "Preliminary Geologic Map of the San Andreas 7.5' Quadrangle, Calaveras County, California",
+   "series": "Preliminary Geologic Map PGM-17-01",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 105818,
+   "title": "Preliminary Geologic Map of the Lebec 7.5' Quadrangle, Kern, Los Angeles, and Ventura Counties, California",
+   "series": "Preliminary Geologic Map PGM-17-02",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 106522,
+   "title": "Preliminary geologic map of the Boucher Hill 7.5' quadrangle, San Diego County, California: A digital database (revised 2014)",
+   "series": "Preliminary Geologic Map PGM-06-03.2014",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 107615,
+   "title": "Preliminary Geologic Map of the Valley Springs SW 7.5' Quadrangle, Calaveras, San Joaquin, and Stanislaus Counties, California",
+   "series": "Preliminary Geologic Map PGM-18-02",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 107616,
+   "title": "Preliminary Geologic Map of the Angels Camp 7.5' Quadrangle, Calaveras County, California",
+   "series": "Preliminary Geologic Map PGM-18-01",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 108919,
+   "title": "Preliminary geologic map of the La Liebre Ranch 7.5' quadrangle, Kern and Los Angeles Counties, California",
+   "series": "Preliminary Geologic Map PGM-19-03",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 108920,
+   "title": "Preliminary geologic map of the Jackson 7.5' quadrangle, Amador and Calaveras Counties, California",
+   "series": "Preliminary Geologic Map PGM-19-01",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 108921,
+   "title": "Preliminary geologic map of the Jenny Lind 7.5' quadrangle, Calaveras and Stanislaus Counties, California",
+   "series": "Preliminary Geologic Map PGM-19-02",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 109536,
+   "title": "Preliminary geologic map of the Valley Springs 7.5' quadrangle, Amador and Calaveras Counties, California",
+   "series": "Preliminary Geologic Map PGM-15-02",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 109548,
+   "title": "Preliminary geologic map of the Wallace 7.5' quadrangle, Amador, Calaveras, and San Joaquin Counties, California",
+   "series": "Preliminary Geologic Map PGM-15-03",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 110797,
+   "title": "Preliminary geologic map of the Murphys 7.5' quadrangle, Calaveras and Tuolumne counties, California",
+   "series": "Preliminary Geologic Map PGM-20-02",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 110798,
+   "title": "Preliminary geologic map of the Ukiah 7.5' quadrangle, Mendocino County, California",
+   "series": "Preliminary Geologic Map PGM-20-01",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 111834,
+   "title": "Preliminary geologic map of the Whitaker Peak 7.5′ quadrangle, Los Angeles and Ventura Counties, California",
+   "series": "Preliminary Geologic Map PGM-21-03",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 111835,
+   "title": "Preliminary geologic map of the Redwood Valley 7.5′ quadrangle, Mendocino County, California",
+   "series": "Preliminary Geologic Map PGM-21-01",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 111836,
+   "title": "Preliminary geologic map of the Black Mountain 7.5′ quadrangle, Los Angeles and Ventura Counties, California (version 2,  2024)",
+   "series": "Preliminary Geologic Map PGM-21-02",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 111837,
+   "title": "Preliminary geologic map of the west half of the San Luis Obispo 30’ x 60’ quadrangle, California, version 2.0",
+   "series": "Preliminary Geologic Map PGM-18-03.2021",
+   "map_scale": "1:100,000"
+  },
+  {
+   "ngmdb_id": 111838,
+   "title": "Preliminary geologic map of the east half of the Oakdale 30’ x 60’ quadrangle, California [superseded by PGM 22-09]",
+   "series": "Preliminary Geologic Map PGM-21-04",
+   "map_scale": "1:100,000"
+  },
+  {
+   "ngmdb_id": 114203,
+   "title": "Preliminary geologic map of the Elledge Peak 7.5’ quadrangle, Mendocino County, California",
+   "series": "Preliminary Geologic Map 22-05",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 114204,
+   "title": "Preliminary geologic map of the Burnt Peak 7.5′ quadrangle, Los Angeles County, California",
+   "series": "Preliminary Geologic Map 22-06",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 114205,
+   "title": "Preliminary geologic map of the Neenach School 7.5′ quadrangle, Los Angeles and Kern counties, California",
+   "series": "Preliminary Geologic Map 22-07",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 114206,
+   "title": "Preliminary geologic map of the Landers and Yucca Valley North (northern half) 7.5′ quadrangles, San Bernardino County, California",
+   "series": "Preliminary Geologic Map 22-08",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 114207,
+   "title": "Preliminary geologic map of the Merced 30’ x 60’ quadrangle, California",
+   "series": "Preliminary Geologic Map 22-10",
+   "map_scale": "1:100,000"
+  },
+  {
+   "ngmdb_id": 114208,
+   "title": "Preliminary geologic map of the Oakdale 30’ x 60’ quadrangle, California",
+   "series": "Preliminary Geologic Map 22-09",
+   "map_scale": "1:100,000"
+  },
+  {
+   "ngmdb_id": 117091,
+   "title": "Preliminary geologic map of the Columbia 7.5′ Quadrangle, Calaveras and Tuolumne counties, California",
+   "series": "Preliminary Geologic Map PGM-23-01",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 117092,
+   "title": "Preliminary geologic map of the Liebre Mountain 7.5′ Quadrangle, Los Angeles County, California",
+   "series": "Preliminary Geologic Map PGM-23-02",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 118653,
+   "title": "Preliminary geologic map of the Warm Springs Mountain 7.5′ Quadrangle, Los Angeles County, California",
+   "series": "Preliminary Geologic Map PGM-24-03",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 118654,
+   "title": "Preliminary geologic map of the Willits 7.5′ Quadrangle, Mendocino County, California",
+   "series": "Preliminary Geologic Map PGM-24-01",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 118668,
+   "title": "Preliminary geologic map of the North Bloomfield 7.5' Quadrangle, Nevada County, California",
+   "series": "Preliminary Geologic Map PGM-24-02",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 119297,
+   "title": "Preliminary geologic map of the Crescent Peak 7.5′ quadrangle, New York Mountains, San Bernardino County, California, version 1.1",
+   "series": "Preliminary Geologic Map PGM-22-02",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 119298,
+   "title": "Preliminary geologic map of the Ivanpah 7.5′ quadrangle, New York Mountains, San Bernardino County, California, version 1.1",
+   "series": "Preliminary Geologic Map PGM-22-03",
+   "map_scale": "1:24,000"
+  },
+  {
+   "ngmdb_id": 119299,
+   "title": "Preliminary geologic map of the Pinto Valley 7.5′ quadrangle, New York Mountains, San Bernardino County, California, version 1.1",
+   "series": "Regional Geologic Map 22-04",
+   "map_scale": "1:24,000"
+  }
+ ]
+}

@@ -15,6 +15,16 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 - [ ] `cd ngmdb && uv run python run_spiders.py` to refill `page`, `link`, `metadata`
 - [ ] `uv run python ngmdb/resolve_links.py` to turn outbound links into `filereference` rows (`status='pending'`). The spider no longer writes `filereference` itself, so this is required.
 - [ ] `uv run python ngmdb/download_worker.py` to pull archives into S3 (`filereference.status='downloaded'`)
+- [ ] Existing DBs: apply `ngmdb/migrations/004_triage_status.sql` (adds `page_status`, `record_status`, `catalog_entry`, `catalog_match`, `filereference.failure_status`, view `record_triage`; included in `schema.sql`)
+
+### Triage: catalog pages, dead links, blocks (issue #9)
+
+`resolve_links.py` now records why a page gave no files in `page_status` (dead link, WAF block, login wall, store, robots.txt, ...) and skips those pages on later runs (`--recheck` to retry). Shared pages (linked by ≥3 records, claimed by a catalog extractor, or hand-listed in `catalog_match.GENERIC_URL_PATTERNS`) never go through `generic_html`.
+
+- [ ] `uv run python ngmdb/match_catalogs.py --unmatched-csv unmatched.csv` after `resolve_links.py` and before `download_worker.py`: parses the OGS OGQ, Indiana DNR aquifer, Maryland quadrangle and CGS preliminary catalogs, matches records (series → quad/county → fuzzy title) and gives each matched record its own `filereference` rows. Expected match rates (2026-11-17): OGS 76/76, Indiana 90/90, MD 19/20, CGS 104/106; the 3 misses are in the CSV for manual review
+- [ ] After downloads: `uv run python ngmdb/triage_status.py load-manual` (hand-researched statuses in `ngmdb/triage_manual.csv`: WVGES price-list records, MA ScholarWorks relocation), then `triage_status.py rollup`, then `triage_status.py report`
+- [ ] Acceptance: `SELECT count(*) FROM record_triage WHERE triage_state = 'untriaged';` is 0, and the report's "generic_html files from shared/catalog pages" is 0 (`triage_status.py purge-shared-generic --yes` removes any from earlier runs)
+- [ ] Debug one URL without the DB: `uv run python ngmdb/triage_status.py probe <url>`
 
 ## 3. Catalog backfill (step 2)
 

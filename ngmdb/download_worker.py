@@ -22,6 +22,8 @@ from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
 from ngmdb.arcgis_export import NotALayerUrl, export_layer_geojson, is_layer_url
+from ngmdb.settings import USER_AGENT
+from ngmdb.triage import classify_exception
 
 
 load_dotenv()
@@ -44,7 +46,8 @@ def _stream_to_temp(url: str):
     size = 0
     tmp = tempfile.NamedTemporaryFile(delete=False)
     try:
-        with requests.get(url, stream=True, timeout=REQUEST_TIMEOUT, allow_redirects=True) as r:
+        with requests.get(url, stream=True, timeout=REQUEST_TIMEOUT, allow_redirects=True,
+                          headers={"User-Agent": USER_AGENT}) as r:
             r.raise_for_status()
             for chunk in r.iter_content(chunk_size=CHUNK):
                 if not chunk:
@@ -108,19 +111,23 @@ def _mark_downloaded(conn, row_id, *, storage_key, checksum, size):
     )
 
 
-def _mark_failed(conn, row_id, err, attempts):
+def _mark_failed(conn, row_id, err, attempts, url=""):
     final = attempts >= MAX_ATTEMPTS
+    # Classified reason (dead_link, blocked, ...) for triage_status.py.
+    failure_status = classify_exception(err, url).status
     conn.execute(
         text("""
             UPDATE filereference
                SET status = :status,
-                   last_error = :err
+                   last_error = :err,
+                   failure_status = :failure_status
              WHERE id = :id
         """),
         {
             "id": row_id,
             "status": "failed" if final else "pending",
             "err": str(err)[:4000],
+            "failure_status": failure_status,
         },
     )
 
@@ -192,7 +199,7 @@ def _handle_arcgis(engine, s3, bucket, row_id, url, page_id, attempts):
     except Exception as e:
         log.warning("arcgis export failed %s: %s", url, e)
         with engine.begin() as conn:
-            _mark_failed(conn, row_id, e, attempts)
+            _mark_failed(conn, row_id, e, attempts, url)
     finally:
         try:
             os.unlink(tmp.name)
@@ -239,7 +246,7 @@ def process_one(engine, s3, bucket):
     except Exception as e:
         log.warning("failed %s: %s", url, e)
         with engine.begin() as conn:
-            _mark_failed(conn, row_id, e, attempts)
+            _mark_failed(conn, row_id, e, attempts, url)
     return True
 
 
