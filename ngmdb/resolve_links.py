@@ -26,6 +26,7 @@ from sqlalchemy import create_engine, text
 from ngmdb.resolvers.arcgis_item import ArcGISItemResolver
 from ngmdb.resolvers.arcgis_rest import ArcGISRestResolver
 from ngmdb.resolvers.azgs import AZGSResolver
+from ngmdb.resolvers.base import Unobtainable
 from ngmdb.resolvers.catalog import SeedRecord
 from ngmdb.resolvers.cgs import CGSCatalogResolver, CGSDocumentResolver
 from ngmdb.resolvers.direct_file import DirectFileResolver
@@ -39,6 +40,7 @@ from ngmdb.resolvers.ogs import OgsOgqCatalogResolver, OgsOgqFileResolver
 from ngmdb.resolvers.scgs import SCGSPublicationsCatalogResolver
 from ngmdb.resolvers.sciencebase import ScienceBaseResolver
 from ngmdb.resolvers.unobtainable import UnobtainableResolver
+from ngmdb.resolvers.va_energy_store import VaEnergyStoreResolver
 
 
 load_dotenv()
@@ -64,6 +66,7 @@ RESOLVERS = [
     CGSDocumentResolver(),
     IdahoResolver(),
     MDEQResolver(),
+    VaEnergyStoreResolver(),
     DirectFileResolver(),
     GenericHtmlResolver(),
 ]
@@ -239,6 +242,13 @@ def resolve_once(engine, after_id=None, batch_size=500):
                     for candidate in resolver.resolve(target_url):
                         insert_file_reference(conn, page_id, candidate)
                         inserted += 1
+                except Unobtainable as e:
+                    # A final answer, not an error. Until issue #9 adds a
+                    # status table, the log line is the record.
+                    log.info(
+                        "unobtainable [%s] via %s on %s: %s",
+                        e.status, resolver.name, target_url, e.reason,
+                    )
                 except Exception as e:
                     log.warning("resolver %s failed on %s: %s", resolver.name, target_url, e)
                 break
