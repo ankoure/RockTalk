@@ -29,6 +29,15 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 ## 4. Feature ingestion (steps 3–5) — smoke test first
 
 - [ ] Existing DBs: `psql "$CONNECTION_STRING" -f ngmdb/migrations/009_map_unit.sql` (adds `map_unit`, `map_unit_best`, `dataset.schema_family`; fresh DBs get it from `schema.sql`)
+- [ ] Existing DBs: `psql "$CONNECTION_STRING" -f ngmdb/migrations/010_triage_status.sql` (triage statuses in `page.resolve_status`, `page.resolve_http_status` / `resolve_evidence_url`, `filereference.failure_status`, `record_status`, view `record_triage`; fresh DBs get it from `schema.sql`). It clears old `error` / `unobtainable` page statuses so the next `resolve_links.py` run classifies them
+
+### Triage: dead links, blocks, shared pages (issue #9)
+
+`resolve_links.py` records why a page gave no files in `page.resolve_status` / `resolve_error` (dead link, WAF block, login wall, store, robots.txt, deleted ArcGIS item, ...) and skips those pages on later runs (`--recheck` to retry). Shared pages (linked by ≥3 records, or hand-listed in `resolve_links.GENERIC_URL_PATTERNS`) are fetched only to diagnose them and never get `generic_html` files; catalog resolvers record per-record matches in `catalog_match`.
+
+- [ ] After downloads: `uv run python ngmdb/triage_status.py load-manual` (hand-researched statuses in `ngmdb/triage_manual.csv`: WVGES price-list records, MA ScholarWorks relocation), then `triage_status.py rollup`, then `triage_status.py report`
+- [ ] Acceptance: `SELECT count(*) FROM record_triage WHERE triage_state = 'untriaged';` is 0, and the report's "generic_html files from shared pages" is 0 (`triage_status.py purge-shared-generic --yes` removes any from earlier runs)
+- [ ] Debug one URL without the DB: `uv run python ngmdb/triage_status.py probe <url>`
 - [ ] Dry-run on a local archive first (no DB/S3): `uv run python ngmdb/ingest_features.py --local path/to/archive.zip` prints the detected schema family, chosen polygon layer, DMU row count and bbox
 
 - [ ] Pick **one** known shapefile-backed dataset, run ingester, manually verify:
