@@ -8,17 +8,20 @@ produce identical bytes, both rows point at the same S3 object.
 ArcGIS service rows are deferred until a dedicated downloader branch
 lands — see plan step 8.
 
-Files larger than MAX_DOWNLOAD_BYTES (env, default 2 GiB) are parked
-with status='deferred_large' instead of being downloaded; the check
-uses Content-Length up front and the running byte count otherwise.
+Files over MAX_DOWNLOAD_BYTES (env, default 4 GiB) are not fetched: the row
+goes to status='deferred_large' with the size in last_error/file_size, so a
+later pass with a bigger cap or a different machine can pick them up (e.g.
+USGS DR-1210's 10.7 GB full database). The size comes from Content-Length
+when the server sends it; otherwise the stream is cut off at the cap.
 """
 
 import hashlib
 import logging
 import os
+import re
 import tempfile
 from datetime import datetime, timezone
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 import boto3
 from dotenv import load_dotenv
@@ -26,7 +29,6 @@ from sqlalchemy import create_engine, text
 
 from ngmdb.arcgis_export import NotALayerUrl, export_layer_geojson, is_layer_url
 from ngmdb.resolvers.http import session
-from ngmdb.resolvers.sniff import filename_from_disposition
 
 
 load_dotenv()
@@ -37,49 +39,92 @@ log = logging.getLogger("download_worker")
 CHUNK = 1024 * 1024
 REQUEST_TIMEOUT = (15, 120)  # (connect, read) seconds
 MAX_ATTEMPTS = 3
-MAX_DOWNLOAD_BYTES = int(os.getenv("MAX_DOWNLOAD_BYTES") or 2 * 1024**3)
+MAX_DOWNLOAD_BYTES = int(os.getenv("MAX_DOWNLOAD_BYTES", str(4 * 1024**3)))
 
 
 class TooLarge(Exception):
-    def __init__(self, size, known):
+    def __init__(self, size, cap, exact):
         self.size = size
-        self.known = known  # True if size came from Content-Length
-        qual = "" if known else "more than "
-        super().__init__(f"{qual}{size} bytes exceeds MAX_DOWNLOAD_BYTES={MAX_DOWNLOAD_BYTES}")
+        self.cap = cap
+        self.exact = exact
+        what = f"{size} bytes" if exact else f"more than {size} bytes (no Content-Length)"
+        super().__init__(f"{what} exceeds MAX_DOWNLOAD_BYTES={cap}")
 
 
-def _pick_basename(url: str, disposition_name=None) -> str:
-    # Extensionless endpoints (DSpace .../content, FileDirector.asp)
-    # carry the real filename in Content-Disposition.
-    name = disposition_name or os.path.basename(urlparse(url).path) or "download.bin"
-    return name[:255]
+def _content_length(headers):
+    try:
+        n = int(headers.get("Content-Length", ""))
+    except ValueError:
+        return None
+    # Compressed transfer: the header is the encoded size, not the file size.
+    if headers.get("Content-Encoding", "identity").lower() not in ("", "identity"):
+        return None
+    return n if n >= 0 else None
 
 
-def _stream_to_temp(url: str):
-    """Download to a temp file; return (path, sha256, size, filename).
+_EXT_RE = re.compile(r"^[a-z0-9]+(?:\.[a-z0-9]+)?$")
+# Lenient on purpose: irma.nps.gov sends `atttachment; filename="x.zip"`.
+_DISPOSITION_RE = re.compile(r"""filename\*?=(?:UTF-8'[^']*')?"?([^";]+)"?""", re.IGNORECASE)
 
-    filename is from Content-Disposition, or None. Raises TooLarge.
+
+def _disposition_filename(header):
+    """File name from a Content-Disposition header, or None."""
+    if not header:
+        return None
+    m = _DISPOSITION_RE.search(header)
+    if not m:
+        return None
+    name = os.path.basename(unquote(m.group(1)).strip().replace("\\", "/"))
+    return name or None
+
+
+# URL basenames that name a server script rather than the file it serves.
+_SCRIPT_EXTENSIONS = (".php", ".asp", ".aspx", ".jsp", ".cgi", ".pl")
+
+
+def _pick_basename(url: str, file_type=None, disposition=None) -> str:
+    """Object name for the S3 key.
+
+    Uses the URL basename unless it has no extension or names a server
+    script, in which case the server's Content-Disposition name (DataStore's
+    `/DownloadFile/<id>`, Box's `index.php?rm=box_download_shared_file`) or,
+    failing that, the resolver's file_type is used (ArcGIS
+    `/items/<id>/data` -> `data.zip`). The ingester relies on the suffix
+    to unzip.
     """
+    name = os.path.basename(urlparse(url).path)
+    if "." not in name or name.lower().endswith(_SCRIPT_EXTENSIONS):
+        name = _disposition_filename(disposition) or name
+    if name and "." not in name and file_type and _EXT_RE.match(file_type):
+        name = f"{name}.{file_type}"
+    return (name or "download.bin")[:255]
+
+
+def _stream_to_temp(url: str, max_bytes: int = MAX_DOWNLOAD_BYTES):
+    """Download to a temp file. Returns (path, sha256, size, content_disposition).
+
+    Raises TooLarge if the file exceeds `max_bytes`."""
     h = hashlib.sha256()
     size = 0
+    disposition = None
     tmp = tempfile.NamedTemporaryFile(delete=False)
     try:
         with session().get(url, stream=True, timeout=REQUEST_TIMEOUT, allow_redirects=True) as r:
             r.raise_for_status()
-            length = r.headers.get("Content-Length")
-            if length and length.isdigit() and int(length) > MAX_DOWNLOAD_BYTES:
-                raise TooLarge(int(length), known=True)
-            filename = filename_from_disposition(r.headers.get("Content-Disposition"))
+            disposition = r.headers.get("Content-Disposition")
+            declared = _content_length(r.headers)
+            if declared is not None and declared > max_bytes:
+                raise TooLarge(declared, max_bytes, exact=True)
             for chunk in r.iter_content(chunk_size=CHUNK):
                 if not chunk:
                     continue
+                size += len(chunk)
+                if size > max_bytes:
+                    raise TooLarge(max_bytes, max_bytes, exact=False)
                 tmp.write(chunk)
                 h.update(chunk)
-                size += len(chunk)
-                if size > MAX_DOWNLOAD_BYTES:
-                    raise TooLarge(size, known=False)
         tmp.close()
-        return tmp.name, h.hexdigest(), size, filename
+        return tmp.name, h.hexdigest(), size, disposition
     except Exception:
         tmp.close()
         try:
@@ -172,7 +217,7 @@ def _mark_deferred_large(conn, row_id, err):
                    last_error = :err
              WHERE id = :id
         """),
-        {"id": row_id, "size": err.size if err.known else None, "err": str(err)},
+        {"id": row_id, "size": err.size if err.exact else None, "err": str(err)[:4000]},
     )
 
 
@@ -253,7 +298,7 @@ def process_one(engine, s3, bucket):
 
     try:
         log.info("downloading %s", url)
-        path, checksum, size, filename = _stream_to_temp(url)
+        path, checksum, size, disposition = _stream_to_temp(url)
         try:
             with engine.begin() as conn:
                 existing = _existing_by_checksum(conn, checksum)
@@ -261,7 +306,7 @@ def process_one(engine, s3, bucket):
                 storage_key = existing[0]
                 log.info("dedup hit for %s -> %s", url, storage_key)
             else:
-                basename = _pick_basename(url, filename)
+                basename = _pick_basename(url, file_type, disposition)
                 storage_key = f"ngmdb/{page_id}/{checksum}/{basename}"
                 _upload(s3, bucket, storage_key, path)
                 log.info("uploaded s3://%s/%s (%d bytes)", bucket, storage_key, size)
