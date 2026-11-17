@@ -112,6 +112,15 @@ def _maybe_unzip(path: Path, workdir: Path) -> Path:
     out.mkdir()
     with zipfile.ZipFile(path) as zf:
         zf.extractall(out)
+    # Some packages nest the real archive one level down (Alaska DGGS
+    # `*_fed_gems.zip` wraps `*_gems_db_pkg.zip` next to metadata). Expand
+    # inner zips in place, but only one level.
+    for inner in sorted(out.rglob("*.zip")):
+        if inner.is_file():
+            dest = inner.with_name(inner.stem + "_unz")
+            dest.mkdir(exist_ok=True)
+            with zipfile.ZipFile(inner) as zf:
+                zf.extractall(dest)
     return out
 
 

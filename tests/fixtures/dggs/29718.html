@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta http-equiv="x-ua-compatible" content="IE=edge">
+		<meta name="viewport" content="width=device-width,initial-scale=1">
+		<title>PR 123 - Geology of Kasatochi volcano, Aleutian Islands, Alaska</title>
+		<meta name="viewport" content="width=device-width, initial-scale=1.0">
+		<link rel="stylesheet" href="//dggs.alaska.gov/template/css/apptmpl-responsive.css">
+		<link rel="stylesheet" href="//dggs.alaska.gov/template/css/dggs-extra.css">
+		<link rel="stylesheet" href="../js/leaflet.css"><link rel="stylesheet" href="../js/leaflet.mouseposition.css"><link rel="stylesheet" href="../css/footprint.css"></head>
+	<body onload="init()">
+		<div class="soa-tmpl-topbar">
+			<div class="soa-tmpl-topbar-container">
+				<a class="soa-tmpl-topbar-logo" href="http://alaska.gov/"><img src="img/soa-logo.png" alt="State of Alaska"></a>
+				<div class="soa-tmpl-topbar-tray">
+					<a href="https://my.alaska.gov/">myAlaska</a>
+					<a href="http://alaska.gov/akdir1.html">Departments</a>
+					<a href="http://alaska.gov/employeeHome.html">State Employees</a>
+				</div>
+				<div class="soa-tmpl-topbar-sm-tray">
+					<a href="#soa-tmpl-footer">Statewide Links</a>
+				</div>
+			</div>
+		</div>
+		<div class="soa-tmpl-content-header">
+			<div class="soa-tmpl-title">
+				<a href="//dggs.alaska.gov"><img class="soa-tmpl-title-seal" src="img/dggs-seal.png" alt="DGGS"></a> <!-- need alt attribute here -->
+				<div class="soa-tmpl-title-minor">
+					<a href="//dggs.alaska.gov">Department of Natural Resources</a>
+				</div>
+				<div class="soa-tmpl-title-major">
+					<a href="//dggs.alaska.gov">GEOLOGICAL &amp; GEOPHYSICAL SURVEYS</a>
+				</div>
+			</div>
+			<div class="soa-tmpl-search">
+				<form method="get" action="https://google.com/search">
+					<input type="hidden" name="sitesearch" value="http://dggs.alaska.gov">
+					<input class="soa-tmpl-search-text" type="text" name="q" id="soa-search" size="17" placeholder="Search DGGS...">
+					<input class="soa-tmpl-search-submit" type="submit" name="soa-search-submit" value="Search">
+				</form>
+			</div>
+			<div style="clear:both"></div>
+		</div>
+
+		<div class="soa-tmpl-menu">
+			<ul>
+				<li><a href="/index.html">HOME</a></li>
+				<li><a href="/popular-geology/index.html">POPULAR GEOLOGY</a>
+					<ul>
+						<li><a href="/popular-geology/alaska.html">Geology of Alaska</a></li>
+						<li><a href="/popular-geology/oil-gas.html">Oil &amp; Gas</a></li>
+						<li><a href="/popular-geology/rocks-minerals.html">Rocks &amp; Minerals</a></li>
+						<li><a href="/popular-geology/flooding-landslides.html">Flooding &amp; Landslides </a></li>
+						<li><a href="/popular-geology/volcanoes-glaciers.html">Volcanoes &amp; Glaciers</a></li>
+						<li><a href="/popular-geology/climate-change.html">Climate Change</a></li>
+						<li><a href="/popular-geology/earthquakes-tsunamis.html">Earthquakes &amp; Tsunamis</a></li>
+						<li><a href="/popular-geology/fossils-dinosaurs.html">Fossils &amp; Dinosaurs</a></li>
+						<li><a href="/popular-geology/roadside-geology.html">Roadside Geology</a></li>
+						<li><a href="/popular-geology/kids/index.html">Kids Rock</a></li>
+					</ul>
+				</li>
+				<li><a href="/maps-data/index.html">MAPS &amp; DATA</a>
+					<ul>
+						<li><a href="/maps-data/interactive-maps.html">Interactive Maps</a></li>
+						<li><a href="/pubs/keyword/alaska-statewide-maps">Alaska Maps</a></li>
+						<li><a href="http://maps.dggs.alaska.gov/mapindex">Geologic Map Search</a></li>
+						<li><a href="/geophysics/get-data.html">Geophysics</a></li>
+						<li><a href="//maps.dggs.alaska.gov/geochem">Geochemistry</a></li>
+						<li><a href="//geoportal.dggs.dnr.alaska.gov/portal/home/">Geoportal</a></li>
+						<li><a href="/climatehazards/weatherstations/">Weather Stations</a></li>
+					</ul>
+				</li>
+				<li><a href="/pubs">PUBLICATIONS</a>
+					<ul>
+						<li><a href="/pubs">Search Publications</a></li>
+						<li><a href="/pubs/newreports">New Releases</a></li>
+						<li><a href="/pubs/sales">Sales</a></li>
+						<li><a href="/pubs/keyword/theses-and-dissertations">Theses &amp; Dissertations</a></li>
+						<!--<li><a href="http://maps.dggs.alaska.gov/agdi">Unpublished Info</a></li>-->
+					</ul>
+				</li>
+				<li><a href="/gmc/index.html">GEOLOGIC MATERIALS CENTER</a>
+					<ul>
+						<li><a href="/gmc/index.html">General Information</a></li>
+						<li><a href="//maps.dggs.alaska.gov/gmc/">Inventory</a></li>
+						<li><a href="/gmc/seismic-order.html">Seismic &amp; Well Data</a></li>
+						<li><a href="/gmc/access-samples.html">Access Samples</a></li>
+						<li><a href="/gmc/research-publications.html">Research &amp; Publications</a></li>
+						<li><a href="/gmc/community-education.html">Community &amp; Education</a></li>
+						<li><a href="/gmc/donations.html">Geologic Donations</a></li>
+					</ul>
+				</li>
+				<li><a href="/links/index.html">LINKS</a>
+					<ul>
+						<li><a href="//avo.alaska.edu/">Alaska Volcano Observatory</a></li>
+						<li><a href="/ago/index.html">Alaska Geospatial Office</a></li>
+						<li><a href="//seismic.alaska.gov/">Alaska Seismic Hazards Safety Commission</a></li>
+					</ul>
+				</li>
+				<li><a href="/about-us/organization.html">ABOUT US</a>
+					<ul>
+						<li><a href="/about-us/statutes-mission.html">Statutes &amp; Mission</a></li>
+						<li><a href="/about-us/organization.html">Organization</a></li>
+						<li><a href="/pubs/series/dggs/annual-report">Annual Reports</a></li>
+						<li><a href="/about-us/staff-directory.html">Staff Directory</a></li>
+						<li><a href="/about-us/employment.html">Employment</a></li>
+						<li><a href="/about-us/in-the-news.html">DGGS in the News</a></li>
+						<li><a href="/about-us/contact.html">Contact Us</a></li>
+						<li><a href="/about-us/faq.html">FAQ</a></li>
+					</ul>
+				</li>
+			</ul>
+		</div>
+		<div class="soa-tmpl-content">
+			<div class="soa-tmpl-breadcrumb">
+				<a href="http://alaska.gov">
+					<span class="soa-tmpl-breadcrumb-lg">State of Alaska</span>
+					<span class="soa-tmpl-breadcrumb-sm">Alaska</span>
+				</a> /
+				<a href="http://dnr.alaska.gov">
+					<span class="soa-tmpl-breadcrumb-lg">Natural Resources</span>
+					<span class="soa-tmpl-breadcrumb-sm">DNR</span>
+				</a> /
+				<a href="//dggs.alaska.gov">
+					<span class="soa-tmpl-breadcrumb-lg">Geological &amp; Geophysical Surveys</span>
+					<span class="soa-tmpl-breadcrumb-sm">DGGS</span>
+				</a>
+				 / <a href='/pubs'><span class='soa-tmpl-breadcrumb-lg'>Publications</span><span class='soa-tmpl-breadcrumb-sm'>Pubs</span></a> / <a href='#'><span class='soa-tmpl-breadcrumb-lg'>PR 123</span><span class='soa-tmpl-breadcrumb-sm'>PR 123</span></a></div><h1>DGGS&nbsp;PR 123 - Geology of Kasatochi volcano, Aleutian Islands, Alaska</h1>
+	<div class="soa-tmpl-container">
+	<a id="top"></a>
+<!-- thumbnails -->
+<div class="dggs-fig-align-right">
+				<img src="//dggs.alaska.gov/webpubs/dggs/pr/thumbnails/pr123_423x400.jpg " alt="PR 123 thumbnail">
+			</div>
+		<!-- details -->
+		<ul class="dggs-details-list">
+			<li><h3>Title:</h3>Geology of Kasatochi volcano, Aleutian Islands, Alaska</li>
+			<li><h3>Authors:</h3>Nye, C.J., Scott, W.E., Neill, O.K., Waythomas, C.F., Cameron, C.E., and Calvert, A.T.</li>
+			<li><h3>Publication Date:</h3>Jul 2017</li>
+			<li><h3>Publisher:</h3>Alaska Division of Geological & Geophysical Surveys&nbsp;</li>
+			<li><h3>Publication Number:</h3>Professional Report 123</li><li><h3>Print Price:</h3>$25.00</li><li><h3>Ordering Info:</h3>
+					Download below for free or see our <a href="/pubs/sales">publication sales page</a> to order a hard copy.
+				</li>
+			<li><h3>Quadrangle(s):</h3>Atka</li><!--  project -->
+			<li><h3>Related project(s):</h3>
+				<a href="/pubs/project/751">Kasatochi</a></li>
+			<!--  supersedes -->
+			<!--  stations/samples -->
+			<li><h3>Citation ID:</h3>29718</li>
+		</ul><!--  end publication details -->
+	<h2>Bibliographic Reference</h2>
+		<p>Nye, C.J., Scott, W.E., Neill, O.K., Waythomas, C.F., Cameron, C.E., and Calvert, A.T., 2017, Geology of Kasatochi volcano, Aleutian Islands, Alaska: Alaska Division of Geological & Geophysical Surveys Professional Report 123, 127 p., 1 sheet, scale 1:5,000. <a href="https://doi.org/10.14509/29718">https://doi.org/10.14509/29718</a></p>
+	<h2>Publication Products</h2>
+		<ul class="dggs-details-list">
+	<!--  outsideUrlLink-->
+	<!--  supersedes -->
+		<!-- larger works -->
+		<!-- reports and zips  -->
+		<li>
+				<h3><img class="pubs-product-icon" src="img/report.png" alt="Report">Report Information</h3>
+				<ul class="dggs-details-list">
+				<li><a title="pr123.pdf (archived)" href="//dggs.alaska.gov/webpubs/dggs/pr/text/pr123.pdf">pr123.pdf</a> (72.0&nbsp;M) (archived)</li>
+				</ul>
+			</li>
+			<!-- interactive maps -->
+		<!-- supplemental files -->
+		<!--  links -->
+		<!-- disks -->
+		<!-- gis service -->
+		<!-- metadata -->
+		<!-- smaller Works -->
+		<!-- map/oversized items -->
+		<li>
+				<h3><img class="pubs-product-icon" src="img/maps.png" alt="Maps &amp; Other Oversized Sheets">Maps &amp; Other Oversized Sheets</h3>
+				<ul class="dggs-details-list">
+				<li><a id="1"></a><a title="pr123_sh001.pdf (archived)" href="//dggs.alaska.gov/webpubs/dggs/pr/oversized/pr123_sh001.pdf">Sheet 1, Geologic map of Kasatochi volcano, scale 1:5,000</a>  (45.0 M) (archived)</li>
+				</ul>
+			</li>
+		<!-- digital geospatial data -->
+		<script type="text/javascript" src="/pubs/js/pubs.js"></script>
+			<li><a id="0"></a><a id="digitaldata"></a>
+				<h2><img class="pubs-product-icon" src="img/digital-data.png" alt="Geospatial and Analytical Data">Geospatial &amp; Analytical Data</h2>
+				<p>These data products comply with our published <a href="https://dggs.alaska.gov/pubs/id/30669">AK GeMS standard</a>. Download the ak_gems_db product to receive the full AK GeMS database and associated files. Download the gems_db (a.k.a. fed_gems_db) product to receive the data converted into the <a href="https://pubs.er.usgs.gov/publication/tm11B10">GeMS standard</a> published by the USGS. Download the gems_shp (a.k.a. fed_gems_shp) product to receive simple shapefile representations of the data. For further information see the <a href="https://dggs.alaska.gov/pubs/project/1607">AK GeMS Database Project Page</a>.</p>
+				<table class="pubs-data-download">
+				<tr>
+						<th scope="col"><a id="4228"></a>Geology of Kasatochi volcano digital data supplement</th>
+						<th scope="col">Data File Format</th>
+						<th scope="col">File Size</th>
+						<th scope="col">Info</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/pr123_E1_full_resolution_panoramas.zip">Download pr123_E1_full_resolution_panoramas</a></td>
+						<td>Image files</td>
+						<td>1.1 G</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/PR123-data-supplement.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=4689">Read me</a></td>
+					  </tr>
+					<tr>
+						<td><a href="/webpubs/data/pr123_E3_sample_metadata.zip">Download pr123_E3_sample_metadata</a></td>
+						<td>ASCII tabular files</td>
+						<td>71.2 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/PR123-data-supplement.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=4690">Read me</a></td>
+					  </tr>
+					<tr>
+						<td><a href="/webpubs/data/pr123_E5_whole_rock_compositions.zip">Download pr123_E5_whole_rock_compositions</a></td>
+						<td>ASCII tabular files</td>
+						<td>102.4 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/PR123-data-supplement.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=4691">Read me</a></td>
+					  </tr>
+					<tr>
+						<td><a href="/webpubs/data/pr123_E6_modal_data.zip">Download pr123_E6_modal_data</a></td>
+						<td>ASCII tabular files</td>
+						<td>58.1 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/PR123-data-supplement.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=4692">Read me</a></td>
+					  </tr>
+					<tr>
+						<td><a href="/webpubs/data/pr123_E7_photomicrographs.zip">Download pr123_E7_photomicrographs</a></td>
+						<td>Image files</td>
+						<td>969.3 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/PR123-data-supplement.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=4693">Read me</a></td>
+					  </tr>
+					<tr>
+						<td><a href="/webpubs/data/pr123_E8_microprobe_data.zip">Download pr123_E8_microprobe_data</a></td>
+						<td>ASCII tabular files</td>
+						<td>1.9 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/PR123-data-supplement.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=4694">Read me</a></td>
+					  </tr>
+					<tr>
+						<td><a href="/webpubs/data/pr123_E9_componentry_08j.zip">Download pr123_E9_componentry_08j</a></td>
+						<td>ASCII tabular files</td>
+						<td>50.0 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/PR123-data-supplement.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=4695">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4803"></a>Geology of Kasatochi volcano, Aleutian Islands, Alaska</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/pr123_kasatochi_ak_gems_db_pkg.zip">Download pr123_kasatochi_ak_gems_db_pkg</a></td>
+						<td>Database files</td>
+						<td>13.6 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/PR123.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5996">Read me</a></td>
+					  </tr>
+					<tr>
+						<td><a href="/webpubs/data/pr123_kasatochi_gems_db_pkg.zip">Download pr123_kasatochi_gems_db_pkg</a></td>
+						<td>Database files</td>
+						<td>13.2 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/PR123.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5997">Read me</a></td>
+					  </tr>
+					<tr>
+						<td><a href="/webpubs/data/pr123_kasatochi_gems_shapefile_pkg.zip">Download pr123_kasatochi_gems_shapefile_pkg</a></td>
+						<td>Shapefile</td>
+						<td>2.0 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/PR123.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5998">Read me</a></td>
+					  </tr>
+					</table>
+			</li>
+		</ul><!--  end ul for publication products -->
+		<h2>Keywords</h2>
+		<p>Active Volcanoes; Age Dates; Alder Creek; Aleutian Arc; Aleutian Islands; Alluvial Deposits; Analyses; Analyses and Sampling; Attonock Mount; Baker Creek; Basalt; Bear Creek; Beaver Creek; Bedrock; Bedrock Geology; Big Beaver Creek; Black Creek; Boston Creek; Boulder Creek; Bridge Creek; Butte Creek; Caldera; Canyon Creek; Chemistry; Clearwater Creek; Colluvium; Colorado Creek; Colorado Creek Mine; Cottonwood Creek; Creston Creek; Cripple Creek; Cripple Creek Mountains; Dolomite Creek; Dominion Creek; Dyckman Mountain; Eden Creek; Erosion; Fan; Figure Creek; Fire Creek; Flat Creek; Folger Creek; Fossil Mountain; GeMS DB L3 Compliant; GeMS DB v1pt1; Geochemical Data; Geochemistry; Geochronology; Geologic; Geologic Hazards; Geologic Map; Geological Process; Geology; Geomorphology; geoscientificInformation; Graham Creek; Granite Creek; Hardscrabble Creek; Hazards; Historic Eruption; Hosmer Creek; Idaho Creek; Igneous; Innoko Mining District; Johns Creek; Jones Creek; Kasatochi; Kimbley Creek; King Creek; Kinger Creek; Lava Flow; Limestone Mountain; Lind Creek; Lone Indian Mountain; Lynx Creek; Marten Creek; McGrath Mining District; Meadow Creek; Medicine Creek; Mineralogy; Montana Creek; Mystery Creek; Mystery Mountains; Novi Mountain; Nowitna River; Page Mountain; Paradise Pass; Pass Creek; Petrographic; Petrography; Petrology; Pumice; Pyroclastics; Quartz Creek; Rockfall; Rocks; Ruby Mining District; Rungun Creek; Sample Location; Scow Harry Creek; Sethkokna River; Shellman Creek; Shepherd Creek; Shepherd Mountains; Shorty Creek; Sischu Creek; Sischu Mountains; Slope Instability; Slump; Soda Creek; Soils; Stone Creek; Stone Mountain; Submarine Creek; Sulukna River; Sunshine Mountains; Surface; Surficial; Susulatna Hills; Susulatna River; Talus; Telsitna River; Tephra; Titna River; Topography; Ultramafic; Uplift; Volcanic; Volcanic Ash; Volcanic Eruption; Volcanic Rocks; Volcaniclastics; Volcanoes; Volcanology; Von Frank Creek; Von Frank Mountain; Washington Creek; Whirlpool Creek; Whirlwind Creek; Whirlwind Ridge; White Mountain Creek; Wyoming Creek</p>
+		<p><a href="#top">Top of Page</a></p>
+	</div>
+<div class="soa-tmpl-clear"></div> 
+		</div> <!-- close div soa-tmpl-content  -->
+		<div id="soa-tmpl-content-footer" class="soa-tmpl-content-footer">
+			<div class="soa-tmpl-content-footer-left">
+				<div class="soa-tmpl-content-footer-social">
+					<a href="http://www.facebook.com/AKDGGS">
+						<img alt="DGGS on Facebook" src="img/facebook.png">
+					</a>
+					<a href="http://feeds.feedburner.com/DggsNews">
+						<img alt="DGGS RSS Feed" src="img/rss.png">
+					</a>
+				</div>
+				<div class="soa-tmpl-content-footer-links">
+					<a href="//dnr.alaska.gov/shared/notices/accessibility.htm">Accessibility</a>
+					<a href="//dnr.alaska.gov/shared/notices/privacy.htm">Privacy</a>
+					<a href="//dnr.alaska.gov/shared/notices/copyright.htm">Copyright</a>
+				</div>
+			</div><!-- TODO: will want content footer center, these will be links to the individual sections -->
+			<div class="soa-tmpl-content-footer-right">
+				<div class="soa-tmpl-content-footer-address-head">
+					Alaska Division of Geological &amp; Geophysical Surveys
+				</div>
+				<div>3354 College Road</div>
+				<div>Fairbanks, Alaska 99709</div>
+				<div>Phone: (907) 451-5000</div>
+				<div>Fax: (907) 451-5050</div>
+				<div>Email: <a href="mailto:dggspubs@alaska.gov">dggspubs@alaska.gov</a></div>
+			</div>
+		</div>
+		<div class="soa-tmpl-tail">
+			<div class="soa-tmpl-tail-links">
+				<a href="//alaska.gov/">State of Alaska</a>
+				<a href="//my.alaska.gov/">myAlaska</a>
+				<a href="//alaska.gov/akdir1.html">Departments</a>
+				<a href="//alaska.gov/employeeHome.html">State Employees</a>
+			</div>
+			Copyright &copy; 2026 &middot;
+			<a href="//alaska.gov">State of Alaska</a> &middot;
+			<a href="//dggs.alaska.gov">Division of Geological &amp; Geophysical Surveys</a> &middot;
+			<a href="mailto:dnr.dggs.webapps@alaska.gov">Webmaster</a>
+		</div>
+	</body>
+</html>
