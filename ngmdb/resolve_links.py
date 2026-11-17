@@ -27,6 +27,7 @@ from ngmdb.resolvers.arcgis_item import ArcGISItemResolver
 from ngmdb.resolvers.arcgis_rest import ArcGISRestResolver
 from ngmdb.resolvers.azgs import AZGSResolver
 from ngmdb.resolvers.base import Unobtainable
+from ngmdb.resolvers.box import BoxSharedLinkResolver
 from ngmdb.resolvers.catalog import SeedRecord
 from ngmdb.resolvers.cgs import CGSCatalogResolver, CGSDocumentResolver
 from ngmdb.resolvers.direct_file import DirectFileResolver
@@ -37,6 +38,7 @@ from ngmdb.resolvers.handle import follow_handle, is_handle
 from ngmdb.resolvers.igs import IdahoResolver
 from ngmdb.resolvers.isgs import IsgsResolver
 from ngmdb.resolvers.kgs import KgsResolver
+from ngmdb.resolvers.lgs_index import LgsIndexResolver
 from ngmdb.resolvers.mdeq import MDEQResolver
 from ngmdb.resolvers.mgs import MGSQuadrangleCatalogResolver
 from ngmdb.resolvers.nbmg import NbmgResolver
@@ -88,6 +90,9 @@ RESOLVERS = [
     SdgsResolver(),
     IsgsResolver(),
     VermontResolver(),
+    # Dead lsu.edu/lgs/maps/*.pdf|zip links; must precede DirectFileResolver.
+    LgsIndexResolver(),
+    BoxSharedLinkResolver(),
     DirectFileResolver(),
     GenericHtmlResolver(),
 ]
