@@ -21,6 +21,7 @@ from ngmdb.resolvers.azgs import AZGSResolver
 from ngmdb.resolvers.direct_file import DirectFileResolver
 from ngmdb.resolvers.generic_html import GenericHtmlResolver
 from ngmdb.resolvers.handle import follow_handle, is_handle
+from ngmdb.resolvers.igs import IdahoResolver
 from ngmdb.resolvers.sciencebase import ScienceBaseResolver
 
 
@@ -38,6 +39,7 @@ RESOLVERS = [
     ArcGISRestResolver(),
     ScienceBaseResolver(),
     AZGSResolver(),
+    IdahoResolver(),
     DirectFileResolver(),
     GenericHtmlResolver(),
 ]
