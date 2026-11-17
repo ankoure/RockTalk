@@ -174,6 +174,21 @@ ALTER TABLE FileReference
     ADD CONSTRAINT fk_filereference_page FOREIGN KEY (source_page_id) REFERENCES Page(id) ON DELETE CASCADE;
 
 -- ==========================
+-- dataset_file View
+-- Dataset.source_page_id is the seed (fact) page; FileReference rows hang off
+-- the *destination* pages the seed links to. Siblings (PDF + GIS zip of one
+-- publication) share a dataset_id here, not a FileReference source_page_id.
+-- ==========================
+CREATE VIEW dataset_file AS
+SELECT d.id          AS dataset_id,
+       fr.id         AS filereference_id,
+       l.id          AS via_link_id,
+       l.anchor_text AS anchor_text
+  FROM Dataset d
+  JOIN Link l           ON l.source_page_id = d.source_page_id
+  JOIN FileReference fr ON fr.source_page_id = l.destination_page_id;
+
+-- ==========================
 -- Completed Schema
 -- ==========================
 COMMENT ON TABLE CrawlRun IS 'Logs each individual crawl session';
@@ -183,3 +198,4 @@ COMMENT ON TABLE Link IS 'Represents relationships between pages as graph edges'
 COMMENT ON TABLE Metadata IS 'Stores key-value metadata for each page';
 COMMENT ON TABLE FileReference IS 'Tracks links pointing to external files';
 COMMENT ON TABLE Dataset IS 'Catalog of ingestable geospatial datasets derived from Page/FileReference';
+COMMENT ON VIEW dataset_file IS 'Dataset -> FileReference via seed page -> Link -> destination page';
