@@ -22,6 +22,23 @@ class FileCandidate:
     resolver: str = ""
 
 
+class Unobtainable(Exception):
+    """The destination is understood but yields no downloadable file.
+
+    Unlike a generic failure (network error, parse bug), this is a final
+    answer: a store page with a price, a removed item, a login wall.
+    `status` uses the vocabulary proposed in issue #9 (`paywalled`,
+    `dead_link`, `login_required`, ...). `evidence` is a short string
+    showing why, e.g. the price shown on the page.
+    """
+
+    def __init__(self, status: str, reason: str, evidence_url: Optional[str] = None):
+        super().__init__(f"{status}: {reason}")
+        self.status = status
+        self.reason = reason
+        self.evidence_url = evidence_url
+
+
 class Resolver:
     name: str = ""
 
