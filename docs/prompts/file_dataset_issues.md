@@ -21,7 +21,7 @@ For each NGMDB publication I want:
 
 Use **USGS GeMS** as the reference target. Its `DescriptionOfMapUnits` (DMU) table has MapUnit, Name, FullName, Age, Description, HierarchyKey, Label, Symbol, GeoMaterial, GeoMaterialConfidence and DescriptionSourceID, and `MapUnitPolys.MapUnit` is the join key. Newer state datasets are often already GeMS, so they come almost for free. Older ones (NCGMP09, legacy ARC/INFO coverages with `PTYPE`, state-specific schemas) need a crosswalk.
 
-**My working hypothesis:** many GIS downloads will have geometry and a unit code, while the descriptions live elsewhere. That could be a PDF (the map sheet's legend or DMU column, or a separate pamphlet), the FGDC metadata XML (enumerated domains `edomv`/`edomvd`), or a non-spatial lookup table in the archive. The PDF and the GIS zip for one publication are siblings: both become `filereference` rows with the same `source_page_id`. That shared ID is how a description source gets tied to its geometry.
+**My working hypothesis:** many GIS downloads will have geometry and a unit code, while the descriptions live elsewhere. That could be a PDF (the map sheet's legend or DMU column, or a separate pamphlet), the FGDC metadata XML (enumerated domains `edomv`/`edomvd`), or a non-spatial lookup table in the archive. The PDF and the GIS zip for one publication are siblings. They are tied together through the **seed page**, not through `filereference.source_page_id`: when the fact page links each file directly, each one is its own destination page with its own `source_page_id`. Use the `dataset_file` view (`seed page → link → destination page → filereference`) to find siblings; files that share a `dataset_id` there are siblings.
 
 ## Read these first
 
@@ -172,7 +172,7 @@ These cut across sources. Each one needs: problem, proposed approach, the files 
    - Look for ARC/INFO lookup tables.
    - Join to the unit codes found in the features.
 4. **Extract the description of map units from PDFs and scans (map sheet legends and pamphlets).** Approach to propose:
-   - Find the sibling PDF through the shared `source_page_id`.
+   - Find the sibling PDF through the `dataset_file` view (same `dataset_id`).
    - Read the text layer first (PyMuPDF/pdfplumber, layout-aware, because DMU columns are usually multi-column).
    - **Use the set of unit codes from the vector data as anchors** to segment the text into per-unit blocks. That gives a closed vocabulary to search for and a built-in validation check.
    - OCR fallback (ocrmypdf/Tesseract) for scanned sheets, including the 15 `snr.unl.edu` JPG map scans.
