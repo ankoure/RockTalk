@@ -35,6 +35,7 @@ from ngmdb.resolvers.fgs import FgsResolver
 from ngmdb.resolvers.generic_html import GenericHtmlResolver
 from ngmdb.resolvers.handle import follow_handle, is_handle
 from ngmdb.resolvers.igs import IdahoResolver
+from ngmdb.resolvers.isgs import IsgsResolver
 from ngmdb.resolvers.kgs import KgsResolver
 from ngmdb.resolvers.mdeq import MDEQResolver
 from ngmdb.resolvers.mgs import MGSQuadrangleCatalogResolver
@@ -84,6 +85,7 @@ RESOLVERS = [
     FgsResolver(),
     # Dead www.sdgs.usd.edu links -> sddenr.net; must precede DirectFile.
     SdgsResolver(),
+    IsgsResolver(),
     DirectFileResolver(),
     GenericHtmlResolver(),
 ]
