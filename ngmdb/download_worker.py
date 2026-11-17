@@ -12,6 +12,7 @@ lands — see plan step 8.
 import hashlib
 import logging
 import os
+import re
 import tempfile
 from datetime import datetime, timezone
 from urllib.parse import urlparse
@@ -34,18 +35,44 @@ REQUEST_TIMEOUT = (15, 120)  # (connect, read) seconds
 MAX_ATTEMPTS = 3
 
 
-def _pick_basename(url: str) -> str:
-    name = os.path.basename(urlparse(url).path) or "download.bin"
+_EXT_RE = re.compile(r"^[a-z0-9]+(?:\.[a-z0-9]+)?$")
+_DISPOSITION_RE = re.compile(r'filename\*?=(?:UTF-8\'\')?"?([^";]+)"?', re.IGNORECASE)
+
+
+def _disposition_filename(header):
+    """File name from a Content-Disposition header, or None."""
+    m = _DISPOSITION_RE.search(header or "")
+    if not m:
+        return None
+    name = os.path.basename(m.group(1).strip().replace("\\", "/"))
+    return name or None
+
+
+def _pick_basename(url: str, file_type=None, disposition=None) -> str:
+    """Object name for the S3 key.
+
+    Prefers the server's Content-Disposition name. Otherwise uses the URL
+    basename and, when that has no extension (ArcGIS `/items/<id>/data`),
+    appends the resolver's file_type, so the ingester's suffix checks
+    (`.zip` -> unzip) still work.
+    """
+    name = _disposition_filename(disposition)
+    if not name:
+        name = os.path.basename(urlparse(url).path) or "download"
+        if "." not in name and file_type and _EXT_RE.match(file_type):
+            name = f"{name}.{file_type}"
     return name[:255]
 
 
 def _stream_to_temp(url: str):
+    """Download to a temp file. Returns (path, sha256, size, content_disposition)."""
     h = hashlib.sha256()
     size = 0
     tmp = tempfile.NamedTemporaryFile(delete=False)
     try:
         with requests.get(url, stream=True, timeout=REQUEST_TIMEOUT, allow_redirects=True) as r:
             r.raise_for_status()
+            disposition = r.headers.get("Content-Disposition")
             for chunk in r.iter_content(chunk_size=CHUNK):
                 if not chunk:
                     continue
@@ -53,7 +80,7 @@ def _stream_to_temp(url: str):
                 h.update(chunk)
                 size += len(chunk)
         tmp.close()
-        return tmp.name, h.hexdigest(), size
+        return tmp.name, h.hexdigest(), size, disposition
     except Exception:
         tmp.close()
         try:
@@ -214,7 +241,7 @@ def process_one(engine, s3, bucket):
 
     try:
         log.info("downloading %s", url)
-        path, checksum, size = _stream_to_temp(url)
+        path, checksum, size, disposition = _stream_to_temp(url)
         try:
             with engine.begin() as conn:
                 existing = _existing_by_checksum(conn, checksum)
@@ -222,7 +249,7 @@ def process_one(engine, s3, bucket):
                 storage_key = existing[0]
                 log.info("dedup hit for %s -> %s", url, storage_key)
             else:
-                basename = _pick_basename(url)
+                basename = _pick_basename(url, file_type, disposition)
                 storage_key = f"ngmdb/{page_id}/{checksum}/{basename}"
                 _upload(s3, bucket, storage_key, path)
                 log.info("uploaded s3://%s/%s (%d bytes)", bucket, storage_key, size)
