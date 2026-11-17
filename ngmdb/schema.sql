@@ -300,12 +300,34 @@ CREATE TABLE map_unit (
         CHECK (unit_kind IN ('geologic', 'hydrostratigraphic')),
 
     created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+
+    -- Harmonised lithology and age (issue #12, migrations/011_harmonize_map_unit.sql),
+    -- filled by harmonize_units.py; 'manual' rows are never overwritten.
+    geomaterial_std TEXT,                -- GeMS GeoMaterialDict term
+    geomaterial_std_hkey VARCHAR(32),
+    geomaterial_method VARCHAR(16)
+        CHECK (geomaterial_method IN ('source', 'rule', 'llm', 'manual')),
+    geomaterial_score REAL CHECK (geomaterial_score BETWEEN 0 AND 1),
+    geomaterial_evidence TEXT,
+    age_max_ma DOUBLE PRECISION,         -- oldest bound, Ma (ICS chart)
+    age_min_ma DOUBLE PRECISION,         -- youngest bound, Ma
+    age_max_name VARCHAR(64),
+    age_min_name VARCHAR(64),
+    age_method VARCHAR(16)
+        CHECK (age_method IN ('source', 'rule', 'llm', 'manual')),
+    age_score REAL CHECK (age_score BETWEEN 0 AND 1),
+    age_evidence TEXT,
+    harmonized_at TIMESTAMP,
+    CONSTRAINT map_unit_age_order_check
+        CHECK (age_min_ma IS NULL OR age_max_ma IS NULL OR age_min_ma <= age_max_ma)
 );
 
 CREATE UNIQUE INDEX idx_map_unit_dataset_code_source
     ON map_unit(dataset_id, unit_code_norm, description_source);
 CREATE INDEX idx_map_unit_dataset ON map_unit(dataset_id);
+CREATE INDEX idx_map_unit_geomaterial_std ON map_unit(geomaterial_std);
+CREATE INDEX idx_map_unit_age ON map_unit(age_max_ma, age_min_ma);
 
 -- One description per (dataset, unit), by source priority. Headings excluded.
 CREATE VIEW map_unit_best AS
