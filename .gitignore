@@ -180,3 +180,6 @@ poetry.toml
 pyrightconfig.json
 
 # End of https://www.toptal.com/developers/gitignore/api/python!tests/fixtures/*.htm
+
+# Saved landing pages used as test fixtures
+!tests/fixtures/**/*.html
