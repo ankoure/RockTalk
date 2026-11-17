@@ -1,4 +1,4 @@
--- 011_archive_member.sql
+-- 013_archive_member.sql
 -- Member manifest of every downloaded archive (issue #5), so analytics can
 -- find sidecar unit descriptions (lookup CSVs, plain-text DMUs, FGDC
 -- metadata, pamphlet PDFs) without re-downloading.

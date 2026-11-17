@@ -36,7 +36,7 @@ import pandas as pd
 
 import detect_schema
 import read_dmu
-from read_dmu import normalize_unit_code
+from unit_codes import fold_unit_code, normalize_unit_code
 
 
 log = logging.getLogger(__name__)
@@ -204,6 +204,7 @@ def _unit(code_raw, *, name=None, age_text=None, description=None, geomaterial=N
              geomaterial=geomaterial, full_name=full_name)
     u["unit_code_raw"] = code_raw
     u["unit_code_norm"] = normalize_unit_code(code_raw)
+    u["unit_code_fold"] = fold_unit_code(u["unit_code_norm"])
     u["source_locator"] = locator
     return u
 

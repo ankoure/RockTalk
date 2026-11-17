@@ -51,7 +51,7 @@ Marty (98754) is in both groups. Its old-tree link is dead, and its folder is no
 
 ## Notes for downstream issues
 
-- **#4 ingest:** plain shapefiles, one polygon layer, unit column `Geology`. `tag_unit_columns.py` doesn't know `Geology` yet. Stack maps have their own shapefile.
+- **#4 ingest:** plain shapefiles, one polygon layer, unit column `Geology` (a `tag_unit_columns.py` candidate since #7). Stack maps have their own shapefile.
 - **#6 descriptions:** the `*_Geologic_Units.pdf` checked (Columbus SW) has a text layer with `<code> <name> (<age>)` headings that match the shapefile codes, including `Qap1_FC` and `Qap1_SR`. So no OCR is needed there. The `.doc` files (2005 Pine Ridge quads) need a DOC reader such as antiword/LibreOffice. Some quads have no units doc, so their legend is on the map sheet. **OCR is needed for the 7 PDF-only quads.** `Mead_Quad.pdf` (2160×2520 pt) has no text layer; `Hire_SW_Quad.pdf` has a partial, garbled one.
 - Arlington, Arlington_Stk, Valley, Valley_Stk and Fremont_East `*_Geologic_Units.pdf` all have the same size (1,764,968 B), so it's likely one shared legend. Leshara/Meadville/Richland/Mead `*_Units.pdf` are byte-for-byte the same size as their `*_Quad.pdf`. The download worker dedups by checksum.
 - **#9:** the dead `quadsearch.aspx`/`index.aspx` destinations and the digitalcommons 403 still fall to `generic_html` and log a failure on every run. They need #9's status rows. Those records still get their files through the linker or the DOI.

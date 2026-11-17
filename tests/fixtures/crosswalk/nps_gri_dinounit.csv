@@ -1,0 +1,6 @@
+GLG_SYM,GLG_NAME,AGE_TEXT,AGE_PERIOD,AGE_MIN,AGE_MAX,MJ_LITH,HELP
+Qal,Alluvium,Holocene,Quaternary,Holocene,Holocene,Alluvium,
+Qls,Landslide deposits,Holocene and Pleistocene,Quaternary,Holocene,Pleistocene,Landslide,
+Jm,Morrison Formation,Upper Jurassic,Jurassic,Late Jurassic,Late Jurassic,Mudstone,
+Jn,Navajo Sandstone,Lower Jurassic,Jurassic,Early Jurassic,Early Jurassic,Sandstone,
+Pw,Weber Sandstone,Pennsylvanian and Permian,Permian,Early Permian,Middle Pennsylvanian,Sandstone,
