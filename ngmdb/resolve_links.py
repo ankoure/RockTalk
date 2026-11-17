@@ -18,11 +18,13 @@ from sqlalchemy import create_engine, text
 
 from ngmdb.resolvers.arcgis_rest import ArcGISRestResolver
 from ngmdb.resolvers.azgs import AZGSResolver
+from ngmdb.resolvers.base import Unobtainable
 from ngmdb.resolvers.direct_file import DirectFileResolver
 from ngmdb.resolvers.generic_html import GenericHtmlResolver
 from ngmdb.resolvers.handle import follow_handle, is_handle
 from ngmdb.resolvers.nps_datastore import NpsDataStoreResolver
 from ngmdb.resolvers.sciencebase import ScienceBaseResolver
+from ngmdb.resolvers.va_energy_store import VaEnergyStoreResolver
 
 
 load_dotenv()
@@ -40,6 +42,7 @@ RESOLVERS = [
     ScienceBaseResolver(),
     AZGSResolver(),
     NpsDataStoreResolver(),
+    VaEnergyStoreResolver(),
     DirectFileResolver(),
     GenericHtmlResolver(),
 ]
@@ -107,6 +110,13 @@ def resolve_once(engine, after_id=None, batch_size=500):
                     for candidate in resolver.resolve(target_url):
                         insert_file_reference(conn, page_id, candidate)
                         inserted += 1
+                except Unobtainable as e:
+                    # A final answer, not an error. Until issue #9 adds a
+                    # status table, the log line is the record.
+                    log.info(
+                        "unobtainable [%s] via %s on %s: %s",
+                        e.status, resolver.name, target_url, e.reason,
+                    )
                 except Exception as e:
                     log.warning("resolver %s failed on %s: %s", resolver.name, target_url, e)
                 break
