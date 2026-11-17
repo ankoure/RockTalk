@@ -4,21 +4,21 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 
 ## 1. Fresh DB + env
 
-- [ ] Drop and recreate the Postgres database
-- [ ] Apply schema: `psql $CONNECTION_STRING -f ngmdb/schema.sql`
-- [ ] `pip install -r requirements.txt` in a clean venv (pyogrio/geopandas pull GDAL via wheels — confirm wheels resolve on target OS)
-- [ ] Verify env vars: `CONNECTION_STRING`, `BUCKET_NAME`, `AWS_PROFILE` (or access keys), `AWS_REGION`
+- [x] Fresh `ngmdb` schema in the `surficialgeology` database (legacy notebook tables — `ngmdb_item`, `ngmdb_item_xlink`, `crawl_metadata` — stay untouched in `public`)
+- [x] Apply schema: `psql "$CONNECTION_STRING" -f ngmdb/schema.sql` (the URL's `options=-csearch_path%3Dngmdb,public` targets the `ngmdb` schema; `schema.sql` already includes migrations 001 and 002)
+- [x] `uv sync` (creates `.venv` from `pyproject.toml` / `uv.lock`; pyogrio wheels bundle GDAL 3.12 incl. OpenFileGDB on Linux x86_64)
+- [ ] Fill in `.env` (copy `.env.example`): `CONNECTION_STRING`, `BUCKET_NAME`, `AWS_PROFILE` (or access keys), `AWS_REGION`
 
 ## 2. Repopulate upstream tables
 
-- [ ] `python ngmdb/seed_ngmdb_items.py` to fill `ngmdb_item` (the spider's seed list; ~2,386 rows)
-- [ ] `python ngmdb/run_spiders.py` to refill `page`, `link`, `metadata`
-- [ ] `python ngmdb/resolve_links.py` to turn outbound links into `filereference` rows (`status='pending'`). The spider no longer writes `filereference` itself, so this is required.
-- [ ] `python ngmdb/download_worker.py` to pull archives into S3 (`filereference.status='downloaded'`)
+- [ ] `uv run python ngmdb/seed_ngmdb_items.py` to fill `ngmdb_item` (the spider's seed list; ~2,386 rows)
+- [ ] `cd ngmdb && uv run python run_spiders.py` to refill `page`, `link`, `metadata`
+- [ ] `uv run python ngmdb/resolve_links.py` to turn outbound links into `filereference` rows (`status='pending'`). The spider no longer writes `filereference` itself, so this is required.
+- [ ] `uv run python ngmdb/download_worker.py` to pull archives into S3 (`filereference.status='downloaded'`)
 
 ## 3. Catalog backfill (step 2)
 
-- [ ] `python ngmdb/backfill_datasets.py`
+- [ ] `uv run python ngmdb/backfill_datasets.py`
 - [ ] Sanity check: `SELECT count(*), classification FROM dataset GROUP BY classification;` — expect ~2,305 rows based on prior scrape
 
 ## 4. Feature ingestion (steps 3–5) — smoke test first
@@ -27,7 +27,7 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
   - parquet written to `s3://$BUCKET/features/dataset_id=<id>/part.parquet`
   - `dataset.bbox_*` matches `ogrinfo -so` extent
   - `dataset.feature_count` matches `ogrinfo` count
-- [ ] Then run full pass: `python ngmdb/ingest_features.py`
+- [ ] Then run full pass: `uv run python ngmdb/ingest_features.py`
 - [ ] Investigate the `failed` pile — patterns likely fall into: missing CRS, corrupt zips, exotic formats, oversized files. Decide per-bucket whether to fix code or leave skipped.
 
 ### Known risks in the ingester that will surface here
@@ -38,13 +38,13 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 
 ## 5. Unit-column tagging (step 6)
 
-- [ ] `python ngmdb/tag_unit_columns.py` (auto pass)
-- [ ] `python ngmdb/tag_unit_columns.py --review` for ambiguous rows
+- [ ] `uv run python ngmdb/tag_unit_columns.py` (auto pass)
+- [ ] `uv run python ngmdb/tag_unit_columns.py --review` for ambiguous rows
 - [ ] Spot-check: pick 5 datasets, confirm `unit_column` value is actually the map unit label
 
 ## 6. API + map (steps 7–8)
 
-- [ ] `uvicorn ngmdb.api.main:app --reload`
+- [ ] `uv run uvicorn ngmdb.api.main:app --reload` (from the repo root)
 - [ ] `curl 'http://localhost:8000/report?minx=-112&miny=33&maxx=-111&maxy=34'` — expect non-empty datasets over Arizona
 - [ ] Open `/map`, draw a bbox, confirm datasets list renders and result geometries appear on the map
 - [ ] **Performance target**: 10km × 10km dense bbox, <2s cold / <1s warm. If not met:

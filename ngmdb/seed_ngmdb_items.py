@@ -14,7 +14,7 @@ omitted here.
 Idempotent: re-running refreshes the catalog fields of existing rows.
 
 Run:
-    python ngmdb/seed_ngmdb_items.py
+    uv run python ngmdb/seed_ngmdb_items.py
 """
 
 import logging
