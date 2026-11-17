@@ -46,15 +46,23 @@ VECTOR_FILE_TYPES = {
 RASTER_EXTS = {".tif", ".tiff", ".img", ".jp2", ".ecw", ".sid", ".asc", ".dem"}
 
 
-def _find_filereferences(conn, page_id):
+def _find_filereferences(conn, dataset_id):
+    """Downloaded files reachable from the dataset's seed page.
+
+    Dataset.source_page_id is the seed page, but FileReference rows are
+    attached to the destination pages it links to, so go through the
+    dataset_file view (seed page -> link -> destination page -> file).
+    """
     return conn.execute(text("""
-        SELECT id, url, storage_key, file_type, checksum
-          FROM filereference
-         WHERE source_page_id = :pid
-           AND status = 'downloaded'
-           AND storage_key IS NOT NULL
+        SELECT fr.id, fr.url, fr.storage_key, fr.file_type, fr.checksum,
+               df.anchor_text
+          FROM dataset_file df
+          JOIN filereference fr ON fr.id = df.filereference_id
+         WHERE df.dataset_id = :did
+           AND fr.status = 'downloaded'
+           AND fr.storage_key IS NOT NULL
          ORDER BY
-             CASE file_type
+             CASE fr.file_type
                  WHEN 'shapefile'    THEN 0
                  WHEN 'geopackage'   THEN 1
                  WHEN 'gpkg'         THEN 1
@@ -64,8 +72,8 @@ def _find_filereferences(conn, page_id):
                  WHEN 'arcgis_service' THEN 5
                  ELSE 9
              END,
-             file_size DESC NULLS LAST
-    """), {"pid": page_id}).mappings().all()
+             fr.file_size DESC NULLS LAST
+    """), {"did": dataset_id}).mappings().all()
 
 
 def _mark(conn, dataset_id, **fields):
@@ -181,7 +189,7 @@ def _read_all_layers(src: Path) -> gpd.GeoDataFrame:
 def process_one(engine, s3, bucket) -> bool:
     with engine.begin() as conn:
         row = conn.execute(text("""
-            SELECT id, source_page_id, attempts
+            SELECT id, attempts
               FROM dataset
              WHERE status = 'pending'
              ORDER BY created_at
@@ -190,7 +198,7 @@ def process_one(engine, s3, bucket) -> bool:
         """)).fetchone()
         if not row:
             return False
-        dataset_id, page_id, attempts = row
+        dataset_id, attempts = row
         conn.execute(text("""
             UPDATE dataset
                SET attempts = attempts + 1,
@@ -198,12 +206,12 @@ def process_one(engine, s3, bucket) -> bool:
              WHERE id = :id
         """), {"id": dataset_id})
         attempts += 1
-        refs = _find_filereferences(conn, page_id)
+        refs = _find_filereferences(conn, dataset_id)
 
     if not refs:
         with engine.begin() as conn:
             _mark(conn, dataset_id, status="skipped",
-                  last_error="no downloaded filereference rows for page",
+                  last_error="no downloaded filereference rows linked from seed page",
                   classification="other")
         log.info("skipped %s: no files", dataset_id)
         return True
