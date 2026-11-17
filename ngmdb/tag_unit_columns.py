@@ -32,7 +32,9 @@ log = logging.getLogger("tag_unit_columns")
 
 CANDIDATES_CI = {"mapunit", "unit_code", "ptype", "symbol", "unit", "unitname",
                  # NPS Geologic Resources Inventory (<park>glg layers)
-                 "glg_sym"}
+                 "glg_sym",
+                 # Vermont GS town/quad surficial (*contact* polygon layers)
+                 "lithcode"}
 
 
 def _s3_url(bucket: str, key: str) -> str:
