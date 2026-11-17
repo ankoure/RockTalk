@@ -1,0 +1,524 @@
+{
+  "_embedded" : {
+    "bundles" : [ {
+      "uuid" : "0e08f2c6-122b-4ef2-bf49-b29af358b53d",
+      "name" : "ORIGINAL",
+      "handle" : null,
+      "metadata" : {
+        "dc.title" : [ {
+          "value" : "ORIGINAL",
+          "language" : null,
+          "authority" : null,
+          "confidence" : -1,
+          "place" : 0
+        } ]
+      },
+      "type" : "bundle",
+      "uniqueType" : "core.bundle",
+      "_links" : {
+        "item" : {
+          "href" : "https://conservancy.umn.edu/server/api/core/bundles/0e08f2c6-122b-4ef2-bf49-b29af358b53d/item"
+        },
+        "bitstreams" : {
+          "href" : "https://conservancy.umn.edu/server/api/core/bundles/0e08f2c6-122b-4ef2-bf49-b29af358b53d/bitstreams"
+        },
+        "primaryBitstream" : {
+          "href" : "https://conservancy.umn.edu/server/api/core/bundles/0e08f2c6-122b-4ef2-bf49-b29af358b53d/primaryBitstream"
+        },
+        "self" : {
+          "href" : "https://conservancy.umn.edu/server/api/core/bundles/0e08f2c6-122b-4ef2-bf49-b29af358b53d"
+        }
+      },
+      "_embedded" : {
+        "bitstreams" : {
+          "_embedded" : {
+            "bitstreams" : [ {
+              "id" : "4b7e0e84-933b-4f1b-b212-a827954e6797",
+              "uuid" : "4b7e0e84-933b-4f1b-b212-a827954e6797",
+              "name" : "S1 Extras.zip",
+              "handle" : null,
+              "metadata" : {
+                "dc.description" : [ {
+                  "value" : "Supplementary Digital and GIS Files",
+                  "language" : null,
+                  "authority" : null,
+                  "confidence" : -1,
+                  "place" : 0
+                } ],
+                "dc.format" : [ {
+                  "value" : "",
+                  "language" : null,
+                  "authority" : null,
+                  "confidence" : -1,
+                  "place" : 0
+                } ],
+                "dc.source" : [ {
+                  "value" : "/dspace/assetstore/dspace-ir/upload/S1 Extras.zip",
+                  "language" : null,
+                  "authority" : null,
+                  "confidence" : -1,
+                  "place" : 0
+                } ],
+                "dc.title" : [ {
+                  "value" : "S1 Extras.zip",
+                  "language" : null,
+                  "authority" : null,
+                  "confidence" : -1,
+                  "place" : 0
+                } ]
+              },
+              "bundleName" : "ORIGINAL",
+              "sizeBytes" : 1621627,
+              "checkSum" : {
+                "checkSumAlgorithm" : "MD5",
+                "value" : "5f2aadde808df88c46e4a0142a148ae7"
+              },
+              "sequenceId" : 1,
+              "type" : "bitstream",
+              "uniqueType" : "core.bitstream",
+              "_links" : {
+                "content" : {
+                  "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/4b7e0e84-933b-4f1b-b212-a827954e6797/content"
+                },
+                "bundle" : {
+                  "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/4b7e0e84-933b-4f1b-b212-a827954e6797/bundle"
+                },
+                "accessStatus" : {
+                  "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/4b7e0e84-933b-4f1b-b212-a827954e6797/accessStatus"
+                },
+                "format" : {
+                  "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/4b7e0e84-933b-4f1b-b212-a827954e6797/format"
+                },
+                "thumbnail" : {
+                  "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/4b7e0e84-933b-4f1b-b212-a827954e6797/thumbnail"
+                },
+                "self" : {
+                  "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/4b7e0e84-933b-4f1b-b212-a827954e6797"
+                }
+              },
+              "_embedded" : {
+                "accessStatus" : {
+                  "status" : "open.access",
+                  "embargoDate" : null,
+                  "type" : "accessStatus"
+                }
+              }
+            }, {
+              "id" : "13e88427-9938-4375-9aaf-b55c97ec2cb9",
+              "uuid" : "13e88427-9938-4375-9aaf-b55c97ec2cb9",
+              "name" : "umn22618[1].pdf",
+              "handle" : null,
+              "metadata" : {
+                "dc.description" : [ {
+                  "value" : "S-1 Map",
+                  "language" : null,
+                  "authority" : null,
+                  "confidence" : -1,
+                  "place" : 0
+                } ],
+                "dc.source" : [ {
+                  "value" : "/dspace/assetstore/dspace-ir/upload/umn22618[1].pdf",
+                  "language" : null,
+                  "authority" : null,
+                  "confidence" : -1,
+                  "place" : 0
+                } ],
+                "dc.title" : [ {
+                  "value" : "umn22618[1].pdf",
+                  "language" : null,
+                  "authority" : null,
+                  "confidence" : -1,
+                  "place" : 0
+                } ]
+              },
+              "bundleName" : "ORIGINAL",
+              "sizeBytes" : 14882246,
+              "checkSum" : {
+                "checkSumAlgorithm" : "MD5",
+                "value" : "69dae8da967ada22542acbd1d5d319cb"
+              },
+              "sequenceId" : 2,
+              "type" : "bitstream",
+              "uniqueType" : "core.bitstream",
+              "_links" : {
+                "content" : {
+                  "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/13e88427-9938-4375-9aaf-b55c97ec2cb9/content"
+                },
+                "bundle" : {
+                  "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/13e88427-9938-4375-9aaf-b55c97ec2cb9/bundle"
+                },
+                "accessStatus" : {
+                  "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/13e88427-9938-4375-9aaf-b55c97ec2cb9/accessStatus"
+                },
+                "format" : {
+                  "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/13e88427-9938-4375-9aaf-b55c97ec2cb9/format"
+                },
+                "thumbnail" : {
+                  "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/13e88427-9938-4375-9aaf-b55c97ec2cb9/thumbnail"
+                },
+                "self" : {
+                  "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/13e88427-9938-4375-9aaf-b55c97ec2cb9"
+                }
+              },
+              "_embedded" : {
+                "accessStatus" : {
+                  "status" : "open.access",
+                  "embargoDate" : null,
+                  "type" : "accessStatus"
+                }
+              }
+            } ]
+          },
+          "page" : {
+            "number" : 0,
+            "size" : 20,
+            "totalPages" : 1,
+            "totalElements" : 2
+          },
+          "_links" : {
+            "self" : {
+              "href" : "https://conservancy.umn.edu/server/api/core/bundles/0e08f2c6-122b-4ef2-bf49-b29af358b53d/bitstreams"
+            }
+          }
+        }
+      }
+    }, {
+      "uuid" : "18c0b4d9-09d5-42ab-a625-5ceeafa22b47",
+      "name" : "LICENSE",
+      "handle" : null,
+      "metadata" : {
+        "dc.title" : [ {
+          "value" : "LICENSE",
+          "language" : null,
+          "authority" : null,
+          "confidence" : -1,
+          "place" : 0
+        } ]
+      },
+      "type" : "bundle",
+      "uniqueType" : "core.bundle",
+      "_links" : {
+        "item" : {
+          "href" : "https://conservancy.umn.edu/server/api/core/bundles/18c0b4d9-09d5-42ab-a625-5ceeafa22b47/item"
+        },
+        "bitstreams" : {
+          "href" : "https://conservancy.umn.edu/server/api/core/bundles/18c0b4d9-09d5-42ab-a625-5ceeafa22b47/bitstreams"
+        },
+        "primaryBitstream" : {
+          "href" : "https://conservancy.umn.edu/server/api/core/bundles/18c0b4d9-09d5-42ab-a625-5ceeafa22b47/primaryBitstream"
+        },
+        "self" : {
+          "href" : "https://conservancy.umn.edu/server/api/core/bundles/18c0b4d9-09d5-42ab-a625-5ceeafa22b47"
+        }
+      },
+      "_embedded" : {
+        "bitstreams" : {
+          "_embedded" : {
+            "bitstreams" : [ {
+              "id" : "aff3eba5-2647-45cd-a028-7437fbe1d976",
+              "uuid" : "aff3eba5-2647-45cd-a028-7437fbe1d976",
+              "name" : "license.txt",
+              "handle" : null,
+              "metadata" : {
+                "dc.source" : [ {
+                  "value" : "Written by org.dspace.content.Item",
+                  "language" : null,
+                  "authority" : null,
+                  "confidence" : -1,
+                  "place" : 0
+                } ],
+                "dc.title" : [ {
+                  "value" : "license.txt",
+                  "language" : null,
+                  "authority" : null,
+                  "confidence" : -1,
+                  "place" : 0
+                } ]
+              },
+              "bundleName" : "LICENSE",
+              "sizeBytes" : 1450,
+              "checkSum" : {
+                "checkSumAlgorithm" : "MD5",
+                "value" : "47c394a9a9b9e73985d2e62117c0a6ca"
+              },
+              "sequenceId" : 3,
+              "type" : "bitstream",
+              "uniqueType" : "core.bitstream",
+              "_links" : {
+                "content" : {
+                  "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/aff3eba5-2647-45cd-a028-7437fbe1d976/content"
+                },
+                "bundle" : {
+                  "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/aff3eba5-2647-45cd-a028-7437fbe1d976/bundle"
+                },
+                "accessStatus" : {
+                  "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/aff3eba5-2647-45cd-a028-7437fbe1d976/accessStatus"
+                },
+                "format" : {
+                  "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/aff3eba5-2647-45cd-a028-7437fbe1d976/format"
+                },
+                "thumbnail" : {
+                  "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/aff3eba5-2647-45cd-a028-7437fbe1d976/thumbnail"
+                },
+                "self" : {
+                  "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/aff3eba5-2647-45cd-a028-7437fbe1d976"
+                }
+              },
+              "_embedded" : {
+                "accessStatus" : {
+                  "status" : "open.access",
+                  "embargoDate" : null,
+                  "type" : "accessStatus"
+                }
+              }
+            } ]
+          },
+          "page" : {
+            "number" : 0,
+            "size" : 20,
+            "totalPages" : 1,
+            "totalElements" : 1
+          },
+          "_links" : {
+            "self" : {
+              "href" : "https://conservancy.umn.edu/server/api/core/bundles/18c0b4d9-09d5-42ab-a625-5ceeafa22b47/bitstreams"
+            }
+          }
+        }
+      }
+    }, {
+      "uuid" : "34984bf3-9a1e-4bba-811b-c28bffe8b527",
+      "name" : "TEXT",
+      "handle" : null,
+      "metadata" : {
+        "dc.title" : [ {
+          "value" : "TEXT",
+          "language" : null,
+          "authority" : null,
+          "confidence" : -1,
+          "place" : 0
+        } ]
+      },
+      "type" : "bundle",
+      "uniqueType" : "core.bundle",
+      "_links" : {
+        "item" : {
+          "href" : "https://conservancy.umn.edu/server/api/core/bundles/34984bf3-9a1e-4bba-811b-c28bffe8b527/item"
+        },
+        "bitstreams" : {
+          "href" : "https://conservancy.umn.edu/server/api/core/bundles/34984bf3-9a1e-4bba-811b-c28bffe8b527/bitstreams"
+        },
+        "primaryBitstream" : {
+          "href" : "https://conservancy.umn.edu/server/api/core/bundles/34984bf3-9a1e-4bba-811b-c28bffe8b527/primaryBitstream"
+        },
+        "self" : {
+          "href" : "https://conservancy.umn.edu/server/api/core/bundles/34984bf3-9a1e-4bba-811b-c28bffe8b527"
+        }
+      },
+      "_embedded" : {
+        "bitstreams" : {
+          "_embedded" : {
+            "bitstreams" : [ {
+              "id" : "445a453c-9d22-4fb6-911c-7207a84d0ae3",
+              "uuid" : "445a453c-9d22-4fb6-911c-7207a84d0ae3",
+              "name" : "umn22618[1].pdf.txt",
+              "handle" : null,
+              "metadata" : {
+                "dc.description" : [ {
+                  "value" : "Extracted text",
+                  "language" : null,
+                  "authority" : null,
+                  "confidence" : -1,
+                  "place" : 0
+                } ],
+                "dc.source" : [ {
+                  "value" : "Written by FormatFilter org.dspace.app.mediafilter.PDFFilter on 2016-04-22T16:59:59Z (GMT).",
+                  "language" : null,
+                  "authority" : null,
+                  "confidence" : -1,
+                  "place" : 0
+                } ],
+                "dc.title" : [ {
+                  "value" : "umn22618[1].pdf.txt",
+                  "language" : null,
+                  "authority" : null,
+                  "confidence" : -1,
+                  "place" : 0
+                } ]
+              },
+              "bundleName" : "TEXT",
+              "sizeBytes" : 1,
+              "checkSum" : {
+                "checkSumAlgorithm" : "MD5",
+                "value" : "68b329da9893e34099c7d8ad5cb9c940"
+              },
+              "sequenceId" : 6,
+              "type" : "bitstream",
+              "uniqueType" : "core.bitstream",
+              "_links" : {
+                "content" : {
+                  "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/445a453c-9d22-4fb6-911c-7207a84d0ae3/content"
+                },
+                "bundle" : {
+                  "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/445a453c-9d22-4fb6-911c-7207a84d0ae3/bundle"
+                },
+                "accessStatus" : {
+                  "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/445a453c-9d22-4fb6-911c-7207a84d0ae3/accessStatus"
+                },
+                "format" : {
+                  "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/445a453c-9d22-4fb6-911c-7207a84d0ae3/format"
+                },
+                "thumbnail" : {
+                  "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/445a453c-9d22-4fb6-911c-7207a84d0ae3/thumbnail"
+                },
+                "self" : {
+                  "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/445a453c-9d22-4fb6-911c-7207a84d0ae3"
+                }
+              },
+              "_embedded" : {
+                "accessStatus" : {
+                  "status" : "open.access",
+                  "embargoDate" : null,
+                  "type" : "accessStatus"
+                }
+              }
+            } ]
+          },
+          "page" : {
+            "number" : 0,
+            "size" : 20,
+            "totalPages" : 1,
+            "totalElements" : 1
+          },
+          "_links" : {
+            "self" : {
+              "href" : "https://conservancy.umn.edu/server/api/core/bundles/34984bf3-9a1e-4bba-811b-c28bffe8b527/bitstreams"
+            }
+          }
+        }
+      }
+    }, {
+      "uuid" : "0fae060b-0f41-41db-9b0c-bc9fb2afc99c",
+      "name" : "THUMBNAIL",
+      "handle" : null,
+      "metadata" : {
+        "dc.title" : [ {
+          "value" : "THUMBNAIL",
+          "language" : null,
+          "authority" : null,
+          "confidence" : -1,
+          "place" : 0
+        } ]
+      },
+      "type" : "bundle",
+      "uniqueType" : "core.bundle",
+      "_links" : {
+        "item" : {
+          "href" : "https://conservancy.umn.edu/server/api/core/bundles/0fae060b-0f41-41db-9b0c-bc9fb2afc99c/item"
+        },
+        "bitstreams" : {
+          "href" : "https://conservancy.umn.edu/server/api/core/bundles/0fae060b-0f41-41db-9b0c-bc9fb2afc99c/bitstreams"
+        },
+        "primaryBitstream" : {
+          "href" : "https://conservancy.umn.edu/server/api/core/bundles/0fae060b-0f41-41db-9b0c-bc9fb2afc99c/primaryBitstream"
+        },
+        "self" : {
+          "href" : "https://conservancy.umn.edu/server/api/core/bundles/0fae060b-0f41-41db-9b0c-bc9fb2afc99c"
+        }
+      },
+      "_embedded" : {
+        "bitstreams" : {
+          "_embedded" : {
+            "bitstreams" : [ {
+              "id" : "ce969310-cc18-4a94-89d4-90b230c93bb0",
+              "uuid" : "ce969310-cc18-4a94-89d4-90b230c93bb0",
+              "name" : "umn22618[1].pdf.jpg",
+              "handle" : null,
+              "metadata" : {
+                "dc.description" : [ {
+                  "value" : "IM Thumbnail",
+                  "language" : null,
+                  "authority" : null,
+                  "confidence" : -1,
+                  "place" : 0
+                } ],
+                "dc.source" : [ {
+                  "value" : "Written by FormatFilter org.dspace.app.mediafilter.ImageMagickPdfThumbnailFilter on 2016-04-22T17:00:25Z (GMT).",
+                  "language" : null,
+                  "authority" : null,
+                  "confidence" : -1,
+                  "place" : 0
+                } ],
+                "dc.title" : [ {
+                  "value" : "umn22618[1].pdf.jpg",
+                  "language" : null,
+                  "authority" : null,
+                  "confidence" : -1,
+                  "place" : 0
+                } ]
+              },
+              "bundleName" : "THUMBNAIL",
+              "sizeBytes" : 43206,
+              "checkSum" : {
+                "checkSumAlgorithm" : "MD5",
+                "value" : "11727e6f5fc8096cea48c42a3cdb8d1d"
+              },
+              "sequenceId" : 7,
+              "type" : "bitstream",
+              "uniqueType" : "core.bitstream",
+              "_links" : {
+                "content" : {
+                  "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/ce969310-cc18-4a94-89d4-90b230c93bb0/content"
+                },
+                "bundle" : {
+                  "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/ce969310-cc18-4a94-89d4-90b230c93bb0/bundle"
+                },
+                "accessStatus" : {
+                  "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/ce969310-cc18-4a94-89d4-90b230c93bb0/accessStatus"
+                },
+                "format" : {
+                  "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/ce969310-cc18-4a94-89d4-90b230c93bb0/format"
+                },
+                "thumbnail" : {
+                  "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/ce969310-cc18-4a94-89d4-90b230c93bb0/thumbnail"
+                },
+                "self" : {
+                  "href" : "https://conservancy.umn.edu/server/api/core/bitstreams/ce969310-cc18-4a94-89d4-90b230c93bb0"
+                }
+              },
+              "_embedded" : {
+                "accessStatus" : {
+                  "status" : "open.access",
+                  "embargoDate" : null,
+                  "type" : "accessStatus"
+                }
+              }
+            } ]
+          },
+          "page" : {
+            "number" : 0,
+            "size" : 20,
+            "totalPages" : 1,
+            "totalElements" : 1
+          },
+          "_links" : {
+            "self" : {
+              "href" : "https://conservancy.umn.edu/server/api/core/bundles/0fae060b-0f41-41db-9b0c-bc9fb2afc99c/bitstreams"
+            }
+          }
+        }
+      }
+    } ]
+  },
+  "page" : {
+    "number" : 0,
+    "size" : 50,
+    "totalPages" : 1,
+    "totalElements" : 4
+  },
+  "_links" : {
+    "self" : {
+      "href" : "https://conservancy.umn.edu/server/api/core/items/3ea19cd3-7737-4375-832e-2659c57d6587/bundles?embed=bitstreams/accessStatus&size=50"
+    }
+  }
+}
