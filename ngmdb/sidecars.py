@@ -1,0 +1,620 @@
+"""Find unit descriptions in sidecar files inside a downloaded archive (#5).
+
+Many GIS downloads carry geometry plus a unit code, while the unit
+descriptions live in another file in the same archive: a CSV / DBF / XLS(X)
+lookup table, a plain-text description of map units, or the enumerated
+domain (``edomv`` / ``edomvd``) of the unit attribute in FGDC metadata.
+
+The closed set of unit codes found on the map-unit polygons is the anchor:
+a candidate file only counts if its rows / paragraphs / domain values cover
+at least ``MIN_COVERAGE`` of those codes. That keeps field dictionaries,
+readmes and unrelated tables out without a list of file names.
+
+Entry points:
+
+* :func:`build_manifest` lists every member of an expanded archive with a
+  sniffed kind (stored in ``archive_member``).
+* :func:`find_sidecar_units` scores every candidate and returns at most one
+  :class:`SidecarUnits` per description source (``lookup_table`` for tables
+  and plain text, ``fgdc_metadata`` for FGDC enumerated domains).
+* :func:`parse_fgdc_domains` / :func:`parse_text_units` are the parsers,
+  usable on their own (fgdc_edom_report.py uses the former).
+
+Archive contents are untrusted data: everything here only reads them.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import geopandas as gpd
+import pandas as pd
+
+import detect_schema
+import read_dmu
+from unit_codes import fold_unit_code, normalize_unit_code
+
+
+log = logging.getLogger(__name__)
+
+# A sidecar must contain at least this share of the feature unit codes.
+MIN_COVERAGE = 0.5
+# Never read more than this from one text / metadata member.
+MAX_TEXT_BYTES = 5 * 1024 * 1024
+# Tables bigger than this are not lookup tables.
+MAX_TABLE_BYTES = 50 * 1024 * 1024
+# A unit-code column has few distinct, short values.
+MAX_CODES = 2000
+MAX_CODE_LEN = 32
+# Polygon codes that are not map units; left out of the coverage denominator
+# (UGS M-127DR 'water', MD BENED 'Water').
+NON_UNIT_CODES = {"water", "h2o", "w", "ice", "lake", "open water", "nodata", "no data",
+                  "unmapped", "none", "0"}
+
+
+# ---------------------------------------------------------------------------
+# Manifest
+# ---------------------------------------------------------------------------
+
+KINDS = ("csv", "dbf_without_shp", "mdb", "xls", "xlsx", "txt", "xml-fgdc", "xml",
+         "pdf", "e00", "coverage-dir", "gdb-dir", "shp", "raster", "archive", "other")
+
+_EXT_KIND = {
+    ".csv": "csv", ".mdb": "mdb", ".accdb": "mdb", ".xls": "xls", ".xlsx": "xlsx",
+    ".txt": "txt", ".met": "txt", ".pdf": "pdf", ".e00": "e00", ".shp": "shp",
+    ".zip": "archive", ".tar": "archive", ".gz": "archive", ".tgz": "archive",
+    ".z": "archive", ".7z": "archive",
+}
+RASTER_EXTS = {".tif", ".tiff", ".img", ".jp2", ".ecw", ".sid", ".asc", ".dem"}
+_FGDC_MARKERS = re.compile(
+    rb"<metadata[\s>]|<idinfo>|<eainfo>|Identification_Information:|Entity_and_Attribute_Information:",
+    re.IGNORECASE,
+)
+
+
+@dataclass
+class Member:
+    path: str           # POSIX path relative to the archive root
+    size: int           # bytes; directories: sum of their files
+    kind: str           # one of KINDS
+
+
+def _head(path: Path, n: int = 64 * 1024) -> bytes:
+    try:
+        with open(path, "rb") as fh:
+            return fh.read(n)
+    except OSError:
+        return b""
+
+
+def sniff_kind(path: Path) -> str:
+    """Kind of one archive member, from its suffix and (for text/xml) its content."""
+    if path.is_dir():
+        if detect_schema.is_coverage(path):
+            return "coverage-dir"
+        if detect_schema.is_file_gdb(path):
+            return "gdb-dir"
+        return "other"
+    name = path.name.lower()
+    ext = path.suffix.lower()
+    if ext in RASTER_EXTS:
+        return "raster"
+    if ext == ".dbf":
+        has_shp = path.with_suffix(".shp").exists() or path.with_suffix(".SHP").exists()
+        return "shp" if has_shp else "dbf_without_shp"
+    if ext == ".xml" or name.endswith(".shp.xml"):
+        return "xml-fgdc" if _FGDC_MARKERS.search(_head(path)) else "xml"
+    kind = _EXT_KIND.get(ext, "other")
+    if kind == "txt" and _FGDC_MARKERS.search(_head(path)):
+        return "xml-fgdc"  # FGDC in indented-text form; same parser handles both
+    return kind
+
+
+def build_manifest(root: Path) -> list[Member]:
+    """Every file under an expanded archive (plus coverage / gdb directories)."""
+    root = Path(root)
+    if root.is_file():
+        return [Member(root.name, root.stat().st_size, sniff_kind(root))]
+    out: list[Member] = []
+    containers: list[Path] = []
+    for p in sorted(root.rglob("*")):
+        rel = p.relative_to(root).as_posix()
+        if p.is_dir():
+            if detect_schema.is_coverage(p) or detect_schema.is_file_gdb(p):
+                size = sum(f.stat().st_size for f in p.rglob("*") if f.is_file())
+                out.append(Member(rel, size, sniff_kind(p)))
+                containers.append(p)
+            continue
+        if any(c in p.parents for c in containers):
+            continue  # the container entry stands for its internal files
+        try:
+            size = p.stat().st_size
+        except OSError:
+            continue
+        out.append(Member(rel, size, sniff_kind(p)))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Unit codes on the features
+# ---------------------------------------------------------------------------
+
+def feature_code_sets(df: pd.DataFrame, unit_column: str | None = None) -> dict[str, set[str]]:
+    """Candidate unit-code columns of the polygon layer -> their distinct codes.
+
+    With ``unit_column`` set only that column is used; otherwise every text
+    column whose values look like codes (few, short, distinct) is a candidate.
+    """
+    geom = df.geometry.name if isinstance(df, gpd.GeoDataFrame) else None
+    cols = [c for c in df.columns if c != geom]
+    if unit_column:
+        cols = [c for c in cols if c.lower() == unit_column.lower()]
+    out: dict[str, set[str]] = {}
+    for c in cols:
+        s = df[c]
+        if not (s.dtype == object or pd.api.types.is_string_dtype(s)):
+            continue
+        # Only scalar text/number cells; coverage layers carry list fields.
+        vals = [v for v in s.dropna().tolist() if isinstance(v, (str, int))]
+        codes = {normalize_unit_code(read_dmu._clean(v)) for v in vals}
+        codes = {c for c in codes if c is not None and c.lower() not in NON_UNIT_CODES}
+        if not codes or len(codes) > MAX_CODES:
+            continue
+        if not unit_column and (len(codes) < 2 or max(len(x) for x in codes) > MAX_CODE_LEN):
+            continue
+        out[c] = codes
+    return out
+
+
+def _coverage(found: set[str], codes: set[str]) -> float:
+    return len(found & codes) / len(codes) if codes else 0.0
+
+
+def _best_column(found: set[str], code_sets: dict[str, set[str]]) -> tuple[str | None, float]:
+    best, score = None, 0.0
+    for col, codes in code_sets.items():
+        c = _coverage(found, codes)
+        if c > score:
+            best, score = col, c
+    return best, score
+
+
+# ---------------------------------------------------------------------------
+# Results
+# ---------------------------------------------------------------------------
+
+@dataclass
+class SidecarUnits:
+    description_source: str     # 'lookup_table' | 'fgdc_metadata'
+    path: str                   # member path relative to the archive root
+    kind: str                   # 'table' | 'text' | 'fgdc'
+    unit_column: str            # polygon column the codes were matched on
+    coverage: float             # share of that column's codes described
+    units: list[dict] = field(default_factory=list)
+
+
+def _unit(code_raw, *, name=None, age_text=None, description=None, geomaterial=None,
+          full_name=None, locator: dict) -> dict:
+    u = {c: None for c in detect_schema.CANONICAL_COLUMNS if c != "unit_code"}
+    u.update(name=name, age_text=age_text, description=description,
+             geomaterial=geomaterial, full_name=full_name)
+    u["unit_code_raw"] = code_raw
+    u["unit_code_norm"] = normalize_unit_code(code_raw)
+    u["unit_code_fold"] = fold_unit_code(u["unit_code_norm"])
+    u["source_locator"] = locator
+    return u
+
+
+# ---------------------------------------------------------------------------
+# Tables: CSV / DBF / XLS(X)
+# ---------------------------------------------------------------------------
+
+_HEADER_HINTS = (
+    ("description", re.compile(r"desc|explan|narrat|^text$|^unit_?text$|^remarks?$")),
+    ("name", re.compile(r"^(?:unit_?|map_?unit_?|geo_?|strat_?|fm_?|formation_?)?name$|^formation$|^unitnam")),
+    ("full_name", re.compile(r"^full_?name$|^label$|^unit_?label$")),
+    ("age_text", re.compile(r"^(?:unit_?|strat_?|geo_?)?age(?:_?strat|_?text|_?desc)?$|^period$|^era$")),
+    ("geomaterial", re.compile(r"lith|compos|geomat|rock_?type|^genesis$")),
+)
+
+
+def _read_tables(path: Path, kind: str) -> list[tuple[str, pd.DataFrame]]:
+    """(sheet/table name, string DataFrame) for one tabular member."""
+    try:
+        if path.stat().st_size > MAX_TABLE_BYTES:
+            return []
+    except OSError:
+        return []
+    try:
+        if kind == "csv":
+            for enc in ("utf-8-sig", "cp1252"):
+                try:
+                    return [(path.stem, pd.read_csv(path, dtype=str, keep_default_na=False,
+                                                    encoding=enc, on_bad_lines="skip"))]
+                except UnicodeDecodeError:
+                    continue
+            return []
+        if kind == "dbf_without_shp":
+            layer = detect_schema.Layer(path=path, layer=None, name=path.stem, geom_type=None)
+            return [(path.stem, read_dmu.read_table(layer).astype(object))]
+        if kind in ("xls", "xlsx"):
+            sheets = pd.read_excel(path, sheet_name=None, dtype=str)
+            return [(name, df.fillna("")) for name, df in sheets.items()]
+    except ImportError as e:  # openpyxl / xlrd not installed
+        log.info("cannot read %s: %s", path.name, e)
+    except Exception as e:
+        log.debug("unreadable table %s: %s", path, e)
+    return []
+
+
+def _header_key(col) -> str:
+    """'Unit Name' / 'unit-name' -> 'unit_name'."""
+    return re.sub(r"[\s\-]+", "_", str(col).strip().lower())
+
+
+def _crosswalk_columns(df: pd.DataFrame, key_col: str) -> dict:
+    """canonical -> source column(s).
+
+    A #3 family crosswalk whose unit-code column is ``key_col`` comes first;
+    header-name hints fill whatever it leaves unmapped (DBF exports truncate
+    names, e.g. 'Composition' -> 'Compositio').
+    """
+    lower = {c.lower(): c for c in df.columns}
+    mapped: dict[str, tuple[str, ...]] = {}
+    for fam in detect_schema.FAMILIES:
+        if fam.columns and fam.columns.get("unit_code", "").lower() == key_col.lower():
+            for canon, src in fam.columns.items():
+                if canon == "unit_code":
+                    continue
+                srcs = src if isinstance(src, tuple) else (src,)
+                hits = tuple(lower[s.lower()] for s in srcs if s.lower() in lower)
+                if hits:
+                    mapped[canon] = hits
+            break
+
+    used = {key_col} | {c for hits in mapped.values() for c in hits}
+    for canon, pat in _HEADER_HINTS:
+        if canon in mapped:
+            continue
+        hits = tuple(c for c in df.columns if c not in used and pat.search(_header_key(c)))
+        if hits:
+            if canon == "description":
+                # Several description-ish columns: keep the wordiest one.
+                hits = (max(hits, key=lambda c: df[c].astype(str).str.len().mean()),)
+            mapped[canon] = hits
+            used.update(hits)
+    if "description" not in mapped:
+        # No header says so: the long free-text column is the description.
+        rest = [c for c in df.columns if c not in used]
+        if rest:
+            wordiest = max(rest, key=lambda c: df[c].astype(str).str.len().mean())
+            if df[wordiest].astype(str).str.len().mean() >= 40:
+                mapped["description"] = (wordiest,)
+    return mapped
+
+
+def parse_table(df: pd.DataFrame, code_sets: dict[str, set[str]]):
+    """Best (key column, polygon column, coverage) of a table, or None."""
+    best = None
+    for col in df.columns:
+        vals = {normalize_unit_code(read_dmu._clean(v)) for v in df[col].tolist()}
+        vals.discard(None)
+        if not vals:
+            continue
+        pcol, cov = _best_column(vals, code_sets)
+        if pcol and (best is None or cov > best[2]):
+            best = (col, pcol, cov)
+    return best
+
+
+def _table_units(df: pd.DataFrame, key_col: str, rel: str, table: str) -> list[dict]:
+    mapping = _crosswalk_columns(df, key_col)
+    if not ({"description", "name"} & mapping.keys()):
+        return []  # a bare code list, nothing to describe the units with
+    units = []
+    for i, rec in enumerate(df.to_dict(orient="records")):
+        code = read_dmu._clean(rec.get(key_col))
+        if code is None:
+            continue
+        fields = {}
+        for canon, srcs in mapping.items():
+            vals = [v for v in (read_dmu._clean(rec.get(s)) for s in srcs) if v]
+            fields[canon] = "; ".join(vals) if vals else None
+        units.append(_unit(code, **fields,
+                           locator={"path": rel, "table": table, "row": i}))
+    return units
+
+
+# ---------------------------------------------------------------------------
+# Plain text
+# ---------------------------------------------------------------------------
+
+_AGE_WORDS = re.compile(
+    r"holocene|pleistocene|pliocene|miocene|oligocene|eocene|paleocene|quaternary|"
+    r"tertiary|neogene|paleogene|cretaceous|jurassic|triassic|permian|pennsylvanian|"
+    r"mississippian|carboniferous|devonian|silurian|ordovician|cambrian|proterozoic|"
+    r"archean|precambrian|mesozoic|paleozoic|cenozoic",
+    re.IGNORECASE,
+)
+# Separator between a code and its text: whitespace, '.', ':', '-', dashes, '='.
+_SEP = r"(?=[\s.:,;=)\-–—]|$)"
+
+
+def _read_text(path: Path) -> str:
+    raw = _head(path, MAX_TEXT_BYTES)
+    for enc in ("utf-8", "cp1252"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace")
+
+
+def _split_name_age(body: str) -> tuple[str | None, str | None]:
+    """'Alluvium (Holocene)--Sand and gravel' -> ('Alluvium', 'Holocene')."""
+    head = re.split(r"\s*(?:—|–|--|:|(?<!\bSt)\.\s)", body, maxsplit=1)[0].strip()
+    age = None
+    m = re.search(r"\(([^)]{2,80})\)", head)
+    if m and _AGE_WORDS.search(m.group(1)):
+        age = m.group(1).strip()
+        head = (head[:m.start()] + head[m.end():]).strip()
+    # No separator means no name/description split: leave the name empty.
+    has_split = len(head) < len(body.strip())
+    name = head if has_split and 0 < len(head) <= 80 else None
+    return name, age
+
+
+def parse_text_units(text: str, codes: set[str]) -> dict[str, tuple[int, str, str | None]]:
+    """Paragraphs of a plain-text DMU, split on lines that start with a known code.
+
+    Returns ``{code: (line_number, paragraph, title)}``. ``title`` is the
+    short line right after a code that stands alone (MD BENED's ``[Qal]`` /
+    ``Alluvium`` layout), else None; it is not repeated in the paragraph.
+    A paragraph runs from its
+    code line to the next code line, or to a blank line followed by an
+    all-caps heading. When a code starts several paragraphs (a list of units
+    above the descriptions, say), the longest one wins.
+    """
+    if not codes:
+        return {}
+    alt = "|".join(re.escape(c) for c in sorted(codes, key=len, reverse=True))
+    start = re.compile(rf"^[ \t]*[\(\[]?(?P<code>{alt})[\)\]]?{_SEP}[\s.:=\-–—]*(?P<rest>.*)$")
+    lines = text.splitlines()
+    found: dict[str, tuple[int, str, str | None]] = {}
+    cur_code, cur_line, buf = None, 0, []
+
+    def flush():
+        if cur_code is None:
+            return
+        lines_ = [l for l in buf if l]
+        title = None
+        if buf and not buf[0] and lines_ and len(lines_[0]) <= 80 \
+                and not lines_[0].endswith(".") and len(lines_) > 1:
+            title, lines_ = lines_[0], lines_[1:]
+        para = re.sub(r"\s+", " ", " ".join(lines_)).strip()
+        if para and len(para) > len(found.get(cur_code, (0, ""))[1]):
+            found[cur_code] = (cur_line, para, title)
+
+    prev_blank = False
+    for n, line in enumerate(lines, 1):
+        m = start.match(line)
+        if m:
+            flush()
+            cur_code, cur_line, buf = m.group("code"), n, [m.group("rest").strip()]
+        elif cur_code is not None:
+            stripped = line.strip()
+            if prev_blank and stripped and stripped.upper() == stripped \
+                    and re.search(r"[A-Z]{3}", stripped):
+                flush()
+                cur_code, buf = None, []  # a section heading ends the unit
+            else:
+                buf.append(stripped)
+        prev_blank = not line.strip()
+    flush()
+    return found
+
+
+# ---------------------------------------------------------------------------
+# FGDC metadata
+# ---------------------------------------------------------------------------
+
+def _local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1].lower()
+
+
+def _fgdc_xml_domains(text: str) -> dict[str, list[tuple[str, str | None]]]:
+    root = ET.fromstring(text.encode("utf-8") if isinstance(text, str) else text)
+    out: dict[str, list[tuple[str, str | None]]] = {}
+    for attr in root.iter():
+        if _local(attr.tag) != "attr":
+            continue
+        label = None
+        pairs = []
+        for child in attr:
+            t = _local(child.tag)
+            if t == "attrlabl":
+                label = (child.text or "").strip()
+            elif t == "attrdomv":
+                for edom in child:
+                    if _local(edom.tag) != "edom":
+                        continue
+                    v = d = None
+                    for e in edom:
+                        if _local(e.tag) == "edomv":
+                            v = (e.text or "").strip()
+                        elif _local(e.tag) == "edomvd":
+                            d = re.sub(r"\s+", " ", (e.text or "")).strip() or None
+                    if v:
+                        pairs.append((v, d))
+        if label:
+            out.setdefault(label, []).extend(pairs)
+    return out
+
+
+_TXT_KEY = re.compile(r"^(?P<indent>[ \t]*)(?P<key>[A-Za-z_]+):[ \t]*(?P<val>.*)$")
+
+
+def _fgdc_text_domains(text: str) -> dict[str, list[tuple[str, str | None]]]:
+    """FGDC indented-text form: Attribute_Label / Enumerated_Domain_Value(_Definition).
+    Continuation lines (deeper indent, no ``Key:``) are joined to the value."""
+    out: dict[str, list[tuple[str, str | None]]] = {}
+    label = None
+    value = None
+    last_key, last_indent, defn = None, 0, []
+
+    def flush_pair():
+        nonlocal value, defn
+        if label is not None and value:
+            d = re.sub(r"\s+", " ", " ".join(defn)).strip() or None
+            out.setdefault(label, []).append((value, d))
+        value, defn = None, []
+
+    for line in text.splitlines():
+        m = _TXT_KEY.match(line)
+        key = m.group("key") if m else None
+        if key == "Attribute_Label":
+            flush_pair()
+            label = m.group("val").strip()
+            out.setdefault(label, [])
+        elif key == "Enumerated_Domain_Value":
+            flush_pair()
+            value = m.group("val").strip()
+        elif key == "Enumerated_Domain_Value_Definition":
+            defn = [m.group("val")]
+        elif key is not None:
+            if key in ("Attribute", "Detailed_Description", "Overview_Description"):
+                flush_pair()
+                if key != "Attribute":
+                    label = None
+        elif last_key == "Enumerated_Domain_Value_Definition" and line.strip():
+            indent = len(line) - len(line.lstrip())
+            if indent > last_indent:
+                defn.append(line.strip())
+                continue
+        if m:
+            last_key, last_indent = key, len(m.group("indent").expandtabs(4))
+    flush_pair()
+    return out
+
+
+def is_fgdc(text: str) -> bool:
+    return bool(_FGDC_MARKERS.search(text[:65536].encode("utf-8", errors="replace")))
+
+
+def parse_fgdc_domains(text: str) -> dict[str, list[tuple[str, str | None]]]:
+    """``{attribute label: [(edomv, edomvd), ...]}`` from FGDC XML or text.
+
+    Attributes without an enumerated domain map to an empty list, so callers
+    can tell "no domain" from "no such attribute".
+    """
+    stripped = text.lstrip("﻿ \t\r\n")
+    if stripped.startswith("<"):
+        try:
+            return _fgdc_xml_domains(stripped)
+        except ET.ParseError as e:
+            log.debug("FGDC XML unparsable: %s", e)
+            return {}
+    return _fgdc_text_domains(text)
+
+
+def _fgdc_units(domains, code_sets, rel, unit_column):
+    best = None
+    for label, pairs in domains.items():
+        if not pairs:
+            continue
+        vals = {normalize_unit_code(v) for v, _ in pairs} - {None}
+        sets = code_sets
+        if unit_column:  # the domain of the polygon's unit column, by label
+            sets = {k: v for k, v in code_sets.items() if k.lower() == label.lower()} or code_sets
+        pcol, cov = _best_column(vals, sets)
+        if pcol and (best is None or cov > best[1]):
+            best = (label, cov, pcol, pairs)
+    if best is None:
+        return None
+    label, cov, pcol, pairs = best
+    units = [_unit(v, description=d, locator={"path": rel, "attribute": label, "row": i})
+             for i, (v, d) in enumerate(pairs)]
+    if not any(u["description"] for u in units):
+        return None
+    return SidecarUnits("fgdc_metadata", rel, "fgdc", pcol, cov, units)
+
+
+# ---------------------------------------------------------------------------
+# Search
+# ---------------------------------------------------------------------------
+
+def find_sidecar_units(root: Path, features: pd.DataFrame, *, unit_column: str | None = None,
+                       exclude: tuple[Path, ...] = (),
+                       sources: tuple[str, ...] = ("lookup_table", "fgdc_metadata"),
+                       min_coverage: float = MIN_COVERAGE) -> list[SidecarUnits]:
+    """Score every sidecar candidate under ``root`` against the feature codes.
+
+    ``features`` is the polygon layer's attribute table. ``exclude`` lists
+    files already used (the polygon layer's own DBF, the family's unit
+    table). Returns at most one result per description source in
+    ``sources``, the one with the highest coverage (>= ``min_coverage``).
+    """
+    root = Path(root)
+    code_sets = feature_code_sets(features, unit_column)
+    if not code_sets or root.is_file():
+        return []
+    excluded = {Path(p).resolve() for p in exclude}
+    best: dict[str, SidecarUnits] = {}
+
+    def offer(res: SidecarUnits | None):
+        if res is None or res.coverage < min_coverage or not res.units:
+            return
+        if res.description_source not in sources:
+            return
+        cur = best.get(res.description_source)
+        # Ties: tables beat prose (structured columns), then more units.
+        rank = (res.coverage, res.kind == "table", len(res.units))
+        if cur is None or rank > (cur.coverage, cur.kind == "table", len(cur.units)):
+            best[res.description_source] = res
+
+    for m in build_manifest(root):
+        path = root / m.path
+        if path.resolve() in excluded:
+            continue
+        rel = m.path
+        if m.kind in ("csv", "dbf_without_shp", "xls", "xlsx") and "lookup_table" in sources:
+            for table, df in _read_tables(path, m.kind):
+                hit = parse_table(df, code_sets)
+                if not hit:
+                    continue
+                key_col, pcol, cov = hit
+                units = _table_units(df, key_col, rel, table)
+                offer(SidecarUnits("lookup_table", rel, "table", pcol, cov, units))
+        elif m.kind == "txt" and "lookup_table" in sources:
+            text = _read_text(path)
+            for pcol, codes in code_sets.items():
+                paras = parse_text_units(text, codes)
+                cov = _coverage(set(paras), codes)
+                if cov < min_coverage:
+                    continue
+                units = []
+                for code, (line, para, title) in sorted(paras.items(), key=lambda kv: kv[1][0]):
+                    if title:  # a line of its own: all of it is the name
+                        name, age = _split_name_age(title + " --")
+                        name = name or title
+                    else:
+                        name, age = _split_name_age(para)
+                    units.append(_unit(code, name=name, age_text=age, description=para,
+                                       locator={"path": rel, "line": line, "row": len(units)}))
+                    # Prose split on code lines is less certain than a table row.
+                    units[-1]["extraction_confidence"] = 0.8
+                offer(SidecarUnits("lookup_table", rel, "text", pcol, cov, units))
+        elif m.kind == "xml-fgdc" and "fgdc_metadata" in sources:
+            domains = parse_fgdc_domains(_read_text(path))
+            offer(_fgdc_units(domains, code_sets, rel, unit_column))
+
+    for res in best.values():
+        log.info("sidecar %s: %s (%s) covers %.0f%% of %s codes, %d units",
+                 res.description_source, res.path, res.kind, 100 * res.coverage,
+                 res.unit_column, len(res.units))
+    return list(best.values())
+
