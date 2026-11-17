@@ -6,6 +6,9 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 
 - [x] Fresh `ngmdb` schema in the `surficialgeology` database (legacy notebook tables — `ngmdb_item`, `ngmdb_item_xlink`, `crawl_metadata` — stay untouched in `public`)
 - [x] Apply schema: `psql "$CONNECTION_STRING" -f ngmdb/schema.sql` (the URL's `options=-csearch_path%3Dngmdb,public` targets the `ngmdb` schema; `schema.sql` already includes migrations 001 and 002)
+- [ ] Existing DBs: `psql "$CONNECTION_STRING" -f ngmdb/migrations/004_catalog_match.sql` (adds `catalog_match`, `filereference.catalog_key`, and the catalog filter on `dataset_file`; fresh installs get it from `schema.sql`)
+- [ ] Existing DBs, after 004: `psql "$CONNECTION_STRING" -f ngmdb/migrations/005_dataset_file_catalog_key.sql` (`dataset_file` joins catalog files on `(resolver, catalog_key)`, so a catalog linked under several URLs, like OGS `ou.edu/ogs` and `ou.edu/ogs/maps/ogq`, still reaches every matched record)
+- [ ] Apply `ngmdb/migrations/008_resolve_outcome.sql` to the existing DB (`page.resolved_url` / `resolve_chain` / `resolve_status`); fresh installs get it from `schema.sql`
 - [x] `uv sync` (creates `.venv` from `pyproject.toml` / `uv.lock`; pyogrio wheels bundle GDAL 3.12 incl. OpenFileGDB on Linux x86_64)
 - [ ] Fill in `.env` (copy `.env.example`): `CONNECTION_STRING`, `BUCKET_NAME`, `AWS_PROFILE` (or access keys), `AWS_REGION`
 
@@ -13,8 +16,9 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 
 - [ ] `uv run python ngmdb/seed_ngmdb_items.py` to fill `ngmdb_item` (the spider's seed list; ~2,386 rows)
 - [ ] `cd ngmdb && uv run python run_spiders.py` to refill `page`, `link`, `metadata`
+- [ ] `uv run python ngmdb/match_mdeq_catalog.py` to link the 4 MDEQ records that only point at the shared Open-File Reports listing (OF-320–323) to their own publication posts (#37). Run before `resolve_links.py`.
+- [ ] `uv run python ngmdb/match_fgs_catalog.py` to link the 69 Florida Geological Survey records (67 share a floridadep.gov login wall) to their files on `publicfiles.dep.state.fl.us` by series number, plus the MS146 ArcGIS layer (#25). Run before `resolve_links.py`.
 - [ ] `uv run python ngmdb/resolve_links.py` to turn outbound links into `filereference` rows (`status='pending'`). The spider no longer writes `filereference` itself, so this is required.
-- [ ] Apply `ngmdb/migrations/004_catalog_match.sql` (adds `catalog_match` and the seed-page branch of `dataset_file`), then `uv run python ngmdb/match_catalogs.py` to attach per-record files from shared catalog pages (Indiana DNR aquifer maps, #21). Check `SELECT status, count(*) FROM catalog_match GROUP BY status;`
 - [ ] `uv run python ngmdb/download_worker.py` to pull archives into S3 (`filereference.status='downloaded'`)
 
 ## 3. Catalog backfill (step 2)
@@ -67,7 +71,7 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 
 ## 9. Things deliberately skipped
 
-- **No test suite.** Nothing here is tested automatically. Add pytest coverage once shapes stabilize.
+- **Thin test suite.** Only the link resolvers are covered (`uv run pytest`, offline). Add coverage for the rest once shapes stabilize.
 - **No CI.** Fine for now; revisit before more than one person is committing.
 - **No auth on the API.** Assumes it runs behind a trusted network or gets auth bolted on at deploy time.
 - **No rate limiting / caching on `/report`.** A single large-bbox query over the full US will be slow and there's nothing stopping it.

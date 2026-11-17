@@ -1,0 +1,503 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN"
+        "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml">
+
+<head>
+<!-- Google Analytics:> -->
+<!-- Global site tag (gtag.js) - Google Analytics -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=UA-154983209-1"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+
+  gtag('config', 'UA-154983209-1');
+</script>
+<!-- End Analytics.> -->
+
+<script src="https://ajax.googleapis.com/ajax/libs/jquery/3.5.1/jquery.min.js"></script>
+
+<script>
+function submitForm() {
+	$.ajax({
+	  type: "POST",
+	  url: "//maps.kgs.ku.edu/kgs_web/countymaps/comments.cfm",
+	  data: $('#theForm').serialize(),
+	  success: function(response) {
+	  	$('#msg').html(response);
+	  }
+	} );
+}
+</script>
+
+<style>
+.label {
+	text-align: right;
+}
+</style>
+
+<title>KGS--Geologic Map--Phillips</title></head>
+
+<body bgcolor="#FFFFFF">
+<table border="1">
+<tr>
+<td>
+<a href="/index.html"><img src="/General/Geology/County/gifs/smKGS.gif" 
+alt="KGS Home" width="85" height="21" border="1" /></a><br /><br />
+<a href="/General/geologyIndex.html"><img  width="85" height="21"
+src="/General/Geology/County/gifs/smGeology.gif" 
+alt="Geology Index Page" border="1" /></a>
+</td>
+<td align="center">
+<img width="250" height="1" src="/General/Geology/County/gifs/spacer.gif" 
+alt="" />
+<h2>Phillips County</h2>
+<a href="/General/Geology/geoMapIndex.html"><img width="80" height="15"
+src="/General/Geology/County/gifs/smMapIndex.gif" 
+alt="Geologic Maps of Kansas" border="1" /></a>
+</td>
+<td align="center">
+<img src="pl/gif2/id_pl.gif" usemap="#kansasmap" width="159" height="82" border="1" 
+alt="small map of Kansas; click to change counties" />
+</td></tr>
+</table>
+
+<h3>Map Downloads:</h3>
+
+<div>
+<p>Help us direct future mapping activities by leaving your voluntary comments here.<br>
+Comments about how you are using these maps are especially appreciated. Thank you!</p>
+
+<form id="theForm" method="post" action="https://maps.kgs.ku.edu/kgs_web/countymaps/comments.cfm">
+	<table>
+		<tr><td class="label">Name:</td><td><input type="text" id="name" name="name" size="26"></td></tr>
+		<tr><td class="label">Email:</td><td><input type="text" id="email" name="email" size="26"></td></tr>
+		<tr><td class="label">Comments:</td><td><textarea id="comments" name="comments" rows="4" columns="80" maxlength="1000" placeholder="1000 characters max"></textarea></td></tr>
+		<tr><td></td><td><input type="submit"></td></tr>
+	</table>
+	<input type="hidden" id="copage" name="copage" value="phillips">
+	<input type="hidden" id="folder" name="folder" value="nop">
+</form>
+
+<p>Download the map from these links:
+
+<ul>
+	<li><a href="phillipsLarge.html">Large GIF version of the map</a></li>
+	<li><a href="pl/gifs/M29_PhillipsGeology_1993.pdf">Acrobat PDF of the published map</a> (8.3 MB)</li>
+	<li>The Kansas <a href="http://www.kansasgis.org/">Data Access and Support Center (DASC)</a> has GIS data for this county
+</ul>
+</div>
+
+<h4>Click in the geologic map to zoom in.</h4>
+
+<table>
+<tr>
+<td>
+<img src="pl/phillips.jpg" alt="Phillips County geologic map"
+width="650" height="646" border="1" usemap="#pl_map" />
+</td>
+</tr>
+<tr>
+<td align="center">
+<img src="/General/Geology/County/gifs/statemap_legend_web.jpg" alt="Map Legend"
+width="419" height="517" />
+</td>
+</tr>
+</table>
+
+
+<h3>Publication Info</h3>
+
+<p>
+<b>Johnson, W.C, and Arbogast, A.F., 1993, Geologic Map, Phillips County: Kansas Geological Survey, Map M-29, scale 1:50,000, 47 x 42 inches.</b><br />
+Paper copies of the complete map (with stratigraphic column and legend info) can be purchased from the Kansas Geological Survey, 1930 Constant Ave., Lawrence, KS 66047 (or phone 785-864-3965) and at 4150 W. Monroe St., Wichita, KS 67209-2640 (phone 316-943-2343).
+</p>
+<p>
+<b>Johnson, W.C., 1993, Surficial geology and stratigraphy of Phillips County, Kansas, with emphasis on the Quaternary Period: Kansas Geological Survey, Technical Series 1, 56 p.</b> [<a href="/Publications/Bulletins/TS1/index.html">available online</a>]
+</p>
+
+<map name="pl_map" id="pl_map"> 
+	<area shape="rect" alt="" coords="599,597,647,643" href="pl/pl_15_15.html" />
+	<area shape="rect" alt="" coords="557,597,599,643" href="pl/pl_15_14.html" />
+	<area shape="rect" alt="" coords="515,597,557,643" href="pl/pl_15_13.html" />
+	<area shape="rect" alt="" coords="472,596,514,643" href="pl/pl_15_12.html" />
+	<area shape="rect" alt="" coords="430,597,471,643" href="pl/pl_15_11.html" />
+	<area shape="rect" alt="" coords="389,597,430,643" href="pl/pl_15_10.html" />
+	<area shape="rect" alt="" coords="347,598,388,643" href="pl/pl_15_9.html" />
+	<area shape="rect" alt="" coords="305,598,346,643" href="pl/pl_15_8.html" />
+	<area shape="rect" alt="" coords="264,598,305,643" href="pl/pl_15_7.html" />
+	<area shape="rect" alt="" coords="220,598,263,643" href="pl/pl_15_6.html" />
+	<area shape="rect" alt="" coords="179,598,220,643" href="pl/pl_15_5.html" />
+	<area shape="rect" alt="" coords="137,598,178,643" href="pl/pl_15_4.html" />
+	<area shape="rect" alt="" coords="96,598,136,643" href="pl/pl_15_3.html" />
+	<area shape="rect" alt="" coords="52,598,95,643" href="pl/pl_15_2.html" />
+	<area shape="rect" alt="" coords="4,598,52,643" href="pl/pl_15_1.html" />
+	<area shape="rect" alt="" coords="599,555,647,597" href="pl/pl_14_15.html" />
+	<area shape="rect" alt="" coords="557,555,599,597" href="pl/pl_14_14.html" />
+	<area shape="rect" alt="" coords="515,555,557,597" href="pl/pl_14_13.html" />
+	<area shape="rect" alt="" coords="472,554,514,597" href="pl/pl_14_12.html" />
+	<area shape="rect" alt="" coords="430,555,471,598" href="pl/pl_14_11.html" />
+	<area shape="rect" alt="" coords="389,555,430,598" href="pl/pl_14_10.html" />
+	<area shape="rect" alt="" coords="347,556,388,598" href="pl/pl_14_9.html" />
+	<area shape="rect" alt="" coords="305,556,346,598" href="pl/pl_14_8.html" />
+	<area shape="rect" alt="" coords="264,556,305,598" href="pl/pl_14_7.html" />
+	<area shape="rect" alt="" coords="220,556,263,598" href="pl/pl_14_6.html" />
+	<area shape="rect" alt="" coords="179,556,220,598" href="pl/pl_14_5.html" />
+	<area shape="rect" alt="" coords="137,556,178,598" href="pl/pl_14_4.html" />
+	<area shape="rect" alt="" coords="96,556,136,598" href="pl/pl_14_3.html" />
+	<area shape="rect" alt="" coords="52,556,95,598" href="pl/pl_14_2.html" />
+	<area shape="rect" alt="" coords="4,556,52,598" href="pl/pl_14_1.html" />
+	<area shape="rect" alt="" coords="598,512,647,554" href="pl/pl_13_15.html" />
+	<area shape="rect" alt="" coords="555,512,598,554" href="pl/pl_13_14.html" />
+	<area shape="rect" alt="" coords="513,512,555,554" href="pl/pl_13_13.html" />
+	<area shape="rect" alt="" coords="472,513,513,555" href="pl/pl_13_12.html" />
+	<area shape="rect" alt="" coords="430,513,471,555" href="pl/pl_13_11.html" />
+	<area shape="rect" alt="" coords="389,513,430,555" href="pl/pl_13_10.html" />
+	<area shape="rect" alt="" coords="347,513,388,556" href="pl/pl_13_9.html" />
+	<area shape="rect" alt="" coords="305,513,346,556" href="pl/pl_13_8.html" />
+	<area shape="rect" alt="" coords="264,513,305,556" href="pl/pl_13_7.html" />
+	<area shape="rect" alt="" coords="220,513,263,556" href="pl/pl_13_6.html" />
+	<area shape="rect" alt="" coords="179,513,220,556" href="pl/pl_13_5.html" />
+	<area shape="rect" alt="" coords="137,513,178,556" href="pl/pl_13_4.html" />
+	<area shape="rect" alt="" coords="96,513,136,556" href="pl/pl_13_3.html" />
+	<area shape="rect" alt="" coords="52,513,95,556" href="pl/pl_13_2.html" />
+	<area shape="rect" alt="" coords="4,513,52,556" href="pl/pl_13_1.html" />
+	<area shape="rect" alt="" coords="598,469,647,512" href="pl/pl_12_15.html" />
+	<area shape="rect" alt="" coords="555,469,598,512" href="pl/pl_12_14.html" />
+	<area shape="rect" alt="" coords="513,469,555,512" href="pl/pl_12_13.html" />
+	<area shape="rect" alt="" coords="472,471,513,513" href="pl/pl_12_12.html" />
+	<area shape="rect" alt="" coords="430,471,471,513" href="pl/pl_12_11.html" />
+	<area shape="rect" alt="" coords="389,471,430,513" href="pl/pl_12_10.html" />
+	<area shape="rect" alt="" coords="347,471,388,513" href="pl/pl_12_9.html" />
+	<area shape="rect" alt="" coords="305,471,346,513" href="pl/pl_12_8.html" />
+	<area shape="rect" alt="" coords="264,471,305,513" href="pl/pl_12_7.html" />
+	<area shape="rect" alt="" coords="220,471,263,513" href="pl/pl_12_6.html" />
+	<area shape="rect" alt="" coords="179,471,220,513" href="pl/pl_12_5.html" />
+	<area shape="rect" alt="" coords="137,471,178,513" href="pl/pl_12_4.html" />
+	<area shape="rect" alt="" coords="96,471,136,513" href="pl/pl_12_3.html" />
+	<area shape="rect" alt="" coords="52,471,95,513" href="pl/pl_12_2.html" />
+	<area shape="rect" alt="" coords="4,471,52,513" href="pl/pl_12_1.html" />
+	<area shape="rect" alt="" coords="598,427,647,469" href="pl/pl_11_15.html" />
+	<area shape="rect" alt="" coords="555,427,598,469" href="pl/pl_11_14.html" />
+	<area shape="rect" alt="" coords="513,427,555,469" href="pl/pl_11_13.html" />
+	<area shape="rect" alt="" coords="472,429,513,471" href="pl/pl_11_12.html" />
+	<area shape="rect" alt="" coords="430,429,471,471" href="pl/pl_11_11.html" />
+	<area shape="rect" alt="" coords="389,429,430,471" href="pl/pl_11_10.html" />
+	<area shape="rect" alt="" coords="347,429,388,471" href="pl/pl_11_9.html" />
+	<area shape="rect" alt="" coords="305,429,346,471" href="pl/pl_11_8.html" />
+	<area shape="rect" alt="" coords="264,429,305,471" href="pl/pl_11_7.html" />
+	<area shape="rect" alt="" coords="220,429,263,471" href="pl/pl_11_6.html" />
+	<area shape="rect" alt="" coords="179,429,220,471" href="pl/pl_11_5.html" />
+	<area shape="rect" alt="" coords="137,429,178,471" href="pl/pl_11_4.html" />
+	<area shape="rect" alt="" coords="96,429,136,471" href="pl/pl_11_3.html" />
+	<area shape="rect" alt="" coords="52,429,95,471" href="pl/pl_11_2.html" />
+	<area shape="rect" alt="" coords="4,429,52,471" href="pl/pl_11_1.html" />
+	<area shape="rect" alt="" coords="598,385,647,428" href="pl/pl_10_15.html" />
+	<area shape="rect" alt="" coords="554,385,597,428" href="pl/pl_10_14.html" />
+	<area shape="rect" alt="" coords="513,385,554,428" href="pl/pl_10_13.html" />
+	<area shape="rect" alt="" coords="472,386,513,429" href="pl/pl_10_12.html" />
+	<area shape="rect" alt="" coords="430,386,471,429" href="pl/pl_10_11.html" />
+	<area shape="rect" alt="" coords="389,387,430,429" href="pl/pl_10_10.html" />
+	<area shape="rect" alt="" coords="347,387,388,429" href="pl/pl_10_9.html" />
+	<area shape="rect" alt="" coords="305,387,346,429" href="pl/pl_10_8.html" />
+	<area shape="rect" alt="" coords="264,387,305,429" href="pl/pl_10_7.html" />
+	<area shape="rect" alt="" coords="220,386,263,429" href="pl/pl_10_6.html" />
+	<area shape="rect" alt="" coords="179,386,220,429" href="pl/pl_10_5.html" />
+	<area shape="rect" alt="" coords="137,386,178,429" href="pl/pl_10_4.html" />
+	<area shape="rect" alt="" coords="97,386,137,429" href="pl/pl_10_3.html" />
+	<area shape="rect" alt="" coords="54,386,96,429" href="pl/pl_10_2.html" />
+	<area shape="rect" alt="" coords="4,386,53,429" href="pl/pl_10_1.html" />
+	<area shape="rect" alt="" coords="598,343,647,386" href="pl/pl_9_15.html" />
+	<area shape="rect" alt="" coords="554,343,597,386" href="pl/pl_9_14.html" />
+	<area shape="rect" alt="" coords="513,343,554,386" href="pl/pl_9_13.html" />
+	<area shape="rect" alt="" coords="472,344,513,386" href="pl/pl_9_12.html" />
+	<area shape="rect" alt="" coords="430,344,471,386" href="pl/pl_9_11.html" />
+	<area shape="rect" alt="" coords="389,345,430,387" href="pl/pl_9_10.html" />
+	<area shape="rect" alt="" coords="347,345,388,387" href="pl/pl_9_9.html" />
+	<area shape="rect" alt="" coords="305,345,346,387" href="pl/pl_9_8.html" />
+	<area shape="rect" alt="" coords="264,345,305,387" href="pl/pl_9_7.html" />
+	<area shape="rect" alt="" coords="220,344,263,386" href="pl/pl_9_6.html" />
+	<area shape="rect" alt="" coords="179,344,220,386" href="pl/pl_9_5.html" />
+	<area shape="rect" alt="" coords="137,344,178,386" href="pl/pl_9_4.html" />
+	<area shape="rect" alt="" coords="97,344,137,386" href="pl/pl_9_3.html" />
+	<area shape="rect" alt="" coords="54,344,96,386" href="pl/pl_9_2.html" />
+	<area shape="rect" alt="" coords="4,344,53,386" href="pl/pl_9_1.html" />
+	<area shape="rect" alt="" coords="598,300,647,343" href="pl/pl_8_15.html" />
+	<area shape="rect" alt="" coords="554,300,597,343" href="pl/pl_8_14.html" />
+	<area shape="rect" alt="" coords="513,300,554,343" href="pl/pl_8_13.html" />
+	<area shape="rect" alt="" coords="472,301,513,344" href="pl/pl_8_12.html" />
+	<area shape="rect" alt="" coords="430,302,471,344" href="pl/pl_8_11.html" />
+	<area shape="rect" alt="" coords="389,302,430,344" href="pl/pl_8_10.html" />
+	<area shape="rect" alt="" coords="347,302,388,344" href="pl/pl_8_9.html" />
+	<area shape="rect" alt="" coords="305,302,346,344" href="pl/pl_8_8.html" />
+	<area shape="rect" alt="" coords="264,302,305,344" href="pl/pl_8_7.html" />
+	<area shape="rect" alt="" coords="220,302,263,344" href="pl/pl_8_6.html" />
+	<area shape="rect" alt="" coords="179,302,220,344" href="pl/pl_8_5.html" />
+	<area shape="rect" alt="" coords="137,302,178,344" href="pl/pl_8_4.html" />
+	<area shape="rect" alt="" coords="97,302,137,344" href="pl/pl_8_3.html" />
+	<area shape="rect" alt="" coords="54,302,96,344" href="pl/pl_8_2.html" />
+	<area shape="rect" alt="" coords="4,302,53,344" href="pl/pl_8_1.html" />
+	<area shape="rect" alt="" coords="598,259,647,302" href="pl/pl_7_15.html" />
+	<area shape="rect" alt="" coords="554,259,597,302" href="pl/pl_7_14.html" />
+	<area shape="rect" alt="" coords="513,259,554,302" href="pl/pl_7_13.html" />
+	<area shape="rect" alt="" coords="472,259,513,302" href="pl/pl_7_12.html" />
+	<area shape="rect" alt="" coords="430,261,471,303" href="pl/pl_7_11.html" />
+	<area shape="rect" alt="" coords="389,261,430,303" href="pl/pl_7_10.html" />
+	<area shape="rect" alt="" coords="347,261,388,303" href="pl/pl_7_9.html" />
+	<area shape="rect" alt="" coords="305,261,346,303" href="pl/pl_7_8.html" />
+	<area shape="rect" alt="" coords="264,261,305,303" href="pl/pl_7_7.html" />
+	<area shape="rect" alt="" coords="220,261,263,303" href="pl/pl_7_6.html" />
+	<area shape="rect" alt="" coords="179,261,220,303" href="pl/pl_7_5.html" />
+	<area shape="rect" alt="" coords="137,260,178,302" href="pl/pl_7_4.html" />
+	<area shape="rect" alt="" coords="97,259,137,302" href="pl/pl_7_3.html" />
+	<area shape="rect" alt="" coords="54,259,96,302" href="pl/pl_7_2.html" />
+	<area shape="rect" alt="" coords="4,259,53,302" href="pl/pl_7_1.html" />
+	<area shape="rect" alt="" coords="598,216,647,259" href="pl/pl_6_15.html" />
+	<area shape="rect" alt="" coords="554,216,597,259" href="pl/pl_6_14.html" />
+	<area shape="rect" alt="" coords="513,216,554,259" href="pl/pl_6_13.html" />
+	<area shape="rect" alt="" coords="472,217,513,260" href="pl/pl_6_12.html" />
+	<area shape="rect" alt="" coords="430,218,471,260" href="pl/pl_6_11.html" />
+	<area shape="rect" alt="" coords="389,218,430,260" href="pl/pl_6_10.html" />
+	<area shape="rect" alt="" coords="347,218,388,260" href="pl/pl_6_9.html" />
+	<area shape="rect" alt="" coords="305,218,346,261" href="pl/pl_6_8.html" />
+	<area shape="rect" alt="" coords="264,218,305,261" href="pl/pl_6_7.html" />
+	<area shape="rect" alt="" coords="220,218,263,261" href="pl/pl_6_6.html" />
+	<area shape="rect" alt="" coords="179,218,220,260" href="pl/pl_6_5.html" />
+	<area shape="rect" alt="" coords="137,217,178,259" href="pl/pl_6_4.html" />
+	<area shape="rect" alt="" coords="97,216,137,259" href="pl/pl_6_3.html" />
+	<area shape="rect" alt="" coords="56,216,97,259" href="pl/pl_6_2.html" />
+	<area shape="rect" alt="" coords="6,216,55,259" href="pl/pl_6_1.html" />
+	<area shape="rect" alt="" coords="598,173,647,216" href="pl/pl_5_15.html" />
+	<area shape="rect" alt="" coords="554,173,597,216" href="pl/pl_5_14.html" />
+	<area shape="rect" alt="" coords="513,173,554,216" href="pl/pl_5_13.html" />
+	<area shape="rect" alt="" coords="472,174,513,217" href="pl/pl_5_12.html" />
+	<area shape="rect" alt="" coords="430,175,471,217" href="pl/pl_5_11.html" />
+	<area shape="rect" alt="" coords="389,175,430,217" href="pl/pl_5_10.html" />
+	<area shape="rect" alt="" coords="347,175,388,217" href="pl/pl_5_9.html" />
+	<area shape="rect" alt="" coords="305,175,346,218" href="pl/pl_5_8.html" />
+	<area shape="rect" alt="" coords="264,175,305,218" href="pl/pl_5_7.html" />
+	<area shape="rect" alt="" coords="220,175,263,218" href="pl/pl_5_6.html" />
+	<area shape="rect" alt="" coords="179,175,220,217" href="pl/pl_5_5.html" />
+	<area shape="rect" alt="" coords="137,175,178,217" href="pl/pl_5_4.html" />
+	<area shape="rect" alt="" coords="97,174,137,217" href="pl/pl_5_3.html" />
+	<area shape="rect" alt="" coords="56,174,97,217" href="pl/pl_5_2.html" />
+	<area shape="rect" alt="" coords="6,174,55,217" href="pl/pl_5_1.html" />
+	<area shape="rect" alt="" coords="598,132,647,174" href="pl/pl_4_15.html" />
+	<area shape="rect" alt="" coords="554,132,597,174" href="pl/pl_4_14.html" />
+	<area shape="rect" alt="" coords="513,132,554,174" href="pl/pl_4_13.html" />
+	<area shape="rect" alt="" coords="472,133,513,176" href="pl/pl_4_12.html" />
+	<area shape="rect" alt="" coords="430,134,471,176" href="pl/pl_4_11.html" />
+	<area shape="rect" alt="" coords="389,134,430,176" href="pl/pl_4_10.html" />
+	<area shape="rect" alt="" coords="347,134,388,176" href="pl/pl_4_9.html" />
+	<area shape="rect" alt="" coords="305,134,346,176" href="pl/pl_4_8.html" />
+	<area shape="rect" alt="" coords="264,134,305,176" href="pl/pl_4_7.html" />
+	<area shape="rect" alt="" coords="220,134,263,176" href="pl/pl_4_6.html" />
+	<area shape="rect" alt="" coords="179,134,220,176" href="pl/pl_4_5.html" />
+	<area shape="rect" alt="" coords="137,134,178,176" href="pl/pl_4_4.html" />
+	<area shape="rect" alt="" coords="97,133,137,176" href="pl/pl_4_3.html" />
+	<area shape="rect" alt="" coords="56,133,97,176" href="pl/pl_4_2.html" />
+	<area shape="rect" alt="" coords="6,133,55,176" href="pl/pl_4_1.html" />
+	<area shape="rect" alt="" coords="598,90,647,132" href="pl/pl_3_15.html" />
+	<area shape="rect" alt="" coords="554,90,597,132" href="pl/pl_3_14.html" />
+	<area shape="rect" alt="" coords="513,90,554,132" href="pl/pl_3_13.html" />
+	<area shape="rect" alt="" coords="472,90,513,133" href="pl/pl_3_12.html" />
+	<area shape="rect" alt="" coords="430,91,471,134" href="pl/pl_3_11.html" />
+	<area shape="rect" alt="" coords="389,91,430,134" href="pl/pl_3_10.html" />
+	<area shape="rect" alt="" coords="347,91,388,134" href="pl/pl_3_9.html" />
+	<area shape="rect" alt="" coords="305,91,346,134" href="pl/pl_3_8.html" />
+	<area shape="rect" alt="" coords="264,91,305,134" href="pl/pl_3_7.html" />
+	<area shape="rect" alt="" coords="220,91,263,134" href="pl/pl_3_6.html" />
+	<area shape="rect" alt="" coords="179,91,220,134" href="pl/pl_3_5.html" />
+	<area shape="rect" alt="" coords="137,91,178,134" href="pl/pl_3_4.html" />
+	<area shape="rect" alt="" coords="97,90,137,133" href="pl/pl_3_3.html" />
+	<area shape="rect" alt="" coords="56,90,97,133" href="pl/pl_3_2.html" />
+	<area shape="rect" alt="" coords="6,90,55,133" href="pl/pl_3_1.html" />
+	<area shape="rect" alt="" coords="598,48,647,90" href="pl/pl_2_15.html" />
+	<area shape="rect" alt="" coords="554,48,597,90" href="pl/pl_2_14.html" />
+	<area shape="rect" alt="" coords="513,48,554,90" href="pl/pl_2_13.html" />
+	<area shape="rect" alt="" coords="472,48,513,90" href="pl/pl_2_12.html" />
+	<area shape="rect" alt="" coords="430,48,471,91" href="pl/pl_2_11.html" />
+	<area shape="rect" alt="" coords="389,48,430,91" href="pl/pl_2_10.html" />
+	<area shape="rect" alt="" coords="347,48,388,91" href="pl/pl_2_9.html" />
+	<area shape="rect" alt="" coords="305,48,346,91" href="pl/pl_2_8.html" />
+	<area shape="rect" alt="" coords="264,48,305,91" href="pl/pl_2_7.html" />
+	<area shape="rect" alt="" coords="220,48,263,91" href="pl/pl_2_6.html" />
+	<area shape="rect" alt="" coords="179,48,220,91" href="pl/pl_2_5.html" />
+	<area shape="rect" alt="" coords="137,48,178,91" href="pl/pl_2_4.html" />
+	<area shape="rect" alt="" coords="97,48,137,90" href="pl/pl_2_3.html" />
+	<area shape="rect" alt="" coords="56,48,97,90" href="pl/pl_2_2.html" />
+	<area shape="rect" alt="" coords="6,48,55,90" href="pl/pl_2_1.html" />
+	<area shape="rect" alt="" coords="598,2,647,48" href="pl/pl_1_15.html" />
+	<area shape="rect" alt="" coords="554,2,597,48" href="pl/pl_1_14.html" />
+	<area shape="rect" alt="" coords="513,2,554,48" href="pl/pl_1_13.html" />
+	<area shape="rect" alt="" coords="472,2,513,48" href="pl/pl_1_12.html" />
+	<area shape="rect" alt="" coords="430,2,471,48" href="pl/pl_1_11.html" />
+	<area shape="rect" alt="" coords="389,2,430,48" href="pl/pl_1_10.html" />
+	<area shape="rect" alt="" coords="347,2,388,48" href="pl/pl_1_9.html" />
+	<area shape="rect" alt="" coords="305,2,346,48" href="pl/pl_1_8.html" />
+	<area shape="rect" alt="" coords="264,2,305,48" href="pl/pl_1_7.html" />
+	<area shape="rect" alt="" coords="220,2,263,48" href="pl/pl_1_6.html" />
+	<area shape="rect" alt="" coords="179,2,220,48" href="pl/pl_1_5.html" />
+	<area shape="rect" alt="" coords="137,2,178,48" href="pl/pl_1_4.html" />
+	<area shape="rect" alt="" coords="97,2,137,48" href="pl/pl_1_3.html" />
+	<area shape="rect" alt="" coords="56,2,97,48" href="pl/pl_1_2.html" />
+	<area shape="rect" alt="" coords="6,2,55,48" href="pl/pl_1_1.html" />
+<!-- Default -->
+   <area shape="rect" coords="0,0, 650,646" href="pl_info.html" alt="" /> 
+</map> 
+
+<map name="kansasmap" id="kansasmap">
+	<area shape="rect" coords="4,1, 17,12" alt="Cheyenne" href="/General/Geology/County/abc/cheyenne.html" />
+	<area shape="rect" coords="3,12, 17,23" alt="Sherman" href="/General/Geology/County/rs/sherman.html" />
+	<area shape="rect" coords="3,23, 15,35" alt="Wallace" href="/General/Geology/County/tw/wallace.html" />
+	<area shape="rect" coords="3,35, 13,46" alt="Greeley" href="/General/Geology/County/ghj/greeley.html" />
+	<area shape="rect" coords="2,46, 13,60" alt="Hamilton" href="/General/Geology/County/ghj/hamilton.html" />
+	<area shape="rect" coords="2,60, 12,69" alt="Stanton" href="/General/Geology/County/rs/stanton.html" />
+	<area shape="rect" coords="2,69, 12,79" alt="Morton" href="/General/Geology/County/klm/morton.html" />
+
+	<area shape="rect" coords="17,1, 30,12" alt="Rawlins" href="/General/Geology/County/rs/rawlins.html" />
+	<area shape="rect" coords="17,14, 30,23" alt="Thomas" href="/General/Geology/County/tw/thomas.html" />
+	<area shape="rect" coords="15,24, 28,35" alt="Logan" href="/General/Geology/County/klm/logan.html" />
+	<area shape="rect" coords="13,35, 21,46" alt="Wichita" href="/General/Geology/County/tw/wichita.html" />
+	<area shape="rect" coords="13,46, 22,60" alt="Kearny" href="/General/Geology/County/klm/kearny.html" />
+	<area shape="rect" coords="13,60, 21,69" alt="Grant" href="/General/Geology/County/ghj/grant.html" />
+	<area shape="rect" coords="12,69, 21,79" alt="Stevens" href="/General/Geology/County/rs/stevens.html" />
+
+	<area shape="rect" coords="21,35, 31,46" alt="Scott" href="/General/Geology/County/rs/scott.html" />
+	<area shape="rect" coords="22,47, 31,60" alt="Finney" href="/General/Geology/County/def/finney.html" />
+	<area shape="rect" coords="22,47, 40,54" alt="Finney" href="/General/Geology/County/def/finney.html" />
+	<area shape="rect" coords="21,60, 31,69" alt="Haskell" href="/General/Geology/County/ghj/haskell.html" />
+	<area shape="rect" coords="21,69, 31,80" alt="Seward" href="/General/Geology/County/rs/seward.html" />
+
+	<area shape="rect" coords="30,1, 42,13" alt="Decatur" href="/General/Geology/County/def/decatur.html" />
+	<area shape="rect" coords="30,13, 42,24" alt="Sheridan" href="/General/Geology/County/rs/sheridan.html" />
+	<area shape="rect" coords="28,24, 41,35" alt="Gove" href="/General/Geology/County/ghj/gove.html" />
+	<area shape="rect" coords="31,35, 40,47" alt="Lane" href="/General/Geology/County/klm/lane.html" />
+	<area shape="rect" coords="31,54, 40,67" alt="Gray" href="/General/Geology/County/ghj/gray.html" />
+	<area shape="rect" coords="31,67, 42,80" alt="Meade" href="/General/Geology/County/klm/meade.html" />
+
+	<area shape="rect" coords="42,2, 53,13" alt="Norton" href="/General/Geology/County/nop/norton.html" />
+	<area shape="rect" coords="42,13, 53,25" alt="Graham" href="/General/Geology/County/ghj/graham.html" />
+	<area shape="rect" coords="41,25, 53,36" alt="Trego" href="/General/Geology/County/tw/trego.html" />
+	<area shape="rect" coords="40,36, 53,47" alt="Ness" href="/General/Geology/County/nop/ness.html" />
+	<area shape="rect" coords="40,47, 53,56" alt="Hodgeman" href="/General/Geology/County/ghj/hodgeman.html" />
+	<area shape="rect" coords="40,56, 53,68" alt="Ford" href="/General/Geology/County/def/ford.html" />
+	<area shape="rect" coords="42,68, 53,80" alt="Clark" href="/General/Geology/County/abc/clark.html" />
+
+	<area shape="rect" coords="53,2, 64,13" alt="Phillips" href="/General/Geology/County/nop/phillips.html" />
+	<area shape="rect" coords="53,13, 64,25" alt="Rooks" href="/General/Geology/County/rs/rooks.html" />
+	<area shape="rect" coords="53,25, 64,36" alt="Ellis" href="/General/Geology/County/def/ellis.html" />
+	<area shape="rect" coords="53,36, 65,45" alt="Rush" href="/General/Geology/County/rs/rush.html" />
+	<area shape="rect" coords="53,45, 65,51" alt="Pawnee" href="/General/Geology/County/nop/pawnee.html" />
+	<area shape="rect" coords="58,47, 67,54" alt="Pawnee" href="/General/Geology/County/nop/pawnee.html" />
+	<area shape="rect" coords="53,51, 58,61" alt="Edwards" href="/General/Geology/County/def/edwards.html" />
+	<area shape="rect" coords="53,54, 65,61" alt="Edwards" href="/General/Geology/County/def/edwards.html" />
+	<area shape="rect" coords="53,61, 65,70" alt="Kiowa" href="/General/Geology/County/klm/kiowa.html" />
+	<area shape="rect" coords="53,70, 65,80" alt="Comanche" href="/General/Geology/County/abc/comanche.html" />
+
+	<area shape="rect" coords="64,2, 75,13" alt="Smith" href="/General/Geology/County/rs/smith.html" />
+	<area shape="rect" coords="64,13, 75,25" alt="Osborne" href="/General/Geology/County/nop/osborne.html" />
+	<area shape="rect" coords="64,25, 76,36" alt="Russell" href="/General/Geology/County/rs/russell.html" />
+	<area shape="rect" coords="65,36, 76,47" alt="Barton" href="/General/Geology/County/abc/barton.html" />
+	<area shape="rect" coords="67,47, 76,59" alt="Stafford" href="/General/Geology/County/rs/stafford.html" />
+	<area shape="rect" coords="65,54, 76,59" alt="Stafford" href="/General/Geology/County/rs/stafford.html" />
+	<area shape="rect" coords="65,59, 76,68" alt="Pratt" href="/General/Geology/County/nop/pratt.html" />
+	<area shape="rect" coords="65,68, 76,80" alt="Barber" href="/General/Geology/County/abc/barber.html" />
+	<area shape="rect" coords="65,70, 79,80" alt="Barber" href="/General/Geology/County/abc/barber.html" />
+
+	<area shape="rect" coords="75,2, 87,13" alt="Jewell" href="/General/Geology/County/ghj/jewell.html" />
+	<area shape="rect" coords="75,13, 87,22" alt="Mitchell" href="/General/Geology/County/klm/mitchell.html" />
+	<area shape="rect" coords="76,22, 87,31" alt="Lincoln" href="/General/Geology/County/klm/lincoln.html" />
+	<area shape="rect" coords="76,31, 87,41" alt="Ellsworth" href="/General/Geology/County/def/ellsworth.html" />
+	<area shape="rect" coords="76,41, 87,50" alt="Rice" href="/General/Geology/County/rs/rice.html" />
+	<area shape="rect" coords="76,50, 92,61" alt="Reno" href="/General/Geology/County/rs/reno.html" />
+	<area shape="rect" coords="76,61, 90,70" alt="Kingman" href="/General/Geology/County/klm/kingman.html" />
+	<area shape="rect" coords="79,70, 90,80" alt="Harper" href="/General/Geology/County/ghj/harper.html" />
+
+	<area shape="rect" coords="87,2, 98,11" alt="Republic" href="/General/Geology/County/rs/republic.html" />
+	<area shape="rect" coords="87,11, 98,20" alt="Cloud" href="/General/Geology/County/abc/cloud.html" />
+	<area shape="rect" coords="87,20, 98,29" alt="Ottawa" href="/General/Geology/County/nop/ottawa.html" />
+	<area shape="rect" coords="87,29, 99,38" alt="Saline" href="/General/Geology/County/rs/saline.html" />
+	<area shape="rect" coords="87,38, 99,49" alt="McPherson" href="/General/Geology/County/klm/mcpherson.html" />
+	<area shape="rect" coords="92,49, 103,56" alt="Harvey" href="/General/Geology/County/ghj/harvey.html" />
+	<area shape="rect" coords="92,56, 103,68" alt="Sedgwick" href="/General/Geology/County/rs/sedgwick.html" />
+	<area shape="rect" coords="90,61, 103,68" alt="Sedgwick" href="/General/Geology/County/rs/sedgwick.html" />
+	<area shape="rect" coords="90,68, 104,80" alt="Sumner" href="/General/Geology/County/rs/sumner.html" />
+
+	<area shape="rect" coords="98,2, 110,13" alt="Washington" href="/General/Geology/County/tw/washington.html" />
+	<area shape="rect" coords="98,13, 107,25" alt="Clay" href="/General/Geology/County/abc/clay.html" />
+	<area shape="rect" coords="99,25, 107,38" alt="Dickinson" href="/General/Geology/County/def/dickinson.html" />
+	<area shape="rect" coords="99,38, 107,49" alt="Marion" href="/General/Geology/County/klm/marion.html" />
+	<area shape="rect" coords="103,40, 110,52" alt="Marion" href="/General/Geology/County/klm/marion.html" />
+	<area shape="rect" coords="103,52, 116,68" alt="Butler" href="/General/Geology/County/abc/butler.html" />
+	<area shape="rect" coords="104,68, 117,80" alt="Cowley" href="/General/Geology/County/abc/cowley.html" />
+
+	<area shape="rect" coords="107,13, 112,22" alt="Riley" href="/General/Geology/County/rs/riley.html" />
+	<area shape="rect" coords="110,20, 114,26" alt="Riley" href="/General/Geology/County/rs/riley.html" />
+	<area shape="rect" coords="110,23, 119,26" alt="Riley" href="/General/Geology/County/rs/riley.html" />
+	<area shape="rect" coords="107,22, 110,31" alt="Geary" href="/General/Geology/County/ghj/geary.html" />
+	<area shape="rect" coords="107,26, 116,31" alt="Geary" href="/General/Geology/County/ghj/geary.html" />
+	<area shape="rect" coords="107,32, 119,40" alt="Morris" href="/General/Geology/County/klm/morris.html" />
+	<area shape="rect" coords="110,40, 119,52" alt="Chase" href="/General/Geology/County/abc/chase.html" />
+
+	<area shape="rect" coords="110,2, 121,13" alt="Marshall" href="/General/Geology/County/klm/marshall.html" />
+	<area shape="rect" coords="113,14, 125,20" alt="Pottawatomie" href="/General/Geology/County/nop/pottawatomie.html" />
+	<area shape="rect" coords="117,19, 126,23" alt="Pottawatomie" href="/General/Geology/County/nop/pottawatomie.html" />
+	<area shape="rect" coords="119,23, 126,34" alt="Wabaunsee" href="/General/Geology/County/tw/wabaunsee.html" />
+	<area shape="rect" coords="116,26, 128,32" alt="Wabaunsee" href="/General/Geology/County/tw/wabaunsee.html" />
+	<area shape="rect" coords="116,26, 128,34" alt="Wabaunsee" href="/General/Geology/County/tw/wabaunsee.html" />
+	<area shape="rect" coords="119,34, 128,46" alt="Lyon" href="/General/Geology/County/klm/lyon.html" />
+	<area shape="rect" coords="120,46, 128,49" alt="Lyon" href="/General/Geology/County/klm/lyon.html" />
+	<area shape="rect" coords="120,49, 128,64" alt="Greenwood" href="/General/Geology/County/ghj/greenwood.html" />
+	<area shape="rect" coords="116,52, 128,64" alt="Greenwood" href="/General/Geology/County/ghj/greenwood.html" />
+	<area shape="rect" coords="117,64, 128,72" alt="Elk" href="/General/Geology/County/def/elk.html" />
+	<area shape="rect" coords="117,72, 128,80" alt="Chautauqua" href="/General/Geology/County/abc/chaut.html" />
+
+	<area shape="rect" coords="121,1, 130,13" alt="Nemaha" href="/General/Geology/County/nop/nemaha.html" />
+	<area shape="rect" coords="126,13, 134,22" alt="Jackson" href="/General/Geology/County/ghj/jackson.html" />
+	<area shape="rect" coords="130,10, 135,17" alt="Jackson" href="/General/Geology/County/ghj/jackson.html" />
+	<area shape="rect" coords="127,22, 134,25" alt="Shawnee" href="/General/Geology/County/rs/shawnee.html" />
+	<area shape="rect" coords="128,25, 137,30" alt="Shawnee" href="/General/Geology/County/rs/shawnee.html" />
+	<area shape="rect" coords="128,31, 137,42" alt="Osage" href="/General/Geology/County/nop/osage.html" />
+	<area shape="rect" coords="128,42, 137,53" alt="Coffey" href="/General/Geology/County/abc/coffey.html" />
+	<area shape="rect" coords="128,53, 137,60" alt="Woodson" href="/General/Geology/County/tw/woodson.html" />
+	<area shape="rect" coords="128,60, 137,69" alt="Wilson" href="/General/Geology/County/tw/wilson.html" />
+	<area shape="rect" coords="128,69, 138,80" alt="Montgomery" href="/General/Geology/County/klm/montgom.html" />
+
+	<area shape="rect" coords="130,1, 139,10" alt="Brown" href="/General/Geology/County/abc/brown.html" />
+	<area shape="rect" coords="135,10, 146,16" alt="Atchison" href="/General/Geology/County/abc/atchison.html" />
+	<area shape="rect" coords="134,17, 143,24" alt="Jefferson" href="/General/Geology/County/ghj/jefferson.html" />
+	<area shape="rect" coords="137,16, 143,26" alt="Jefferson" href="/General/Geology/County/ghj/jefferson.html" />
+	<area shape="rect" coords="137,26, 143,34" alt="Douglas" href="/General/Geology/County/def/douglas.html" />
+	<area shape="rect" coords="137,28, 146,34" alt="Douglas" href="/General/Geology/County/def/douglas.html" />
+	<area shape="rect" coords="137,34, 146,43" alt="Franklin" href="/General/Geology/County/def/franklin.html" />
+	<area shape="rect" coords="137,43, 146,52" alt="Anderson" href="/General/Geology/County/abc/anderson.html" />
+	<area shape="rect" coords="137,52, 146,60" alt="Allen" href="/General/Geology/County/abc/allen.html" />
+	<area shape="rect" coords="137,60, 146,69" alt="Neosho" href="/General/Geology/County/nop/neosho.html" />
+	<area shape="rect" coords="138,69, 146,79" alt="Labette" href="/General/Geology/County/klm/labette.html" />
+
+	<area shape="rect" coords="139,1, 149,10" alt="Doniphan" href="/General/Geology/County/def/doniphan.html" />
+	<area shape="rect" coords="143,16, 148,27" alt="Leavenworth" href="/General/Geology/County/klm/leavenworth.html" />
+	<area shape="rect" coords="148,16, 149,22" alt="Leavenworth" href="/General/Geology/County/klm/leavenworth.html" />
+	<area shape="rect" coords="148,22, 155,26" alt="Wyandotte" href="/General/Geology/County/tw/wyandotte.html" />
+	<area shape="rect" coords="148,26, 155,34" alt="Johnson" href="/General/Geology/County/ghj/johnson.html" />
+	<area shape="rect" coords="146,28, 155,34" alt="Johnson" href="/General/Geology/County/ghj/johnson.html" />
+	<area shape="rect" coords="146,34, 155,43" alt="Miami" href="/General/Geology/County/klm/miami.html" />
+	<area shape="rect" coords="146,43, 156,52" alt="Linn" href="/General/Geology/County/klm/linn.html" />
+	<area shape="rect" coords="146,52, 156,61" alt="Bourbon" href="/General/Geology/County/abc/bourbon.html" />
+	<area shape="rect" coords="146,61, 156,70" alt="Crawford" href="/General/Geology/County/abc/crawford.html" />
+	<area shape="rect" coords="147,70, 156,79" alt="Cherokee" href="/General/Geology/County/abc/cherokee.html" />
+<!-- Default -->
+    <area shape="rect" alt="no info" coords="0,0, 159,82" href="/General/Geology/geoMapIndex.html" />
+</map>
+
+<hr />
+<p>
+Cartographic Services, Kansas Geological Survey<br />
+Updated December 9, 2020.<br />
+Comments to <a href= "mailto:webadmin@kgs.ku.edu">webadmin@kgs.ku.edu</a><br />
+URL=http://www.kgs.ku.edu/General/Geology/County/nop/phillips.html
+</p>
+
+</body>
+</html>

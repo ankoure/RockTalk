@@ -1,0 +1,2149 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta http-equiv="x-ua-compatible" content="IE=edge">
+		<meta name="viewport" content="width=device-width,initial-scale=1">
+		<title>DDS 21 - Catalog of source data for tsunami inundation modeling in Alaska</title>
+		<meta name="viewport" content="width=device-width, initial-scale=1.0">
+		<link rel="stylesheet" href="//dggs.alaska.gov/template/css/apptmpl-responsive.css">
+		<link rel="stylesheet" href="//dggs.alaska.gov/template/css/dggs-extra.css">
+		<link rel="stylesheet" href="../js/leaflet.css"><link rel="stylesheet" href="../js/leaflet.mouseposition.css"><link rel="stylesheet" href="../css/footprint.css"></head>
+	<body onload="init()">
+		<div class="soa-tmpl-topbar">
+			<div class="soa-tmpl-topbar-container">
+				<a class="soa-tmpl-topbar-logo" href="http://alaska.gov/"><img src="img/soa-logo.png" alt="State of Alaska"></a>
+				<div class="soa-tmpl-topbar-tray">
+					<a href="https://my.alaska.gov/">myAlaska</a>
+					<a href="http://alaska.gov/akdir1.html">Departments</a>
+					<a href="http://alaska.gov/employeeHome.html">State Employees</a>
+				</div>
+				<div class="soa-tmpl-topbar-sm-tray">
+					<a href="#soa-tmpl-footer">Statewide Links</a>
+				</div>
+			</div>
+		</div>
+		<div class="soa-tmpl-content-header">
+			<div class="soa-tmpl-title">
+				<a href="//dggs.alaska.gov"><img class="soa-tmpl-title-seal" src="img/dggs-seal.png" alt="DGGS"></a> <!-- need alt attribute here -->
+				<div class="soa-tmpl-title-minor">
+					<a href="//dggs.alaska.gov">Department of Natural Resources</a>
+				</div>
+				<div class="soa-tmpl-title-major">
+					<a href="//dggs.alaska.gov">GEOLOGICAL &amp; GEOPHYSICAL SURVEYS</a>
+				</div>
+			</div>
+			<div class="soa-tmpl-search">
+				<form method="get" action="https://google.com/search">
+					<input type="hidden" name="sitesearch" value="http://dggs.alaska.gov">
+					<input class="soa-tmpl-search-text" type="text" name="q" id="soa-search" size="17" placeholder="Search DGGS...">
+					<input class="soa-tmpl-search-submit" type="submit" name="soa-search-submit" value="Search">
+				</form>
+			</div>
+			<div style="clear:both"></div>
+		</div>
+
+		<div class="soa-tmpl-menu">
+			<ul>
+				<li><a href="/index.html">HOME</a></li>
+				<li><a href="/popular-geology/index.html">POPULAR GEOLOGY</a>
+					<ul>
+						<li><a href="/popular-geology/alaska.html">Geology of Alaska</a></li>
+						<li><a href="/popular-geology/oil-gas.html">Oil &amp; Gas</a></li>
+						<li><a href="/popular-geology/rocks-minerals.html">Rocks &amp; Minerals</a></li>
+						<li><a href="/popular-geology/flooding-landslides.html">Flooding &amp; Landslides </a></li>
+						<li><a href="/popular-geology/volcanoes-glaciers.html">Volcanoes &amp; Glaciers</a></li>
+						<li><a href="/popular-geology/climate-change.html">Climate Change</a></li>
+						<li><a href="/popular-geology/earthquakes-tsunamis.html">Earthquakes &amp; Tsunamis</a></li>
+						<li><a href="/popular-geology/fossils-dinosaurs.html">Fossils &amp; Dinosaurs</a></li>
+						<li><a href="/popular-geology/roadside-geology.html">Roadside Geology</a></li>
+						<li><a href="/popular-geology/kids/index.html">Kids Rock</a></li>
+					</ul>
+				</li>
+				<li><a href="/maps-data/index.html">MAPS &amp; DATA</a>
+					<ul>
+						<li><a href="/maps-data/interactive-maps.html">Interactive Maps</a></li>
+						<li><a href="/pubs/keyword/alaska-statewide-maps">Alaska Maps</a></li>
+						<li><a href="http://maps.dggs.alaska.gov/mapindex">Geologic Map Search</a></li>
+						<li><a href="/geophysics/get-data.html">Geophysics</a></li>
+						<li><a href="//maps.dggs.alaska.gov/geochem">Geochemistry</a></li>
+						<li><a href="//geoportal.dggs.dnr.alaska.gov/portal/home/">Geoportal</a></li>
+						<li><a href="/climatehazards/weatherstations/">Weather Stations</a></li>
+					</ul>
+				</li>
+				<li><a href="/pubs">PUBLICATIONS</a>
+					<ul>
+						<li><a href="/pubs">Search Publications</a></li>
+						<li><a href="/pubs/newreports">New Releases</a></li>
+						<li><a href="/pubs/sales">Sales</a></li>
+						<li><a href="/pubs/keyword/theses-and-dissertations">Theses &amp; Dissertations</a></li>
+						<!--<li><a href="http://maps.dggs.alaska.gov/agdi">Unpublished Info</a></li>-->
+					</ul>
+				</li>
+				<li><a href="/gmc/index.html">GEOLOGIC MATERIALS CENTER</a>
+					<ul>
+						<li><a href="/gmc/index.html">General Information</a></li>
+						<li><a href="//maps.dggs.alaska.gov/gmc/">Inventory</a></li>
+						<li><a href="/gmc/seismic-order.html">Seismic &amp; Well Data</a></li>
+						<li><a href="/gmc/access-samples.html">Access Samples</a></li>
+						<li><a href="/gmc/research-publications.html">Research &amp; Publications</a></li>
+						<li><a href="/gmc/community-education.html">Community &amp; Education</a></li>
+						<li><a href="/gmc/donations.html">Geologic Donations</a></li>
+					</ul>
+				</li>
+				<li><a href="/links/index.html">LINKS</a>
+					<ul>
+						<li><a href="//avo.alaska.edu/">Alaska Volcano Observatory</a></li>
+						<li><a href="/ago/index.html">Alaska Geospatial Office</a></li>
+						<li><a href="//seismic.alaska.gov/">Alaska Seismic Hazards Safety Commission</a></li>
+					</ul>
+				</li>
+				<li><a href="/about-us/organization.html">ABOUT US</a>
+					<ul>
+						<li><a href="/about-us/statutes-mission.html">Statutes &amp; Mission</a></li>
+						<li><a href="/about-us/organization.html">Organization</a></li>
+						<li><a href="/pubs/series/dggs/annual-report">Annual Reports</a></li>
+						<li><a href="/about-us/staff-directory.html">Staff Directory</a></li>
+						<li><a href="/about-us/employment.html">Employment</a></li>
+						<li><a href="/about-us/in-the-news.html">DGGS in the News</a></li>
+						<li><a href="/about-us/contact.html">Contact Us</a></li>
+						<li><a href="/about-us/faq.html">FAQ</a></li>
+					</ul>
+				</li>
+			</ul>
+		</div>
+		<div class="soa-tmpl-content">
+			<div class="soa-tmpl-breadcrumb">
+				<a href="http://alaska.gov">
+					<span class="soa-tmpl-breadcrumb-lg">State of Alaska</span>
+					<span class="soa-tmpl-breadcrumb-sm">Alaska</span>
+				</a> /
+				<a href="http://dnr.alaska.gov">
+					<span class="soa-tmpl-breadcrumb-lg">Natural Resources</span>
+					<span class="soa-tmpl-breadcrumb-sm">DNR</span>
+				</a> /
+				<a href="//dggs.alaska.gov">
+					<span class="soa-tmpl-breadcrumb-lg">Geological &amp; Geophysical Surveys</span>
+					<span class="soa-tmpl-breadcrumb-sm">DGGS</span>
+				</a>
+				 / <a href='/pubs'><span class='soa-tmpl-breadcrumb-lg'>Publications</span><span class='soa-tmpl-breadcrumb-sm'>Pubs</span></a> / <a href='#'><span class='soa-tmpl-breadcrumb-lg'>DDS 21</span><span class='soa-tmpl-breadcrumb-sm'>DDS 21</span></a></div><h1>DGGS&nbsp;DDS 21 - Catalog of source data for tsunami inundation modeling in Alaska</h1>
+	<div class="soa-tmpl-container">
+	<a id="top"></a>
+<!-- thumbnails -->
+<!-- MAP STUFF -->
+		<script src="../js/leaflet.js"></script>
+		<script src="../js/leaflet.mouseposition.js"></script>
+		<script src="../js/util.js"></script>
+		<div id="map"></div>
+		<script>
+		var map, features;
+		function init()
+		{
+			var geog = {
+					"type":"Polygon",
+					"coordinates":[[[-179.9,51],[-179.9,71.4],[-129.6,71.4],[-129.6,51],[-179.9,51]]]
+			};
+			if(geog !== null){
+				features = mirroredLayer(null, function(f){
+					return {
+						color: f.properties.color,
+						opacity: 0.5,
+						weight: 2,
+						radius: 6,
+						fill: false,
+						'z-index': 20
+					};
+				});
+
+				map = L.map('map', {
+					closePopupOnClick: false,
+					worldCopyJump: true,
+					attributionControl: false,
+					zoomControl: false,
+					minZoom: 3,
+					maxZoom: 19,
+					center: L.latLng(63.01223664957051, -154.80631654356327),
+					zoom: 3,
+					layers: [
+						baselayers['Open Street Maps'],
+						features
+					]
+				});
+				
+				map.fitBounds([[51, -179.9],[71.4, -129.6]]);
+				
+				// Add mouse position control
+				map.addControl(L.control.mousePosition({
+					emptyString: 'Unknown', numDigits: 4
+				}));
+
+				// Add scale control
+				map.addControl(L.control.scale());
+
+				// Add zoom controls
+				map.addControl(L.control.zoom({ position: 'topleft' }));
+
+				// Add layer control
+				map.addControl(L.control.layers(
+					baselayers, overlays, {
+						position: 'bottomright', autoZIndex: false
+					}
+				));
+
+				var geojson = {
+					type: 'Feature',
+					properties: { color: '#FF0000' },
+					geometry: geog
+				};
+				features.addData(geojson);
+			}
+		}
+		</script>
+		<!--end map -->
+	<!-- details -->
+		<ul class="dggs-details-list">
+			<li><h3>Title:</h3>Catalog of source data for tsunami inundation modeling in Alaska</li>
+			<li><h3>Authors:</h3>Nicolsky, D.J., Suleimani, E.N., Seitz, S.S., Montayne, Simone, and Salisbury, J.B.</li>
+			<li><h3>Publication Date:</h3>Apr 2024</li>
+			<li><h3>Publisher:</h3>Alaska Division of Geological & Geophysical Surveys&nbsp;</li>
+			<li><h3>Publication Number:</h3>Digital Data Series 21</li><li><h3>Quadrangle(s):</h3>Alaska Statewide</li><!--  project -->
+			<li><h3>Related project(s):</h3>
+				<a href="/pubs/project/1229">Alaska Earthquake and Tsunami Hazards Program</a>, <a href="/pubs/project/98">Tsunami inundation mapping</a></li>
+			<!--  supersedes -->
+			<!--  stations/samples -->
+			<li><h3>Citation ID:</h3>30953</li>
+		</ul><!--  end publication details -->
+	<h2>Bibliographic Reference</h2>
+		<p>Nicolsky, D.J., Suleimani, E.N., Seitz, S.S., Montayne, Simone, and Salisbury, J.B., 2024, Catalog of source data for tsunami inundation modeling in Alaska: Alaska Division of Geological & Geophysical Surveys Digital Data Series 21. <a href="https://doi.org/10.14509/30953">https://doi.org/10.14509/30953</a></p>
+	<h2>Publication Products</h2>
+		<ul class="dggs-details-list">
+	<!--  outsideUrlLink-->
+	<!--  supersedes -->
+		<!-- larger works -->
+		<!-- reports and zips  -->
+		<!-- interactive maps -->
+		<li>
+			<h3><img class="pubs-product-icon" src="img/globe-search.png" alt="Interactive">Data Catalog</h3>
+				<ul class="dggs-details-list">
+					<li><a href="https://doi.org/10.14509/tsunami-sources">Tsunami source catalog indexed by community and publication</a></li>
+				</ul>
+			</li>
+		<!-- supplemental files -->
+		<!--  links -->
+		<!-- disks -->
+		<!-- gis service -->
+		<!-- metadata -->
+		<!-- smaller Works -->
+		<!-- map/oversized items -->
+		<!-- digital geospatial data -->
+		<script type="text/javascript" src="/pubs/js/pubs.js"></script>
+			<li><a id="0"></a><a id="digitaldata"></a>
+				<h2><img class="pubs-product-icon" src="img/digital-data.png" alt="Geospatial and Analytical Data">Geospatial &amp; Analytical Data</h2>
+				<table class="pubs-data-download">
+				<tr>
+						<th scope="col"><a id="4756"></a>A model of the 1899 Yakutat Bay earthquake</th>
+						<th scope="col">Data File Format</th>
+						<th scope="col">File Size</th>
+						<th scope="col">Info</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_yakutat_bay_1899_plafker.zip">Download dds021_yakutat_bay_1899_plafker</a></td>
+						<td>Raster files</td>
+						<td>8.9 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5966">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4932"></a>An underwater slide at South Franklin Street (SFS slide)</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_juneau_sfs_slide.zip">Download dds021_juneau_sfs_slide</a></td>
+						<td>Raster files</td>
+						<td>38.1 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6234">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4930"></a>An underwater slide at the head of Berners Bay (BB slide)</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_juneau_berners_slide.zip">Download dds021_juneau_berners_slide</a></td>
+						<td>Raster files</td>
+						<td>210.4 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6236">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4928"></a>An underwater slide at the head of Fritz Cove (FC slide)</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_juneau_fritz_cove_slide.zip">Download dds021_juneau_fritz_cove_slide</a></td>
+						<td>Raster files</td>
+						<td>227.0 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6238">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4966"></a>An underwater slide at the mouth of the Chilkat River delta (Chilkat River Slide)</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_haines_skag_chilkat_thickness.zip">Download dds021_haines_skag_chilkat_thickness</a></td>
+						<td>Raster files</td>
+						<td>287.6 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6290">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4962"></a>An underwater slide at the mouth of the Grewingk Creek</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_homer_grewingk_thickness.zip">Download dds021_homer_grewingk_thickness</a></td>
+						<td>Raster files</td>
+						<td>65.9 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6283">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4967"></a>An underwater slide at the mouth of the Katzehin River delta (Katzehin River Slide)</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_haines_skag_katzehin_thickness.zip">Download dds021_haines_skag_katzehin_thickness</a></td>
+						<td>Raster files</td>
+						<td>136.2 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6288">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4963"></a>An underwater slide at the mouth of the Taiya River delta (Taiya River Slide)</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_haines_skag_taiya_river.zip">Download dds021_haines_skag_taiya_river</a></td>
+						<td>Raster files</td>
+						<td>50.1 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6293">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4961"></a>An underwater slide at the mouth of the Wosnesenski River</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_homer_wosnesenski_thickness.zip">Download dds021_homer_wosnesenski_thickness</a></td>
+						<td>Raster files</td>
+						<td>81.7 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6282">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4968"></a>An underwater slide at the Taiyasanka Harbor moraine (Taiyasanka Harbor Slide)</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_haines_skag_taiyasanka_hnorth_thickness.zip">Download dds021_haines_skag_taiyasanka_hnorth_thickness</a></td>
+						<td>Raster files</td>
+						<td>66.8 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6289">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4933"></a>An underwater slide in Taku Inlet (TI slide)</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_juneau_taku_slide.zip">Download dds021_juneau_taku_slide</a></td>
+						<td>Raster files</td>
+						<td>210.4 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6233">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4960"></a>An underwater slide of the Kachemak Bay side of Homer Spit</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_homer_kachemak_thickness.zip">Download dds021_homer_kachemak_thickness</a></td>
+						<td>Raster files</td>
+						<td>238.0 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6285">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4959"></a>An underwater slide offshore at the tip of Homer Spit</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_homer_spit_north_tip_thickness.zip">Download dds021_homer_spit_north_tip_thickness</a></td>
+						<td>Raster files</td>
+						<td>152.9 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6286">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4929"></a>An underwater slide offshore of Eagle River (ER slide)</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_juneau_eagle_river_slide.zip">Download dds021_juneau_eagle_river_slide</a></td>
+						<td>Raster files</td>
+						<td>234.8 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6237">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4931"></a>An underwater slide offshore of Sheep Creek (SC slide)</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_juneau_sheep_creek_slide.zip">Download dds021_juneau_sheep_creek_slide</a></td>
+						<td>Raster files</td>
+						<td>72.3 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6235">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4958"></a>An underwater slide offshore of the Cook Inlet side of Homer Spit</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_homer_spit_south_tip_thickness.zip">Download dds021_homer_spit_south_tip_thickness</a></td>
+						<td>Raster files</td>
+						<td>220.2 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6287">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4965"></a>An underwater slide offshore of the Glacier Point (Glacier Point Slide)</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_haines_skag_glacier_davidson_thickness.zip">Download dds021_haines_skag_glacier_davidson_thickness</a></td>
+						<td>Raster files</td>
+						<td>92.7 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6291">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4964"></a>An underwater slide offshore of the Skagway River delta (Skagway River Slide)</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_haines_skag_river_smug_thickness.zip">Download dds021_haines_skag_river_smug_thickness</a></td>
+						<td>Raster files</td>
+						<td>43.0 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6292">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4975"></a>Earthquake in the Andreanof Islands region, 35 m max slip across majority of rupture</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_andreanof_islands_usgs_35m.zip">Download dds021_andreanof_islands_usgs_35m</a></td>
+						<td>Raster files</td>
+						<td>52.4 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6300">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4976"></a>Earthquake in the Andreanof Islands region, 50 m max slip near trench, 20 m slip in rest of rupture</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_andreanof_islands_usgs_50_20m.zip">Download dds021_andreanof_islands_usgs_50_20m</a></td>
+						<td>Raster files</td>
+						<td>23.4 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6299">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4970"></a>Earthquake in the Andreanof Islands region, maximum slip 15-25 km depth, uniform slip along strike</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_andreanof_islands_m8p8_10-30km.zip">Download dds021_andreanof_islands_m8p8_10-30km</a></td>
+						<td>Raster files</td>
+						<td>49.6 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6301">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4973"></a>Earthquake in the Andreanof Islands region, maximum slip 15-35 km depth, uniform slip along strike</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_andreanof_islands_m8p8_10-40km.zip">Download dds021_andreanof_islands_m8p8_10-40km</a></td>
+						<td>Raster files</td>
+						<td>55.2 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6304">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4971"></a>Earthquake in the Andreanof Islands region, maximum slip 25-35 km depth, uniform slip along strike</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_andreanof_islands_m8p8_20-40km.zip">Download dds021_andreanof_islands_m8p8_20-40km</a></td>
+						<td>Raster files</td>
+						<td>54.3 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6302">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4974"></a>Earthquake in the Andreanof Islands region, maximum slip 25-45 km depth, uniform slip along strike</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_andreanof_islands_m8p8_20-50km.zip">Download dds021_andreanof_islands_m8p8_20-50km</a></td>
+						<td>Raster files</td>
+						<td>54.4 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6305">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4972"></a>Earthquake in the Andreanof Islands region, maximum slip 35-45 km depth, uniform slip along strike</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_andreanof_islands_m8p8_30-50km.zip">Download dds021_andreanof_islands_m8p8_30-50km</a></td>
+						<td>Raster files</td>
+						<td>58.6 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6303">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4666"></a>Earthquake in the Cascadia subduction zone along the British Columbia, WA, OR and northern CA shore</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_cascadia.zip">Download dds021_cascadia</a></td>
+						<td>Raster files</td>
+						<td>44.9 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5789">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4934"></a>Earthquake in the Gulf of Alaska region, repeat of the 1964 event, PDM (Plafker, 1969)</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_pdm.zip">Download dds021_pdm</a></td>
+						<td>Raster files</td>
+						<td>2.0 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6240">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4950"></a>Earthquake in the KI-KP region: 15-35 km depth and uniform along strike slip distribution</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_homer_m9p3_ki_kp_15-35km.zip">Download dds021_homer_m9p3_ki_kp_15-35km</a></td>
+						<td>Shapefile</td>
+						<td>108.5 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6274">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4951"></a>Earthquake in the KI-KP region: 35 m of maximum slip for almost the entire rupture patch</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_homer_m9p2_ki_kp_usgs_35m.zip">Download dds021_homer_m9p2_ki_kp_usgs_35m</a></td>
+						<td>Shapefile</td>
+						<td>13.0 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6275">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4949"></a>Earthquake in the KI-KP region: 5-15 km depth and uniform along strike slip distribution</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_homer_m9p3_ki_kp_5-15km_uniform.zip">Download dds021_homer_m9p3_ki_kp_5-15km_uniform</a></td>
+						<td>Shapefile</td>
+						<td>37.4 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6273">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4948"></a>Earthquake in the KI-KP region: 50m max slip (20m elsewhere)</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_homer_m9p3_ki_kp_usgs_20_50.zip">Download dds021_homer_m9p3_ki_kp_usgs_20_50</a></td>
+						<td>Shapefile</td>
+						<td>6.8 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6272">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4946"></a>Earthquake in the KI-KP region: Predominantly shallow slip with maximum slip at a depth of 0-10 km</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_homer_m9p2_ki_kp_0-10km_trench.zip">Download dds021_homer_m9p2_ki_kp_0-10km_trench</a></td>
+						<td>Shapefile</td>
+						<td>27.3 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6270">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4947"></a>Earthquake in the KI-KP region: Predominantly shallow slip with maximum slip at a depth of 5-15 km</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_homer_m9p2_ki_kp_5-15km.zip">Download dds021_homer_m9p2_ki_kp_5-15km</a></td>
+						<td>Shapefile</td>
+						<td>33.4 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6271">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4874"></a>Earthquake in western Alaska Peninsula region: Eastern asperity and trench</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_wakp_region_east_asper_trench.zip">Download dds021_wakp_region_east_asper_trench</a></td>
+						<td>Raster files</td>
+						<td>1.3 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6162">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4876"></a>Earthquake in western Alaska Peninsula region: Eastern asperity only</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_wakp_region_east_asper_only.zip">Download dds021_wakp_region_east_asper_only</a></td>
+						<td>Raster files</td>
+						<td>814.1 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6164">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4872"></a>Earthquake in western Alaska Peninsula region: Two asperities and trench</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_wakp_region_both_asper_trench.zip">Download dds021_wakp_region_both_asper_trench</a></td>
+						<td>Raster files</td>
+						<td>1.7 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6160">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4873"></a>Earthquake in western Alaska Peninsula region: Two asperities, weakly connected</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_wakp_region_weak_conn.zip">Download dds021_wakp_region_weak_conn</a></td>
+						<td>Raster files</td>
+						<td>1.7 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6161">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4875"></a>Earthquake in western Alaska Peninsula region: Western asperity and trench</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_wakp_region_west_asper_trench.zip">Download dds021_wakp_region_west_asper_trench</a></td>
+						<td>Raster files</td>
+						<td>1.4 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6163">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4877"></a>Earthquake in western Alaska Peninsula region: Western asperity only</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_wakp_region_west_asper_only.zip">Download dds021_wakp_region_west_asper_only</a></td>
+						<td>Raster files</td>
+						<td>492.8 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6165">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4927"></a>Earthquake modeling extension of the 1964 rupture to the YY segment</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_jdm_sdm_suleimani_ichinoise_yy.zip">Download dds021_jdm_sdm_suleimani_ichinoise_yy</a></td>
+						<td>Raster files</td>
+						<td>11.1 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6239">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4747"></a>Hypothetical event: Major underwater slide complex offshore of the Billings Creek delta</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_whittier_billings_slide.zip">Download dds021_whittier_billings_slide</a></td>
+						<td>Raster files</td>
+						<td>34.5 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5926">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4746"></a>Hypothetical event: Major underwater slide complex offshore of the northern shore of Passage Canal</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_whittier_passage_canal_slide.zip">Download dds021_whittier_passage_canal_slide</a></td>
+						<td>Raster files</td>
+						<td>34.3 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5927">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4748"></a>Hypothetical event: Simultaneous failure of underwater slide complexes described by scenarios 10-12</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_whittier_combined.zip">Download dds021_whittier_combined</a></td>
+						<td>Raster files</td>
+						<td>45.8 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5925">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4954"></a>Hypothetical landslide scenario: Yakutat central slide</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_yakutat_khan_slide_central.zip">Download dds021_yakutat_khan_slide_central</a></td>
+						<td>Raster files</td>
+						<td>32.1 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6277">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4953"></a>Hypothetical landslide scenario: Yakutat eastern slide</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_yakutat_khan_slide_east.zip">Download dds021_yakutat_khan_slide_east</a></td>
+						<td>Raster files</td>
+						<td>25.9 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6278">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4955"></a>Hypothetical landslide scenario: Yakutat town slide</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_yakutat_slide_town.zip">Download dds021_yakutat_slide_town</a></td>
+						<td>Raster files</td>
+						<td>29.8 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6276">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4952"></a>Hypothetical landslide scenario: Yakutat western slide</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_yakutat_khan_slide_west.zip">Download dds021_yakutat_khan_slide_west</a></td>
+						<td>Raster files</td>
+						<td>27.5 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6280">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4765"></a>Malaspina-Pamplona system</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_malaspina_ext_offshore_elliot.zip">Download dds021_malaspina_ext_offshore_elliot</a></td>
+						<td>Raster files</td>
+						<td>1.2 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5942">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4643"></a>Modified 1964 event: Prince William Sound asperity of the SDM</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_sdm_pws.zip">Download dds021_sdm_pws</a></td>
+						<td>Raster files</td>
+						<td>640.3 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5780">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4668"></a>Modified multi-segment event: Rupture of the PWS and YY segments of repeat of 1964 quake, JDM</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_jdm_pws_yy.zip">Download dds021_jdm_pws_yy</a></td>
+						<td>Raster files</td>
+						<td>6.8 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5787">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4669"></a>Modified multi-segment event: Rupture of the PWS and YY segments of repeat of 1964 quake, SDM</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_sdm_pws_yy.zip">Download dds021_sdm_pws_yy</a></td>
+						<td>Raster files</td>
+						<td>170.1 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5786">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4664"></a>Multi-segment event based on the repeat of the 1964 Great Alaska earthquake, JDM</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_jdm_yy.zip">Download dds021_jdm_yy</a></td>
+						<td>Raster files</td>
+						<td>7.8 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5791">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4665"></a>Multi-segment event based on the repeat of the 1964 Great Alaska earthquake, SDM</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_sdm_yy_updated.zip">Download dds021_sdm_yy_updated</a></td>
+						<td>Raster files</td>
+						<td>1.4 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5790">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4772"></a>Multi-segment event: the Tohoku-type rupture of the PWS, KP and KI segments</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_pws_kenai_kodiak_tohoku.zip">Download dds021_pws_kenai_kodiak_tohoku</a></td>
+						<td>Raster files</td>
+						<td>15.2 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5959">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4753"></a>Multi-segment event: the Tohoku-type rupture of the PWS, KP, KI, and YY segments</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_pws_kenai_kodiak_yy_tohoku.zip">Download dds021_pws_kenai_kodiak_yy_tohoku</a></td>
+						<td>Raster files</td>
+						<td>1.0 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5963">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4770"></a>Multi-segment JDM event: The PWS and KP segments of the 1964 rupture, and the YY segment</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_jdm_pws_yy_kp.zip">Download dds021_jdm_pws_yy_kp</a></td>
+						<td>Raster files</td>
+						<td>6.8 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5957">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4771"></a>Multi-segment SDM event: The PWS and KP segments of the 1964 rupture, and the YY segment</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_sdm_pws_yy_kp.zip">Download dds021_sdm_pws_yy_kp</a></td>
+						<td>Raster files</td>
+						<td>973.7 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5958">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4992"></a>Mw 9.0 earthquake in the PWS-KP-KI region; 30 km depth</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_seward_m9p0_20-40km.zip">Download dds021_seward_m9p0_20-40km</a></td>
+						<td>Shapefile</td>
+						<td>18.5 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6321">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4981"></a>Mw 9.18 earthquake near Kodiak Island, 20-30 km depth, q=0.7</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_kodiak_klb_10-40km_q07.zip">Download dds021_kodiak_klb_10-40km_q07</a></td>
+						<td>Shapefile</td>
+						<td>38.0 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6310">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4983"></a>Mw 9.2 earthquake in the area of Kodiak Island, 10 km depth</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_kodiak_acoh_00-30km_max10.zip">Download dds021_kodiak_acoh_00-30km_max10</a></td>
+						<td>Shapefile</td>
+						<td>26.8 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6312">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4990"></a>Mw 9.2 earthquake in the PWS-KP-KI region; 10 km depth</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_seward_m9p2_00-20km.zip">Download dds021_seward_m9p2_00-20km</a></td>
+						<td>Shapefile</td>
+						<td>17.1 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6319">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4977"></a>Mw 9.2 earthquake near Kodiak Island, 20 km depth</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_kodiak_klb_20km_acoh_trench.zip">Download dds021_kodiak_klb_20km_acoh_trench</a></td>
+						<td>Shapefile</td>
+						<td>10.5 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6306">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4978"></a>Mw 9.2 earthquake near Kodiak Island, 30 km depth</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_kodiak_klb_20-40km.zip">Download dds021_kodiak_klb_20-40km</a></td>
+						<td>Shapefile</td>
+						<td>25.0 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6307">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4986"></a>Mw 9.25 earthquake in the area of Kodiak Island, 10 km depth, slip extending to 0 km depth</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_kodiak_acoh_10-30km_max10.zip">Download dds021_kodiak_acoh_10-30km_max10</a></td>
+						<td>Shapefile</td>
+						<td>18.3 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6315">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4984"></a>Mw 9.25 earthquake in the area of Kodiak Island, 20 km depth</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_kodiak_acoh_00-30km_max20.zip">Download dds021_kodiak_acoh_00-30km_max20</a></td>
+						<td>Shapefile</td>
+						<td>28.1 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6313">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4991"></a>Mw 9.25 earthquake in the PWS-KP-KI region; 20 km depth, plus one sub-scenario with splay fault</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_seward_m9p2_10-30km.zip">Download dds021_seward_m9p2_10-30km</a></td>
+						<td>Shapefile</td>
+						<td>40.8 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6320">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4995"></a>Mw 9.25 earthquake in the PWS-KP-KI region; 25-30 km depth, q=0.7, plus sub-scenario of splay faults</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_seward_m9p3_10-40km_q07.zip">Download dds021_seward_m9p3_10-40km_q07</a></td>
+						<td>Shapefile</td>
+						<td>75.8 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6324">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4989"></a>Mw 9.25 earthquake near Kodiak Island with 50m max slip, plus sub-scenarios with splay faults</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_kodiak_acoh_usgs_50-20m.zip">Download dds021_kodiak_acoh_usgs_50-20m</a></td>
+						<td>Shapefile</td>
+						<td>106.9 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6318">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4999"></a>Mw 9.25 earthquake; 10 km depth, slip extending to 0 km depth</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_seward_m9p3_trench-20km.zip">Download dds021_seward_m9p3_trench-20km</a></td>
+						<td>Shapefile</td>
+						<td>12.7 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6327">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4980"></a>Mw 9.27 earthquake near Kodiak Island, 20-30 km depth, q=0.2</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_kodiak_klb_10-40km_q02.zip">Download dds021_kodiak_klb_10-40km_q02</a></td>
+						<td>Shapefile</td>
+						<td>32.2 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6309">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4987"></a>Mw 9.3 earthquake in the area of Kodiak Island, 20 km depth, slip extending to 0 km depth</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_kodiak_acoh_10-30km_max20.zip">Download dds021_kodiak_acoh_10-30km_max20</a></td>
+						<td>Shapefile</td>
+						<td>27.5 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6316">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4994"></a>Mw 9.3 earthquake in the PWS-KP-KI region; 15-20 km depth, q=0.2</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_seward_m9p3_10-40km_q02.zip">Download dds021_seward_m9p3_10-40km_q02</a></td>
+						<td>Shapefile</td>
+						<td>27.4 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6323">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4993"></a>Mw 9.3 earthquake in the PWS-KP-KI region; 20-30 km depth, plus one sub-scenario with splay fault</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_seward_m9p3_10-40km.zip">Download dds021_seward_m9p3_10-40km</a></td>
+						<td>Shapefile</td>
+						<td>47.7 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6322">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4996"></a>Mw 9.3 earthquake in the PWS-KP-KI region: 35m max slip across most of rupture, plus 3 sub-scenarios</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_seward_m9p3_usgs35.zip">Download dds021_seward_m9p3_usgs35</a></td>
+						<td>Shapefile</td>
+						<td>168.3 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6325">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4998"></a>Mw 9.3 earthquake in the PWS-KP-KI region: 50m max slip close to the trench, plus one sub-scenario </th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_seward_m9p3_pws_kk_usgs_2050.zip">Download dds021_seward_m9p3_pws_kk_usgs_2050</a></td>
+						<td>Shapefile</td>
+						<td>52.9 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6326">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4988"></a>Mw 9.3 earthquake near Kodiak Island, 10 depth, slip to 0km, plus sub-scenarios with splay faults</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_kodiak_acoh_trench-20.zip">Download dds021_kodiak_acoh_trench-20</a></td>
+						<td>Shapefile</td>
+						<td>111.5 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6317">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4982"></a>Mw 9.3 earthquake near Kodiak Island, 10 km depth, slip extending to 0 km depth</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_kodiak_klb_10km_trench-20km.zip">Download dds021_kodiak_klb_10km_trench-20km</a></td>
+						<td>Shapefile</td>
+						<td>19.0 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6311">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4985"></a>Mw 9.3 earthquake near Kodiak Island, 10-20 km depth, plus megathrust scenarios with splay faults</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_kodiak_acoh_00-30km_max10-20.zip">Download dds021_kodiak_acoh_00-30km_max10-20</a></td>
+						<td>Shapefile</td>
+						<td>204.5 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6314">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4979"></a>Mw 9.3 earthquake near Kodiak Island, 20-30 km depth</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_kodiak_klb_10-40km.zip">Download dds021_kodiak_klb_10-40km</a></td>
+						<td>Shapefile</td>
+						<td>44.1 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6308">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4775"></a>Mw8.2 thrust earthquake in the Haida Gwaii area</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_haida_gwaii_queen_charlotte.zip">Download dds021_haida_gwaii_queen_charlotte</a></td>
+						<td>Raster files</td>
+						<td>2.0 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5962">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4905"></a>Mw8.6 outer rise earthquake in the Shumagin Islands region</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_sand_point_outer_rise.zip">Download dds021_sand_point_outer_rise</a></td>
+						<td>Raster files</td>
+						<td>14.3 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6207">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4871"></a>Mw8.6 outer-rise earthquake along the Alaska Peninsula</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_chignik_outer_rise.zip">Download dds021_chignik_outer_rise</a></td>
+						<td>Raster files</td>
+						<td>14.3 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6151">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4890"></a>Mw8.6 outer-rise earthquake in the Umnak Island region</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_nikolski_umnak_outer_rise.zip">Download dds021_nikolski_umnak_outer_rise</a></td>
+						<td>Raster files</td>
+						<td>13.8 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6192">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4884"></a>Mw8.6 outer-rise earthquake in western Alaska Peninsula region</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_wakp_region_kccb_outer_rise.zip">Download dds021_wakp_region_kccb_outer_rise</a></td>
+						<td>Raster files</td>
+						<td>13.6 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6172">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4853"></a>Mw8.6 outer-rise earthquake, Fox Islands region</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_fox_islands_outer_rise.zip">Download dds021_fox_islands_outer_rise</a></td>
+						<td>Raster files</td>
+						<td>14.0 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6122">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4784"></a>Mw8.7 earthquake in the KP region: maximum slip at a depth of 35-45 km</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_anc_m8p7_kenai_35-45km_kennedy.zip">Download dds021_anc_m8p7_kenai_35-45km_kennedy</a></td>
+						<td>Raster files</td>
+						<td>70.7 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6178">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="5013"></a>Mw8.7 earthquake in the western Alaska Peninsula region, maximum slip atdepth of 35-55 km</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_false_pass_gapfill_30-60w.zip">Download dds021_false_pass_gapfill_30-60w</a></td>
+						<td>Raster files</td>
+						<td>62.9 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6359">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4758"></a>Mw8.8 earthquake in the Gulf of Alaska region, case A: 4-18 km depth, uniform slip along strike</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_cordova_mw8p8_04-18km_uniform.zip">Download dds021_cordova_mw8p8_04-18km_uniform</a></td>
+						<td>Raster files</td>
+						<td>2.9 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5950">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4759"></a>Mw8.8 earthquake in the Gulf of Alaska region, case C: 12-30 km depth, uniform slip along strike</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_cordova_mw8p8_12-30km_uniform.zip">Download dds021_cordova_mw8p8_12-30km_uniform</a></td>
+						<td>Raster files</td>
+						<td>6.6 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5949">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4760"></a>Mw8.8 earthquake in the Gulf of Alaska region, case D: 4-18 km depth, variable slip along strike</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_cordova_mw8p8_04-18km_deficit.zip">Download dds021_cordova_mw8p8_04-18km_deficit</a></td>
+						<td>Raster files</td>
+						<td>3.0 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5948">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4761"></a>Mw8.8 earthquake in the Gulf of Alaska region, case F: 12-30 km depth, variable slip along strike</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_cordova_mw8p8_12-30km_deficit.zip">Download dds021_cordova_mw8p8_12-30km_deficit</a></td>
+						<td>Raster files</td>
+						<td>5.8 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5947">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4764"></a>Mw8.8 earthquake in the Gulf of Alaska region: 12-28 km to 17-30 km depth, uniform slip along strike</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_cordova_mw8p8_12-28km_17-30km_uniform.zip">Download dds021_cordova_mw8p8_12-28km_17-30km_uniform</a></td>
+						<td>Raster files</td>
+						<td>5.4 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5944">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4661"></a>Mw8.8 earthquake in the Gulf of Alaska region: 12-29 km, variable slip along strike</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_mw8p8_12-29_km_pws.zip">Download dds021_mw8p8_12-29_km_pws</a></td>
+						<td>Raster files</td>
+						<td>5.5 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5781">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4660"></a>Mw8.8 earthquake in the Gulf of Alaska region: 13-28 km, variable slip along strike</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_mw8p8_13-28_km_pws.zip">Download dds021_mw8p8_13-28_km_pws</a></td>
+						<td>Raster files</td>
+						<td>5.0 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5782">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4662"></a>Mw8.8 earthquake in the Gulf of Alaska region: 17-30 km, uniform slip along strike</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_mw8p8_17-30_km_pws.zip">Download dds021_mw8p8_17-30_km_pws</a></td>
+						<td>Raster files</td>
+						<td>7.3 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5783">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4795"></a>Mw8.8 earthquake in the KI-AP region: maximum slip at a depth of 25-35 km</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_anc_ki_ap_south_25-35.zip">Download dds021_anc_ki_ap_south_25-35</a></td>
+						<td>Raster files</td>
+						<td>63.9 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6187">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4785"></a>Mw8.8 earthquake in the KP region: maximum slip at a depth of 28-42 km</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_anc_m8p8_kenai_28-42km_kennedy.zip">Download dds021_anc_m8p8_kenai_28-42km_kennedy</a></td>
+						<td>Raster files</td>
+						<td>79.7 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6179">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4786"></a>Mw8.8 earthquake in the KP region: maximum slip at a depth of 5-7 km</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_anc_m8p8_kenai_5-7km_ken_tr.zip">Download dds021_anc_m8p8_kenai_5-7km_ken_tr</a></td>
+						<td>Raster files</td>
+						<td>33.2 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6180">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4797"></a>Mw8.8 earthquake in the PWS-KP-KI region: maximum slip at a depth of 32-38 km</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_lci_m8p8_pws_kp_ki_kennedy_depth15-45.zip">Download dds021_lci_m8p8_pws_kp_ki_kennedy_depth15-45</a></td>
+						<td>Raster files</td>
+						<td>52.1 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6175">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="5010"></a>Mw8.8 earthquake in the western Alaska Peninsula region, maximum slip at depth of 15-35 km</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_false_pass_gapfill_10-40w.zip">Download dds021_false_pass_gapfill_10-40w</a></td>
+						<td>Raster files</td>
+						<td>60.2 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6356">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="5012"></a>Mw8.8 earthquake in the western Alaska Peninsula region, maximum slip at depth of 25-45 km</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_false_pass_gapfill_20-50w.zip">Download dds021_false_pass_gapfill_20-50w</a></td>
+						<td>Raster files</td>
+						<td>57.5 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6358">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="5014"></a>Mw8.8 earthquake in the western Alaska Peninsula region: Gap-filling event with shallow slip</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_false_pass_gapfill_trench.zip">Download dds021_false_pass_gapfill_trench</a></td>
+						<td>Raster files</td>
+						<td>40.3 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6355">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4848"></a>Mw8.8 earthquake, Fox Islands region</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_fox_islands_mw8p8.zip">Download dds021_fox_islands_mw8p8</a></td>
+						<td>Raster files</td>
+						<td>11.9 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6126">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4899"></a>Mw8.8 earthquake, Shumagin Islands region  based on cases C, D, and the Simeonof segment</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_sand_point_mw8p8_case_cd_simeonof.zip">Download dds021_sand_point_mw8p8_case_cd_simeonof</a></td>
+						<td>Raster files</td>
+						<td>4.8 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6201">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4900"></a>Mw8.85 earthquake, Shumagin Islands region based on cases B, C, D, and the Simeonof segment</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_sand_point_mw8p8_case_bcd_simeonof.zip">Download dds021_sand_point_mw8p8_case_bcd_simeonof</a></td>
+						<td>Raster files</td>
+						<td>5.3 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6202">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4901"></a>Mw8.85 earthquake, Shumagin Islands region based on cases C, D, E, and the Simeonof segment</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_sand_point_mw8p8_case_cde_simeonof.zip">Download dds021_sand_point_mw8p8_case_cde_simeonof</a></td>
+						<td>Raster files</td>
+						<td>5.0 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6203">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4864"></a>Mw8.9 earthquake along Alaska Peninsula, 25 km depth</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_chignik_mw8p9_25km.zip">Download dds021_chignik_mw8p9_25km</a></td>
+						<td>Raster files</td>
+						<td>9.6 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6158">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4863"></a>Mw8.9 earthquake along Alaska Peninsula, 30 km depth</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_chignik_mw8p9_30km.zip">Download dds021_chignik_mw8p9_30km</a></td>
+						<td>Raster files</td>
+						<td>9.9 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6159">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4865"></a>Mw8.9 earthquake along Alaska Peninsula, 35 km depth</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_chignik_mw8p9_35km.zip">Download dds021_chignik_mw8p9_35km</a></td>
+						<td>Raster files</td>
+						<td>10.5 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6157">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4794"></a>Mw8.9 earthquake in the KI-AP region: maximum slip at a depth of 15-25 km</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_anc_ki_ap_south_15-25.zip">Download dds021_anc_ki_ap_south_15-25</a></td>
+						<td>Raster files</td>
+						<td>66.0 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6186">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4798"></a>Mw8.9 earthquake in the PWS-KP-KI region: maximum slip at a depth of 27-32 km</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_lci_m8p9_pws_kp_ki_depth27-32.zip">Download dds021_lci_m8p9_pws_kp_ki_depth27-32</a></td>
+						<td>Raster files</td>
+						<td>76.4 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6173">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="5011"></a>Mw8.9 earthquake in the western Alaska Peninsula region, maximum slip at depth of 15-45 km</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_false_pass_gapfill_10-50w.zip">Download dds021_false_pass_gapfill_10-50w</a></td>
+						<td>Raster files</td>
+						<td>84.6 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6357">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4878"></a>Mw8.9 earthquake in western Alaska Peninsula region: Gap-filling event</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_wakp_region_gap_filling.zip">Download dds021_wakp_region_gap_filling</a></td>
+						<td>Raster files</td>
+						<td>1.4 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6166">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4903"></a>Mw8.9 earthquake, Shumagin Islands area based on cases C, D, E, Simeonof and near-trench segment</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_sand_point_mw8p8_case_cde_simeonof_trench.zip">Download dds021_sand_point_mw8p8_case_cde_simeonof_trench</a></td>
+						<td>Raster files</td>
+						<td>6.0 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6205">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4902"></a>Mw8.9 earthquake, Shumagin Islands region based on cases B, C, D, E, and the Simeonof segment</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_sand_point_mw8p8_case_bcde_simeonof.zip">Download dds021_sand_point_mw8p8_case_bcde_simeonof</a></td>
+						<td>Raster files</td>
+						<td>4.6 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6204">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4904"></a>Mw8.95 earthquake, Shumagin Islands area based on cases B C D E, Simeonof and near-trench segment</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_sand_point_mw8p8_case_bcde_simeonof_trench.zip">Download dds021_sand_point_mw8p8_case_bcde_simeonof_trench</a></td>
+						<td>Raster files</td>
+						<td>4.9 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6206">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4866"></a>Mw9.0 earthquake along Alaska Peninsula, 10 km depth</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_chignik_mw9p0_10km.zip">Download dds021_chignik_mw9p0_10km</a></td>
+						<td>Raster files</td>
+						<td>3.0 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6156">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4867"></a>Mw9.0 earthquake along Alaska Peninsula, 13 km depth</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_chignik_mw9p0_13km.zip">Download dds021_chignik_mw9p0_13km</a></td>
+						<td>Raster files</td>
+						<td>4.7 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6155">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4868"></a>Mw9.0 earthquake along Alaska Peninsula, 17 km depth</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_chignik_mw9p0_17km.zip">Download dds021_chignik_mw9p0_17km</a></td>
+						<td>Raster files</td>
+						<td>5.3 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6154">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="5026"></a>Mw9.0 earthquake in the Adak and Akta region: Max slip 15-25 km depth</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_adak_atka_05-35km.zip">Download dds021_adak_atka_05-35km</a></td>
+						<td>Raster files</td>
+						<td>18.0 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6383">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="5027"></a>Mw9.0 earthquake in the Adak and Akta region: Max slip 25-35 km depth </th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_adak_atka_15-45km.zip">Download dds021_adak_atka_15-45km</a></td>
+						<td>Raster files</td>
+						<td>12.9 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6384">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="5025"></a>Mw9.0 earthquake in the Adak and Akta region: SAFRR-type event, slip near trench</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_adak_atka_tohoku.zip">Download dds021_adak_atka_tohoku</a></td>
+						<td>Raster files</td>
+						<td>4.4 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6382">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4892"></a>Mw9.0 earthquake in the area of Kodiak Island, 15 km depth</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_Kodiak_maxslip_10km_trench.zip">Download dds021_Kodiak_maxslip_10km_trench</a></td>
+						<td>Raster files</td>
+						<td>8.3 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6194">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4893"></a>Mw9.0 earthquake in the area of Kodiak Island, 20 km depth</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_kodiak_maxslip_20km.zip">Download dds021_kodiak_maxslip_20km</a></td>
+						<td>Raster files</td>
+						<td>9.3 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6195">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4894"></a>Mw9.0 earthquake in the area of Kodiak Island, 25 km depth</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_kodiak_maxslip_25km.zip">Download dds021_kodiak_maxslip_25km</a></td>
+						<td>Raster files</td>
+						<td>10.5 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6196">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="5029"></a>Mw9.0 earthquake in the False Pass/Perryville area: Max slip 15-25 km depth</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_false_pass_pville_05-35km.zip">Download dds021_false_pass_pville_05-35km</a></td>
+						<td>Raster files</td>
+						<td>12.4 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6386">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="5030"></a>Mw9.0 earthquake in the False Pass/Perryville area: Max slip 25-35 km depth </th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_false_pass_pville_15-45km.zip">Download dds021_false_pass_pville_15-45km</a></td>
+						<td>Raster files</td>
+						<td>14.9 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6387">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="5028"></a>Mw9.0 earthquake in the False Pass/Perryville area: SAFRR-type event, slip near trench</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_false_pass_pville_tohoku.zip">Download dds021_false_pass_pville_tohoku</a></td>
+						<td>Raster files</td>
+						<td>6.4 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6385">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4762"></a>Mw9.0 earthquake in the Gulf of Alaska region: 4-18 km depth, uniform slip along strike</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_cordova_mw9p0_04-18km_uniform.zip">Download dds021_cordova_mw9p0_04-18km_uniform</a></td>
+						<td>Raster files</td>
+						<td>2.9 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5946">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4763"></a>Mw9.0 earthquake in the Gulf of Alaska region: 4-18 km depth, variable slip along strike</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_cordova_mw9p0_04-18km_deficit.zip">Download dds021_cordova_mw9p0_04-18km_deficit</a></td>
+						<td>Raster files</td>
+						<td>3.0 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5945">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="5038"></a>Mw9.0 earthquake in the Kodiak region, east segment: Max slip 15-25 km depth</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_kodiak_05-35km_east.zip">Download dds021_kodiak_05-35km_east</a></td>
+						<td>Raster files</td>
+						<td>13.1 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6395">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="5039"></a>Mw9.0 earthquake in the Kodiak region, east segment: Max slip 25-35 km depth </th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_kodiak_15-45km_east.zip">Download dds021_kodiak_15-45km_east</a></td>
+						<td>Raster files</td>
+						<td>14.2 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6396">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="5037"></a>Mw9.0 earthquake in the Kodiak region, east segment: SAFRR-type event, slip near trench</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_kodiak_tohoku_east.zip">Download dds021_kodiak_tohoku_east</a></td>
+						<td>Raster files</td>
+						<td>6.0 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6394">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="5035"></a>Mw9.0 earthquake in the Kodiak region: Max slip 15-25 km, applied to west, center & east segments</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_kodiak_05-35km.zip">Download dds021_kodiak_05-35km</a></td>
+						<td>Raster files</td>
+						<td>37.2 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6392">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="5036"></a>Mw9.0 earthquake in the Kodiak region: Max slip 25-35 km, applied to west, center & east segments</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_kodiak_15-45km.zip">Download dds021_kodiak_15-45km</a></td>
+						<td>Raster files</td>
+						<td>47.7 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6393">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="5034"></a>Mw9.0 earthquake in the Kodiak region: SAFRR-type event, applied to west, center & east segments</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_kodiak_tohoku.zip">Download dds021_kodiak_tohoku</a></td>
+						<td>Raster files</td>
+						<td>19.8 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6391">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="5000"></a>Mw9.0 earthquake in the PWS-KP-KI region: 50 m of maximum slip in the shallow part of the rupture</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_seward_m9p0_usgs_2050m.zip">Download dds021_seward_m9p0_usgs_2050m</a></td>
+						<td>Shapefile</td>
+						<td>20.1 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6360">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4787"></a>Mw9.0 earthquake in the PWS-KP-KI region: maximum slip at a depth of 28-42 km</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_anc_m9p0_pws_kp_ki_depth28-42.zip">Download dds021_anc_m9p0_pws_kp_ki_depth28-42</a></td>
+						<td>Raster files</td>
+						<td>103.3 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6181">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4883"></a>Mw9.0 earthquake in the western Alaska Peninsula region: SAFRR-type event</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_wakp_region_mw9p0_safrr_tohoku.zip">Download dds021_wakp_region_mw9p0_safrr_tohoku</a></td>
+						<td>Raster files</td>
+						<td>6.7 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6171">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4879"></a>Mw9.0 earthquake in west AK Peninsula region: Predominantly shallow slip in western part of rupture</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_wakp_region_east_deep_west_trench.zip">Download dds021_wakp_region_east_deep_west_trench</a></td>
+						<td>Raster files</td>
+						<td>1.7 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6167">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="5032"></a>Mw9.0 earthquake near Shemya: Max slip 15-25 km depth</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_shemya_05-35km.zip">Download dds021_shemya_05-35km</a></td>
+						<td>Raster files</td>
+						<td>14.3 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6389">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="5033"></a>Mw9.0 earthquake near Shemya: Max slip 25-35 km depth </th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_shemya_15-45km.zip">Download dds021_shemya_15-45km</a></td>
+						<td>Raster files</td>
+						<td>11.1 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6390">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="5031"></a>Mw9.0 earthquake near Shemya: SAFRR-type event, slip near the trench </th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_shemya_tohoku.zip">Download dds021_shemya_tohoku</a></td>
+						<td>Raster files</td>
+						<td>6.0 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6388">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4847"></a>Mw9.0 earthquake, Fox Islands region</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_fox_islands_mw9p0.zip">Download dds021_fox_islands_mw9p0</a></td>
+						<td>Raster files</td>
+						<td>26.1 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6127">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4889"></a>Mw9.0 SAFRR-type earthquake in the Samalga Pass region</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_nikolski_mw9p1_safrr.zip">Download dds021_nikolski_mw9p1_safrr</a></td>
+						<td>Raster files</td>
+						<td>17.4 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6191">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4849"></a>Mw9.0 SAFRR-type earthquake, Fox Islands region</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_fox_islands_safrr_tohoku_east.zip">Download dds021_fox_islands_safrr_tohoku_east</a></td>
+						<td>Raster files</td>
+						<td>7.0 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6125">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4850"></a>Mw9.0 SAFRR-type earthquake, Krenitzin Island region</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_krenitzin_safrr_tohoku_west.zip">Download dds021_krenitzin_safrr_tohoku_west</a></td>
+						<td>Raster files</td>
+						<td>6.6 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6129">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4896"></a>Mw9.1 earthquake in the area of Kodiak Island with a splay fault, 15-25 km depth</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_kodiak_15-25km_splay.zip">Download dds021_kodiak_15-25km_splay</a></td>
+						<td>Raster files</td>
+						<td>208.7 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6198">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4891"></a>Mw9.1 earthquake in the area of Kodiak Island, 10 km depth</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_kodiak_maxslip_10km_trench.zip">Download dds021_kodiak_maxslip_10km_trench</a></td>
+						<td>Raster files</td>
+						<td>3.7 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6193">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4895"></a>Mw9.1 earthquake in the area of Kodiak Island, 15-25 km depth</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_kodiak_15-25km.zip">Download dds021_kodiak_15-25km</a></td>
+						<td>Raster files</td>
+						<td>10.6 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6197">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4888"></a>Mw9.1 earthquake in the Fox Islands region, based on hypothetical case C</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_nikolski_fox_mw9p1_v3.zip">Download dds021_nikolski_fox_mw9p1_v3</a></td>
+						<td>Raster files</td>
+						<td>27.1 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6190">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4886"></a>Mw9.1 earthquake in the Fox Islands region, based on hypothetical cases C and D </th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_nikolski_fox_mw9p1.zip">Download dds021_nikolski_fox_mw9p1</a></td>
+						<td>Raster files</td>
+						<td>24.3 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6188">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4887"></a>Mw9.1 earthquake in the Fox Islands region, based on hypothetical cases D and E</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_nikolski_fox_mw9p1_v2.zip">Download dds021_nikolski_fox_mw9p1_v2</a></td>
+						<td>Raster files</td>
+						<td>22.0 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6189">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4796"></a>Mw9.1 earthquake in the PWS-KP-KI region: maximum slip at a depth of 17-42 km</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_lci_m9p1_pws_kp_ki_kennedy_depth20-40.zip">Download dds021_lci_m9p1_pws_kp_ki_kennedy_depth20-40</a></td>
+						<td>Raster files</td>
+						<td>146.5 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6174">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4789"></a>Mw9.1 earthquake in the PWS-KP-KI region: maximum slip at a depth of 18-32 km</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_anc_m9p1_pws_kp_ki_depth18-32.zip">Download dds021_anc_m9p1_pws_kp_ki_depth18-32</a></td>
+						<td>Raster files</td>
+						<td>84.9 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6183">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4791"></a>Mw9.1 earthquake in the PWS-KP-KI region: maximum slip at a depth of 20-40 km</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_anc_m9p1_pws_kp_ki_depth20-40.zip">Download dds021_anc_m9p1_pws_kp_ki_depth20-40</a></td>
+						<td>Raster files</td>
+						<td>107.5 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6185">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4788"></a>Mw9.1 earthquake in the PWS-KP-KI region: maximum slip at a depth of 25-35 km</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_anc_m9p1_pws_kp_ki_depth25-35.zip">Download dds021_anc_m9p1_pws_kp_ki_depth25-35</a></td>
+						<td>Raster files</td>
+						<td>82.7 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6182">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4880"></a>Mw9.1 earthquake in west AK Peninsula region: Predominantly shallow slip in eastern part of rupture</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_wakp_region_east_trench_west_deep.zip">Download dds021_wakp_region_east_trench_west_deep</a></td>
+						<td>Raster files</td>
+						<td>1.7 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6168">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4846"></a>Mw9.1 earthquake, Fox Islands region</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_fox_islands_mw9p1.zip">Download dds021_fox_islands_mw9p1</a></td>
+						<td>Raster files</td>
+						<td>28.2 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6128">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4869"></a>Mw9.2 Alaska Peninsula earthquake</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_chignik_mw9p2_usgs.zip">Download dds021_chignik_mw9p2_usgs</a></td>
+						<td>Raster files</td>
+						<td>10.1 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6153">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="5041"></a>Mw9.2 earthquake in Bristol Bay & Pribilof Islands: Slip at 10-50km; max slip 30-40km, ruptures E-H</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_bristol_pribilof_30-40km.zip">Download dds021_bristol_pribilof_30-40km</a></td>
+						<td>Raster files</td>
+						<td>276.0 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6397">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="5040"></a>Mw9.2 earthquake in Bristol Bay & Pribilof Islands: Slip at 5-45km; max slip 15-35km, ruptures A-D</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_bristol_pribilof_15-35km.zip">Download dds021_bristol_pribilof_15-35km</a></td>
+						<td>Raster files</td>
+						<td>271.2 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6398">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4897"></a>Mw9.2 earthquake in the area of Kodiak Island with 44 m of maximum slip</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_kodiak_mw9p2_44m_usgs.zip">Download dds021_kodiak_mw9p2_44m_usgs</a></td>
+						<td>Raster files</td>
+						<td>9.6 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6199">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4783"></a>Mw9.2 earthquake in the KI-KP region: Predominantly shallow slip with maximum slip at depth 0-10 km</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_anc_m9p2_ki_kp_g1_hm_east_0-10km_trench.zip">Download dds021_anc_m9p2_ki_kp_g1_hm_east_0-10km_trench</a></td>
+						<td>Raster files</td>
+						<td>63.0 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6177">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4782"></a>Mw9.2 earthquake in the KI-KP region: Predominantly shallow slip with maximum slip at depth 10-15 km</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_anc_m9p2_ki_kp_g1_hm_east_10-15km.zip">Download dds021_anc_m9p2_ki_kp_g1_hm_east_10-15km</a></td>
+						<td>Raster files</td>
+						<td>84.4 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6176">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4790"></a>Mw9.2 earthquake in the PWS-KP-KI region: maximum slip at a depth of 17-32 km</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_anc_m9p2_pws_kp_ki_depth17-32.zip">Download dds021_anc_m9p2_pws_kp_ki_depth17-32</a></td>
+						<td>Raster files</td>
+						<td>142.0 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6184">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4881"></a>Mw9.2 earthquake in the western Alaska Peninsula region</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_wakp_region_kccb_mw9p2.zip">Download dds021_wakp_region_kccb_mw9p2</a></td>
+						<td>Raster files</td>
+						<td>21.6 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6169">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4851"></a>Mw9.2 East Aleutian earthquake</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_fox_islands_mw9p2_aleutians.zip">Download dds021_fox_islands_mw9p2_aleutians</a></td>
+						<td>Raster files</td>
+						<td>19.1 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6124">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4870"></a>Mw9.25 Alaska Peninsula earthquake</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_chignik_mw9p3_usgs.zip">Download dds021_chignik_mw9p3_usgs</a></td>
+						<td>Raster files</td>
+						<td>4.3 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6152">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4898"></a>Mw9.25 earthquake in the area of Kodiak Island with 50 m of maximum slip</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_kodiak_mw9p2_50m_butler.zip">Download dds021_kodiak_mw9p2_50m_butler</a></td>
+						<td>Raster files</td>
+						<td>4.4 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6200">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4852"></a>Mw9.25 East Aleutian earthquake</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_fox_islands_mw9p3_aleutians.zip">Download dds021_fox_islands_mw9p3_aleutians</a></td>
+						<td>Raster files</td>
+						<td>7.4 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6123">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4793"></a>Mw9.3 earthquake in the PWS-KP-KI region: 35 m of maximum slip across the majority of the rupture</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_seward_m9p3_pws_kp_ki_usgs35.zip">Download dds021_seward_m9p3_pws_kp_ki_usgs35</a></td>
+						<td>Raster files</td>
+						<td>196.0 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6209">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4792"></a>Mw9.3 earthquake in the PWS-KP-KI region: 50 m of maximum slip close to the trench</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_seward_m9p3_pws_kp_ki_usgs2050.zip">Download dds021_seward_m9p3_pws_kp_ki_usgs2050</a></td>
+						<td>Raster files</td>
+						<td>82.8 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6208">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4882"></a>Mw9.3 earthquake in the western Alaska Peninsula region</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_wakp_region_kccb_mw9p25.zip">Download dds021_wakp_region_kccb_mw9p25</a></td>
+						<td>Raster files</td>
+						<td>8.1 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6170">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="5016"></a>Mw9.3 earthquake in the western Alaska Peninsula region: 35 m max slip across majority of rupture</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_false_pass_usgs35.zip">Download dds021_false_pass_usgs35</a></td>
+						<td>Raster files</td>
+						<td>201.0 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6353">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="5015"></a>Mw9.3 earthquake in the western Alaska Peninsula region: 50 m of maximum slip close to the trench</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_false_pass_usgs2050.zip">Download dds021_false_pass_usgs2050</a></td>
+						<td>Raster files</td>
+						<td>56.6 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6354">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4745"></a>Repeat of the 1964 event: Major underwater slide complexes of the 1964 earthquake--HAG landslides</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_whittier_hag_slides.zip">Download dds021_whittier_hag_slides</a></td>
+						<td>Raster files</td>
+						<td>36.9 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5928">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4731"></a>Repeat of the 1964 Great Alaska earthquake, JDM</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_jdm.zip">Download dds021_jdm</a></td>
+						<td>Raster files</td>
+						<td>6.9 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5903">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4640"></a>Repeat of the 1964 Great Alaska earthquake, SDM</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_sdm.zip">Download dds021_sdm</a></td>
+						<td>Raster files</td>
+						<td>908.3 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5779">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4680"></a>Repeat of the 1964 Great Alaska earthquake, SDM - updated</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_sdm_updated.zip">Download dds021_sdm_updated</a></td>
+						<td>Raster files</td>
+						<td>2.0 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5812">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4945"></a>Repeat of the 1964 Great Alaska earthquake, with four sub-scenarios</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_jdm_sdm_suleimani_ichinoise.zip">Download dds021_jdm_sdm_suleimani_ichinoise</a></td>
+						<td>Raster files</td>
+						<td>37.4 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6269">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4724"></a>Repeat of the 1964-type event: An underwater slide at Shoup Bay moraine - SBM slide</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_valdez_shoup_bay_slide.zip">Download dds021_valdez_shoup_bay_slide</a></td>
+						<td>Raster files</td>
+						<td>407.1 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5914">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4722"></a>Repeat of the 1964-type event: An underwater slide at the head of Port Valdez - HPV slide</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_valdez_hpv_slide.zip">Download dds021_valdez_hpv_slide</a></td>
+						<td>Raster files</td>
+						<td>558.6 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5905">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4774"></a>Rupture in the Eastern Aleutians, from Semidi Islands to Fox Islands (SEM, SH, UN and FOX segments)</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_aleutians_semidi_to_fox.zip">Download dds021_aleutians_semidi_to_fox</a></td>
+						<td>Raster files</td>
+						<td>15.1 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5961">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4670"></a>Rupture of the Kodiak Island asperity of the repeat of the 1964 Great Alaska earthquake, JDM</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_jdm_ki.zip">Download dds021_jdm_ki</a></td>
+						<td>Raster files</td>
+						<td>4.1 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5785">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4644"></a>Rupture of the Kodiak Island asperity of the repeat of the 1964 Great Alaska earthquake, SDM</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_sdm_ki.zip">Download dds021_sdm_ki</a></td>
+						<td>Raster files</td>
+						<td>274.2 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5778">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4683"></a>Rupture of the Kodiak Island asperity of the SDM - updated</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_sdm_ki_updated.zip">Download dds021_sdm_ki_updated</a></td>
+						<td>Raster files</td>
+						<td>44.2 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5813">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4645"></a>Rupture of the Pamplona zone between the Yakutat block and North American Plate</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_pamplona.zip">Download dds021_pamplona</a></td>
+						<td>Raster files</td>
+						<td>481.6 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5777">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4667"></a>Rupture of the Prince William Sound asperity of the repeat of the 1964 Great Alaska earthquake, JDM</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_jdm_pws.zip">Download dds021_jdm_pws</a></td>
+						<td>Raster files</td>
+						<td>5.6 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5788">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4682"></a>Rupture of the Prince William Sound asperity of the SDM - updated</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_sdm_pws_updated.zip">Download dds021_sdm_pws_updated</a></td>
+						<td>Raster files</td>
+						<td>50.9 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5814">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4671"></a>Rupture of the Yakutat-Yakataga segment</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_yy.zip">Download dds021_yy</a></td>
+						<td>Raster files</td>
+						<td>409.8 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5784">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4729"></a>Simultaneous failure of Valdez underwater slide complexes described by scenarios 16-19</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_valdez_combined_slide.zip">Download dds021_valdez_combined_slide</a></td>
+						<td>Raster files</td>
+						<td>275.7 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5909">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4742"></a>Simultaneous underwater slope failures at 4 locations, sediment since 1964</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_seward_slide_post_1964.zip">Download dds021_seward_slide_post_1964</a></td>
+						<td>Raster files</td>
+						<td>33.4 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5931">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4744"></a>Simultaneous underwater slope failures at 4 locations, sediment since 1964, additional volume</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_seward_slide_post_1964_sediment.zip">Download dds021_seward_slide_post_1964_sediment</a></td>
+						<td>ASCII tabular files</td>
+						<td>24.1 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5930">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4861"></a>Subaerial rockslide in Tidal Inlet</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_elfin_hoonah_tidal_inlet.zip">Download dds021_elfin_hoonah_tidal_inlet</a></td>
+						<td>ASCII tabular files</td>
+						<td>23.9 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6150">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4754"></a>The Otmeloi fault rupture</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_otmeloi.zip">Download dds021_otmeloi</a></td>
+						<td>Raster files</td>
+						<td>1.5 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5964">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4773"></a>The SAFRR tsunami scenario (SEM and SH segments)</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_ak_peninsula_safrr.zip">Download dds021_ak_peninsula_safrr</a></td>
+						<td>Raster files</td>
+						<td>6.9 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5960">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4755"></a>The Yakutat fault rupture</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_yakutat_fault_m7p7.zip">Download dds021_yakutat_fault_m7p7</a></td>
+						<td>Raster files</td>
+						<td>2.8 M</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5965">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4741"></a>Three major underwater slide complexes of the 1964 earthquake - Seward, Lowell Point, Fourth of July</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_seward_slide_1964.zip">Download dds021_seward_slide_1964</a></td>
+						<td>Raster files</td>
+						<td>256.0 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5932">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4728"></a>Underwater slide at Shoup Bay moraine - SBM residual slide</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_valdez_shoup_bay_residual_slide.zip">Download dds021_valdez_shoup_bay_residual_slide</a></td>
+						<td>Raster files</td>
+						<td>64.9 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5910">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4862"></a>Underwater slide in Port Frederick</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_elfin_hoonah_slide_frederick_ecgh.zip">Download dds021_elfin_hoonah_slide_frederick_ecgh</a></td>
+						<td>Raster files</td>
+						<td>28.8 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6148">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4860"></a>Underwater slide in Taylor Bay</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_elfin_hoonah_taylor_bay_ecgh.zip">Download dds021_elfin_hoonah_taylor_bay_ecgh</a></td>
+						<td>Raster files</td>
+						<td>32.6 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=6149">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4726"></a>Underwater slide offshore of Gold Creek - GC slide</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_valdez_gold_creek_slide.zip">Download dds021_valdez_gold_creek_slide</a></td>
+						<td>Raster files</td>
+						<td>56.1 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5912">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4727"></a>Underwater slide offshore of Lowe River - LR slide</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_valdez_lowe_river_slide.zip">Download dds021_valdez_lowe_river_slide</a></td>
+						<td>Raster files</td>
+						<td>31.1 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5911">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4725"></a>Underwater slide offshore of Mineral Creek - MC slide</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_valdez_mineral_creek_slide.zip">Download dds021_valdez_mineral_creek_slide</a></td>
+						<td>Raster files</td>
+						<td>86.5 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5913">Read me</a></td>
+					  </tr>
+					<tr>
+						<th scope="col"><a id="4766"></a>Yakataga-Chaix Hills system</th>
+					   </tr>
+					<tr>
+						<td><a href="/webpubs/data/dds021_yakataga_chaix_ext_offshore_elliot.zip">Download dds021_yakataga_chaix_ext_offshore_elliot</a></td>
+						<td>Raster files</td>
+						<td>814.6 K</td>
+						<td class="info"><a href="https://dggs.alaska.gov/metadata/DDS21.faq.html">Metadata</a> - <a href="/digitaldata/readme?distID=5943">Read me</a></td>
+					  </tr>
+					</table>
+			</li>
+		</ul><!--  end ul for publication products -->
+		<h2>Keywords</h2>
+		<p>Active Fault; Alaska Earthquake 1964; Alaska Peninsula; Alaska, State of; Aleutian Islands; Bathymetry; Coastal; Coastal and River; Debris Avalanche; Debris Flow; DGGS; Earthquake; Earthquake Related Slope Failure; Emergency Preparedness; Engineering; Engineering Geology; Environmental; Fault Displacement; Faulting; Faults; Flood; Geologic; Geologic Hazards; Geological Process; Geology; Geomorphology; geoscientificInformation; Geotechnical; Gulf of Alaska; Hazards; Holocene; Inundation; Land Subsidence; Landslide; Landslide Susceptibility; Marine; Marine Geology; Modeling; Neotectonics; Outreach; Raster Image; Regional; Rock Avalanche; Rockfall; Sediment; Sedimentation; Seismic Gap; Seismic Hazards; Seismic Interpretation; Seismology; Slides; Slope; Slope Instability; Slump; Southcentral Alaska; Southeast Alaska; Subduction; Subsidence; Subsurface; Surface; Surface Fault Rupture; Surficial; Surficial Geology; Tectonics; Tides; Topography; Tsunami; Uplift; Water</p>
+		<p><a href="#top">Top of Page</a></p>
+	</div>
+<div class="soa-tmpl-clear"></div> 
+		</div> <!-- close div soa-tmpl-content  -->
+		<div id="soa-tmpl-content-footer" class="soa-tmpl-content-footer">
+			<div class="soa-tmpl-content-footer-left">
+				<div class="soa-tmpl-content-footer-social">
+					<a href="http://www.facebook.com/AKDGGS">
+						<img alt="DGGS on Facebook" src="img/facebook.png">
+					</a>
+					<a href="http://feeds.feedburner.com/DggsNews">
+						<img alt="DGGS RSS Feed" src="img/rss.png">
+					</a>
+				</div>
+				<div class="soa-tmpl-content-footer-links">
+					<a href="//dnr.alaska.gov/shared/notices/accessibility.htm">Accessibility</a>
+					<a href="//dnr.alaska.gov/shared/notices/privacy.htm">Privacy</a>
+					<a href="//dnr.alaska.gov/shared/notices/copyright.htm">Copyright</a>
+				</div>
+			</div><!-- TODO: will want content footer center, these will be links to the individual sections -->
+			<div class="soa-tmpl-content-footer-right">
+				<div class="soa-tmpl-content-footer-address-head">
+					Alaska Division of Geological &amp; Geophysical Surveys
+				</div>
+				<div>3354 College Road</div>
+				<div>Fairbanks, Alaska 99709</div>
+				<div>Phone: (907) 451-5000</div>
+				<div>Fax: (907) 451-5050</div>
+				<div>Email: <a href="mailto:dggspubs@alaska.gov">dggspubs@alaska.gov</a></div>
+			</div>
+		</div>
+		<div class="soa-tmpl-tail">
+			<div class="soa-tmpl-tail-links">
+				<a href="//alaska.gov/">State of Alaska</a>
+				<a href="//my.alaska.gov/">myAlaska</a>
+				<a href="//alaska.gov/akdir1.html">Departments</a>
+				<a href="//alaska.gov/employeeHome.html">State Employees</a>
+			</div>
+			Copyright &copy; 2026 &middot;
+			<a href="//alaska.gov">State of Alaska</a> &middot;
+			<a href="//dggs.alaska.gov">Division of Geological &amp; Geophysical Surveys</a> &middot;
+			<a href="mailto:dnr.dggs.webapps@alaska.gov">Webmaster</a>
+		</div>
+	</body>
+</html>

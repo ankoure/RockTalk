@@ -11,11 +11,9 @@ from pathlib import Path
 
 import pytest
 
-import match_catalogs
+from ngmdb.resolvers.catalog import SeedRecord
 from ngmdb.resolvers.indiana_dnr import (
-    CATALOG_URL,
-    IndianaDnrResolver,
-    NeedsCatalogMatch,
+    IndianaDnrCatalogResolver,
     county_from_title,
     county_from_url,
     county_key,
@@ -50,12 +48,13 @@ def records():
     ],
 )
 def test_matches(url, ok):
-    assert IndianaDnrResolver().matches(url) is ok
+    assert IndianaDnrCatalogResolver().matches(url) is ok
 
 
-def test_resolve_refuses_to_fan_out():
-    with pytest.raises(NeedsCatalogMatch):
-        list(IndianaDnrResolver().resolve(BASE))
+def test_registered_as_catalog_resolver():
+    import resolve_links
+
+    assert any(isinstance(c, IndianaDnrCatalogResolver) for c in resolve_links.CATALOG_RESOLVERS)
 
 
 @pytest.mark.parametrize(
@@ -91,6 +90,7 @@ def test_parse_catalog_adams(catalog):
         ("https://www.in.gov/dA/85d9a7b35a/53_Adams_County_UNC_AQSYS_map.pdf", "pdf", "indiana_dnr_aqsys"),
         ("https://www.in.gov/dA/bd254b005a/53_Adams_County_UNC_AQSYS_text.pdf", "pdf", "indiana_dnr_aqsys"),
     ]
+    assert {c.catalog_key for c in e.candidates()} == {"adams:unconsolidated"}
     assert e.files["bedrock"]["map_pdf"].endswith("53_Adams_County_BED_AQSYS_map.pdf")
 
 
@@ -140,19 +140,32 @@ def test_unmatched_has_reason(catalog):
     assert m.status == "unmatched" and "no county" in m.reason
 
 
-def test_plan_attaches_files_to_seed_page(catalog):
-    cat = match_catalogs.CATALOGS[0]
-    assert cat.url == CATALOG_URL
-    recs = [
-        {"seed_page_id": "a", "title": "Unconsolidated aquifer systems of Adams County, Indiana",
-         "link_urls": [BASE]},
-        {"seed_page_id": "b", "title": "Unconsolidated aquifer systems of Nowhere County, Indiana",
-         "link_urls": [BASE + "nowhere-county/"]},
-        # Matched the ILIKE prefilter but isn't actually a catalog URL.
-        {"seed_page_id": "c", "title": "x", "link_urls": ["https://www.in.gov/other/aquifer-systems-mapping-1/"]},
+def test_resolve_catalog_matches_each_seed(catalog):
+    calls = []
+
+    def fetch():
+        calls.append(1)
+        return catalog
+
+    resolver = IndianaDnrCatalogResolver(fetch=fetch)
+    seeds = [
+        SeedRecord("a", "Unconsolidated aquifer systems of Adams County, Indiana", None, None),
+        SeedRecord("a2", "Unconsolidated Aquifer Systems of Adams County, Indiana", None, None),
+        SeedRecord("b", "Unconsolidated aquifer systems of Nowhere County, Indiana", None, None),
     ]
-    out = list(match_catalogs.plan(cat, catalog, recs))
-    assert [(r["seed_page_id"], m.status, len(files)) for r, m, files in out] == [
-        ("a", "matched", 3),
-        ("b", "unmatched", 0),
+    out = resolver.resolve_catalog(BASE, seeds)
+    assert [(m.seed_page_id, m.status, m.catalog_key, m.method) for m in out.matches] == [
+        ("a", "matched", "adams:unconsolidated", "title"),
+        ("a2", "matched", "adams:unconsolidated", "title"),
+        ("b", "unmatched", None, None),
     ]
+    assert "nowhere" in out.matches[2].reason
+    # Two seeds on one county: its 3 files are emitted once.
+    assert len(out.candidates) == 3
+    assert {c.catalog_key for c in out.candidates} == {"adams:unconsolidated"}
+
+    # A dead per-county page with an untitled record falls back to the slug,
+    # and the catalog is fetched only once per run.
+    out = resolver.resolve_catalog(BASE + "wabash-county/", [SeedRecord("c", None, None, None)])
+    assert [(m.catalog_key, m.method) for m in out.matches] == [("wabash:unconsolidated", "url_slug")]
+    assert len(calls) == 1
