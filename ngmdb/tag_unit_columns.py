@@ -10,8 +10,8 @@ Pass 2 (--review): for ambiguous datasets, print candidate keys with sample
 values and prompt for a choice.
 
 Run:
-    python ngmdb/tag_unit_columns.py            # auto pass only
-    python ngmdb/tag_unit_columns.py --review   # interactive review
+    uv run python ngmdb/tag_unit_columns.py            # auto pass only
+    uv run python ngmdb/tag_unit_columns.py --review   # interactive review
 """
 
 from __future__ import annotations

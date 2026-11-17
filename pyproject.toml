@@ -1,0 +1,38 @@
+[project]
+name = "usgs-ngmdb-scrape-and-parse"
+version = "0.1.0"
+description = "Crawl USGS NGMDB fact pages, download linked GIS data, and serve bbox reports"
+requires-python = ">=3.12"
+dependencies = [
+    # Scraper / pipeline
+    "scrapy>=2.13",  # spiders use the async start() entry point added in 2.13
+    "sqlalchemy",
+    # SQLAlchemy 2.1+ maps plain postgresql:// URLs to psycopg (v3);
+    # psycopg2 is only used for explicit postgresql+psycopg2:// URLs.
+    "psycopg[binary]",
+    "psycopg2-binary",
+    "boto3",
+    "requests",
+    "python-dotenv",
+    "beautifulsoup4",
+    # Feature ingester (step 3+)
+    "pyogrio",
+    "geopandas",
+    "shapely",
+    "pyarrow",
+    # Bbox report API (step 7+)
+    "fastapi",
+    "uvicorn[standard]",
+    "duckdb",
+]
+
+[dependency-groups]
+dev = [
+    # Notebooks (get_NGMDB_Publications.ipynb, ngmdb/ArizonaTest.ipynb)
+    "ipykernel",
+    "pandas",
+]
+
+[tool.uv]
+# Scripts and a Scrapy project, not an installable package.
+package = false
