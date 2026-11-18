@@ -220,6 +220,8 @@ _HEADER_HINTS = (
     ("name", re.compile(r"^(?:unit_?|map_?unit_?|geo_?|strat_?|fm_?|formation_?)?name$|^formation$|^unitnam")),
     ("full_name", re.compile(r"^full_?name$|^label$|^unit_?label$")),
     ("age_text", re.compile(r"^(?:unit_?|strat_?|geo_?)?age(?:_?strat|_?text|_?desc)?$|^period$|^era$")),
+    # Before geomaterial, whose 'geomat' would also take GeoMaterialConfidence.
+    ("geomaterial_confidence", re.compile(r"geo_?mat\w*conf")),
     ("geomaterial", re.compile(r"lith|compos|geomat|rock_?type|^genesis$")),
 )
 
