@@ -7,7 +7,8 @@ GeoPackages / shapefiles / CSV exports inside.
 
 detect_schema.py then detects the schema family (GeMS, NCGMP09, NPS GRI,
 UGS, ...) and picks exactly one map-unit polygon layer (never "all layers";
-basemap, cross-section, CMU and T_1_* topology layers are never chosen).
+basemap, cross-section, CMU and T_1_* topology layers, reference layers such
+as PLS grids and well points, and point or line layers are never chosen).
 That layer is reprojected to EPSG:4326 and written as one GeoParquet per
 dataset. The family's description / lookup table (GeMS
 DescriptionOfMapUnits, GRI <park>unit, UGS *_GeoUnitsAttributes.csv) is read
@@ -282,6 +283,49 @@ def _write_feature_unit_codes(conn, dataset_id, unit_column, codes):
                 :queried, :components, :unit_column, :n_features
             )
         """), {**c, "dataset_id": dataset_id, "unit_column": unit_column})
+
+
+# map_unit sources this ingester writes (family table, polygon attributes,
+# sidecars). pdf_text / pdf_ocr / llm_extracted / manual rows come from
+# other tools and are left alone.
+INGESTER_SOURCES = ("attribute", "gems_dmu", "lookup_table", "fgdc_metadata")
+
+
+def _write_unit_rows(conn, dataset_id, res: "IngestResult") -> None:
+    """Replace everything derived from the selected layer: the dataset's
+    unit_column, its ingester-sourced map_unit rows and feature_unit_codes.
+
+    A re-ingest can select a different layer (#87), so rows from the old
+    layer are cleared even when the new one yields none. A unit_column set
+    earlier (tag_unit_columns, possibly by hand) is kept while the selected
+    layer still has that column; '' (reviewed, no unit column) is kept too.
+    """
+    fam = res.selection.family
+    ref_id = res.origin["id"]
+    conn.execute(text("""
+        DELETE FROM map_unit
+         WHERE dataset_id = :did AND description_source = ANY(CAST(:src AS text[]))
+    """), {"did": dataset_id, "src": list(INGESTER_SOURCES)})
+    conn.execute(text("""
+        UPDATE dataset
+           SET unit_column = CASE
+                   WHEN unit_column = '' OR lower(unit_column) = ANY(CAST(:fields AS text[]))
+                       THEN unit_column
+                   ELSE CAST(:u AS varchar) END
+         WHERE id = :id
+    """), {"u": res.unit_column, "id": dataset_id,
+           "fields": [f.lower() for f in res.selection.polygon.fields]})
+    if fam and res.units:
+        _write_map_units(conn, dataset_id, ref_id, fam, res.units)
+    for sc in res.sidecars or []:
+        _write_map_units(conn, dataset_id, ref_id, fam, sc.units,
+                         description_source=sc.description_source,
+                         schema_family=fam.name if fam else None)
+    unit_col = conn.execute(text("SELECT unit_column FROM dataset WHERE id = :id"),
+                            {"id": dataset_id}).scalar()
+    polys = res.features[res.features["source_layer"] == res.selection.polygon.name]
+    _write_feature_unit_codes(conn, dataset_id, unit_col,
+                              feature_unit_codes(polys["attrs"], unit_col) if unit_col else [])
 
 
 # ---------------------------------------------------------------------------
@@ -578,7 +622,8 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
     if sel is None:
         if unsupported:
             raise unsupported
-        raise NoVectorSource("no vector-readable map-unit layer found among refs")
+        raise NoVectorSource("no polygon map-unit layer found among refs "
+                             "(point, line and reference layers are never selected)")
 
     root = roots[id(sel.group)]
     fam = sel.family
@@ -792,7 +837,6 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
             log.info("skipped %s: %s", dataset_id, e)
             return True
 
-        ref = res.origin
         minx, miny, maxx, maxy = res.features.total_bounds
         feature_count = len(res.features)
 
@@ -817,24 +861,7 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
                 ingested_at=datetime.now(timezone.utc),
                 last_error=None,
             )
-            if res.unit_column:
-                # Don't clobber a hand-tagged column (tag_unit_columns --review).
-                conn.execute(text("""
-                    UPDATE dataset SET unit_column = COALESCE(unit_column, :u)
-                     WHERE id = :id
-                """), {"u": res.unit_column, "id": dataset_id})
-            if fam and res.units:
-                _write_map_units(conn, dataset_id, ref["id"], fam, res.units)
-            for sc in res.sidecars or []:
-                _write_map_units(conn, dataset_id, ref["id"], fam, sc.units,
-                                 description_source=sc.description_source,
-                                 schema_family=fam.name if fam else None)
-            unit_col = conn.execute(text("SELECT unit_column FROM dataset WHERE id = :id"),
-                                    {"id": dataset_id}).scalar()
-            if unit_col:
-                polys = res.features[res.features["source_layer"] == res.selection.polygon.name]
-                _write_feature_unit_codes(conn, dataset_id, unit_col,
-                                          feature_unit_codes(polys["attrs"], unit_col))
+            _write_unit_rows(conn, dataset_id, res)
         return True
 
     except (MissingCRS, UnsupportedFormat, IngestTimeout) as e:
