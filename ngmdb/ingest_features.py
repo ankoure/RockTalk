@@ -771,6 +771,7 @@ def ingest_local(paths: list[Path], with_contacts: bool = False) -> IngestResult
 
 def _print_local(res: IngestResult) -> None:
     sel = res.selection
+    units = local_units(res)
     layers = res.features["source_layer"].value_counts().to_dict()
     print(json.dumps({
         "origin": res.origin,
@@ -782,8 +783,9 @@ def _print_local(res: IngestResult) -> None:
         "source_crs": res.source_crs,
         "features_by_layer": layers,
         "bbox": [round(float(v), 6) for v in res.features.total_bounds],
-        "map_unit_rows": len(res.units),
-        "map_unit_headings": sum(1 for u in res.units if u["unit_code_norm"] is None),
+        # Family DMU / lookup rows plus sidecar rows, as process_one writes them.
+        "map_unit_rows": len(units),
+        "map_unit_headings": sum(1 for u in units if u["unit_code_norm"] is None),
         "sidecars": [{
             "description_source": sc.description_source, "path": sc.path, "kind": sc.kind,
             "unit_column": sc.unit_column, "coverage": round(sc.coverage, 3),
@@ -795,6 +797,23 @@ def _print_local(res: IngestResult) -> None:
     }, indent=2))
 
 
+# map_unit_source_rank() (migration 011) for the sources an ingest writes.
+_SOURCE_RANK = {"gems_dmu": 0, "lookup_table": 1, "attribute": 2, "fgdc_metadata": 3}
+
+
+def local_units(res: IngestResult) -> list[dict]:
+    """Every map_unit row process_one would write: the family's units and the
+    sidecars', best description source first so a first-wins match picks the
+    same row as map_unit_best."""
+    fam = res.selection.family
+    rows = [(u, None) for u in res.units] if fam else []
+    rows += [(u, sc.description_source) for sc in res.sidecars or [] for u in sc.units]
+
+    def rank(row):
+        return _SOURCE_RANK.get(_unit_source(row[0], fam, row[1]), len(_SOURCE_RANK))
+    return [u for u, _ in sorted(rows, key=rank)]  # stable: source order kept
+
+
 def local_coverage(res: IngestResult) -> dict | None:
     """unit_join_coverage for a --local dry run, computed in Python."""
     if not res.unit_column:
@@ -802,7 +821,7 @@ def local_coverage(res: IngestResult) -> dict | None:
     import unit_coverage
     polys = res.features[res.features["source_layer"] == res.selection.polygon.name]
     return unit_coverage.compute_coverage(feature_unit_codes(polys["attrs"], res.unit_column),
-                                     res.units)
+                                          local_units(res))
 
 
 def _parse_shard(value: str) -> tuple[int, int]:
