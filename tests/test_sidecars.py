@@ -118,6 +118,17 @@ def test_dbf_lookup_table_uses_family_crosswalk(tmp_path):
     assert tb["name"] == "Basalt" and tb["geomaterial"] == "basalt"
 
 
+def test_lookup_table_keeps_geomaterial_confidence_separate():
+    df = pd.DataFrame({
+        "Symbol": ["Qal", "Tb"], "Name": ["Alluvium", "Basalt"],
+        "GeoMaterial": ["Alluvial sediment", "Mafic-composition lava flows"],
+        "GeoMaterialConfidence": ["High", "Medium"],
+    })
+    [qal, tb] = sidecars._table_units(df, "Symbol", "units.csv", "units")
+    assert (qal["geomaterial"], qal["geomaterial_confidence"]) == ("Alluvial sediment", "High")
+    assert (tb["geomaterial"], tb["geomaterial_confidence"]) == ("Mafic-composition lava flows", "Medium")
+
+
 def test_code_list_without_text_is_not_a_sidecar(tmp_path):
     d = tmp_path / "pub"
     d.mkdir()
