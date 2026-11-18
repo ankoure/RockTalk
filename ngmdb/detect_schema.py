@@ -7,7 +7,8 @@ personal geodatabase, E00 file or coverage, plus one group for all loose
 shapefile/CSV/DBF files), detects which known schema family each group
 follows, and picks:
 
-* exactly one map-unit polygon layer (never "all layers"),
+* exactly one map-unit polygon layer (never "all layers", and never a
+  point/line layer or a reference layer such as a PLS grid; see select()),
 * optionally the ContactsAndFaults line layer, and
 * the unit description / lookup table, if the family has one.
 
@@ -63,10 +64,77 @@ _AUX_LAYER = re.compile(
 # group (gdb name, folders, file stem) and against layer names.
 # Word-ish boundaries so 'Geodatabase' does not match 'base'.
 _BASEMAP = re.compile(
-    r"(?:^|[_\W\d])(?:basemap|base|topo|topographic|hillshade|hillshd)(?:[_\W\d]|$)"
+    r"(?:^|[_\W\d])(?:basemap|base|basedata|topo|topographic|hillshade|hillshd)(?:[_\W\d]|$)"
     r"|^vector_",
     re.IGNORECASE,
 )
+
+
+def _tokens(name: str) -> str:
+    """Lowercase, every run of non-alphanumerics -> '_': 'Bedrock Geology' -> 'bedrock_geology'."""
+    return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+
+
+# Token boundaries for _tokens() names: '_', a digit, or either end.
+_B, _E = r"(?:^|_|\d)", r"(?:_|\d|$)"
+
+# Reference layers shipped next to a geologic map that are never its map
+# units: PLS grids, well/borehole data (MN County Well Index, Quaternary
+# data index), cross sections, hyperlink hotspots, annotation and labels.
+# Matched against layer names and container (gdb, e00, ...) names.
+_REFERENCE = re.compile(
+    rf"{_B}(?:"
+    r"plss?|sectpy\w*|twpshp\w*|town_?range|sections?"
+    r"|cwi|qdi|wwpt"
+    r"|xs(?=[_\d])|xsec\w*|xsln|x_sec|lixpy\w*|cross_?sections?"   # not 'Xs' (a unit symbol)
+    r"|links?|anno\w*|labels?|index\w*|footprints?"
+    rf"){_E}"
+)
+
+# Cultural, hydrographic and boundary layers. Place names reuse these words
+# ('Fullerton_Lake_Surface_Geology', 'Lake_County_Geology'), so they only
+# mark a layer as reference when its name has no geology hint.
+_PLACE_REFERENCE = re.compile(
+    rf"{_B}(?:"
+    r"townships?|outln\w*|outlines?|bdry|bndry|boundar(?:y|ies)"
+    r"|cnty|count(?:y|ies)|counpy\w*|mcd|quads|states?_?lines?"
+    r"|cit(?:y|ies)|roads?|rdln\w*|streets?|highways?|railroads?"
+    r"|lakes?|lkpg|openw\w*|rivers?|streams?|nhd\w*|hyln|hydrography"
+    rf"){_E}"
+)
+
+# Derived maps that reuse geology words ('Depth_to_Bedrock_polygons',
+# 'bedrock_topography'): depth to bedrock, bedrock topography, thickness,
+# sand-distribution models and their unit masks, outcrop areas. Kept as
+# candidates, but they get no name hint, so the geologic map itself wins.
+_DERIVED = re.compile(
+    rf"{_B}(?:"
+    r"depth\w*|dtpg|dt|dtb|btpg|bt|bdrk_?topo\w*|topo|topog\w*|contours?"
+    r"|thck\w*|thickness\w*|isopach\w*|stacked\w*|topups\w*|masks?"
+    r"|outcrop\w*|oc[a-z]{0,4}(?:pg|ln)"
+    rf"){_E}"
+)
+
+# Name hints for picking the map-unit layer when no family is detected,
+# best first. Surficial geology outranks bedrock: a County Atlas Part A ships
+# both, a dataset row holds one layer, and this corpus is surficial-first.
+# MGS abbreviations: sg/bg = surficial/bedrock geology, pg/py/nt = polygons,
+# often with a quadrangle code between them (sgknrpg = Knife River).
+# Aquifer-system maps (Indiana DNR UNC_AQSYS / BED_AQSYS, MN Part B) count
+# as geology; unconsolidated ones as surficial. A *polygon* layer named
+# 'contacts' holds the units built from the contacts (Vermont GS town maps);
+# GeMS ContactsAndFaults is a line layer and never a candidate.
+_SURFICIAL_HINT = re.compile(
+    r"surficial|surf_?geo|surface_?geo|quaternary|unconsolidated|(?:^|_)unc_"
+    r"|(?:^|_)sg[a-z]{0,4}(?:pg|nt|py|_?poly)|(?:^|_)sg(?:_|$)"
+)
+_GEOLOGY_HINT = re.compile(
+    r"mapunit|geolog|geol|geo_?unit|glg|formation|bedrock|lithol|unit"
+    r"|aquifer|aqsys|hydrostrat|contact"
+    r"|geo(?:_|$|p$|poly)"           # ftmogeo, omgeop, geo_poly; not George, geophys
+    r"|(?:^|_)bg[a-z]{0,4}(?:pg|nt|py|_?poly)|(?:^|_)bg(?:_|$)"
+)
+_POLYGON_HINT = re.compile(r"poly|pal$")
 
 
 def is_auxiliary_layer(name: str) -> bool:
@@ -75,6 +143,28 @@ def is_auxiliary_layer(name: str) -> bool:
 
 def is_basemap_name(name: str) -> bool:
     return bool(_BASEMAP.search(name))
+
+
+def name_hint(name: str) -> int:
+    """How much a layer name looks like the map-unit layer: 3 surficial
+    geology, 2 other geology / map units, 1 a generic polygon name, 0 none
+    (or a derived map such as depth to bedrock)."""
+    if _DERIVED.search(_tokens(name)):
+        return 0
+    n = normalize_name(name)
+    for score, pat in ((3, _SURFICIAL_HINT), (2, _GEOLOGY_HINT), (1, _POLYGON_HINT)):
+        if pat.search(n):
+            return score
+    return 0
+
+
+def is_reference_name(name: str) -> bool:
+    """PLS grid, well data, cross section, link hotspot, annotation or label;
+    or a cultural / hydrographic / boundary layer with no geology hint."""
+    t = _tokens(name)
+    if _REFERENCE.search(t):
+        return True
+    return bool(_PLACE_REFERENCE.search(t)) and name_hint(name) < 2
 
 
 # ---------------------------------------------------------------------------
@@ -305,7 +395,8 @@ class Layer:
 
     @property
     def is_polygon(self) -> bool:
-        return bool(self.geom_type) and "polygon" in self.geom_type.lower()
+        g = (self.geom_type or "").lower()
+        return "polygon" in g or "surface" in g
 
     def has_column(self, col: str) -> bool:
         return col.lower() in {f.lower() for f in self.fields}
@@ -574,23 +665,33 @@ def detect_family(group: Group) -> Family | None:
     return None
 
 
-# Name hints for the fallback when no family is detected.
-_POLY_HINT = re.compile(
-    r"mapunit|geolog|geo_?unit|glg|formation|surficial|bedrock|lithol|unit|poly|pal$"
-)
+def _hint_name(group: Group, layer: Layer) -> str:
+    """Name to match hints against. E00 and coverage layers are generic
+    (ARC, PAL, LAB); the file or coverage name says what they hold."""
+    if group.kind in ARCINFO_KINDS:
+        return f"{group.path.stem}_{layer.name}"
+    return layer.name
 
 
-def _fallback_polygon(group: Group) -> Layer | None:
-    cands = [
-        l for l in group.layers
-        if l.geom_type and not is_auxiliary_layer(l.name) and not is_basemap_name(l.name)
-        and l.feature_count != 0
-    ]
-    if not cands:
+def _is_reference_container(group: Group) -> bool:
+    """A gdb / e00 / coverage of reference data (xsec_model.gdb, qdi_points.gdb, pls.e00)."""
+    return group.kind != "loose" and bool(_REFERENCE.search(_tokens(group.path.stem)))
+
+
+def _fallback_polygon(group: Group) -> tuple[int, Layer] | None:
+    """Best map-unit polygon layer of a group with no detected family, with
+    its name hint. Point and line layers never qualify: a group without a
+    polygon layer has no map-unit layer."""
+    if _is_reference_container(group):
         return None
-    polys = [l for l in cands if l.is_polygon] or cands
-    return max(polys, key=lambda l: (bool(_POLY_HINT.search(normalize_name(l.name))),
-                                     l.feature_count))
+    cands = []
+    for l in group.layers:
+        name = _hint_name(group, l)
+        if not l.is_polygon or l.feature_count == 0 or is_auxiliary_layer(l.name) \
+                or is_basemap_name(l.name) or is_reference_name(name):
+            continue
+        cands.append((name_hint(name), l))
+    return max(cands, key=lambda c: (c[0], c[1].feature_count), default=None)
 
 
 # ArcInfo's own formats: an export (.e00) file or a binary coverage.
@@ -650,15 +751,20 @@ def _contacts(g: Group, with_contacts: bool) -> Layer | None:
 def select(groups: list[Group], with_contacts: bool = False) -> Selection | None:
     """Pick the best group and, within it, one polygon layer (+ unit table).
 
-    Groups with a detected family beat groups without one; then the
-    container rank (gdb > gpkg > loose shapefiles > .e00 / coverage); then
-    polygon count.
+    Groups with a detected family beat groups without one. Among groups
+    without a family, the layer's name hint (surficial geology > geology >
+    generic polygon > none) beats the container rank, so loose
+    ``surficial_geology.shp`` beats a gdb of reference layers. Then the
+    container rank (gdb > gpkg > loose shapefiles > .e00 / coverage), then
+    polygon count. Returns None when no group has a polygon map-unit
+    candidate.
 
     A shapefile or geodatabase copy of an ArcInfo polygon layer (see
     :func:`_export_of`) is ranked with the ArcInfo layer's family, so the
     container rank picks the copy (#88). The copy's own name often carries
     no family signature (``geology_poly.shp``, ``of06_1035_2c.shp``).
     """
+    top_hint = 4  # a family's own polygon pattern beats any name hint
     candidates: list[tuple[tuple, Selection]] = []
     for g in groups:
         fam = detect_family(g)
@@ -666,16 +772,17 @@ def select(groups: list[Group], with_contacts: bool = False) -> Selection | None
             poly = _best([l for l in g.layers if l.is_polygon], fam.polygon)
             table = _best([l for l in g.layers if l.is_table], fam.unit_table) \
                 if fam.unit_table is not None else None
+            hint = top_hint
         else:
-            poly = _fallback_polygon(g)
+            hint, poly = _fallback_polygon(g) or (0, None)
             table = None
         if poly is None:
             continue
         fam_rank = len(FAMILIES) - FAMILIES.index(fam) if fam else 0
-        key = (fam_rank, CONTAINER_RANK.get(g.kind, 0), poly.feature_count)
+        key = (fam_rank, hint, CONTAINER_RANK.get(g.kind, 0), poly.feature_count)
         candidates.append((key, Selection(g, fam, poly, _contacts(g, with_contacts), table)))
 
-    for (fam_rank, _, _), s in list(candidates):
+    for (fam_rank, hint, _, _), s in list(candidates):
         fam = s.family
         if s.group.kind not in ARCINFO_KINDS or fam is None or fam.unit_table is not None:
             continue
@@ -687,7 +794,7 @@ def select(groups: list[Group], with_contacts: bool = False) -> Selection | None
                 continue
             log.info("%s:%s is a copy of %s:%s; reading the copy",
                      g.kind, copy.label(), s.group.path.name, s.polygon.label())
-            key = (fam_rank, CONTAINER_RANK.get(g.kind, 0), copy.feature_count)
+            key = (fam_rank, hint, CONTAINER_RANK.get(g.kind, 0), copy.feature_count)
             candidates.append((key, Selection(g, fam, copy, _contacts(g, with_contacts), None)))
 
     if not candidates:

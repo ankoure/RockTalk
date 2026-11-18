@@ -47,6 +47,9 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
   - `dataset.feature_count` matches `ogrinfo` count
 - [ ] Then run full pass: `uv run python ngmdb/ingest_features.py`
 - [ ] Investigate the `failed` pile — patterns likely fall into: missing CRS, corrupt zips, exotic formats, oversized files, and timeouts (`last_error` starting `timeout:`: reading the files took longer than `--timeout`, 10 min by default). Decide per-bucket whether to fix code or leave skipped.
+- [ ] Re-ingest datasets that got a reference or point/line layer before #87 (County Atlas PLS grids, QDI/CWI points, cross sections, lakes, annotation; Indiana PLSS grids; e00 `ARC`/`LAB`): reset them to `status='pending', attempts=0`. A successful re-ingest replaces the dataset's ingester-sourced `map_unit` rows, `feature_unit_codes` and a `unit_column` the new layer lacks; a dataset that now has no polygon layer goes to `skipped`
+
+Layer selection without a detected schema family (#87): only polygon layers qualify, reference layers (PLS grids, well data, cross sections, link hotspots, annotation, labels, and cultural/hydrographic layers without a geology name) are never chosen, and the layer name ranks ahead of the container kind: surficial geology > other geology / aquifer units > generic polygon > anything else (derived maps such as depth to bedrock, bedrock topography and sand models count as "anything else"). Then gdb > gpkg > loose shapefiles > e00, then polygon count.
 
 ### Known risks in the ingester that will surface here
 
@@ -107,7 +110,7 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 
 - [ ] Deployment target for the API (VM vs. Lambda) — affects DuckDB extension packaging
 - [ ] Whether `/report` should truncate large `attrs` blobs and expose them via a per-feature detail endpoint (currently returns everything)
-- [ ] Whether to eventually split `dataset` into one-row-per-layer (deferred; current schema supports it via `source_layer` column + partial unique index)
+- [ ] Whether to eventually split `dataset` into one-row-per-layer (deferred; current schema supports it via `source_layer` column + partial unique index). Until then a publication with both a surficial and a bedrock map (County Atlas Part A) gets its surficial layer (#87)
 
 ## 9. Things deliberately skipped
 

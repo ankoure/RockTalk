@@ -255,6 +255,158 @@ def test_fallback_picks_one_hinted_polygon_layer(tmp_path):
 
 
 # ---------------------------------------------------------------------------
+# Reference layers and cross-group ranking without a family (#87)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("name,expected", [
+    # PLS grids, well data, cross sections, links, annotation, labels
+    ("pls_sectpy3", True), ("chis_pls_sectpy3", True), ("pls_polygon", True),
+    ("plss_benton", True), ("chis_pls_twpshpy3", True), ("town_range", True),
+    ("cwi_strat_tmp", True), ("Winona_qdi_strat", True), ("lixpy_cwi", True),
+    ("xs_lixpy", True), ("50x_01_lixpy", True), ("X_sec_Clip", True), ("xs05_pg", True),
+    ("bg_links", True), ("bsan_annotation", True), ("tic_labels", True),
+    ("VernonNE_GeologicUnits_labels", True),
+    # cultural / hydrographic / boundary layers with no geology hint
+    ("lake_openwpy3", True), ("counties", True), ("cnty_outln", True),
+    ("Local_Roads", True), ("State_lines", True), ("chis_bdry_counpy2", True),
+    # place names inside real map-unit layer names
+    ("Fullerton_Lake_Surface_Geology", False), ("Lake_County_Geology", False),
+    ("WindowsSection_GeologicUnits", False), ("surficial_geology", False),
+    ("Bedrock Geology", False), ("MapUnitPolys", False), ("sgpg", False),
+    ("StGeorge_quads", True),
+    # unit symbols used as shapefile names (one file per unit)
+    ("Xs", False), ("Tic", False), ("Qds", False),
+])
+def test_reference_names(name, expected):
+    assert ds.is_reference_name(name) is expected
+
+
+@pytest.mark.parametrize("name,hint", [
+    ("surficial_geology", 3), ("Cook_SurficialGeology_PeatLks", 3), ("sgpg", 3),
+    ("sgnt_pg", 3), ("Luna Surface Geology", 3), ("sgknrpg_PAL", 3), ("sgpgcd_PAL", 3),
+    ("ocknpg_PAL", 0),
+    ("Bedrock Geology", 2), ("bedrock_polygons_chis", 2), ("bgpg_PAL", 2),
+    ("GeologicUnits", 2), ("MapUnitArea", 2), ("ftmogeo", 2),
+    ("Pgr_polygon", 1), ("Qal_PAL", 1),
+    # Vermont GS: the unit polygons are a layer named 'contacts'
+    ("contacts", 2), ("contacts_PAL", 2), ("aquifer_shallow_unconfine", 2),
+    # derived maps get no hint even with geology words in the name
+    ("Depth_to_Bedrock_polygons", 0), ("bedrock_topography", 0), ("dtpg", 0),
+    ("stackedsands", 0), ("bedrock_outcrop", 0), ("thck_qs2", 0), ("Qds", 0),
+    ("bedrock_topo_ply", 0), ("Surficial_Masks_old", 0),
+    # place names that look like derived-map words
+    ("Toponas_geology", 2), ("Sand_Hills_geology", 2), ("ql_silt_clay_sand", 0),
+    ("geophys_poly", 1),
+])
+def test_name_hint(name, hint):
+    assert ds.name_hint(name) == hint
+
+
+def _layer(name, geom="MultiPolygon", n=10, path=Path("x")):
+    return ds.Layer(path=path, layer=name, name=name, geom_type=geom, feature_count=n)
+
+
+def _group(kind, path, *layers):
+    return ds.Group(kind=kind, path=Path(path), layers=list(layers))
+
+
+def test_hinted_loose_shapefile_beats_gdb_of_reference_layers():
+    # Renville County Atlas Part A (c28_cd.zip): previously Renville.gdb/pls_sectpy3.
+    groups = [
+        _group("gdb", "spatial/Renville.gdb",
+               _layer("pls_sectpy3", n=1004), _layer("lake_openwpy3", n=300)),
+        _group("gdb", "spatial/outcrop.gdb", _layer("outcrop", n=40)),
+        _group("loose", "c28_cd",
+               _layer("surficial_geology", "Polygon", 700),
+               _layer("Bedrock Geology", "Polygon", 900),
+               _layer("thck_qs2", "LineString", 5000)),
+    ]
+    sel = ds.select(groups)
+    assert sel.group.kind == "loose" and sel.polygon.name == "surficial_geology"
+
+
+def test_hint_beats_container_rank_but_gdb_still_wins_a_tie():
+    gdb = _group("gdb", "q.gdb", _layer("geology_polys", n=10))
+    loose = _group("loose", "q-open", _layer("geology_polys", "Polygon", 10))
+    assert ds.select([loose, gdb]).group is gdb
+    unhinted = _group("gdb", "r.gdb", _layer("mncomdt", n=500))
+    assert ds.select([unhinted, loose]).group is loose
+
+
+def test_point_and_line_layers_are_never_the_map_unit_layer():
+    # Houston County Atlas: qdi_points.gdb/cwi_strat_tmp (points) won on count.
+    qdi = _group("gdb", "qdi_points.gdb", _layer("cwi_strat_tmp", "Point", 5376))
+    contacts = _group("e00", "contacts.e00", _layer("ARC", "LineString", 900))
+    polys = _group("e00", "units.e00", _layer("PAL", "Polygon", 12))
+    sel = ds.select([qdi, contacts, polys])
+    assert sel.group is polys and sel.polygon.name == "PAL"
+    assert ds.select([qdi, contacts]) is None
+
+
+def test_no_polygon_layer_raises_no_vector_source(tmp_path):
+    d = tmp_path / "lines_only"
+    d.mkdir()
+    pyogrio.write_dataframe(_lines(30), d / "contacts.shp")
+    with pytest.raises(ing.NoVectorSource):
+        ing.ingest_local([d])
+
+
+def test_reference_containers_and_e00_names():
+    # Redwood County Atlas: xsec_model.gdb/xs_lixpy (and failed on its CRS);
+    # Rice County Atlas: pls.e00 next to bgpg.e00 / sgpge.e00.
+    groups = [
+        _group("gdb", "xsec_model.gdb", _layer("model_polys", n=9000)),
+        _group("e00", "pls.e00", _layer("PAL", "Polygon", 516)),
+        _group("e00", "bgpg.e00", _layer("PAL", "Polygon", 60)),
+        _group("e00", "sgpge.e00", _layer("PAL", "Polygon", 40)),
+    ]
+    sel = ds.select(groups)
+    assert sel.group.path.name == "sgpge.e00"
+
+
+def test_surficial_beats_bedrock_and_derived_maps_get_no_hint():
+    g = _group("gdb", "atlas.gdb",
+               _layer("Depth_to_Bedrock_polygons", n=4000),
+               _layer("bedrock_geology", n=900),
+               _layer("sgpg_polygon", n=300))
+    assert ds.select([g]).polygon.name == "sgpg_polygon"
+    g.layers.pop()
+    assert ds.select([g]).polygon.name == "bedrock_geology"
+
+
+def test_family_selection_ignores_name_hints():
+    gems = _group("gdb", "quad.gdb", _layer("MapUnitPolys", n=3),
+                  _layer("DescriptionOfMapUnits", None, 3),
+                  _layer("GeoMaterialDict", None, 1))
+    loose = _group("loose", "pub", _layer("surficial_geology", "Polygon", 500))
+    sel = ds.select([loose, gems])
+    assert sel.family.name == "gems" and sel.polygon.name == "MapUnitPolys"
+
+
+def test_county_atlas_archive_selects_geology_shapefile(tmp_path):
+    """End to end on a Renville-shaped package (acceptance for #87)."""
+    spatial = tmp_path / "c28_cd" / "spatial"
+    spatial.mkdir(parents=True)
+    pyogrio.write_dataframe(_polys(5, QUNIT=list("abcde")), spatial / "surficial_geology.shp")
+    pyogrio.write_dataframe(_polys(8, BUNIT=list("abcdefgh")), spatial / "Bedrock Geology.shp")
+    _gdb(spatial / "Renville.gdb", {
+        "pls_sectpy3": _polys(40, TWP=["T1"] * 40),
+        "lake_openwpy3": _polys(20, NAME=["lake"] * 20),
+        "city": _polys(3, NAME=["Olivia"] * 3),
+    })
+    _gdb(spatial / "xsec_model.gdb", {"xs_lixpy": _polys(60, LITH=["s"] * 60)})
+    grids = tmp_path / "c28_cd" / "grids" / "thck_cont"
+    grids.mkdir(parents=True)
+    pyogrio.write_dataframe(_lines(50), grids / "thck_qs2.shp")
+    z = _zip_dir(tmp_path / "c28_cd", tmp_path / "c28_cd.zip")
+
+    res = ing.ingest_local([z])
+    assert res.selection.family is None
+    assert set(res.features["source_layer"]) == {"surficial_geology"}
+    assert len(res.features) == 5
+
+
+# ---------------------------------------------------------------------------
 # CRS
 # ---------------------------------------------------------------------------
 
@@ -396,6 +548,56 @@ def test_write_map_units_keeps_headings_and_dedupes_codes():
     assert all(p["description_source"] == "gems_dmu" for p in inserts)
     assert all(p["schema_family"] == "gems" for p in inserts)
     assert json.loads(inserts[2]["source_locator"])["table"] == "DescriptionOfMapUnits"
+
+
+class _ScalarConn(_RecordingConn):
+    """Recording conn whose SELECT unit_column returns a fixed value."""
+
+    def __init__(self, unit_column):
+        super().__init__()
+        self.unit_column = unit_column
+
+    def execute(self, stmt, params=None):
+        super().execute(stmt, params)
+        return type("R", (), {"scalar": lambda _self: self.unit_column})()
+
+
+def _result_for(layer_name, attrs, fields):
+    poly = ds.Layer(path=Path(f"{layer_name}.shp"), layer=None, name=layer_name,
+                    geom_type="Polygon", fields=fields, feature_count=len(attrs))
+    feats = gpd.GeoDataFrame({"source_layer": [layer_name] * len(attrs),
+                              "attrs": [json.dumps(a) for a in attrs],
+                              "geom": [box(0, 0, 1, 1)] * len(attrs)},
+                             geometry="geom", crs=4326)
+    sel = ds.Selection(ds.Group("loose", Path("."), [poly]), None, poly, None, None)
+    return ing.IngestResult(features=feats, selection=sel, units=[], source_crs="EPSG:4326",
+                            unit_column=None, origin={"id": "fr-1"}, root=Path("."),
+                            sidecars=[])
+
+
+def test_reingest_clears_rows_from_the_previous_layer():
+    # A re-ingest that now selects surficial_geology instead of pls_sectpy3
+    # must not leave the old layer's sidecar units or unit codes behind.
+    res = _result_for("surficial_geology", [{"QUNIT": "Qt"}], ("QUNIT",))
+    conn = _ScalarConn(None)
+    ing._write_unit_rows(conn, "ds-1", res)
+    sql = [s for s, _ in conn.calls]
+    assert "DELETE FROM map_unit" in sql[0]
+    assert conn.calls[0][1]["src"] == list(ing.INGESTER_SOURCES)
+    assert "pdf_text" not in ing.INGESTER_SOURCES
+    upd = next(p for s, p in conn.calls if "UPDATE dataset" in s)
+    assert upd["fields"] == ["qunit"] and upd["u"] is None
+    assert any("DELETE FROM feature_unit_codes" in s for s in sql)
+    assert not any("INSERT" in s for s in sql)
+
+
+def test_reingest_writes_unit_codes_for_a_kept_unit_column():
+    res = _result_for("surficial_geology", [{"QUNIT": "Qt"}, {"QUNIT": "Qal"}], ("QUNIT",))
+    conn = _ScalarConn("QUNIT")
+    ing._write_unit_rows(conn, "ds-1", res)
+    inserts = [p for s, p in conn.calls if "INSERT INTO feature_unit_codes" in s]
+    assert sorted(p["unit_code_raw"] for p in inserts) == ["Qal", "Qt"]
+    assert {p["unit_column"] for p in inserts} == {"QUNIT"}
 
 
 def test_csv_banner_line_above_header(tmp_path):
