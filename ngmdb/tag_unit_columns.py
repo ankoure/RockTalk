@@ -33,6 +33,7 @@ from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
 import detect_schema
+from duckdb_s3 import configure_s3
 
 
 load_dotenv()
@@ -64,13 +65,6 @@ CANDIDATES_CI = CROSSWALK_COLUMNS | GENERIC_COLUMNS
 
 def _s3_url(bucket: str, key: str) -> str:
     return f"s3://{bucket}/{key}"
-
-
-def _configure_duckdb(con: duckdb.DuckDBPyConnection, region: str | None):
-    con.execute("INSTALL httpfs; LOAD httpfs;")
-    if region:
-        con.execute(f"SET s3_region='{region}';")
-    # DuckDB picks up AWS creds from env (AWS_ACCESS_KEY_ID/...) automatically.
 
 
 def _attrs_keys(con, url: str) -> dict[str, list]:
@@ -123,7 +117,7 @@ def main():
 
     engine = create_engine(connection)
     con = duckdb.connect()
-    _configure_duckdb(con, region)
+    configure_s3(con, profile=os.getenv("AWS_PROFILE"), region=region)
 
     with engine.connect() as c:
         rows = c.execute(text("""
@@ -137,6 +131,7 @@ def main():
     log.info("candidates to tag: %d", len(rows))
 
     auto = 0
+    failed = 0
     ambiguous: list[tuple] = []
     for r in rows:
         url = _s3_url(bucket, r["s3_feature_key"])
@@ -144,6 +139,7 @@ def main():
             samples = _attrs_keys(con, url)
         except Exception as e:
             log.warning("read failed for %s: %s", r["id"], e)
+            failed += 1
             continue
 
         matches = _match_candidates(samples.keys())
@@ -153,7 +149,11 @@ def main():
         elif matches:
             ambiguous.append((r, url, samples, matches))
 
-    log.info("auto-tagged: %d ambiguous: %d", auto, len(ambiguous))
+    log.info("auto-tagged: %d ambiguous: %d read failed: %d", auto, len(ambiguous), failed)
+    if rows and failed == len(rows):
+        # Usually S3 credentials (HTTP 403), not "nothing to tag" (#91).
+        raise SystemExit(f"every parquet read failed ({failed}/{len(rows)}); "
+                         "check AWS_PROFILE / S3 credentials")
 
     if args.review and ambiguous:
         for r, url, samples, matches in ambiguous:

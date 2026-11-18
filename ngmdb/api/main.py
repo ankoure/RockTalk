@@ -26,7 +26,6 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-import boto3
 import duckdb
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query
@@ -38,6 +37,7 @@ from ngmdb.api.search import (
     DESCRIPTION_SOURCES, MAX_LIMIT, UNIT_LOOKUP_SQL, UnitSearch,
     build_features_sql, build_units_sql, parse_bbox, snippet_html,
 )
+from ngmdb.duckdb_s3 import configure_s3
 
 
 load_dotenv()
@@ -53,19 +53,8 @@ if not (CONNECTION and BUCKET):
 
 def _duckdb_connect() -> duckdb.DuckDBPyConnection:
     con = duckdb.connect(database=":memory:")
-    con.execute("INSTALL httpfs; LOAD httpfs;")
     con.execute("INSTALL spatial; LOAD spatial;")
-    con.execute(f"SET s3_region='{AWS_REGION}';")
-
-    # Resolve creds through boto3 so AWS_PROFILE works the same as the workers.
-    session = boto3.Session(profile_name=AWS_PROFILE) if AWS_PROFILE else boto3.Session()
-    creds = session.get_credentials()
-    if creds is not None:
-        frozen = creds.get_frozen_credentials()
-        con.execute(f"SET s3_access_key_id='{frozen.access_key}';")
-        con.execute(f"SET s3_secret_access_key='{frozen.secret_key}';")
-        if frozen.token:
-            con.execute(f"SET s3_session_token='{frozen.token}';")
+    configure_s3(con, profile=AWS_PROFILE, region=AWS_REGION)
     return con
 
 

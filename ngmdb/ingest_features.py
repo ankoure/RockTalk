@@ -32,6 +32,11 @@ Run:
     uv run python ngmdb/ingest_features.py --with-contacts  # also ContactsAndFaults
     uv run python ngmdb/ingest_features.py --shard 0/8      # one of 8 parallel workers
     uv run python ngmdb/ingest_features.py --local a.zip    # dry run, no DB/S3
+    uv run python ngmdb/ingest_features.py --timeout 900    # per-dataset budget (s)
+
+Each dataset's inventory and reads run in a child process with a time budget
+(--timeout, default 10 min). One that runs past it fails with
+'timeout: ...' and is not retried.
 
 Parallel workers must use disjoint shards (--shard 0/N .. N-1/N): the claim
 does not mark a row as taken, so unsharded workers can process the same row.
@@ -43,12 +48,15 @@ import argparse
 import html
 import json
 import logging
+import multiprocessing
 import os
+import pickle
 import re
 import shutil
 import subprocess
 import tarfile
 import tempfile
+import uuid
 import zipfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -62,6 +70,7 @@ from pyproj import CRS
 from sqlalchemy import create_engine, text
 
 import detect_schema
+import e00_polygons
 import read_dmu
 import sidecars
 import unit_codes
@@ -90,12 +99,21 @@ DOCUMENT_TYPES = {
 }
 
 
+# Wall-clock budget for one dataset's inventory, layer reads and unit
+# lookups (#88). A dataset that runs past it fails with 'timeout: ...'.
+DEFAULT_TIMEOUT_S = 600
+
+
 class MissingCRS(Exception):
     """No usable coordinate reference system; never guess EPSG:4326."""
 
 
 class NoVectorSource(Exception):
     """Nothing readable as a vector map-unit layer."""
+
+
+class IngestTimeout(Exception):
+    """Reading the dataset's files ran past the time budget."""
 
 
 # ---------------------------------------------------------------------------
@@ -534,7 +552,10 @@ def _check_coordinates(gdf: gpd.GeoDataFrame, label: str) -> None:
 # ---------------------------------------------------------------------------
 
 def read_layer(layer: Layer, root: Path) -> tuple[gpd.GeoDataFrame, CRS]:
-    gdf = gpd.read_file(layer.path, layer=layer.layer, engine="pyogrio")
+    if e00_polygons.is_pal(layer.path, layer.layer):
+        gdf = e00_polygons.read_pal(layer.path)   # AVCE00's PAL reader takes hours (#88)
+    else:
+        gdf = gpd.read_file(layer.path, layer=layer.layer, engine="pyogrio")
     if gdf.crs is None:
         crs, where = recover_crs(layer, root)
         if crs is None:
@@ -649,6 +670,77 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
                         origin=sel.group.origin, root=root, sidecars=found)
 
 
+# A fresh interpreter per child: forking a worker that holds a DB connection
+# and boto3 client is not safe. Importing this module takes under a second.
+_MP = multiprocessing.get_context("spawn")
+
+
+def _call_and_pickle(out_path: str, fn, args: tuple) -> None:
+    """Child side of :func:`run_with_timeout`: pickle fn's result or exception."""
+    try:
+        outcome = ("ok", fn(*args))
+    except Exception as e:
+        outcome = ("error", e)
+    try:
+        data = pickle.dumps(outcome)
+    except Exception as e:
+        err = outcome[1] if outcome[0] == "error" else e
+        data = pickle.dumps(("error", RuntimeError(f"{type(err).__name__}: {err}")))
+    Path(out_path).write_bytes(data)
+
+
+def run_with_timeout(fn, args: tuple, timeout: float, workdir: Path):
+    """``fn(*args)`` in a child process that is killed after ``timeout`` seconds.
+
+    A read stuck inside GDAL can't be interrupted from Python, so the budget
+    needs a process boundary. ``fn`` and ``args`` must pickle. The result
+    comes back through a file in ``workdir``, and exceptions are re-raised
+    here. Raises IngestTimeout when the budget runs out.
+    """
+    out = Path(workdir) / f"result_{uuid.uuid4().hex}.pkl"
+    proc = _MP.Process(target=_call_and_pickle, args=(str(out), fn, args), daemon=True)
+    proc.start()
+    proc.join(timeout)
+    if proc.is_alive():
+        proc.kill()
+        proc.join()
+        out.unlink(missing_ok=True)
+        raise IngestTimeout(f"timeout: no result after {timeout:g} s")
+    if not out.exists():
+        raise RuntimeError(f"ingest subprocess exited with code {proc.exitcode} and no result")
+    status, value = pickle.loads(out.read_bytes())
+    out.unlink()
+    if status == "error":
+        raise value
+    return value
+
+
+def _origin_name(origin) -> str:
+    key = origin.get("storage_key") if hasattr(origin, "get") else origin
+    return PurePosixPath(str(key)).name
+
+
+def ingest_sources_budgeted(sources: list[tuple[object, Path]], workdir: Path,
+                            with_contacts: bool = False,
+                            timeout: float | None = DEFAULT_TIMEOUT_S) -> IngestResult:
+    """:func:`ingest_sources` in a child process, given ``timeout`` seconds.
+
+    No budget (in-process) when ``timeout`` is falsy. Origins stay in this
+    process: the child sees list indices.
+    """
+    if not timeout:
+        return ingest_sources(sources, workdir, with_contacts=with_contacts)
+    origins = [o for o, _ in sources]
+    indexed = [(i, root) for i, (_, root) in enumerate(sources)]
+    try:
+        res = run_with_timeout(ingest_sources, (indexed, workdir, with_contacts),
+                               timeout, workdir)
+    except IngestTimeout as e:
+        raise IngestTimeout(f"{e} reading {', '.join(map(_origin_name, origins))}") from None
+    res.origin = res.selection.group.origin = origins[res.origin]
+    return res
+
+
 def find_sidecars(gdf, sel: Selection, units: list[dict], unit_column: str | None,
                   root: Path) -> list:
     """Sidecar descriptions for the sources the family didn't already fill.
@@ -680,7 +772,8 @@ def find_sidecars(gdf, sel: Selection, units: list[dict], unit_column: str | Non
 # ---------------------------------------------------------------------------
 
 def process_one(engine, s3, bucket, with_contacts: bool = False,
-                shard: tuple[int, int] | None = None) -> bool:
+                shard: tuple[int, int] | None = None,
+                timeout: float | None = DEFAULT_TIMEOUT_S) -> bool:
     # The claim commits straight away and leaves status='pending', so SKIP
     # LOCKED does not keep two workers off the same row while it is being
     # processed. Parallel workers must each take a disjoint --shard instead.
@@ -736,7 +829,8 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
             log.warning("archive manifest not written for dataset=%s: %s", dataset_id, e)
 
         try:
-            res = ingest_sources(sources, workdir, with_contacts=with_contacts)
+            res = ingest_sources_budgeted(sources, workdir, with_contacts=with_contacts,
+                                          timeout=timeout)
         except NoVectorSource as e:
             with engine.begin() as conn:
                 _mark(conn, dataset_id, status="skipped", last_error=str(e))
@@ -770,7 +864,7 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
             _write_unit_rows(conn, dataset_id, res)
         return True
 
-    except (MissingCRS, UnsupportedFormat) as e:
+    except (MissingCRS, UnsupportedFormat, IngestTimeout) as e:
         # Deterministic: retrying won't help.
         log.warning("failed dataset=%s: %s", dataset_id, e)
         with engine.begin() as conn:
@@ -785,19 +879,22 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
         shutil.rmtree(workdir, ignore_errors=True)
 
 
-def ingest_local(paths: list[Path], with_contacts: bool = False) -> IngestResult:
+def ingest_local(paths: list[Path], with_contacts: bool = False,
+                 timeout: float | None = None) -> IngestResult:
     """Dry run on local archives/files: no DB, no S3."""
     workdir = Path(tempfile.mkdtemp(prefix="ingest_local_"))
     try:
         sources = [(str(p), expand_archive(Path(p), workdir / f"ref_{i}"))
                    for i, p in enumerate(paths)]
-        return ingest_sources(sources, workdir, with_contacts=with_contacts)
+        return ingest_sources_budgeted(sources, workdir, with_contacts=with_contacts,
+                                       timeout=timeout)
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
 
 
 def _print_local(res: IngestResult) -> None:
     sel = res.selection
+    units = local_units(res)
     layers = res.features["source_layer"].value_counts().to_dict()
     print(json.dumps({
         "origin": res.origin,
@@ -809,8 +906,9 @@ def _print_local(res: IngestResult) -> None:
         "source_crs": res.source_crs,
         "features_by_layer": layers,
         "bbox": [round(float(v), 6) for v in res.features.total_bounds],
-        "map_unit_rows": len(res.units),
-        "map_unit_headings": sum(1 for u in res.units if u["unit_code_norm"] is None),
+        # Family DMU / lookup rows plus sidecar rows, as process_one writes them.
+        "map_unit_rows": len(units),
+        "map_unit_headings": sum(1 for u in units if u["unit_code_norm"] is None),
         "sidecars": [{
             "description_source": sc.description_source, "path": sc.path, "kind": sc.kind,
             "unit_column": sc.unit_column, "coverage": round(sc.coverage, 3),
@@ -822,6 +920,23 @@ def _print_local(res: IngestResult) -> None:
     }, indent=2))
 
 
+# map_unit_source_rank() (migration 011) for the sources an ingest writes.
+_SOURCE_RANK = {"gems_dmu": 0, "lookup_table": 1, "attribute": 2, "fgdc_metadata": 3}
+
+
+def local_units(res: IngestResult) -> list[dict]:
+    """Every map_unit row process_one would write: the family's units and the
+    sidecars', best description source first so a first-wins match picks the
+    same row as map_unit_best."""
+    fam = res.selection.family
+    rows = [(u, None) for u in res.units] if fam else []
+    rows += [(u, sc.description_source) for sc in res.sidecars or [] for u in sc.units]
+
+    def rank(row):
+        return _SOURCE_RANK.get(_unit_source(row[0], fam, row[1]), len(_SOURCE_RANK))
+    return [u for u, _ in sorted(rows, key=rank)]  # stable: source order kept
+
+
 def local_coverage(res: IngestResult) -> dict | None:
     """unit_join_coverage for a --local dry run, computed in Python."""
     if not res.unit_column:
@@ -829,7 +944,7 @@ def local_coverage(res: IngestResult) -> dict | None:
     import unit_coverage
     polys = res.features[res.features["source_layer"] == res.selection.polygon.name]
     return unit_coverage.compute_coverage(feature_unit_codes(polys["attrs"], res.unit_column),
-                                     res.units)
+                                          local_units(res))
 
 
 def _parse_shard(value: str) -> tuple[int, int]:
@@ -851,10 +966,15 @@ def main():
     ap.add_argument("--shard", type=_parse_shard, metavar="K/N",
                     help="only claim datasets with hash(id) %% N == K; run one worker "
                          "per K (0..N-1) to ingest in parallel")
+    ap.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_S, metavar="SECONDS",
+                    help="time budget per dataset for reading its files; past it the "
+                         "dataset fails with 'timeout: ...' (0 = no budget; default "
+                         "%(default)g)")
     args = ap.parse_args()
 
     if args.local:
-        _print_local(ingest_local(args.local, with_contacts=args.with_contacts))
+        _print_local(ingest_local(args.local, with_contacts=args.with_contacts,
+                                  timeout=args.timeout))
         return
 
     connection = os.getenv("CONNECTION_STRING")
@@ -869,7 +989,7 @@ def main():
 
     processed = 0
     while process_one(engine, s3, bucket, with_contacts=args.with_contacts,
-                      shard=args.shard):
+                      shard=args.shard, timeout=args.timeout):
         processed += 1
     log.info("done. processed=%d shard=%s", processed,
              "/".join(map(str, args.shard)) if args.shard else None)
