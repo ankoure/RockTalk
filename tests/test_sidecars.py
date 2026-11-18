@@ -1,11 +1,15 @@
 """Sidecar unit descriptions inside archives (#5): manifest, scoring,
 table / plain-text / FGDC parsers, ingester wiring, remote zip listing and
-the FGDC edom report. Fixtures are built on the fly; no network or DB."""
+the FGDC edom report. Fixtures are built on the fly, except the Excel
+ones in fixtures/sidecars/ (see make_excel.py there); no network or DB."""
 
 from __future__ import annotations
 
 import io
 import json
+import logging
+import shutil
+import sys
 import zipfile
 from pathlib import Path
 
@@ -24,6 +28,7 @@ import sidecars
 
 UTM = 26910
 CODES = ["Qal", "Qc", "Tb", "Tv", "Kgr", "Jm", "Qal?", "Tba"]
+EXCEL_FIXTURES = Path(__file__).parent / "fixtures" / "sidecars"
 
 
 def _shp(path: Path, col: str, codes, **extra) -> Path:
@@ -132,6 +137,90 @@ def test_family_lookup_table_is_not_searched_again(tmp_path):
     res = ing.ingest_local([d])
     assert res.selection.family.name == "ugs" and len(res.units) == 2
     assert not [s for s in res.sidecars if s.description_source == "lookup_table"]
+
+
+@pytest.mark.parametrize("ext", ["xls", "xlsx"])
+def test_excel_lookup_table(tmp_path, ext):
+    # CGS RGM layout (#90): the gdb polygons carry PTYPE, the descriptions
+    # only live in *_Description_of_Map_Units.xls next to it.
+    codes = ["af", "Qal", "Qt", "Tv", "Kgr", "Jm"]
+    d = tmp_path / "pub"
+    (d / "shapefiles").mkdir(parents=True)
+    _shp(d / "geo_poly.shp", "PTYPE", codes + ["Qal"])
+    shutil.copy(EXCEL_FIXTURES / f"dmu.{ext}", d / "shapefiles" / f"Basin_Description_of_Map_Units.{ext}")
+
+    res = ing.ingest_local([d])
+    assert res.selection.family is None and res.unit_column == "PTYPE"
+    [sc] = [s for s in res.sidecars if s.description_source == "lookup_table"]
+    assert sc.path == f"shapefiles/Basin_Description_of_Map_Units.{ext}"
+    assert sc.kind == "table" and sc.coverage == 1.0 and len(sc.units) == 6
+    tv = next(u for u in sc.units if u["unit_code_norm"] == "Tv")
+    assert (tv["name"], tv["age_text"]) == ("Andesite flows", "Miocene")
+    assert tv["description"].startswith("Dark grey porphyritic andesite")
+    assert tv["source_locator"] == {"path": sc.path, "table": "geo_poly_sum", "row": 3}
+
+    # The --local report counts the sidecar rows process_one writes.
+    assert len(ing.local_units(res)) == 6
+    cov = ing.local_coverage(res)
+    assert (cov["codes_in_features"], cov["codes_with_description"]) == (6, 6)
+
+
+def test_sheet_header_below_title_banner():
+    # GeMS Geologic Names Check report: title, help line, blank row and
+    # column-group labels above the real header.
+    blank = [""] * 6
+    grid = pd.DataFrame([
+        ["Geologic Names Check report: X.gdb\\DescriptionOfMapUnits"] + blank[1:],
+        ["How do I fill out this report?"] + blank[1:],
+        blank,
+        ["DMU Contents", "", "", "Geolex Results", "", ""],
+        ["HierarchyKey", "MapUnit", "Name", "Age", "Name", ""],
+        ["01-01", "Qal", "Alluvium", "Holocene", "", ""],
+    ])
+    t = sidecars._sheet_table(grid)
+    assert list(t.columns) == ["HierarchyKey", "MapUnit", "Name", "Age", "Name.1", "Unnamed: 5"]
+    assert t.to_dict(orient="records")[0]["MapUnit"] == "Qal" and len(t) == 1
+    # A header in row 0 stays there.
+    t = sidecars._sheet_table(pd.DataFrame([["PTYPE", "Name"], ["Qal", "Alluvium"]]))
+    assert list(t.columns) == ["PTYPE", "Name"] and len(t) == 1
+
+
+def test_gems_keyed_lookup_table_keeps_hierarchy_key(tmp_path):
+    # The GeMS crosswalk maps HierarchyKey too; _unit used to reject it with
+    # a TypeError, which dropped every sidecar of the dataset.
+    pd.DataFrame({"HierarchyKey": ["1-1", "1-2"], "MapUnit": ["Qal", "Tb"],
+                  "Name": ["Alluvium", "Basalt"], "Age": ["Holocene", "Miocene"]}) \
+        .to_csv(tmp_path / "names.csv", index=False)
+    [sc] = sidecars.find_sidecar_units(tmp_path, pd.DataFrame({"MapUnit": ["Qal", "Tb"]}))
+    tb = next(u for u in sc.units if u["unit_code_norm"] == "Tb")
+    assert (tb["name"], tb["age_text"], tb["hierarchy_key"]) == ("Basalt", "Miocene", "1-2")
+
+
+def test_missing_excel_reader_warns_once(tmp_path, monkeypatch, caplog):
+    monkeypatch.setitem(sys.modules, "python_calamine", None)  # import fails
+    monkeypatch.setattr(sidecars, "_excel_reader_warned", False)
+    paths = [shutil.copy(EXCEL_FIXTURES / f"dmu.{ext}", tmp_path / f"dmu.{ext}")
+             for ext in ("xls", "xlsx")]
+    with caplog.at_level(logging.INFO, logger="sidecars"):
+        for p in paths:
+            assert sidecars._read_tables(Path(p), Path(p).suffix[1:]) == []
+    warnings = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert len(warnings) == 1 and "python-calamine" in warnings[0].getMessage()
+
+
+def test_local_units_follow_source_rank(tmp_path):
+    # Attribute-family units rank below a lookup-table sidecar, as in
+    # map_unit_best, so the sidecar row is the one coverage matches.
+    fam = next(f for f in ds.FAMILIES if f.attribute_columns)
+    res = ing.IngestResult(
+        features=None, selection=ds.Selection(group=None, family=fam, polygon=None,
+                                              contacts=None, unit_table=None),
+        units=[{"unit_code_norm": "Qal", "description": None,
+                "description_source": "attribute"}], source_crs=None,
+        unit_column="UNIT", origin=None, root=tmp_path,
+        sidecars=[sidecars.SidecarUnits("lookup_table", "u.csv", "table", "UNIT", 1.0,
+                                        [{"unit_code_norm": "Qal", "description": "x"}])])
+    assert [u["description"] for u in ing.local_units(res)] == ["x", None]
 
 
 # ---------------------------------------------------------------------------

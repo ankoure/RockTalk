@@ -47,6 +47,8 @@ MIN_COVERAGE = 0.5
 MAX_TEXT_BYTES = 5 * 1024 * 1024
 # Tables bigger than this are not lookup tables.
 MAX_TABLE_BYTES = 50 * 1024 * 1024
+# A spreadsheet's header row is looked for in this many rows from the top.
+HEADER_SEARCH_ROWS = 20
 # A unit-code column has few distinct, short values.
 MAX_CODES = 2000
 MAX_CODE_LEN = 32
@@ -197,11 +199,11 @@ class SidecarUnits:
     units: list[dict] = field(default_factory=list)
 
 
-def _unit(code_raw, *, name=None, age_text=None, description=None, geomaterial=None,
-          full_name=None, locator: dict) -> dict:
+def _unit(code_raw, *, locator: dict, **fields) -> dict:
+    """map_unit dict; ``fields`` are canonical columns (name, description, ...).
+    A family crosswalk can map any of them, hierarchy_key included."""
     u = {c: None for c in detect_schema.CANONICAL_COLUMNS if c != "unit_code"}
-    u.update(name=name, age_text=age_text, description=description,
-             geomaterial=geomaterial, full_name=full_name)
+    u.update(fields)
     u["unit_code_raw"] = code_raw
     u["unit_code_norm"] = normalize_unit_code(code_raw)
     u["unit_code_fold"] = fold_unit_code(u["unit_code_norm"])
@@ -220,6 +222,43 @@ _HEADER_HINTS = (
     ("age_text", re.compile(r"^(?:unit_?|strat_?|geo_?)?age(?:_?strat|_?text|_?desc)?$|^period$|^era$")),
     ("geomaterial", re.compile(r"lith|compos|geomat|rock_?type|^genesis$")),
 )
+
+
+_excel_reader_warned = False
+
+
+def _warn_no_excel_reader(err: ImportError) -> None:
+    """Warn once per process: every Excel sidecar is skipped until it's fixed."""
+    global _excel_reader_warned
+    if not _excel_reader_warned:
+        _excel_reader_warned = True
+        log.warning("Excel sidecars (.xls/.xlsx) are skipped: %s", err)
+
+
+def _sheet_table(grid: pd.DataFrame) -> pd.DataFrame:
+    """Sheet cells (read with ``header=None``) -> table under its header row.
+
+    The header is the first row with at least half of the columns filled,
+    usually row 0. Some sheets open with a title banner, so the header
+    is a few rows down. The GeMS Geologic Names Check report is one: a
+    title, a help line and column-group labels, then 'HierarchyKey',
+    'MapUnit', 'Name', .... Blank and repeated names become 'Unnamed: n'
+    and 'Name.1', as pandas would name them.
+    """
+    if grid.empty:
+        return grid
+    filled = (grid != "").sum(axis=1).iloc[:HEADER_SEARCH_ROWS]
+    wide = filled.index[filled * 2 >= grid.shape[1]]
+    at = wide[0] if len(wide) else grid.index[0]
+    names, seen = [], {}
+    for j, v in enumerate(grid.loc[at]):
+        name = str(v).strip() or f"Unnamed: {j}"
+        n = seen.get(name, 0)
+        seen[name] = n + 1
+        names.append(f"{name}.{n}" if n else name)
+    table = grid.loc[at + 1:].reset_index(drop=True)
+    table.columns = names
+    return table
 
 
 def _read_tables(path: Path, kind: str) -> list[tuple[str, pd.DataFrame]]:
@@ -242,10 +281,15 @@ def _read_tables(path: Path, kind: str) -> list[tuple[str, pd.DataFrame]]:
             layer = detect_schema.Layer(path=path, layer=None, name=path.stem, geom_type=None)
             return [(path.stem, read_dmu.read_table(layer).astype(object))]
         if kind in ("xls", "xlsx"):
-            sheets = pd.read_excel(path, sheet_name=None, dtype=str)
-            return [(name, df.fillna("")) for name, df in sheets.items()]
-    except ImportError as e:  # openpyxl / xlrd not installed
-        log.info("cannot read %s: %s", path.name, e)
+            # calamine reads both .xls (BIFF) and .xlsx, so openpyxl / xlrd
+            # aren't needed. Without an explicit engine pandas would pick
+            # openpyxl for .xlsx.
+            sheets = pd.read_excel(path, sheet_name=None, header=None, dtype=str,
+                                   engine="calamine")
+            return [(name, _sheet_table(df.fillna(""))) for name, df in sheets.items()]
+    except ImportError as e:  # python-calamine not installed
+        _warn_no_excel_reader(e)
+        log.debug("cannot read %s: %s", path.name, e)
     except Exception as e:
         log.debug("unreadable table %s: %s", path, e)
     return []
