@@ -29,7 +29,11 @@ per-row try/except, attempts counter with MAX_ATTEMPTS before final 'failed'.
 Run:
     uv run python ngmdb/ingest_features.py                  # DB/S3 queue
     uv run python ngmdb/ingest_features.py --with-contacts  # also ContactsAndFaults
+    uv run python ngmdb/ingest_features.py --shard 0/8      # one of 8 parallel workers
     uv run python ngmdb/ingest_features.py --local a.zip    # dry run, no DB/S3
+
+Parallel workers must use disjoint shards (--shard 0/N .. N-1/N): the claim
+does not mark a row as taken, so unsharded workers can process the same row.
 """
 
 from __future__ import annotations
@@ -630,16 +634,25 @@ def find_sidecars(gdf, sel: Selection, units: list[dict], unit_column: str | Non
 # Queue worker
 # ---------------------------------------------------------------------------
 
-def process_one(engine, s3, bucket, with_contacts: bool = False) -> bool:
+def process_one(engine, s3, bucket, with_contacts: bool = False,
+                shard: tuple[int, int] | None = None) -> bool:
+    # The claim commits straight away and leaves status='pending', so SKIP
+    # LOCKED does not keep two workers off the same row while it is being
+    # processed. Parallel workers must each take a disjoint --shard instead.
+    shard_sql, params = "", {}
+    if shard is not None:
+        shard_sql = "AND mod(abs(hashtext(id::text)::bigint), :shard_n) = :shard_k"
+        params = {"shard_k": shard[0], "shard_n": shard[1]}
     with engine.begin() as conn:
-        row = conn.execute(text("""
+        row = conn.execute(text(f"""
             SELECT id, source_page_id, attempts
               FROM dataset
              WHERE status = 'pending'
+               {shard_sql}
              ORDER BY created_at
              FOR UPDATE SKIP LOCKED
              LIMIT 1
-        """)).fetchone()
+        """), params).fetchone()
         if not row:
             return False
         dataset_id, page_id, attempts = row
@@ -792,12 +805,25 @@ def local_coverage(res: IngestResult) -> dict | None:
                                      res.units)
 
 
+def _parse_shard(value: str) -> tuple[int, int]:
+    try:
+        k, n = (int(p) for p in value.split("/"))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected K/N, got {value!r}")
+    if not (n >= 1 and 0 <= k < n):
+        raise argparse.ArgumentTypeError(f"need 0 <= K < N, got {value!r}")
+    return k, n
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--with-contacts", action="store_true",
                     help="also ingest the ContactsAndFaults line layer")
     ap.add_argument("--local", nargs="+", type=Path, metavar="PATH",
                     help="dry run on local archives (one publication); no DB/S3")
+    ap.add_argument("--shard", type=_parse_shard, metavar="K/N",
+                    help="only claim datasets with hash(id) %% N == K; run one worker "
+                         "per K (0..N-1) to ingest in parallel")
     args = ap.parse_args()
 
     if args.local:
@@ -815,9 +841,11 @@ def main():
     engine = create_engine(connection)
 
     processed = 0
-    while process_one(engine, s3, bucket, with_contacts=args.with_contacts):
+    while process_one(engine, s3, bucket, with_contacts=args.with_contacts,
+                      shard=args.shard):
         processed += 1
-    log.info("done. processed=%d", processed)
+    log.info("done. processed=%d shard=%s", processed,
+             "/".join(map(str, args.shard)) if args.shard else None)
 
 
 if __name__ == "__main__":
