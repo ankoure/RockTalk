@@ -46,7 +46,7 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
   - `dataset.bbox_*` matches `ogrinfo -so` extent
   - `dataset.feature_count` matches `ogrinfo` count
 - [ ] Then run full pass: `uv run python ngmdb/ingest_features.py`
-- [ ] Investigate the `failed` pile — patterns likely fall into: missing CRS, corrupt zips, exotic formats, oversized files. Decide per-bucket whether to fix code or leave skipped.
+- [ ] Investigate the `failed` pile — patterns likely fall into: missing CRS, corrupt zips, exotic formats, oversized files, and timeouts (`last_error` starting `timeout:`: reading the files took longer than `--timeout`, 10 min by default). Decide per-bucket whether to fix code or leave skipped.
 
 ### Known risks in the ingester that will surface here
 
