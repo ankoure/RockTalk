@@ -46,6 +46,7 @@ GEMS_FAMILIES = {"gems", "gems_partial"}
 # Confidence by where the evidence came from.
 CONF_SOURCE_DEFAULT = 0.9
 CONF_SOURCE = {"high": 0.95, "medium": 0.8, "med": 0.8, "low": 0.6}
+_CONF_SUFFIX = re.compile(r"\s*;\s*(high|medium|med|low)\s*$", re.I)
 CONF_CROSSWALK = 0.9
 CONF_FIELD_RULE = 0.85
 CONF_NAME_RULE = 0.7
@@ -88,9 +89,11 @@ class GeoResult:
 # ---------------------------------------------------------------------------
 
 def norm_term(s: str) -> str:
+    """Lookup key: case, quotes, commas, hyphens and a GeMS IndentedName's
+    leading dashes ('----Volcaniclastic (fragmental) material') don't count."""
     s = s.lower().replace('"', "").replace("“", "").replace("”", "")
-    s = re.sub(r"[\s_]+", " ", s)
-    return s.strip(" .;,")
+    s = re.sub(r"[\s_,-]+", " ", s)
+    return s.strip(" .;")
 
 
 @lru_cache(maxsize=1)
@@ -387,6 +390,11 @@ def from_field(raw: str | None, family: str | None,
     """Classify the family's own lithology field value."""
     if not raw or not raw.strip():
         return None
+    # 'Alluvial sediment; High': GeoMaterial and GeoMaterialConfidence joined
+    # into one field (lookup tables ingested before the sidecars.py fix).
+    m = _CONF_SUFFIX.search(raw)
+    if m and m.start() > 0:
+        raw, source_confidence = raw[:m.start()], source_confidence or m.group(1)
     t = find_term(raw)
     if t is not None and family in GEMS_FAMILIES:
         conf = CONF_SOURCE.get((source_confidence or "").strip().lower(), CONF_SOURCE_DEFAULT)

@@ -203,6 +203,26 @@ def test_gems_geomaterial_passes_through_unchanged():
     assert r.method == "source" and r.term.hkey == "06.03"
 
 
+def test_vocabulary_lookup_keys_stay_distinct():
+    assert len({G.norm_term(k) for k in G.vocabulary()}) == len(G.vocabulary())
+
+
+@pytest.mark.parametrize("raw, name, score", [
+    # GeMS IndentedName instead of the GeoMaterial term.
+    ("----Volcaniclastic (fragmental) material", "Volcaniclastic (fragmental) material", 0.9),
+    # Comma / hyphen differences.
+    ("Schist and gneiss of sedimentary rock origin",
+     "Schist and gneiss, of sedimentary-rock origin", 0.9),
+    # GeoMaterialConfidence joined on by an older lookup-table ingest.
+    ("Alluvial sediment, mostly coarse-grained; high", "Alluvial sediment, mostly coarse-grained", 0.95),
+    ("Mostly mudstone; Low", "Mostly mudstone", 0.6),
+    ('Made"" or human-engineered land; High', '"Made" or human-engineered land', 0.95),
+])
+def test_gems_geomaterial_formatting_variants_pass_through(raw, name, score):
+    r = G.harmonize_geomaterial({"schema_family": "gems", "geomaterial": raw})
+    assert (r.term.name, r.method, r.confidence) == (name, "source", score)
+
+
 def test_legacy_gems_terms_go_through_crosswalk():
     r = G.harmonize_geomaterial({"schema_family": "gems", "geomaterial": "Glacial till-like deposit"})
     assert (r.term.name, r.method, r.confidence) == ("Glacial till", "rule", G.CONF_CROSSWALK)
