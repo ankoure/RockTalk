@@ -59,7 +59,16 @@ def _duckdb_connect() -> duckdb.DuckDBPyConnection:
 
 
 engine = create_engine(CONNECTION)
+# Shared by every request. FastAPI runs sync endpoints in a threadpool, and a
+# DuckDB connection refuses a second concurrent call (ResourceInUseException),
+# so queries go through _duck_query, which uses a cursor per call. Cursors
+# share this instance's loaded extensions and S3 secret.
 duck = _duckdb_connect()
+
+
+def _duck_query(sql: str, params: list[Any]) -> list[tuple]:
+    with duck.cursor() as cur:
+        return cur.execute(sql, params).fetchall()
 
 app = FastAPI(title="NGMDB bbox report")
 
@@ -89,7 +98,7 @@ def _features_for(urls: list[str], minx, miny, maxx, maxy) -> dict[str, list[dic
         """)
         params.extend([url, url, minx, miny, maxx, maxy])
     sql = " UNION ALL ".join(unions)
-    rows = duck.execute(sql, params).fetchall()
+    rows = _duck_query(sql, params)
 
     out: dict[str, list[dict]] = {}
     for s3_key, source_layer, attrs, geom_json in rows:
@@ -244,7 +253,7 @@ def search_units(
 
 
 def _parquet_has_column(url: str, column: str) -> bool:
-    cols = duck.execute("DESCRIBE SELECT * FROM read_parquet(?)", [url]).fetchall()
+    cols = _duck_query("DESCRIBE SELECT * FROM read_parquet(?)", [url])
     return any(c[0] == column for c in cols)
 
 
@@ -276,7 +285,7 @@ def unit_features(
         raise HTTPException(409, "dataset has no unit_column; run tag_unit_columns.py")
     sql, params = build_features_sql(url, u["unit_column"], u["unit_code_norm"],
                                      box, has_norm, limit)
-    rows = duck.execute(sql, params).fetchall()
+    rows = _duck_query(sql, params)
 
     features = []
     for source_layer, attrs, geom_json in rows:
