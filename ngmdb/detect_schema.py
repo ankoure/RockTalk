@@ -387,6 +387,7 @@ class Layer:
     geom_type: str | None   # None for non-spatial tables
     fields: tuple[str, ...] = ()
     feature_count: int = -1
+    crs: str | None = None  # as read_info gives it; None: none stated (or not read)
 
     @property
     def is_table(self) -> bool:
@@ -454,26 +455,46 @@ def _geom(geom_type) -> str | None:
     return None if geom_type is None or str(geom_type).lower() == "none" else str(geom_type)
 
 
-def _layer_info(path: Path, layer: str | None, name: str, geom_type) -> Layer:
+def _layer_info(path: Path, layer: str | None, name: str, geom_type,
+                force_count: bool = False) -> Layer:
     geom = _geom(geom_type)
     fields: tuple[str, ...] = ()
     count = -1
+    crs = None
     try:
-        info = pyogrio.read_info(path, layer=layer)
+        info = pyogrio.read_info(path, layer=layer, force_feature_count=force_count)
         fields = tuple(str(f) for f in info["fields"])
         count = int(info["features"])
+        crs = info.get("crs")
     except Exception as e:  # unreadable layer: keep it, it just can't win on counts
         log.debug("read_info failed for %s:%s: %s", path, layer, e)
     return Layer(path=path, layer=layer, name=name, geom_type=geom, fields=fields,
-                 feature_count=count)
+                 feature_count=count, crs=crs)
 
 
 def _multi_layer_group(kind: str, path: Path) -> Group:
     layers = [
-        _layer_info(path, str(name), str(name), gt)
+        # AVCE00 reports no feature counts. Counting CNT is a plain scan.
+        _layer_info(path, str(name), str(name), gt,
+                    force_count=kind == "e00" and str(name) == "CNT")
         for name, gt in pyogrio.list_layers(path)
     ]
+    if kind == "e00":
+        _count_e00_polygons(layers)
     return Group(kind=kind, path=path, layers=layers)
+
+
+def _count_e00_polygons(layers: list[Layer]) -> None:
+    """Give an .e00's PAL layer a polygon count without reading PAL.
+
+    Counting PAL through AVCE00 means building every polygon, which can take
+    hours (#88). CNT holds one centroid per polygon, including the universe
+    polygon (#1) that the driver leaves out of PAL.
+    """
+    by_name = {l.layer: l for l in layers}
+    pal, cnt = by_name.get("PAL"), by_name.get("CNT")
+    if pal is not None and pal.feature_count < 0 and cnt is not None and cnt.feature_count > 0:
+        pal.feature_count = cnt.feature_count - 1
 
 
 def _loose_group(root: Path, skip_dirs: list[Path]) -> Group | None:
@@ -493,7 +514,8 @@ def _loose_group(root: Path, skip_dirs: list[Path]) -> Group | None:
             layers.append(Layer(path=p, layer=None, name=p.stem,
                                 geom_type=_geom(info.get("geometry_type")),
                                 fields=tuple(str(f) for f in info["fields"]),
-                                feature_count=int(info["features"])))
+                                feature_count=int(info["features"]),
+                                crs=info.get("crs")))
         elif ext == ".csv":
             layers.append(Layer(path=p, layer=None, name=p.stem, geom_type=None,
                                 fields=_csv_header(p)))
@@ -634,7 +656,7 @@ def detect_family(group: Group) -> Family | None:
         poly = _best([l for l in group.layers if l.is_polygon], fam.polygon)
         if poly is None:
             continue
-        if fam.polygon_columns and not any(poly.has_column(c) for c in fam.polygon_columns):
+        if not _has_polygon_columns(fam, poly):
             continue
         if fam.unit_table is not None and _best(
                 [l for l in group.layers if l.is_table], fam.unit_table) is None:
@@ -646,7 +668,7 @@ def detect_family(group: Group) -> Family | None:
 def _hint_name(group: Group, layer: Layer) -> str:
     """Name to match hints against. E00 and coverage layers are generic
     (ARC, PAL, LAB); the file or coverage name says what they hold."""
-    if group.kind in ("e00", "coverage"):
+    if group.kind in ARCINFO_KINDS:
         return f"{group.path.stem}_{layer.name}"
     return layer.name
 
@@ -672,6 +694,60 @@ def _fallback_polygon(group: Group) -> tuple[int, Layer] | None:
     return max(cands, key=lambda c: (c[0], c[1].feature_count), default=None)
 
 
+# ArcInfo's own formats: an export (.e00) file or a binary coverage.
+ARCINFO_KINDS = ("e00", "coverage")
+
+
+def _dbf_name(item: str) -> str:
+    """An ArcInfo item name as a shapefile export writes it: 'LIQ-SOURCE' -> 'liq_source'."""
+    return re.sub(r"[^0-9a-z_]", "_", item.lower())[:10]
+
+
+def _pat_items(pal: Layer) -> set[str]:
+    """The items a coverage's polygon attribute table adds, export-named.
+
+    Leaves out what AVCE00 adds (ArcIds) and what every PAT has (AREA,
+    PERIMETER, <COVER>#, <COVER>-ID). An export renames the cover-named ones
+    after itself (NEWB100K# -> GEOLOGY_).
+    """
+    fields = [f.lower() for f in pal.fields]
+    covers = {f[:-1] for f in fields if f.endswith("#")}
+    skip = {"arcids", "area", "perimeter"} | {c + "#" for c in covers} | {c + "-id" for c in covers}
+    return {_dbf_name(f) for f in fields if f not in skip}
+
+
+def _export_of(pal: Layer, group: Group) -> Layer | None:
+    """The layer in ``group`` that is a copy of ArcInfo polygon layer ``pal``.
+
+    A shapefile or geodatabase export of the same coverage: a polygon layer
+    that has every PAT item and, when ``pal``'s count is known, the same
+    number of polygons. When ``pal`` states a CRS, the copy must too.
+    Exports often ship without a .prj (OF 06-1037's sfq2py.shp), and the
+    coverage's own projection beats recovering one from metadata.
+    """
+    items = _pat_items(pal)
+    if not items:
+        return None
+    hits = [
+        l for l in group.layers
+        if l.is_polygon and not is_auxiliary_layer(l.name) and not is_basemap_name(l.name)
+        and items <= {_dbf_name(f) for f in l.fields}
+        and (pal.feature_count < 0 or l.feature_count == pal.feature_count)
+        and (l.crs or not pal.crs)
+    ]
+    return max(hits, key=lambda l: l.feature_count, default=None)
+
+
+def _has_polygon_columns(fam: Family, layer: Layer) -> bool:
+    return not fam.polygon_columns or any(layer.has_column(c) for c in fam.polygon_columns)
+
+
+def _contacts(g: Group, with_contacts: bool) -> Layer | None:
+    if not with_contacts:
+        return None
+    return _best([l for l in g.layers if l.geom_type and not l.is_polygon], _CONTACTS)
+
+
 def select(groups: list[Group], with_contacts: bool = False) -> Selection | None:
     """Pick the best group and, within it, one polygon layer (+ unit table).
 
@@ -679,8 +755,14 @@ def select(groups: list[Group], with_contacts: bool = False) -> Selection | None
     without a family, the layer's name hint (surficial geology > geology >
     generic polygon > none) beats the container rank, so loose
     ``surficial_geology.shp`` beats a gdb of reference layers. Then the
-    container rank (gdb > gpkg > loose shapefiles), then polygon count.
-    Returns None when no group has a polygon map-unit candidate.
+    container rank (gdb > gpkg > loose shapefiles > .e00 / coverage), then
+    polygon count. Returns None when no group has a polygon map-unit
+    candidate.
+
+    A shapefile or geodatabase copy of an ArcInfo polygon layer (see
+    :func:`_export_of`) is ranked with the ArcInfo layer's family, so the
+    container rank picks the copy (#88). The copy's own name often carries
+    no family signature (``geology_poly.shp``, ``of06_1035_2c.shp``).
     """
     top_hint = 4  # a family's own polygon pattern beats any name hint
     candidates: list[tuple[tuple, Selection]] = []
@@ -696,11 +778,25 @@ def select(groups: list[Group], with_contacts: bool = False) -> Selection | None
             table = None
         if poly is None:
             continue
-        contacts = _best([l for l in g.layers if l.geom_type and not l.is_polygon],
-                         _CONTACTS) if with_contacts else None
         fam_rank = len(FAMILIES) - FAMILIES.index(fam) if fam else 0
         key = (fam_rank, hint, CONTAINER_RANK.get(g.kind, 0), poly.feature_count)
-        candidates.append((key, Selection(g, fam, poly, contacts, table)))
+        candidates.append((key, Selection(g, fam, poly, _contacts(g, with_contacts), table)))
+
+    for (fam_rank, hint, _, _), s in list(candidates):
+        fam = s.family
+        if s.group.kind not in ARCINFO_KINDS or fam is None or fam.unit_table is not None:
+            continue
+        for g in groups:
+            if g.kind in ARCINFO_KINDS:
+                continue
+            copy = _export_of(s.polygon, g)
+            if copy is None or not _has_polygon_columns(fam, copy):
+                continue
+            log.info("%s:%s is a copy of %s:%s; reading the copy",
+                     g.kind, copy.label(), s.group.path.name, s.polygon.label())
+            key = (fam_rank, hint, CONTAINER_RANK.get(g.kind, 0), copy.feature_count)
+            candidates.append((key, Selection(g, fam, copy, _contacts(g, with_contacts), None)))
+
     if not candidates:
         return None
     return max(candidates, key=lambda c: c[0])[1]
