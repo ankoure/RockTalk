@@ -399,19 +399,45 @@ def _bold_prefix(spans, glyph_map: dict[str, str]) -> str:
 
 
 def _split_label(spans, glyph_map: dict[str, str]):
-    """(label spans, rest spans) for a line that starts with a plain box
-    label and goes on with a closed bold name ("Q al" + "**Alluvium.** (sand
-    and gravel) ...", "Q sg1" + "**Outwash.** ..."), else None."""
+    """(label spans, rest spans) for a line that starts with a box label set
+    in another weight than the name after it: a plain label and a closed
+    bold name ("Q al" + "**Alluvium.** (sand and gravel) ...", "Q sg1" +
+    "**Outwash.** ...", Edwardsburg quad), or a bold label and a plain name
+    closed by a colon ("**Qoml**" + "MASTON LAKE OUTWASH DEPOSIT:", Kent
+    County 2000). None otherwise."""
     inked = [k for k, sp in enumerate(spans) if sp["text"].strip()]
-    i = next((k for k in inked if _is_bold(spans[k])), None)
+    if len(inked) < 2:
+        return None
+    lead = _is_bold(spans[inked[0]])
+    i = next((k for k in inked if _is_bold(spans[k]) != lead), None)
     if i is None or not 1 <= sum(k < i for k in inked) <= 3:
         return None
     label = "".join(_span_text(sp, glyph_map) for sp in spans[:i]).strip()
-    name = _bold_prefix(spans[i:], glyph_map).strip()
-    if (not _is_code_like(label, None) or label.lower() in _SHORT_WORDS | _STOP
-            or _BOLD_TAIL_RE.sub("", name) == name):
+    rest = "".join(_span_text(sp, glyph_map) for sp in spans[i:]).strip()
+    if not _is_code_like(label, None) or label.lower() in _SHORT_WORDS | _STOP:
         return None
-    return spans[:i], spans[i:]
+    if lead:
+        closed = rest[:1].isupper() and rest.endswith(":") and len(rest.split()) <= 12
+    else:
+        name = _bold_prefix(spans[i:], glyph_map).strip()
+        closed = _BOLD_TAIL_RE.sub("", name) != name
+    return (spans[:i], spans[i:]) if closed else None
+
+
+def _column_groups(items: list, size: float) -> list[list]:
+    """Rows of one block split at gutters wider than two sizes, left to
+    right: two legend columns that share a block ("MORAINAL UPLANDS: ..."
+    twice, side by side, on Kent County 2000) are read one after the other
+    instead of line by line across both."""
+    groups: list[list] = []
+    right = None
+    for it in sorted(items, key=lambda it: it[0][0]):
+        if right is None or it[0][0] - right > 2 * size:
+            groups.append([])
+            right = it[0][2]
+        groups[-1].append(it)
+        right = max(right, it[0][2])
+    return [sorted(g, key=lambda it: (it[0][1] + it[0][3]) / 2) for g in groups]
 
 
 def _line_tuple(spans, glyph_map: dict[str, str], label: bool = False):
@@ -496,8 +522,12 @@ def read_rows(doc: pymupdf.Document, glyph_map: dict[str, str]) -> list[Row]:
                         continue
                     cur = [bbox, text, size, b0, ball, bpre, label]
                     merged.append(cur)
-            for bbox, text, size, b0, ball, bpre, label in merged:
-                rows.append(Row(pno, block["number"], text, bbox, size, b0, ball, bpre, label))
+            sizes = sorted(m[2] for m in merged)
+            groups = _column_groups(merged, sizes[len(sizes) // 2]) if merged else []
+            for k, group in enumerate(groups):
+                bno = block["number"] + 1_000_000 * k       # one block id per column
+                for bbox, text, size, b0, ball, bpre, label in group:
+                    rows.append(Row(pno, bno, text, bbox, size, b0, ball, bpre, label))
     return rows
 
 
@@ -670,16 +700,17 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
         r.text = rest
         r.bbox = (r.x0 + w, r.y0, r.x1, r.y1)
 
-    # All-bold rows that open an entry rather than head a section: a name
-    # alone on its row ("**Glaciolacustrine undifferentiated:**"), or one
-    # that wraps into a lowercase bold run ("**Glaciolacustrine terrace**" /
-    # "**undifferentiated:** Bedded sand ...").
+    # Bold or caps rows that open an entry rather than head a section: a
+    # name alone on its row, waiting for its description ("**Glaciolacustrine
+    # undifferentiated:**", "RECENT FLOODPLAIN DEPOSITS:" on Kent County
+    # 2000), or a bold name that wraps into a lowercase bold run
+    # ("**Glaciolacustrine terrace**" / "**undifferentiated:** Bedded ...").
     bold_heads: set[int] = set()
     for i, r in enumerate(rows):
-        if not r.all_bold:
+        if not (r.all_bold or _is_heading(r)):
             continue
         nxt = rows[i + 1] if i + 1 < len(rows) else None
-        wraps = (nxt is not None and (nxt.page, nxt.block) == (r.page, r.block)
+        wraps = (r.all_bold and nxt is not None and (nxt.page, nxt.block) == (r.page, r.block)
                  and nxt.bold_prefix[:1].islower() and abs(nxt.x0 - r.x0) <= r.size
                  and 0 < nxt.y0 - r.y0 <= 1.6 * r.size)
         if wraps or r.text.rstrip().endswith(":"):
