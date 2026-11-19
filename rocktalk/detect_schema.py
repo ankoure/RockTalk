@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import logging
 import re
+import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -411,6 +412,8 @@ class Group:
     path: Path              # gdb dir / gpkg file / loose root
     layers: list[Layer]
     origin: object = None   # caller's tag, e.g. the FileReference row it came from
+    # Layers the container holds but GDAL can't read (SDC-compressed gdb tables).
+    unreadable: tuple[str, ...] = ()
 
 
 @dataclass
@@ -473,15 +476,33 @@ def _layer_info(path: Path, layer: str | None, name: str, geom_type,
 
 
 def _multi_layer_group(kind: str, path: Path) -> Group:
-    layers = [
-        # AVCE00 reports no feature counts. Counting CNT is a plain scan.
-        _layer_info(path, str(name), str(name), gt,
-                    force_count=kind == "e00" and str(name) == "CNT")
-        for name, gt in pyogrio.list_layers(path)
-    ]
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        layers = [
+            # AVCE00 reports no feature counts. Counting CNT is a plain scan.
+            _layer_info(path, str(name), str(name), gt,
+                        force_count=kind == "e00" and str(name) == "CNT")
+            for name, gt in pyogrio.list_layers(path)
+        ]
+    sdc = [_SDC_WARNING.match(str(w.message)) for w in caught]
+    unreadable = tuple(dict.fromkeys(m["layer"] for m in sdc if m))
+    for w, m in zip(caught, sdc):
+        if not m:  # pass the rest on as if never caught
+            warnings.warn_explicit(w.message, w.category, w.filename, w.lineno, source=w.source)
+    if unreadable:
+        log.warning("%s: GDAL cannot read %s (Esri Smart Data Compression, SDC); "
+                    "only its other layers are read", path.name, ", ".join(unreadable))
     if kind == "e00":
         _count_e00_polygons(layers)
-    return Group(kind=kind, path=path, layers=layers)
+    return Group(kind=kind, path=path, layers=layers, unreadable=unreadable)
+
+
+# GDAL's OpenFileGDB driver can't read gdb tables stored with Esri Smart Data
+# Compression (ArcGIS 9.x, ``aNNNNNNNN.gdbtable.sdc``). It leaves those layers
+# out of the layer list and warns, once per open, "<layer> layer has a <path>
+# file using Smart Data Compression (SDC) that is unhandled." USGS DS 425
+# ships its polygons that way, so only its State_lines layer is listed (#94).
+_SDC_WARNING = re.compile(r"(?P<layer>.+?) layer has a .* Smart Data Compression")
 
 
 def _count_e00_polygons(layers: list[Layer]) -> None:
