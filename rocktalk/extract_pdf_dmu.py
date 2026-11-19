@@ -57,7 +57,8 @@ Usage::
     # Local file, archetype C
     python rocktalk/extract_pdf_dmu.py Hickson_24K_sg.pdf --out units.json
 
-    # From the database: sibling PDFs of a dataset via the dataset_file view
+    # From the database: sibling PDFs of a dataset via the dataset_file view,
+    # and the PDFs inside its zips; the one matching the most codes is kept
     python rocktalk/extract_pdf_dmu.py --dataset-id <uuid>
 
     # Every ingested dataset whose unit codes are under 90% described and
@@ -125,6 +126,8 @@ _INLINE_CODE_RE = re.compile(rf"^(?P<code>\S{{1,10}}){_SEP}(?P<rest>.*)$", re.S)
 _CODE_THEN_NAME_RE = re.compile(
     r"^(?P<code>\S{1,10})(?:\s{2,}(?P<rest>[A-Z].*)|\s(?P<caps>[A-Z]{3,}\b.*))$", re.S)
 
+# A box-labelled head that ends its name with a full stop.
+_DOT_HEAD_RE = re.compile(r"^(?P<name>[A-Z][^.;:]{1,80}?)\.\s+(?P<rest>\S.*)$", re.S)
 _BOX_PREFIX_RE = re.compile(r"^[|\[(]?\s*(?P<code>[A-Za-z][A-Za-z0-9]{0,6})\s*[|\])]?\s+(?P<rest>[A-Z].*)$")
 _STOP = {"of", "and", "in", "the", "to", "&", "or", "on", "with", "near", "at"}
 _GENERIC = {"formation", "member", "group", "unit", "units", "deposit", "deposits",
@@ -255,6 +258,12 @@ class Entry:
         if _inline_code(m):
             code, text = m["code"], m["rest"] if m["rest"] is not None else m["caps"]
         m = _HEAD_RE.match(text[:600])
+        if self.after_anchor is not None and code is None:
+            # "Stream Terrace Deposit. Silt, sand, ..." (Vermont GS): a
+            # title-case name closed by a full stop, before any separator.
+            d = _DOT_HEAD_RE.match(text)
+            if d and _title_like(d["name"]) and (not m or len(m["name"]) > len(d["name"])):
+                return None, _clean(d["name"]), _clean(d["rest"])
         if self.after_anchor is not None and len(self.rows) > 1 and code is None:
             # Box-labelled head with no separator ("Alluvium (Holocene)"
             # followed by paragraphs): if no separator shows up within the
@@ -405,12 +414,21 @@ def _below(a: Anchor, r: Row) -> bool:
             and abs(a.bbox[0] - r.x0) <= 4 * s)
 
 
-def _baseline_anchor(r: Row, anchors: list[Anchor]) -> Anchor | None:
-    """Code label left of the row on the same baseline (pamphlet DMU)."""
+def _baseline_anchor(r: Row, anchors: list[Anchor], taken: set[int] = frozenset()) -> Anchor | None:
+    """Code label left of the row on the same baseline (pamphlet DMU), or a
+    legend box label centred on the row: Vermont GS sheets set a bold box
+    label a few points below the head line, beside 'Alluvium.' Labels in
+    ``taken`` already opened an entry and are skipped."""
     for a in anchors:
+        if id(a) in taken:
+            continue
         s = max(a.size, r.size)
-        if a.page == r.page and a.bbox[2] <= r.x0 + 1 and r.x0 - a.bbox[2] <= 6 * s \
-                and abs(a.bbox[3] - r.y1) < 0.3 * s and abs(a.bbox[1] - r.y0) < 0.5 * s:
+        if a.page != r.page or not (a.bbox[2] <= r.x0 + 1 and r.x0 - a.bbox[2] <= 6 * s):
+            continue
+        if abs(a.bbox[3] - r.y1) < 0.3 * s and abs(a.bbox[1] - r.y0) < 0.5 * s:
+            return a
+        acy = (a.bbox[1] + a.bbox[3]) / 2
+        if a.size > r.size and r.y0 <= acy <= r.y1 + 0.5 * r.size:
             return a
     return None
 
@@ -503,6 +521,7 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
     pending_anchor: Anchor | None = None
     last_heading_by_col: list[Row] = []
     prev: Row | None = None
+    opened: set[int] = set()    # anchors that already opened an entry
 
     def age_for(row: Row) -> str | None:
         # Nearest age heading above in the same column (group headings such
@@ -548,9 +567,10 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
                          and r.page == current.rows[-1].page
                          and -0.5 * r.size <= r.y0 - current.rows[-1].y1 < 3 * r.size
                          and left - 2 * r.size <= r.x0 <= left + 5 * r.size)
-        beside = prefixed.get(id(r)) or _baseline_anchor(r, anchors)
+        beside = prefixed.get(id(r)) or _baseline_anchor(r, anchors, opened)
 
         if beside is not None:
+            opened.add(id(beside))
             # "al  ALLUVIUM⎯..." / "jca  LANDSLIDE DEPOSITS, ...": the code
             # shares the head's baseline, so this row starts an entry even if
             # the name runs over several rows before its separator.
@@ -1251,16 +1271,51 @@ PREFER_RE = re.compile(r"pamphlet|text|booklet|explanation|plate", re.I)
 DOC_EXTS = {".pdf"} | IMAGE_EXTS
 
 
+def _ref_ext(r: dict) -> str:
+    return Path((r.get("storage_key") or r.get("url") or "").split("?")[0]).suffix.lower()
+
+
 def rank_sibling_docs(refs: list[dict]) -> list[dict]:
     """PDF/image siblings, preferred names first (pamphlet|text|...)."""
-    def ext(r):
-        return Path((r.get("storage_key") or r.get("url") or "").split("?")[0]).suffix.lower()
+    ext = _ref_ext
     docs = [r for r in refs if ext(r) in DOC_EXTS or (r.get("file_type") or "").lower() == "pdf"]
 
     def key(r):
         hint = f"{r.get('anchor_text') or ''} {Path(r.get('url') or '').name}"
         return (0 if PREFER_RE.search(hint) else 1, 0 if ext(r) == ".pdf" else 1)
     return sorted(docs, key=key)
+
+
+# PDFs inside a dataset's zips (Vermont GS ships the report and map sheet
+# in the GIS zip, and some records link only the zip). Members over this
+# size are skipped.
+MAX_MEMBER_BYTES = 400 * 1024**2
+
+
+def archive_refs(refs: list[dict]) -> list[dict]:
+    return [r for r in refs if _ref_ext(r) == ".zip"]
+
+
+def pdf_members(zip_path: Path, out_dir: Path) -> list[tuple[str, Path]]:
+    """Extract the PDF members of a zip as (member name, local path).
+
+    Members are written under generated names, never their own paths
+    (archive names are untrusted).
+    """
+    import zipfile
+    out = []
+    with zipfile.ZipFile(zip_path) as zf:
+        for i, info in enumerate(zf.infolist()):
+            if info.is_dir() or not info.filename.lower().endswith(".pdf"):
+                continue
+            if info.file_size > MAX_MEMBER_BYTES:
+                log.info("skipping %s in %s: %d bytes", info.filename, zip_path.name, info.file_size)
+                continue
+            dest = out_dir / f"member_{i}.pdf"
+            with zf.open(info) as src, dest.open("wb") as fh:
+                shutil.copyfileobj(src, fh)
+            out.append((info.filename, dest))
+    return out
 
 
 def write_review_queue(rows: list[UnitRow], path: Path, *, context: dict) -> int:
@@ -1281,8 +1336,13 @@ def write_review_queue(rows: list[UnitRow], path: Path, *, context: dict) -> int
     return len(pending)
 
 
-def write_map_units(conn, dataset_id, filereference_id, rows: list[UnitRow]) -> int:
-    """Upsert rows into map_unit (#3). Needs the #3 migration applied."""
+def write_map_units(conn, dataset_id, filereference_id, rows: list[UnitRow],
+                    member: str | None = None) -> int:
+    """Upsert rows into map_unit (#3). Needs the #3 migration applied.
+
+    ``member`` is the PDF's path inside the archive ``filereference_id``
+    when it came from one; it goes into ``source_locator``.
+    """
     from sqlalchemy import text
     if conn.execute(text("SELECT to_regclass('map_unit')")).scalar() is None:
         raise RuntimeError("map_unit table missing: apply the #3 migration first")
@@ -1308,8 +1368,9 @@ def write_map_units(conn, dataset_id, filereference_id, rows: list[UnitRow]) -> 
             "dataset_id": dataset_id, "raw": r.unit_code_raw or r.unit_code_norm,
             "norm": r.unit_code_norm, "fold": fold_unit_code(r.unit_code_norm), "name": r.name, "age": r.age_text,
             "descr": r.description, "src": r.description_source, "frid": filereference_id,
-            "loc": json.dumps({"filereference_id": str(filereference_id), "page": r.page,
-                               "bbox": r.bbox, "match_method": r.match_method,
+            "loc": json.dumps({"filereference_id": str(filereference_id),
+                               **({"member": member} if member else {}),
+                               "page": r.page, "bbox": r.bbox, "match_method": r.match_method,
                                "verified": r.verified}),
             "conf": r.extraction_confidence,
         })
@@ -1328,11 +1389,19 @@ def _codes_from_dataset(conn, s3, bucket, dataset_id, workdir: Path) -> CodeSet 
     local = workdir / "features.parquet"
     s3.download_file(bucket, row["s3_feature_key"], str(local))
     attrs = pd.read_parquet(local, columns=["attrs"])["attrs"].map(json.loads)
-    col = row["unit_column"]
+    return codes_from_attrs(attrs, row["unit_column"])
+
+
+def codes_from_attrs(attrs, unit_column: str) -> CodeSet | None:
+    """CodeSet from feature attribute dicts. ``unit_column`` is matched
+    case-insensitively, as in feature_unit_codes: a dataset tagged
+    'LithCode' may store 'LITHCODE'."""
+    want = unit_column.lower()
     names: dict[str, str | None] = {}
     for a in attrs:
-        c = a.get(col)
-        if c in (None, ""):
+        key = next((k for k in a if k.lower() == want), None)
+        c = a.get(key) if key is not None else None
+        if c is None or str(c).strip() == "":
             continue
         name_col = next((k for k in NAME_COLUMNS if k in a), None)
         names.setdefault(str(c).strip(), a.get(name_col) if name_col else None)
@@ -1373,7 +1442,8 @@ def run_dataset(dataset_id: str, *, review_csv: Path, allow_ocr: bool = True) ->
                AND fr.storage_key IS NOT NULL
         """), {"did": dataset_id}).mappings()]
     docs = rank_sibling_docs(refs)
-    if not docs:
+    archives = archive_refs(refs)
+    if not docs and not archives:
         return {"dataset_id": dataset_id, "status": "skipped", "reason": "no PDF/image sibling"}
 
     with tempfile.TemporaryDirectory(prefix="dmu_ds_") as tmp:
@@ -1381,29 +1451,49 @@ def run_dataset(dataset_id: str, *, review_csv: Path, allow_ocr: bool = True) ->
         with engine.connect() as conn:
             codes = _codes_from_dataset(conn, s3, bucket, dataset_id, work)
             reference = _reference_units(conn, dataset_id)
+
+        def candidates():
+            """(ref, local path, archive member or None): siblings, then the
+            PDFs inside the dataset's zips."""
+            for i, ref in enumerate(docs):
+                local = work / f"doc_{i}{_ref_ext(ref)}"
+                s3.download_file(bucket, ref["storage_key"], str(local))
+                yield ref, local, None
+            for i, ref in enumerate(archives):
+                local = work / f"archive_{i}.zip"
+                s3.download_file(bucket, ref["storage_key"], str(local))
+                out = work / f"archive_{i}"
+                out.mkdir()
+                try:
+                    members = pdf_members(local, out)
+                except Exception as e:
+                    log.warning("ref %s: cannot read zip: %s", ref["id"], e)
+                    continue
+                for member, path in members:
+                    yield ref, path, member
+
         best = None
-        for ref in docs:
-            local = work / Path(ref["storage_key"]).name
-            s3.download_file(bucket, ref["storage_key"], str(local))
+        for ref, local, member in candidates():
             try:
                 rows, report = extract_file(local, codes, allow_ocr=allow_ocr,
                                             reference=reference)
             except Exception as e:  # one bad sibling must not stop the others
-                log.warning("ref %s failed: %s", ref["id"], e)
+                log.warning("ref %s%s failed: %s", ref["id"], f" ({member})" if member else "", e)
                 continue
             score = report.get("matched", len(rows))
             if best is None or score > best[0]:
-                best = (score, ref, rows, report)
+                best = (score, ref, member, rows, report)
             if report.get("method") == "outline" and (report.get("coverage") or 0) >= 0.9:
                 break   # a bookmarked DMU covering the map; skip the GIS readme etc.
         if best is None:
             return {"dataset_id": dataset_id, "status": "failed", "reason": "no readable sibling"}
-        _, ref, rows, report = best
+        _, ref, member, rows, report = best
         with engine.begin() as conn:
-            written = write_map_units(conn, dataset_id, ref["id"], rows)
+            written = write_map_units(conn, dataset_id, ref["id"], rows, member=member)
         queued = write_review_queue(rows, review_csv, context={
             "dataset_id": dataset_id, "filereference_id": str(ref["id"])})
-    return {"dataset_id": dataset_id, "filereference_id": str(ref["id"]), "written": written,
+    return {"dataset_id": dataset_id, "filereference_id": str(ref["id"]),
+            **({"member": member} if member else {}), "written": written,
             "queued_for_review": queued, **report}
 
 

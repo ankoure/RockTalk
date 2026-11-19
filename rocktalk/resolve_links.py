@@ -49,6 +49,10 @@ whose URL it now claims. New files are added; nothing is removed.
 
 Run:
     uv run python rocktalk/resolve_links.py [--recheck] [--rerun-resolver NAME]
+        [--url-regex REGEX]
+
+--url-regex limits the run to pages whose URL matches (PostgreSQL `~*`),
+e.g. one publisher's pages while other sources' links stay unresolved.
 """
 
 import argparse
@@ -104,7 +108,7 @@ from rocktalk.resolvers.ugs import UgsPubsResolver
 from rocktalk.resolvers.unobtainable import UnobtainableResolver
 from rocktalk.resolvers.usgs_pubs import UsgsPubsResolver
 from rocktalk.resolvers.va_energy_store import VaEnergyStoreResolver
-from rocktalk.resolvers.vermont import VermontResolver
+from rocktalk.resolvers.vermont import VermontCatalogResolver, VermontResolver
 from rocktalk.resolvers.wgnhs import WgnhsResolver
 from rocktalk.resolvers.wsgs import WsgsResolver
 from rocktalk.resolvers.wrappers import is_webmap_only, unwrap_ngmdb_wrapper
@@ -186,6 +190,7 @@ CATALOG_RESOLVERS = [
     BegStoreCatalogResolver(),
     GsaAlabamaCatalogResolver(),
     MnDnrCgaCatalogResolver(),
+    VermontCatalogResolver(),
 ]
 
 # A destination linked by this many records is a shared page:
@@ -348,13 +353,14 @@ class PageRow(NamedTuple):
 
 
 def iter_unresolved_pages(conn, after_id=None, batch_size=500, recheck=False,
-                          rerun_resolver=None):
+                          rerun_resolver=None, url_regex=None):
     """Return [PageRow] for destination pages not yet promoted.
 
     n_records is the number of distinct fact pages linking the
     destination. Paginates by page.id so repeat calls advance instead of
     re-scanning the same URLs that no resolver matches. Pages that already
-    have a resolve_status are skipped unless `recheck`.
+    have a resolve_status are skipped unless `recheck`. `url_regex`
+    keeps only pages whose URL matches it (case-insensitive).
 
     With `rerun_resolver`, pages that resolver already took files from,
     and pages without files that have a resolve_status, are returned too
@@ -374,6 +380,7 @@ def iter_unresolved_pages(conn, after_id=None, batch_size=500, recheck=False,
                        ) AS has_rerun_files
                   FROM page p
                  WHERE (CAST(:after_id AS UUID) IS NULL OR p.id > CAST(:after_id AS UUID))
+                   AND (CAST(:url_regex AS TEXT) IS NULL OR p.url ~* CAST(:url_regex AS TEXT))
                    AND EXISTS (SELECT 1 FROM link l WHERE l.destination_page_id = p.id)
                    AND NOT EXISTS (
                        SELECT 1 FROM catalog_match cm WHERE cm.destination_page_id = p.id
@@ -394,7 +401,7 @@ def iter_unresolved_pages(conn, after_id=None, batch_size=500, recheck=False,
              LIMIT :batch_size
         """),
         {"after_id": after_id, "batch_size": batch_size, "recheck": recheck,
-         "rerun": rerun_resolver},
+         "rerun": rerun_resolver, "url_regex": url_regex},
     )
     return [PageRow(*r) for r in result]
 
@@ -624,12 +631,14 @@ def _resolve_catalog(engine, page_id, target, chain, catalog):
     return n
 
 
-def resolve_once(engine, after_id=None, batch_size=500, recheck=False, rerun_resolver=None):
+def resolve_once(engine, after_id=None, batch_size=500, recheck=False, rerun_resolver=None,
+                 url_regex=None):
     inserted = 0
     last_id = after_id
     with engine.connect() as conn:
         pages = iter_unresolved_pages(conn, after_id=after_id, batch_size=batch_size,
-                                      recheck=recheck, rerun_resolver=rerun_resolver)
+                                      recheck=recheck, rerun_resolver=rerun_resolver,
+                                      url_regex=url_regex)
     # Network I/O happens outside any long transaction; each page commits
     # on its own so a crash mid-batch keeps the work already done.
     for row in pages:
@@ -667,6 +676,8 @@ def main():
                         help="also re-run pages resolver NAME (e.g. usgs_pubs) got files "
                              "from, and pages without files whose URL it claims; new "
                              "files are added, none removed")
+    parser.add_argument("--url-regex", metavar="REGEX",
+                        help="only pages whose URL matches REGEX (case-insensitive)")
     args = parser.parse_args()
     if args.rerun_resolver and args.rerun_resolver not in {r.name for r in RESOLVERS}:
         parser.error(f"unknown resolver {args.rerun_resolver!r}")
@@ -681,7 +692,8 @@ def main():
     cursor = None
     while True:
         scanned, inserted, cursor = resolve_once(engine, after_id=cursor, recheck=args.recheck,
-                                                 rerun_resolver=args.rerun_resolver)
+                                                 rerun_resolver=args.rerun_resolver,
+                                                 url_regex=args.url_regex)
         total_scanned += scanned
         total_inserted += inserted
         log.info("batch: scanned=%d inserted=%d", scanned, inserted)

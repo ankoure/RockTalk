@@ -212,12 +212,28 @@ class Family:
     # with '; '. Source names are case-insensitive and may be fnmatch globs
     # ('MapUnitA_*'), which match every such column, in column order.
     columns: dict = field(default_factory=dict)
-    # Column on the polygon layer that carries the unit code.
-    unit_column: str | None = None
+    # Column on the polygon layer that carries the unit code, or a tuple of
+    # alternatives: the first one the layer has is the unit column.
+    unit_column: str | tuple[str, ...] | None = None
     # Crosswalk for unit text carried as polygon attributes (one map_unit row
     # per distinct unit code, description_source='attribute'). Used for
-    # families with no unit table; same format as ``columns``.
+    # families with no unit table; same format as ``columns``, except that
+    # when ``unit_column`` is a tuple, 'unit_code' is the column it picks.
     attribute_columns: dict = field(default_factory=dict)
+    # If no polygon on the layer has a description longer than this, the
+    # description column holds unit names ('thin till'), not descriptions,
+    # and its values are read as names instead. 0 turns this off.
+    label_max_len: int = 0
+
+    @property
+    def unit_columns(self) -> tuple[str, ...]:
+        u = self.unit_column
+        return (u,) if isinstance(u, str) else tuple(u or ())
+
+    def unit_column_in(self, fields) -> str | None:
+        """The actual name of the unit column among ``fields``, or None."""
+        by_lower = {str(f).lower(): str(f) for f in fields}
+        return next((by_lower[c.lower()] for c in self.unit_columns if c.lower() in by_lower), None)
 
 
 _MUP = named("mapunitpolys")
@@ -225,6 +241,18 @@ _DMU = named("descriptionofmapunits")
 # normalize_name drops spaces, so 'Ashland Surface Geology' arrives as
 # 'ashlandsurfacegeology': the prefix need not end in '_'.
 _LGS_SURFACE_GEOLOGY = re.compile(r"^(?P<prefix>.+?)?surface_?geology(?:_z\d+)?$")
+
+# Vermont GS unit polygons (see the vt_surficial family). Never a bedrock
+# layer: Cabot ships Cabot100kBedrockContactPolys next to CabotContactPolys.
+_VT_POLY = re.compile(
+    r"^(?!.*bedrock)(?P<prefix>.+?)?"
+    r"(?:contacts?(?:_?polys|_?polygons?)?|surficialunits|surficialgeologicmapunits)$"
+)
+# Unit-code columns of the Vermont releases, preferred first: MapUnit
+# before Label (Groton and Stowe carry both, with the same values), UNIT
+# before MAJOR_UNIT (Wallingford; UNIT is finer).
+_VT_UNIT_COLUMNS = ("Lithcode", "Lith", "SurfUnit", "UnitCode", "Unit_Code", "MapUnit",
+                    "UNIT", "Label", "VALUE_")
 
 # Order matters: the first family whose signature matches wins.
 FAMILIES: tuple[Family, ...] = (
@@ -358,6 +386,27 @@ FAMILIES: tuple[Family, ...] = (
         unit_column="PTYPE",
         # Code only: names and descriptions are in the pamphlet PDF.
         attribute_columns={"unit_code": "PTYPE"},
+    ),
+    # Vermont GS town and quadrangle surficial maps, 2006-2020 anrmaps zips
+    # (#30). The unit polygons are built from the contacts and named for
+    # them (contacts, MonktonContacts, Contacts_Polygons, CabotContactPolys),
+    # or SurficialUnits / SurficialGeologicMapUnits. Each release names the
+    # unit column differently. Descriptions are cut at the DBF limit, and
+    # some releases put only a unit name there ('thin till'); the full text
+    # is in the report PDF.
+    Family(
+        name="vt_surficial",
+        requires=(_VT_POLY,),
+        polygon=_VT_POLY,
+        polygon_columns=_VT_UNIT_COLUMNS,
+        unit_column=_VT_UNIT_COLUMNS,
+        attribute_columns={
+            "unit_code": _VT_UNIT_COLUMNS,
+            "name": ("UnitName", "Material", "Type"),
+            "age_text": "Age",
+            "description": ("Descriptio", "Descrip", "UnitDesc", "Unit_Desc"),
+        },
+        label_max_len=40,
     ),
     # USGS Quaternary Geologic Atlas of the United States (I-1420), 4° x 6°
     # sheets (#14): geopoly / geo_netpoly / geo_net_poly (or the geo_net

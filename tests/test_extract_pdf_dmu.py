@@ -174,6 +174,51 @@ def test_boxed_heads_without_separator(tmp_path):
     assert got["Qap1"].name.startswith("Platte River Alluvium")
 
 
+def _vgs_legend(page):
+    """Vermont GS sheet (VG10-3 Craftsbury, VG2017-6 Joes Pond): a bold box
+    label, larger than the text and a few points below the head line, ~40 pt
+    left of 'Name. Description' paragraphs at an even line spacing."""
+    y = 100
+    for code, name, body in [
+            ("Hal", "Alluvium", "Silt, sand, and gravel deposited by modern streams. " + LOREM),
+            ("Hpm", "Wetland Deposits, Peat or Muck",
+             "Thick accumulation of organic matter with minor clastic sediment. " + LOREM),
+            ("Pt", "Till, Thin", "Descriptions as in preceding unit, bedrock outcrops common. "
+             "Thickness: generally less than 6 meters."),
+            ("Pl", "Lake Deposits, undifferentiated", "")]:
+        page.insert_text((700, y + 9), code, fontsize=14, fontname="hebo")
+        text = f"{name}. {body}".strip()
+        lines, line = [], ""
+        for wd in text.split():
+            if len(line) + len(wd) > 55:
+                lines.append(line)
+                line = ""
+            line += wd + " "
+        lines.append(line)
+        for i, ln in enumerate(lines):
+            page.insert_text((745, y + i * 12), ln, fontsize=10, fontname="helv")
+        y += 12 * len(lines) + 14
+    # A map-face label next to a place name is not a legend entry.
+    page.insert_text((100, 100), "Hal", fontsize=14, fontname="hebo")
+    page.insert_text((130, 95), "Black River", fontsize=10, fontname="helv")
+
+
+def test_vgs_box_labels_below_dot_heads(tmp_path):
+    codes = X.CodeSet({"Hal": None, "Hpm": None, "Pt": None, "Pl": None})
+    rows, rep = X.extract_file(_sheet(tmp_path, _vgs_legend), codes, allow_ocr=False)
+    got = {r.unit_code_norm: r for r in rows}
+    # Pl's entry is a name with no description, so it gives no row.
+    assert set(got) == {"Hal", "Hpm", "Pt"}
+    assert rep["missing"] == ["Pl"]
+    assert got["Hal"].name == "Alluvium"
+    assert got["Hal"].description.startswith("Silt, sand, and gravel deposited")
+    assert got["Hpm"].name == "Wetland Deposits, Peat or Muck"
+    # The full stop ends the name even with a colon later in the text.
+    assert got["Pt"].name == "Till, Thin"
+    assert got["Pt"].description.startswith("Descriptions as in preceding unit")
+    assert all(r.match_method == "baseline/exact" and r.bbox[0] >= 744 for r in rows)
+
+
 def test_duplicate_code_goes_to_review(tmp_path):
     def draw(page):
         _entry(page, 900, 100, "Weathered Granite", LOREM, code="pC")
@@ -502,6 +547,57 @@ def test_acceptance_ndgs_hickson():
     assert [r.unit_code_norm for r in rows] == [
         "Af", "Hlsa", "Hls", "Hal", "Hfr", "Hs", "Qb", "Qcr", "Ql", "Qcs", "Ku", "pC", "pC"]
     assert rep["legend_labels_without_entry"] == []
+
+
+def test_pdf_members_extracts_pdfs_under_generated_names(tmp_path):
+    import zipfile
+    z = tmp_path / "Joes_Pond.zip"
+    with zipfile.ZipFile(z, "w") as zf:
+        zf.writestr("JoesPond/PDFs/VG2017-6_Map.pdf", b"%PDF-1.4 map")
+        zf.writestr("JoesPond/Contacts_Polygons.shp", b"shp")
+        zf.writestr("../../evil.PDF", b"%PDF-1.4 x")
+        zf.writestr("JoesPond/PDFs/", b"")
+    out = tmp_path / "out"
+    out.mkdir()
+    got = X.pdf_members(z, out)
+    assert [m for m, _ in got] == ["JoesPond/PDFs/VG2017-6_Map.pdf", "../../evil.PDF"]
+    assert all(p.parent == out and p.name.startswith("member_") for _, p in got)
+    assert got[0][1].read_bytes() == b"%PDF-1.4 map"
+    assert not (tmp_path.parent / "evil.PDF").exists()
+
+
+def test_archive_refs_and_member_locator():
+    refs = [{"storage_key": "k/a/Map.pdf", "url": "u/Map.pdf"},
+            {"storage_key": "k/b/Wallingford_Town_Surficial.zip", "url": "u/W.zip"}]
+    assert X.archive_refs(refs) == [refs[1]]
+
+    class Conn:
+        def __init__(self):
+            self.params = []
+
+        def execute(self, stmt, params=None):
+            self.params.append(params)
+            return self
+
+        def scalar(self):
+            return "map_unit"
+
+    row = X.UnitRow("Hal", "Hal", "Alluvium", None, "Silt and sand.", 1, [0, 0, 1, 1], 0.9,
+                    "baseline/exact", True)
+    conn = Conn()
+    assert X.write_map_units(conn, "ds", "fr", [row], member="PDFs/VG2017-6_Map.pdf") == 1
+    loc = json.loads(conn.params[-1]["loc"])
+    assert (loc["filereference_id"], loc["member"], loc["page"]) == ("fr", "PDFs/VG2017-6_Map.pdf", 1)
+
+
+def test_codes_from_attrs_matches_the_unit_column_case_insensitively():
+    # Londonderry: tagged 'LithCode', stored 'LITHCODE'. A miss here ran
+    # the extractor without a code list and accepted unverified codes.
+    attrs = [{"LITHCODE": "Qt", "DESCRIPTIO": "Till"}, {"LITHCODE": " Qtt "},
+             {"LITHCODE": ""}, {"OTHER": "x"}]
+    codes = X.codes_from_attrs(attrs, "LithCode")
+    assert sorted(codes.raw) == ["Qt", "Qtt"]
+    assert X.codes_from_attrs([{"OTHER": "x"}], "LithCode") is None
 
 
 @needs_pdfs
