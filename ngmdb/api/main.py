@@ -46,6 +46,13 @@ from ngmdb.duckdb_s3 import configure_s3
 
 load_dotenv()
 
+# A blank `AWS_PROFILE=` in .env (as docs/deploy.md has it, for the instance
+# role) arrives as an empty string, and botocore takes that as a profile named
+# "": ProfileNotFound at startup. Unset it so boto3 and DuckDB's AWS SDK use
+# their default credential chain.
+if os.environ.get("AWS_PROFILE") == "":
+    del os.environ["AWS_PROFILE"]
+
 CONNECTION = os.getenv("CONNECTION_STRING")
 BUCKET = os.getenv("BUCKET_NAME")
 AWS_PROFILE = os.getenv("AWS_PROFILE")
