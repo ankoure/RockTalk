@@ -2,6 +2,29 @@
 
 48 NGMDB records, 81 links. Probed 2026-11-17. Link lists come from `rocktalk/output.json`; titles come from the NGMDB fact pages.
 
+## Status on the live DB (2026-11-19)
+
+| Acceptance check | Result |
+|---|---|
+| Every record reaches a downloaded file or an explicit status | **48 / 48 downloaded** (145 files) |
+| Vector datasets ingested | 47; 118556 (VG2025-2B, a combined report whose GIS is VG2025-1 and -2) has no vector data |
+| Unit codes with a description (`unit_join_coverage`) | **361 / 687 (52.5%)**; 586 / 687 match a `map_unit` row. 20 of 47 datasets reach 90%. **Below the 90% target** |
+| Every `map_unit` row has `description_source` and `source_locator` | 880 / 880 |
+
+Coverage by where the descriptions come from:
+
+| Source | Datasets | Coverage |
+|---|---|---|
+| GeMS `DescriptionOfMapUnits` (Huntington, VG2023-1..5, VG2024-1, VG2025-1..3) | 10 | 152 / 152 |
+| Inline `attribute` (Bolton Mountain, Brandon, Dorset, Pico Peak, Randolph, Weathersfield, Woodstock) | 7 | 107 / 107 |
+| `pdf_text`, legend read cleanly (Cabot 15/15, Joes Pond ×2 9/10, Dover ×2 6/7, Roxbury 12/15, Barnet 10/12, Craftsbury 11/14, Calais 5/14) | 9 | 83 / 109 |
+| `pdf_text`, kerning-split sheets (Groton, East Corinth, BarreEast, Woodsville) and the VG2022-1..3 reports (Brookfield, Mount Ellen, Lincoln) | 7 | 19 / 100 |
+| None yet: scanned sheets (Burlington ×2, Colchester, Charlotte, Plainfield, Williston, Manchester, Richmond), reports with no legend the extractor reads (Wallingford, Rutland, Londonderry, Monkton, Jeffersonville), Stowe | 14 | 0 / 219 |
+
+The kerning-split descriptions are the right text with stray spaces (`Silt, sa nd , a nd gra vel`). The remaining gap is #6 work: OCR for the scanned sheets (`ocrmypdf` isn't installed here), re-spacing kerned text, and the prose DMUs in the older reports.
+
+Four `pdf_text` rows were deleted by hand as wrong: Groton `Hw` ("Glacial Striation", a map symbol), Wallingford `K` (several entries run together) and `R` (contour text), and Londonderry `De` (a citation, written when the extractor missed the code list; fixed in `codes_from_attrs`).
+
 ## How each record resolves
 
 | Records | What the record links | Resolution |
