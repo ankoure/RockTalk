@@ -32,7 +32,8 @@ though: ``^ * _ = |`` before a letter (``*a`` -> ``IPa``, ``_cu`` -> ``Ccu``).
 No unit code starts with that punctuation, and attribute columns copied from
 GeoAge-typed labels are common (Maryland GS ``MapUnitAbbrev``, ``ANNO_LABEL``).
 :func:`font_glyph_map` picks the map for a PDF font, including Maryland GS's
-``AGES`` font, where ``\\`` is the Cambrian symbol too.
+``AGES`` font, where ``\\`` is the Cambrian symbol too, and the GeologicAge
+font of older SDGS sheets, which has a keyboard map of its own.
 Illinois SGS sheets use StratagemAge (``STRATAGEM_AGE_FONT_MAP``).
 
 Run ``python rocktalk/unit_codes.py 'Qal?' 'Q₁/Tb'`` to see how codes normalise.
@@ -89,6 +90,18 @@ STRATAGEM_AGE_FONT_MAP: dict[str, str] = {
 }
 STRATAGEM_FONT_RE = re.compile(r"stratagem", re.I)
 
+# GeologicAge: the age-symbol font on SDGS map sheets from 2005 to 2018 (#34),
+# with its own keyboard map. Each glyph is listed from codes the sheets set
+# in it next to the GIS code for the same unit: 'O@d' is OCd (Deadwood
+# Formation), 'PRm' is PPm (Minnelusa Formation), 'TPs' is TRPs (Spearfish
+# Formation).
+GEOLOGIC_AGE_FONT_RE = re.compile(r"geologicage", re.I)
+GEOLOGIC_AGE_FONT_MAP: dict[str, str] = {
+    "@": "C",    # Cambrian
+    "R": "IP",   # Pennsylvanian
+    "T": "TR",   # Triassic
+}
+
 
 def font_glyph_map(font: str) -> dict[str, str] | None:
     """Glyph map for text in PDF font ``font``, or None for ordinary fonts."""
@@ -98,6 +111,8 @@ def font_glyph_map(font: str) -> dict[str, str] | None:
         return AGES_FONT_MAP
     if STRATAGEM_FONT_RE.search(font or ""):
         return STRATAGEM_AGE_FONT_MAP
+    if GEOLOGIC_AGE_FONT_RE.search(font or ""):
+        return GEOLOGIC_AGE_FONT_MAP
     return None
 
 
