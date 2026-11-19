@@ -364,12 +364,15 @@ LANGUAGE SQL IMMUTABLE PARALLEL SAFE AS $$
     END
 $$;
 
--- One description per (dataset, unit), by source priority. Headings excluded.
+-- One description per (dataset, unit): a described row first, then by
+-- source priority (migration 018). Headings excluded.
 CREATE VIEW map_unit_best AS
 SELECT DISTINCT ON (dataset_id, unit_code_norm) *
   FROM map_unit
  WHERE unit_code_norm IS NOT NULL
- ORDER BY dataset_id, unit_code_norm, map_unit_source_rank(description_source);
+ ORDER BY dataset_id, unit_code_norm,
+          coalesce(octet_length(description), 0) = 0,
+          map_unit_source_rank(description_source);
 
 -- ==========================
 -- feature_unit_codes Table / unit_join_coverage View
@@ -561,7 +564,7 @@ COMMENT ON TABLE Dataset IS 'Catalog of ingestable geospatial datasets derived f
 COMMENT ON TABLE catalog_match IS 'Per-record match of a seed page to one entry of a shared catalog page';
 COMMENT ON VIEW dataset_file IS 'Dataset -> FileReference via seed page -> Link -> destination page -> page_filereference (or catalog_match for shared catalog pages)';
 COMMENT ON TABLE map_unit IS 'Map unit descriptions per dataset, one row per (unit, description source)';
-COMMENT ON VIEW map_unit_best IS 'Best map_unit row per (dataset, unit) by description_source priority';
+COMMENT ON VIEW map_unit_best IS 'Best map_unit row per (dataset, unit): described rows first, then by description_source priority';
 COMMENT ON TABLE feature_unit_codes IS 'Distinct unit codes per dataset feature parquet, normalised (issue #7)';
 COMMENT ON VIEW feature_unit_match IS 'Best map_unit_best match per feature unit code: exact, fold, component';
 COMMENT ON VIEW unit_join_coverage IS 'Per-dataset unit-code join coverage: the acceptance metric (issue #7)';

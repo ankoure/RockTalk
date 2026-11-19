@@ -169,6 +169,14 @@ and Crunchy Bridge over a home connection, so EC2 should be faster.
 | `/report`, 914 km² over Boston (under the cap) | 11.5 s | 71 MB, 8,095 polygons; container peaked at 1.6 GB |
 | `/units?q=glacial till` | 0.3 s | 22 KB |
 
+`/units`'s query on its own, in Postgres, is what #11's acceptance (p95 under
+500 ms on the full corpus) is about. `uv run python
+rocktalk/bench_unit_search.py` times it on a fixed set of searches with
+EXPLAIN ANALYZE and exits 1 above that. On 2026-11-19, with 28k units in
+1,169 ingested datasets and another heavy query running, p95 was 264 ms and
+the slowest search (`sand`, 6,000 matches) 381 ms. Broad terms grow with the
+corpus, so re-run it after big loads.
+
 The image is 496 MB compressed. It carries every pipeline dependency (the
 venv is 1 GB); an `api` dependency group would slim it down and speed up the
 QEMU build.
