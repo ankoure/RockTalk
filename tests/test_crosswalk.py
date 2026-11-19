@@ -30,8 +30,8 @@ def _csv(name: str) -> pd.DataFrame:
 
 def test_every_family_has_a_crosswalk_and_fixture():
     assert {f.name for f in ds.FAMILIES} >= {
-        "gems", "ncgmp09", "usgs_arcinfo", "nps_gri", "ugs", "mbmg", "sdgs", "dogami_legacy",
-        "fgs",
+        "gems", "ncgmp09", "usgs_arcinfo", "nps_gri", "ugs", "mbmg", "lgs", "sdgs",
+        "dogami_legacy", "fgs",
     }
     for fam in ds.FAMILIES:
         cols = fam.columns or fam.attribute_columns
@@ -116,6 +116,37 @@ def test_mbmg_fixture_collapses_polygons_per_unit():
     assert qal["source_locator"] == {"layer": "MapUnitPolys", "column": "MapUnit", "polygons": 2}
 
 
+def test_lgs_ball_fixture():
+    units = read_dmu.units_from_attributes(
+        _csv("lgs_Ball_Surface_Geology.csv"), ds.FAMILY_BY_NAME["lgs"], "Ball_Surface_Geology")
+    assert [u["unit_code_norm"] for u in units] == ["Ha", "Hb", "Mfcb", "Pd", "Open Water"]
+    ha = units[0]
+    assert ha["name"] == "alluvium"
+    assert ha["full_name"] == "alluvium, undifferentiated"
+    assert ha["age_text"] == "Holocene"
+    assert ha["description"].startswith("undifferentiated deposits of small upland streams")
+    assert ha["source_locator"] == {"layer": "Ball_Surface_Geology", "column": "MapUnit",
+                                    "polygons": 2}
+    water = units[-1]
+    assert water["name"] == "Open Water" and water["description"] is None
+
+
+@pytest.mark.parametrize("name,hit", [
+    ("Ball_Surface_Geology", True),
+    ("Ashland Surface Geology", True),          # spaces, not underscores
+    ("Hickory_Surface_Geology_z16", True),
+    ("Covington_Surface_geology", True),
+    ("Surface_Geology", True),
+    ("Ball_Loess", False),
+    ("Ashland Surface Faults", False),
+    ("Bush_Quad_Bndry_z16", False),
+    ("Baton_Rouge_West_Surface_Geology_Anno", False),
+])
+def test_lgs_layer_name_pattern(name, hit):
+    fam = ds.FAMILY_BY_NAME["lgs"]
+    assert bool(fam.polygon.match(ds.normalize_name(name))) is hit
+
+
 def test_sdgs_jolly_fixture():
     units = read_dmu.units_from_attributes(
         _csv("sdgs_Jolly_Geology.csv"), ds.FAMILY_BY_NAME["sdgs"], "Jolly_Geology")
@@ -195,6 +226,7 @@ def _layer_from_fixture(csv_name: str, dest: Path, layer: str | None) -> Path:
     # SDGS ships File GDBs; a shapefile would cut Formation_Symbol to 10 chars.
     ("sdgs_Jolly_Geology.csv", "Jolly.gdb", "Jolly_Geology", "sdgs", 5),
     ("mbmg_MapUnitPolys.csv", "MapUnitPolys.shp", None, "mbmg", 4),
+    ("lgs_Ball_Surface_Geology.csv", "Ball Surface Geology.shp", None, "lgs", 5),
     ("usgs_arcinfo_cudd_polygons.csv", "cudd_polygons.shp", None, "usgs_arcinfo", 4),
 ])
 def test_ingest_attribute_family_produces_attribute_units(
