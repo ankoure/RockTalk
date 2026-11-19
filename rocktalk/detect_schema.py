@@ -41,6 +41,8 @@ from pathlib import Path
 
 import pyogrio
 
+from unit_codes import GEOAGE_FONT_MAP, MBMG_ARCINFO_GLYPHS
+
 
 log = logging.getLogger(__name__)
 
@@ -231,6 +233,15 @@ class Family:
     # description column holds unit names ('thin till'), not descriptions,
     # and its values are read as names instead. 0 turns this off.
     label_max_len: int = 0
+    # ASCII stand-ins for age symbols in this family's unit codes
+    # (unit_codes.GEOAGE_FONT_MAP or a publisher's own). The codes are stored
+    # as typed; a PDF prints the expanded form ('*Ma' -> 'IPMa'), so
+    # extract_pdf_dmu.py matches through the expansion.
+    code_glyphs: dict = field(default_factory=dict)
+    # Pattern the container's name (gdb / .e00 / coverage stem, normalised)
+    # must match. For ArcInfo, whose layers are always ARC/LAB/PAL, the file
+    # name is what says which coverage holds the map units.
+    container: re.Pattern | None = None
 
     @property
     def unit_columns(self) -> tuple[str, ...]:
@@ -351,19 +362,42 @@ FAMILIES: tuple[Family, ...] = (
             "geomaterial": ("Composition", "Compositio", "Genesis"),
         },
     ),
-    # Montana BMG: MapUnitPolys carrying the description as attributes.
+    # Montana BMG "legacy" bundles (#26): <quad>_legacy.gdb plus a Shapefile/
+    # export, MapUnitPolys carrying unit text as attributes. The shapefile
+    # cuts the gdb's names to 10 characters (MapUnitName -> MapUnitNam,
+    # MapUnitAgeMin -> MapUnitA_1), so both spellings are listed and the gdb
+    # wins on container rank. MapUnitDesc is empty in every bundle seen
+    # (Nov 2026): the descriptions are in the report PDF (#6).
+    # MapUnitAgeDisplay / MapUnitA_3 is left out: mostly sort numbers ('2').
     Family(
         name="mbmg",
         requires=(_MUP,),
         polygon=_MUP,
-        polygon_columns=("MapUnitNam", "MapUnitDes"),
+        polygon_columns=("MapUnitName", "MapUnitDesc", "MapUnitNam", "MapUnitDes"),
         unit_column="MapUnit",
         attribute_columns={
             "unit_code": "MapUnit",
-            "name": "MapUnitNam",
-            "age_text": "MapUnitA_*",
-            "description": "MapUnitDes",   # capped at 254 in the shapefile
+            "name": ("MapUnitName", "MapUnitNam"),
+            "age_text": ("MapUnitAgeMin", "MapUnitAgeMax", "MapUnitA_1", "MapUnitA_2"),
+            "description": ("MapUnitDesc", "MapUnitDes"),   # Des: capped at 254
         },
+        code_glyphs=GEOAGE_FONT_MAP,                # '*Ma', 'p_gg', 'J^ed'
+    ),
+    # Montana BMG pre-GeMS maps (#26): ArcInfo workspaces whose CONTACTS
+    # coverage holds the geologic units, coded in MBMG_CODE, the code system
+    # the report PDF uses (POLYCODE is the compiler's own and is blank on
+    # some maps). GEOL_REGIONS also carries MBMG_CODE, but its polygons are
+    # overlays (mines, clinker, alteration, shear zones), hence `container`.
+    # Names and descriptions are in the PDF only.
+    Family(
+        name="mbmg_arcinfo",
+        requires=(named(r"\w*polygons|pal"),),
+        polygon=named(r"\w*polygons|pal"),
+        container=named("contacts"),
+        polygon_columns=("MBMG_CODE",),
+        unit_column="MBMG_CODE",
+        attribute_columns={"unit_code": "MBMG_CODE"},
+        code_glyphs=MBMG_ARCINFO_GLYPHS,            # '&Ma', 'J@s', '^s'
     ),
     # Louisiana GS 24k quads: <Quad>_Surface_Geology[_z16].shp (some with
     # spaces), a GeMS-like shapefile export carrying the unit text (#22).
@@ -655,12 +689,13 @@ def _layer_info(path: Path, layer: str | None, name: str, geom_type,
 
 
 def _multi_layer_group(kind: str, path: Path) -> Group:
+    arcinfo = kind in ARCINFO_KINDS
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         layers = [
-            # AVCE00 reports no feature counts. Counting CNT is a plain scan.
+            # AVCE00 / AVCBin report no feature counts. Counting CNT is a plain scan.
             _layer_info(path, str(name), str(name), gt,
-                        force_count=kind == "e00" and str(name) == "CNT")
+                        force_count=arcinfo and str(name) == "CNT")
             for name, gt in pyogrio.list_layers(path)
         ]
     sdc = [_SDC_WARNING.match(str(w.message)) for w in caught]
@@ -671,8 +706,8 @@ def _multi_layer_group(kind: str, path: Path) -> Group:
     if unreadable:
         log.warning("%s: GDAL cannot read %s (Esri Smart Data Compression, SDC); "
                     "only its other layers are read", path.name, ", ".join(unreadable))
-    if kind == "e00":
-        _count_e00_polygons(layers)
+    if arcinfo:
+        _count_arcinfo_polygons(layers)
     return Group(kind=kind, path=path, layers=layers, unreadable=unreadable)
 
 
@@ -684,12 +719,16 @@ def _multi_layer_group(kind: str, path: Path) -> Group:
 _SDC_WARNING = re.compile(r"(?P<layer>.+?) layer has a .* Smart Data Compression")
 
 
-def _count_e00_polygons(layers: list[Layer]) -> None:
-    """Give an .e00's PAL layer a polygon count without reading PAL.
+def _count_arcinfo_polygons(layers: list[Layer]) -> None:
+    """Give an .e00's or a coverage's PAL layer a polygon count without
+    reading PAL.
 
     Counting PAL through AVCE00 means building every polygon, which can take
     hours (#88). CNT holds one centroid per polygon, including the universe
-    polygon (#1) that the driver leaves out of PAL.
+    polygon (#1) that the driver leaves out of PAL. The count is what tells
+    a coverage's shapefile export from another coverage's export that
+    shares its items (MBMG 585: landslides.shp next to the contacts
+    coverage, both coded POLYCODE / MBMG_CODE; see _export_of).
     """
     by_name = {l.layer: l for l in layers}
     pal, cnt = by_name.get("PAL"), by_name.get("CNT")
@@ -937,6 +976,9 @@ def _best(layers: list[Layer], pat: re.Pattern) -> Layer | None:
 
 def detect_family(group: Group) -> Family | None:
     for fam in FAMILIES:
+        if fam.container is not None and (
+                group.kind == "loose" or not fam.container.match(normalize_name(group.path.stem))):
+            continue
         if not all(_matching(group.layers, pat) for pat in fam.requires):
             continue
         poly = _best([l for l in group.layers if l.is_polygon], fam.polygon)

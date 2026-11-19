@@ -475,6 +475,10 @@ def test_maryland_ages_font_maps_cambrian():
     ("FILL DEPOSITS: Cut and fill materials", None, "FILL DEPOSITS"),
     ("SU BGLACIAL TILL: Gray to dark-gray", None, "SU BGLACIAL TILL"),
     ("RESIDUUM 1, AND SHEETWASH ALLUVIUM 2⎯Yellow", None, "RESIDUUM, AND SHEETWASH ALLUVIUM"),
+    # MBMG types the em dash as '--'; a later ' - ' in the text is not it.
+    ("Travertine deposit (Pleistocene) -- Ages of 19.57 + - 0.12 ka", None,
+     "Travertine deposit (Pleistocene)"),
+    ("Qal--Alluvium of modern channels", "Qal", None),      # inline code: rest is text
 ])
 def test_split_head(text, code, name):
     row = X.Row(0, 0, text, (0, 0, 100, 10), 10, False, False)
@@ -487,9 +491,99 @@ def test_split_head(text, code, name):
     ("Average formation thickness of 600 ft (182.9 m) is calculated", False),
     ("Nebraska)⎯Comprises paleochannel and high terrace alluvium", False),
     ("Compound and complex barchan dunes⎯Crescentic dunes", True),
+    ("Alluvial gravel undivided (Holocene and Pleistocene?) -- Gravel, sand", True),
 ])
 def test_is_head_row(text, is_head):
     assert X._is_head_row(X.Row(0, 0, text, (0, 0, 100, 10), 10, False, False)) is is_head
+
+
+# MBMG report layout (OF-480 Paradise Valley, OF-450 Belt): 12 pt, double
+# spaced, codes in a column at x=72 and text at x=108, '--' as the dash.
+MBMG_PITCH = 27.6
+
+
+def _mbmg_entry(page, y, head, body_lines, code=None, dash="-- "):
+    """One DMU entry. ``code`` alone in the left column, or (code=None) the
+    code typed at the start of the bold head, as MBMG does for most units."""
+    x = 108 if code else 72
+    if code:
+        page.insert_text((72, y), code, fontsize=12, fontname="hebo")
+    page.insert_text((x, y), head + " ", fontsize=12, fontname="hebo")
+    w = pymupdf.get_text_length(head + " ", fontname="hebo", fontsize=12)
+    # Base-14 fonts are Latin-1 only; the built-in CJK font has the em dash.
+    font = "helv" if dash.isascii() else "china-s"
+    page.insert_text((x + w, y), dash + body_lines[0], fontsize=12, fontname=font)
+    for i, ln in enumerate(body_lines[1:], 1):
+        page.insert_text((108, y + i * MBMG_PITCH), ln, fontsize=12, fontname="helv")
+    return y + (len(body_lines) + 0.5) * MBMG_PITCH
+
+
+def _mbmg_report(page):
+    page.insert_text((200, 60), "DESCRIPTION OF MAP UNITS", fontsize=12, fontname="hebo")
+    y = 100
+    y = _mbmg_entry(page, y, "Qgoc Glacial outwash, Chico advance (Pleistocene)",
+                    ["Dominantly poorly sorted and", "stratified gravels of glaciofluvial deposits",
+                     "associated with the Pinedale advance of the glacier."])
+    y = _mbmg_entry(page, y, "Travertine deposit (Pleistocene)",
+                    ["Deposits of travertine on the east", "side of the Yellowstone Valley; quarried for",
+                     "stone. Two distinct U-Th ages have been reported",
+                     "for this deposit, 19.57 + - 0.12 ka and 22.64 +- 0.17 ka."], code="Qtr")
+    y = _mbmg_entry(page, y, "Qat2 Alluvial gravel, terrace level 2 (Pleistocene)",
+                    ["Gravel", "underlying terraces about 40 to 60 ft above streams;",
+                     "clasts are well rounded and moderately sorted."], dash="\u2014")
+    _mbmg_entry(page, y, "IPMa Amsden Formation (Lower Pennsylvanian)",
+                ["Red to yellowish siltstone", "and mudstone with thin beds of cherty limestone",
+                 "near the top; about 150 ft thick."])
+
+
+def test_mbmg_report_layout(tmp_path):
+    from unit_codes import MBMG_ARCINFO_GLYPHS
+    doc = pymupdf.open()
+    _mbmg_report(doc.new_page(width=612, height=792))
+    path = tmp_path / "MBMG480.pdf"
+    doc.save(path)
+    # contacts.e00 MBMG_CODE values; '&' is MBMG's Pennsylvanian stand-in.
+    codes = X.CodeSet({"Qgoc": None, "Qtr": None, "Qat2": None, "&Ma": None},
+                      MBMG_ARCINFO_GLYPHS)
+    rows, rep = X.extract_file(path, codes, allow_ocr=False)
+    got = {r.unit_code_norm: r for r in rows}
+    assert rep["missing"] == [] and rep["duplicates"] == []
+    assert got["Qgoc"].name == "Glacial outwash, Chico advance (Pleistocene)"
+    assert got["Qgoc"].description.endswith("Pinedale advance of the glacier.")
+    assert got["Qtr"].name == "Travertine deposit (Pleistocene)"
+    assert got["Qtr"].description.startswith("Deposits of travertine")
+    assert "19.57 + - 0.12 ka" in got["Qtr"].description
+    assert got["Qat2"].name == "Alluvial gravel, terrace level 2 (Pleistocene)"
+    assert got["Qat2"].description.startswith("Gravel underlying terraces about 40")
+    assert (got["&Ma"].unit_code_raw, got["&Ma"].match_method) == ("IPMa", "baseline/glyph")
+    assert got["&Ma"].description.endswith("about 150 ft thick.")
+
+
+def test_table_of_contents_does_not_hide_the_dmu(tmp_path):
+    # MBMG 664: page 3 lists "Description of Map Units....6" and
+    # "References....12" before the real headings.
+    doc = pymupdf.open()
+    toc = doc.new_page(width=1200, height=900)
+    toc.insert_text((72, 80), "CONTENTS", fontsize=12, fontname="hebo")
+    toc.insert_text((72, 110), "Description of Map Units" + "." * 40 + "2", fontsize=10, fontname="helv")
+    toc.insert_text((72, 125), "References" + "." * 54 + "3", fontsize=10, fontname="helv")
+    _pamphlet(doc.new_page(width=1200, height=900))
+    doc.new_page(width=1200, height=900).insert_text((72, 80), "REFERENCES", fontsize=12,
+                                                    fontname="hebo")
+    path = tmp_path / "report.pdf"
+    doc.save(path)
+    codes = X.CodeSet({"al": "ALLUVIUM", "jca": "LANDSLIDE DEPOSITS"})
+    rows, rep = X.extract_file(path, codes, allow_ocr=False)
+    assert {r.unit_code_norm for r in rows} == {"al", "jca"}
+    assert all(r.page == 2 for r in rows)
+
+
+def test_code_glyph_alias_does_not_shadow_a_real_code():
+    from unit_codes import MBMG_ARCINFO_GLYPHS
+    # A map with both 'IPMa' and '&Ma' keeps 'IPMa' for itself.
+    codes = X.CodeSet({"IPMa": None, "&Ma": None}, MBMG_ARCINFO_GLYPHS)
+    assert codes.resolve("IPMa", None) == ("IPMa", "exact", 1.0)
+    assert X.CodeSet({"&Ma": None}).resolve("IPMa", None)[0] is None   # no family: no alias
 
 
 def test_rank_sibling_docs():
