@@ -18,6 +18,7 @@ from rocktalk.resolvers.nbmg import (
     parse_product_code,
     scan_store_page,
 )
+from rocktalk.triage import classify_exception
 
 FIXTURES = Path(__file__).parent / "fixtures" / "nbmg"
 FREE = "https://data.nbmg.unr.edu/public/freedownloads/"
@@ -130,9 +131,32 @@ def test_bulletin_without_free_download_is_paywalled(fake_http):
     base = "https://pubs.nbmg.unr.edu/Geol_mineral_Antler_Peak_p/b109.htm"
     routes["pages"][cdp] = "b109z.htm"
     routes["pages"][base] = "b109.htm"
-    with pytest.raises(NbmgPaywalled, match=r"B109: no free download.*\$30\.00 / \$18\.00"):
+    with pytest.raises(NbmgPaywalled, match=r"B109: no free download.*\$30\.00 / \$18\.00") as exc:
         list(NbmgResolver().resolve(cdp))
     assert calls == [("HEAD", FREE + "b/b109.zip"), ("GET", cdp), ("GET", base)]
+    # #9: the page and record get 'paywalled', not 'unreachable'.
+    outcome = classify_exception(exc.value, cdp)
+    assert (outcome.status, outcome.evidence_url) == ("paywalled", cdp)
+    assert outcome.reason.startswith("B109: no free download")
+
+
+def test_dispatch_records_paywalled(fake_http):
+    import resolve_links
+    routes, _ = fake_http
+    cdp = "https://pubs.nbmg.unr.edu/CDP_Geol_and_minl_Antler_Peak_p/b109z.htm"
+    routes["pages"][cdp] = "b109z.htm"
+    routes["pages"]["https://pubs.nbmg.unr.edu/Geol_mineral_Antler_Peak_p/b109.htm"] = "b109.htm"
+    d = resolve_links.dispatch(cdp)
+    assert (d.status, d.resolver, d.candidates) == ("paywalled", "nbmg", [])
+
+
+def test_curated_links_cover_the_no_link_records():
+    import add_curated_links
+    rows = [r for r in add_curated_links.load_rows() if r["source"] == "nevada_bmg.csv"]
+    assert {r["ngmdb_id"] for r in rows} == {119037, 26345}
+    codes = {r["ngmdb_id"]: parse_product_code(r["url"]) for r in rows}
+    assert codes == {119037: ("of", "of2024-01", ""), 26345: ("b", "b092", "")}
+    assert all(NbmgResolver().matches(r["url"]) for r in rows)
 
 
 def test_scan_store_page_finds_base_page_and_price():

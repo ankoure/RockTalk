@@ -21,12 +21,15 @@ Steps:
 2. If it 404s, read the store page and the base (non-`z`) product page it
    links, and take any `data.nbmg.unr.edu/public/freedownloads/` links.
 3. If neither has a free file, raise `NbmgPaywalled` with the price and
-   title, so the record can be marked paywalled (#9). Bulletins B109 and
-   B111 are like this.
+   title. It is an `Unobtainable('paywalled')`, so the page gets
+   `resolve_status = 'paywalled'` and the record rolls up to it (#9).
+   Bulletins B109 and B111 are like this.
 
 The GIS itself is never free, so a record resolved through a CDP page gets
 the PDFs only. The store's robots.txt asks for a 2 s crawl delay, which
-we apply to store page fetches.
+we apply to store page fetches. Since 2026-11 the store answers
+`ProductDetails.asp` with a 307 to `ProductDetails.php`; requests follows
+it, and the product code is read from the query either way.
 """
 
 import logging
@@ -38,7 +41,7 @@ from urllib.parse import parse_qs, urljoin, urlparse
 import requests
 from bs4 import BeautifulSoup
 
-from rocktalk.resolvers.base import FileCandidate, Resolver
+from rocktalk.resolvers.base import FileCandidate, Resolver, Unobtainable
 from rocktalk.settings import USER_AGENT
 
 
@@ -59,8 +62,11 @@ _last_store_fetch = 0.0
 _store_lock = threading.Lock()
 
 
-class NbmgPaywalled(Exception):
+class NbmgPaywalled(Unobtainable):
     """No free download exists; the publication is only sold in the store."""
+
+    def __init__(self, reason: str, evidence_url: str | None = None):
+        super().__init__("paywalled", reason, evidence_url)
 
 
 class NbmgUnrecognizedUrl(Exception):
@@ -196,5 +202,6 @@ class NbmgResolver(Resolver):
         price_note = f" (store price ${' / $'.join(prices)})" if prices else ""
         raise NbmgPaywalled(
             f"{code.upper()}: no free download ({zip_url} is 404 and the store pages "
-            f"link none); sold as '{page['title']}'{price_note}"
+            f"link none); sold as '{page['title']}'{price_note}",
+            evidence_url=r.url,
         )
