@@ -85,6 +85,22 @@ All 69 FGS records have downloaded files via `match_fgs_catalog.py`. Only Map Se
 - [ ] `uv run python rocktalk/unit_coverage.py --refresh` once: backfills `feature_unit_codes` for datasets ingested before 012 and renormalises existing `map_unit` codes (they were trim-only)
 - [ ] `uv run python rocktalk/unit_coverage.py --unmatched` (or `GET /coverage`, served with `ENABLE_COVERAGE_ENDPOINT=1`): per-dataset match and description rates. Every source issue reports this as its acceptance metric
 
+### PDF descriptions for NPS GRI datasets (#41)
+
+GRI gdbs name every unit in `<park>unit` (ingested as `lookup_table` rows) but describe none; the text is in `<park>_geology.pdf`, which bookmarks each unit as `CODE - Name (Age)`. `extract_pdf_dmu.py` reads that outline before anything else (no layout inference, no OCR) and checks each entry against the dataset's `<park>unit` name and age.
+
+- [ ] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/018_map_unit_best_described.sql` (`map_unit_best` takes a described row over an undescribed one, then source rank; fresh DBs get it from `schema.sql`). Without it the undescribed `lookup_table` rows outrank the PDF text, and coverage stays at 0. `GET /units` applies the same order inline, so it doesn't matter whether the API deploys before or after
+- [ ] Extract, then harmonise the new rows, for each ingested GRI dataset:
+  ```sh
+  for id in $(psql "$CONNECTION_STRING" -Atc "SELECT DISTINCT df.dataset_id FROM dataset_file df
+      JOIN filereference fr ON fr.id = df.filereference_id JOIN dataset d ON d.id = df.dataset_id
+      WHERE fr.resolver = 'nps_datastore' AND d.status = 'ingested'"); do
+    uv run python rocktalk/extract_pdf_dmu.py --dataset-id "$id"
+    uv run python rocktalk/harmonize_units.py run --dataset-id "$id"
+  done
+  ```
+- [ ] `uv run python rocktalk/unit_coverage.py --unmatched`. A dry run on 2026-11-19 gave these description rates: FOBO 47/47, LISP 18/19, BLCA-CURE 175/182, COLM 32/33, GSAM 56/58, MCMO 25/27, FLFO 10/11, DINO 76/95. The misses are water, unmapped area and fault zone; units whose only text is "No (additional) description provided"; and BLCA-CURE's `Tfpg`, whose text GRI files under `Tfg`. DINO is under 90% because the 18 units from the Mellen Hill Quadrangle source map have only that placeholder, and the document reproduces that map's legend as images
+
 ### Lithology and age harmonisation (issue #12)
 
 `rocktalk/harmonize_units.py` gives every `map_unit` row a GeMS GeoMaterial term (`geomaterial_std`) and an age interval in Ma (`age_max_ma` / `age_min_ma` plus the interval names). Each value records its method (`source|rule|llm|manual`), a 0–1 score, and the evidence that decided it. The source columns (`geomaterial`, `age_text`) are left as ingested.

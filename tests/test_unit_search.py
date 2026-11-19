@@ -80,8 +80,14 @@ def test_units_sql_minimal():
     s = _norm(sql)
     assert "websearch_to_tsquery('english', :q)" in s
     assert "mu.description_tsv @@ tq.q" in s
-    # Best-source-only, matching map_unit_best.
+    # Best row only, in map_unit_best's order: described first, then source
+    # rank (migration 018), so an undescribed GRI <park>unit row doesn't hide
+    # the PDF description.
     assert "NOT EXISTS" in s and "map_unit_source_rank(b.description_source)" in s
+    assert ("(coalesce(octet_length(b.description), 0) = 0,"
+            " map_unit_source_rank(b.description_source))"
+            " < (coalesce(octet_length(mu.description), 0) = 0,"
+            " map_unit_source_rank(mu.description_source))") in s
     assert "bbox_minx" not in s and "% :q" not in s
     # Synonyms on by default: member -> group token, then token -> group.
     assert ("ts_rewrite(ts_rewrite(websearch_to_tsquery('english', :q), :syn_token),"
