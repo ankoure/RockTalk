@@ -20,6 +20,7 @@ unit code (``build_features_sql``).
 from __future__ import annotations
 
 import html
+import math
 import re
 from dataclasses import dataclass, field
 
@@ -40,6 +41,14 @@ HEADLINE_OPTIONS = (
 )
 
 MAX_LIMIT = 200
+
+EARTH_RADIUS_KM = 6371.0088  # IUGG mean radius
+
+
+def bbox_area_km2(minx: float, miny: float, maxx: float, maxy: float) -> float:
+    """Area of a lon/lat box on a sphere, R² · Δλ · (sin φ₂ − sin φ₁)."""
+    return (EARTH_RADIUS_KM ** 2 * math.radians(maxx - minx)
+            * (math.sin(math.radians(maxy)) - math.sin(math.radians(miny))))
 
 
 def parse_bbox(bbox: str | None, minx: float | None, miny: float | None,
