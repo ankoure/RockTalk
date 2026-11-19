@@ -440,7 +440,8 @@ def test_write_map_units_keeps_the_best_duplicate():
         return X.UnitRow("pC", "pC", "Granite", None, desc, 1, [0, 0, 1, 1], conf, "left", False)
     conn = Conn()
     n = X.write_map_units(conn, "d", "f", [row("good", 0.72), row("worse", 0.5)])
-    assert n == 1 and [p["descr"] for p in conn.params] == ["good"]
+    inserts = [p for p in conn.params if "descr" in p]
+    assert n == 1 and [p["descr"] for p in inserts] == ["good"]
 
 
 @pytest.mark.parametrize("raw,norm", [
@@ -938,6 +939,267 @@ def test_api_backend_streams_and_prices_usage():
     kw = client.beta.messages.kw
     assert kw["output_config"]["format"]["schema"] is L.SCHEMA and kw["fallbacks"] == "default"
     assert be.usd == pytest.approx((10_000 * 4 + 1_000 * 20) / 1e6)
+
+
+# --------------------------------------------------------------------------
+# Legend-box columns (#23: Illinois SGS layouts)
+# --------------------------------------------------------------------------
+
+def _box(page, x, y, code, w=36, h=20, fill=(1, 1, 0.6), size=8):
+    """A legend box with its code centred inside (fill=None: outline only)."""
+    page.draw_rect(pymupdf.Rect(x, y, x + w, y + h), color=(0, 0, 0), fill=fill, width=0.5)
+    tw = pymupdf.get_text_length(code, fontname="helv", fontsize=size)
+    page.insert_text((x + (w - tw) / 2, y + h / 2 + size / 3), code, fontsize=size, fontname="helv")
+
+
+def _text(page, x, y, lines, size=8, bold=0):
+    """Lines from (x, y) down; the first ``bold`` lines in bold."""
+    for i, ln in enumerate(lines):
+        page.insert_text((x, y + i * size * 1.25), ln, fontsize=size,
+                         fontname="hebo" if i < bold else "helv")
+
+
+def _centred(page, cx, y, line, size=8, bold=True):
+    font = "hebo" if bold else "helv"
+    page.insert_text((cx - pymupdf.get_text_length(line, fontname=font, fontsize=size) / 2, y),
+                     line, fontsize=size, fontname=font)
+
+
+def _map_face(page):
+    # Map polygons with unit labels, plus a single labelled box: none of
+    # them line up in a column, so none can anchor a legend unit.
+    for code, x, y in [("c", 60, 90), ("pr", 180, 300), ("g", 90, 520), ("pr", 240, 640)]:
+        page.insert_text((x, y), code, fontsize=8, fontname="helv")
+    _box(page, 150, 420, "dg", fill=(0.8, 0.8, 0.8))
+
+
+def _table_legend(page):
+    """Collinsville-SG: material | name over [box] | interpretation, with
+    episode headings across the table."""
+    _map_face(page)
+    _centred(page, 618, 80, "HUDSON EPISODE (0 to ~12,000 years before present)")
+    units = [
+        ("dg", ["disturbed ground"], ["Heterogeneous textures from silt", "to sand to rubble; up to 20 ft thick"],
+         ["Man-made materials in road", "interchanges, landfills, and pits"]),
+        ("c", ["Cahokia Formation"], ["Silt, silty clay loam, and silty", "clay; local sand and gravel;",
+                                      "soft to moderately stiff; 5-25 ft thick"],
+         ["Modern stream sediment in creek", "floodplains and lower valley reaches"]),
+        None,   # WISCONSIN EPISODE heading
+        ("pr", ["Peoria Silt and", "Roxana Silt"], ["Silt to silt loam; massive to", "faintly stratified; 5-80 ft thick"],
+         ["Wind-blown sediment that blankets", "uplands and thins eastward"]),
+        ("e", ["Equality Formation", "cross sections only"], ["Silt to clayey silt; massive to",
+                                                             "laminated; gray to brown; calcareous"],
+         ["Lake sediment in terraces that are", "blanketed by Peoria and Roxana Silt"]),
+    ]
+    y = 100
+    for u in units:
+        if u is None:
+            _centred(page, 618, y + 4, "WISCONSIN EPISODE (~12,000 to 75,000 years before present)")
+            y += 24
+            continue
+        code, name, left, right = u
+        _text(page, 440, y, left)
+        _text(page, 680, y, right, bold=1)
+        for i, ln in enumerate(name):
+            _centred(page, 618, y + i * 10, ln, bold=(i == 0))
+        _box(page, 600, y + len(name) * 10 - 4, code)
+        y += 80
+
+
+def test_box_legend_table_layout(tmp_path):
+    rows, rep = X.extract_file(_sheet(tmp_path, _table_legend), None, allow_ocr=False)
+    assert rep["layout"] == "box_legend"
+    got = {r.unit_code_norm: r for r in rows}
+    assert list(got) == ["dg", "c", "pr", "e"]          # 'dg' on the map face is not a unit
+    c = got["c"]
+    assert c.name == "Cahokia Formation"
+    assert c.description == ("Silt, silty clay loam, and silty clay; local sand and gravel; soft to "
+                             "moderately stiff; 5-25 ft thick; Modern stream sediment in creek "
+                             "floodplains and lower valley reaches")
+    assert c.age_text == "HUDSON EPISODE (0 to ~12,000 years before present)"
+    assert got["pr"].name == "Peoria Silt and Roxana Silt"
+    assert got["pr"].age_text.startswith("WISCONSIN EPISODE")
+    assert got["e"].name == "Equality Formation (cross sections only)"
+    assert all(r.bbox[0] >= 430 and not r.verified and r.match_method == "box" for r in rows)
+    assert all(r.extraction_confidence >= X.REVIEW_THRESHOLD for r in rows)
+    assert rep["legend_labels_without_entry"] == []
+
+
+def test_box_legend_resolves_archetype_b_codes(tmp_path):
+    codes = X.CodeSet({"dg": None, "c": "Cahokia", "pr": None, "E": None})
+    rows, rep = X.extract_file(_sheet(tmp_path, _table_legend), codes, allow_ocr=False)
+    got = {r.unit_code_norm: r.match_method for r in rows}
+    assert got == {"dg": "box/exact", "c": "box/exact", "pr": "box/exact", "E": "box/casefold"}
+    assert rep["coverage"] == 1.0
+
+
+def _run_in_legend(page):
+    """Grafton-SG: [box] then a bold run-in name and prose; one box drawn as
+    an outline only, one as two halves with the label on the seam."""
+    y = 100
+    page.insert_text((100, y - 16), "Hudson Episode (0 to about 10,000 years before present)",
+                     fontsize=9, fontname="hebo")
+    entries = [
+        ("c/eb", "Cahokia Formation, overlying Equality Formation", [
+            "Alluvium (river sediment) ranges from silt to coarse sand and",
+            "gravel; silty deposits are derived from loess."]),
+        ("py", "Peyton Formation", [
+            "Colluvium (sediment moved downslope by gravity) originated",
+            "as a relatively unsorted mixture of loess and residuum."]),
+        ("o", "Oak formation", [
+            "Deposits of residual clay, cherty clay, and silty clay are",
+            "red to yellow-brown, with grey mottles at some sites."]),
+    ]
+    for code, name, body in entries:
+        if code == "py":
+            page.draw_rect(pymupdf.Rect(100, y, 118, y + 20), color=(0, 0, 0), fill=(0.9, 0.7, 0.5))
+            page.draw_rect(pymupdf.Rect(118, y, 136, y + 20), color=(0, 0, 0), fill=(0.7, 0.5, 0.3))
+            page.insert_text((113, y + 13), code, fontsize=8, fontname="helv")
+        else:
+            _box(page, 100, y, code, fill=None if code == "o" else (1, 0.9, 0.4))
+        page.insert_text((150, y + 8), name, fontsize=8, fontname="hebo")
+        w = pymupdf.get_text_length(name + " ", fontname="hebo", fontsize=8)
+        head, tail = " ".join(body[0].split()[:4]), " ".join(body[0].split()[4:])
+        page.insert_text((150 + w, y + 8), head, fontsize=8, fontname="helv")
+        _text(page, 150, y + 18, [tail] + body[1:])
+        y += 70
+
+
+def test_box_legend_run_in_names_outlined_and_split_boxes(tmp_path):
+    rows, rep = X.extract_file(_sheet(tmp_path, _run_in_legend), None, allow_ocr=False)
+    assert rep["layout"] == "box_legend"
+    got = {r.unit_code_norm: r for r in rows}
+    assert list(got) == ["c/eb", "py", "o"]
+    assert got["c/eb"].name == "Cahokia Formation, overlying Equality Formation"
+    assert got["c/eb"].description.startswith("Alluvium (river sediment) ranges from silt")
+    assert got["py"].name == "Peyton Formation"          # one box drawn as two halves
+    assert got["o"].description.endswith("grey mottles at some sites.")   # outline-only box
+    assert all(r.age_text.startswith("Hudson Episode") for r in rows)
+
+
+def _name_only_legend(page):
+    """County bedrock maps: an explanation of [box] Name, separated by
+    'unconformity', with the descriptions in a stratigraphic column that
+    names each unit rather than giving its code."""
+    names = [("Qal", "Alluvial deposits"), ("Mu", "Ullin Limestone"),
+             ("Ms", "Springville Shale"), ("Dgk", "Grassy Knob Chert")]
+    y = 100
+    for code, name in names:
+        _box(page, 600, y, code)
+        page.insert_text((650, y + 13), name, fontsize=8, fontname="helv")
+        _centred(page, 618, y + 34, "unconformity", bold=False)
+        y += 45
+    y = 120
+    for text in ["Ullin Limestone is a light gray to white grainstone composed of crinoidal debris.",
+                 "Springville Shale is a mint green silty shale that weathers in platelets.",
+                 "Grassy Knob Chert is a white to yellowish orange chert with rare fossils."]:
+        page.insert_text((100, y), text, fontsize=8, fontname="helv")
+        y += 40
+
+
+def test_box_legend_name_only_takes_descriptions_by_name(tmp_path):
+    rows, rep = X.extract_file(_sheet(tmp_path, _name_only_legend), None, allow_ocr=False)
+    assert rep["layout"] == "box_legend"
+    got = {r.unit_code_norm: r for r in rows}
+    assert {c: r.name for c, r in got.items()} == {
+        "Qal": "Alluvial deposits", "Mu": "Ullin Limestone",
+        "Ms": "Springville Shale", "Dgk": "Grassy Knob Chert"}
+    assert got["Qal"].description == ""                    # no paragraph names it
+    assert got["Mu"].description.startswith("Ullin Limestone is a light gray")
+    assert got["Mu"].match_method == "box+name_text"
+    assert got["Mu"].page == 1 and got["Mu"].bbox[0] < 200  # locator points at the paragraph
+
+
+def test_box_legend_ties_keep_the_text_layout(tmp_path):
+    # The SDGS-style legend already reads fully through the text pass; boxes
+    # drawn around its labels must not change the result.
+    def draw(page):
+        _map_sheet(page)
+        for y in (100, 180, 260):
+            page.draw_rect(pymupdf.Rect(866, y + 2, 896, y + 16), color=(0, 0, 0))
+    rows, rep = X.extract_file(_sheet(tmp_path, draw), CODESET, allow_ocr=False)
+    assert rep["layout"] == "text"
+    assert {r.unit_code_norm for r in rows} == {"Qal", "Qt1", "Kb", "Jgs"}
+
+
+def test_stratagem_age_glyphs():
+    assert X._span_text({"text": "&cm", "font": "StratagemAge"}, X.GEOAGE_GLYPHS) == "IPcm"
+    assert X._span_text({"text": "|", "font": "StratagemAge"}, X.GEOAGE_GLYPHS) == "Pz"
+    assert X._span_text({"text": "&", "font": "Helvetica"}, X.GEOAGE_GLYPHS) == "&"
+
+
+@pytest.mark.parametrize("raw,fixed", [
+    ("Sand, silty ﬁ ne to medium", "Sand, silty fine to medium"),
+    ("stratiﬁ ed; Landﬁ ll", "stratified; Landfill"),
+    ("ﬁ  Fill", "fi  Fill"),
+])
+def test_fix_ligatures(raw, fixed):
+    assert X._fix_ligatures(raw) == fixed
+
+
+def _row(text, bold=False):
+    return X.Row(0, 0, text, (0, 0, 100, 10), 10, bold, bold)
+
+
+@pytest.mark.parametrize("text,is_age", [
+    ("WISCONSIN EPISODE (~12,000 to 75,000 years before present)", True),
+    ("(10,000–0 years before present)", True),
+    ("QUATERNARY DEPOSITS", True),
+    ("CRETACEOU S", True),
+    ("lite Climacograptus putillus indicates an upper Ordovician age. The", False),
+    ("Wisconsin Episode in Illinois (fig. A; Hansel and Johnson 1996).", False),
+    ("Cahokia Formation", False),
+])
+def test_legend_age_heading(text, is_age):
+    assert X._legend_age_heading(_row(text)) is is_age
+
+
+@pytest.mark.parametrize("text,prose", [
+    ("Silt to silt loam; massive to faintly stratified; 5-80 ft thick", True),
+    ("McNairy Formation", False),
+    ("Decorah Formation and Plattin Limestone (cross sections only)", False),
+    ("Tertiary, undifferentiated; Porters Creek and Clayton Formations in Massac Creek Graben", False),
+    (None, False),
+])
+def test_descriptive(text, prose):
+    assert X._descriptive(text) is prose
+
+
+def test_legend_name_joins_lines_and_notes():
+    assert X._legend_name([_row("Equality Formation", True), _row("cross sections only")]) == \
+        "Equality Formation (cross sections only)"
+    assert X._legend_name([_row("Teneriffe Silt", True), _row("cross sections"), _row("only")]) == \
+        "Teneriffe Silt (cross sections only)"
+    assert X._legend_name([_row("Near-surface"), _row("Pennsylvanian"), _row("bedrock")]) == \
+        "Near-surface Pennsylvanian bedrock"
+
+
+class _RecordingConn:
+    def __init__(self):
+        self.calls = []
+
+    def execute(self, stmt, params=None):
+        self.calls.append((str(stmt), params))
+
+        class _R:
+            @staticmethod
+            def scalar():
+                return "map_unit"
+        return _R()
+
+
+def test_write_map_units_replaces_pdf_rows_and_keeps_best_per_code():
+    def unit(code, desc, conf):
+        return X.UnitRow(code, code, None, None, desc, 1, [0, 0, 1, 1], conf, "box", False)
+    conn = _RecordingConn()
+    n = X.write_map_units(conn, "ds-1", "fr-1", [
+        unit("c", "weak copy", 0.5), unit("c", "Silt and clay", 0.85), unit("dg", "", 0.75)])
+    assert n == 2
+    deletes = [p for sql, p in conn.calls if "DELETE FROM map_unit" in sql]
+    assert deletes == [{"did": "ds-1", "srcs": ["pdf_text", "pdf_ocr"]}]
+    inserts = {p["norm"]: p for sql, p in conn.calls if "INSERT INTO map_unit" in sql}
+    assert inserts["c"]["descr"] == "Silt and clay"
+    assert inserts["dg"]["descr"] is None
 
 
 # --------------------------------------------------------------------------
