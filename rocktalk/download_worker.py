@@ -52,6 +52,7 @@ from rocktalk.arcgis_export import (
     is_layer_url,
     service_layer_urls,
 )
+from rocktalk.resolvers import va_energy_store
 from rocktalk.resolvers.http import session
 from rocktalk.triage import EXPANDED_PREFIX, classify_exception
 
@@ -126,6 +127,17 @@ def _pick_basename(url: str, file_type=None, disposition=None) -> str:
     return (name or "download.bin")[:255]
 
 
+def _open(url: str):
+    """Streamed response for a filereference URL.
+
+    Usually a plain GET. Virginia Energy store files (`...#free-download`,
+    #36) only come back after a form postback in the same session.
+    """
+    if va_energy_store.is_free_download_url(url):
+        return va_energy_store.open_free_download(url, timeout=REQUEST_TIMEOUT)
+    return session().get(url, stream=True, timeout=REQUEST_TIMEOUT, allow_redirects=True)
+
+
 def _stream_to_temp(url: str, max_bytes: int = MAX_DOWNLOAD_BYTES):
     """Download to a temp file. Returns (path, sha256, size, content_disposition).
 
@@ -135,7 +147,7 @@ def _stream_to_temp(url: str, max_bytes: int = MAX_DOWNLOAD_BYTES):
     disposition = None
     tmp = tempfile.NamedTemporaryFile(delete=False)
     try:
-        with session().get(url, stream=True, timeout=REQUEST_TIMEOUT, allow_redirects=True) as r:
+        with _open(url) as r:
             r.raise_for_status()
             disposition = r.headers.get("Content-Disposition")
             declared = _content_length(r.headers)

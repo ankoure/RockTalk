@@ -30,7 +30,8 @@ def _csv(name: str) -> pd.DataFrame:
 
 def test_every_family_has_a_crosswalk_and_fixture():
     assert {f.name for f in ds.FAMILIES} >= {
-        "gems", "ncgmp09", "usgs_arcinfo", "nps_gri", "ugs", "mbmg", "sdgs", "dogami_legacy",
+        "gems", "ncgmp09", "usgs_arcinfo", "nps_gri", "ugs", "mbmg", "lgs", "sdgs",
+        "dogami_legacy", "fgs",
     }
     for fam in ds.FAMILIES:
         cols = fam.columns or fam.attribute_columns
@@ -115,6 +116,37 @@ def test_mbmg_fixture_collapses_polygons_per_unit():
     assert qal["source_locator"] == {"layer": "MapUnitPolys", "column": "MapUnit", "polygons": 2}
 
 
+def test_lgs_ball_fixture():
+    units = read_dmu.units_from_attributes(
+        _csv("lgs_Ball_Surface_Geology.csv"), ds.FAMILY_BY_NAME["lgs"], "Ball_Surface_Geology")
+    assert [u["unit_code_norm"] for u in units] == ["Ha", "Hb", "Mfcb", "Pd", "Open Water"]
+    ha = units[0]
+    assert ha["name"] == "alluvium"
+    assert ha["full_name"] == "alluvium, undifferentiated"
+    assert ha["age_text"] == "Holocene"
+    assert ha["description"].startswith("undifferentiated deposits of small upland streams")
+    assert ha["source_locator"] == {"layer": "Ball_Surface_Geology", "column": "MapUnit",
+                                    "polygons": 2}
+    water = units[-1]
+    assert water["name"] == "Open Water" and water["description"] is None
+
+
+@pytest.mark.parametrize("name,hit", [
+    ("Ball_Surface_Geology", True),
+    ("Ashland Surface Geology", True),          # spaces, not underscores
+    ("Hickory_Surface_Geology_z16", True),
+    ("Covington_Surface_geology", True),
+    ("Surface_Geology", True),
+    ("Ball_Loess", False),
+    ("Ashland Surface Faults", False),
+    ("Bush_Quad_Bndry_z16", False),
+    ("Baton_Rouge_West_Surface_Geology_Anno", False),
+])
+def test_lgs_layer_name_pattern(name, hit):
+    fam = ds.FAMILY_BY_NAME["lgs"]
+    assert bool(fam.polygon.match(ds.normalize_name(name))) is hit
+
+
 def test_sdgs_jolly_fixture():
     units = read_dmu.units_from_attributes(
         _csv("sdgs_Jolly_Geology.csv"), ds.FAMILY_BY_NAME["sdgs"], "Jolly_Geology")
@@ -167,6 +199,18 @@ def test_usgs_qga_layer_names(tmp_path, layer, family):
     assert ing.ingest_local([d]).selection.family.name == family
 
 
+def test_fgs_statewide_fixture_has_no_description():
+    units = read_dmu.units_from_attributes(
+        _csv("fgs_Stratigraphic_Geology.csv"), ds.FAMILY_BY_NAME["fgs"], "arcgis_layer")
+    assert [u["unit_code_norm"] for u in units] == ["Qa", "Qal", "Tap", "Thcc", "TQsu"]
+    qa = units[0]
+    assert qa["name"] == "Anastasia Formation"
+    assert qa["age_text"] == "PLEISTOCENE"
+    assert qa["geomaterial"] == "Limestone, coquina, sand"
+    # LITHOLOGY is a rock list; the descriptions come from OFR 80 (pdf_text).
+    assert all(u["description"] is None for u in units)
+
+
 def test_attribute_collapse_prefers_longest_description_and_common_name():
     fam = ds.FAMILY_BY_NAME["dogami_legacy"]
     df = pd.DataFrame({
@@ -205,6 +249,7 @@ def _layer_from_fixture(csv_name: str, dest: Path, layer: str | None) -> Path:
     # SDGS ships File GDBs; a shapefile would cut Formation_Symbol to 10 chars.
     ("sdgs_Jolly_Geology.csv", "Jolly.gdb", "Jolly_Geology", "sdgs", 5),
     ("mbmg_MapUnitPolys.csv", "MapUnitPolys.shp", None, "mbmg", 4),
+    ("lgs_Ball_Surface_Geology.csv", "Ball Surface Geology.shp", None, "lgs", 5),
     ("usgs_arcinfo_cudd_polygons.csv", "cudd_polygons.shp", None, "usgs_arcinfo", 4),
     ("usgs_qga_geopoly.csv", "geopoly.shp", None, "usgs_qga", 5),
 ])
@@ -218,6 +263,47 @@ def test_ingest_attribute_family_produces_attribute_units(
     assert len(res.units) == n_units
     assert {u["description_source"] for u in res.units} == {"attribute"}
     assert res.units[0]["source_locator"]["container"] == container
+
+
+def test_ingest_fgs_arcgis_export_with_mixed_polygon_types(tmp_path):
+    # An ArcGIS f=geojson export writes Polygon for single-part features and
+    # MultiPolygon for the rest; GDAL then calls the layer 'Unknown'. The
+    # file is named after download_worker's storage key, not the layer.
+    df = _csv("fgs_Stratigraphic_Geology.csv")
+    feats = []
+    for i, row in enumerate(df.to_dict("records")):
+        ring = [[-82 + i, 28], [-81.5 + i, 28], [-81.5 + i, 28.5], [-82 + i, 28]]
+        geom = ({"type": "Polygon", "coordinates": [ring]} if i % 2 else
+                {"type": "MultiPolygon", "coordinates": [[ring]]})
+        feats.append({"type": "Feature", "geometry": geom, "properties": row})
+    path = tmp_path / "arcgis_layer.geojson"
+    path.write_text(json.dumps({"type": "FeatureCollection", "features": feats}))
+    assert pyogrio.read_info(path)["geometry_type"] == "Unknown"
+
+    res = ing.ingest_local([path])
+    assert res.selection.family.name == "fgs"
+    assert res.unit_column == "GEOLOGICUNITCODE"
+    assert len(res.features) == 5
+    assert {u["description_source"] for u in res.units} == {"attribute"}
+    assert ing.local_coverage(res)["match_rate"] == 1.0
+
+
+def test_mixed_geometry_with_points_stays_unknown(tmp_path):
+    ring = [[0, 0], [1, 0], [1, 1], [0, 0]]
+    path = tmp_path / "mixed.geojson"
+    path.write_text(json.dumps({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {}, "geometry": {"type": "Polygon", "coordinates": [ring]}},
+        {"type": "Feature", "properties": {}, "geometry": {"type": "Point", "coordinates": [0, 0]}},
+    ]}))
+    (layer,) = ds.inventory(path)[0].layers
+    assert not layer.is_polygon
+
+
+def test_downloaded_arcgis_layer_export_is_not_a_document():
+    ref = {"file_type": "arcgis_service",
+           "url": "https://ca.dep.state.fl.us/arcgis/rest/services/OpenData/FGS_PUBLIC/MapServer/6"}
+    assert not ing._is_document(ref)
+    assert ing._is_document({"file_type": "pdf", "url": "https://x/OFR80.pdf"})
 
 
 class _RecordingConn:

@@ -8,10 +8,11 @@ Flow:
   2. DuckDB over the union of candidate parquets, ST_Intersects with the bbox
   3. Regroup features by dataset_id, merge with Postgres metadata, return JSON
 
-GET /units?q=&bbox=|minx..maxy&geomaterial=&source=&min_confidence=&fuzzy=&limit=
+GET /units?q=&bbox=|minx..maxy&geomaterial=&source=&min_confidence=&fuzzy=&synonyms=&limit=
     -> full-text search over map unit descriptions (issue #11)
 GET /units/{id}/features?bbox=|minx..maxy
-    -> GeoJSON FeatureCollection of that unit's polygons (DuckDB over parquet)
+    -> GeoJSON FeatureCollection of that unit's polygons (DuckDB over parquet,
+       filtered by the feature codes feature_unit_codes ties to the unit, #7)
 
 GET /map -> static MapLibre page that calls /report and /units.
 
@@ -60,8 +61,9 @@ from rocktalk.api.models import (
 )
 from rocktalk.api.queries import CATALOG_SQL, COVERAGE_SQL
 from rocktalk.api.search import (
-    MAX_LIMIT, UNIT_LOOKUP_SQL, UnitSearch,
-    bbox_area_km2, build_features_sql, build_units_sql, parse_bbox, snippet_html,
+    FEATURE_CODES_SQL, MAX_LIMIT, UNIT_CODES_SQL, UNIT_LOOKUP_SQL, FeatureCode, UnitSearch,
+    bbox_area_km2, build_features_sql, build_units_sql, group_feature_codes,
+    locate_unit_features, parse_bbox, snippet_html,
 )
 from rocktalk.duckdb_s3 import configure_s3
 
@@ -337,8 +339,10 @@ def search_units(
     miny: float | None = Query(None),
     maxx: float | None = Query(None),
     maxy: float | None = Query(None),
-    geomaterial: str | None = Query(None, max_length=200,
-                                    description="Case-insensitive substring of the GeMS GeoMaterial"),
+    geomaterial: str | None = Query(
+        None, max_length=200,
+        description="Case-insensitive substring of the unit's lithology: the source's own "
+                    "term, or the GeMS GeoMaterial it was harmonised to"),
     source: list[DescriptionSource] = Query(
         [], description="Only descriptions from these sources. Repeat the parameter for several."),
     min_confidence: float | None = Query(
@@ -346,6 +350,10 @@ def search_units(
                                       "confidence. Curated descriptions always pass."),
     fuzzy: bool = Query(False, description="Also match unit names by trigram similarity, "
                                            "which tolerates typos"),
+    synonyms: bool = Query(True, description="Also match geologic synonyms and spelling "
+                                             "variants: alluvium and alluvial, till and "
+                                             "diamicton, gray and grey. False matches only "
+                                             "the words given."),
     limit: int = Query(50, ge=1, le=MAX_LIMIT),
     offset: int = Query(0, ge=0),
 ):
@@ -357,43 +365,58 @@ def search_units(
 
     sql, params = build_units_sql(UnitSearch(
         q=q, bbox=box, geomaterial=geomaterial, sources=source,
-        min_confidence=min_confidence, fuzzy=fuzzy, limit=limit, offset=offset,
+        min_confidence=min_confidence, fuzzy=fuzzy, synonyms=synonyms,
+        limit=limit, offset=offset,
     ))
     with engine.connect() as conn:
         rows = conn.execute(text(sql), params).mappings().all()
+        codes = _feature_codes(conn, [r["dataset_id"] for r in rows])
 
-    units = [{
-        "id": r["id"],
-        "unit_code": r["unit_code_raw"],
-        "unit_code_norm": r["unit_code_norm"],
-        "name": r["name"],
-        "full_name": r["full_name"],
-        "age": r["age_text"],
-        "geomaterial": r["geomaterial"],
-        "rank": float(r["rank"]),
-        "snippet_html": snippet_html(r["snippet"]),
-        "description_source": r["description_source"],
-        "extraction_confidence": r["extraction_confidence"],
-        "has_features": r["has_features"],
-        "dataset": {
-            "id": r["dataset_id"],
-            "title": r["title"],
-            "authors": r["authors"],
-            "publisher": r["publisher"],
-            "series": r["series"],
-            "publication_date": r["publication_date"],
-            "map_scale": r["map_scale"],
-            "classification": r["classification"],
-            "source_url": r["source_url"],
-        },
-    } for r in rows]
+    units = []
+    for r in rows:
+        found = locate_unit_features(codes, r["dataset_id"], r["unit_code_norm"],
+                                     has_parquet=r["has_parquet"],
+                                     dataset_unit_column=r["unit_column"])
+        feature_count = found.count if found else 0
+        units.append({
+            "id": r["id"],
+            "unit_code": r["unit_code_raw"],
+            "unit_code_norm": r["unit_code_norm"],
+            "name": r["name"],
+            "full_name": r["full_name"],
+            "age": r["age_text"],
+            "geomaterial": r["geomaterial"],
+            "geomaterial_std": r["geomaterial_std"],
+            "rank": float(r["rank"]),
+            "snippet_html": snippet_html(r["snippet"]),
+            "description_source": r["description_source"],
+            "extraction_confidence": r["extraction_confidence"],
+            "has_features": found is not None and feature_count != 0,
+            "feature_count": feature_count,
+            "dataset": {
+                "id": r["dataset_id"],
+                "title": r["title"],
+                "authors": r["authors"],
+                "publisher": r["publisher"],
+                "series": r["series"],
+                "publication_date": r["publication_date"],
+                "map_scale": r["map_scale"],
+                "classification": r["classification"],
+                "source_url": r["source_url"],
+            },
+        })
     return {"q": q, "bbox": list(box) if box else None,
             "limit": limit, "offset": offset, "units": units}
 
 
-def _parquet_has_column(url: str, column: str) -> bool:
-    cols = _duck_query("DESCRIBE SELECT * FROM read_parquet(?)", [url])
-    return any(c[0] == column for c in cols)
+def _feature_codes(conn, dataset_ids: list[str]) -> dict[str, dict[str, list[FeatureCode]]]:
+    """search.group_feature_codes for these datasets."""
+    if not dataset_ids:
+        return {}
+    p = {"ids": sorted(set(dataset_ids))}
+    feature_rows = conn.execute(text(FEATURE_CODES_SQL), p).mappings().all()
+    unit_rows = conn.execute(text(UNIT_CODES_SQL), p).mappings().all()
+    return group_feature_codes(feature_rows, unit_rows)
 
 
 @api.get(
@@ -415,7 +438,11 @@ def unit_features(
     limit: int = Query(5000, ge=1, le=50000),
 ):
     """The features of one map unit as a GeoJSON FeatureCollection, from the
-    unit's own dataset. `truncated` says whether `limit` cut them short."""
+    unit's own dataset. `truncated` says whether `limit` cut them short.
+
+    A unit's features are those labelled with its code, also queried
+    (`Qal?`), as part of a composite label (`Qal/Tb`), or in another letter
+    case when no other unit has the code that way."""
     box = _bbox_or_400(bbox, minx, miny, maxx, maxy)
     try:
         uuid.UUID(unit_id)
@@ -423,18 +450,21 @@ def unit_features(
         raise HTTPException(404, "unit not found") from None
     with engine.connect() as conn:
         u = conn.execute(text(UNIT_LOOKUP_SQL), {"id": unit_id}).mappings().first()
-    if u is None or u["unit_code_norm"] is None:
-        raise HTTPException(404, "unit not found")
-    if not u["s3_feature_key"]:
-        raise HTTPException(409, "dataset has no ingested features")
-
-    url = f"s3://{BUCKET}/{u['s3_feature_key']}"
-    has_norm = _parquet_has_column(url, "unit_code_norm")
-    if not has_norm and not u["unit_column"]:
+        if u is None or u["unit_code_norm"] is None:
+            raise HTTPException(404, "unit not found")
+        if not u["has_parquet"]:
+            raise HTTPException(409, "dataset has no ingested features")
+        found = locate_unit_features(_feature_codes(conn, [u["dataset_id"]]),
+                                     u["dataset_id"], u["unit_code_norm"],
+                                     has_parquet=True, dataset_unit_column=u["unit_column"])
+    if found is None:
         raise HTTPException(409, "dataset has no unit_column; run tag_unit_columns.py")
-    sql, params = build_features_sql(url, u["unit_column"], u["unit_code_norm"],
-                                     box, has_norm, limit)
-    rows = _duck_query(sql, params)
+
+    rows = []
+    if found.raw_codes:  # none: nothing on the map has this unit's code
+        url = f"s3://{BUCKET}/{u['s3_feature_key']}"
+        sql, params = build_features_sql(url, found.unit_column, found.raw_codes, box, limit)
+        rows = _duck_query(sql, params)
 
     features = []
     for source_layer, attrs, geom_json in rows:
