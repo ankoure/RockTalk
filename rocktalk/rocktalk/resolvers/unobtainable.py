@@ -46,6 +46,17 @@ RULES = (
         "landing_page",
         "needs_catalog_match: publisher homepage, not specific to one publication",
     ),
+    # NGMDB-hosted GeMS databases (#31; Maine in docs/sources/long_tail_a.md).
+    # The fact page's "GIS data" button opens a form behind Cloudflare
+    # Turnstile; without a token gems_download.pl answers 403 "Missing
+    # Turnstile token!", and robots.txt disallows /ngm-bin/. A person can
+    # download it from the fact page.
+    Rule(
+        re.compile(r"^https?://ngmdb\.usgs\.gov/ngm-bin/gems_download\.pl\?", re.I),
+        "gems_download",
+        "blocked: NGMDB GeMS download sits behind a Cloudflare Turnstile form and robots.txt "
+        "disallows /ngm-bin/; download it by hand from the NGMDB fact page",
+    ),
 )
 
 
