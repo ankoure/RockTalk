@@ -94,7 +94,7 @@ _B, _E = r"(?:^|_|\d)", r"(?:_|\d|$)"
 # Matched against layer names and container (gdb, e00, ...) names.
 _REFERENCE = re.compile(
     rf"{_B}(?:"
-    r"plss?|sectpy\w*|twpshp\w*|town_?range|sections?"
+    r"plss?|sectpy\w*|twpshp\w*|town_?range|sections?|sec_?grid\w*"
     r"|cwi|qdi|wwpt"
     r"|xs(?=[_\d])|xsec\w*|xsln|x_sec|lixpy\w*|cross_?sections?"   # not 'Xs' (a unit symbol)
     r"|links?|anno\w*|labels?|index\w*|footprints?"
@@ -106,10 +106,10 @@ _REFERENCE = re.compile(
 # mark a layer as reference when its name has no geology hint.
 _PLACE_REFERENCE = re.compile(
     rf"{_B}(?:"
-    r"townships?|outln\w*|outlines?|bdry|bndry|boundar(?:y|ies)"
+    r"townships?|outln\w*|outlines?|bdry|bndry|boundar(?:y|ies)|borders?"
     r"|cnty|count(?:y|ies)|counpy\w*|mcd|quads|states?_?lines?"
     r"|cit(?:y|ies)|roads?|rdln\w*|streets?|highways?|railroads?"
-    r"|lakes?|lkpg|openw\w*|rivers?|streams?|nhd\w*|hyln|hydrography"
+    r"|lakes?|lkpg|openw\w*|rivers?|streams?|nhd\w*|hyln|hydro\w*"
     rf"){_E}"
 )
 
@@ -433,11 +433,12 @@ FAMILIES: tuple[Family, ...] = (
             "description": "Descr",        # capped at 254 in the shapefile
         },
     ),
-    # South Dakota GS: <Quad>_Geology.
+    # South Dakota GS: <Quad>_Geology, or <Quad>_Geology_1 (an ArcGIS copy
+    # suffix; Spearfish, Deadwood South and Pringle ship only that one).
     Family(
         name="sdgs",
-        requires=(named("geology"),),
-        polygon=named("geology"),
+        requires=(named(r"geology(?:_\d+)?"),),
+        polygon=named(r"geology(?:_\d+)?"),
         polygon_columns=("Formation_Symbol",),
         unit_column="Formation_Symbol",
         attribute_columns={
@@ -992,14 +993,25 @@ def _best(layers: list[Layer], pat: re.Pattern) -> Layer | None:
     return max(hits, key=lambda l: _rank_match(l, pat)) if hits else None
 
 
+def _family_polygons(group: Group) -> list[Layer]:
+    """Polygon layers a family's polygon pattern may pick. Never a reference
+    layer: SDGS cross sections ('Spearfish_Cross_Section_AA_Geology') match
+    the '<Quad>_Geology' signature too."""
+    return [l for l in group.layers
+            if l.is_polygon and not is_reference_name(_hint_name(group, l))]
+
+
 def detect_family(group: Group) -> Family | None:
+    if _is_reference_container(group):
+        return None
+    polys = _family_polygons(group)
     for fam in FAMILIES:
         if fam.container is not None and (
                 group.kind == "loose" or not fam.container.match(normalize_name(group.path.stem))):
             continue
         if not all(_matching(group.layers, pat) for pat in fam.requires):
             continue
-        poly = _best([l for l in group.layers if l.is_polygon], fam.polygon)
+        poly = _best(polys, fam.polygon)
         if poly is None:
             continue
         if not _has_polygon_columns(fam, poly):
@@ -1218,7 +1230,7 @@ def select(groups: list[Group], with_contacts: bool = False) -> Selection | None
         fam = detect_family(g)
         members: list[tuple[str, Layer]] = []
         if fam:
-            poly = _best([l for l in g.layers if l.is_polygon], fam.polygon)
+            poly = _best(_family_polygons(g), fam.polygon)
             table = _best([l for l in g.layers if l.is_table], fam.unit_table) \
                 if fam.unit_table is not None else None
             hint = top_hint
