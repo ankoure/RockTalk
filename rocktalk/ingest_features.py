@@ -933,14 +933,15 @@ _SOURCE_RANK = {"gems_dmu": 0, "lookup_table": 1, "attribute": 2, "fgdc_metadata
 
 def local_units(res: IngestResult) -> list[dict]:
     """Every map_unit row process_one would write: the family's units and the
-    sidecars', best description source first so a first-wins match picks the
-    same row as map_unit_best."""
+    sidecars', in map_unit_best's order (described rows first, then the best
+    description source) so a first-wins match picks the same row."""
     fam = res.selection.family
     rows = [(u, None) for u in res.units] if fam else []
     rows += [(u, sc.description_source) for sc in res.sidecars or [] for u in sc.units]
 
     def rank(row):
-        return _SOURCE_RANK.get(_unit_source(row[0], fam, row[1]), len(_SOURCE_RANK))
+        return (not row[0].get("description"),     # octet_length(description) = 0
+                _SOURCE_RANK.get(_unit_source(row[0], fam, row[1]), len(_SOURCE_RANK)))
     return [u for u, _ in sorted(rows, key=rank)]  # stable: source order kept
 
 
