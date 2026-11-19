@@ -12,9 +12,11 @@ import re
 import pytest
 
 from api.search import (
-    EARTH_RADIUS_KM, HEADLINE_OPTIONS, HL_START, HL_STOP, UnitSearch,
-    bbox_area_km2, build_features_sql, build_units_sql, json_path, parse_bbox,
-    snippet_html,
+    EARTH_RADIUS_KM, HEADLINE_OPTIONS, HL_START, HL_STOP, SYNONYM_GROUP_SQL,
+    SYNONYM_GROUPS, SYNONYM_TOKEN_SQL, FeatureCode, UnitFeatures, UnitSearch,
+    _synonym_rule_sql, bbox_area_km2, build_features_sql, build_units_sql,
+    group_feature_codes, json_path, locate_unit_features, match_feature_codes,
+    parse_bbox, snippet_html,
 )
 
 
@@ -81,9 +83,19 @@ def test_units_sql_minimal():
     # Best-source-only, matching map_unit_best.
     assert "NOT EXISTS" in s and "map_unit_source_rank(b.description_source)" in s
     assert "bbox_minx" not in s and "% :q" not in s
-    assert params == {"q": "loess", "limit": 50, "offset": 0, "hl_opts": HEADLINE_OPTIONS}
+    # Synonyms on by default: member -> group token, then token -> group.
+    assert ("ts_rewrite(ts_rewrite(websearch_to_tsquery('english', :q), :syn_token),"
+            " :syn_group)") in s
+    assert params == {"q": "loess", "limit": 50, "offset": 0, "hl_opts": HEADLINE_OPTIONS,
+                      "syn_token": SYNONYM_TOKEN_SQL, "syn_group": SYNONYM_GROUP_SQL}
     # Every bind in the SQL has a value.
     assert set(re.findall(r"(?<!:):(\w+)", sql)) <= set(params)
+
+
+def test_units_sql_without_synonyms():
+    sql, params = build_units_sql(UnitSearch(q="loess", synonyms=False))
+    assert "ts_rewrite" not in sql and "syn_token" not in params
+    assert "WITH tq AS (SELECT websearch_to_tsquery('english', :q) AS q)" in _norm(sql)
 
 
 def test_units_sql_bbox_overlap():
@@ -100,7 +112,7 @@ def test_units_sql_all_filters():
         q="till", geomaterial="100%_sand", sources=["gems_dmu", "pdf_text"],
         min_confidence=0.7, fuzzy=True, limit=10, offset=20))
     s = _norm(sql)
-    assert "mu.geomaterial ILIKE :geomaterial" in s
+    assert "(mu.geomaterial ILIKE :geomaterial OR mu.geomaterial_std ILIKE :geomaterial)" in s
     assert params["geomaterial"] == r"%100\%\_sand%"
     assert "mu.description_source IN (:src0, :src1)" in s
     assert (params["src0"], params["src1"]) == ("gems_dmu", "pdf_text")
@@ -137,15 +149,129 @@ def test_json_path_quotes_odd_names():
     assert json_path('MAP "UNIT"') == '$."MAP \\"UNIT\\""'
 
 
-def test_features_sql_needs_unit_column_without_norm():
+# ----------------------------------------------------------------- synonyms
+
+def test_synonym_rules_cover_every_term():
+    for i, group in enumerate(SYNONYM_GROUPS):
+        for term in group:
+            assert f"('{term}', 'syn {i}')" in SYNONYM_TOKEN_SQL
+            assert f"('{term}', 'syn {i}')" in SYNONYM_GROUP_SQL
+    assert SYNONYM_GROUP_SQL.endswith("GROUP BY g")
+
+
+def test_synonym_terms_appear_once():
+    terms = [t for g in SYNONYM_GROUPS for t in g]
+    assert len(terms) == len(set(terms))
+
+
+@pytest.mark.parametrize("bad", ["it's", "Alluvium", "glacio-fluvial", "till ", "a;drop"])
+def test_synonym_terms_must_be_plain_words(bad):
+    # They are spliced into SQL text, so anything else is refused.
     with pytest.raises(ValueError):
-        build_features_sql("x.parquet", None, "Qal", None, False, 10)
+        _synonym_rule_sql((("till", bad),))
 
 
-def test_features_sql_prefers_norm_column():
-    sql, params = build_features_sql("x.parquet", "MapUnit", "Qal", None, True, 10)
-    assert "unit_code_norm = ?" in sql and "json_extract_string" not in sql
-    assert params == ["x.parquet", "Qal", 10]
+# ------------------------------------------------------ match_feature_codes
+
+def fc(raw, norm=None, components=(), n=1, col="MapUnit"):
+    return FeatureCode(raw=raw, norm=norm or raw, components=tuple(components),
+                       n_features=n, unit_column=col)
+
+
+def _raws(groups):
+    return {unit: sorted(c.raw for c in codes) for unit, codes in groups.items()}
+
+
+def test_match_exact_and_queried():
+    # 'Qal?' normalises to 'Qal' (unit_codes.parse_unit_code).
+    got = match_feature_codes(["Qal", "Tb"], [fc("Qal"), fc("Qal?", "Qal"), fc("Tb")])
+    assert _raws(got) == {"Qal": ["Qal", "Qal?"], "Tb": ["Tb"]}
+
+
+def test_match_case_fold_only_when_unambiguous():
+    units = ["Qal", "Tb", "TB"]
+    got = match_feature_codes(units, [fc("QAL"), fc("tb"), fc("TB")])
+    # QAL -> Qal (one unit folds to qal); tb is ambiguous; TB is exact.
+    assert _raws(got) == {"Qal": ["QAL"], "TB": ["TB"]}
+
+
+def test_match_composite_goes_to_every_named_unit():
+    got = match_feature_codes(["Qal", "Tb"], [fc("Qal/Tb", components=["Qal", "Tb"])])
+    assert _raws(got) == {"Qal": ["Qal/Tb"], "Tb": ["Qal/Tb"]}
+
+
+def test_match_composite_exact_unit_wins():
+    # The DMU describes the composite itself: its polygons are that unit's only.
+    got = match_feature_codes(["Qal", "Tb", "Qal/Tb"],
+                              [fc("Qal/Tb", components=["Qal", "Tb"])])
+    assert _raws(got) == {"Qal/Tb": ["Qal/Tb"]}
+
+
+def test_match_composite_parts_fold_and_dedupe():
+    got = match_feature_codes(["Qal"], [fc("QAL+qal", components=["QAL", "qal"]),
+                                        fc("Xx/Yy", components=["Xx", "Yy"])])
+    assert _raws(got) == {"Qal": ["QAL+qal"]}
+    assert len(got["Qal"]) == 1
+
+
+def test_group_feature_codes_by_dataset():
+    feature_rows = [
+        {"dataset_id": "d1", "unit_code_raw": "Qal?", "unit_code_norm": "Qal",
+         "components": [], "n_features": 3, "unit_column": "MapUnit"},
+        {"dataset_id": "d1", "unit_code_raw": "Qal", "unit_code_norm": "Qal",
+         "components": None, "n_features": 4, "unit_column": "MapUnit"},
+        {"dataset_id": "d2", "unit_code_raw": "Tb", "unit_code_norm": "Tb",
+         "components": [], "n_features": 1, "unit_column": "PTYPE"},
+    ]
+    unit_rows = [{"dataset_id": "d1", "unit_code_norm": "Qal"}]
+    got = group_feature_codes(feature_rows, unit_rows)
+    assert _raws(got["d1"]) == {"Qal": ["Qal", "Qal?"]}
+    assert got["d2"] == {}  # codes recorded, but no map units to match
+    assert "d3" not in got
+
+
+# ----------------------------------------------------- locate_unit_features
+
+CODES = {"d1": {"Qal": [fc("Qal", n=4), fc("Qal?", "Qal", n=3)]}, "d2": {}}
+
+
+def test_locate_counts_matched_codes():
+    assert locate_unit_features(CODES, "d1", "Qal", has_parquet=True,
+                                dataset_unit_column="MapUnit") == \
+        UnitFeatures("MapUnit", ("Qal", "Qal?"), 7)
+
+
+def test_locate_unit_with_no_polygons():
+    found = locate_unit_features(CODES, "d1", "Tb", has_parquet=True,
+                                 dataset_unit_column="MapUnit")
+    assert found == UnitFeatures("MapUnit", (), 0)
+
+
+def test_locate_without_parquet():
+    assert locate_unit_features(CODES, "d1", "Qal", has_parquet=False,
+                                dataset_unit_column="MapUnit") is None
+
+
+def test_locate_falls_back_when_codes_not_recorded():
+    # Ingested before feature_unit_codes and not refreshed: look for the
+    # unit's own code, count unknown.
+    assert locate_unit_features(CODES, "d9", "Qal", has_parquet=True,
+                                dataset_unit_column="GEOCODE") == \
+        UnitFeatures("GEOCODE", ("Qal",), None)
+    assert locate_unit_features(CODES, "d9", "Qal", has_parquet=True,
+                                dataset_unit_column=None) is None
+
+
+# ------------------------------------------------------------ features SQL
+
+def test_json_path_quotes_odd_names():
+    assert json_path("MapUnit") == '$."MapUnit"'
+    assert json_path('MAP "UNIT"') == '$."MAP \\"UNIT\\""'
+
+
+def test_features_sql_adds_float_form_of_integer_codes():
+    _, params = build_features_sql("x.parquet", "PTYPE", ["12", "Qal", "-3"], None, 10)
+    assert params[1] == ["-3", "-3.0", "12", "12.0", "Qal"]
 
 
 def _duck_spatial():
@@ -158,15 +284,19 @@ def _duck_spatial():
     return con
 
 
-def test_features_sql_filters_attrs_by_unit_code(tmp_path):
+def test_features_sql_filters_attrs_by_raw_codes(tmp_path):
     con = _duck_spatial()
     path = str(tmp_path / "part.parquet")
+    near, far = "POLYGON((0 0,1 0,1 1,0 1,0 0))", "POLYGON((10 10,11 10,11 11,10 11,10 10))"
     rows = [
-        ("poly", {"MapUnit": " Qal ", "x": 1}, "POLYGON((0 0,1 0,1 1,0 1,0 0))"),
-        ("poly", {"MapUnit": "Qal?", "x": 2}, "POLYGON((0 0,1 0,1 1,0 1,0 0))"),
-        ("poly", {"MapUnit": "Qal", "x": 3}, "POLYGON((10 10,11 10,11 11,10 11,10 10))"),
-        ("poly", {"MapUnit": "Tb", "x": 4}, "POLYGON((0 0,1 0,1 1,0 1,0 0))"),
-        ("poly", {"Other": "Qal", "x": 5}, "POLYGON((0 0,1 0,1 1,0 1,0 0))"),
+        ("poly", {"MapUnit": " Qal\t", "x": 1}, near),
+        ("poly", {"MapUnit": "Qal?", "x": 2}, near),
+        ("poly", {"MapUnit": "Qal", "x": 3}, far),
+        ("poly", {"MapUnit": "Tb", "x": 4}, near),
+        ("poly", {"Other": "Qal", "x": 5}, near),
+        ("poly", {"MapUnit": "Qal/Tb", "x": 6}, near),
+        ("poly", {"MapUnit": 12.0, "x": 7}, near),
+        ("poly", {"MapUnit": "Qal\u00a0", "x": 8}, near),
     ]
     con.execute("CREATE TABLE f (source_layer VARCHAR, attrs VARCHAR, geom GEOMETRY)")
     for layer, attrs, wkt in rows:
@@ -174,11 +304,13 @@ def test_features_sql_filters_attrs_by_unit_code(tmp_path):
                     [layer, json.dumps(attrs), wkt])
     con.execute(f"COPY f TO '{path}' (FORMAT parquet)")
 
-    def xs(bbox, limit=100):
-        sql, params = build_features_sql(path, "MapUnit", "Qal", bbox, False, limit)
+    def xs(codes, bbox=None, limit=100):
+        sql, params = build_features_sql(path, "MapUnit", codes, bbox, limit)
         return sorted(json.loads(a)["x"] for _, a, _ in con.execute(sql, params).fetchall())
 
-    # Trimmed match, 'Qal?' stays distinct (read_dmu.normalize_unit_code).
-    assert xs(None) == [1, 3]
-    assert xs((-1, -1, 2, 2)) == [1]
-    assert len(xs(None, limit=1)) == 1
+    # The raw codes match_feature_codes gives unit Qal.
+    assert xs(["Qal", "Qal?", "Qal/Tb"]) == [1, 2, 3, 6, 8]
+    assert xs(["Qal", "Qal?", "Qal/Tb"], bbox=(-1, -1, 2, 2)) == [1, 2, 6, 8]
+    assert xs(["Tb", "Qal/Tb"]) == [4, 6]
+    assert xs(["12"]) == [7]  # stored as JSON 12.0, recorded as code '12'
+    assert len(xs(["Qal"], limit=1)) == 1
