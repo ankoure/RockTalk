@@ -23,8 +23,14 @@ descriptions inside it can be found without the download (#5). Set
 REMOTE_MANIFEST=0 to turn that off. `remote_zip.py URL --sidecars --out DIR`
 fetches just those members.
 
-`--url-regex REGEX` only claims rows whose URL matches (PostgreSQL `~*`),
-e.g. one publisher's files while another source's queue stays pending.
+`--publisher NAME` only claims files linked from that publisher's records
+(dataset.publisher), so one source can be downloaded while other sources'
+queues are left to their own runs. `--url-regex REGEX` only claims rows
+whose URL matches (PostgreSQL `~*`). Both can be given.
+
+Run:
+    uv run python rocktalk/download_worker.py [--publisher "U.S. Geological Survey"]
+        [--url-regex REGEX]
 """
 
 import argparse
@@ -48,6 +54,7 @@ from rocktalk.arcgis_export import (
     is_layer_url,
     service_layer_urls,
 )
+from rocktalk.resolvers import va_energy_store
 from rocktalk.resolvers.http import session
 from rocktalk.triage import EXPANDED_PREFIX, classify_exception
 
@@ -122,6 +129,17 @@ def _pick_basename(url: str, file_type=None, disposition=None) -> str:
     return (name or "download.bin")[:255]
 
 
+def _open(url: str):
+    """Streamed response for a filereference URL.
+
+    Usually a plain GET. Virginia Energy store files (`...#free-download`,
+    #36) only come back after a form postback in the same session.
+    """
+    if va_energy_store.is_free_download_url(url):
+        return va_energy_store.open_free_download(url, timeout=REQUEST_TIMEOUT)
+    return session().get(url, stream=True, timeout=REQUEST_TIMEOUT, allow_redirects=True)
+
+
 def _stream_to_temp(url: str, max_bytes: int = MAX_DOWNLOAD_BYTES):
     """Download to a temp file. Returns (path, sha256, size, content_disposition).
 
@@ -131,7 +149,7 @@ def _stream_to_temp(url: str, max_bytes: int = MAX_DOWNLOAD_BYTES):
     disposition = None
     tmp = tempfile.NamedTemporaryFile(delete=False)
     try:
-        with session().get(url, stream=True, timeout=REQUEST_TIMEOUT, allow_redirects=True) as r:
+        with _open(url) as r:
             r.raise_for_status()
             disposition = r.headers.get("Content-Disposition")
             declared = _content_length(r.headers)
@@ -160,23 +178,29 @@ def _upload(s3, bucket, key, path):
     s3.upload_file(path, bucket, key)
 
 
-def _claim_next(conn, url_regex=None):
+def _claim_next(conn, publisher=None, url_regex=None):
     row = conn.execute(
         text("""
             UPDATE filereference
                SET status = 'downloading',
                    attempts = attempts + 1
              WHERE id = (
-                 SELECT id FROM filereference
-                  WHERE status = 'pending'
-                    AND (CAST(:url_regex AS TEXT) IS NULL OR url ~* CAST(:url_regex AS TEXT))
-                  ORDER BY created_at
+                 SELECT f.id FROM filereference f
+                  WHERE f.status = 'pending'
+                    AND (CAST(:publisher AS TEXT) IS NULL OR EXISTS (
+                        SELECT 1 FROM page_filereference pf
+                          JOIN link l ON l.destination_page_id = pf.page_id
+                          JOIN dataset d ON d.source_page_id = l.source_page_id
+                         WHERE pf.filereference_id = f.id
+                           AND d.publisher = CAST(:publisher AS TEXT)))
+                    AND (CAST(:url_regex AS TEXT) IS NULL OR f.url ~* CAST(:url_regex AS TEXT))
+                  ORDER BY f.created_at
                   FOR UPDATE SKIP LOCKED
                   LIMIT 1
              )
          RETURNING id, url, source_page_id, attempts, file_type
         """),
-        {"url_regex": url_regex},
+        {"publisher": publisher, "url_regex": url_regex},
     ).fetchone()
     return row
 
@@ -381,9 +405,9 @@ def _handle_arcgis(engine, s3, bucket, row_id, url, page_id, attempts):
             pass
 
 
-def process_one(engine, s3, bucket, url_regex=None):
+def process_one(engine, s3, bucket, publisher=None, url_regex=None):
     with engine.begin() as conn:
-        claim = _claim_next(conn, url_regex)
+        claim = _claim_next(conn, publisher, url_regex)
     if not claim:
         return False
 
@@ -430,10 +454,13 @@ def process_one(engine, s3, bucket, url_regex=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--url-regex", metavar="REGEX",
-                        help="only download files whose URL matches REGEX (case-insensitive)")
-    args = parser.parse_args()
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--publisher", metavar="NAME",
+                    help="only download files linked from this publisher's records "
+                         "(dataset.publisher, e.g. 'U.S. Geological Survey')")
+    ap.add_argument("--url-regex", metavar="REGEX",
+                    help="only download files whose URL matches REGEX (case-insensitive)")
+    args = ap.parse_args()
 
     connection = os.getenv("CONNECTION_STRING")
     bucket = os.getenv("BUCKET_NAME")
@@ -446,7 +473,7 @@ def main():
     engine = create_engine(connection)
 
     processed = 0
-    while process_one(engine, s3, bucket, url_regex=args.url_regex):
+    while process_one(engine, s3, bucket, publisher=args.publisher, url_regex=args.url_regex):
         processed += 1
     log.info("done. processed=%d", processed)
 
