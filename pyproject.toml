@@ -32,6 +32,8 @@ dependencies = [
     # tesseract binary (apt install tesseract-ocr / brew install tesseract).
     "pymupdf>=2.1",
     "anthropic>=2.9.0",
+    # Word 97-2003 .doc units files (Nebraska CSD, csd_units.py)
+    "olefile>=0.47",
 ]
 
 [dependency-groups]
