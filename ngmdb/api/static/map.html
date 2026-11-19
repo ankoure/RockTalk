@@ -18,7 +18,7 @@
     .ds .count { color:#0a6; font-weight:600; }
     .chip { display:inline-block; padding:1px 6px; border-radius:10px; background:#eef; font-size:11px; margin-right:4px; }
     select { padding:4px; }
-    .empty { color:#888; }
+    .empty { color:#666; }
     #q { padding:5px; width:220px; font:inherit; }
     .unit { border:1px solid #ddd; border-radius:4px; padding:8px; margin-bottom:8px; background:#fff; cursor:pointer; }
     .unit:hover, .unit.active { border-color:#e67700; }
@@ -31,6 +31,7 @@
     .badge.derived { background:#e67700; }
     .badge.machine { background:#c92a2a; }
     label.opt { font-size:12px; margin-left:4px; }
+    .basemap-ctrl select { border:0; background:#fff; padding:5px 6px; font:inherit; font-size:12px; cursor:pointer; }
   </style>
 </head>
 <body>
@@ -59,12 +60,68 @@
 
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script>
+    // Keyless basemaps: OpenFreeMap vector styles plus raster tile services
+    // wrapped as minimal styles. (CARTO now needs an API key.)
+    const BG = { id:'bg', type:'background', paint:{ 'background-color':'#eef0f2' } };
+    const raster = (tiles, maxzoom, attribution) => ({ version:8,
+      sources:{ basemap:{ type:'raster', tiles, tileSize:256, maxzoom, attribution } },
+      layers:[ BG, { id:'basemap', type:'raster', source:'basemap' } ] });
+    const NATMAP = (svc) => [`https://basemap.nationalmap.gov/arcgis/rest/services/${svc}/MapServer/tile/{z}/{y}/{x}`];
+    const OSM_ATTR = '© <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors';
+    const USGS_ATTR = '<a href="https://www.usgs.gov/programs/national-geospatial-program/national-map" target="_blank">USGS The National Map</a>';
+    const BASEMAPS = {
+      positron:     { label:'Light',              style:'https://tiles.openfreemap.org/styles/positron' },
+      liberty:      { label:'Streets',            style:'https://tiles.openfreemap.org/styles/liberty' },
+      osm:          { label:'OpenStreetMap',      style:raster(['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], 19, OSM_ATTR) },
+      usgs_topo:    { label:'USGS Topo',          style:raster(NATMAP('USGSTopo'), 16, USGS_ATTR) },
+      usgs_imagery: { label:'USGS Imagery',       style:raster(NATMAP('USGSImageryOnly'), 16, USGS_ATTR) },
+      usgs_relief:  { label:'USGS Shaded Relief', style:raster(NATMAP('USGSShadedReliefOnly'), 16, USGS_ATTR) },
+      opentopo:     { label:'OpenTopoMap',        style:raster(['https://tile.opentopomap.org/{z}/{x}/{y}.png'], 17,
+                      `${OSM_ATTR}, SRTM | © <a href="https://opentopomap.org" target="_blank">OpenTopoMap</a> (CC-BY-SA)`) },
+      none:         { label:'None',               style:{ version:8, sources:{}, layers:[ BG ] } },
+    };
+    const BASEMAP_KEY = 'ngmdb.basemap';
+    let basemap = 'positron';
+    try { const saved = localStorage.getItem(BASEMAP_KEY); if (saved in BASEMAPS) basemap = saved; } catch (e) {}
+
     const map = new maplibregl.Map({
       container: 'map',
-      style: 'https://demotiles.maplibre.org/style.json',
+      style: BASEMAPS[basemap].style,
       center: [-98, 39],
       zoom: 3,
     });
+
+    // setStyle() replaces every source and layer, so carry the bbox/result/hit
+    // overlays (with their current data) over on top of the new basemap.
+    function keepOverlays(prev, next) {
+      if (!prev) return next;
+      const ours = new Set([BOX_SRC, RESULT_SRC, HIT_SRC]);
+      const sources = { ...next.sources };
+      for (const id of ours) if (prev.sources[id]) sources[id] = prev.sources[id];
+      return { ...next, sources, layers:[ ...next.layers, ...prev.layers.filter(l => ours.has(l.source)) ] };
+    }
+
+    function setBasemap(id) {
+      basemap = id;
+      map.setStyle(BASEMAPS[id].style, { transformStyle: keepOverlays });
+      try { localStorage.setItem(BASEMAP_KEY, id); } catch (e) {}
+    }
+
+    class BasemapControl {
+      onAdd() {
+        this.el = document.createElement('div');
+        this.el.className = 'maplibregl-ctrl maplibregl-ctrl-group basemap-ctrl';
+        const sel = document.createElement('select');
+        sel.title = 'Basemap';
+        sel.setAttribute('aria-label', 'Basemap');
+        for (const [id, b] of Object.entries(BASEMAPS)) sel.add(new Option(b.label, id));
+        sel.value = basemap;
+        sel.onchange = () => setBasemap(sel.value);
+        this.el.appendChild(sel);
+        return this.el;
+      }
+      onRemove() { this.el.remove(); }
+    }
 
     // Lightweight drag-to-draw-rectangle (avoids pulling in a draw library).
     let start = null;
@@ -89,6 +146,9 @@
     const unitFeatures = new Map();   // unit id -> GeoJSON features
 
     map.on('load', () => {
+      // Added on load so the first switch always has overlays to carry over.
+      map.addControl(new BasemapControl(), 'top-right');
+
       map.addSource(BOX_SRC, { type:'geojson', data:{type:'FeatureCollection', features:[]} });
       map.addLayer({ id:BOX_LAYER, type:'line', source:BOX_SRC,
         paint:{ 'line-color':'#d33', 'line-width':2, 'line-dasharray':[2,2] } });
