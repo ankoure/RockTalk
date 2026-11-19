@@ -23,9 +23,8 @@ rest. Private, unknown, or empty collections raise
 import re
 from urllib.parse import quote, urlparse
 
-import requests
-
 from rocktalk.resolvers.base import FileCandidate, Resolver
+from rocktalk.resolvers.http import session
 
 
 API = "https://data.azgs.arizona.edu/api/v1"
@@ -80,7 +79,7 @@ class AZLibraryResolver(Resolver):
         if coll_id is None:
             return
 
-        r = requests.get(f"{API}/metadata/{quote(coll_id, safe='')}", timeout=_TIMEOUT)
+        r = session().get(f"{API}/metadata/{quote(coll_id, safe='')}", timeout=_TIMEOUT)
         if r.status_code == 404:
             raise AZLibraryItemUnavailable(f"collection {coll_id} not found (HTTP 404)")
         r.raise_for_status()

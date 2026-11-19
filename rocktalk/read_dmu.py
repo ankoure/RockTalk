@@ -1,13 +1,14 @@
 """Read a unit description / lookup table into canonical map_unit rows.
 
 Handles the GeMS / NCGMP09 ``DescriptionOfMapUnits`` (from a geodatabase,
-a GeMS "-open" CSV export, or a standalone DBF), NPS GRI ``<park>unit`` and
-UGS ``*_GeoUnitsAttributes.csv``. Column names are mapped through the
-family's crosswalk in :mod:`detect_schema`.
+a GeMS "-open" CSV export, or a standalone DBF) and NPS GRI ``<park>unit``.
+Column names are mapped through the family's crosswalk in
+:mod:`detect_schema`.
 
-Families with no unit table (MBMG, SDGS, DOGAMI legacy, USGS ARC/INFO) carry
-unit text on the polygons; :func:`units_from_attributes` collapses those to
-one row per distinct unit code (``description_source='attribute'``).
+Families with no unit table (UGS, MBMG, SDGS, DOGAMI legacy, USGS ARC/INFO)
+carry unit text on the polygons; :func:`units_from_attributes` collapses
+those to one row per distinct unit code (``description_source='attribute'``).
+UGS lookup tables are read by the sidecar search (sidecars.py).
 
 Every source row becomes a map_unit row, including DMU heading rows
 (``ParagraphStyle`` = ``Heading...``, no ``MapUnit``), so the row count
@@ -114,8 +115,9 @@ def map_rows(df: pd.DataFrame, family: Family, columns: dict | None = None) -> l
     for rec in df.to_dict(orient="records"):
         out = {c: None for c in CANONICAL_COLUMNS}
         for canon, srcs in resolved.items():
-            vals = [_clean(rec.get(c)) for c in srcs]
-            vals = [v for v in vals if v]
+            # Repeats add nothing: MBMG's MapUnitAgeMin = MapUnitAgeMax for
+            # most units ('Late Cretaceous; Late Cretaceous').
+            vals = list(dict.fromkeys(v for v in (_clean(rec.get(c)) for c in srcs) if v))
             out[canon] = "; ".join(vals) if vals else None
         if all(out[c] is None for c in CANONICAL_COLUMNS):
             continue  # fully blank row
