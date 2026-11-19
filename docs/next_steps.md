@@ -51,6 +51,21 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 
 Layer selection without a detected schema family (#87): only polygon layers qualify, reference layers (PLS grids, well data, cross sections, link hotspots, annotation, labels, and cultural/hydrographic layers without a geology name) are never chosen, and the layer name ranks ahead of the container kind: surficial geology > other geology / aquifer units > generic polygon > anything else (derived maps such as depth to bedrock, bedrock topography and sand models count as "anything else"). Then gdb > gpkg > loose shapefiles > e00, then polygon count.
 
+### Florida Geological Survey statewide map (#25)
+
+All 69 FGS records have downloaded files via `match_fgs_catalog.py`. Only Map Series 146 (NGMDB 54101, the 2001 state geologic map) has GIS: the ArcGIS layer `FGS_PUBLIC/MapServer/6`, 37 polygons. Its first export failed with HTTP 500 because the server cannot build all 37 full-resolution polygons in one query. `export_layer_geojson` now halves a page on 5xx or a timeout. The other 68 records (county maps OFMS 3–68 and RI 123) are archetype C. Their PDFs are vector drawings with no text layer, so their unit text would need OCR (#6).
+
+- [ ] Re-queue the layer and the dataset. The download and ingest workers then pick them up with the rest of their queues:
+  ```sql
+  UPDATE filereference SET status = 'pending', attempts = 0, failure_status = NULL, last_error = NULL
+   WHERE url = 'https://ca.dep.state.fl.us/arcgis/rest/services/OpenData/FGS_PUBLIC/MapServer/6';
+  UPDATE dataset SET status = 'pending', attempts = 0, last_error = NULL
+   WHERE source_url = 'https://ngmdb.usgs.gov/Prodesc/proddesc_54101.htm';
+  ```
+- [ ] `download_worker.py`, then `ingest_features.py`. Expect schema family `fgs`, 37 features and 37 `attribute` units. Those units carry the code, name, age and the LITHOLOGY rock list (as `geomaterial`), and no description.
+- [ ] `uv run python rocktalk/extract_fgs_ofr80.py` (use `--dry-run` first). It writes 37 `pdf_text` rows from Open-File Report 80, the map's companion text. Then run `harmonize_units.py run`.
+- [ ] Coverage counts these descriptions only after migration 018 (#41) lets described rows win `map_unit_best`. Until then the undescribed `attribute` rows rank first. With 018 applied, a local dry run gives 37/37 codes described.
+
 ### Known risks in the ingester that will surface here
 
 - **geopandas `to_parquet` geom encoding**: the API assumes `geom` is queryable by DuckDB spatial directly. If geopandas writes WKB, the API's `ST_Intersects(geom, ...)` needs `ST_GeomFromWKB(geom)`. Check first query; adjust `rocktalk/api/main.py:_features_for` if needed.
