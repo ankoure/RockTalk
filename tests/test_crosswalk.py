@@ -31,7 +31,7 @@ def _csv(name: str) -> pd.DataFrame:
 def test_every_family_has_a_crosswalk_and_fixture():
     assert {f.name for f in ds.FAMILIES} >= {
         "gems", "ncgmp09", "usgs_arcinfo", "nps_gri", "ugs", "mbmg", "lgs", "sdgs",
-        "dogami_legacy", "fgs",
+        "dogami_legacy", "fgs", "cgs_geo_poly",
     }
     for fam in ds.FAMILIES:
         cols = fam.columns or fam.attribute_columns
@@ -47,6 +47,10 @@ def test_crosswalk_rows_registry_shape():
     assert by[("gems", "Description")]["canonical_column"] == "description"
     assert by[("gems", "Description")]["description_source"] == "gems_dmu"
     assert by[("ugs", "Genesis")]["canonical_column"] == "geomaterial"
+    # UGS maps its lookup table (found as a sidecar) and its polygons.
+    ugs = {(r["source_kind"], r["source_column"]): r for r in rows if r["schema_family"] == "ugs"}
+    assert ugs[("unit_table", "Description")]["description_source"] == "lookup_table"
+    assert ugs[("polygon", "Descriptio")]["description_source"] == "attribute"
     assert by[("dogami_legacy", "UNIT_DESCR")]["description_source"] == "attribute"
     assert by[("dogami_legacy", "UNIT_DESCR")]["source_kind"] == "polygon"
     assert {r["schema_family"] for r in rows} == {f.name for f in ds.FAMILIES}
@@ -100,6 +104,19 @@ def test_ugs_fixture_keeps_full_description():
     assert rows[-1]["geomaterial"] == "sandstone; shale"   # empty Genesis dropped
 
 
+def test_isgs_gmdm_elgin_legend_fixture():
+    df = _csv("isgs_gmdm_Geo_Unit_Legend_Tb.csv")
+    rows = read_dmu.map_rows(df, ds.FAMILY_BY_NAME["isgs_gmdm"])
+    assert [r["unit_code_norm"] for r in rows] == ["c", "h", "h(w)", "water", "dg/h"]
+    h = rows[1]
+    assert h["name"] == "Henry Formation"
+    assert h["age_text"].startswith("WISCONSIN EPISODE")
+    # Lithology (GUMatDesc) then interpretation (GUInterp), both kept whole.
+    assert h["description"] == f"{df.loc[1, 'GUMatDesc'].strip()}; {df.loc[1, 'GUInterp'].strip()}"
+    water = rows[3]
+    assert (water["name"], water["description"], water["age_text"]) == ("Water", None, None)
+
+
 # ---------------------------------------------------------------------------
 # Polygon-attribute families
 # ---------------------------------------------------------------------------
@@ -114,6 +131,19 @@ def test_mbmg_fixture_collapses_polygons_per_unit():
     assert qal["description"].startswith("Gravel, sand and silt")
     assert qal["description_source"] == "attribute"
     assert qal["source_locator"] == {"layer": "MapUnitPolys", "column": "MapUnit", "polygons": 2}
+
+
+def test_ugs_magna_polygon_fixture():
+    units = read_dmu.units_from_attributes(
+        _csv("ugs_Magna_GeologicUnits.csv"), ds.FAMILY_BY_NAME["ugs"], "M216DM_Magna_GeologicUnits")
+    assert [u["unit_code_norm"] for u in units] == ["Qft", "Qf", "Qly", "Qlay"]
+    qf = units[1]
+    assert (qf["name"], qf["age_text"], qf["geomaterial"]) == (
+        "Artificial fill", "Quaternary", "Engineered fill")   # Compositio; Genesis blank
+    assert qf["description"].startswith("Engineered fill used in the road construction")
+    assert len(qf["description"]) == 254                      # the shapefile's cut
+    assert qf["description_source"] == "attribute"
+    assert qf["source_locator"]["polygons"] == 2
 
 
 def test_lgs_ball_fixture():
@@ -145,6 +175,98 @@ def test_lgs_ball_fixture():
 def test_lgs_layer_name_pattern(name, hit):
     fam = ds.FAMILY_BY_NAME["lgs"]
     assert bool(fam.polygon.match(ds.normalize_name(name))) is hit
+def test_mbmg_gdb_names_and_age_range():
+    # The gdb spells out what the shapefile cuts to 10 characters.
+    units = read_dmu.units_from_attributes(
+        _csv("mbmg_belt_legacy_MapUnitPolys.csv"), ds.FAMILY_BY_NAME["mbmg"], "MapUnitPolys")
+    by = {u["unit_code_raw"]: u for u in units}
+    assert list(by) == ["Qal", "Qaf", "Kmk", "*Mab", "p_gg"]
+    assert by["Qal"]["name"] == "Alluvium"
+    assert by["Qal"]["age_text"] == "Holocene; Pleistocene"
+    # Min = Max is not repeated; MapUnitAgeDisplay ('2', '56') is not read.
+    assert by["Kmk"]["age_text"] == "Late Cretaceous"
+    assert by["p_gg"]["age_text"] == "Precambrian"
+    assert all(u["description"] is None for u in units)   # MapUnitDesc is empty
+
+
+def test_mbmg_arcinfo_codes_from_mbmg_code():
+    units = read_dmu.units_from_attributes(
+        _csv("mbmg_arcinfo_paradise_valley_PAL.csv"), ds.FAMILY_BY_NAME["mbmg_arcinfo"], "PAL")
+    # MBMG_CODE, not the compiler's POLYCODE ('Qyh' is 'Thr' in the report).
+    assert [u["unit_code_raw"] for u in units] == ["Qal", "Thr", "&Ma", "J@s", "^s"]
+    assert all(u["name"] is None and u["description"] is None for u in units)
+
+
+def test_mbmg_code_glyph_conventions():
+    # The gdbs use the GeoAge keyboard map, the ArcInfo coverages MBMG's own:
+    # '^' is Triassic in one and Cambrian in the other.
+    from unit_codes import expand_glyphs
+    gdb, e00 = ds.FAMILY_BY_NAME["mbmg"], ds.FAMILY_BY_NAME["mbmg_arcinfo"]
+    assert [expand_glyphs(c, gdb.code_glyphs) for c in ("*Mab", "p_gg", "J^ed")] == \
+        ["IPMab", "pCgg", "JTRed"]
+    assert [expand_glyphs(c, e00.code_glyphs) for c in ("&Ma", "J@s", "^s")] == \
+        ["IPMa", "JTRs", "Cs"]
+
+
+def _pal_group(path: str, fields: tuple[str, ...], count: int) -> ds.Group:
+    p = Path(path)
+    return ds.Group("e00", p, [
+        ds.Layer(p, "ARC", "ARC", "Line String"),
+        ds.Layer(p, "LAB", "LAB", "Point"),
+        ds.Layer(p, "PAL", "PAL", "Polygon", fields=fields, feature_count=count),
+    ])
+
+
+def test_mbmg_arcinfo_family_picks_contacts_over_overlay_regions():
+    pat = ("ArcIds", "AREA", "PERIMETER", "CONTACTS#", "CONTACTS-ID", "POLYCODE", "MBMG_CODE")
+    contacts = _pal_group("contacts.e00", pat, 695)
+    # geol_regions: mines, clinker and alteration overlays, also coded MBMG_CODE
+    regions = _pal_group("geol_regions.e00", ("ArcIds", "AREA", "PERIMETER",
+                                              "GEOL_REGIONS#", "GEOL_REGIONS-ID", "MBMG_CODE"), 4)
+    assert ds.detect_family(contacts).name == "mbmg_arcinfo"
+    assert ds.detect_family(regions) is None
+    sel = ds.select([regions, contacts])
+    assert sel.group is contacts and sel.family.name == "mbmg_arcinfo"
+    # USGS coverages (PTYPE) keep their own family.
+    usgs = _pal_group("cudd.e00", ("ArcIds", "AREA", "PERIMETER", "CUDD#", "CUDD-ID", "PTYPE"), 9)
+    assert ds.detect_family(usgs).name == "usgs_arcinfo"
+
+
+def test_mbmg_silver_bow_reads_the_contacts_coverage():
+    # MBMG 585 (Silver Bow geohazards): binary coverages (contacts, the
+    # geol_regions overlays, landslides) plus loose shapefiles: gen_geol, an
+    # 8-class generalisation, and landslides.shp, the landslides coverage's
+    # export, whose items (POLYCODE, MBMG_CODE) match the contacts PAT too.
+    # The CNT count (2251 - 1) tells landslides.shp (244) is no copy of it.
+    def cov(name, items, count):
+        p = Path(name)
+        return ds.Group("coverage", p, [
+            ds.Layer(p, "CNT", "CNT", "Point", feature_count=count + 1),
+            ds.Layer(p, "PAL", "PAL", "Polygon", feature_count=count,
+                     fields=("ArcIds", "AREA", "PERIMETER", f"{name.upper()}#",
+                             f"{name.upper()}-ID", *items)),
+        ])
+    contacts = cov("contacts", ("POLYCODE", "MBMG_CODE", "BEDROCK_CODE"), 2250)
+    regions = cov("geol_regions", ("POLYCODE", "MBMG_CODE"), 4)
+    slides = cov("landslides", ("POLYCODE", "MBMG_CODE", "BEDROCK_CODE", "TYPE"), 244)
+    loose = ds.Group("loose", Path("."), [
+        ds.Layer(Path("gen_geol.shp"), None, "gen_geol", "Polygon",
+                 fields=("AREA", "PERIMETER", "CONTACTS_D", "CONTACTS_1", "BEDROCK_CO"),
+                 feature_count=965),
+        ds.Layer(Path("landslides.shp"), None, "landslides", "Polygon",
+                 fields=("AREA", "PERIMETER", "LANDSLIDES", "LANDSLID_1", "POLYCODE",
+                         "MBMG_CODE", "BEDROCK_CO", "TYPE"), feature_count=244),
+    ])
+    assert [ds.detect_family(g) for g in (regions, slides, loose)] == [None, None, None]
+    sel = ds.select([regions, slides, contacts, loose])
+    assert sel.group is contacts and sel.family.name == "mbmg_arcinfo"
+
+
+def test_arcinfo_pal_count_comes_from_cnt():
+    layers = [ds.Layer(Path("c"), "CNT", "CNT", "Point", feature_count=2251),
+              ds.Layer(Path("c"), "PAL", "PAL", "Polygon")]
+    ds._count_arcinfo_polygons(layers)
+    assert layers[1].feature_count == 2250   # less the universe polygon
 
 
 def test_sdgs_jolly_fixture():
@@ -174,6 +296,16 @@ def test_usgs_arcinfo_fixture_codes_only():
     assert [u["unit_code_norm"] for u in units] == ["Qal", "Qls", "Tv", "Kg"]
     assert units[0]["source_locator"]["polygons"] == 2
     assert all(u["name"] is None for u in units)
+
+
+def test_cgs_geo_poly_sr217_fixture():
+    units = read_dmu.units_from_attributes(
+        _csv("cgs_geo_poly_sr217_geo_poly.csv"), ds.FAMILY_BY_NAME["cgs_geo_poly"], "geo_poly")
+    assert [u["unit_code_norm"] for u in units] == ["Tsh", "Qa", "Qoa", "Tss"]
+    assert units[0]["source_locator"]["polygons"] == 2
+    assert units[1]["name"] == "Alluvial Valley Deposits"
+    # The source map's own unit (source_ptype / source_name) stays in attrs.
+    assert units[3]["name"] == "Coarse-grained Tertiary age formations of sedimentary origin"
 
 
 def test_vt_surficial_lithcode_fixture():
@@ -310,6 +442,8 @@ def _layer_from_fixture(csv_name: str, dest: Path, layer: str | None) -> Path:
     ("mbmg_MapUnitPolys.csv", "MapUnitPolys.shp", None, "mbmg", 4),
     ("lgs_Ball_Surface_Geology.csv", "Ball Surface Geology.shp", None, "lgs", 5),
     ("usgs_arcinfo_cudd_polygons.csv", "cudd_polygons.shp", None, "usgs_arcinfo", 4),
+    ("cgs_geo_poly_sr217_geo_poly.csv", "socal_Q_surficial_deposits.gdb", "geo_poly",
+     "cgs_geo_poly", 4),
     ("vt_surficial_PicoPeak_contact.csv", "contact.shp", None, "vt_surficial", 4),
     ("usgs_qga_geopoly.csv", "geopoly.shp", None, "usgs_qga", 5),
 ])
@@ -323,6 +457,33 @@ def test_ingest_attribute_family_produces_attribute_units(
     assert len(res.units) == n_units
     assert {u["description_source"] for u in res.units} == {"attribute"}
     assert res.units[0]["source_locator"]["container"] == container
+
+
+def test_cgs_geo_poly_long_ptype_still_finds_the_dmu_sidecar(tmp_path):
+    """RGM-2 Oceanside: PTYPE holds offshore feature labels over 32 characters.
+    The family names PTYPE as the unit column, so the DMU sidecar still matches."""
+    codes = ["Qya", "Qoa", "Kgd", "Tsa", "area of acoustic anomaly, offshore", "Qya"]
+    d = tmp_path / "pub"
+    (d / "Shapefiles").mkdir(parents=True)
+    geoms = [box(500_000 + i * 10, 4_500_000, 500_009 + i * 10, 4_500_009) for i in range(len(codes))]
+    gpd.GeoDataFrame({"PTYPE": codes}, geometry=geoms, crs=26911).to_file(
+        d / "Shapefiles" / "Oceanside_geo_poly.shp")
+    pd.DataFrame({
+        "PTYPE": ["Qya", "Qoa", "Kgd", "Tsa"],
+        "NAME": ["Young alluvial flood-plain deposits", "Old alluvial flood-plain deposits",
+                 "Granodiorite, undivided", "Santiago Formation"],
+        "AGE": ["Holocene", "late Pleistocene", "Cretaceous", "middle Eocene"],
+        "DESCRIPTION": ["Sand and gravel.", "Reddish-brown sand.", "Biotite granodiorite.",
+                        "Sandstone and conglomerate."],
+    }).to_csv(d / "Shapefiles" / "Oceanside_DMU_Table.csv", index=False)
+
+    res = ing.ingest_local([d])
+    assert res.selection.family.name == "cgs_geo_poly"
+    assert res.unit_column == "PTYPE"
+    [sc] = [s for s in res.sidecars if s.description_source == "lookup_table"]
+    assert sc.path == "Shapefiles/Oceanside_DMU_Table.csv"
+    assert sc.coverage == pytest.approx(4 / 5)
+    assert next(u for u in sc.units if u["unit_code_norm"] == "Tsa")["age_text"] == "middle Eocene"
 
 
 def test_ingest_fgs_arcgis_export_with_mixed_polygon_types(tmp_path):
@@ -364,6 +525,46 @@ def test_downloaded_arcgis_layer_export_is_not_a_document():
            "url": "https://ca.dep.state.fl.us/arcgis/rest/services/OpenData/FGS_PUBLIC/MapServer/6"}
     assert not ing._is_document(ref)
     assert ing._is_document({"file_type": "pdf", "url": "https://x/OFR80.pdf"})
+def test_mbmg_bundle_reads_the_gdb_not_the_shapefile_export(tmp_path):
+    # MBMG GIS Data Bundle: <quad>_legacy.gdb next to a Shapefile/ export.
+    d = tmp_path / "MBMG450_Belt"
+    (d / "Shapefile").mkdir(parents=True)
+    _layer_from_fixture("mbmg_belt_legacy_MapUnitPolys.csv", d / "belt_legacy.gdb", "MapUnitPolys")
+    _layer_from_fixture("mbmg_MapUnitPolys.csv", d / "Shapefile" / "MapUnitPolys.shp", None)
+    res = ing.ingest_local([d])
+    assert res.selection.group.kind == "gdb"
+    assert res.selection.family.name == "mbmg"
+    assert res.unit_column == "MapUnit"
+    qal = next(u for u in res.units if u["unit_code_norm"] == "Qal")
+    assert qal["source_locator"]["container"] == "belt_legacy.gdb"
+    assert qal["age_text"] == "Holocene; Pleistocene"
+
+
+def test_ingest_isgs_gmdm_reads_legend_table(tmp_path):
+    """A GMDM .mdb as ogr2ogr converts it: Geo_Unit_Py + Geo_Unit_Legend_Tb
+    (+ annotation polygons that must not be picked)."""
+    legend = _csv("isgs_gmdm_Geo_Unit_Legend_Tb.csv")
+    gpkg = tmp_path / "IGQElginSG_pgeo.gpkg"
+    codes = ["h", "h", "c", "dg/h", "water"]
+    polys = gpd.GeoDataFrame(
+        {"GUAbbrev": codes, "GULabel": codes},
+        geometry=[box(-88.3 + i * 0.001, 42.0, -88.299 + i * 0.001, 42.001)
+                  for i in range(len(codes))],
+        crs=4269)
+    pyogrio.write_dataframe(polys, gpkg, layer="Geo_Unit_Py")
+    anno = polys.iloc[:1].assign(TextString="h")
+    pyogrio.write_dataframe(anno, gpkg, layer="Geo_Unit_PyAnno")
+    pyogrio.write_dataframe(legend, gpkg, layer="Geo_Unit_Legend_Tb")
+
+    res = ing.ingest_local([gpkg])
+    assert res.selection.family.name == "isgs_gmdm"
+    assert res.selection.polygon.name == "Geo_Unit_Py"
+    assert res.unit_column == "GUAbbrev"
+    assert len(res.units) == 5
+    assert {u["source_locator"]["table"] for u in res.units} == {"Geo_Unit_Legend_Tb"}
+    cov = ing.local_coverage(res)
+    assert (cov["codes_in_features"], cov["codes_matched"]) == (4, 4)
+    assert cov["codes_with_description"] == 3     # water has none
 
 
 class _RecordingConn:

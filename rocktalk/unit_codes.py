@@ -33,6 +33,7 @@ No unit code starts with that punctuation, and attribute columns copied from
 GeoAge-typed labels are common (Maryland GS ``MapUnitAbbrev``, ``ANNO_LABEL``).
 :func:`font_glyph_map` picks the map for a PDF font, including Maryland GS's
 ``AGES`` font, where ``\\`` is the Cambrian symbol too.
+Illinois SGS sheets use StratagemAge (``STRATAGEM_AGE_FONT_MAP``).
 
 Run ``python rocktalk/unit_codes.py 'Qal?' 'Q₁/Tb'`` to see how codes normalise.
 """
@@ -77,6 +78,17 @@ GEOAGE_FONT_RE = re.compile(r"geoage|geoafa", re.I)
 AGES_FONT_RE = re.compile(r"(?:^|\+)a*ages", re.I)
 AGES_FONT_MAP: dict[str, str] = {**GEOAGE_FONT_MAP, "\\": "C"}
 
+# StratagemAge: the age-symbol font on Illinois SGS map sheets (#23). Only
+# glyphs whose meaning the sheets themselves show are listed: '&' boxes the
+# "Pennsylvanian bedrock" unit (Highland-SG, Marion-SG; '&cm' is "Carbondale
+# and Modesto Formations" on Chillicothe-SG), and '|' the near-surface
+# Mississippian/Pennsylvanian bedrock on Columbia-SG.
+STRATAGEM_AGE_FONT_MAP: dict[str, str] = {
+    "&": "IP",   # Pennsylvanian
+    "|": "Pz",   # Paleozoic
+}
+STRATAGEM_FONT_RE = re.compile(r"stratagem", re.I)
+
 
 def font_glyph_map(font: str) -> dict[str, str] | None:
     """Glyph map for text in PDF font ``font``, or None for ordinary fonts."""
@@ -84,13 +96,39 @@ def font_glyph_map(font: str) -> dict[str, str] | None:
         return GEOAGE_FONT_MAP
     if AGES_FONT_RE.search(font or ""):
         return AGES_FONT_MAP
+    if STRATAGEM_FONT_RE.search(font or ""):
+        return STRATAGEM_AGE_FONT_MAP
     return None
+
+
+# Montana BMG's pre-GeMS ArcInfo coverages use their own three stand-ins,
+# stated in every archive's readme ("^ = Cambrian, & = Pennsylvanian,
+# @ = Triassic"). '^' is Cambrian here but Triassic in GeoAge, so a family
+# says which convention its codes are typed in (detect_schema.Family.
+# code_glyphs), and extract_pdf_dmu.py matches the expanded code a PDF prints
+# against the GIS code. The stored norm is not family-aware: the leading-
+# glyph default above still makes '^s' 'TRs', on features and map_unit alike.
+MBMG_ARCINFO_GLYPHS: dict[str, str] = {
+    "^": "C",    # Cambrian
+    "&": "IP",   # Pennsylvanian
+    "@": "TR",   # Triassic
+}
+
+
+def expand_glyphs(code: str, glyphs: dict[str, str]) -> str:
+    """``code`` with each stand-in character replaced by its age prefix."""
+    return "".join(glyphs.get(ch, ch) for ch in code)
+
 
 # Unicode age letters and prime-like marks seen in ordinary fonts.
 _CHAR_MAP: dict[str, str] = {
     "Ꞓ": "C",    # Ꞓ  C with bar (Cambrian; pꞒ = Precambrian)
     "ꞓ": "c",    # ꞓ
     "Ʀ": "TR",   # Ʀ  (Triassic)
+    # KGS DASC historical county geology shapefiles store the Pennsylvanian
+    # symbol as byte 0x99 ("\x99dl" = IPdl); read as cp1252 it is "™".
+    "\x99": "IP",
+    "™": "IP",
     "′": "'",    # ′ prime
     "’": "'",    # ’
     "‘": "'",    # ‘
@@ -174,7 +212,7 @@ def parse_unit_code(raw, *, font_map: dict[str, str] | None = None) -> UnitCode 
     raw_s = str(raw)
     s = raw_s
     if font_map:
-        s = "".join(font_map.get(ch, ch) for ch in s)
+        s = expand_glyphs(s, font_map)
     s = s.translate(_CHAR_TABLE)
     s = unicodedata.normalize("NFKC", s).translate(_CHAR_TABLE)
     s = re.sub(r"\s+", " ", s).strip()

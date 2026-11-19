@@ -23,10 +23,11 @@ Three pages list CGS geologic map publications with their files:
 * `cgs/publications/gmc`: the Geologic Map of California, `GDM_002-…`.
 
 Many links point at `filerequest.conservation.ca.gov/?q=<file>`. That
-host is a search form, and its "Request Files" step asks for an email
-address and mails the file ("must be emailed until it is updated to ADA
-standards"), so those files cannot be fetched automatically. See
-`is_email_gated`.
+host is a search form over CGS's file store, and its "Request Files"
+step asks for a name and email address and mails the file ("must be
+emailed until it is updated to ADA standards"). That holds for zips as
+well as PDFs (checked 2026-11-19), so those files cannot be fetched
+automatically. See `is_email_gated`.
 """
 
 import re
@@ -57,6 +58,8 @@ class CgsEntry:
     files: list = field(default_factory=list)
     # Normalised names the entry can be matched by (link text, file name).
     aliases: set = field(default_factory=set)
+    # Recorded on every catalog_match row for this entry.
+    note: str | None = None
 
 
 def is_email_gated(url: str) -> bool:

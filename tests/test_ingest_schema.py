@@ -239,10 +239,118 @@ def test_ugs_lookup_csv_and_geologic_units_layer(tmp_path):
     res = ing.ingest_local([d])
     assert res.selection.family.name == "ugs"
     assert res.selection.polygon.name == "Antelope_GeologicUnits"
-    assert res.selection.family.description_source == "lookup_table"
-    qal = next(u for u in res.units if u["unit_code_norm"] == "Qal")
+    assert res.selection.unit_table is None and res.unit_column == "UnitSymbol"
+    # The lookup table is found as a sidecar, and its rows beat the polygons'.
+    (sc,) = res.sidecars
+    assert (sc.description_source, sc.path) == ("lookup_table", "Antelope_GeoUnitsAttributes.csv")
+    qal = next(u for u in ing.local_units(res) if u["unit_code_norm"] == "Qal")
     assert qal["geomaterial"] == "sand; fluvial"
     assert len(qal["description"]) == len("long " * 100) - 1  # stripped, not truncated
+    assert ing.local_coverage(res)["description_rate"] == 1.0
+
+
+def test_ugs_gdb_polygons_and_a_bannered_lookup_csv_outside_it(tmp_path):
+    # M-127DR / OFR-698DR layout: the gdb holds <Map>_GeologicUnits with the
+    # whole Description, next to an annotation layer with more features; the
+    # shapefile copy cuts Description at 254; the lookup CSV sits outside the
+    # gdb, under a title banner, with bare-CR line endings.
+    d = tmp_path / "ofr"
+    (d / "shapefiles").mkdir(parents=True)
+    attrs = dict(UnitSymbol=["Qal", "Tb", "Qal"], UnitName=["Alluvium", "Basalt", "Alluvium"],
+                 Age_Strat=["Holocene", "Miocene", "Holocene"],
+                 Description=["Sand. " * 60, "Dark lava.", "Sand. " * 60])
+    _gdb(d / "Map.gdb", {"Map_GeologicUnits": _polys(3, **attrs),
+                         "Map_GeologicUnits_labels": _polys(9, TextString=list("abcdefghi"))})
+    pyogrio.write_dataframe(_polys(3, **attrs), d / "shapefiles" / "Map_GeologicUnits.shp")
+    (d / "Map_GIS Map attributes.csv").write_bytes(
+        b"Geologic map of somewhere,,,\r,,,\rUnitSymbol,UnitName,AgeStrat,Description\r"
+        b'Qal,Alluvium,Holocene,"Sand, gravel. The whole text."\rTb,Basalt,Miocene,Dark lava flows.\r')
+
+    res = ing.ingest_local([d])
+    sel = res.selection
+    assert (sel.family.name, sel.group.kind, sel.polygon.name) == ("ugs", "gdb", "Map_GeologicUnits")
+    attr = {u["unit_code_norm"]: u for u in res.units}
+    assert attr["Qal"]["description_source"] == "attribute"
+    assert len(attr["Qal"]["description"]) > 254        # the gdb's text, uncut
+    (sc,) = [s for s in res.sidecars if s.description_source == "lookup_table"]
+    assert (sc.path, sc.coverage) == ("Map_GIS Map attributes.csv", 1.0)
+    best = {u["unit_code_norm"]: u for u in reversed(ing.local_units(res))}  # first wins
+    assert best["Qal"]["description"] == "Sand, gravel. The whole text."
+    assert best["Tb"]["age_text"] == "Miocene"
+
+
+def test_ugs_legacy_geounits_without_descriptions(tmp_path):
+    # 30'x60' maps digitized from older plates: geounits.shp with upper-case
+    # UNITSYMBOL / UNITNAME / AGE and no description (that is in the booklet).
+    d = tmp_path / "nephi"
+    d.mkdir()
+    pyogrio.write_dataframe(_polys(3, UNITSYMBOL=["Qd", "QTcf", "Qd"],
+                                   UNITNAME=["Dune sand", "Coalesced fans", "Dune sand"],
+                                   AGE=["Holocene", "Pliocene", "Holocene"]),
+                            d / "geounits.shp")
+    res = ing.ingest_local([d])
+    assert res.selection.family.name == "ugs" and res.unit_column == "UNITSYMBOL"
+    assert [(u["unit_code_norm"], u["name"], u["age_text"], u["description"])
+            for u in res.units] == [("Qd", "Dune sand", "Holocene", None),
+                                    ("QTcf", "Coalesced fans", "Pliocene", None)]
+    cov = ing.local_coverage(res)
+    assert (cov["match_rate"], cov["description_rate"]) == (1.0, 0.0)
+
+
+def test_ugs_needs_unit_symbol_on_the_polygons(tmp_path):
+    d = tmp_path / "other"
+    d.mkdir()
+    pyogrio.write_dataframe(_polys(2, MapUnit=["Qal", "Tb"]), d / "GeologicUnits.shp")
+    assert ing.ingest_local([d]).selection.family is None
+
+
+@pytest.mark.parametrize("name,expected", [
+    ("Provo30x60_GeologicUnits", True),
+    ("GeologicUnits", True),
+    ("Ogden30x60_OFR653DM_GeologicUnits_20160607", True),
+    ("OFR-698DR_PromontoryMtns_NAD27_GeologicUnits", True),
+    ("BeaverNW_GeologicUnits_NAD27", True),
+    ("geounits", True),
+    ("Geology_poly", True),
+    ("geology_polys", True),
+    ("GeologyPolys", True),
+    ("GlacialUnits", True),
+    ("VernonNE_GeologicUnits_labels", False),     # annotation, more features than the units
+    ("SugarHouse_GeologicUnits_overlays1", False),
+    ("AllensRanch_GeologicUnits_leaders", False),
+    ("M216DM_Magna_GeologicFeatures_mask", False),
+    ("geounit_lbl", False),
+])
+def test_ugs_polygon_names(name, expected):
+    assert bool(ds._UGS_UNITS.match(ds.normalize_name(name))) is expected
+
+
+@pytest.mark.parametrize("text,delimiter", [
+    ("a,b,c\n1,2,3\n", ","),
+    # UGS M-298DM: '|'-delimited, commas inside the text.
+    ("OBJECTID|UnitSymbol|Description\n1|Qh|Fill, disturbed land, and debris, mostly.\n"
+     "2|Qa|Sand, silt, clay.\n", "|"),
+    ("a\tb\n1\t2\n", "\t"),
+    ("Title only\n\nname\n", ","),
+    ("", ","),
+])
+def test_csv_delimiter(text, delimiter):
+    assert ds.csv_delimiter(text) == delimiter
+
+
+def test_csv_header_below_a_banner_with_bare_cr(tmp_path):
+    # UGS OFR-698DR: this used to raise "new-line character seen in unquoted field".
+    p = tmp_path / "t.csv"
+    p.write_bytes(b"Title of the map,,\r,,\rUnitSymbol,UnitName,Description\rQal,Alluvium,Sand\r")
+    assert ds._csv_header(p) == ("UnitSymbol", "UnitName", "Description")
+
+
+def test_decode_utf8_cp1252_and_a_cut_start():
+    assert ds._decode("﻿Unité,Âge".encode()) == "Unité,Âge"
+    assert ds._decode("Unité,Âge".encode("cp1252")) == "Unité,Âge"
+    # The first bytes of a file can end inside a character: drop it, stay UTF-8.
+    cut = "Unité,Âge".encode()[:-3]                 # ends with half of 'Â'
+    assert ds._decode(cut, final=False) == "Unité,"
 
 
 def test_fallback_picks_one_hinted_polygon_layer(tmp_path):
@@ -1022,3 +1130,52 @@ def test_gdb_table_is_a_lookup_sidecar(tmp_path):
     qal = next(u for u in sc.units if u["unit_code_norm"] == "Qal")
     assert qal["name"] == "Alluvium" and qal["age_text"] == "Quaternary"
     assert qal["source_locator"]["table"] == "AccidentMcHenryDMU"
+
+
+def test_read_layer_closes_unclosed_rings(tmp_path):
+    # GDAL accepts a ring that doesn't close, GEOS refuses to build it; it
+    # used to fail the whole dataset (AZGS Vulture Mountains Plate 2, #15).
+    path = tmp_path / "units.geojson"
+    path.write_text(json.dumps({
+        "type": "FeatureCollection",
+        "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:OGC:1.3:CRS84"}},
+        "features": [
+            {"type": "Feature", "properties": {"MapUnit": "Qa"},
+             "geometry": {"type": "Polygon", "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 1]]]}},
+            {"type": "Feature", "properties": {"MapUnit": "Tb"},
+             "geometry": {"type": "Polygon",
+                          "coordinates": [[[2, 0], [3, 0], [3, 1], [2, 1], [2, 0]]]}},
+        ],
+    }))
+    layer = ds.Layer(path=path, layer=None, name="units", geom_type="Polygon")
+    gdf, _ = ing.read_layer(layer, tmp_path)
+    assert list(gdf["MapUnit"]) == ["Qa", "Tb"]
+    assert gdf.geometry.notna().all() and gdf.geometry.is_valid.all()
+    assert gdf.geometry.iloc[0].equals(box(0, 0, 1, 1))
+
+
+def _unopenable_gpkg(path):
+    # AZGS CasaGrande.gpkg: a SQLite file GDAL reports as "not recognized".
+    path.write_bytes(b"SQLite format 3\x00" + bytes(4080))
+    with pytest.raises(pyogrio.errors.DataSourceError):
+        pyogrio.list_layers(path)
+    return path
+
+
+def test_unopenable_file_ref_does_not_sink_the_others(tmp_path):
+    # Casa Grande (#15) ships an empty gpkg next to the real gdb; the gpkg
+    # used to fail the whole dataset.
+    bad = _unopenable_gpkg(tmp_path / "CasaGrande.gpkg")
+    good = tmp_path / "pub"
+    good.mkdir()
+    gpd.GeoDataFrame({"MapUnit": ["Qa", "Tb"]}, geometry=[box(0, 0, 1, 1), box(1, 0, 2, 1)],
+                     crs="EPSG:4326").to_file(good / "geology.shp")
+    res = ing.ingest_local([bad, good])
+    assert res.selection.polygon.name == "geology"
+    assert len(res.features) == 2
+
+
+def test_lone_unopenable_file_ref_still_fails(tmp_path):
+    bad = _unopenable_gpkg(tmp_path / "CasaGrande.gpkg")
+    with pytest.raises(pyogrio.errors.DataSourceError):
+        ing.ingest_local([bad])
