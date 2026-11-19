@@ -104,6 +104,19 @@ def test_ugs_fixture_keeps_full_description():
     assert rows[-1]["geomaterial"] == "sandstone; shale"   # empty Genesis dropped
 
 
+def test_isgs_gmdm_elgin_legend_fixture():
+    df = _csv("isgs_gmdm_Geo_Unit_Legend_Tb.csv")
+    rows = read_dmu.map_rows(df, ds.FAMILY_BY_NAME["isgs_gmdm"])
+    assert [r["unit_code_norm"] for r in rows] == ["c", "h", "h(w)", "water", "dg/h"]
+    h = rows[1]
+    assert h["name"] == "Henry Formation"
+    assert h["age_text"].startswith("WISCONSIN EPISODE")
+    # Lithology (GUMatDesc) then interpretation (GUInterp), both kept whole.
+    assert h["description"] == f"{df.loc[1, 'GUMatDesc'].strip()}; {df.loc[1, 'GUInterp'].strip()}"
+    water = rows[3]
+    assert (water["name"], water["description"], water["age_text"]) == ("Water", None, None)
+
+
 # ---------------------------------------------------------------------------
 # Polygon-attribute families
 # ---------------------------------------------------------------------------
@@ -525,6 +538,33 @@ def test_mbmg_bundle_reads_the_gdb_not_the_shapefile_export(tmp_path):
     qal = next(u for u in res.units if u["unit_code_norm"] == "Qal")
     assert qal["source_locator"]["container"] == "belt_legacy.gdb"
     assert qal["age_text"] == "Holocene; Pleistocene"
+
+
+def test_ingest_isgs_gmdm_reads_legend_table(tmp_path):
+    """A GMDM .mdb as ogr2ogr converts it: Geo_Unit_Py + Geo_Unit_Legend_Tb
+    (+ annotation polygons that must not be picked)."""
+    legend = _csv("isgs_gmdm_Geo_Unit_Legend_Tb.csv")
+    gpkg = tmp_path / "IGQElginSG_pgeo.gpkg"
+    codes = ["h", "h", "c", "dg/h", "water"]
+    polys = gpd.GeoDataFrame(
+        {"GUAbbrev": codes, "GULabel": codes},
+        geometry=[box(-88.3 + i * 0.001, 42.0, -88.299 + i * 0.001, 42.001)
+                  for i in range(len(codes))],
+        crs=4269)
+    pyogrio.write_dataframe(polys, gpkg, layer="Geo_Unit_Py")
+    anno = polys.iloc[:1].assign(TextString="h")
+    pyogrio.write_dataframe(anno, gpkg, layer="Geo_Unit_PyAnno")
+    pyogrio.write_dataframe(legend, gpkg, layer="Geo_Unit_Legend_Tb")
+
+    res = ing.ingest_local([gpkg])
+    assert res.selection.family.name == "isgs_gmdm"
+    assert res.selection.polygon.name == "Geo_Unit_Py"
+    assert res.unit_column == "GUAbbrev"
+    assert len(res.units) == 5
+    assert {u["source_locator"]["table"] for u in res.units} == {"Geo_Unit_Legend_Tb"}
+    cov = ing.local_coverage(res)
+    assert (cov["codes_in_features"], cov["codes_matched"]) == (4, 4)
+    assert cov["codes_with_description"] == 3     # water has none
 
 
 class _RecordingConn:
