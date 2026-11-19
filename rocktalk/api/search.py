@@ -101,13 +101,14 @@ def build_units_sql(s: UnitSearch) -> tuple[str, dict]:
         "mu.unit_code_norm IS NOT NULL",
         "d.status = 'ingested'",
         # map_unit_best's order (migration 018): described first, then source.
+        # octet_length() reads the stored length without detoasting the text.
         """NOT EXISTS (
                 SELECT 1 FROM map_unit b
                  WHERE b.dataset_id = mu.dataset_id
                    AND b.unit_code_norm = mu.unit_code_norm
-                   AND (btrim(coalesce(b.description, '')) = '',
+                   AND (coalesce(octet_length(b.description), 0) = 0,
                         map_unit_source_rank(b.description_source))
-                     < (btrim(coalesce(mu.description, '')) = '',
+                     < (coalesce(octet_length(mu.description), 0) = 0,
                         map_unit_source_rank(mu.description_source)))""",
     ]
 

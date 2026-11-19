@@ -11,8 +11,13 @@
 -- GET /units showed the empty row.
 --
 -- Now a row with a description beats one without, and source rank decides
--- between rows that are both described (or both not). "Described" is the
--- test feature_unit_match uses: a non-blank description.
+-- between rows that are both described (or both not). "Described" means a
+-- non-empty description, tested with octet_length(), which reads the stored
+-- length without detoasting the text. A btrim() test, like
+-- feature_unit_match's, detoasts every description each time the coverage
+-- views rebuild a dataset's best rows. That made unit_join_coverage about
+-- 3x slower. The two tests differ only for whitespace-only descriptions,
+-- and there are none, because the writers strip text.
 --
 -- GET /units applies the same order inline (rocktalk/api/search.py), using
 -- only map_unit_source_rank(), so the API works before and after this runs.
@@ -25,7 +30,7 @@ SELECT DISTINCT ON (dataset_id, unit_code_norm) *
   FROM map_unit
  WHERE unit_code_norm IS NOT NULL
  ORDER BY dataset_id, unit_code_norm,
-          btrim(coalesce(description, '')) = '',
+          coalesce(octet_length(description), 0) = 0,
           map_unit_source_rank(description_source);
 
 COMMENT ON VIEW map_unit_best IS
