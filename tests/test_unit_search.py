@@ -78,8 +78,13 @@ def test_units_sql_minimal():
     s = _norm(sql)
     assert "websearch_to_tsquery('english', :q)" in s
     assert "mu.description_tsv @@ tq.q" in s
-    # Best-source-only, matching map_unit_best.
+    # Best row only, in map_unit_best's order: described first, then source
+    # rank (migration 018), so an undescribed GRI <park>unit row doesn't hide
+    # the PDF description.
     assert "NOT EXISTS" in s and "map_unit_source_rank(b.description_source)" in s
+    assert ("(btrim(coalesce(b.description, '')) = '', map_unit_source_rank(b.description_source))"
+            " < (btrim(coalesce(mu.description, '')) = '',"
+            " map_unit_source_rank(mu.description_source))") in s
     assert "bbox_minx" not in s and "% :q" not in s
     assert params == {"q": "loess", "limit": 50, "offset": 0, "hl_opts": HEADLINE_OPTIONS}
     # Every bind in the SQL has a value.
