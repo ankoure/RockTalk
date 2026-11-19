@@ -741,7 +741,12 @@ def read_layer(layer: Layer, root: Path, metadata_dirs: tuple[Path, ...] = (),
     if e00_polygons.is_pal(layer.path, layer.layer):
         gdf = e00_polygons.read_pal(layer.path)   # AVCE00's PAL reader takes hours (#88)
     else:
-        gdf = gpd.read_file(layer.path, layer=layer.layer, engine="pyogrio")
+        # GDAL accepts rings that don't close (it warns "Non closed ring
+        # detected"), but GEOS refuses to build them, which failed the
+        # whole dataset (AZGS Vulture Mountains Plate 2). "fix" closes
+        # them; a geometry it can't fix comes back None and is dropped.
+        gdf = gpd.read_file(layer.path, layer=layer.layer, engine="pyogrio",
+                            on_invalid="fix")
     if gdf.crs is None:
         crs, where = recover_crs(layer, root, metadata_dirs, sibling_roots)
         if crs is None:
