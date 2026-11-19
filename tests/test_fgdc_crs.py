@@ -281,3 +281,30 @@ def test_archive_metadata_wins_and_layer_named_file_breaks_ties(tmp_path):
     (archive / "geo.met").write_text(I1420_ALBERS)
     crs, where = find_metadata_crs(archive, (extra,), layer_name="lakemead_interp")
     assert where == "geo.met"
+
+
+def test_prj_less_shapefile_uses_sibling_prj(tmp_path):
+    """I-1420 NK-13 chesAV.zip: geo_lin_arc.prj, but no .prj for geo_net_poly."""
+    x, y = Transformer.from_crs(4326, 5070, always_xy=True).transform(-76.0, 38.0)
+    _write_layer(tmp_path / "geo_net_poly.shp", (x, y))
+    _write_layer(tmp_path / "geo_lin_arc.shp", (x, y), crs="EPSG:5070")
+    layer = ing.Layer(path=tmp_path / "geo_net_poly.shp", layer=None, name="geo_net_poly",
+                      geom_type="Polygon", fields=("UNIT",), feature_count=1)
+    crs, where = ing.recover_crs(layer, tmp_path)
+    assert crs.to_epsg() == 5070 and where == "geo_lin_arc.prj"
+
+
+def test_prj_less_shapefile_uses_sibling_archive_metadata(tmp_path):
+    """The publication's other archive holds the metadata (chesGIS.zip's
+    ches.met next to chesAV.zip's shapefiles)."""
+    av, gis = tmp_path / "ref_0", tmp_path / "ref_1"
+    av.mkdir()
+    gis.mkdir()
+    x, y = Transformer.from_crs(4326, 5070, always_xy=True).transform(-76.0, 38.0)
+    _write_layer(av / "geo_net_poly.shp", (x, y))
+    (gis / "ches.met").write_text(I1420_ALBERS)
+    layer = ing.Layer(path=av / "geo_net_poly.shp", layer=None, name="geo_net_poly",
+                      geom_type="Polygon", fields=("UNIT",), feature_count=1)
+    assert ing.recover_crs(layer, av) == (None, None)
+    crs, where = ing.recover_crs(layer, av, sibling_roots=(gis,))
+    assert where == "FGDC metadata ches.met" and "aea" in crs.to_proj4()

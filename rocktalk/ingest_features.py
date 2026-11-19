@@ -77,7 +77,7 @@ import read_dmu
 import sidecars
 import unit_codes
 from detect_schema import Layer, Selection, UnsupportedFormat
-from rocktalk.fgdc_crs import find_metadata_crs
+from rocktalk.fgdc_crs import find_metadata_crs, metadata_crs_candidates, pick_metadata_crs
 
 
 load_dotenv()
@@ -520,17 +520,29 @@ def crs_from_metadata(xml_text: str) -> CRS | None:
     return None
 
 
-def _coverage_crs(search: Path, exclude: Path) -> tuple[CRS | None, str | None]:
-    """CRS of the ArcInfo export (.e00) files and binary coverages in the
-    archive, when they all agree.
+def _agreed(found: dict, what: str) -> tuple[CRS | None, str | None]:
+    """The one CRS in ``{wkt: (CRS, source name)}``, or (None, None)."""
+    if len(found) == 1:
+        return next(iter(found.values()))
+    if len(found) > 1:
+        log.warning("%s disagree on CRS (%s); not guessing", what,
+                    ", ".join(v[1] for v in found.values()))
+    return None, None
+
+
+def _coverage_crs(searches: list[Path], exclude: Path) -> tuple[CRS | None, str | None]:
+    """CRS of the ArcInfo export (.e00) files and binary coverages under
+    ``searches``, when they all agree.
 
     Legacy USGS archives ship each coverage twice: as an .e00 export, whose
     PRJ section ArcInfo wrote, and as shapefiles converted without a .prj
     (SIM 2836: elgeolt.e00 next to elgeoltp.shp).
     """
     import pyogrio
-    sources = sorted(p for p in search.rglob("*") if p.suffix.lower() == ".e00" and p.is_file())
-    sources += sorted(p.parent for p in search.rglob("arc.adf"))
+    sources = []
+    for search in searches:
+        sources += sorted(p for p in search.rglob("*") if p.suffix.lower() == ".e00" and p.is_file())
+        sources += sorted(p.parent for p in search.rglob("arc.adf"))
     found: dict[str, tuple[CRS, str]] = {}
     for src in sources[:50]:
         if src == exclude:
@@ -543,23 +555,37 @@ def _coverage_crs(search: Path, exclude: Path) -> tuple[CRS | None, str | None]:
             continue
         if crs is not None:
             found.setdefault(crs.to_wkt(), (crs, src.name))
-    if len(found) == 1:
-        return next(iter(found.values()))
-    if len(found) > 1:
-        log.warning("coverages in archive disagree on CRS (%s); not guessing",
-                    ", ".join(v[1] for v in found.values()))
-    return None, None
+    return _agreed(found, "coverages")
 
 
-def recover_crs(layer: Layer, root: Path,
-                metadata_dirs: tuple[Path, ...] = ()) -> tuple[CRS | None, str | None]:
-    """Look for a CRS in the layer's .shp.xml, then the archive's XML
-    metadata, then its .e00 exports / coverages, then FGDC metadata in the
-    archive or in `metadata_dirs` (metadata files the publication lists
-    on their own, like I-1420 NM-14's winmet.txt).
+def _sibling_prj_crs(shp: Path) -> tuple[CRS | None, str | None]:
+    """CRS of the other shapefiles' .prj files in the same directory, when
+    they agree: I-1420 NK-13's chesAV.zip has geo_lin_arc.prj but no .prj
+    for geo_net_poly.shp."""
+    if shp.suffix.lower() != ".shp":
+        return None, None
+    found: dict[str, tuple[CRS, str]] = {}
+    for prj in sorted(shp.parent.glob("*")):
+        if prj.suffix.lower() != ".prj" or prj.stem.lower() == shp.stem.lower():
+            continue
+        try:
+            crs = CRS.from_user_input(prj.read_text(errors="replace").strip())
+        except Exception:
+            continue
+        found.setdefault(crs.to_wkt(), (crs, prj.name))
+    return _agreed(found, "sibling .prj files")
 
-    Each archive-wide source is only trusted if every file that states a
-    CRS agrees.
+
+def recover_crs(layer: Layer, root: Path, metadata_dirs: tuple[Path, ...] = (),
+                sibling_roots: tuple[Path, ...] = ()) -> tuple[CRS | None, str | None]:
+    """Look for a CRS in, in order: the layer's .shp.xml; the .prj files of
+    the shapefiles next to it; the archive's XML metadata; its .e00 exports
+    and coverages; its FGDC metadata; then the same in the publication's
+    other archives (`sibling_roots`), and its stand-alone metadata files
+    (`metadata_dirs`, like I-1420 NM-14's winmet.txt).
+
+    Each source is only trusted if every file that states a CRS agrees
+    (FGDC metadata: or exactly one is named after the layer).
     """
     p = layer.path
     if p.is_file():
@@ -568,6 +594,9 @@ def recover_crs(layer: Layer, root: Path,
                 crs = crs_from_metadata(xml.read_text(errors="replace"))
                 if crs:
                     return crs, xml.name
+        crs, where = _sibling_prj_crs(p)
+        if crs is not None:
+            return crs, where
     found: dict[str, tuple[CRS, str]] = {}
     search = root if root.is_dir() else root.parent
     for xml in sorted(search.rglob("*.xml")):
@@ -579,19 +608,30 @@ def recover_crs(layer: Layer, root: Path,
             continue
         if crs:
             found.setdefault(crs.to_wkt(), (crs, xml.name))
-    if len(found) == 1:
-        return next(iter(found.values()))
     if len(found) > 1:
-        log.warning("metadata in archive disagrees on CRS (%s); not guessing",
-                    ", ".join(v[1] for v in found.values()))
+        _agreed(found, "XML metadata in the archive")
         return None, None
-    crs, where = _coverage_crs(search, exclude=p)
+    if found:
+        return next(iter(found.values()))
+    crs, where = _coverage_crs([search], exclude=p)
     if crs is not None:
         return crs, where
     # FGDC metadata in indented-text form (`Metadata.txt`, `*.met`), with
     # an EPSG-able projection (DOGAMI GMS-112, #33) or custom parameters
     # (I-1420 Albers, #14).
-    crs, where = find_metadata_crs(search, metadata_dirs, layer_name=layer.name)
+    crs, where = find_metadata_crs(search, layer_name=layer.name)
+    if crs is not None:
+        return crs, f"FGDC metadata {where}"
+    # The publication's other archives (I-1420's chesGIS.zip of .e00 exports
+    # next to chesAV.zip of shapefiles; the original tarball next to NGMDB's
+    # shapefile repackaging) and its stand-alone metadata files.
+    others = [r if r.is_dir() else r.parent for r in sibling_roots]
+    others = [r for r in others if r != search]
+    crs, where = _coverage_crs(others, exclude=p)
+    if crs is not None:
+        return crs, where
+    crs, where = pick_metadata_crs(metadata_crs_candidates(*others, *metadata_dirs),
+                                   layer.name)
     if crs is not None:
         return crs, f"FGDC metadata {where}"
     return None, None
@@ -629,14 +669,14 @@ def _check_coordinates(gdf: gpd.GeoDataFrame, label: str) -> None:
 # Reading
 # ---------------------------------------------------------------------------
 
-def read_layer(layer: Layer, root: Path,
-               metadata_dirs: tuple[Path, ...] = ()) -> tuple[gpd.GeoDataFrame, CRS]:
+def read_layer(layer: Layer, root: Path, metadata_dirs: tuple[Path, ...] = (),
+               sibling_roots: tuple[Path, ...] = ()) -> tuple[gpd.GeoDataFrame, CRS]:
     if e00_polygons.is_pal(layer.path, layer.layer):
         gdf = e00_polygons.read_pal(layer.path)   # AVCE00's PAL reader takes hours (#88)
     else:
         gdf = gpd.read_file(layer.path, layer=layer.layer, engine="pyogrio")
     if gdf.crs is None:
-        crs, where = recover_crs(layer, root, metadata_dirs)
+        crs, where = recover_crs(layer, root, metadata_dirs, sibling_roots)
         if crs is None:
             raise MissingCRS(
                 f"missing CRS: {layer.label()} has no .prj / spatial reference, "
@@ -723,11 +763,12 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
              fam.name if fam else None, sel.group.path.name, sel.polygon.label(),
              sel.unit_table.label() if sel.unit_table else None)
 
-    gdf, crs = read_layer(sel.polygon, root, metadata_dirs)
+    siblings = tuple(r for _, r in sources if r != root)
+    gdf, crs = read_layer(sel.polygon, root, metadata_dirs, siblings)
     frames = [_to_feature_frame(gdf, sel.polygon.name).to_crs(4326)]
     if sel.contacts is not None:
         try:
-            cgdf, _ = read_layer(sel.contacts, root, metadata_dirs)
+            cgdf, _ = read_layer(sel.contacts, root, metadata_dirs, siblings)
             frames.append(_to_feature_frame(cgdf, sel.contacts.name).to_crs(4326))
         except MissingCRS as e:
             log.warning("dropping contacts layer: %s", e)
