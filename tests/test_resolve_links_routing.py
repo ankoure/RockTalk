@@ -7,11 +7,11 @@ page status (resolve_status + reason) is recorded.
 import pytest
 
 import resolve_links
-from ngmdb.resolvers import arcgis_item
-from ngmdb.resolvers.base import FileCandidate
-from ngmdb.resolvers.generic_html import GenericHtmlResolver
-from ngmdb.resolvers.sniff import ContentTypeSniffer
-from ngmdb.triage import Outcome, Unresolvable
+from rocktalk.resolvers import arcgis_item
+from rocktalk.resolvers.base import FileCandidate
+from rocktalk.resolvers.generic_html import GenericHtmlResolver
+from rocktalk.resolvers.sniff import ContentTypeSniffer
+from rocktalk.triage import Outcome, Unresolvable
 
 
 @pytest.fixture

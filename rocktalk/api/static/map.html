@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>RockTalk</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+  <style>
+    html, body { margin:0; padding:0; height:100%; font-family: system-ui, sans-serif; }
+    #app { display:grid; grid-template-columns: 1fr 420px; height:100vh; }
+    #map { height:100%; }
+    #panel { border-left:1px solid #ddd; overflow:auto; padding:12px; font-size:13px; background:#fafafa; }
+    #toolbar { position:absolute; top:10px; left:10px; z-index:10; background:#fff; padding:8px; border-radius:6px; box-shadow:0 1px 3px rgba(0,0,0,.2); }
+    button { font:inherit; padding:6px 10px; margin-right:4px; cursor:pointer; }
+    .ds { border:1px solid #ddd; border-radius:4px; padding:8px; margin-bottom:8px; background:#fff; }
+    .ds h3 { margin:0 0 4px; font-size:14px; }
+    .ds .meta { color:#555; font-size:12px; margin-bottom:4px; }
+    .ds .count { color:#0a6; font-weight:600; }
+    .chip { display:inline-block; padding:1px 6px; border-radius:10px; background:#eef; font-size:11px; margin-right:4px; }
+    select { padding:4px; }
+    .empty { color:#666; }
+    #q { padding:5px; width:220px; font:inherit; }
+    .unit { border:1px solid #ddd; border-radius:4px; padding:8px; margin-bottom:8px; background:#fff; cursor:pointer; }
+    .unit:hover, .unit.active { border-color:#e67700; }
+    .unit h3 { margin:0 0 4px; font-size:14px; }
+    .unit .code { font-family:ui-monospace, monospace; background:#f1f1f1; padding:0 4px; border-radius:3px; }
+    .unit .snippet { margin:4px 0; color:#333; }
+    .unit mark { background:#ffe58a; }
+    .badge { display:inline-block; padding:1px 6px; border-radius:10px; font-size:11px; margin-right:4px; color:#fff; }
+    .badge.trusted { background:#2b8a3e; }
+    .badge.derived { background:#e67700; }
+    .badge.machine { background:#c92a2a; }
+    label.opt { font-size:12px; margin-left:4px; }
+    .basemap-ctrl select { border:0; background:#fff; padding:5px 6px; font:inherit; font-size:12px; cursor:pointer; }
+    #key-input { width:100%; box-sizing:border-box; padding:5px; margin:6px 0; font:inherit; }
+    /* Above the toolbar, which otherwise covers a popup opened near the top. */
+    .maplibregl-popup { z-index:11; }
+    .maplibregl-popup-content { padding:10px 12px; font-size:12px; }
+    .pop details { border-top:1px solid #eee; padding:4px 0; }
+    .pop details:first-of-type { border-top:0; }
+    .pop details.hit { border-left:3px solid #e67700; padding-left:6px; }
+    .pop summary { cursor:pointer; font-weight:600; padding-right:14px; }
+    .pop .code { font-family:ui-monospace, monospace; background:#f1f1f1; padding:0 4px; border-radius:3px; }
+    .pop .meta { color:#555; margin:2px 0 4px; }
+    .pop .attrs { max-height:240px; overflow:auto; }
+    .pop table { border-collapse:collapse; width:100%; }
+    .pop td { padding:1px 4px; vertical-align:top; border-bottom:1px solid #f3f3f3; }
+    .pop td.k { color:#666; font-family:ui-monospace, monospace; white-space:nowrap; }
+    .pop td.v { word-break:break-word; }
+    .pop tr.unitcol td { background:#fff6e5; font-weight:600; }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div style="position:relative;">
+      <div id="toolbar">
+        <button id="draw">Draw bbox</button>
+        <button id="clear">Clear</button>
+        <select id="classification">
+          <option value="">any classification</option>
+          <option value="surficial">surficial</option>
+          <option value="bedrock">bedrock</option>
+          <option value="mixed">mixed</option>
+          <option value="other">other</option>
+        </select>
+        <button id="key" title="Set the API key this page sends">API key</button>
+        <div style="margin-top:6px;">
+          <input id="q" type="search" placeholder='Search units: loess, "varved clay", lahar -debris' />
+          <button id="search">Search</button>
+          <label class="opt" title="Hide descriptions extracted by OCR or an LLM"><input id="hide-machine" type="checkbox" /> hide OCR/LLM</label>
+        </div>
+      </div>
+      <div id="map"></div>
+    </div>
+    <div id="panel"><div class="empty">Draw a bounding box to query datasets, or search unit descriptions.</div></div>
+  </div>
+
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script>
+    // Keyless basemaps: OpenFreeMap vector styles plus raster tile services
+    // wrapped as minimal styles. (CARTO now needs an API key.)
+    const BG = { id:'bg', type:'background', paint:{ 'background-color':'#eef0f2' } };
+    const raster = (tiles, maxzoom, attribution) => ({ version:8,
+      sources:{ basemap:{ type:'raster', tiles, tileSize:256, maxzoom, attribution } },
+      layers:[ BG, { id:'basemap', type:'raster', source:'basemap' } ] });
+    const NATMAP = (svc) => [`https://basemap.nationalmap.gov/arcgis/rest/services/${svc}/MapServer/tile/{z}/{y}/{x}`];
+    const OSM_ATTR = '© <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors';
+    const USGS_ATTR = '<a href="https://www.usgs.gov/programs/national-geospatial-program/national-map" target="_blank">USGS The National Map</a>';
+    const BASEMAPS = {
+      positron:     { label:'Light',              style:'https://tiles.openfreemap.org/styles/positron' },
+      liberty:      { label:'Streets',            style:'https://tiles.openfreemap.org/styles/liberty' },
+      osm:          { label:'OpenStreetMap',      style:raster(['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], 19, OSM_ATTR) },
+      usgs_topo:    { label:'USGS Topo',          style:raster(NATMAP('USGSTopo'), 16, USGS_ATTR) },
+      usgs_imagery: { label:'USGS Imagery',       style:raster(NATMAP('USGSImageryOnly'), 16, USGS_ATTR) },
+      usgs_relief:  { label:'USGS Shaded Relief', style:raster(NATMAP('USGSShadedReliefOnly'), 16, USGS_ATTR) },
+      opentopo:     { label:'OpenTopoMap',        style:raster(['https://tile.opentopomap.org/{z}/{x}/{y}.png'], 17,
+                      `${OSM_ATTR}, SRTM | © <a href="https://opentopomap.org" target="_blank">OpenTopoMap</a> (CC-BY-SA)`) },
+      none:         { label:'None',               style:{ version:8, sources:{}, layers:[ BG ] } },
+    };
+    const BASEMAP_KEY = 'rocktalk.basemap';
+    let basemap = 'positron';
+    try { const saved = localStorage.getItem(BASEMAP_KEY); if (saved in BASEMAPS) basemap = saved; } catch (e) {}
+
+    const map = new maplibregl.Map({
+      container: 'map',
+      style: BASEMAPS[basemap].style,
+      center: [-98, 39],
+      zoom: 3,
+    });
+
+    // setStyle() replaces every source and layer, so carry the bbox/result/hit
+    // overlays (with their current data) over on top of the new basemap.
+    function keepOverlays(prev, next) {
+      if (!prev) return next;
+      const ours = new Set([BOX_SRC, RESULT_SRC, HIT_SRC]);
+      const sources = { ...next.sources };
+      for (const id of ours) if (prev.sources[id]) sources[id] = prev.sources[id];
+      return { ...next, sources, layers:[ ...next.layers, ...prev.layers.filter(l => ours.has(l.source)) ] };
+    }
+
+    function setBasemap(id) {
+      basemap = id;
+      map.setStyle(BASEMAPS[id].style, { transformStyle: keepOverlays });
+      try { localStorage.setItem(BASEMAP_KEY, id); } catch (e) {}
+    }
+
+    class BasemapControl {
+      onAdd() {
+        this.el = document.createElement('div');
+        this.el.className = 'maplibregl-ctrl maplibregl-ctrl-group basemap-ctrl';
+        const sel = document.createElement('select');
+        sel.title = 'Basemap';
+        sel.setAttribute('aria-label', 'Basemap');
+        for (const [id, b] of Object.entries(BASEMAPS)) sel.add(new Option(b.label, id));
+        sel.value = basemap;
+        sel.onchange = () => setBasemap(sel.value);
+        this.el.appendChild(sel);
+        return this.el;
+      }
+      onRemove() { this.el.remove(); }
+    }
+
+    // Lightweight drag-to-draw-rectangle (avoids pulling in a draw library).
+    let start = null;
+    let dragging = false;
+    let bbox = null;
+    const BOX_SRC = 'bbox-src';
+    const BOX_LAYER = 'bbox-layer';
+    const RESULT_SRC = 'result-src';
+    const RESULT_LAYER = 'result-layer';
+    const HIT_SRC = 'hit-src';
+    const HIT_LAYER = 'hit-layer';
+    const SOURCES = ['gems_dmu','lookup_table','attribute','fgdc_metadata','pdf_text','pdf_ocr','llm_extracted','manual'];
+    const MACHINE = new Set(['pdf_ocr','llm_extracted']);
+    const SOURCE_BADGE = {
+      gems_dmu:['GeMS DMU','trusted'], lookup_table:['lookup table','trusted'],
+      attribute:['attribute','trusted'], manual:['manual','trusted'],
+      fgdc_metadata:['FGDC metadata','derived'], pdf_text:['PDF text','derived'],
+      pdf_ocr:['OCR','machine'], llm_extracted:['LLM','machine'],
+    };
+    const MAX_HIGHLIGHT = 25;
+
+    // API key: sent as X-API-Key on every API call, and kept in this browser.
+    const KEY_STORE = 'rocktalk.api_key';
+    let apiKey = null;
+    try { apiKey = localStorage.getItem(KEY_STORE); } catch {}
+    class AuthError extends Error {}
+
+    async function apiFetch(url) {
+      const r = await fetch(url, { headers: apiKey ? { 'X-API-Key': apiKey } : {} });
+      if (r.status === 401) throw new AuthError(await errorText(r));
+      return r;
+    }
+
+    // Shows the key form in the panel; `retry` runs after a key is saved.
+    function askForKey(message, retry) {
+      const panel = document.getElementById('panel');
+      panel.innerHTML = `
+        <form id="key-form" class="ds">
+          <h3>API key</h3>
+          <div class="meta">${escape(message)}</div>
+          <input id="key-input" type="password" autocomplete="off" placeholder="rt_…" />
+          <button type="submit">Save</button>
+          <div class="meta" style="margin-top:6px;">Saved in this browser only. Save an empty field to forget the key.</div>
+        </form>`;
+      const input = document.getElementById('key-input');
+      input.focus();
+      document.getElementById('key-form').onsubmit = (e) => {
+        e.preventDefault();
+        const k = input.value.trim();
+        apiKey = k || null;
+        try { if (k) localStorage.setItem(KEY_STORE, k); else localStorage.removeItem(KEY_STORE); } catch {}
+        if (k && retry) retry();
+        else panel.innerHTML = `<div class="empty">${k ? 'Key saved.' : 'Key forgotten.'} Draw a bounding box to query datasets, or search unit descriptions.</div>`;
+      };
+    }
+
+    document.getElementById('key').onclick = () =>
+      askForKey(apiKey ? 'Replace the saved key.' : 'Enter the API key you were given.', null);
+    let unitResults = [];
+    const unitFeatures = new Map();   // unit id -> GeoJSON features
+
+    // Click popups. Each drawn polygon's id indexes one of these arrays, which
+    // keep its dataset, unit and source attributes; the map sources only carry
+    // geometry. Attribute values come from the source data: always escape().
+    let resultInfo = [];  // RESULT_SRC id -> { dataset, unitColumn, unitLabel, sourceLayer, attrs }
+    let hitInfo = [];     // HIT_SRC id -> { unit, sourceLayer, attrs }
+    const POPUP_LAYERS = [HIT_LAYER+'-fill', RESULT_LAYER+'-fill'];  // top layer first
+    const MAX_POPUP_FEATURES = 20;
+    let drawing = false;
+    let popup = null;
+
+    function closePopup() { if (popup) { popup.remove(); popup = null; } }
+
+    function setHits(features) {
+      const unitsById = new Map(unitResults.map(u => [u.id, u]));
+      hitInfo = features.map(f => ({ unit: unitsById.get(f.properties.unit_id),
+        sourceLayer: f.properties.source_layer, attrs: f.properties.attrs }));
+      map.getSource(HIT_SRC).setData({ type:'FeatureCollection',
+        features: features.map((f, i) => ({ type:'Feature', id:i, geometry:f.geometry, properties:{} })) });
+    }
+
+    const attrText = (v) => v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
+    const sourceLink = (url, text) =>
+      /^https?:\/\//i.test(url || '') ? ` · <a href="${escape(url)}" target="_blank" rel="noopener">${text}</a>` : '';
+
+    function attrsTable(attrs, unitColumn) {
+      const all = Object.entries(attrs || {});
+      const rows = all.filter(([, v]) => attrText(v).trim() !== '');
+      const empty = all.length - rows.length;
+      const table = rows.length
+        ? `<div class="attrs"><table>${rows.map(([k, v]) =>
+            `<tr${k === unitColumn ? ' class="unitcol" title="map unit column"' : ''}>`
+            + `<td class="k">${escape(k)}</td><td class="v">${escape(attrText(v))}</td></tr>`).join('')}</table></div>`
+        : '<div class="meta">No attribute values.</div>';
+      return table + (empty ? `<div class="meta">${empty} empty field${empty === 1 ? '' : 's'} not shown</div>` : '');
+    }
+
+    function datasetMeta(d, sourceLayer) {
+      const year = d.publication_date ? String(d.publication_date).slice(0, 4) : '';
+      return [d.map_scale ? escape(scaleText(d.map_scale)) : '', escape(year), escape(d.classification || ''),
+              sourceLayer ? 'layer ' + escape(sourceLayer) : ''].filter(Boolean).join(' · ')
+        + sourceLink(d.source_url, 'source');
+    }
+
+    function resultSection(r, open) {
+      const d = r.dataset;
+      const label = r.unitLabel != null && r.unitLabel !== '' ? `<span class="code">${escape(r.unitLabel)}</span> ` : '';
+      return `<details${open ? ' open' : ''}><summary>${label}${escape(d.title || '(untitled)')}</summary>
+        <div class="meta">${datasetMeta(d, r.sourceLayer)}</div>${attrsTable(r.attrs, r.unitColumn)}</details>`;
+    }
+
+    function hitSection(h, open) {
+      const u = h.unit || {}, d = u.dataset || {};
+      return `<details class="hit"${open ? ' open' : ''}><summary><span class="code">${escape(u.unit_code || u.unit_code_norm || '?')}</span> ${escape(u.name || u.full_name || '')}</summary>
+        <div class="meta">${u.description_source ? badge(u.description_source) : ''}search hit · ${escape(d.title || '(untitled)')}</div>
+        <div class="meta">${datasetMeta(d, h.sourceLayer)}</div>${attrsTable(h.attrs, null)}</details>`;
+    }
+
+    // Every result or highlighted polygon under the click, top layer first:
+    // overlapping maps (a quad on a county atlas) all show up.
+    map.on('click', (e) => {
+      if (drawing) return;
+      const layers = POPUP_LAYERS.filter(id => map.getLayer(id));
+      if (!layers.length) return;
+      const seen = new Set(), sections = [];
+      for (const f of map.queryRenderedFeatures(e.point, { layers })) {
+        const key = f.source + ':' + f.id;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const info = (f.source === HIT_SRC ? hitInfo : resultInfo)[f.id];
+        if (!info) continue;
+        sections.push(f.source === HIT_SRC ? hitSection(info, !sections.length) : resultSection(info, !sections.length));
+      }
+      closePopup();
+      if (!sections.length) return;
+      const shown = sections.slice(0, MAX_POPUP_FEATURES);
+      const head = sections.length > 1
+        ? `<div class="meta">${sections.length} features here${sections.length > shown.length ? `, showing ${shown.length}` : ''}</div>` : '';
+      popup = new maplibregl.Popup({ maxWidth:'380px' })
+        .setLngLat(e.lngLat).setHTML(`<div class="pop">${head}${shown.join('')}</div>`).addTo(map);
+    });
+
+    map.on('mousemove', (e) => {
+      if (drawing) return;
+      const layers = POPUP_LAYERS.filter(id => map.getLayer(id));
+      const over = layers.length > 0 && map.queryRenderedFeatures(e.point, { layers }).length > 0;
+      map.getCanvas().style.cursor = over ? 'pointer' : '';
+    });
+
+    map.on('load', () => {
+      // Added on load so the first switch always has overlays to carry over.
+      map.addControl(new BasemapControl(), 'top-right');
+
+      map.addSource(BOX_SRC, { type:'geojson', data:{type:'FeatureCollection', features:[]} });
+      map.addLayer({ id:BOX_LAYER, type:'line', source:BOX_SRC,
+        paint:{ 'line-color':'#d33', 'line-width':2, 'line-dasharray':[2,2] } });
+
+      map.addSource(RESULT_SRC, { type:'geojson', data:{type:'FeatureCollection', features:[]} });
+      map.addLayer({ id:RESULT_LAYER+'-fill', type:'fill', source:RESULT_SRC,
+        paint:{ 'fill-color':'#06c', 'fill-opacity':0.25 } });
+      map.addLayer({ id:RESULT_LAYER, type:'line', source:RESULT_SRC,
+        paint:{ 'line-color':'#06c', 'line-width':1 } });
+
+      map.addSource(HIT_SRC, { type:'geojson', data:{type:'FeatureCollection', features:[]} });
+      map.addLayer({ id:HIT_LAYER+'-fill', type:'fill', source:HIT_SRC,
+        paint:{ 'fill-color':'#e67700', 'fill-opacity':0.45 } });
+      map.addLayer({ id:HIT_LAYER, type:'line', source:HIT_SRC,
+        paint:{ 'line-color':'#a34f00', 'line-width':1.5 } });
+    });
+
+    const boxFeature = (a, b) => ({
+      type:'Feature', geometry:{ type:'Polygon', coordinates:[[
+        [a.lng, a.lat], [b.lng, a.lat], [b.lng, b.lat], [a.lng, b.lat], [a.lng, a.lat]
+      ]] }, properties:{}
+    });
+
+    document.getElementById('draw').onclick = () => {
+      drawing = true;
+      closePopup();
+      map.getCanvas().style.cursor = 'crosshair';
+      map.dragPan.disable();
+      const down = (e) => { start = e.lngLat; dragging = true; };
+      const move = (e) => {
+        if (!dragging || !start) return;
+        map.getSource(BOX_SRC).setData({ type:'FeatureCollection', features:[ boxFeature(start, e.lngLat) ] });
+      };
+      const up = (e) => {
+        if (!dragging) return;
+        dragging = false;
+        setTimeout(() => { drawing = false; }, 0);  // after this mouseup's click event
+        map.dragPan.enable();
+        map.getCanvas().style.cursor = '';
+        const a = start, b = e.lngLat;
+        bbox = [Math.min(a.lng,b.lng), Math.min(a.lat,b.lat), Math.max(a.lng,b.lng), Math.max(a.lat,b.lat)];
+        map.off('mousedown', down); map.off('mousemove', move); map.off('mouseup', up);
+        if (query()) searchUnits(); else submit();
+      };
+      map.on('mousedown', down); map.on('mousemove', move); map.on('mouseup', up);
+    };
+
+    document.getElementById('clear').onclick = () => {
+      map.getSource(BOX_SRC).setData({ type:'FeatureCollection', features:[] });
+      map.getSource(RESULT_SRC).setData({ type:'FeatureCollection', features:[] });
+      resultInfo = [];
+      setHits([]);
+      closePopup();
+      document.getElementById('panel').innerHTML = '<div class="empty">Draw a bounding box to query datasets, or search unit descriptions.</div>';
+      bbox = null;
+      unitResults = [];
+      unitFeatures.clear();
+    };
+
+    document.getElementById('search').onclick = () => searchUnits();
+    document.getElementById('q').addEventListener('keydown', (e) => { if (e.key === 'Enter') searchUnits(); });
+    document.getElementById('hide-machine').onchange = () => { if (query()) searchUnits(); };
+
+    const query = () => document.getElementById('q').value.trim();
+
+    function setBbox(url) {
+      if (!bbox) return;
+      url.searchParams.set('bbox', bbox.join(','));
+    }
+
+    async function searchUnits() {
+      const q = query();
+      if (!q) { submit(); return; }
+      const url = new URL('/units', location.origin);
+      url.searchParams.set('q', q);
+      url.searchParams.set('limit', '100');
+      setBbox(url);
+      if (document.getElementById('hide-machine').checked) {
+        for (const s of SOURCES) if (!MACHINE.has(s)) url.searchParams.append('source', s);
+      }
+      const panel = document.getElementById('panel');
+      panel.innerHTML = '<div class="empty">Searching…</div>';
+      setHits([]);
+      closePopup();
+      unitFeatures.clear();
+      try {
+        const r = await apiFetch(url);
+        if (!r.ok) throw new Error(await errorText(r));
+        const data = await r.json();
+        unitResults = data.units || [];
+        renderUnits(data);
+        highlightUnits(unitResults.filter(u => u.has_features).slice(0, MAX_HIGHLIGHT));
+      } catch (e) {
+        if (e instanceof AuthError) return askForKey(e.message, searchUnits);
+        panel.innerHTML = `<div class="empty">Error: ${escape(e.message)}</div>`;
+      }
+    }
+
+    function badge(src) {
+      const [label, cls] = SOURCE_BADGE[src] || [src, 'derived'];
+      return `<span class="badge ${cls}" title="description source: ${escape(src)}">${escape(label)}</span>`;
+    }
+
+    function renderUnits(data) {
+      const panel = document.getElementById('panel');
+      const units = data.units || [];
+      const where = data.bbox ? ' in this bbox' : '';
+      if (units.length === 0) { panel.innerHTML = `<div class="empty">No units match “${escape(data.q)}”${where}.</div>`; return; }
+      panel.innerHTML = `<div class="meta" style="margin-bottom:8px;">${units.length}${units.length === data.limit ? '+' : ''} units match “${escape(data.q)}”${where}.</div>`
+        + units.map((u, i) => {
+          const d = u.dataset || {};
+          const year = d.publication_date ? String(d.publication_date).slice(0, 4) : '';
+          const conf = u.extraction_confidence != null ? `<span class="chip" title="extraction confidence">${Math.round(u.extraction_confidence*100)}%</span>` : '';
+          return `
+          <div class="unit" data-i="${i}">
+            <h3><span class="code">${escape(u.unit_code || u.unit_code_norm)}</span> ${escape(u.name || u.full_name || '')}</h3>
+            <div class="meta">${badge(u.description_source)}${conf}
+              ${u.age ? `<span class="chip">${escape(u.age)}</span>` : ''}
+              ${u.geomaterial ? `<span class="chip">${escape(u.geomaterial)}</span>` : ''}
+              ${u.has_features ? '' : '<span class="chip" title="no feature parquet or unit column for this dataset">no polygons</span>'}
+            </div>
+            ${u.snippet_html ? `<div class="snippet">${u.snippet_html}</div>` : ''}
+            <div class="meta">${escape(d.title || '(untitled)')}
+              ${d.map_scale ? ` · ${escape(scaleText(d.map_scale))}` : ''}${year ? ` · ${escape(year)}` : ''}
+              ${d.source_url ? ` · <a href="${escape(d.source_url)}" target="_blank" onclick="event.stopPropagation()">source</a>` : ''}
+            </div>
+          </div>`;
+        }).join('');
+      for (const el of panel.querySelectorAll('.unit')) {
+        el.onclick = () => focusUnit(Number(el.dataset.i), el);
+      }
+    }
+
+    async function fetchUnitFeatures(u) {
+      if (unitFeatures.has(u.id)) return unitFeatures.get(u.id);
+      const url = new URL(`/units/${encodeURIComponent(u.id)}/features`, location.origin);
+      setBbox(url);
+      try {
+        const r = await apiFetch(url);
+        const fc = r.ok ? await r.json() : { features: [] };
+        const feats = (fc.features || []).filter(f => f.geometry);
+        unitFeatures.set(u.id, feats);
+        return feats;
+      } catch (e) {
+        if (!(e instanceof AuthError)) unitFeatures.set(u.id, []);  // retry once there's a key
+        return [];
+      }
+    }
+
+    async function highlightUnits(units) {
+      const all = (await Promise.all(units.map(fetchUnitFeatures))).flat();
+      setHits(all);
+    }
+
+    async function focusUnit(i, el) {
+      const u = unitResults[i];
+      if (!u) return;
+      for (const other of document.querySelectorAll('.unit.active')) other.classList.remove('active');
+      el.classList.add('active');
+      const feats = u.has_features ? await fetchUnitFeatures(u) : [];
+      closePopup();
+      setHits(feats);
+      const b = boundsOf(feats);
+      if (b) map.fitBounds(b, { padding: 40, maxZoom: 13 });
+    }
+
+    function boundsOf(features) {
+      let b = null;
+      const visit = (c) => {
+        if (typeof c[0] === 'number') {
+          b = b ? [Math.min(b[0],c[0]), Math.min(b[1],c[1]), Math.max(b[2],c[0]), Math.max(b[3],c[1])] : [c[0],c[1],c[0],c[1]];
+        } else for (const x of c) visit(x);
+      };
+      for (const f of features) if (f.geometry && f.geometry.coordinates) visit(f.geometry.coordinates);
+      return b && [[b[0], b[1]], [b[2], b[3]]];
+    }
+
+    async function submit() {
+      if (!bbox) return;
+      const [minx, miny, maxx, maxy] = bbox;
+      const cls = document.getElementById('classification').value;
+      const url = new URL('/report', location.origin);
+      url.searchParams.set('minx', minx); url.searchParams.set('miny', miny);
+      url.searchParams.set('maxx', maxx); url.searchParams.set('maxy', maxy);
+      if (cls) url.searchParams.set('classification', cls);
+
+      const panel = document.getElementById('panel');
+      panel.innerHTML = '<div class="empty">Loading…</div>';
+      try {
+        const r = await apiFetch(url);
+        if (!r.ok) throw new Error(await errorText(r));
+        const data = await r.json();
+        render(data);
+      } catch (e) {
+        if (e instanceof AuthError) return askForKey(e.message, submit);
+        panel.innerHTML = `<div class="empty">Error: ${escape(e.message)}</div>`;
+      }
+    }
+
+    function render(data) {
+      const panel = document.getElementById('panel');
+      const ds = data.datasets || [];
+      closePopup();
+      resultInfo = [];
+      const all = [];
+      if (ds.length === 0) {
+        map.getSource(RESULT_SRC).setData({ type:'FeatureCollection', features:[] });
+        panel.innerHTML = '<div class="empty">No datasets intersect this bbox.</div>';
+        return;
+      }
+
+      panel.innerHTML = '<div class="meta" style="margin-bottom:8px;">Click a polygon on the map for its attributes.</div>' + ds.map(d => {
+        const { features, ...dataset } = d;
+        for (const f of features) {
+          if (!f.geometry) continue;
+          all.push({ type:'Feature', id:resultInfo.length, geometry:f.geometry, properties:{ dataset_id:d.id } });
+          resultInfo.push({ dataset, unitColumn: d.unit_column, unitLabel: f.unit_label,
+                            sourceLayer: f.source_layer, attrs: f.attrs });
+        }
+        return `
+          <div class="ds">
+            <h3>${escape(d.title || '(untitled)')}</h3>
+            <div class="meta">
+              <span class="chip">${d.classification}</span>
+              ${d.map_scale ? `<span class="chip">${escape(scaleText(d.map_scale))}</span>` : ''}
+              ${d.publication_date ? `<span class="chip">${escape(d.publication_date)}</span>` : ''}
+            </div>
+            <div class="meta">${escape(d.authors || '')}</div>
+            <div><span class="count">${d.feature_count_in_bbox}</span> features in bbox</div>
+            ${d.source_url ? `<div><a href="${escape(d.source_url)}" target="_blank">source page</a></div>` : ''}
+          </div>`;
+      }).join('');
+      map.getSource(RESULT_SRC).setData({ type:'FeatureCollection', features: all });
+    }
+
+    // FastAPI errors are {"detail": "..."}; show the message, not the JSON.
+    async function errorText(r) {
+      const body = await r.text();
+      try { const d = JSON.parse(body).detail; return typeof d === 'string' ? d : body; }
+      catch { return body; }
+    }
+    // map_scale is stored as "1:24,000" in some rows and "24000" in others.
+    const scaleText = (s) => /^1\s*:/.test(String(s)) ? String(s) : '1:' + s;
+    function escape(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  </script>
+</body>
+</html>

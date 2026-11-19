@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import create_engine, text
 
-from ngmdb.resolvers.mbmg import (
+from rocktalk.resolvers.mbmg import (
     MbmgNoDownloads,
     MbmgResolver,
     classify,
@@ -289,7 +289,7 @@ def test_shared_file_links_every_page(tmp_path):
     """OF-441 maps A/B/C are three pages resolving to one zip; each page
     must get a page_filereference row even though the URL is stored once."""
     from resolve_links import insert_file_reference
-    from ngmdb.resolvers.base import FileCandidate
+    from rocktalk.resolvers.base import FileCandidate
 
     engine = create_engine(f"sqlite:///{tmp_path / 'db.sqlite'}")
     with engine.begin() as conn:

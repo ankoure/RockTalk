@@ -16,8 +16,8 @@ on:
       - .python-version
       - pyproject.toml
       - uv.lock
-      - ngmdb/api/**
-      - ngmdb/duckdb_s3.py
+      - rocktalk/api/**
+      - rocktalk/duckdb_s3.py
       - compose.yaml
       - deploy/Caddyfile
       - deploy/deploy.sh

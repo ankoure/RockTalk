@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from ngmdb.resolvers import ugs
-from ngmdb.resolvers.ugs import UgsPubsResolver, UgsPubUnavailable, pub_id
+from rocktalk.resolvers import ugs
+from rocktalk.resolvers.ugs import UgsPubsResolver, UgsPubUnavailable, pub_id
 
 FIXTURES = Path(__file__).parent / "fixtures" / "ugs"
 

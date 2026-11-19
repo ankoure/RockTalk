@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from ngmdb.resolvers import dogami
-from ngmdb.resolvers.dogami import (
+from rocktalk.resolvers import dogami
+from rocktalk.resolvers.dogami import (
     DogamiResolver,
     DogamiUnavailable,
     case_variants,

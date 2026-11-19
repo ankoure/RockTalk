@@ -1,7 +1,7 @@
 """The committed OpenAPI spec (docs/openapi.json) and the response models.
 
-main.py can't be imported here (`ngmdb` resolves to the Scrapy package on the
-test path), so the freshness check runs `python -m ngmdb.api.openapi --check`
+main.py can't be imported here (`rocktalk` resolves to the Scrapy package on the
+test path), so the freshness check runs `python -m rocktalk.api.openapi --check`
 from the repo root, the way you would. Building the spec needs no database
 or credentials.
 """
@@ -32,7 +32,7 @@ def _operations():
 # --------------------------------------------------------------- the spec
 
 def test_committed_spec_is_current():
-    r = subprocess.run([sys.executable, "-m", "ngmdb.api.openapi", "--check"],
+    r = subprocess.run([sys.executable, "-m", "rocktalk.api.openapi", "--check"],
                        cwd=ROOT, capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stdout + r.stderr
 
