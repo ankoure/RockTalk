@@ -1,4 +1,4 @@
-"""Unit description search (#11): SQL builders and helpers in ngmdb/api/search.py.
+"""Unit description search (#11): SQL builders and helpers in rocktalk/api/search.py.
 
 The Postgres query itself needs a live DB; these tests pin the pieces that
 can go wrong without one (bbox parsing, filter wiring, snippet escaping) and

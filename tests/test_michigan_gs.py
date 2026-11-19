@@ -8,15 +8,15 @@ import pytest
 
 import add_curated_links
 from download_worker import _pick_basename
-from ngmdb.resolvers.arcgis_item import (
+from rocktalk.resolvers.arcgis_item import (
     ArcGISItemResolver,
     candidates_for_item,
     data_url,
     item_id_from_url,
 )
-from ngmdb.resolvers.direct_file import DirectFileResolver
-from ngmdb.resolvers.unobtainable import UnobtainableResolver
-from ngmdb.triage import Unresolvable
+from rocktalk.resolvers.direct_file import DirectFileResolver
+from rocktalk.resolvers.unobtainable import UnobtainableResolver
+from rocktalk.triage import Unresolvable
 
 MUSKEGON = "9f3936163d444d79aad732ccb6f7300c"
 

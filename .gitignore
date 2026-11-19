@@ -1,7 +1,7 @@
 *.html
 *.htm
 # ...except the API's map page, which is source, not scraped output
-!ngmdb/api/static/*.html
+!rocktalk/api/static/*.html
 azgs_data
 
 # Created by https://www.toptal.com/developers/gitignore/api/python
@@ -187,7 +187,7 @@ pyrightconfig.json
 !tests/fixtures/*.htm
 !tests/fixtures/*.html
 
-# Review queue written by ngmdb/extract_pdf_dmu.py
+# Review queue written by rocktalk/extract_pdf_dmu.py
 review/
 
 # Terraform (terraform/): local state holds the API's DB password; tfvars hold

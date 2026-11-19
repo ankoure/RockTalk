@@ -222,7 +222,7 @@ def test_run_with_timeout_reraises_child_errors(tmp_path):
 def test_budgeted_timeout_names_the_files(tmp_path):
     with pytest.raises(ing.IngestTimeout, match=r"^timeout: .* reading x\.zip, y\.e00$"):
         ing.ingest_sources_budgeted(
-            [({"storage_key": "ngmdb/a/x.zip"}, tmp_path), ("/data/y.e00", tmp_path)],
+            [({"storage_key": "rocktalk/a/x.zip"}, tmp_path), ("/data/y.e00", tmp_path)],
             tmp_path, timeout=0.001)
 
 

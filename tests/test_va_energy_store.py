@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from ngmdb.resolvers import va_energy_store
-from ngmdb.resolvers.base import Unobtainable
-from ngmdb.resolvers.va_energy_store import (
+from rocktalk.resolvers import va_energy_store
+from rocktalk.resolvers.base import Unobtainable
+from rocktalk.resolvers.va_energy_store import (
     VaEnergyStoreResolver,
     parse_product_page,
     product_id,

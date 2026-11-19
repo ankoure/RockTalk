@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from ngmdb.resolvers.direct_file import DirectFileResolver
-from ngmdb.resolvers.mdeq import (
+from rocktalk.resolvers.direct_file import DirectFileResolver
+from rocktalk.resolvers.mdeq import (
     MDEQResolver,
     extract_upload_links,
     find_catalog_entries,

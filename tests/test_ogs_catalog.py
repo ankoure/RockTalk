@@ -13,9 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from ngmdb.parsers.ogs import citation_year, parse_ogq_catalog, quad_name
-from ngmdb.resolvers.catalog import SeedRecord
-from ngmdb.resolvers.ogs import (
+from rocktalk.parsers.ogs import citation_year, parse_ogq_catalog, quad_name
+from rocktalk.resolvers.catalog import SeedRecord
+from rocktalk.resolvers.ogs import (
     OgsOgqCatalogResolver,
     OgsOgqFileResolver,
     match_seed,

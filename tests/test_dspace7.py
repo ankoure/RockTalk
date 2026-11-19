@@ -13,8 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from ngmdb.resolvers import dspace7
-from ngmdb.resolvers.dspace7 import (
+from rocktalk.resolvers import dspace7
+from rocktalk.resolvers.dspace7 import (
     DSpace7Resolver,
     DSpaceItemUnavailable,
     file_type_for,

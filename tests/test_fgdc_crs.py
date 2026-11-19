@@ -6,7 +6,7 @@ import geopandas as gpd
 import pytest
 from shapely.geometry import box
 
-from ngmdb.fgdc_crs import crs_from_fgdc
+from rocktalk.fgdc_crs import crs_from_fgdc
 import ingest_features as ing
 
 FIXTURES = Path(__file__).parent / "fixtures" / "dogami"

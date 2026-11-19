@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from ngmdb.resolvers import isgs
-from ngmdb.resolvers.isgs import IsgsPageUnavailable, IsgsResolver, guess_stems
+from rocktalk.resolvers import isgs
+from rocktalk.resolvers.isgs import IsgsPageUnavailable, IsgsResolver, guess_stems
 
 FIXTURES = Path(__file__).parent / "fixtures" / "isgs"
 CHF = "https://chf.isgs.illinois.edu/maps/quad/"

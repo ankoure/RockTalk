@@ -59,8 +59,8 @@ Marty (98754) is in both groups. Its old-tree link is dead, and its folder is no
 ## Running it
 
 ```
-uv run python ngmdb/seed_ngmdb_items.py   # if not already
-cd ngmdb && uv run python run_spiders.py
+uv run python rocktalk/seed_ngmdb_items.py   # if not already
+cd rocktalk && uv run python run_spiders.py
 uv run python link_nebraska_csd.py        # --dry-run to preview
 uv run python resolve_links.py
 uv run python download_worker.py

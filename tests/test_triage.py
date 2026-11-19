@@ -9,8 +9,8 @@ import pytest
 import requests
 import urllib3
 
-from ngmdb.resolvers.base import Unobtainable
-from ngmdb.triage import (
+from rocktalk.resolvers.base import Unobtainable
+from rocktalk.triage import (
     FileEvidence,
     LinkEvidence,
     Outcome,

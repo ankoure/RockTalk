@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from ngmdb.resolvers.catalog import SeedRecord
-from ngmdb.resolvers.indiana_dnr import (
+from rocktalk.resolvers.catalog import SeedRecord
+from rocktalk.resolvers.indiana_dnr import (
     IndianaDnrCatalogResolver,
     county_from_title,
     county_from_url,

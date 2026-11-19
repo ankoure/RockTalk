@@ -11,11 +11,11 @@ from pathlib import Path
 
 import pytest
 
-from ngmdb import arcgis_export
-from ngmdb.resolvers import box, lgs_index
-from ngmdb.resolvers.box import BoxItemUnavailable, BoxSharedLinkResolver, parse_shared_page
-from ngmdb.resolvers.direct_file import DirectFileResolver
-from ngmdb.resolvers.lgs_index import LgsIndexResolver, LgsLinkUnavailable, quad_key
+from rocktalk import arcgis_export
+from rocktalk.resolvers import box, lgs_index
+from rocktalk.resolvers.box import BoxItemUnavailable, BoxSharedLinkResolver, parse_shared_page
+from rocktalk.resolvers.direct_file import DirectFileResolver
+from rocktalk.resolvers.lgs_index import LgsIndexResolver, LgsLinkUnavailable, quad_key
 
 FIXTURES = Path(__file__).parent / "fixtures" / "lgs"
 
