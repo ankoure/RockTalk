@@ -237,7 +237,7 @@ def test_resolve_report_beats_plates():
     # 11368: four plate PDFs and a text report, no GIS data.
     links, _ = parse_citation(page(11368), CAT.format(11368))
     redirects, heads = {}, {}
-    for role, text, u in links:
+    for role, _label, u in links:
         target = f"https://mbmg.mtech.edu/pdf-open-files/{role}_{len(redirects)}.pdf"
         redirects[int(u.split("fn=")[1].rstrip("&"))] = target
         heads[target] = (200, PDF)

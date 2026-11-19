@@ -59,8 +59,6 @@ _TITLE_RE = re.compile(
 )
 _TIMEOUT = (10, 60)
 
-KINDS = ("unconsolidated", "bedrock")
-
 # Anchor text in the per-kind <ul> -> role we record.
 _ROLES = {
     "pdf format": "map_pdf",
