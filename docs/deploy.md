@@ -1,18 +1,34 @@
 # Deploying the API
 
-The bbox report API (`ngmdb/api`) runs as a Docker container on one EC2
-instance in us-east-1, behind Caddy. Every data endpoint wants an API key in
-the `X-API-Key` header (see [API keys](#api-keys)). Only `/healthz`, the `/map`
-page and the `/docs` pages are open, and they serve no data.
+The bbox report API (`ngmdb/api`) is served at https://rocktalk.gtfscast.com
+from one EC2 instance (t4g.medium, Amazon Linux 2023, arm64) in us-east-1,
+behind Caddy. Every data endpoint wants an API key in the `X-API-Key` header
+(see [API keys](#api-keys)). Only `/healthz`, the `/map` page and the `/docs`
+pages are open, and they serve no data.
 
 | Piece | Where |
 |---|---|
-| API + Caddy | `compose.yaml` on an EC2 instance, us-east-1 |
-| Postgres | Crunchy Bridge, AWS us-east-1. The API connects as the read-only `ngmdb_api` role (`deploy/api_role.sql`) |
+| AWS resources: the instance, its Elastic IP and security group, the DNS record, the ECR repository, the instance and deploy roles, and the box's settings | `terraform/`, with local state |
+| Build and deploy | `.github/workflows/deploy-api.yml`. On a push to `main`, it builds the arm64 image, pushes it to ECR and runs `deploy/deploy.sh` on the box over SSM |
+| Postgres | Crunchy Bridge, AWS us-east-1. The API connects as the read-only `ngmdb_api` role (`deploy/api_role.sql`); Terraform generates its password |
 | Feature parquets | The S3 bucket, us-east-1. The API reads it with the instance's IAM role |
 
 Everything is in the same region, so reading the parquets costs nothing in
-data transfer and never crosses the internet.
+data transfer and never crosses the internet. There's no SSH: shell access
+is through SSM sessions.
+
+## How a deploy works
+
+1. The workflow builds the `linux/arm64` image under QEMU and pushes `rocktalk-api:<short sha>` and `:latest` to ECR. It assumes the deploy role through GitHub's OIDC provider, and the role trusts only workflows on `main`.
+2. It finds the running instance tagged `Application=rocktalk-api`. Over SSM RunCommand, it sends `compose.yaml`, `deploy/Caddyfile` and `deploy/deploy.sh` from the same commit to `/opt/rocktalk`.
+3. `deploy.sh` runs as root on the box:
+   - It writes `/opt/rocktalk/.env` from Parameter Store: `/rocktalk-api/settings` and `/rocktalk-api/connection-string`.
+   - It pulls the image. The ECR credential helper signs in with the instance role, so there's no `docker login`.
+   - It runs `docker compose up --wait` and fails unless the API's health check passes.
+   - It deletes older API images.
+
+Each deploy replaces the API container and restarts Caddy, so expect about
+15 s of downtime.
 
 ## Settings
 
@@ -20,104 +36,107 @@ The API reads the same `.env` as the scripts (`.env.example`), plus these:
 
 | Variable | Default | Notes |
 |---|---|---|
-| `DUCKDB_MEMORY_LIMIT` | 80% of RAM | Use `1GB` on a 4 GB instance |
+| `DUCKDB_MEMORY_LIMIT` | 80% of RAM | Terraform sets `1GB` (`duckdb_memory_limit`) |
 | `REPORT_MAX_AREA_KM2` | `1000` | Largest bbox `/report` accepts. `0` turns the cap off |
 | `ENABLE_COVERAGE_ENDPOINT` | off | `GET /coverage` costs about a minute of Postgres time, and `ngmdb_api`'s 30 s statement timeout stops it anyway |
-| `SITE_ADDRESS` | (required by compose) | The API's domain name; Caddy gets its certificate |
+| `SITE_ADDRESS` | (required by compose) | The API's domain name (`domain_name` in Terraform); Caddy gets its certificate |
 | `API_MEM_LIMIT` | `3g` | The container's memory cap. Over it, Docker kills the API and restarts it |
 
-On the server, leave `AWS_PROFILE` blank so S3 reads use the instance role.
-Wrap any value that contains `$` in single quotes; Compose expands `$` in
-unquoted values.
+On the box, `deploy.sh` rewrites `.env` on every deploy, so don't edit it
+there. To change a setting, set it in Terraform, apply, and deploy:
+`duckdb_memory_limit`, or anything else through `extra_api_env`, e.g.
+`extra_api_env = { REPORT_MAX_AREA_KM2 = "500" }`.
 
-## One-time setup
+Locally, wrap any `.env` value that contains `$` in single quotes; Compose
+expands `$` in unquoted values.
 
-### 1. Database role
+## First-time setup
 
-From a machine that already has the admin `CONNECTION_STRING`:
+You need Terraform 1.10 or later, the `admin` AWS profile, `psql` and `gh`.
+Terraform creates IAM roles, which PowerUserAccess can't.
+
+### 1. Terraform
+
+```sh
+aws login --profile admin
+cp terraform/terraform.tfvars.example terraform/terraform.tfvars   # fill in data_bucket, db_host from .env
+terraform -chdir=terraform init
+terraform -chdir=terraform apply
+```
+
+The new box runs its first-boot setup (`terraform/user_data.sh`): Docker, the
+compose plugin, the ECR credential helper and 2 GiB of swap. It takes a few
+minutes. `deploy.sh` refuses to run until it has finished.
+
+The DNS record goes in the Route 53 zone `route53_zone` (`gtfscast.com`).
+Before creating it, plan checks that public DNS really uses that zone's
+nameservers. Having a hosted zone isn't enough: `andrewkoure.com` has one, but
+Vercel serves its DNS.
+
+### 2. Database role
+
+From the main checkout, with the admin `CONNECTION_STRING`:
 
 ```sh
 psql "$CONNECTION_STRING" -f deploy/api_role.sql
-psql "$CONNECTION_STRING" -c '\password ngmdb_api'
+psql "$CONNECTION_STRING" -v pw="$(terraform -chdir=terraform output -raw db_password)" <<'SQL'
+ALTER ROLE ngmdb_api PASSWORD :'pw';
+SQL
 ```
 
-The role is read-only (`default_transaction_read_only`, SELECT grants only),
-cancels any query that runs past 30 s, and sees new tables that later
+The role is read-only (`default_transaction_read_only`, SELECT grants only).
+It cancels any query that runs past 30 s, and it can read tables that later
 migrations create, as long as you run the migrations as the same admin role.
+The password goes to psql as a variable and is never printed.
 
-In the Crunchy Bridge dashboard, add the instance's Elastic IP (step 3) to the
-cluster's firewall rules.
+Apply `ngmdb/migrations/016_api_key.sql` too if the database predates it;
+fresh databases get the `api_key` table from `schema.sql`.
 
-Then apply `ngmdb/migrations/016_api_key.sql` if the database predates it
-(fresh databases get the `api_key` table from `schema.sql`).
+If the Crunchy Bridge cluster only accepts listed IPs, add the box's address
+(`terraform -chdir=terraform output -raw public_ip`, as a /32) to its
+firewall rules.
 
-### 2. IAM role
-
-Create an EC2 role with this inline policy, using the bucket name from `.env`:
-
-```json
-{
-  "Version": "2012-10-17",
-  "Statement": [{
-    "Effect": "Allow",
-    "Action": "s3:GetObject",
-    "Resource": "arn:aws:s3:::BUCKET_NAME/features/*"
-  }]
-}
-```
-
-### 3. EC2 instance
-
-- **Instance:** t4g.medium (4 GB, arm64) or t3.medium (x86), running Ubuntu 24.04 LTS with a 30 GB gp3 volume and the role from step 2.
-- **Security group:** port 22 from your IP only; ports 80 and 443 from anywhere. Caddy needs port 80 to get its certificate.
-- **Elastic IP:** allocate one and attach it.
-- **Metadata hop limit:** containers sit one network hop further from the instance metadata service than the host. With a hop limit of 1, the API gets no role credentials, and every S3 read fails with 403. Set it to 2:
-  ```sh
-  aws ec2 modify-instance-metadata-options --instance-id i-... \
-      --http-tokens required --http-put-response-hop-limit 2
-  ```
-- **Docker:** `curl -fsSL https://get.docker.com | sh` installs Docker and the compose plugin. Then run `sudo usermod -aG docker ubuntu` and log in again.
-
-### 4. DNS
-
-Point an A record for the API's hostname at the Elastic IP. Do this before
-the first `docker compose up`; until the name resolves, Caddy can't get its
-certificate.
-
-### 5. First deploy
-
-The repo is private, so give the instance a read-only deploy key:
+### 3. GitHub and the first deploy
 
 ```sh
-# on the instance
-ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519 -N ''
-cat ~/.ssh/id_ed25519.pub
-# on your machine: paste it as a deploy key
-gh repo deploy-key add key.pub --title ec2-api   # or repo Settings → Deploy keys
-# on the instance
-git clone git@github.com:ankoure/RockTalk.git && cd RockTalk
+gh variable set AWS_DEPLOY_ROLE_ARN --body "$(terraform -chdir=terraform output -raw deploy_role_arn)"
+gh workflow run deploy-api.yml
+gh run watch
 ```
 
-Write `.env` (`chmod 600 .env`), then start the stack:
+Caddy gets its certificate within a minute of starting. Then:
 
 ```sh
-CONNECTION_STRING=postgresql://ngmdb_api:PASSWORD@HOST:5432/surficialgeology?options=-csearch_path%3Dngmdb,public
-BUCKET_NAME=...
-AWS_REGION=us-east-1
-AWS_PROFILE=
-DUCKDB_MEMORY_LIMIT=1GB
-SITE_ADDRESS=api.example.org
+curl https://rocktalk.gtfscast.com/healthz
+curl -H "X-API-Key: $KEY" 'https://rocktalk.gtfscast.com/report?minx=-111.95&miny=33.40&maxx=-111.85&maxy=33.49'
 ```
 
-```sh
-docker compose up -d --build
-docker compose logs -f caddy        # watch it get the certificate
-curl https://api.example.org/healthz
-curl -H "X-API-Key: $KEY" 'https://api.example.org/report?minx=-111.95&miny=33.40&maxx=-111.85&maxy=33.49'
-```
-
-Then open `https://api.example.org/map`. It asks for a key the first time
+Open https://rocktalk.gtfscast.com/map. It asks for a key the first time
 the API turns it down, and keeps it in that browser.
+
+## Day to day
+
+- **Deploying:** merge to `main`. The workflow runs when something in the image or the deploy files changes (see its `paths`). To deploy by hand, run `gh workflow run deploy-api.yml`.
+- **Shell on the box:** `aws ssm start-session --target "$(terraform -chdir=terraform output -raw instance_id)"`. This needs the Session Manager plugin for the AWS CLI. For logs: `cd /opt/rocktalk && sudo docker compose logs -f api`.
+- **Rolling back:** revert on `main`, or redeploy an older image from a session. ECR keeps the 20 newest:
+  ```sh
+  sudo bash /opt/rocktalk/deploy/deploy.sh us-east-1 /rocktalk-api <ecr_repository_url>:<short sha>
+  ```
+- **Changing a setting:** edit the Terraform variable, apply, then deploy.
+- **Rotating the DB password:**
+  1. Run `terraform -chdir=terraform apply -replace=random_password.db`.
+  2. Rerun the `ALTER ROLE` command from step 2.
+  3. Deploy.
+
+  The running API fails to connect from step 2 until the deploy finishes.
+- **Replacing the box** (a newer AL2023 AMI, or an edited `user_data.sh`):
+  1. Run `terraform -chdir=terraform apply -replace=aws_instance.api`.
+  2. Wait a few minutes for first-boot setup.
+  3. Run the workflow.
+
+  The Elastic IP and DNS record stay. Caddy gets a new certificate.
+- **Migrations:** run them from your own machine as the admin role, as before.
+- **Running the stack locally:** `docker compose up --build`, with `SITE_ADDRESS=:8080` in a local `.env`, builds the image from the repo.
 
 ## API keys
 
@@ -138,14 +157,6 @@ uv run python ngmdb/api_keys.py revoke ngm_AbC123  # prefix from `list`, or the 
 - Interactive docs are at `/docs`. Use "Authorize" there to send a key.
 - The OpenAPI spec is at `/openapi.json`. The repo keeps a copy in `docs/openapi.json` for client generation; regenerate it with `uv run python -m ngmdb.api.openapi` when an endpoint changes.
 
-## Updating
-
-```sh
-git pull && docker compose up -d --build
-```
-
-Keep running migrations from your own machine as the admin role, as before.
-
 ## Measured
 
 These were measured on 2026-11-19 with the stack in local Docker, reading S3
@@ -159,11 +170,13 @@ and Crunchy Bridge over a home connection, so EC2 should be faster.
 | `/units?q=glacial till` | 0.3 s | 22 KB |
 
 The image is 496 MB compressed. It carries every pipeline dependency (the
-venv is 1 GB); an `api` dependency group would slim it down.
+venv is 1 GB); an `api` dependency group would slim it down and speed up the
+QEMU build.
 
 ## Not done yet
 
+- **Monitoring.** Nothing watches `/healthz` or the box, and nothing alerts.
 - **Per-key usage.** The access log doesn't record which key made a request, and keys have no quotas.
 - **Rate limiting.** Stock Caddy has none (it needs the `caddy-ratelimit` plugin and a custom build), so the bbox cap is the only guard on load.
-- **CI.** Nothing builds or deploys the image automatically yet.
+- **Faster builds.** The arm64 image builds under QEMU on an x86 runner, as rail-archiver's does; an arm64 runner would be faster.
 - **#101.** Once the map draws from PMTiles and `/report` stops returning geometry, the area cap can go up.

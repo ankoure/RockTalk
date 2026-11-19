@@ -189,3 +189,11 @@ pyrightconfig.json
 
 # Review queue written by ngmdb/extract_pdf_dmu.py
 review/
+
+# Terraform (terraform/): local state holds the API's DB password; tfvars hold
+# the bucket and DB host. The provider lock file is committed.
+terraform/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+terraform/crash.log

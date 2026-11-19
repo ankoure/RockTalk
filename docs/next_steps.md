@@ -117,7 +117,7 @@ Layer selection without a detected schema family (#87): only polygon layers qual
 
 ## 8. Open decisions (from plan §"Open decisions")
 
-- [x] Deployment target for the API: Docker on an EC2 instance in us-east-1, the same region as Crunchy Bridge and the bucket, behind Caddy. Private for now. Runbook: `docs/deploy.md`
+- [x] Deployment target for the API: Docker on an EC2 instance in us-east-1, the same region as Crunchy Bridge and the bucket, behind Caddy, at rocktalk.gtfscast.com. `terraform/` creates the AWS side, and `deploy-api.yml` deploys on push to `main`. Runbook: `docs/deploy.md`
 - [ ] Whether `/report` should truncate large `attrs` blobs and expose them via a per-feature detail endpoint (currently returns everything)
 - [ ] Whether to eventually split `dataset` into one-row-per-layer (deferred; current schema supports it via `source_layer` column + partial unique index). Until then a publication with both a surficial and a bedrock map (County Atlas Part A) gets its surficial layer (#87)
 

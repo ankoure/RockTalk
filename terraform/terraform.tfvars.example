@@ -1,0 +1,10 @@
+# Copy to terraform.tfvars (gitignored) and fill in from the repo's .env.
+
+data_bucket = "" # BUCKET_NAME
+db_host     = "" # the host in CONNECTION_STRING, e.g. p.xxxxxxxx.db.postgresbridge.com
+
+# Creating the IAM roles needs the admin profile (PowerUserAccess can't).
+aws_profile = "admin"
+
+# More settings for the API's .env; they reach the box on the next deploy.
+# extra_api_env = { REPORT_MAX_AREA_KM2 = "500" }

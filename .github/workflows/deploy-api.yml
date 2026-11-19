@@ -1,0 +1,133 @@
+# Builds the API image for arm64, pushes it to ECR and deploys it to the box
+# over SSM RunCommand (docs/deploy.md, terraform/). Runs on pushes to main that
+# change what's in the image or how it runs, and by hand:
+#   gh workflow run deploy-api.yml
+#
+# Needs the repo variable AWS_DEPLOY_ROLE_ARN (terraform output deploy_role_arn).
+# The role trusts only workflows on main.
+name: deploy-api
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - .python-version
+      - pyproject.toml
+      - uv.lock
+      - ngmdb/api/**
+      - ngmdb/duckdb_s3.py
+      - compose.yaml
+      - deploy/Caddyfile
+      - deploy/deploy.sh
+      - .github/workflows/deploy-api.yml
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-api
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-1
+  # terraform var.name: the ECR repository, the box's Application tag and the
+  # Parameter Store prefix.
+  NAME: rocktalk-api
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - id: image
+        run: echo "ref=${{ steps.ecr.outputs.registry }}/${NAME}:${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      # The box is a t4g (Graviton): build arm64 under QEMU, as rail-archiver does.
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/arm64
+          push: true
+          tags: |
+            ${{ steps.image.outputs.ref }}
+            ${{ steps.ecr.outputs.registry }}/${{ env.NAME }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          # A plain image manifest: no attestation manifests for ECR's
+          # untagged-image lifecycle rule to expire out from under an index.
+          provenance: false
+
+      - name: Deploy on the box over SSM
+        env:
+          IMAGE: ${{ steps.image.outputs.ref }}
+          SSM_TIMEOUT_S: "900"
+        run: |
+          set -euo pipefail
+          INSTANCE_ID=$(aws ec2 describe-instances \
+            --filters "Name=tag:Application,Values=$NAME" "Name=instance-state-name,Values=running" \
+            --query 'Reservations[].Instances[].InstanceId' --output text)
+          if [[ -z "$INSTANCE_ID" || "$INSTANCE_ID" == *[[:space:]]* ]]; then
+            echo "Expected one running instance tagged Application=$NAME, found: '$INSTANCE_ID'"; exit 1
+          fi
+
+          # Ship this commit's compose.yaml, Caddyfile and deploy.sh with the
+          # command, so the box always runs the files that match the image.
+          SCRIPT=$(cat <<EOF
+          set -euo pipefail
+          mkdir -p /opt/rocktalk/deploy
+          cd /opt/rocktalk
+          echo $(base64 -w 0 compose.yaml) | base64 -d > compose.yaml
+          echo $(base64 -w 0 deploy/Caddyfile) | base64 -d > deploy/Caddyfile
+          echo $(base64 -w 0 deploy/deploy.sh) | base64 -d > deploy/deploy.sh
+          bash deploy/deploy.sh "$AWS_REGION" "/$NAME" "$IMAGE"
+          EOF
+          )
+          B64=$(printf '%s' "$SCRIPT" | base64 -w 0)
+          PARAMS=$(jq -n --arg c "echo $B64 | base64 -d | bash" \
+            --arg t "$SSM_TIMEOUT_S" '{commands: [$c], executionTimeout: [$t]}')
+          CMD_ID=$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name AWS-RunShellScript \
+            --comment "deploy-api ${GITHUB_SHA::7}" \
+            --parameters "$PARAMS" \
+            --query 'Command.CommandId' --output text)
+          echo "SSM command $CMD_ID on $INSTANCE_ID"
+
+          DEADLINE=$(( SECONDS + SSM_TIMEOUT_S + 60 ))
+          while :; do
+            STATUS=$(aws ssm get-command-invocation \
+              --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" \
+              --query 'Status' --output text 2>/dev/null || echo Pending)
+            case "$STATUS" in
+              Success|Failed|Cancelled|TimedOut) break ;;
+            esac
+            if (( SECONDS >= DEADLINE )); then
+              echo "Gave up waiting; last status: $STATUS"; break
+            fi
+            sleep 10
+          done
+
+          echo "::group::stdout"
+          aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" \
+            --query 'StandardOutputContent' --output text
+          echo "::endgroup::"
+          echo "::group::stderr"
+          aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" \
+            --query 'StandardErrorContent' --output text
+          echo "::endgroup::"
+          [[ "$STATUS" == "Success" ]] || { echo "Deploy failed: $STATUS"; exit 1; }
