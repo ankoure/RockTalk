@@ -3,7 +3,9 @@
 Emits one FileCandidate per outbound <a href> whose path ends in a
 known data/document extension, or that matches a known extensionless
 download endpoint (sniff.looks_like_download; file_type is then left
-for the downloader to work out). These rows are tagged with
+for the downloader to work out). Links to a form that emails the file
+(sniff.email_only_reason) are emitted as skipped, with the reason, so
+the downloader never stores the form page. These rows are tagged with
 resolver='generic_html' so they can be audited separately from the
 host-specific resolvers — expect noise (broken links, wrong files).
 
@@ -23,7 +25,7 @@ from bs4 import BeautifulSoup
 from rocktalk.resolvers.base import FileCandidate, Resolver
 from rocktalk.resolvers.direct_file import file_type_for
 from rocktalk.resolvers.http import TIMEOUT, robots_allowed, session
-from rocktalk.resolvers.sniff import looks_like_download
+from rocktalk.resolvers.sniff import email_only_reason, looks_like_download
 from rocktalk.triage import (
     Outcome,
     Unresolvable,
@@ -75,15 +77,19 @@ class GenericHtmlResolver(Resolver):
                 continue
             abs_url = urljoin(r.url, href)
             file_type = file_type_for(abs_url)
-            if not file_type and not looks_like_download(abs_url):
+            email_only = email_only_reason(abs_url)
+            if not file_type and not email_only and not looks_like_download(abs_url):
                 continue
             if abs_url in seen:
                 continue
             seen.add(abs_url)
-            yield FileCandidate(
+            candidate = FileCandidate(
                 url=abs_url,
                 file_type=file_type,
                 resolver=self.name,
             )
+            if email_only:
+                candidate.status, candidate.reason = "skipped", email_only
+            yield candidate
         if not seen:
             raise Unresolvable(classify_page_without_files(url, r.url, body))

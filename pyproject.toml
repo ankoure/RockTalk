@@ -22,6 +22,8 @@ dependencies = [
     "pyarrow",
     # .xls / .xlsx sidecar tables (sidecars.py reads both with engine="calamine")
     "python-calamine>=0.4.0",
+    # 7-zip archives: ArcGIS map/project packages (.mpk, .ppkx) are 7z (#28)
+    "py7zr>=1.0",
     # Bbox report API (step 7+)
     "fastapi",
     "uvicorn[standard]",

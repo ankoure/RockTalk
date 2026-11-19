@@ -3,13 +3,17 @@
 HTTP is replaced by FakeSession; nothing here touches the network.
 """
 
+import io
+
 import pytest
+import requests
 
 import resolve_links
-from rocktalk.resolvers import doi, handle, http, sniff
+from rocktalk.resolvers import cgs, colorado_gs, dggs, doi, fgs, handle, http, igs, mgs, sniff, ugs
 from rocktalk.resolvers.base import FileCandidate, Resolver
 from rocktalk.resolvers.direct_file import DirectFileResolver, file_type_for
 from rocktalk.resolvers.wrappers import is_webmap_only, unwrap_ngmdb_wrapper
+from rocktalk.settings import USER_AGENT
 
 
 class FakeResponse:
@@ -217,10 +221,36 @@ def test_classify_response():
     "https://uknowledge.uky.edu/cgi/viewcontent.cgi?article=1008&context=kgs_cr",
     "https://lsu.box.com/s/abc123def",
     "https://www.arcgis.com/sharing/rest/content/items/9cbdcc9d316d462cbc6c8c6714c8570d/data",
-    "https://filerequest.conservation.ca.gov/?q=Bakersfield_100k_map.pdf",
 ])
 def test_looks_like_download(url):
     assert sniff.looks_like_download(url)
+
+
+def test_cgs_file_request_is_email_only_not_a_download():
+    url = "https://filerequest.conservation.ca.gov/?q=Bakersfield_100k_map.pdf"
+    assert not sniff.looks_like_download(url)
+    assert sniff.email_only_reason(url).startswith("login_required: ")
+    assert sniff.email_only_reason("https://www.conservation.ca.gov/cgs/x.pdf") is None
+
+
+def test_generic_html_records_email_only_links_as_skipped(fake_http):
+    """SR 217's page: the downloader stored the file-request form page as
+    each 'file' (#18). Such links are now skipped with a login_required reason."""
+    page = "https://www.conservation.ca.gov/cgs/publications/sr217"
+    body = (b'<a href="/cgs/documents/publications/special-reports/sr_217/layer_files.zip">GIS</a>'
+            b'<a href="https&#58;//filerequest.conservation.ca.gov/?q=SR_217-REVISED.pdf">Report</a>')
+
+    class Page(FakeResponse):
+        def __init__(self):
+            super().__init__(page, headers={"Content-Type": "text/html; charset=utf-8"})
+            self.raw = io.BytesIO(body)
+            self.raw.read = lambda n, decode_content=False, _r=self.raw.read: _r(n)
+
+    fake_http({("GET", page): Page()})
+    zip_c, req_c = list(resolve_links.GenericHtmlResolver().resolve(page))
+    assert (zip_c.file_type, zip_c.status) == ("zip", "pending")
+    assert req_c.url == "https://filerequest.conservation.ca.gov/?q=SR_217-REVISED.pdf"
+    assert req_c.status == "skipped" and req_c.reason.startswith("login_required: ")
 
 
 def test_looks_like_download_rejects_landing_pages():
@@ -325,3 +355,61 @@ def test_claimed_doi_is_not_followed(fake_http):
     assert resolve_links.claims_identifier(url)
     assert resolve_links.canonicalize(url) == (url, [])
     assert s.calls == []
+
+
+# --- shared session ------------------------------------------------------------
+
+
+class RecordingAdapter(requests.adapters.BaseAdapter):
+    """Transport for a real requests.Session: answers 404 to everything and
+    keeps each PreparedRequest, so tests see the headers sent on the wire."""
+
+    def __init__(self):
+        super().__init__()
+        self.sent = []
+
+    def send(self, request, **kwargs):
+        self.sent.append(request)
+        r = requests.Response()
+        r.status_code = 404
+        r.url = request.url
+        r.request = request
+        r._content = b""
+        return r
+
+    def close(self):
+        pass
+
+
+# One HTTP call per resolver that used to call requests.get/head directly
+# and so sent python-requests' User-Agent (#113).
+SESSION_CALLS = {
+    "cgs_get": lambda: cgs._get("https://www.conservation.ca.gov/cgs/rgm/preliminary"),
+    "cgs_head": lambda: cgs.CGSDocumentResolver()._status(
+        "https://www.conservation.ca.gov/cgs/Documents/Publications/PGM/PGM-08-01.zip"),
+    "colorado_gs": lambda: list(colorado_gs.CgsResolver().resolve(
+        "https://coloradogeologicalsurvey.org/publications/geologic-map-windsor-quadrangle-larimer-weld-colorado/")),
+    "dggs": lambda: list(dggs.DggsResolver().resolve("https://dggs.alaska.gov/pubs/id/22081")),
+    "fgs": lambda: fgs.FgsCatalog().listing("MS/"),
+    "igs": lambda: list(igs.IdahoResolver().resolve("https://www.idahogeology.org/product/DWM-200")),
+    "mgs": lambda: mgs.MGSQuadrangleCatalogResolver().fetch_entries(
+        "http://www.mgs.md.gov/publications/data_pages/quadrangle_geo.html"),
+    "ugs": lambda: ugs.UgsPubsResolver().fetch("OFR-586dm"),
+}
+
+
+@pytest.mark.parametrize("call", SESSION_CALLS.values(), ids=SESSION_CALLS.keys())
+def test_resolver_requests_carry_crawler_user_agent(monkeypatch, call):
+    monkeypatch.setattr(http, "_session", None)
+    adapter = RecordingAdapter()
+    s = http.session()
+    s.mount("http://", adapter)
+    s.mount("https://", adapter)
+
+    try:
+        call()
+    except requests.HTTPError:
+        pass  # the adapter answers 404; only the request matters here
+
+    assert adapter.sent
+    assert {r.headers["User-Agent"] for r in adapter.sent} == {USER_AGENT}

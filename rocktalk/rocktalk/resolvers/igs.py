@@ -12,11 +12,10 @@ PDFs are siblings for description fallback. Anything outside the card
 
 from urllib.parse import urljoin, urlparse
 
-import requests
-
 from rocktalk.parsers.igs import extract_igs_product
 from rocktalk.resolvers.base import FileCandidate, Resolver
 from rocktalk.resolvers.direct_file import _extension_for
+from rocktalk.resolvers.http import session
 
 
 _TIMEOUT = (10, 60)
@@ -37,7 +36,7 @@ class IdahoResolver(Resolver):
         return parsed.path.lower().startswith("/product/")
 
     def resolve(self, url: str):
-        r = requests.get(url, timeout=_TIMEOUT, allow_redirects=True)
+        r = session().get(url, timeout=_TIMEOUT, allow_redirects=True)
         r.raise_for_status()
         yield from self.candidates_from_html(r.text, r.url)
 

@@ -32,7 +32,7 @@ Use **USGS GeMS** as the reference target. Its `DescriptionOfMapUnits` (DMU) tab
 - `rocktalk/download_worker.py`. It currently skips service-level ArcGIS URLs ("layer enumeration not implemented").
 - `rocktalk/backfill_datasets.py`. It builds `dataset` rows by pivoting the `metadata` table, and requires a title.
 - `rocktalk/ingest_features.py`. v1 handles single-layer vector formats only; rasters are skipped and PDFs aren't touched.
-- `rocktalk/tag_unit_columns.py`. It guesses the unit column from `mapunit, unit_code, ptype, symbol, unit, unitname`.
+- `rocktalk/tag_unit_columns.py`. It picks the unit column from tiered candidate names (`COLUMN_TIERS`: map unit, then symbol/code, then unit/label, then names) whose values look like unit codes; `--dry-run` reports what it would tag.
 
 ## The current state of the data (re-derive all of this)
 

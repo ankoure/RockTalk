@@ -39,11 +39,11 @@ import re
 from dataclasses import dataclass, field
 from urllib.parse import urljoin, urlparse
 
-import requests
 from bs4 import BeautifulSoup
 
 from rocktalk.resolvers.base import FileCandidate, Resolver
 from rocktalk.resolvers.direct_file import _extension_for
+from rocktalk.resolvers.http import session
 
 
 _TIMEOUT = (10, 60)
@@ -181,7 +181,7 @@ class DggsResolver(Resolver):
         return False
 
     def _fetch(self, url):
-        r = requests.get(url, timeout=_TIMEOUT, allow_redirects=True)
+        r = session().get(url, timeout=_TIMEOUT, allow_redirects=True)
         r.raise_for_status()
         return parse_publication(r.text, r.url)
 

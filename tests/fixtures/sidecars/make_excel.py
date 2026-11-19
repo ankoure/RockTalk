@@ -1,11 +1,11 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["xlwt", "xlsxwriter"]
+# dependencies = ["xlwt", "xlsxwriter", "odfpy"]
 # ///
-"""Regenerate dmu.xls / dmu.xlsx for tests/test_sidecars.py (#90).
+"""Regenerate dmu.xls / dmu.xlsx / dmu.ods for tests/test_sidecars.py (#90, #94).
 
 The project only reads Excel (python-calamine), so the fixtures are written
-once with xlwt (BIFF8 .xls) and xlsxwriter and committed:
+once with xlwt (BIFF8 .xls), xlsxwriter and odfpy and committed:
 
     uv run tests/fixtures/sidecars/make_excel.py
 
@@ -18,6 +18,9 @@ from pathlib import Path
 
 import xlsxwriter
 import xlwt
+from odf.opendocument import OpenDocumentSpreadsheet
+from odf.table import Table, TableCell, TableRow
+from odf.text import P
 
 HERE = Path(__file__).parent
 
@@ -53,6 +56,22 @@ def write_xlsx(path: Path) -> None:
     wb.close()
 
 
+def write_ods(path: Path) -> None:
+    doc = OpenDocumentSpreadsheet()
+    for name, rows in (("geo_poly_sum", DMU), ("notes", NOTES)):
+        table = Table(name=name)
+        for row in rows:
+            tr = TableRow()
+            for v in row:
+                cell = TableCell(valuetype="string")
+                cell.addElement(P(text=v))
+                tr.addElement(cell)
+            table.addElement(tr)
+        doc.spreadsheet.addElement(table)
+    doc.save(str(path))
+
+
 if __name__ == "__main__":
     write_xls(HERE / "dmu.xls")
     write_xlsx(HERE / "dmu.xlsx")
+    write_ods(HERE / "dmu.ods")

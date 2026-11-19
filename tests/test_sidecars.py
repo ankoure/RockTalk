@@ -1,7 +1,8 @@
 """Sidecar unit descriptions inside archives (#5): manifest, scoring,
 table / plain-text / FGDC parsers, ingester wiring, remote zip listing and
-the FGDC edom report. Fixtures are built on the fly, except the Excel
-ones in fixtures/sidecars/ (see make_excel.py there); no network or DB."""
+the FGDC edom report. Fixtures are built on the fly, except the
+spreadsheet ones in fixtures/sidecars/ (see make_excel.py there); no network
+or DB."""
 
 from __future__ import annotations
 
@@ -47,6 +48,7 @@ def test_manifest_kinds(tmp_path):
     _shp(tmp_path / "geo.shp", "UNIT", ["Qal"])
     (tmp_path / "lookup.dbf").write_bytes(b"")             # DBF without a .shp
     (tmp_path / "units.csv").write_text("a,b\n")
+    (tmp_path / "units.ods").write_bytes(b"")
     (tmp_path / "readme.txt").write_text("hello\n")
     (tmp_path / "meta.txt").write_text("Identification_Information:\n  Citation:\n")
     (tmp_path / "meta.xml").write_text("<metadata><idinfo/></metadata>")
@@ -61,7 +63,7 @@ def test_manifest_kinds(tmp_path):
     kinds = {m.path: m.kind for m in sidecars.build_manifest(tmp_path)}
     assert kinds["geo.shp"] == "shp" and kinds["geo.dbf"] == "shp"
     assert kinds["lookup.dbf"] == "dbf_without_shp"
-    assert kinds["units.csv"] == "csv"
+    assert kinds["units.csv"] == "csv" and kinds["units.ods"] == "ods"
     assert kinds["readme.txt"] == "txt"
     assert kinds["meta.txt"] == "xml-fgdc" and kinds["meta.xml"] == "xml-fgdc"
     assert kinds["other.xml"] == "xml"
@@ -138,19 +140,56 @@ def test_code_list_without_text_is_not_a_sidecar(tmp_path):
 
 
 def test_family_lookup_table_is_not_searched_again(tmp_path):
-    d = tmp_path / "ugs"
+    # NPS GRI: the family's own <park>unit table is a lookup_table.
+    d = tmp_path / "gri"
     d.mkdir()
-    _shp(d / "A_GeologicUnits.shp", "UnitSymbol", ["Qal", "Tb"])
-    pd.DataFrame({"UnitSymbol": ["Qal", "Tb"], "UnitName": ["a", "b"],
-                  "Description": ["x", "y"]}).to_csv(d / "A_GeoUnitsAttributes.csv", index=False)
-    pd.DataFrame({"UnitSymbol": ["Qal", "Tb"], "Description": ["other", "copy"]}) \
+    _shp(d / "dinoglg.shp", "GLG_SYM", ["Qal", "Tb"])
+    pd.DataFrame({"GLG_SYM": ["Qal", "Tb"], "GLG_NAME": ["a", "b"]}) \
+        .to_csv(d / "dinounit.csv", index=False)
+    pd.DataFrame({"GLG_SYM": ["Qal", "Tb"], "Description": ["other", "copy"]}) \
         .to_csv(d / "copy.csv", index=False)
     res = ing.ingest_local([d])
-    assert res.selection.family.name == "ugs" and len(res.units) == 2
+    assert res.selection.family.name == "nps_gri" and len(res.units) == 2
     assert not [s for s in res.sidecars if s.description_source == "lookup_table"]
 
 
-@pytest.mark.parametrize("ext", ["xls", "xlsx"])
+def test_lookup_table_is_searched_when_family_units_come_from_polygons(tmp_path):
+    # UGS: the family's units are 'attribute' rows, so its lookup table,
+    # under any name, is still looked for.
+    d = tmp_path / "ugs"
+    d.mkdir()
+    _shp(d / "A_GeologicUnits.shp", "UnitSymbol", ["Qal", "Tb"], UnitName=["a", "b"])
+    pd.DataFrame({"UnitSymbol": ["Qal", "Tb"], "UnitName": ["a", "b"],
+                  "Description": ["x", "y"]}).to_csv(d / "A_GIS_attributes.csv", index=False)
+    res = ing.ingest_local([d])
+    assert res.selection.family.name == "ugs"
+    assert {u["description_source"] for u in res.units} == {"attribute"}
+    (sc,) = [s for s in res.sidecars if s.description_source == "lookup_table"]
+    assert sc.path == "A_GIS_attributes.csv" and len(sc.units) == 2
+
+
+@pytest.mark.parametrize("raw", [
+    # UGS M-298DM: '|'-delimited.
+    b"OBJECTID|UnitSymbol|UnitName|Description\r\n"
+    b"1|Qal|Alluvium|Sand, silt, and clay.\r\n2|Tb|Basalt|Dark lava.\r\n",
+    # UGS Saltair NE / OFR-698DR: a title banner and bare-CR line endings;
+    # a short row is padded, not dropped.
+    b"Geologic map of X - GeologicUnits table,,,\r,,,\r"
+    b'UnitRank,UnitSymbol,UnitName,Description\r1,Qal,Alluvium,"Sand, silt, and clay."\r'
+    b"2,Tb,Basalt,Dark lava.\r3,Tv\r",
+])
+def test_csv_lookup_table_layouts(tmp_path, raw):
+    p = tmp_path / "Map_GISattributes.csv"
+    p.write_bytes(raw)
+    ((name, df),) = sidecars._read_tables(p, "csv")
+    assert name == "Map_GISattributes"
+    assert {"UnitSymbol", "UnitName", "Description"} <= set(df.columns)
+    rows = df.set_index("UnitSymbol")
+    assert rows.loc["Qal", "Description"] == "Sand, silt, and clay."
+    assert rows.loc["Tb", "UnitName"] == "Basalt"
+
+
+@pytest.mark.parametrize("ext", ["xls", "xlsx", "ods"])
 def test_excel_lookup_table(tmp_path, ext):
     # CGS RGM layout (#90): the gdb polygons carry PTYPE, the descriptions
     # only live in *_Description_of_Map_Units.xls next to it.
@@ -161,7 +200,7 @@ def test_excel_lookup_table(tmp_path, ext):
     shutil.copy(EXCEL_FIXTURES / f"dmu.{ext}", d / "shapefiles" / f"Basin_Description_of_Map_Units.{ext}")
 
     res = ing.ingest_local([d])
-    assert res.selection.family is None and res.unit_column == "PTYPE"
+    assert res.selection.family.name == "cgs_geo_poly" and res.unit_column == "PTYPE"
     [sc] = [s for s in res.sidecars if s.description_source == "lookup_table"]
     assert sc.path == f"shapefiles/Basin_Description_of_Map_Units.{ext}"
     assert sc.kind == "table" and sc.coverage == 1.0 and len(sc.units) == 6
@@ -170,8 +209,11 @@ def test_excel_lookup_table(tmp_path, ext):
     assert tv["description"].startswith("Dark grey porphyritic andesite")
     assert tv["source_locator"] == {"path": sc.path, "table": "geo_poly_sum", "row": 3}
 
-    # The --local report counts the sidecar rows process_one writes.
-    assert len(ing.local_units(res)) == 6
+    # The --local report counts the rows process_one writes: the sidecar's,
+    # then the family's code-only attribute rows (geo_poly has no name column).
+    units = ing.local_units(res)
+    assert len(units) == 12
+    assert all(u["description"] for u in units[:6]) and not any(u["name"] for u in units[6:])
     cov = ing.local_coverage(res)
     assert (cov["codes_in_features"], cov["codes_with_description"]) == (6, 6)
 
@@ -211,7 +253,7 @@ def test_missing_excel_reader_warns_once(tmp_path, monkeypatch, caplog):
     monkeypatch.setitem(sys.modules, "python_calamine", None)  # import fails
     monkeypatch.setattr(sidecars, "_excel_reader_warned", False)
     paths = [shutil.copy(EXCEL_FIXTURES / f"dmu.{ext}", tmp_path / f"dmu.{ext}")
-             for ext in ("xls", "xlsx")]
+             for ext in ("xls", "xlsx", "ods")]
     with caplog.at_level(logging.INFO, logger="sidecars"):
         for p in paths:
             assert sidecars._read_tables(Path(p), Path(p).suffix[1:]) == []
@@ -232,6 +274,22 @@ def test_local_units_follow_source_rank(tmp_path):
         sidecars=[sidecars.SidecarUnits("lookup_table", "u.csv", "table", "UNIT", 1.0,
                                         [{"unit_code_norm": "Qal", "description": "x"}])])
     assert [u["description"] for u in ing.local_units(res)] == ["x", None]
+
+
+def test_local_units_put_described_rows_first(tmp_path):
+    # As map_unit_best since migration 018: an undescribed lookup_table row
+    # (GRI <park>unit) gives way to a described row from a lower-ranked source.
+    fam = ds.FAMILY_BY_NAME["nps_gri"]
+    res = ing.IngestResult(
+        features=None, selection=ds.Selection(group=None, family=fam, polygon=None,
+                                              contacts=None, unit_table=None),
+        units=[{"unit_code_norm": "Qal", "description": None},
+               {"unit_code_norm": "Tb", "description": ""}],
+        source_crs=None, unit_column="GLG_SYM", origin=None, root=tmp_path,
+        sidecars=[sidecars.SidecarUnits("fgdc_metadata", "m.xml", "edom", "GLG_SYM", 1.0,
+                                        [{"unit_code_norm": "Qal", "description": "x"}])])
+    assert [(u["unit_code_norm"], u["description"]) for u in ing.local_units(res)] == [
+        ("Qal", "x"), ("Qal", None), ("Tb", "")]
 
 
 # ---------------------------------------------------------------------------
@@ -499,7 +557,158 @@ def test_bracketed_code_with_title_line_and_water_excluded(tmp_path):
     assert tcsm["name"] == "Choptank and St. Marys Formations (undifferentiated)"
 
 
+def test_integer_code_columns_are_candidates():
+    # USGS DS 425 (#94): UNIT_CODE is int32 (11, 12, 321, ...).
+    df = pd.DataFrame({
+        "UNIT_CODE": pd.array([11, 12, 321, 11, 12, 321], dtype="int32"),
+        "OBJECTID": range(1, 7),                       # one value per feature: an ID
+        "Shape_Area": [1.5, 2.0, 3.0, 1.5, 2.0, 3.0],  # a measurement
+        "MIN_AGE": ["Holocene", "late Pleistocene"] * 3,
+    })
+    assert sidecars.feature_code_sets(df) == {
+        "UNIT_CODE": {"11", "12", "321"}, "MIN_AGE": {"Holocene", "late Pleistocene"}}
+    # A unit column the family names is used even when its values don't repeat.
+    assert sidecars.feature_code_sets(df, "objectid") == {"OBJECTID": {str(i) for i in range(1, 7)}}
+
+
+DS425_FGDC = """<?xml version="1.0"?>
+<metadata><idinfo/><eainfo><detailed>
+  <attr><attrlabl>UNIT_CODE</attrlabl></attr>
+  <attr><attrlabl>MIN_AGE</attrlabl>
+    <attrdomv><edom><edomv>Holocene</edomv><edomvd>The last 11,700 years</edomvd></edom></attrdomv>
+    <attrdomv><edom><edomv>late Pleistocene</edomv>
+      <edomvd>About 129,000 to 11,700 years ago</edomvd></edom></attrdomv>
+  </attr>
+</detailed></eainfo></metadata>
+"""
+
+
+def test_integer_unit_codes_match_dmu_sheet_over_small_fgdc_domain(tmp_path):
+    # USGS DS 425 (#94), shapefile release: the DMU sheet keys the integer
+    # UNIT_CODE as text and leaves out 985. The FGDC metadata has only a
+    # 2-value domain, for MIN_AGE, and covers it fully. 6 of 7 codes
+    # described must beat 2 of 2.
+    codes = [11, 12, 101, 211, 321, 322, 985]
+    d = tmp_path / "USGS_DS_425_SHAPES"
+    d.mkdir()
+    _shp(d / "Surficial_materials.shp", "UNIT_CODE", codes * 2,
+         MIN_AGE=["Holocene", "late Pleistocene"] * len(codes),
+         Shape_Area=[1000.5 + i for i in range(2 * len(codes))])
+    (d / "Surficial_materials.shp.xml").write_text(DS425_FGDC)
+    parent = "Eolian sediments -- silt- and sand-sized sediment deposited by wind. " * 3
+    pd.DataFrame({
+        "UNIT_CODE": [str(c) for c in codes[:-1]] + ["999"],
+        "MapUnitDescription": [f"Unit {c} sediments." for c in codes[:-1]] + ["Water"],
+        # Longer than the units' own text, and blank for some units.
+        "ParentMapUnitDescription": ["", "", "", parent, parent, parent, ""],
+    }).to_csv(d / "DS_425_MapUnitAndLineDescriptions.csv", index=False)
+
+    res = ing.ingest_local([d])
+    assert res.unit_column == "UNIT_CODE"
+    [sc] = res.sidecars
+    assert (sc.description_source, sc.unit_column) == ("lookup_table", "UNIT_CODE")
+    assert sc.coverage == pytest.approx(6 / 7)
+    u321 = next(u for u in sc.units if u["unit_code_norm"] == "321")
+    assert u321["description"] == "Unit 321 sediments."
+    cov = ing.local_coverage(res)
+    assert (cov["codes_in_features"], cov["codes_with_description"]) == (7, 6)
+    assert cov["unmatched_codes"] == ["985"]
+
+
 def test_list_valued_columns_are_skipped():
     import numpy as np
     df = pd.DataFrame({"UNIT": ["Qal", "Tb"], "ARCS": [np.array([1, 2]), np.array([3])]})
     assert set(sidecars.feature_code_sets(df)) == {"UNIT"}
+
+
+# ---------------------------------------------------------------------------
+# Maryland GS (#40): geologic-text PDFs, overlay labels
+# ---------------------------------------------------------------------------
+
+MGS_FIXTURES = Path(__file__).parent / "fixtures" / "mgs"
+MIDDL_CODES = {"Jd", "Ch", "Cwo", "Cwm", "Cwb", "CZlc", "CZlp", "Zcm", "Zcr", "Zcrf",
+               "Zcrp", "Ygt"}
+
+
+def test_parse_pdf_units_mgs_geologic_text():
+    lines = sidecars.pdf_lines(MGS_FIXTURES / "middl_gtext.pdf")
+    found = sidecars.parse_pdf_units(lines, MIDDL_CODES)
+    assert set(found) == MIDDL_CODES  # 'Qal' etc. are in the text but not on the map
+    ch = found["Ch"]  # '[\h]' in the AGES font
+    assert (ch.name, ch.age) == ("Harpers Formation", "Cambrian")
+    assert ch.description.startswith("Brownish gray to dark greenish gray, silty phyllitic shale")
+    # The parent Weverton Formation (bold, no code) ends Ch.
+    assert ch.description.endswith("(Brezinski, 1992).")
+    assert "Weverton" not in ch.description
+    assert (found["CZlc"].name, found["CZlc"].age) == ("Conglomerate", "Late Proterozoic? – Cambrian?")
+    # '[Zcr] [Zcrf] [Zcrp]' share one entry.
+    assert {found[c].name for c in ("Zcr", "Zcrf", "Zcrp")} == {"Metarhyolite"}
+    assert found["Zcr"].description == found["Zcrp"].description
+    # A compound word broken after its hyphen keeps the hyphen.
+    assert "quartz-microcline-plagioclase" in found["Ygt"].description
+    assert ch.page == 1 and found["Ygt"].page > 1
+
+
+def test_pdf_geologic_text_is_a_lookup_sidecar(tmp_path):
+    d = tmp_path / "MIDDL_2005_1"
+    (d / "Geologic_text").mkdir(parents=True)
+    _shp(d / "middl_geo.shp", "UNIT_LABEL", sorted(MIDDL_CODES))
+    shutil.copy(MGS_FIXTURES / "middl_gtext.pdf", d / "Geologic_text" / "middl_gtext.pdf")
+    [sc] = ing.ingest_local([d]).sidecars
+    assert (sc.description_source, sc.kind, sc.path) == \
+        ("lookup_table", "pdf", "Geologic_text/middl_gtext.pdf")
+    assert sc.coverage == 1.0 and sc.unit_column == "UNIT_LABEL"
+    jd = next(u for u in sc.units if u["unit_code_norm"] == "Jd")
+    assert jd["name"] == "Diabase dike(s)" and jd["age_text"] == "Jurassic"
+    assert jd["description"].startswith("Dark gray to black, fine-grained diabase")
+    assert set(jd["source_locator"]) == {"path", "page", "line", "row"}
+    assert jd["extraction_confidence"] == 0.8
+
+
+def _text_pdf(path: Path, lines: list[str]) -> Path:
+    import pymupdf
+    doc = pymupdf.open()
+    page = doc.new_page()
+    for i, t in enumerate(lines):
+        page.insert_text((72, 72 + 14 * i), t, fontsize=10)
+    doc.save(path)
+    return path
+
+
+def test_pdf_without_bracketed_codes_is_not_a_sidecar(tmp_path):
+    # Bare codes on their own lines are how map plates lay out legend boxes
+    # and cross sections; reading them as a DMU gave garbage.
+    d = tmp_path / "pub"
+    d.mkdir()
+    _shp(d / "polys.shp", "UNIT", ["Qal", "Tb"])
+    _text_pdf(d / "plate2.pdf", ["Qal", "Alluvium", "6500 7000 9500", "Tb", "Basalt", "Feet"])
+    assert not ing.ingest_local([d]).sidecars
+
+
+def test_big_pdf_is_not_read_as_a_sidecar(tmp_path, monkeypatch):
+    d = tmp_path / "pub"
+    d.mkdir()
+    _shp(d / "polys.shp", "UNIT", ["Qal", "Tb"])
+    _text_pdf(d / "dmu.pdf", ["[Qal]", "Alluvium", "Sand and gravel.", "[Tb]", "Basalt",
+                              "Dark flows."])
+    assert ing.ingest_local([d]).sidecars  # small: read
+    monkeypatch.setattr(sidecars, "MAX_PDF_BYTES", 100)
+    assert not ing.ingest_local([d]).sidecars  # a map sheet's size: left to #6
+
+
+def test_overlay_labels_are_described_by_their_base_unit(tmp_path):
+    # Keedysville UNIT_LABEL: 'Q on Ce' (Quaternary veneer on Ce), 'water Ca'.
+    # On norms alone the lookup table covers 2 of 6 codes and is dropped.
+    d = tmp_path / "kshc"
+    d.mkdir()
+    labels = ["Ce", "Ca", "Q on Ce", "Q on Ca", "water Ce", "water Ca"]
+    _shp(d / "kshc_geo.shp", "UNIT_LABEL", labels)
+    (d / "units.csv").write_text(
+        "UNIT,NAME,DESCRIPTION\n"
+        "Ce,Elbrook Formation,Limestone and dolomite with shale interbeds.\n"
+        "Ca,Antietam Formation,Quartzite and sandstone with Skolithos burrows.\n")
+    res = ing.ingest_local([d])
+    [sc] = res.sidecars
+    assert sc.coverage == 1.0 and {u["unit_code_norm"] for u in sc.units} == {"Ce", "Ca"}
+    cov = ing.local_coverage(res)
+    assert cov["codes_in_features"] == 6 and cov["codes_with_description"] == 6
