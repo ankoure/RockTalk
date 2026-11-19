@@ -418,6 +418,21 @@ FAMILIES: tuple[Family, ...] = (
         # Code only: names and descriptions are in the pamphlet PDF.
         attribute_columns={"unit_code": "PTYPE"},
     ),
+    # California Geological Survey: <area>_geo_poly with PTYPE, next to
+    # geo_arc / str_point (RGM 1-4, the Geologic Map of California, SR 217;
+    # USGS SCAMP-era exports share the layout). RGM and GMC describe their
+    # units in a *_Description_of_Map_Units.xls sidecar; SR 217's geo_poly
+    # carries the unit name. Naming the unit column matters: without one,
+    # sidecar matching skips code columns with values over 32 characters,
+    # and RGM-2 Oceanside's PTYPE holds 'area of acoustic anomaly, offshore'.
+    Family(
+        name="cgs_geo_poly",
+        requires=(named("geo_poly"),),
+        polygon=named("geo_poly"),
+        polygon_columns=("PTYPE",),
+        unit_column="PTYPE",
+        attribute_columns={"unit_code": "PTYPE", "name": "name"},
+    ),
     # Vermont GS town and quadrangle surficial maps, 2006-2020 anrmaps zips
     # (#30). The unit polygons are built from the contacts and named for
     # them (contacts, MonktonContacts, Contacts_Polygons, CabotContactPolys),
