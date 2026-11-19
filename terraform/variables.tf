@@ -67,7 +67,7 @@ variable "db_name" {
 
 variable "db_user" {
   type        = string
-  default     = "ngmdb_api"
+  default     = "rocktalk_api"
   description = "The read-only role deploy/api_role.sql creates. Terraform generates its password; docs/deploy.md has the command that sets it."
 }
 

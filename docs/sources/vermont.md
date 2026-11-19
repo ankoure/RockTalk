@@ -1,6 +1,6 @@
 # Source: Vermont Geological Survey (issue #30)
 
-48 NGMDB records, 81 links. Probed 2026-11-17. Link lists come from `ngmdb/output.json`; titles come from the NGMDB fact pages.
+48 NGMDB records, 81 links. Probed 2026-11-17. Link lists come from `rocktalk/output.json`; titles come from the NGMDB fact pages.
 
 ## How each record resolves
 
@@ -16,7 +16,7 @@
 
 All 61 distinct VGS file URLs returned HTTP 200 (HEAD). All files from the 19 catalog matches also returned 200. **Nothing here is dead or blocked.** Two records (`106030`, `107592`) link the same `JoesPond_Quad_Surficial.zip`.
 
-`catalog_match.vermont` only computes the matches. Writing them to the database (a `catalog_entry` table, or file references keyed per record) is the framework in #9. Until that exists, `python -m catalog_match.vermont` (run from `ngmdb/`) prints the per-record file list.
+`catalog_match.vermont` only computes the matches. Writing them to the database (a `catalog_entry` table, or file references keyed per record) is the framework in #9. Until that exists, `python -m catalog_match.vermont` (run from `rocktalk/`) prints the per-record file list.
 
 ### OFR catalog matches (17 records)
 

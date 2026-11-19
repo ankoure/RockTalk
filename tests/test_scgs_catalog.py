@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from ngmdb.parsers.scgs import parse_publications_catalog, series_key
-from ngmdb.resolvers.catalog import SeedRecord
-from ngmdb.resolvers.scgs import (
+from rocktalk.parsers.scgs import parse_publications_catalog, series_key
+from rocktalk.resolvers.catalog import SeedRecord
+from rocktalk.resolvers.scgs import (
     SCGSPublicationsCatalogResolver,
     match_seed,
     seed_series_key,

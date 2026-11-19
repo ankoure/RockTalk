@@ -6,10 +6,10 @@ HTTP is replaced by FakeSession; nothing here touches the network.
 import pytest
 
 import resolve_links
-from ngmdb.resolvers import doi, handle, http, sniff
-from ngmdb.resolvers.base import FileCandidate, Resolver
-from ngmdb.resolvers.direct_file import DirectFileResolver, file_type_for
-from ngmdb.resolvers.wrappers import is_webmap_only, unwrap_ngmdb_wrapper
+from rocktalk.resolvers import doi, handle, http, sniff
+from rocktalk.resolvers.base import FileCandidate, Resolver
+from rocktalk.resolvers.direct_file import DirectFileResolver, file_type_for
+from rocktalk.resolvers.wrappers import is_webmap_only, unwrap_ngmdb_wrapper
 
 
 class FakeResponse:
