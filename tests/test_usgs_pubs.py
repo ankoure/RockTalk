@@ -583,3 +583,23 @@ def test_rerun_resolver_selection():
                                "usgs_pubs")
     assert not rl.wanted_for_rerun(row("d", "https://www.dggs.alaska.gov/pubs/id/1", 1, None, True,
                                        False), "usgs_pubs")
+
+
+def test_data_release_landing_on_usgs_data_catalog(monkeypatch):
+    # OFR 2016-1025 (Offshore of Aptos): the data release DOI lands on a
+    # cmgds.marine.usgs.gov data catalog shaped like DS 781's.
+    catalog = "https://cmgds.marine.usgs.gov/data/csmp/OffshoreAptos/data_catalog_OffshoreAptos.html"
+    record = {"indexId": "ofr20161025", "links": [
+        {"type": {"text": "Data Release"}, "url": "https://doi.org/10.5066/F7K35RQB"},
+    ]}
+    get, _ = fake_web({catalog: "page_cmgds_offshore_aptos_catalog.html"})
+    monkeypatch.setattr(usgs_pubs.requests, "get", get)
+    resolver = UsgsPubsResolver(sciencebase=FakeScienceBase())
+    monkeypatch.setattr(resolver, "fetch_record", lambda i: record)
+    monkeypatch.setattr(resolver, "follow_doi", lambda u: catalog)
+    found = urls(resolver.resolve("https://pubs.usgs.gov/publication/ofr20161025"))
+    base = "https://cmgds.marine.usgs.gov/data/csmp/OffshoreAptos/"
+    assert base + "data/Geology_OffshoreAptos.zip" in found
+    # Rasters and the ArcMap project are skipped; other blocks' files too.
+    assert not any("Bathymetry" in u or "Backscatter" in u or ".mxd" in u for u in found)
+    assert all(u.startswith(base) for u in found)
