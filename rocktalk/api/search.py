@@ -6,8 +6,9 @@ endpoints in ``main.py`` wire these to Postgres and DuckDB.
 GET /units runs one Postgres query (``build_units_sql``):
   1. ``description_tsv @@ websearch_to_tsquery`` hits the GIN index on
      ``map_unit`` (migration 011);
-  2. a NOT EXISTS against a more trusted ``description_source`` for the same
-     (dataset, unit) keeps only what ``map_unit_best`` would pick, without
+  2. a NOT EXISTS against a row ``map_unit_best`` would rank higher for the
+     same (dataset, unit) (a described row, then a more trusted
+     ``description_source``) keeps only what it would pick, without
      materialising DISTINCT ON over the whole table;
   3. the bbox filter on ``dataset`` (``idx_dataset_bbox``);
   4. rank + LIMIT in an inner query, so ``ts_headline`` (which re-parses the
@@ -157,12 +158,16 @@ def build_units_sql(s: UnitSearch) -> tuple[str, dict]:
     where = [
         "mu.unit_code_norm IS NOT NULL",
         "d.status = 'ingested'",
+        # map_unit_best's order (migration 018): described first, then source.
+        # octet_length() reads the stored length without detoasting the text.
         """NOT EXISTS (
                 SELECT 1 FROM map_unit b
                  WHERE b.dataset_id = mu.dataset_id
                    AND b.unit_code_norm = mu.unit_code_norm
-                   AND map_unit_source_rank(b.description_source)
-                       < map_unit_source_rank(mu.description_source))""",
+                   AND (coalesce(octet_length(b.description), 0) = 0,
+                        map_unit_source_rank(b.description_source))
+                     < (coalesce(octet_length(mu.description), 0) = 0,
+                        map_unit_source_rank(mu.description_source)))""",
     ]
 
     if s.fuzzy:
