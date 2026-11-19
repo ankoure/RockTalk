@@ -41,6 +41,7 @@ stopped and rerun.
 | 8 | Units | `tag_unit_columns.py`, `extract_pdf_dmu.py`, `kgs_legend.py`, `csd_units.py`, `extract_fgs_ofr80.py` | Unit columns for unrecognised layouts; unit descriptions from PDFs, scans and Word documents |
 | 9 | Harmonise | `harmonize_units.py` | GeMS GeoMaterial lithology and ICS age (Ma) per unit |
 | 10 | Triage | `triage_status.py` | `record_triage`: every record ends with a download or a reason it has none |
+| 11 | Tiles | `build_tiles.py` | `tiles/features.pmtiles` in S3: the vector tiles the `/map` page draws |
 | | Serve | `rocktalk/api/` | `GET /report`, `GET /units`, the `/map` page |
 
 Resolving (stage 4) is where most source-specific code lives: an ordered
@@ -83,6 +84,8 @@ You need:
 - PostgreSQL, with the `uuid-ossp` and `pg_trgm` extensions available
 - An S3 bucket, and AWS credentials that can read and write it
 - Optional: `tesseract` to OCR scanned map sheets
+- Optional: [tippecanoe](https://github.com/felt/tippecanoe) to build the map
+  tiles (`apt install tippecanoe` on Ubuntu 24.04+)
 
 ```sh
 uv sync
@@ -124,6 +127,23 @@ uv run python rocktalk/harmonize_units.py run
 uv run python rocktalk/triage_status.py rollup
 uv run python rocktalk/triage_status.py report
 uv run python rocktalk/unit_coverage.py
+
+uv run python rocktalk/build_tiles.py --cache-dir ~/.cache/rocktalk-parquet --upload
+```
+
+`build_tiles.py` rebuilds the map's tiles from every ingested dataset and,
+with `--upload`, replaces `s3://$BUCKET_NAME/tiles/features.pmtiles`, which
+the API serves to the `/map` page. Nothing runs it automatically: run it
+after an ingest batch or a `harmonize_units.py` run (the map's colours come
+from the harmonised units). `--cache-dir` keeps the downloaded parquets
+between builds and fetches only those whose ETag changed. A full build needs
+tippecanoe, a few CPU cores and tens of GB of scratch disk, so run it on a
+workstation. To try a small area without touching the served tiles, build to
+a local file and point the API at it:
+
+```sh
+uv run python rocktalk/build_tiles.py --bbox -73.6,41.2,-69.9,42.9 --out ma.pmtiles
+TILES_PATH=ma.pmtiles uv run uvicorn rocktalk.api.main:app
 ```
 
 Every script has `--help`. The workers take flags to scope a run to one
@@ -167,6 +187,7 @@ backend with `--llm-backend`:
 | `GET /units/{id}/features` | One unit's polygons as GeoJSON |
 | `GET /coverage` | Unit-code join coverage per dataset. Served only with `ENABLE_COVERAGE_ENDPOINT=1` |
 | `GET /map` | MapLibre page: draw a box, see the report |
+| `GET /tiles/features.pmtiles` | The map's vector tiles, answered as HTTP range requests (built by `build_tiles.py`) |
 | `GET /healthz`, `/docs`, `/redoc`, `/openapi.json` | Health check and the OpenAPI spec |
 
 Data endpoints need a key in the `X-API-Key` header. To run the API locally:
