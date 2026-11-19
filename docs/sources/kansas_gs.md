@@ -94,10 +94,27 @@ Precision, hand-checked against the sheets:
 - **OFR 2023-31 Cambridge** (text layer): 7/7 codes and names, ages "Quaternary System Holocene" and "Permian System Leonardian Series".
 
 Known gaps:
-- **Reno:** misses `P` (Permian).
+- **Reno (local run only):** misses `P` (Permian); the live run finds it.
 - **Sumner:** descriptions are too small for a 150 dpi scan.
 - **Miami plate:** 9 of 15 units are found by name.
 - **OCR text:** keeps letter errors (`ond`, `grovel`).
+
+## Live DB (applied 2026-11-19)
+
+- 15 DASC zips were resolved (`direct_file`) and downloaded (11.8 MB). The 13 datasets were ingested one at a time with a pinned claim, and the tagger set `Areal_Geol`/`Areal_Geog` on all 13 (95 feature codes).
+- `kgs_legend.py --all` wrote 231 `map_unit` rows on 34 datasets (152 `pdf_text`, 79 `pdf_ocr`; 73 described). Every row has page and bbox. 53 rows are under the 0.7 review threshold.
+- With the database's feature codes, Reno also finds `P` (6/6).
+- Unit join coverage, codes matched / described:
+
+  | Datasets | Matched | Described |
+  |---|---|---|
+  | Barton, Meade, Lane, Reno, Scott, Seward, Sherman, Thomas, Grant/Haskell/Stevens (Stevens layer) | 100% | 100% |
+  | Franklin | 93% | names only |
+  | Miami plate | 56% | names only |
+  | Sumner | 56% | 11% |
+  | Stanton | 0% (no legend) | 0% |
+
+- Records: 36/36 have a downloaded file, 34 have a unit list, 12 have descriptions. The triage rollup cleared Bulletin 37's `no_files`.
 
 ## Running it against the database
 
