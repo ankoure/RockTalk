@@ -30,7 +30,18 @@ variable "route53_zone" {
 variable "github_repository" {
   type        = string
   default     = "ankoure/RockTalk"
-  description = "owner/repo whose main branch may assume the deploy role. Case-sensitive: it must match GitHub's OIDC subject."
+  description = "owner/repo that deploys, for descriptions. The trust policy matches github_oidc_subject_prefix."
+}
+
+variable "github_oidc_subject_prefix" {
+  type        = string
+  default     = "repo:ankoure@50218177/RockTalk@771699367"
+  description = <<-EOT
+    The start of the `sub` claim in this repo's GitHub OIDC tokens. The repo uses
+    GitHub's immutable subjects, with the owner and repo IDs, which survive renames
+    and transfers, unlike the `repo:ankoure/RockTalk` form older repos send. Check it with
+      gh api repos/ankoure/RockTalk/actions/oidc/customization/sub
+  EOT
 }
 
 variable "create_github_oidc_provider" {
