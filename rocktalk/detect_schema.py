@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import logging
 import re
+import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -339,6 +340,24 @@ FAMILIES: tuple[Family, ...] = (
         # Code only: names and descriptions are in the pamphlet PDF.
         attribute_columns={"unit_code": "PTYPE"},
     ),
+    # Florida Geological Survey statewide geology (FGS_PUBLIC/MapServer/6,
+    # the Map Series 146 layer). It arrives as an ArcGIS export named
+    # arcgis_layer.geojson, so it is known by its columns, not its name.
+    # LITHOLOGY is a rock list ('Limestone, coquina, sand'), not a unit
+    # description; descriptions are in Open-File Report 80 (#25).
+    Family(
+        name="fgs",
+        requires=(),
+        polygon=named(r".+"),
+        polygon_columns=("GEOLOGICUNITCODE",),
+        unit_column="GEOLOGICUNITCODE",
+        attribute_columns={
+            "unit_code": "GEOLOGICUNITCODE",
+            "name": "GEOLOGICUNITNAME",
+            "age_text": "GEOLOGICHISTORY",
+            "geomaterial": "LITHOLOGY",
+        },
+    ),
 )
 
 FAMILY_BY_NAME = {f.name: f for f in FAMILIES}
@@ -414,6 +433,8 @@ class Group:
     path: Path              # gdb dir / gpkg file / loose root
     layers: list[Layer]
     origin: object = None   # caller's tag, e.g. the FileReference row it came from
+    # Layers the container holds but GDAL can't read (SDC-compressed gdb tables).
+    unreadable: tuple[str, ...] = ()
 
 
 @dataclass
@@ -491,15 +512,33 @@ def _layer_info(path: Path, layer: str | None, name: str, geom_type,
 
 
 def _multi_layer_group(kind: str, path: Path) -> Group:
-    layers = [
-        # AVCE00 reports no feature counts. Counting CNT is a plain scan.
-        _layer_info(path, str(name), str(name), gt,
-                    force_count=kind == "e00" and str(name) == "CNT")
-        for name, gt in pyogrio.list_layers(path)
-    ]
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        layers = [
+            # AVCE00 reports no feature counts. Counting CNT is a plain scan.
+            _layer_info(path, str(name), str(name), gt,
+                        force_count=kind == "e00" and str(name) == "CNT")
+            for name, gt in pyogrio.list_layers(path)
+        ]
+    sdc = [_SDC_WARNING.match(str(w.message)) for w in caught]
+    unreadable = tuple(dict.fromkeys(m["layer"] for m in sdc if m))
+    for w, m in zip(caught, sdc):
+        if not m:  # pass the rest on as if never caught
+            warnings.warn_explicit(w.message, w.category, w.filename, w.lineno, source=w.source)
+    if unreadable:
+        log.warning("%s: GDAL cannot read %s (Esri Smart Data Compression, SDC); "
+                    "only its other layers are read", path.name, ", ".join(unreadable))
     if kind == "e00":
         _count_e00_polygons(layers)
-    return Group(kind=kind, path=path, layers=layers)
+    return Group(kind=kind, path=path, layers=layers, unreadable=unreadable)
+
+
+# GDAL's OpenFileGDB driver can't read gdb tables stored with Esri Smart Data
+# Compression (ArcGIS 9.x, ``aNNNNNNNN.gdbtable.sdc``). It leaves those layers
+# out of the layer list and warns, once per open, "<layer> layer has a <path>
+# file using Smart Data Compression (SDC) that is unhandled." USGS DS 425
+# ships its polygons that way, so only its State_lines layer is listed (#94).
+_SDC_WARNING = re.compile(r"(?P<layer>.+?) layer has a .* Smart Data Compression")
 
 
 def _count_e00_polygons(layers: list[Layer]) -> None:
@@ -513,6 +552,31 @@ def _count_e00_polygons(layers: list[Layer]) -> None:
     pal, cnt = by_name.get("PAL"), by_name.get("CNT")
     if pal is not None and pal.feature_count < 0 and cnt is not None and cnt.feature_count > 0:
         pal.feature_count = cnt.feature_count - 1
+
+
+def _settle_mixed_geometry(path: Path, geom_type):
+    """'MultiPolygon' for an 'Unknown'-typed layer that holds only polygons.
+
+    GeoJSON has no layer geometry type, and an ArcGIS export writes Polygon
+    for single-part features and MultiPolygon for the rest, so GDAL reports
+    the layer as 'Unknown' and it would never be a map-unit candidate (#25).
+    Any other mix is left as reported.
+    """
+    if str(geom_type or "").lower() != "unknown":
+        return geom_type
+    try:
+        layer = pyogrio.list_layers(path)[0][0]
+        name = str(layer).replace('"', '""')
+        kinds = pyogrio.read_dataframe(
+            path, read_geometry=False,
+            sql=f'SELECT DISTINCT OGR_GEOMETRY FROM "{name}"', sql_dialect="OGRSQL",
+        )["OGR_GEOMETRY"].dropna()
+    except Exception as e:
+        log.debug("geometry types of %s unreadable: %s", path, e)
+        return geom_type
+    if len(kinds) and all("POLYGON" in str(k).upper() for k in kinds):
+        return "MultiPolygon"
+    return geom_type
 
 
 def _loose_group(root: Path, skip_dirs: list[Path]) -> Group | None:
@@ -529,8 +593,9 @@ def _loose_group(root: Path, skip_dirs: list[Path]) -> Group | None:
             except Exception as e:
                 log.debug("unreadable %s: %s", p, e)
                 continue
+            geom_type = _settle_mixed_geometry(p, info.get("geometry_type"))
             layers.append(Layer(path=p, layer=None, name=p.stem,
-                                geom_type=_geom(info.get("geometry_type")),
+                                geom_type=_geom(geom_type),
                                 fields=tuple(str(f) for f in info["fields"]),
                                 feature_count=int(info["features"]),
                                 crs=info.get("crs")))

@@ -90,12 +90,14 @@ MAX_ZIP_DEPTH = 2
 # Refuse archives that would expand past this (zip-bomb guard).
 MAX_UNCOMPRESSED_BYTES = 8 * 1024**3
 
-NON_ARCHIVE_ZIPS = {".kmz", ".docx", ".xlsx", ".pptx", ".odt"}
+NON_ARCHIVE_ZIPS = {".kmz", ".docx", ".xlsx", ".pptx", ".odt", ".ods"}
 RASTER_EXTS = {".tif", ".tiff", ".img", ".jp2", ".ecw", ".sid", ".asc", ".dem"}
-# File types never worth downloading for feature ingest.
+# File types never worth downloading for feature ingest. A downloaded
+# 'arcgis_service' row is not one: download_worker stored the layer as
+# GeoJSON (`.../arcgis_layer.geojson`), which inventories as a loose layer.
 DOCUMENT_TYPES = {
     "pdf", "doc", "docx", "htm", "html", "txt", "jpg", "jpeg", "png", "gif",
-    "tif", "tiff", "sid", "jp2", "ecw", "arcgis_service",
+    "tif", "tiff", "sid", "jp2", "ecw",
 }
 
 
@@ -647,6 +649,11 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
     if sel is None:
         if unsupported:
             raise unsupported
+        hidden = [f"{g.path.name} ({', '.join(g.unreadable)})" for g in groups if g.unreadable]
+        if hidden:  # the map units are most likely in the layers GDAL skipped
+            raise UnsupportedFormat(
+                "no readable polygon map-unit layer; GDAL cannot read gdb tables stored "
+                f"with Esri Smart Data Compression (SDC): {'; '.join(hidden)}")
         raise NoVectorSource("no polygon map-unit layer found among refs "
                              "(point, line and reference layers are never selected)")
 
@@ -693,7 +700,7 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
 
     found = find_sidecars(gdf, sel, units, unit_column, root)
     if unit_column is None and found:
-        unit_column = max(found, key=lambda s: s.coverage).unit_column
+        unit_column = found[0].unit_column  # they all describe the same column
 
     return IngestResult(features=features, selection=sel, units=units,
                         source_crs=_crs_label(crs), unit_column=unit_column,
@@ -957,14 +964,15 @@ _SOURCE_RANK = {"gems_dmu": 0, "lookup_table": 1, "attribute": 2, "fgdc_metadata
 
 def local_units(res: IngestResult) -> list[dict]:
     """Every map_unit row process_one would write: the family's units and the
-    sidecars', best description source first so a first-wins match picks the
-    same row as map_unit_best."""
+    sidecars', in map_unit_best's order (described rows first, then the best
+    description source) so a first-wins match picks the same row."""
     fam = res.selection.family
     rows = [(u, None) for u in res.units] if fam else []
     rows += [(u, sc.description_source) for sc in res.sidecars or [] for u in sc.units]
 
     def rank(row):
-        return _SOURCE_RANK.get(_unit_source(row[0], fam, row[1]), len(_SOURCE_RANK))
+        return (not row[0].get("description"),     # octet_length(description) = 0
+                _SOURCE_RANK.get(_unit_source(row[0], fam, row[1]), len(_SOURCE_RANK)))
     return [u for u, _ in sorted(rows, key=rank)]  # stable: source order kept
 
 
