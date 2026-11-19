@@ -20,6 +20,7 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 - [ ] `uv run python rocktalk/match_fgs_catalog.py` to link the 69 Florida Geological Survey records (67 share a floridadep.gov login wall) to their files on `publicfiles.dep.state.fl.us` by series number, plus the MS146 ArcGIS layer (#25). Run before `resolve_links.py`.
 - [ ] `uv run python rocktalk/resolve_links.py` to turn outbound links into `filereference` rows (`status='pending'`). The spider no longer writes `filereference` itself, so this is required.
 - [ ] `uv run python rocktalk/download_worker.py` to pull archives into S3 (`filereference.status='downloaded'`)
+  - `--ngmdb-id ID …` limits a run to the files of those records (one source issue at a time); `ingest_features.py` takes the same option
 
 ## 3. Catalog backfill (step 2)
 

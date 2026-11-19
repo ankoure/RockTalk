@@ -88,6 +88,9 @@ def test_unsupported_item_type_raises():
          "paywalled:"),
         ("https://secure.touchnet.net/C21782_ustores/web/product_detail.jsp?PRODUCTID=3926&SINGLESTORE=true",
          "paywalled:"),
+        # The store's current host.
+        ("https://secure.touchnet.com/C21782_ustores/web/product_detail.jsp?PRODUCTID=2569&SINGLESTORE=true",
+         "paywalled:"),
         ("https://wmich.edu/geologysurvey", "needs_catalog_match:"),
     ],
 )
@@ -141,13 +144,19 @@ def test_curated_links_are_valid_and_resolvable():
     urls = [r["url"] for r in rows]
     assert len(urls) == len(set(urls)), "duplicate curated URL"
     for row in rows:
-        # Every curated Michigan link is an ArcGIS item the new resolver handles.
+        # Every curated Michigan link is an ArcGIS item the new resolver
+        # handles, or a WMU esrs PDF (a direct file).
         if row["source"] == "michigan_gs.csv":
+            if urlparse(row["url"]).netloc == "www.esrs.wmich.edu":
+                [c] = DirectFileResolver().resolve(row["url"])
+                assert c.file_type == "pdf", row["url"]
+                continue
             assert item_id_from_url(row["url"]), row["url"]
             assert urlparse(row["url"]).netloc == "www.arcgis.com"
 
 
 def test_curated_links_cover_michigan_records_without_usable_links():
     ids = {r["ngmdb_id"] for r in add_curated_links.load_rows() if r["source"] == "michigan_gs.csv"}
-    # Allegan and Cass (no NGMDB link), St. Joseph (homepage link only).
-    assert {115256, 118093, 116276} <= ids
+    # Allegan and Cass (no NGMDB link), St. Joseph (homepage link only),
+    # Kent County 2000 (store link only; a free PDF on esrs).
+    assert {115256, 118093, 116276, 109558} <= ids
