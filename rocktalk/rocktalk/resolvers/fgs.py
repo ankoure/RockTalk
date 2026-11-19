@@ -33,7 +33,10 @@ The only GIS FGS publishes for these records is the statewide map: the
 "Surficial Geology of Florida" hub item (80f5b31c966d4b0aaf57b06f2503e2f2,
 "compiled ... to produce the 2001 Geologic Map of the State of Florida")
 is ArcGIS layer FGS_PUBLIC/MapServer/6, with GEOLOGICUNITCODE, LITHOLOGY
-and GEOLOGICHISTORY per polygon. The county maps exist only as scans.
+and GEOLOGICHISTORY per polygon. The ingester knows it as schema family
+`fgs` (detect_schema.py), and `extract_fgs_ofr80.py` adds its unit
+descriptions from OFR 80. The county maps are vector PDFs whose text is
+drawn as outlines (no text layer), so they are archetype C: document only.
 """
 
 import re
@@ -41,9 +44,8 @@ from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse
 
-import requests
-
 from rocktalk.resolvers.base import Resolver
+from rocktalk.resolvers.http import session
 
 
 PUBLICFILES = "https://publicfiles.dep.state.fl.us/FGS/FGS_Publications/"
@@ -172,8 +174,9 @@ def _keep(name):
 class FgsCatalog:
     """Look up FGS publication files by series, reading listings lazily.
 
-    `fetch(url) -> html` is injectable for tests; the default uses
-    requests. Listings are cached for the life of the catalog.
+    `fetch(url) -> html` is injectable for tests; the default uses the
+    shared resolver session. Listings are cached for the life of the
+    catalog.
     """
 
     fetch: object = None
@@ -183,7 +186,7 @@ class FgsCatalog:
     def _fetch(self, url):
         if self.fetch is not None:
             return self.fetch(url)
-        r = requests.get(url, timeout=_TIMEOUT)
+        r = session().get(url, timeout=_TIMEOUT)
         if r.status_code == 404:
             return None
         r.raise_for_status()
