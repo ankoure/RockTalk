@@ -17,9 +17,9 @@ Coverage by where the descriptions come from:
 |---|---|---|
 | GeMS `DescriptionOfMapUnits` (Huntington, VG2023-1..5, VG2024-1, VG2025-1..3) | 10 | 152 / 152 |
 | Inline `attribute` (Bolton Mountain, Brandon, Dorset, Pico Peak, Randolph, Weathersfield, Woodstock) | 7 | 107 / 107 |
-| `pdf_text`, legend read cleanly (Cabot 15/15, Joes Pond ×2 9/10, Dover ×2 6/7, Roxbury 12/15, Barnet 10/12, Craftsbury 11/14, Calais 5/14) | 9 | 83 / 109 |
+| `pdf_text`, legend read cleanly (Cabot 15/15, Joes Pond ×2 9/10, Dover ×2 6/7, Roxbury 12/15, Barnet 10/12, Craftsbury 11/14, Calais 5/14) | 9 | 83 / 104 |
 | `pdf_text`, kerning-split sheets (Groton, East Corinth, BarreEast, Woodsville) and the VG2022-1..3 reports (Brookfield, Mount Ellen, Lincoln) | 7 | 19 / 100 |
-| None yet: scanned sheets (Burlington ×2, Colchester, Charlotte, Plainfield, Williston, Manchester, Richmond), reports with no legend the extractor reads (Wallingford, Rutland, Londonderry, Monkton, Jeffersonville), Stowe | 14 | 0 / 219 |
+| None yet: scanned sheets (Burlington ×2, Colchester, Charlotte, Plainfield, Williston, Manchester, Richmond), reports with no legend the extractor reads (Wallingford, Rutland, Londonderry, Monkton, Jeffersonville), Stowe | 14 | 0 / 224 |
 
 The kerning-split descriptions are the right text with stray spaces (`Silt, sa nd , a nd gra vel`). The remaining gap is #6 work: OCR for the scanned sheets (`ocrmypdf` isn't installed here), re-spacing kerned text, and the prose DMUs in the older reports.
 
