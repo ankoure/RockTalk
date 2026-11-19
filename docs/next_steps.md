@@ -90,9 +90,9 @@ Layer selection without a detected schema family (#87): only polygon layers qual
 - The review queue holds one row per unit: each run replaces the rows of the units it processed, drops the ones that no longer need review, and keeps any `manual_*` values already filled in.
 - [ ] Review: low-confidence rows are appended to `review/harmonize_queue.csv`, next to #6's `review/pdf_dmu_queue.csv`. Fill `manual_geomaterial` (a vocab term) and/or `manual_age_text`, then run `harmonize_units.py apply-review review/harmonize_queue.csv`. Manual values are never overwritten.
 - [ ] Evaluation:
-  1. `harmonize_units.py sample --n 100` draws a sample stratified by schema family and archetype A/B/C into `review/harmonize_sample.csv`.
+  1. `harmonize_units.py sample --n 100` draws a sample into `review/harmonize_sample.csv`, stratified by schema family and archetype A/B/C. `--by method` instead stratifies by how the stored GeoMaterial was decided and whether it cleared review: 25 LLM accepted, 25 LLM in review, 25 rule accepted, 15 rule in review, 10 source pass-through. That judges each method and the 0.7 cut with the same labelling effort. The CSV doesn't show the answers; each unit's stratum and the stratum sizes go to `review/harmonize_sample.strata.json`.
   2. Hand-label `gold_geomaterial` and `gold_age_text` (or `gold_age_max_ma` / `gold_age_min_ma`).
-  3. `harmonize_units.py evaluate review/harmonize_sample.csv [--llm] [--scored-out scored.csv]`. Targets: GeoMaterial exact ≥ 0.85, age-interval overlap ≥ 0.90.
+  3. `harmonize_units.py evaluate review/harmonize_sample.csv [--llm | --stored] [--scored-out scored.csv]`. Use `--stored` for a `--by method` sample: it scores the values in `map_unit`, the ones the sample was drawn on, without calling the LLM. With the strata file the output adds per-stratum rates and population-weighted rates over all answered units and over the accepted ones, and the targets use the weighted rates. Targets: GeoMaterial exact ≥ 0.85, age-interval overlap ≥ 0.90.
 - Answers to the issue's open questions:
   - GeoMaterial is granular enough for surficial units. It has till (sandy/silty/clayey), ice-contact/outwash (coarse/fine), loess and dune sand.
   - Anthropogenic units (fill, mine waste, disturbed ground) map to `"Made" or human-engineered land`, with age "Historical" (0.0005–0 Ma by convention).
