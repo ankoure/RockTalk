@@ -26,11 +26,13 @@ fetches just those members.
 `--publisher NAME` only claims files linked from that publisher's records
 (dataset.publisher), so one source can be downloaded while other sources'
 queues are left to their own runs. `--url-regex REGEX` only claims rows
-whose URL matches (PostgreSQL `~*`). Both can be given.
+whose URL matches (PostgreSQL `~*`). `--ngmdb-id ID [ID ...]` only claims
+files linked from those NGMDB records (one source issue's records). They
+can be combined.
 
 Run:
     uv run python rocktalk/download_worker.py [--publisher "U.S. Geological Survey"]
-        [--url-regex REGEX]
+        [--url-regex REGEX] [--ngmdb-id ID ...]
 """
 
 import argparse
@@ -178,9 +180,26 @@ def _upload(s3, bucket, key, path):
     s3.upload_file(path, bucket, key)
 
 
-def _claim_next(conn, publisher=None, url_regex=None):
+def seed_urls(ngmdb_ids) -> list[str]:
+    return [f"https://ngmdb.usgs.gov/Prodesc/proddesc_{i}.htm" for i in ngmdb_ids]
+
+
+# Files linked from the given NGMDB records (seed page -> link -> destination
+# page -> page_filereference), the way record_triage counts them.
+RECORD_SCOPE_SQL = """
+                    AND f.id IN (SELECT pf.filereference_id
+                                   FROM page s
+                                   JOIN link l ON l.source_page_id = s.id
+                                   JOIN page_filereference pf ON pf.page_id = l.destination_page_id
+                                  WHERE s.is_seed AND s.url = ANY(:seed_urls))"""
+
+
+def _claim_next(conn, publisher=None, url_regex=None, ngmdb_ids=None):
+    scope, params = "", {"publisher": publisher, "url_regex": url_regex}
+    if ngmdb_ids:
+        scope, params["seed_urls"] = RECORD_SCOPE_SQL, seed_urls(ngmdb_ids)
     row = conn.execute(
-        text("""
+        text(f"""
             UPDATE filereference
                SET status = 'downloading',
                    attempts = attempts + 1
@@ -193,14 +212,13 @@ def _claim_next(conn, publisher=None, url_regex=None):
                           JOIN dataset d ON d.source_page_id = l.source_page_id
                          WHERE pf.filereference_id = f.id
                            AND d.publisher = CAST(:publisher AS TEXT)))
-                    AND (CAST(:url_regex AS TEXT) IS NULL OR f.url ~* CAST(:url_regex AS TEXT))
+                    AND (CAST(:url_regex AS TEXT) IS NULL OR f.url ~* CAST(:url_regex AS TEXT)){scope}
                   ORDER BY f.created_at
                   FOR UPDATE SKIP LOCKED
                   LIMIT 1
              )
          RETURNING id, url, source_page_id, attempts, file_type
-        """),
-        {"publisher": publisher, "url_regex": url_regex},
+        """), params
     ).fetchone()
     return row
 
@@ -405,9 +423,9 @@ def _handle_arcgis(engine, s3, bucket, row_id, url, page_id, attempts):
             pass
 
 
-def process_one(engine, s3, bucket, publisher=None, url_regex=None):
+def process_one(engine, s3, bucket, publisher=None, url_regex=None, ngmdb_ids=None):
     with engine.begin() as conn:
-        claim = _claim_next(conn, publisher, url_regex)
+        claim = _claim_next(conn, publisher, url_regex, ngmdb_ids)
     if not claim:
         return False
 
@@ -460,6 +478,8 @@ def main():
                          "(dataset.publisher, e.g. 'U.S. Geological Survey')")
     ap.add_argument("--url-regex", metavar="REGEX",
                     help="only download files whose URL matches REGEX (case-insensitive)")
+    ap.add_argument("--ngmdb-id", type=int, nargs="+", metavar="ID",
+                    help="only files linked from these NGMDB records")
     args = ap.parse_args()
 
     connection = os.getenv("CONNECTION_STRING")
@@ -473,7 +493,8 @@ def main():
     engine = create_engine(connection)
 
     processed = 0
-    while process_one(engine, s3, bucket, publisher=args.publisher, url_regex=args.url_regex):
+    while process_one(engine, s3, bucket, publisher=args.publisher, url_regex=args.url_regex,
+                      ngmdb_ids=args.ngmdb_id):
         processed += 1
     log.info("done. processed=%d", processed)
 

@@ -29,6 +29,10 @@ hyphens, and tolerant of prefixes: ``GM_MapUnitPolys`` and
 
 from __future__ import annotations
 
+import codecs
+import collections
+import csv
+import io
 import logging
 import re
 import warnings
@@ -36,6 +40,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pyogrio
+
+from unit_codes import GEOAGE_FONT_MAP, MBMG_ARCINFO_GLYPHS
 
 
 log = logging.getLogger(__name__)
@@ -88,7 +94,7 @@ _B, _E = r"(?:^|_|\d)", r"(?:_|\d|$)"
 # Matched against layer names and container (gdb, e00, ...) names.
 _REFERENCE = re.compile(
     rf"{_B}(?:"
-    r"plss?|sectpy\w*|twpshp\w*|town_?range|sections?"
+    r"plss?|sectpy\w*|twpshp\w*|town_?range|sections?|sec_?grid\w*"
     r"|cwi|qdi|wwpt"
     r"|xs(?=[_\d])|xsec\w*|xsln|x_sec|lixpy\w*|cross_?sections?"   # not 'Xs' (a unit symbol)
     r"|links?|anno\w*|labels?|index\w*|footprints?"
@@ -100,10 +106,10 @@ _REFERENCE = re.compile(
 # mark a layer as reference when its name has no geology hint.
 _PLACE_REFERENCE = re.compile(
     rf"{_B}(?:"
-    r"townships?|outln\w*|outlines?|bdry|bndry|boundar(?:y|ies)"
+    r"townships?|outln\w*|outlines?|bdry|bndry|boundar(?:y|ies)|borders?"
     r"|cnty|count(?:y|ies)|counpy\w*|mcd|quads|states?_?lines?"
     r"|cit(?:y|ies)|roads?|rdln\w*|streets?|highways?|railroads?"
-    r"|lakes?|lkpg|openw\w*|rivers?|streams?|nhd\w*|hyln|hydrography"
+    r"|lakes?|lkpg|openw\w*|rivers?|streams?|nhd\w*|hyln|hydro\w*"
     rf"){_E}"
 )
 
@@ -211,6 +217,9 @@ class Family:
     # canonical column -> source column, or a tuple of source columns joined
     # with '; '. Source names are case-insensitive and may be fnmatch globs
     # ('MapUnitA_*'), which match every such column, in column order.
+    # A family can keep this crosswalk with no ``unit_table`` (UGS): its table
+    # is then found by the sidecar search, which applies the crosswalk to any
+    # table keyed on ``columns['unit_code']``.
     columns: dict = field(default_factory=dict)
     # Column on the polygon layer that carries the unit code, or a tuple of
     # alternatives: the first one the layer has is the unit column.
@@ -224,6 +233,15 @@ class Family:
     # description column holds unit names ('thin till'), not descriptions,
     # and its values are read as names instead. 0 turns this off.
     label_max_len: int = 0
+    # ASCII stand-ins for age symbols in this family's unit codes
+    # (unit_codes.GEOAGE_FONT_MAP or a publisher's own). The codes are stored
+    # as typed; a PDF prints the expanded form ('*Ma' -> 'IPMa'), so
+    # extract_pdf_dmu.py matches through the expansion.
+    code_glyphs: dict = field(default_factory=dict)
+    # Pattern the container's name (gdb / .e00 / coverage stem, normalised)
+    # must match. For ArcInfo, whose layers are always ARC/LAB/PAL, the file
+    # name is what says which coverage holds the map units.
+    container: re.Pattern | None = None
 
     @property
     def unit_columns(self) -> tuple[str, ...]:
@@ -238,6 +256,10 @@ class Family:
 
 _MUP = named("mapunitpolys")
 _DMU = named("descriptionofmapunits")
+# UGS map-unit polygons; a date or datum suffix ('_20160607', '_NAD27'), but
+# not '_labels' / '_leaders' / '_overlays1' (annotation and overprints).
+_UGS_UNITS = named(r"geologicunits?(?:_(?:nad\d\d|\d{8}))?|geounits|glacialunits|geology_?polys?")
+
 # normalize_name drops spaces, so 'Ashland Surface Geology' arrives as
 # 'ashlandsurfacegeology': the prefix need not end in '_'.
 _LGS_SURFACE_GEOLOGY = re.compile(r"^(?P<prefix>.+?)?surface_?geology(?:_z\d+)?$")
@@ -304,12 +326,24 @@ FAMILIES: tuple[Family, ...] = (
         },
         unit_column="GLG_SYM",
     ),
-    # Utah Geological Survey: *_GeologicUnits + *_GeoUnitsAttributes.csv.
+    # Utah Geological Survey (#16): <Map>_GeologicUnits polygons, in a file
+    # gdb and again as shapefiles. Older 30'x60' releases call them geounits,
+    # geology_poly(s), GeologyPolys or GlacialUnits. They always carry
+    # UnitSymbol and UnitName, usually Age_Strat (or Age), Composition and
+    # Genesis, and on newer maps Description (cut at 254 in the shapefile).
+    # About half the maps also ship a lookup table of the same columns with
+    # the full descriptions. It has no fixed name (GeoUnitsAttributes,
+    # GIS_attributes, GIS Map attributes, GeologicUnit_AttributeTable, ...),
+    # header (Unit Symbol, AgeStrat, Decription), or format (CSV with a title
+    # banner, bare-CR or '|'-delimited; XLS; XLSX), and usually sits outside
+    # the gdb. So it isn't the family's unit table: the sidecar search finds
+    # it by its codes and maps it with ``columns``. Its rows (lookup_table)
+    # outrank the units read off the polygons (attribute).
     Family(
         name="ugs",
-        requires=(named("geologicunits"), named("geounitsattributes")),
-        polygon=named("geologicunits"),
-        unit_table=named("geounitsattributes"),
+        requires=(_UGS_UNITS,),
+        polygon=_UGS_UNITS,
+        polygon_columns=("UnitSymbol",),
         description_source="lookup_table",
         columns={
             "unit_code": "UnitSymbol",
@@ -319,20 +353,69 @@ FAMILIES: tuple[Family, ...] = (
             "geomaterial": ("Composition", "Genesis"),
         },
         unit_column="UnitSymbol",
+        attribute_columns={
+            "unit_code": "UnitSymbol",
+            "name": "UnitName",
+            "age_text": ("Age_Strat", "Age"),
+            # Shapefile DBF names stop at 10 characters.
+            "description": ("Description", "Descriptio"),
+            "geomaterial": ("Composition", "Compositio", "Genesis"),
+        },
     ),
-    # Montana BMG: MapUnitPolys carrying the description as attributes.
+    # Illinois SGS Geologic Map Data Model (GMDM, 2009): an Access personal
+    # geodatabase (<pub>.mdb) with Geo_Unit_Py polygons and the map legend as
+    # Geo_Unit_Legend_Tb. GUMatDesc is the lithology, GUInterp the
+    # interpretation; both are part of the sheet's unit description (#23).
+    Family(
+        name="isgs_gmdm",
+        requires=(named("geo_unit_py"), named("geo_unit_legend_tb")),
+        polygon=named("geo_unit_py"),
+        unit_table=named("geo_unit_legend_tb"),
+        description_source="lookup_table",
+        columns={
+            "unit_code": "GUAbbrev",
+            "name": "GUName",
+            "age_text": "GUAge",
+            "description": ("GUMatDesc", "GUInterp"),
+        },
+        unit_column="GUAbbrev",
+    ),
+    # Montana BMG "legacy" bundles (#26): <quad>_legacy.gdb plus a Shapefile/
+    # export, MapUnitPolys carrying unit text as attributes. The shapefile
+    # cuts the gdb's names to 10 characters (MapUnitName -> MapUnitNam,
+    # MapUnitAgeMin -> MapUnitA_1), so both spellings are listed and the gdb
+    # wins on container rank. MapUnitDesc is empty in every bundle seen
+    # (Nov 2026): the descriptions are in the report PDF (#6).
+    # MapUnitAgeDisplay / MapUnitA_3 is left out: mostly sort numbers ('2').
     Family(
         name="mbmg",
         requires=(_MUP,),
         polygon=_MUP,
-        polygon_columns=("MapUnitNam", "MapUnitDes"),
+        polygon_columns=("MapUnitName", "MapUnitDesc", "MapUnitNam", "MapUnitDes"),
         unit_column="MapUnit",
         attribute_columns={
             "unit_code": "MapUnit",
-            "name": "MapUnitNam",
-            "age_text": "MapUnitA_*",
-            "description": "MapUnitDes",   # capped at 254 in the shapefile
+            "name": ("MapUnitName", "MapUnitNam"),
+            "age_text": ("MapUnitAgeMin", "MapUnitAgeMax", "MapUnitA_1", "MapUnitA_2"),
+            "description": ("MapUnitDesc", "MapUnitDes"),   # Des: capped at 254
         },
+        code_glyphs=GEOAGE_FONT_MAP,                # '*Ma', 'p_gg', 'J^ed'
+    ),
+    # Montana BMG pre-GeMS maps (#26): ArcInfo workspaces whose CONTACTS
+    # coverage holds the geologic units, coded in MBMG_CODE, the code system
+    # the report PDF uses (POLYCODE is the compiler's own and is blank on
+    # some maps). GEOL_REGIONS also carries MBMG_CODE, but its polygons are
+    # overlays (mines, clinker, alteration, shear zones), hence `container`.
+    # Names and descriptions are in the PDF only.
+    Family(
+        name="mbmg_arcinfo",
+        requires=(named(r"\w*polygons|pal"),),
+        polygon=named(r"\w*polygons|pal"),
+        container=named("contacts"),
+        polygon_columns=("MBMG_CODE",),
+        unit_column="MBMG_CODE",
+        attribute_columns={"unit_code": "MBMG_CODE"},
+        code_glyphs=MBMG_ARCINFO_GLYPHS,            # '&Ma', 'J@s', '^s'
     ),
     # Louisiana GS 24k quads: <Quad>_Surface_Geology[_z16].shp (some with
     # spaces), a GeMS-like shapefile export carrying the unit text (#22).
@@ -350,11 +433,12 @@ FAMILIES: tuple[Family, ...] = (
             "description": "Descr",        # capped at 254 in the shapefile
         },
     ),
-    # South Dakota GS: <Quad>_Geology.
+    # South Dakota GS: <Quad>_Geology, or <Quad>_Geology_1 (an ArcGIS copy
+    # suffix; Spearfish, Deadwood South and Pringle ship only that one).
     Family(
         name="sdgs",
-        requires=(named("geology"),),
-        polygon=named("geology"),
+        requires=(named(r"geology(?:_\d+)?"),),
+        polygon=named(r"geology(?:_\d+)?"),
         polygon_columns=("Formation_Symbol",),
         unit_column="Formation_Symbol",
         attribute_columns={
@@ -386,6 +470,21 @@ FAMILIES: tuple[Family, ...] = (
         unit_column="PTYPE",
         # Code only: names and descriptions are in the pamphlet PDF.
         attribute_columns={"unit_code": "PTYPE"},
+    ),
+    # California Geological Survey: <area>_geo_poly with PTYPE, next to
+    # geo_arc / str_point (RGM 1-4, the Geologic Map of California, SR 217;
+    # USGS SCAMP-era exports share the layout). RGM and GMC describe their
+    # units in a *_Description_of_Map_Units.xls sidecar; SR 217's geo_poly
+    # carries the unit name. Naming the unit column matters: without one,
+    # sidecar matching skips code columns with values over 32 characters,
+    # and RGM-2 Oceanside's PTYPE holds 'area of acoustic anomaly, offshore'.
+    Family(
+        name="cgs_geo_poly",
+        requires=(named("geo_poly"),),
+        polygon=named("geo_poly"),
+        polygon_columns=("PTYPE",),
+        unit_column="PTYPE",
+        attribute_columns={"unit_code": "PTYPE", "name": "name"},
     ),
     # Vermont GS town and quadrangle surficial maps, 2006-2020 anrmaps zips
     # (#30). The unit polygons are built from the contacts and named for
@@ -559,6 +658,26 @@ def is_file_gdb(p: Path) -> bool:
     return p.is_dir() and p.suffix.lower() == ".gdb" and any(p.glob("*.gdbtable"))
 
 
+def _gdb_only(p: Path, root: Path, workdir: Path | None) -> Path:
+    """A File GDB folder that also holds shapefiles opens as a shapefile
+    folder: GDAL lists the shapefiles and none of the geodatabase (SDGS
+    GQ250K-4 keeps its road shapefiles inside RapidCity_250k.gdb, next to
+    RapidCity_Geology). Link the geodatabase's own files into a folder of
+    their own, outside the archive, and read that instead."""
+    if not any(p.glob("*.shp")):
+        return p
+    import tempfile
+    base = Path(workdir) if workdir is not None else Path(tempfile.mkdtemp(prefix="gdb_only_"))
+    out = base / "_gdb_only" / root.name / Path(*_rel_parts(p, root))   # one per archive
+    if not out.exists():
+        out.mkdir(parents=True)
+        for f in p.iterdir():
+            if f.is_file() and (f.name in ("gdb", "timestamps") or f.name.lower().startswith("a0")):
+                (out / f.name).symlink_to(f.resolve())
+    log.info("%s holds shapefiles too; reading its geodatabase from %s", p.name, out)
+    return out
+
+
 def is_coverage(p: Path) -> bool:
     """ArcInfo binary coverage directory (AVCBin)."""
     return p.is_dir() and ((p / "arc.adf").exists() or (p / "pal.adf").exists())
@@ -609,12 +728,13 @@ def _layer_info(path: Path, layer: str | None, name: str, geom_type,
 
 
 def _multi_layer_group(kind: str, path: Path) -> Group:
+    arcinfo = kind in ARCINFO_KINDS
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         layers = [
-            # AVCE00 reports no feature counts. Counting CNT is a plain scan.
+            # AVCE00 / AVCBin report no feature counts. Counting CNT is a plain scan.
             _layer_info(path, str(name), str(name), gt,
-                        force_count=kind == "e00" and str(name) == "CNT")
+                        force_count=arcinfo and str(name) == "CNT")
             for name, gt in pyogrio.list_layers(path)
         ]
     sdc = [_SDC_WARNING.match(str(w.message)) for w in caught]
@@ -625,8 +745,8 @@ def _multi_layer_group(kind: str, path: Path) -> Group:
     if unreadable:
         log.warning("%s: GDAL cannot read %s (Esri Smart Data Compression, SDC); "
                     "only its other layers are read", path.name, ", ".join(unreadable))
-    if kind == "e00":
-        _count_e00_polygons(layers)
+    if arcinfo:
+        _count_arcinfo_polygons(layers)
     return Group(kind=kind, path=path, layers=layers, unreadable=unreadable)
 
 
@@ -638,12 +758,16 @@ def _multi_layer_group(kind: str, path: Path) -> Group:
 _SDC_WARNING = re.compile(r"(?P<layer>.+?) layer has a .* Smart Data Compression")
 
 
-def _count_e00_polygons(layers: list[Layer]) -> None:
-    """Give an .e00's PAL layer a polygon count without reading PAL.
+def _count_arcinfo_polygons(layers: list[Layer]) -> None:
+    """Give an .e00's or a coverage's PAL layer a polygon count without
+    reading PAL.
 
     Counting PAL through AVCE00 means building every polygon, which can take
     hours (#88). CNT holds one centroid per polygon, including the universe
-    polygon (#1) that the driver leaves out of PAL.
+    polygon (#1) that the driver leaves out of PAL. The count is what tells
+    a coverage's shapefile export from another coverage's export that
+    shares its items (MBMG 585: landslides.shp next to the contacts
+    coverage, both coded POLYCODE / MBMG_CODE; see _export_of).
     """
     by_name = {l.layer: l for l in layers}
     pal, cnt = by_name.get("PAL"), by_name.get("CNT")
@@ -707,16 +831,68 @@ def _loose_group(root: Path, skip_dirs: list[Path]) -> Group | None:
 
 def _csv_header(p: Path) -> tuple[str, ...]:
     """Column names from the first line that looks like a header (>1 column)."""
-    import csv
-    with open(p, "rb") as fh:
-        for _ in range(10):
-            line = fh.readline().decode("utf-8-sig", errors="replace")
-            if not line:
+    try:
+        for i, row in enumerate(iter_csv_rows(p, max_bytes=CSV_SNIFF_BYTES)):
+            if i >= 10:
                 break
-            cols = [c.strip() for c in next(csv.reader([line]), [])]
+            cols = [c.strip() for c in row]
             if sum(1 for c in cols if c) > 1:
                 return tuple(cols)
+    except (OSError, csv.Error) as e:  # unreadable header: the table just has no fields
+        log.debug("cannot read the header of %s: %s", p, e)
     return ()
+
+
+# Delimiters seen in CSV exports, the default first: UGS M-298DM's lookup
+# table is '|'-delimited.
+CSV_DELIMITERS = (",", "|", "\t", ";")
+CSV_SNIFF_BYTES = 64 * 1024
+
+
+def csv_delimiter(sample: str) -> str:
+    """The delimiter that splits the most of the sample's first lines into
+    the same number (>1) of fields. ',' wins ties, and when none does."""
+    lines = [l for l in sample.splitlines()[:20] if l.strip()]
+    best, top = CSV_DELIMITERS[0], (0, 0)
+    for d in CSV_DELIMITERS:
+        try:
+            widths = collections.Counter(len(r) for r in csv.reader(lines, delimiter=d))
+        except csv.Error:
+            continue
+        widths.pop(1, None)
+        if widths:
+            width, n = widths.most_common(1)[0]
+            if (n, width) > top:
+                best, top = d, (n, width)
+    return best
+
+
+def _decode(raw: bytes, final: bool = True) -> str:
+    """UTF-8 (BOM optional), else cp1252. ``final=False``: ``raw`` is only
+    the start of a file, so a character cut at its end is dropped."""
+    try:
+        return codecs.getincrementaldecoder("utf-8-sig")().decode(raw, final=final)
+    except UnicodeDecodeError:
+        pass
+    try:
+        return raw.decode("cp1252")
+    except UnicodeDecodeError:
+        return raw.decode("utf-8", errors="replace")
+
+
+def iter_csv_rows(p: Path, max_bytes: int | None = None):
+    """Rows of a CSV file as lists of strings.
+
+    Any line ending works, bare CR included (UGS OFR-698DR, saved on a Mac),
+    and the delimiter comes from :func:`csv_delimiter`. Text is UTF-8, else
+    cp1252. With ``max_bytes`` only the start of the file is read, so the
+    last row may be cut short.
+    """
+    with open(p, "rb") as fh:
+        text = _decode(fh.read() if max_bytes is None else fh.read(max_bytes),
+                       final=max_bytes is None)
+    yield from csv.reader(io.StringIO(text, newline=""),
+                          delimiter=csv_delimiter(text[:CSV_SNIFF_BYTES]))
 
 
 def inventory(root: Path, workdir: Path | None = None) -> list[Group]:
@@ -743,7 +919,7 @@ def inventory(root: Path, workdir: Path | None = None) -> list[Group]:
         return []
 
     if is_file_gdb(root):
-        return [_multi_layer_group("gdb", root)]
+        return [_multi_layer_group("gdb", _gdb_only(root, root.parent, workdir))]
     if is_coverage(root):
         return [_multi_layer_group("coverage", root)]
 
@@ -768,7 +944,7 @@ def inventory(root: Path, workdir: Path | None = None) -> list[Group]:
                 continue
             kind = "gdb" if ext == ".gdb" else "coverage"
             try:
-                groups.append(_multi_layer_group(kind, p))
+                groups.append(_multi_layer_group(kind, _gdb_only(p, root, workdir) if kind == "gdb" else p))
             except Exception as e:
                 log.warning("cannot open %s: %s", p, e)
         elif p.is_file() and ext in (".gpkg", ".e00") and not _in_basemap(p, root):
@@ -837,11 +1013,25 @@ def _best(layers: list[Layer], pat: re.Pattern) -> Layer | None:
     return max(hits, key=lambda l: _rank_match(l, pat)) if hits else None
 
 
+def _family_polygons(group: Group) -> list[Layer]:
+    """Polygon layers a family's polygon pattern may pick. Never a reference
+    layer: SDGS cross sections ('Spearfish_Cross_Section_AA_Geology') match
+    the '<Quad>_Geology' signature too."""
+    return [l for l in group.layers
+            if l.is_polygon and not is_reference_name(_hint_name(group, l))]
+
+
 def detect_family(group: Group) -> Family | None:
+    if _is_reference_container(group):
+        return None
+    polys = _family_polygons(group)
     for fam in FAMILIES:
+        if fam.container is not None and (
+                group.kind == "loose" or not fam.container.match(normalize_name(group.path.stem))):
+            continue
         if not all(_matching(group.layers, pat) for pat in fam.requires):
             continue
-        poly = _best([l for l in group.layers if l.is_polygon], fam.polygon)
+        poly = _best(polys, fam.polygon)
         if poly is None:
             continue
         if not _has_polygon_columns(fam, poly):
@@ -1060,7 +1250,7 @@ def select(groups: list[Group], with_contacts: bool = False) -> Selection | None
         fam = detect_family(g)
         members: list[tuple[str, Layer]] = []
         if fam:
-            poly = _best([l for l in g.layers if l.is_polygon], fam.polygon)
+            poly = _best(_family_polygons(g), fam.polygon)
             table = _best([l for l in g.layers if l.is_table], fam.unit_table) \
                 if fam.unit_table is not None else None
             hint = top_hint

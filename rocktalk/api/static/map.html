@@ -150,12 +150,13 @@
     const RESULT_LAYER = 'result-layer';
     const HIT_SRC = 'hit-src';
     const HIT_LAYER = 'hit-layer';
-    const SOURCES = ['gems_dmu','lookup_table','attribute','fgdc_metadata','pdf_text','pdf_ocr','llm_extracted','manual'];
+    const SOURCES = ['gems_dmu','lookup_table','attribute','fgdc_metadata','pdf_text','doc_text','pdf_ocr','llm_extracted','manual'];
     const MACHINE = new Set(['pdf_ocr','llm_extracted']);
     const SOURCE_BADGE = {
       gems_dmu:['GeMS DMU','trusted'], lookup_table:['lookup table','trusted'],
       attribute:['attribute','trusted'], manual:['manual','trusted'],
       fgdc_metadata:['FGDC metadata','derived'], pdf_text:['PDF text','derived'],
+      doc_text:['Word document','derived'],
       pdf_ocr:['OCR','machine'], llm_extracted:['LLM','machine'],
     };
     const MAX_HIGHLIGHT = 25;

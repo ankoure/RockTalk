@@ -38,8 +38,14 @@ points at the retired `ftp://sun2.mtech.edu/pub/geology/`. The same files
 are on `https://mbmg.mtech.edu/FileShare/geology/`, so we rewrite it.
 
 If a page has nothing to download (e.g. OF-469, "Superseded by MBMG 648"),
-we raise `MbmgNoDownloads` with the page's status and description as the
-reason.
+we raise `MbmgNoDownloads`, an `Unobtainable` with a #9 status and the
+page's status and description in the reason:
+
+- `no_files`: no FileDirector links at all;
+- `dead_link`: links of a role we take, none of them live (OF-460's
+  ArcInfo zip is a soft 404 since MBMG 632/633 superseded it);
+- `webmap_only` / `raster_only`: only a web application, or only
+  georeferenced TIFFs / KMZs, which we don't take.
 """
 
 import re
@@ -50,7 +56,7 @@ from bs4 import BeautifulSoup
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-from rocktalk.resolvers.base import FileCandidate, Resolver
+from rocktalk.resolvers.base import FileCandidate, Resolver, Unobtainable
 from rocktalk.resolvers.direct_file import _extension_for
 
 
@@ -69,7 +75,7 @@ _REPORT_RE = re.compile(r"report|text|pamphlet|explanation|information|booklet")
 _MAP_RE = re.compile(r"\bmap\b|\bplate|\bsheet")
 
 
-class MbmgNoDownloads(Exception):
+class MbmgNoDownloads(Unobtainable):
     """The citation page has no file we can download."""
 
 
@@ -141,6 +147,21 @@ def select(links):
     return vector, docs
 
 
+def _no_download_status(links, usable_groups):
+    """(#9 status, reason) for a page where no link yielded a file."""
+    if not links:
+        return "no_files", "no files listed for download"
+    if usable_groups:
+        n = sum(len(g) for g in usable_groups)
+        return "dead_link", f"none of {len(links)} FileDirector links are live ({n} checked)"
+    roles = {role for role, _, _ in links}
+    if roles == {"web_app"}:
+        return "webmap_only", "only a web application is linked"
+    if roles <= {"raster", "kmz", "web_app"}:
+        return "raster_only", "only georeferenced images / KMZ are linked"
+    return "no_files", f"none of {len(links)} FileDirector links is a map, report or GIS file"
+
+
 def make_session():
     """Session that retries MBMG's intermittent connect timeouts (about 1 in 6
     connections in Nov 2026) and 5xx responses."""
@@ -209,12 +230,9 @@ class MbmgResolver(Resolver):
         chosen = self._first_live(vector_groups) + self._first_live(doc_groups)
 
         if not chosen:
+            status, reason = _no_download_status(links, vector_groups + doc_groups)
             detail = "; ".join(f"{k}: {v}" for k, v in info.items() if v)
-            if links:
-                reason = f"none of {len(links)} FileDirector links are live or usable"
-            else:
-                reason = "no files listed for download"
-            raise MbmgNoDownloads(f"{reason} ({detail})" if detail else reason)
+            raise MbmgNoDownloads(status, f"{reason} ({detail})" if detail else reason, r.url)
 
         seen = set()
         for _, file_url in chosen:
