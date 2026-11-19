@@ -323,7 +323,7 @@ def _write_unit_rows(conn, dataset_id, res: "IngestResult") -> None:
                          schema_family=fam.name if fam else None)
     unit_col = conn.execute(text("SELECT unit_column FROM dataset WHERE id = :id"),
                             {"id": dataset_id}).scalar()
-    polys = res.features[res.features["source_layer"] == res.selection.polygon.name]
+    polys = res.features[res.features["source_layer"].isin(res.selection.polygon_layer_names)]
     _write_feature_unit_codes(conn, dataset_id, unit_col,
                               feature_unit_codes(polys["attrs"], unit_col) if unit_col else [])
 
@@ -569,6 +569,31 @@ def read_layer(layer: Layer, root: Path) -> tuple[gpd.GeoDataFrame, CRS]:
     return gdf, gdf.crs
 
 
+def read_unit_layers(sel: Selection, root: Path) -> tuple[gpd.GeoDataFrame, CRS, list]:
+    """Read a group's per-unit layers (#24) as one map-unit layer.
+
+    Each layer's features get its unit code in ``UNIT_LAYER_COLUMN``.
+    Returns the union in the first layer's CRS (for unit codes and
+    sidecars), that CRS, and one EPSG:4326 feature frame per layer, each
+    keeping its own layer name as ``source_layer``.
+    """
+    col = detect_schema.UNIT_LAYER_COLUMN
+    parts, frames, crs = [], [], None
+    for code, layer in sel.unit_layers:
+        gdf, layer_crs = read_layer(layer, root)
+        crs = crs or layer_crs
+        # A field already called MapUnit loses to the layer name, which is
+        # what the publisher keyed the unit on.
+        gdf = gdf.drop(columns=[c for c in gdf.columns if c.lower() == col.lower()])
+        gdf.insert(0, col, code)
+        frames.append(_to_feature_frame(gdf, layer.name).to_crs(4326))
+        if gdf.geometry.name != "geometry":
+            gdf = gdf.rename_geometry("geometry")
+        parts.append(gdf.to_crs(crs))
+    union = gpd.GeoDataFrame(pd.concat(parts, ignore_index=True), geometry="geometry", crs=crs)
+    return union, crs, frames
+
+
 def _to_feature_frame(gdf: gpd.GeoDataFrame, source_layer: str) -> gpd.GeoDataFrame:
     gdf = gdf[gdf.geometry.notna() & ~gdf.geometry.is_empty]
     gdf = gdf.rename_geometry("geom") if gdf.geometry.name != "geom" else gdf
@@ -628,11 +653,14 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
     root = roots[id(sel.group)]
     fam = sel.family
     log.info("selected family=%s container=%s polygon=%s table=%s",
-             fam.name if fam else None, sel.group.path.name, sel.polygon.label(),
+             fam.name if fam else None, sel.group.path.name, sel.polygon_label(),
              sel.unit_table.label() if sel.unit_table else None)
 
-    gdf, crs = read_layer(sel.polygon, root)
-    frames = [_to_feature_frame(gdf, sel.polygon.name).to_crs(4326)]
+    if sel.unit_layers:
+        gdf, crs, frames = read_unit_layers(sel, root)
+    else:
+        gdf, crs = read_layer(sel.polygon, root)
+        frames = [_to_feature_frame(gdf, sel.polygon.name).to_crs(4326)]
     if sel.contacts is not None:
         try:
             cgdf, _ = read_layer(sel.contacts, root)
@@ -642,7 +670,7 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
     features = gpd.GeoDataFrame(pd.concat(frames, ignore_index=True),
                                 geometry="geom", crs="EPSG:4326")
     if features.empty:
-        raise NoVectorSource(f"{sel.polygon.label()} has no non-empty geometries")
+        raise NoVectorSource(f"{sel.polygon_label()} has no non-empty geometries")
 
     units: list[dict] = []
     if fam and sel.unit_table is not None:
@@ -660,6 +688,8 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
     if fam and fam.unit_column:
         unit_column = next((f for f in sel.polygon.fields
                             if f.lower() == fam.unit_column.lower()), None)
+    elif sel.unit_layers:
+        unit_column = detect_schema.UNIT_LAYER_COLUMN
 
     found = find_sidecars(gdf, sel, units, unit_column, root)
     if unit_column is None and found:
@@ -756,9 +786,10 @@ def find_sidecars(gdf, sel: Selection, units: list[dict], unit_column: str | Non
     exclude = []
     if sel.unit_table is not None:
         exclude.append(sel.unit_table.path)
-    p = sel.polygon.path
-    if p.is_file():
-        exclude += [p.with_suffix(ext) for ext in (".dbf", ".DBF")]
+    for layer in [sel.polygon] + [l for _, l in sel.unit_layers]:
+        p = layer.path
+        if p.is_file():
+            exclude += [p.with_suffix(ext) for ext in (".dbf", ".DBF")]
     try:
         return sidecars.find_sidecar_units(root, gdf, unit_column=unit_column,
                                            exclude=tuple(exclude), sources=wanted)
@@ -900,7 +931,7 @@ def _print_local(res: IngestResult) -> None:
         "origin": res.origin,
         "schema_family": sel.family.name if sel.family else None,
         "container": f"{sel.group.kind}:{sel.group.path.name}",
-        "polygon_layer": sel.polygon.label(),
+        "polygon_layer": sel.polygon_label(),
         "unit_table": sel.unit_table.label() if sel.unit_table else None,
         "unit_column": res.unit_column,
         "source_crs": res.source_crs,
@@ -942,7 +973,7 @@ def local_coverage(res: IngestResult) -> dict | None:
     if not res.unit_column:
         return None
     import unit_coverage
-    polys = res.features[res.features["source_layer"] == res.selection.polygon.name]
+    polys = res.features[res.features["source_layer"].isin(res.selection.polygon_layer_names)]
     return unit_coverage.compute_coverage(feature_unit_codes(polys["attrs"], res.unit_column),
                                           local_units(res))
 
