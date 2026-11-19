@@ -580,6 +580,88 @@ def test_score_and_metrics(tmp_path):
     assert set(m["by_stratum"]) == {"gems/A", "none/C"}
 
 
+@pytest.mark.parametrize("method,score,expect", [
+    ("llm", 0.7, "llm/accepted"), ("llm", 0.69, "llm/review"), ("llm", None, "llm/review"),
+    ("rule", 0.95, "rule/accepted"), ("rule", 0.5, "rule/review"),
+    ("source", 0.6, "source"), ("manual", 1.0, None), (None, None, None),
+])
+def test_method_stratum(method, score, expect):
+    assert ev.method_stratum({"geomaterial_method": method, "geomaterial_score": score}) == expect
+
+
+def test_allocate_shares():
+    big = dict.fromkeys(ev.METHOD_QUOTAS, 5000)
+    assert ev.allocate_shares(big, 100, ev.METHOD_QUOTAS) == {
+        "llm/accepted": 25, "llm/review": 25, "rule/accepted": 25, "rule/review": 15, "source": 10}
+    assert sum(ev.allocate_shares(big, 10, ev.METHOD_QUOTAS).values()) == 10
+    # A stratum too small for its share passes the rest on; unknown strata get nothing.
+    q = ev.allocate_shares({**big, "rule/review": 4, "none": 900}, 100, ev.METHOD_QUOTAS)
+    assert q["rule/review"] == 4 and sum(q.values()) == 100 and "none" not in q
+    assert sum(ev.allocate_shares({"source": 3}, 100, ev.METHOD_QUOTAS).values()) == 3
+
+
+def _method_rows():
+    rows, i = [], 0
+    for method, score, n in [("llm", 0.8, 40), ("llm", 0.5, 40), ("rule", 0.9, 40),
+                             ("rule", 0.4, 40), ("source", 0.95, 40), (None, None, 40),
+                             ("manual", 1.0, 5)]:
+        for _ in range(n):
+            rows.append({"map_unit_id": f"u{i:03d}", "geomaterial_method": method,
+                         "geomaterial_score": score})
+            i += 1
+    return rows
+
+
+def test_stratified_sample_by_method():
+    rows = _method_rows()
+    a = ev.stratified_sample(rows, n=20, seed=3, by="method")
+    assert len(a) == 20
+    assert {ev.method_stratum(r) for r in a} == set(ev.METHOD_QUOTAS)  # no 'none' or manual
+    # Same seed, same units, whatever order the rows come in.
+    b = ev.stratified_sample(list(reversed(rows)), n=20, seed=3, by="method")
+    assert sorted(r["map_unit_id"] for r in a) == sorted(r["map_unit_id"] for r in b)
+
+
+def test_strata_sidecar_and_weighted_metrics(tmp_path):
+    rows = _method_rows()
+    picked = [r for r in rows if r["map_unit_id"] in ("u000", "u001", "u040", "u080", "u160")]
+    sample = tmp_path / "s.csv"
+    ev.write_sample(picked, sample)
+    ev.write_strata(sample, picked, ev.strata_sizes(rows, "method"), "method")
+    strata = ev.read_strata(sample)
+    assert strata["population"] == {"llm/accepted": 40, "llm/review": 40, "rule/accepted": 40,
+                                    "rule/review": 40, "source": 40}
+    assert strata["units"]["u040"] == "llm/review"
+    assert "geomaterial_method" not in sample.read_text().splitlines()[0]  # labelling stays blind
+    assert ev.read_strata(tmp_path / "other.csv") is None
+
+    # Stored answers: llm/accepted 1 of 2 right, llm/review wrong, rule/accepted and source right.
+    def stored(term):
+        return {"geomaterial_std": term, "geomaterial_method": "x", "age_max_ma": None}
+    labels = [{"map_unit_id": u, "gold_geomaterial": "Sandstone"}
+              for u in ("u000", "u001", "u040", "u080", "u160")]
+    got = {"u000": stored("Sandstone"), "u001": stored("Mudstone"), "u040": stored("Mudstone"),
+           "u080": stored("Sandstone"), "u160": stored("Sandstone")}
+    m = ev.metrics(ev.score_rows(labels, stored=got), strata)
+    assert m["by_sample_stratum"]["llm/accepted"]["geomaterial_exact"] == 0.5
+    assert m["by_sample_stratum"]["llm/accepted"]["population"] == 40
+    # Weighted by population (40 each): answered (0.5 + 0 + 1 + 1) / 4; accepted (0.5 + 1 + 1) / 3.
+    assert m["weighted"]["answered"]["geomaterial_exact"] == 0.625
+    assert m["weighted"]["accepted"]["geomaterial_exact"] == pytest.approx(0.833, abs=1e-3)
+    assert m["targets"]["geomaterial_exact>=0.85"] is False
+
+
+def test_score_rows_stored_misses_count_as_unanswered():
+    r, = ev.score_rows([{"map_unit_id": "gone", "gold_geomaterial": "Sandstone"}], stored={})
+    assert r["geo_exact"] is False and r["pred_geomaterial_std"] is None
+
+
+def test_evaluate_stored_and_llm_conflict(tmp_path):
+    args = SimpleNamespace(stored=True, llm=True, path=tmp_path / "s.csv")
+    with pytest.raises(SystemExit, match="--stored"):
+        hu.cmd_evaluate(args)
+
+
 def test_bad_gold_term_is_an_error():
     with pytest.raises(ValueError, match="not a GeoMaterialDict term"):
         ev.score_rows([{"map_unit_id": "1", "gold_geomaterial": "Granite"}])
