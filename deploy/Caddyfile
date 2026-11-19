@@ -1,0 +1,16 @@
+# Caddy in front of the API (compose.yaml, docs/deploy.md). SITE_ADDRESS is
+# the API's domain name, and Caddy gets and renews its certificate. Set it to
+# :8080 to serve plain HTTP for a local test.
+{$SITE_ADDRESS} {
+	# /report answers are large GeoJSON; gzip takes them to about a third.
+	encode zstd gzip
+
+	# Keeps the private deployment private until API-key auth lands in the
+	# app. /healthz stays open for uptime checks.
+	@private not path /healthz
+	basic_auth @private {
+		{$BASIC_AUTH_USER} {$BASIC_AUTH_HASH}
+	}
+
+	reverse_proxy api:8000
+}

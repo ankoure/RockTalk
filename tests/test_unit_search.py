@@ -6,13 +6,15 @@ run the DuckDB feature filter against a local parquet.
 """
 
 import json
+import math
 import re
 
 import pytest
 
 from api.search import (
-    HEADLINE_OPTIONS, HL_START, HL_STOP, UnitSearch, build_features_sql,
-    build_units_sql, json_path, parse_bbox, snippet_html,
+    EARTH_RADIUS_KM, HEADLINE_OPTIONS, HL_START, HL_STOP, UnitSearch,
+    bbox_area_km2, build_features_sql, build_units_sql, json_path, parse_bbox,
+    snippet_html,
 )
 
 
@@ -42,6 +44,27 @@ def test_parse_bbox_absent():
 def test_parse_bbox_rejects(args):
     with pytest.raises(ValueError):
         parse_bbox(*args)
+
+
+# ------------------------------------------------------------ bbox_area_km2
+
+def test_bbox_area_whole_sphere():
+    assert bbox_area_km2(-180, -90, 180, 90) == pytest.approx(4 * math.pi * EARTH_RADIUS_KM ** 2)
+
+
+def test_bbox_area_one_degree_at_equator():
+    # 1° of arc is 111.19 km on this sphere.
+    assert bbox_area_km2(0, 0, 1, 1) == pytest.approx(111.19 ** 2, rel=1e-3)
+
+
+def test_bbox_area_shrinks_with_latitude():
+    # A 1° cell at 60°N is about half the width of one at the equator.
+    assert bbox_area_km2(0, 60, 1, 61) == pytest.approx(6088, rel=1e-3)
+
+
+def test_bbox_area_boston_report_box():
+    # A 0.2° x 0.1° box over Boston.
+    assert bbox_area_km2(-71.2, 42.3, -71.0, 42.4) == pytest.approx(182.8, rel=1e-3)
 
 
 # ----------------------------------------------------------- build_units_sql
