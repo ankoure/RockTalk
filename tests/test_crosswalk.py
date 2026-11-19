@@ -46,6 +46,10 @@ def test_crosswalk_rows_registry_shape():
     assert by[("gems", "Description")]["canonical_column"] == "description"
     assert by[("gems", "Description")]["description_source"] == "gems_dmu"
     assert by[("ugs", "Genesis")]["canonical_column"] == "geomaterial"
+    # UGS maps its lookup table (found as a sidecar) and its polygons.
+    ugs = {(r["source_kind"], r["source_column"]): r for r in rows if r["schema_family"] == "ugs"}
+    assert ugs[("unit_table", "Description")]["description_source"] == "lookup_table"
+    assert ugs[("polygon", "Descriptio")]["description_source"] == "attribute"
     assert by[("dogami_legacy", "UNIT_DESCR")]["description_source"] == "attribute"
     assert by[("dogami_legacy", "UNIT_DESCR")]["source_kind"] == "polygon"
     assert {r["schema_family"] for r in rows} == {f.name for f in ds.FAMILIES}
@@ -113,6 +117,19 @@ def test_mbmg_fixture_collapses_polygons_per_unit():
     assert qal["description"].startswith("Gravel, sand and silt")
     assert qal["description_source"] == "attribute"
     assert qal["source_locator"] == {"layer": "MapUnitPolys", "column": "MapUnit", "polygons": 2}
+
+
+def test_ugs_magna_polygon_fixture():
+    units = read_dmu.units_from_attributes(
+        _csv("ugs_Magna_GeologicUnits.csv"), ds.FAMILY_BY_NAME["ugs"], "M216DM_Magna_GeologicUnits")
+    assert [u["unit_code_norm"] for u in units] == ["Qft", "Qf", "Qly", "Qlay"]
+    qf = units[1]
+    assert (qf["name"], qf["age_text"], qf["geomaterial"]) == (
+        "Artificial fill", "Quaternary", "Engineered fill")   # Compositio; Genesis blank
+    assert qf["description"].startswith("Engineered fill used in the road construction")
+    assert len(qf["description"]) == 254                      # the shapefile's cut
+    assert qf["description_source"] == "attribute"
+    assert qf["source_locator"]["polygons"] == 2
 
 
 def test_sdgs_jolly_fixture():
