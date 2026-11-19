@@ -3,6 +3,8 @@
 HTTP is replaced by FakeSession; nothing here touches the network.
 """
 
+import io
+
 import pytest
 
 import resolve_links
@@ -217,10 +219,36 @@ def test_classify_response():
     "https://uknowledge.uky.edu/cgi/viewcontent.cgi?article=1008&context=kgs_cr",
     "https://lsu.box.com/s/abc123def",
     "https://www.arcgis.com/sharing/rest/content/items/9cbdcc9d316d462cbc6c8c6714c8570d/data",
-    "https://filerequest.conservation.ca.gov/?q=Bakersfield_100k_map.pdf",
 ])
 def test_looks_like_download(url):
     assert sniff.looks_like_download(url)
+
+
+def test_cgs_file_request_is_email_only_not_a_download():
+    url = "https://filerequest.conservation.ca.gov/?q=Bakersfield_100k_map.pdf"
+    assert not sniff.looks_like_download(url)
+    assert sniff.email_only_reason(url).startswith("login_required: ")
+    assert sniff.email_only_reason("https://www.conservation.ca.gov/cgs/x.pdf") is None
+
+
+def test_generic_html_records_email_only_links_as_skipped(fake_http):
+    """SR 217's page: the downloader stored the file-request form page as
+    each 'file' (#18). Such links are now skipped with a login_required reason."""
+    page = "https://www.conservation.ca.gov/cgs/publications/sr217"
+    body = (b'<a href="/cgs/documents/publications/special-reports/sr_217/layer_files.zip">GIS</a>'
+            b'<a href="https&#58;//filerequest.conservation.ca.gov/?q=SR_217-REVISED.pdf">Report</a>')
+
+    class Page(FakeResponse):
+        def __init__(self):
+            super().__init__(page, headers={"Content-Type": "text/html; charset=utf-8"})
+            self.raw = io.BytesIO(body)
+            self.raw.read = lambda n, decode_content=False, _r=self.raw.read: _r(n)
+
+    fake_http({("GET", page): Page()})
+    zip_c, req_c = list(resolve_links.GenericHtmlResolver().resolve(page))
+    assert (zip_c.file_type, zip_c.status) == ("zip", "pending")
+    assert req_c.url == "https://filerequest.conservation.ca.gov/?q=SR_217-REVISED.pdf"
+    assert req_c.status == "skipped" and req_c.reason.startswith("login_required: ")
 
 
 def test_looks_like_download_rejects_landing_pages():
