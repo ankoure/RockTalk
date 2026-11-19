@@ -93,15 +93,14 @@ The issue guessed "B, no map-unit polygon layer", based on Wallingford. The poly
 
 ## Notes for the shared pipeline issues
 
-- **#4 ingest: layer choice is wrong for these zips.**
-  - `_discover_vector_source` takes the alphabetically first `.shp` in the tree. That picks `Bedrock_Contacts.shp` (0 records) for Monkton, `CalaisBRWellsGSEdit.shp` (wells) for Calais, `Cabot100kBedrockContactPolys.shp` for Cabot, and `BedrockOutcrops.shp` for Joes Pond. It happens to be right for Wallingford, Brandon, Burlington and Randolph.
-  - For GeMS zips, `gdbs[0]` from `rglob` can be a topology-check gdb.
-  - Suggested rule: prefer `*MapUnitPolys*`; then a polygon `.shp` whose name contains `contact`; skip `Topology`/`validate` gdbs.
-  - Unit-polygon layer names still need confirming for the anrmaps zips not sampled: Charlotte, Colchester, Craftsbury, Dorset, Dover, Londonderry, Manchester, Plainfield, Rutland, Williston, Woodstock, Weathersfield, Bolton Mountain, Barre East, Jeffersonville, Richmond, Groton.
-- **#7 unit columns.** `tag_unit_columns` now includes `lithcode`. Wallingford's `UNIT` was already a candidate.
-- **#6 descriptions.**
-  - Most anrmaps layers carry a description truncated at 200–254 characters.
-  - Full descriptions are in the report PDF inside each zip, and for the GeMS sets in `DescriptionOfMapUnits`.
-  - Burlington's `Descrip` (50 characters) is only a name.
+- **#4 ingest: layer choice.** The pre-#87 ingester took the alphabetically first `.shp`, and picked wells, bedrock or aquifer layers for Monkton, Stowe, Londonderry, Dorset, Manchester and Dover. Since #87 the fallback picks the right layer in every zip, and `vt_surficial` names it explicitly. In the GeMS zips the `gems` family ignores the `Topology` / `ValidateDatabase` gdbs (they have no DMU).
+- **#7 unit columns.** `vt_surficial` sets `unit_column` at ingest. The `MapUnit`-only layers outside the family (BarreEast, Groton, Stowe, and the 2021–2022 `*MapUnitPolys*.shp` sets) are left to `tag_unit_columns` (`MapUnit`).
+- **#6 descriptions.** Four sources, best first in `map_unit_best`:
+  - GeMS `DescriptionOfMapUnits` in the 2019+ GeMS zips (Huntington, VG2023-1..5, VG2024-1, VG2025-1..3).
+  - Inline `attribute` descriptions in 7 anrmaps zips (see the family above).
+  - `pdf_text` from the map sheet or report. `extract_pdf_dmu.py` reads the VGS legend layout: a bold box label, larger than the text and a few points below the first line, beside `Name. Description` (VG10-3 Craftsbury, VG2017-6 Joes Pond, VG2021-3 Roxbury, VG2022-4 Barnet). `--dataset-id` also opens the PDFs inside the dataset's zips, which is the only copy for zip-only records.
+  - Not readable yet:
+    - Scanned sheets with no text layer: Burlington, Colchester, Charlotte, Plainfield, Randolph, Williston, Brandon, Dorset, Woodstock, Manchester, Richmond, and the VG2022-1..3 map sheets. They need OCR (`ocrmypdf`).
+    - Sheets whose text layer splits words at every kerning pair (`Alluvia l T erra c e Deposits`), with the box labels drawn as graphics: Groton, Woodsville, East Corinth, BarreEast.
 - **Download sizes.** The issue's "~30 MB" is low. Zips range from 1.2 MB (Randolph) to 233 MB (Lincoln). Richmond (184 MB), Brookfield (160 MB), Mount Ellen (165 MB), Jeffersonville (145 MB) and Bolton Mountain (143 MB) are all over 100 MB.
 - **#10.** The only Hub link NGMDB has (Pico Peak) duplicates a zip the record already links. The five Hub "GIS Data" links on the OFR page (`geodata.vermont.gov/documents/VTANR::…`, VG2022-1..5) weren't probed. `files_for_record` takes those quads' zips from the anrmaps index instead, so VGS doesn't wait on #10.
