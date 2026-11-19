@@ -336,6 +336,24 @@ FAMILIES: tuple[Family, ...] = (
         # Code only: names and descriptions are in the pamphlet PDF.
         attribute_columns={"unit_code": "PTYPE"},
     ),
+    # Florida Geological Survey statewide geology (FGS_PUBLIC/MapServer/6,
+    # the Map Series 146 layer). It arrives as an ArcGIS export named
+    # arcgis_layer.geojson, so it is known by its columns, not its name.
+    # LITHOLOGY is a rock list ('Limestone, coquina, sand'), not a unit
+    # description; descriptions are in Open-File Report 80 (#25).
+    Family(
+        name="fgs",
+        requires=(),
+        polygon=named(r".+"),
+        polygon_columns=("GEOLOGICUNITCODE",),
+        unit_column="GEOLOGICUNITCODE",
+        attribute_columns={
+            "unit_code": "GEOLOGICUNITCODE",
+            "name": "GEOLOGICUNITNAME",
+            "age_text": "GEOLOGICHISTORY",
+            "geomaterial": "LITHOLOGY",
+        },
+    ),
 )
 
 FAMILY_BY_NAME = {f.name: f for f in FAMILIES}
@@ -497,6 +515,31 @@ def _count_e00_polygons(layers: list[Layer]) -> None:
         pal.feature_count = cnt.feature_count - 1
 
 
+def _settle_mixed_geometry(path: Path, geom_type):
+    """'MultiPolygon' for an 'Unknown'-typed layer that holds only polygons.
+
+    GeoJSON has no layer geometry type, and an ArcGIS export writes Polygon
+    for single-part features and MultiPolygon for the rest, so GDAL reports
+    the layer as 'Unknown' and it would never be a map-unit candidate (#25).
+    Any other mix is left as reported.
+    """
+    if str(geom_type or "").lower() != "unknown":
+        return geom_type
+    try:
+        layer = pyogrio.list_layers(path)[0][0]
+        name = str(layer).replace('"', '""')
+        kinds = pyogrio.read_dataframe(
+            path, read_geometry=False,
+            sql=f'SELECT DISTINCT OGR_GEOMETRY FROM "{name}"', sql_dialect="OGRSQL",
+        )["OGR_GEOMETRY"].dropna()
+    except Exception as e:
+        log.debug("geometry types of %s unreadable: %s", path, e)
+        return geom_type
+    if len(kinds) and all("POLYGON" in str(k).upper() for k in kinds):
+        return "MultiPolygon"
+    return geom_type
+
+
 def _loose_group(root: Path, skip_dirs: list[Path]) -> Group | None:
     layers: list[Layer] = []
     for p in sorted(root.rglob("*")):
@@ -511,8 +554,9 @@ def _loose_group(root: Path, skip_dirs: list[Path]) -> Group | None:
             except Exception as e:
                 log.debug("unreadable %s: %s", p, e)
                 continue
+            geom_type = _settle_mixed_geometry(p, info.get("geometry_type"))
             layers.append(Layer(path=p, layer=None, name=p.stem,
-                                geom_type=_geom(info.get("geometry_type")),
+                                geom_type=_geom(geom_type),
                                 fields=tuple(str(f) for f in info["fields"]),
                                 feature_count=int(info["features"]),
                                 crs=info.get("crs")))
