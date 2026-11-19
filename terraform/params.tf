@@ -1,0 +1,36 @@
+# The box's .env, which deploy/deploy.sh writes on every deploy from these two
+# parameters, so a replaced box needs nothing pasted in by hand:
+#   /<name>/settings           non-secret settings, from the variables below
+#   /<name>/connection-string  SecureString, with a password Terraform generates
+#
+# The password must also be set on the ngmdb_api role itself; docs/deploy.md
+# has the command. Letters and digits only, so it needs no escaping in the URL.
+
+resource "random_password" "db" {
+  length  = 40
+  special = false
+}
+
+locals {
+  param_prefix = "/${var.name}"
+  api_settings = merge({
+    BUCKET_NAME         = var.data_bucket
+    AWS_REGION          = var.region
+    SITE_ADDRESS        = var.domain_name
+    DUCKDB_MEMORY_LIMIT = var.duckdb_memory_limit
+  }, var.extra_api_env)
+}
+
+resource "aws_ssm_parameter" "settings" {
+  name        = "${local.param_prefix}/settings"
+  description = "Non-secret lines of the API's .env (written by deploy/deploy.sh)"
+  type        = "String"
+  value       = join("\n", [for k, v in local.api_settings : "${k}=${v}"])
+}
+
+resource "aws_ssm_parameter" "connection_string" {
+  name        = "${local.param_prefix}/connection-string"
+  description = "CONNECTION_STRING for the API, as the read-only ${var.db_user} role"
+  type        = "SecureString"
+  value       = "postgresql://${var.db_user}:${random_password.db.result}@${var.db_host}:5432/${var.db_name}?options=-csearch_path%3Dngmdb,public"
+}
