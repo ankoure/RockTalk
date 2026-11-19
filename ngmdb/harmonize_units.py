@@ -11,8 +11,8 @@ Run:
     uv run python ngmdb/harmonize_units.py run --llm --llm-backend claude-code  # via `claude -p`
     uv run python ngmdb/harmonize_units.py report                 # coverage and acceptance numbers
     uv run python ngmdb/harmonize_units.py apply-review review/harmonize_queue.csv
-    uv run python ngmdb/harmonize_units.py sample --n 100 --out review/harmonize_sample.csv
-    uv run python ngmdb/harmonize_units.py evaluate review/harmonize_sample.csv [--llm]
+    uv run python ngmdb/harmonize_units.py sample --n 100 [--by method] --out review/harmonize_sample.csv
+    uv run python ngmdb/harmonize_units.py evaluate review/harmonize_sample.csv [--llm | --stored]
 
 Low-confidence results are appended to review/harmonize_queue.csv, next to
 the PDF extraction queue from #6 (review/pdf_dmu_queue.csv). A reviewer fills
@@ -366,30 +366,48 @@ def cmd_sample(args) -> dict:
             SELECT m.id AS map_unit_id, m.dataset_id, m.schema_family, m.description_source,
                    m.unit_code_raw, m.unit_code_norm, m.name, m.full_name, m.age_text,
                    m.geomaterial, m.geomaterial_confidence, m.description,
+                   m.geomaterial_method, m.geomaterial_score,
                    CASE WHEN m.description_source IN ('gems_dmu', 'lookup_table', 'attribute',
                                                       'fgdc_metadata') THEN 'A'
                         WHEN d.s3_feature_key IS NOT NULL THEN 'B'
                         ELSE 'C' END AS archetype
               FROM map_unit_best m JOIN dataset d ON d.id = m.dataset_id
         """)).mappings()]
-    picked = ev.stratified_sample(rows, n=args.n, seed=args.seed)
+    picked = ev.stratified_sample(rows, n=args.n, seed=args.seed, by=args.by)
+    population = ev.strata_sizes(rows, args.by)
     ev.write_sample(picked, args.out)
-    strata: dict[str, int] = {}
+    sidecar = ev.write_strata(args.out, picked, population, args.by)
+    key = ev.STRATIFY[args.by]
+    strata: dict[str, dict] = {}
     for r in picked:
-        strata[ev.stratum(r)] = strata.get(ev.stratum(r), 0) + 1
-    return {"population": len(rows), "sampled": len(picked), "out": str(args.out), "strata": strata}
+        s = strata.setdefault(key(r), {"sampled": 0, "population": population[key(r)]})
+        s["sampled"] += 1
+    return {"by": args.by, "population": sum(population.values()), "sampled": len(picked),
+            "out": str(args.out), "strata_file": str(sidecar), "strata": dict(sorted(strata.items()))}
+
+
+def stored_values(ids: list[str]) -> dict[str, dict]:
+    """Harmonised columns as stored in map_unit, by id."""
+    with _engine().connect() as conn:
+        rows = conn.execute(text(f"SELECT id, {', '.join(HARMONIZED_COLUMNS)} FROM map_unit "
+                                 "WHERE id = ANY(CAST(:ids AS uuid[]))"), {"ids": ids}).mappings()
+        return {str(r["id"]): dict(r) for r in rows}
 
 
 def cmd_evaluate(args) -> dict:
+    if args.stored and args.llm:
+        raise SystemExit("--stored scores the stored values; it doesn't run the LLM")
     llm = _llm(args)
-    scored = ev.score_rows(ev.read_labels(args.path), llm=llm)
+    labels = ev.read_labels(args.path)
+    stored = stored_values([r["map_unit_id"] for r in labels]) if args.stored else None
+    scored = ev.score_rows(labels, llm=llm, stored=stored)
     if args.scored_out:
         with open(args.scored_out, "w", newline="", encoding="utf-8") as fh:
             keys = list(dict.fromkeys(k for r in scored for k in r))
             w = csv.DictWriter(fh, fieldnames=keys)
             w.writeheader()
             w.writerows(scored)
-    out = ev.metrics(scored)
+    out = ev.metrics(scored, ev.read_strata(args.path))
     if llm is not None:
         out["llm_calls"], out["llm_failures"] = llm.calls, llm.failures
     return out
@@ -434,11 +452,16 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--n", type=int, default=100)
     p.add_argument("--seed", type=int, default=12)
     p.add_argument("--out", type=Path, default=REVIEW_DIR / "harmonize_sample.csv")
+    p.add_argument("--by", choices=sorted(ev.STRATIFY), default="family",
+                   help="family: schema family x archetype, proportional; method: stored "
+                        "GeoMaterial method x review cut (evaluate with --stored)")
     p.set_defaults(func=cmd_sample)
 
     p = sub.add_parser("evaluate", help="score a labelled sample")
     p.add_argument("path", type=Path)
     p.add_argument("--scored-out", type=Path, help="write per-row predictions here")
+    p.add_argument("--stored", action="store_true",
+                   help="score the values stored in map_unit instead of re-running")
     llm_flags(p)
     p.set_defaults(func=cmd_evaluate)
 
