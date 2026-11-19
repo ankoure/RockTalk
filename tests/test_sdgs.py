@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from ngmdb.resolvers import sdgs
-from ngmdb.resolvers.sdgs import (
+from rocktalk.resolvers import sdgs
+from rocktalk.resolvers.sdgs import (
     SdgsFileUnavailable,
     SdgsResolver,
     parse_index,

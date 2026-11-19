@@ -1,4 +1,4 @@
-"""Tests for ngmdb/extract_pdf_dmu.py (#6).
+"""Tests for rocktalk/extract_pdf_dmu.py (#6).
 
 Synthetic PDFs reproduce the three layouts seen on the test sheets:
 legend boxes left of the entries (SDGS/NDGS map sheets), codes on the

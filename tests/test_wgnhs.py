@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from ngmdb.resolvers import wgnhs
-from ngmdb.resolvers.wgnhs import (
+from rocktalk.resolvers import wgnhs
+from rocktalk.resolvers.wgnhs import (
     WgnhsPublicationUnavailable,
     WgnhsResolver,
     package_id,

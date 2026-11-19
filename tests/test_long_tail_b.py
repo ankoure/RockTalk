@@ -18,8 +18,8 @@ import pytest
 import requests
 
 import resolve_links
-from ngmdb.resolvers.base import Unobtainable
-from ngmdb.resolvers.beg_store import (
+from rocktalk.resolvers.base import Unobtainable
+from rocktalk.resolvers.beg_store import (
     BegStoreCatalogResolver,
     BegStoreResolver,
     is_product_url,
@@ -27,20 +27,20 @@ from ngmdb.resolvers.beg_store import (
     ofm_number,
     parse_product,
 )
-from ngmdb.resolvers.catalog import SeedRecord
-from ngmdb.resolvers.gsa_alabama import (
+from rocktalk.resolvers.catalog import SeedRecord
+from rocktalk.resolvers.gsa_alabama import (
     GsaAlabamaCatalogResolver,
     match_record as al_match,
     parse_catalog as al_parse,
     pub_id_from_series,
 )
-from ngmdb.resolvers.mn_dnr_cga import (
+from rocktalk.resolvers.mn_dnr_cga import (
     MnDnrCgaCatalogResolver,
     match_record as mn_match,
     parse_catalog as mn_parse,
     parse_gis_page,
 )
-from ngmdb.resolvers.wsgs import (
+from rocktalk.resolvers.wsgs import (
     Sheet,
     WsgsPubUnavailable,
     WsgsResolver,

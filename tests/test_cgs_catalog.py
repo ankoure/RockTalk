@@ -13,15 +13,15 @@ import json
 from pathlib import Path
 
 import pytest
-from ngmdb.parsers.cgs import (
+from rocktalk.parsers.cgs import (
     file_name,
     is_email_gated,
     name_from_file,
     parse_preliminary,
     parse_series_documents,
 )
-from ngmdb.resolvers.catalog import SeedRecord
-from ngmdb.resolvers.cgs import (
+from rocktalk.resolvers.catalog import SeedRecord
+from rocktalk.resolvers.cgs import (
     GMC_URL,
     PRELIMINARY_URL,
     RGM_MAPS_URL,

@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from ngmdb.resolvers import dggs
-from ngmdb.resolvers.dggs import (
+from rocktalk.resolvers import dggs
+from rocktalk.resolvers.dggs import (
     DataProduct,
     DggsNoFiles,
     DggsResolver,

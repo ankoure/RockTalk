@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from ngmdb.resolvers import doi, nebraska_csd
-from ngmdb.resolvers.nebraska_csd import (
+from rocktalk.resolvers import doi, nebraska_csd
+from rocktalk.resolvers.nebraska_csd import (
     CLEANED_TREE,
     NebraskaCsdNotFound,
     NebraskaCsdResolver,
@@ -23,7 +23,7 @@ from ngmdb.resolvers.nebraska_csd import (
     quad_phrase,
 )
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ngmdb"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "rocktalk"))
 from link_nebraska_csd import plan_link  # noqa: E402
 
 FIXTURES = Path(__file__).parent / "fixtures" / "nebraska"
