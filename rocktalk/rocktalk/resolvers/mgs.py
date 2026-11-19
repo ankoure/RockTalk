@@ -20,8 +20,6 @@ that one publication, so `generic_html` handles them.
 import re
 from urllib.parse import urlparse
 
-import requests
-
 from rocktalk.parsers.mgs import (
     normalize_name,
     normalize_version,
@@ -33,6 +31,7 @@ from rocktalk.resolvers.catalog import (
     CatalogResult,
     candidates_for,
 )
+from rocktalk.resolvers.http import session
 
 
 _TIMEOUT = (10, 60)
@@ -104,7 +103,7 @@ class MGSQuadrangleCatalogResolver(CatalogResolver):
         return p.netloc.lower().endswith("mgs.md.gov") and p.path.lower() == _CATALOG_PATH
 
     def fetch_entries(self, url):
-        r = requests.get(url, timeout=_TIMEOUT, allow_redirects=True)
+        r = session().get(url, timeout=_TIMEOUT, allow_redirects=True)
         r.raise_for_status()
         return parse_quadrangle_catalog(r.text, r.url)
 

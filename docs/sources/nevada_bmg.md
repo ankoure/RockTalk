@@ -65,12 +65,12 @@ From `rocktalk/`. Every step can be scoped to NBMG:
 ```
 uv run python add_curated_links.py                       # links 119037 and 26345
 uv run python resolve_links.py                           # only pages with no resolve_status
-uv run python download_worker.py --url-prefix https://data.nbmg.unr.edu/
+uv run python download_worker.py --publisher 'Nevada Bureau of Mines and Geology'
 uv run python extract_pdf_dmu.py --no-ocr --dataset-id <uuid> [--dataset-id <uuid> ...]
 uv run python triage_status.py rollup
 ```
 
-`--url-prefix` is new. Without it the worker drains every pending file in the database.
+Without `--publisher` (or `--url-regex`) the worker drains every pending file in the database.
 
 ## Per record
 
