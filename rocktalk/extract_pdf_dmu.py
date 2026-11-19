@@ -70,7 +70,7 @@ from pathlib import Path
 
 import pymupdf
 
-from unit_codes import GEOAGE_FONT_MAP, fold_unit_code, normalize_unit_code
+from unit_codes import AGES_FONT_MAP, AGES_FONT_RE, GEOAGE_FONT_MAP, fold_unit_code, normalize_unit_code
 
 log = logging.getLogger("extract_pdf_dmu")
 
@@ -304,6 +304,9 @@ def _span_text(span, glyph_map: dict[str, str]) -> str:
     t = span["text"]
     if GEOAGE_FONT_RE.search(span["font"]):
         t = "".join(glyph_map.get(ch, ch) for ch in t)
+    elif AGES_FONT_RE.search(span["font"]):
+        # Maryland GS's AGES font: GeoAge's map plus '\' for Cambrian.
+        t = "".join(glyph_map.get(ch, AGES_FONT_MAP.get(ch, ch)) for ch in t)
     return t
 
 
