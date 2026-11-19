@@ -4,7 +4,7 @@
 -- Clients send a key in the X-API-Key header, and the API looks up its
 -- SHA-256 hash here (rocktalk/api/auth.py). rocktalk/api_keys.py creates keys
 -- (printing each one once), lists and revokes them. The deployed API's
--- read-only ngmdb_api role reads this table through the default privileges
+-- read-only rocktalk_api role reads this table through the default privileges
 -- that deploy/api_role.sql sets.
 
 CREATE TABLE IF NOT EXISTS api_key (
