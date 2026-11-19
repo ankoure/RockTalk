@@ -13,6 +13,7 @@ pages are open, and they serve no data.
 | Postgres | Crunchy Bridge, AWS us-east-1. The API connects as the read-only `rocktalk_api` role (`deploy/api_role.sql`); Terraform generates its password |
 | Feature parquets | The S3 bucket, us-east-1. The API reads it with the instance's IAM role |
 | Map tiles | `tiles/features.pmtiles` in the same bucket, built by `rocktalk/build_tiles.py` on a workstation (see [Map tiles](#map-tiles)) |
+| Cost alerts | `terraform/cost_monitoring.tf`: a monthly budget and anomaly detection on spend tagged `project=rocktalk`, emailed through SNS; `rocktalk/cost_report.py` to look (see [Costs](#costs)) |
 
 Everything is in the same region, so reading the parquets costs nothing in
 data transfer and never crosses the internet. There's no SSH: shell access
@@ -64,10 +65,13 @@ Terraform creates IAM roles, which PowerUserAccess can't.
 
 ```sh
 aws login --profile admin
-cp terraform/terraform.tfvars.example terraform/terraform.tfvars   # fill in data_bucket, db_host from .env
+cp terraform/terraform.tfvars.example terraform/terraform.tfvars   # fill in data_bucket, db_host from .env, and cost_alert_email
 terraform -chdir=terraform init
 terraform -chdir=terraform apply
 ```
+
+AWS then emails `cost_alert_email` to confirm its subscription to the cost
+alerts. Click the link, or no alert is delivered (see [Costs](#costs)).
 
 The new box runs its first-boot setup (`terraform/user_data.sh`): Docker, the
 compose plugin, the ECR credential helper and 2 GiB of swap. It takes a few
@@ -184,6 +188,67 @@ uv run python rocktalk/api_keys.py revoke rt_AbC123  # prefix from `list`, or th
 - Interactive docs are at `/docs`. Use "Authorize" there to send a key.
 - The OpenAPI spec is at `/openapi.json`. The repo keeps a copy in `docs/openapi.json` for client generation; regenerate it with `uv run python -m rocktalk.api.openapi` when an endpoint changes.
 
+## Costs
+
+Everything Terraform makes carries the tag `project=rocktalk` (its
+`default_tags`). The AWS account is shared with other projects, so
+`terraform/cost_monitoring.tf` watches the spend under that tag, not the
+account's bill:
+
+- **Budget** `rocktalk-monthly`: $50 a month (`monthly_cost_budget_usd`). It alerts when actual spend passes 80% of that, and when AWS forecasts the month going over.
+- **Anomaly detection** `rocktalk-cost-anomaly`: it alerts when AWS sees unusual spend with an impact of $5 or more (`cost_anomaly_threshold_usd`), usually within a day.
+
+Both publish to the SNS topic `rocktalk-cost-alerts`, which emails
+`cost_alert_email`. Nothing is delivered until the confirmation email AWS
+sends after the first apply has been clicked. To check that alerts arrive:
+
+```sh
+aws sns publish --profile admin --subject "RockTalk cost alert test" --message test \
+  --topic-arn "$(terraform -chdir=terraform output -raw cost_alerts_topic_arn)"
+```
+
+To see the spend:
+
+```sh
+uv run python rocktalk/cost_report.py              # the last 3 months
+uv run python rocktalk/cost_report.py --months 12
+```
+
+It prints the tagged spend per month and this month's by service, the
+budget's state and its forecast for the month, and whether the data bucket
+is tagged. Each run makes one Cost Explorer call, which AWS bills at $0.01.
+
+What the tag counts:
+
+- `project` has to be an active cost-allocation tag, and it is. Activation is account-wide, and rail-archiver's Terraform owns it, so don't add an `aws_ce_cost_allocation_tag` here.
+- Cost Explorer shows a tag's spend about a day after the tag is applied, and doesn't count spend from before it.
+- The data bucket isn't in Terraform, so it is tagged by hand, once:
+
+  ```sh
+  aws s3api put-bucket-tagging --profile admin --bucket "$BUCKET_NAME" \
+    --tagging '{"TagSet":[{"Key":"project","Value":"rocktalk"}]}'
+  ```
+
+  This replaces the bucket's whole tag set; the bucket had no tags before. If the tag goes missing, `cost_report.py` warns and prints this command with the bucket's other tags kept. Tag anything else made outside Terraform the same way.
+
+Expected AWS spend, at us-east-1 on-demand prices:
+
+| Item | Per month |
+|---|---|
+| EC2, t4g.medium | $24.50 |
+| Public IPv4 address (the Elastic IP) | $3.65 |
+| EBS, 30 GB gp3 | $2.40 |
+| S3, about 200 GB of downloads, parquets and tiles | about $4.50, plus requests |
+| ECR, up to 20 images | under $1 |
+| Data out to the internet (map tiles, reports) | $0.09/GB beyond the 100 GB a month the whole account gets free |
+| **Total** | **about $36** |
+
+Outside AWS, and not in the budget:
+
+- **Postgres** is a fixed-price Crunchy Bridge plan, billed by Crunchy Data. Check its dashboard.
+- **LLM passes** (`harmonize_units.py`, `extract_pdf_dmu.py --llm`) run on the Claude Code login with `--llm-backend claude-code`, so the plan's flat price and usage limits apply. Each run reports what its calls would cost on the API (`llm_api_equivalent_usd` from `harmonize_units.py`, `llm_usd` from `extract_pdf_dmu.py`), and `extract_pdf_dmu.py --llm-max-usd` (default $5) stops a run at that amount.
+- **GitHub Actions:** the repo is private, so deploy builds (about 7 minutes each under QEMU) use the account's included minutes. GitHub's default $0 spending limit stops builds, not bills, when the minutes run out. If that limit has been raised, the builds are billed.
+
 ## Measured
 
 These were measured on 2026-11-19 with the stack in local Docker, reading S3
@@ -226,7 +291,7 @@ QEMU build.
 
 ## Not done yet
 
-- **Monitoring.** Nothing watches `/healthz` or the box, and nothing alerts.
+- **Uptime monitoring.** Nothing watches `/healthz` or the box, and nothing alerts when the API is down. Only costs are watched (see [Costs](#costs)).
 - **Per-key usage.** The access log doesn't record which key made a request, and keys have no quotas.
 - **Rate limiting.** Stock Caddy has none (it needs the `caddy-ratelimit` plugin and a custom build), so the bbox cap is the only guard on load.
 - **Faster builds.** The arm64 image builds under QEMU on an x86 runner, as rail-archiver's does; an arm64 runner would be faster.

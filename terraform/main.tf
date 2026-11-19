@@ -33,10 +33,16 @@ provider "aws" {
 
   default_tags {
     tags = {
-      project   = "rocktalk"
+      project   = local.project
       managedby = "terraform"
     }
   }
+}
+
+locals {
+  # The project tag on every resource here. The cost budget and anomaly
+  # monitor (cost_monitoring.tf) filter on it, so it is defined once.
+  project = "rocktalk"
 }
 
 data "aws_caller_identity" "current" {}

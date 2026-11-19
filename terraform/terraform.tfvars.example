@@ -6,5 +6,9 @@ db_host     = "" # the host in CONNECTION_STRING, e.g. p.xxxxxxxx.db.postgresbri
 # Creating the IAM roles needs the admin profile (PowerUserAccess can't).
 aws_profile = "admin"
 
+# Where the cost budget and anomaly alerts go (cost_monitoring.tf). AWS sends
+# a confirmation email after apply; click it or nothing is delivered.
+cost_alert_email = ""
+
 # More settings for the API's .env; they reach the box on the next deploy.
 # extra_api_env = { REPORT_MAX_AREA_KM2 = "500" }
