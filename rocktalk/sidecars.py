@@ -70,6 +70,9 @@ _EXT_KIND = {
     ".txt": "txt", ".met": "txt", ".pdf": "pdf", ".e00": "e00", ".shp": "shp",
     ".zip": "archive", ".tar": "archive", ".gz": "archive", ".tgz": "archive",
     ".z": "archive", ".7z": "archive",
+    # ArcGIS packages are 7-zip archives (ingest_features.SEVEN_ZIP_SUFFIXES)
+    ".mpk": "archive", ".mpkx": "archive", ".lpk": "archive", ".lpkx": "archive",
+    ".ppkx": "archive", ".gpk": "archive",
 }
 RASTER_EXTS = {".tif", ".tiff", ".img", ".jp2", ".ecw", ".sid", ".asc", ".dem"}
 _FGDC_MARKERS = re.compile(
