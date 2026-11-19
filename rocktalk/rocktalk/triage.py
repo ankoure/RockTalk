@@ -398,9 +398,13 @@ def _link_verdict(link: LinkEvidence) -> Outcome | None:
     if link.files:
         return _file_verdict(link)
     if link.catalog_status == "unmatched":
-        return Outcome("needs_catalog_match",
-                       f"catalog {link.catalog_resolver}: {link.catalog_reason or 'unmatched'}",
-                       None, link.url)
+        # A catalog resolver that found the record's entry but no file leads
+        # its reason with a status ("paywalled: sold in print only").
+        status, reason = "needs_catalog_match", link.catalog_reason or "unmatched"
+        prefix, _, rest = reason.partition(":")
+        if prefix.strip() in STATUSES and rest.strip():
+            status, reason = prefix.strip(), rest.strip()
+        return Outcome(status, f"catalog {link.catalog_resolver}: {reason}", None, link.url)
     if link.catalog_status == "matched":
         return Outcome("no_files", f"catalog {link.catalog_resolver}: matched entry lists no files",
                        None, link.url)

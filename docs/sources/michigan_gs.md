@@ -13,7 +13,7 @@
 - The same org also has PDFs for **Allegan, Cass and St. Joseph**, which have no NGMDB link or only a homepage link, plus technical reports.
 - **MGS publishes its own index of what it has released:** the mapping-status layers `MGSMappingStatusQuads2` and `MGSMappingStatusCounties2` (in the same org, behind the "STATEMAP Mapping Status" app). Each row carries the NGMDB id (`NGDMB_pubID`) and URLs for the map (`SG_URL`), report (`SG_report_URL`), GIS (`SG_GISp_URL`) and store page. They show:
   - **Kent County 2000 (109558) is free:** `esrs.wmich.edu/…/county/SurfaceGeology/KentCountySG.pdf`. NGMDB links only the store, so the record went from `paywalled` to downloaded. Its title block matches (Larson, Linker and Kincare, 2000, 1:100,000).
-  - **9 quads have a GIS download NGMDB doesn't link:** Adamsville, Battle Creek, Banfield, Colon, Delton, Duck Lake, Leonidas, Nashville and Orangeville, at `esrs…/quad/<Name>Quad.zip`. Each zip holds one ArcGIS **map package (`.mpk`, a 7-Zip archive)**, 104 MB to 3.6 GB (Adamsville). The ingester can't open `.mpk`, so they are not curated yet (see below).
+  - **9 quads have a GIS download NGMDB doesn't link:** Adamsville, Battle Creek, Banfield, Colon, Delton, Duck Lake, Leonidas, Nashville and Orangeville, at `esrs…/quad/<Name>Quad.zip`. Each zip holds one ArcGIS **map package (`.mpk`, a 7-Zip archive)**, 104 MB to 3.6 GB (Adamsville). They are not curated yet (see below).
   - `esrs…/quad/TwinLakesQuad.pdf` exists, but it is the 2001 **Van Buren County** glacial terrain map of that quad (NGMDB 117336), **not** 117213 (SGM-19-09, Cass County portion).
   - The layer gives Duck Lake's NGMDB id (117225) to a Mottville row as well. That looks like a data-entry slip, so it was ignored.
 - The largest file is 112 MB (`NashvilleQuad.pdf`), not ~55 MB.
@@ -71,6 +71,6 @@ uv run python rocktalk/triage_status.py load-manual && uv run python rocktalk/tr
 ```
 
 ## Not done here
-- **GIS for the 9 quads** (`<Name>Quad.zip` → `.mpk`). Ingesting them needs 7-Zip support (`py7zr` or a `7z` binary) and `.mpk` handling in `ingest_features.py`. The quads would then gain geometry, and their PDF units could be checked against feature codes (archetype B).
+- **GIS for the 9 quads** (`<Name>Quad.zip` → `.mpk`). The ingester opens packages nested in zips since #28 (`py7zr`), so the next step is to curate the 9 zips (about 5 GB; Adamsville alone is 3.6 GB), download and ingest them, and re-run `extract_pdf_dmu.py --dataset-id` so the PDF units are checked against the feature codes (archetype B).
 - Ages for Barry's right-hand legend column: the sheet prints no age heading there.
 - If a curated URL and an NGMDB link resolve to the same item, the second destination page gets no `filereference`, because `filereference.url` is unique. The Michigan CSV avoids this by only adding items NGMDB doesn't link.

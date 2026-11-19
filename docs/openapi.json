@@ -262,10 +262,10 @@
                   "type": "null"
                 }
               ],
-              "description": "Case-insensitive substring of the GeMS GeoMaterial",
+              "description": "Case-insensitive substring of the unit's lithology: the source's own term, or the GeMS GeoMaterial it was harmonised to",
               "title": "Geomaterial"
             },
-            "description": "Case-insensitive substring of the GeMS GeoMaterial"
+            "description": "Case-insensitive substring of the unit's lithology: the source's own term, or the GeMS GeoMaterial it was harmonised to"
           },
           {
             "name": "source",
@@ -323,6 +323,18 @@
               "title": "Fuzzy"
             },
             "description": "Also match unit names by trigram similarity, which tolerates typos"
+          },
+          {
+            "name": "synonyms",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Also match geologic synonyms and spelling variants: alluvium and alluvial, till and diamicton, gray and grey. False matches only the words given.",
+              "default": true,
+              "title": "Synonyms"
+            },
+            "description": "Also match geologic synonyms and spelling variants: alluvium and alluvial, till and diamicton, gray and grey. False matches only the words given."
           },
           {
             "name": "limit",
@@ -398,7 +410,7 @@
           "units"
         ],
         "summary": "A map unit's polygons",
-        "description": "The features of one map unit as a GeoJSON FeatureCollection, from the\nunit's own dataset. `truncated` says whether `limit` cut them short.",
+        "description": "The features of one map unit as a GeoJSON FeatureCollection, from the\nunit's own dataset. `truncated` says whether `limit` cut them short.\n\nA unit's features are those labelled with its code, also queried\n(`Qal?`), as part of a composite label (`Qal/Tb`), or in another letter\ncase when no other unit has the code that way.",
         "operationId": "unit_features",
         "security": [
           {
@@ -1091,7 +1103,19 @@
               }
             ],
             "title": "Geomaterial",
-            "description": "GeMS GeoMaterial, where known"
+            "description": "Lithology as the source states it: a GeMS GeoMaterial, an NCGMP09 GeneralLithology, or the source's own term"
+          },
+          "geomaterial_std": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Geomaterial Std",
+            "description": "The GeMS GeoMaterialDict term the unit's lithology was harmonised to"
           },
           "rank": {
             "type": "number",
@@ -1140,7 +1164,19 @@
           "has_features": {
             "type": "boolean",
             "title": "Has Features",
-            "description": "Whether `/units/{unit_id}/features` can return this unit's polygons"
+            "description": "Whether `/units/{unit_id}/features` returns any polygons for this unit"
+          },
+          "feature_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feature Count",
+            "description": "How many polygons carry this unit's code, with no bbox applied. Null when the dataset's codes haven't been indexed, so only `/units/{unit_id}/features` can tell."
           },
           "dataset": {
             "$ref": "#/components/schemas/DatasetInfo"
@@ -1155,11 +1191,13 @@
           "full_name",
           "age",
           "geomaterial",
+          "geomaterial_std",
           "rank",
           "snippet_html",
           "description_source",
           "extraction_confidence",
           "has_features",
+          "feature_count",
           "dataset"
         ],
         "title": "Unit",

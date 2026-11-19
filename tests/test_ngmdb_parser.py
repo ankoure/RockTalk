@@ -61,6 +61,30 @@ def test_external_links_include_gems_download():
     } in links
 
 
+def test_gems_download_button_becomes_a_link():
+    # SCGS OFR-269 (#31): the GeMS database is a <button data-aid data-pid>,
+    # not an <a>. It used to be dropped, along with the "learn more" link
+    # beside it.
+    assert parse(117524)["external_links"] == [
+        {"label": "Publication", "url": "https://www.dnr.sc.gov/geology/publications.html"},
+        {"label": "GIS data",
+         "url": "https://ngmdb.usgs.gov/ngm-bin/gems_download.pl?id=2864&pid=117524"},
+    ]
+
+
+@pytest.mark.parametrize(
+    "button",
+    [
+        '<button class="gems-download-link" data-aid="" data-pid="1">GIS data</button>',
+        '<button class="gems-download-link" data-pid="1">GIS data</button>',
+        '<button class="other" data-aid="2" data-pid="1">GIS data</button>',
+    ],
+)
+def test_other_buttons_are_not_links(button):
+    html = f'<div class="links_data_section"><ul><li>{button}</li></ul></div>'
+    assert extract_ngmdb_metadata(html)["external_links"] == []
+
+
 def test_missing_fields_are_omitted():
     record = extract_ngmdb_metadata("<html><body><p>nothing here</p></body></html>")
     assert record == {"external_links": []}
