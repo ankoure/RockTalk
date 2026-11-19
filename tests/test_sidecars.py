@@ -200,7 +200,7 @@ def test_excel_lookup_table(tmp_path, ext):
     shutil.copy(EXCEL_FIXTURES / f"dmu.{ext}", d / "shapefiles" / f"Basin_Description_of_Map_Units.{ext}")
 
     res = ing.ingest_local([d])
-    assert res.selection.family is None and res.unit_column == "PTYPE"
+    assert res.selection.family.name == "cgs_geo_poly" and res.unit_column == "PTYPE"
     [sc] = [s for s in res.sidecars if s.description_source == "lookup_table"]
     assert sc.path == f"shapefiles/Basin_Description_of_Map_Units.{ext}"
     assert sc.kind == "table" and sc.coverage == 1.0 and len(sc.units) == 6
@@ -209,8 +209,11 @@ def test_excel_lookup_table(tmp_path, ext):
     assert tv["description"].startswith("Dark grey porphyritic andesite")
     assert tv["source_locator"] == {"path": sc.path, "table": "geo_poly_sum", "row": 3}
 
-    # The --local report counts the sidecar rows process_one writes.
-    assert len(ing.local_units(res)) == 6
+    # The --local report counts the rows process_one writes: the sidecar's,
+    # then the family's code-only attribute rows (geo_poly has no name column).
+    units = ing.local_units(res)
+    assert len(units) == 12
+    assert all(u["description"] for u in units[:6]) and not any(u["name"] for u in units[6:])
     cov = ing.local_coverage(res)
     assert (cov["codes_in_features"], cov["codes_with_description"]) == (6, 6)
 
