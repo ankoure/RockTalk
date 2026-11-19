@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 from download_worker import _pick_basename
@@ -92,3 +94,31 @@ def test_stream_under_cap_ok(monkeypatch):
     path, checksum, size, _ = download_worker._stream_to_temp("https://x/a.zip", max_bytes=100)
     os.unlink(path)
     assert size == 3
+
+
+def test_va_free_download_goes_through_the_postback(monkeypatch):
+    """Virginia Energy store files (#36) are opened by replaying the
+    Free Download postback, not by a plain GET of the product page."""
+    import download_worker
+    from rocktalk.resolvers import va_energy_store
+
+    url = "https://www.energy.virginia.gov/commerce/ProductDetails.aspx?productID=2619#free-download"
+    disposition = 'attachment; filename="OFR_09_01.pdf"'
+    opened = []
+
+    def fake_open(u, timeout=None):
+        opened.append(u)
+        return _FakeStream({"Content-Disposition": disposition}, [b"%PDF-1.4"])
+
+    class _NoSession:
+        def get(self, *a, **k):
+            raise AssertionError("plain GET used for a postback download")
+
+    monkeypatch.setattr(va_energy_store, "open_free_download", fake_open)
+    monkeypatch.setattr(download_worker, "session", lambda: _NoSession())
+    path, _checksum, size, got = download_worker._stream_to_temp(url, max_bytes=100)
+    os.unlink(path)
+    assert opened == [url]
+    assert size == 8
+    # The URL basename is ProductDetails.aspx, so the S3 name comes from the header.
+    assert _pick_basename(url, "pdf", got) == "OFR_09_01.pdf"
