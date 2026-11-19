@@ -162,6 +162,98 @@ def test_lgs_ball_fixture():
 def test_lgs_layer_name_pattern(name, hit):
     fam = ds.FAMILY_BY_NAME["lgs"]
     assert bool(fam.polygon.match(ds.normalize_name(name))) is hit
+def test_mbmg_gdb_names_and_age_range():
+    # The gdb spells out what the shapefile cuts to 10 characters.
+    units = read_dmu.units_from_attributes(
+        _csv("mbmg_belt_legacy_MapUnitPolys.csv"), ds.FAMILY_BY_NAME["mbmg"], "MapUnitPolys")
+    by = {u["unit_code_raw"]: u for u in units}
+    assert list(by) == ["Qal", "Qaf", "Kmk", "*Mab", "p_gg"]
+    assert by["Qal"]["name"] == "Alluvium"
+    assert by["Qal"]["age_text"] == "Holocene; Pleistocene"
+    # Min = Max is not repeated; MapUnitAgeDisplay ('2', '56') is not read.
+    assert by["Kmk"]["age_text"] == "Late Cretaceous"
+    assert by["p_gg"]["age_text"] == "Precambrian"
+    assert all(u["description"] is None for u in units)   # MapUnitDesc is empty
+
+
+def test_mbmg_arcinfo_codes_from_mbmg_code():
+    units = read_dmu.units_from_attributes(
+        _csv("mbmg_arcinfo_paradise_valley_PAL.csv"), ds.FAMILY_BY_NAME["mbmg_arcinfo"], "PAL")
+    # MBMG_CODE, not the compiler's POLYCODE ('Qyh' is 'Thr' in the report).
+    assert [u["unit_code_raw"] for u in units] == ["Qal", "Thr", "&Ma", "J@s", "^s"]
+    assert all(u["name"] is None and u["description"] is None for u in units)
+
+
+def test_mbmg_code_glyph_conventions():
+    # The gdbs use the GeoAge keyboard map, the ArcInfo coverages MBMG's own:
+    # '^' is Triassic in one and Cambrian in the other.
+    from unit_codes import expand_glyphs
+    gdb, e00 = ds.FAMILY_BY_NAME["mbmg"], ds.FAMILY_BY_NAME["mbmg_arcinfo"]
+    assert [expand_glyphs(c, gdb.code_glyphs) for c in ("*Mab", "p_gg", "J^ed")] == \
+        ["IPMab", "pCgg", "JTRed"]
+    assert [expand_glyphs(c, e00.code_glyphs) for c in ("&Ma", "J@s", "^s")] == \
+        ["IPMa", "JTRs", "Cs"]
+
+
+def _pal_group(path: str, fields: tuple[str, ...], count: int) -> ds.Group:
+    p = Path(path)
+    return ds.Group("e00", p, [
+        ds.Layer(p, "ARC", "ARC", "Line String"),
+        ds.Layer(p, "LAB", "LAB", "Point"),
+        ds.Layer(p, "PAL", "PAL", "Polygon", fields=fields, feature_count=count),
+    ])
+
+
+def test_mbmg_arcinfo_family_picks_contacts_over_overlay_regions():
+    pat = ("ArcIds", "AREA", "PERIMETER", "CONTACTS#", "CONTACTS-ID", "POLYCODE", "MBMG_CODE")
+    contacts = _pal_group("contacts.e00", pat, 695)
+    # geol_regions: mines, clinker and alteration overlays, also coded MBMG_CODE
+    regions = _pal_group("geol_regions.e00", ("ArcIds", "AREA", "PERIMETER",
+                                              "GEOL_REGIONS#", "GEOL_REGIONS-ID", "MBMG_CODE"), 4)
+    assert ds.detect_family(contacts).name == "mbmg_arcinfo"
+    assert ds.detect_family(regions) is None
+    sel = ds.select([regions, contacts])
+    assert sel.group is contacts and sel.family.name == "mbmg_arcinfo"
+    # USGS coverages (PTYPE) keep their own family.
+    usgs = _pal_group("cudd.e00", ("ArcIds", "AREA", "PERIMETER", "CUDD#", "CUDD-ID", "PTYPE"), 9)
+    assert ds.detect_family(usgs).name == "usgs_arcinfo"
+
+
+def test_mbmg_silver_bow_reads_the_contacts_coverage():
+    # MBMG 585 (Silver Bow geohazards): binary coverages (contacts, the
+    # geol_regions overlays, landslides) plus loose shapefiles: gen_geol, an
+    # 8-class generalisation, and landslides.shp, the landslides coverage's
+    # export, whose items (POLYCODE, MBMG_CODE) match the contacts PAT too.
+    # The CNT count (2251 - 1) tells landslides.shp (244) is no copy of it.
+    def cov(name, items, count):
+        p = Path(name)
+        return ds.Group("coverage", p, [
+            ds.Layer(p, "CNT", "CNT", "Point", feature_count=count + 1),
+            ds.Layer(p, "PAL", "PAL", "Polygon", feature_count=count,
+                     fields=("ArcIds", "AREA", "PERIMETER", f"{name.upper()}#",
+                             f"{name.upper()}-ID", *items)),
+        ])
+    contacts = cov("contacts", ("POLYCODE", "MBMG_CODE", "BEDROCK_CODE"), 2250)
+    regions = cov("geol_regions", ("POLYCODE", "MBMG_CODE"), 4)
+    slides = cov("landslides", ("POLYCODE", "MBMG_CODE", "BEDROCK_CODE", "TYPE"), 244)
+    loose = ds.Group("loose", Path("."), [
+        ds.Layer(Path("gen_geol.shp"), None, "gen_geol", "Polygon",
+                 fields=("AREA", "PERIMETER", "CONTACTS_D", "CONTACTS_1", "BEDROCK_CO"),
+                 feature_count=965),
+        ds.Layer(Path("landslides.shp"), None, "landslides", "Polygon",
+                 fields=("AREA", "PERIMETER", "LANDSLIDES", "LANDSLID_1", "POLYCODE",
+                         "MBMG_CODE", "BEDROCK_CO", "TYPE"), feature_count=244),
+    ])
+    assert [ds.detect_family(g) for g in (regions, slides, loose)] == [None, None, None]
+    sel = ds.select([regions, slides, contacts, loose])
+    assert sel.group is contacts and sel.family.name == "mbmg_arcinfo"
+
+
+def test_arcinfo_pal_count_comes_from_cnt():
+    layers = [ds.Layer(Path("c"), "CNT", "CNT", "Point", feature_count=2251),
+              ds.Layer(Path("c"), "PAL", "PAL", "Polygon")]
+    ds._count_arcinfo_polygons(layers)
+    assert layers[1].feature_count == 2250   # less the universe polygon
 
 
 def test_sdgs_jolly_fixture():
@@ -420,6 +512,19 @@ def test_downloaded_arcgis_layer_export_is_not_a_document():
            "url": "https://ca.dep.state.fl.us/arcgis/rest/services/OpenData/FGS_PUBLIC/MapServer/6"}
     assert not ing._is_document(ref)
     assert ing._is_document({"file_type": "pdf", "url": "https://x/OFR80.pdf"})
+def test_mbmg_bundle_reads_the_gdb_not_the_shapefile_export(tmp_path):
+    # MBMG GIS Data Bundle: <quad>_legacy.gdb next to a Shapefile/ export.
+    d = tmp_path / "MBMG450_Belt"
+    (d / "Shapefile").mkdir(parents=True)
+    _layer_from_fixture("mbmg_belt_legacy_MapUnitPolys.csv", d / "belt_legacy.gdb", "MapUnitPolys")
+    _layer_from_fixture("mbmg_MapUnitPolys.csv", d / "Shapefile" / "MapUnitPolys.shp", None)
+    res = ing.ingest_local([d])
+    assert res.selection.group.kind == "gdb"
+    assert res.selection.family.name == "mbmg"
+    assert res.unit_column == "MapUnit"
+    qal = next(u for u in res.units if u["unit_code_norm"] == "Qal")
+    assert qal["source_locator"]["container"] == "belt_legacy.gdb"
+    assert qal["age_text"] == "Holocene; Pleistocene"
 
 
 class _RecordingConn:

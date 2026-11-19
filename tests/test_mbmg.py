@@ -252,15 +252,49 @@ def test_resolve_report_beats_plates():
 
 def test_resolve_skips_missing_redirect():
     # Every FileDirector link 302s to Missing.asp (FakeSession default).
-    with pytest.raises(MbmgNoDownloads, match="none of 6 FileDirector links"):
+    with pytest.raises(MbmgNoDownloads, match="none of 6 FileDirector links") as e:
         resolve(CAT.format(11323), pages={CAT.format(11323): (CAT.format(11323), page(11323))})
+    assert e.value.status == "dead_link"
+    assert e.value.evidence_url == CAT.format(11323)
 
 
 def test_resolve_superseded_without_files():
     with pytest.raises(MbmgNoDownloads) as e:
         resolve(CAT.format(11340), pages={CAT.format(11340): (CAT.format(11340), page(11340))})
+    assert e.value.status == "no_files"
     assert "no files listed" in str(e.value)
     assert "Superseded by MBMG 648" in str(e.value)
+
+
+def _page_with_links(*texts):
+    links = "".join(f'<a class="mlnk" href="FileDirector.asp?fn={i}&">{t}</a><br>'
+                    for i, t in enumerate(texts, 1))
+    return (f"<table><tr><th>Document Status</th><td>Out of Print</td></tr></table>{links}")
+
+
+@pytest.mark.parametrize("texts, status", [
+    (["View the Interactive Geologic Map of Montana web application"], "webmap_only"),
+    (["Download georeferenced tif", "Download Google Earth KMZ File"], "raster_only"),
+    (["Download Appendix B data"], "no_files"),
+])
+def test_resolve_status_when_only_skipped_roles(texts, status):
+    url = CAT.format(1)
+    with pytest.raises(MbmgNoDownloads) as e:
+        resolve(url, pages={url: (url, _page_with_links(*texts))})
+    assert e.value.status == status
+    assert "Out of Print" in e.value.reason
+
+
+def test_triage_takes_the_resolver_status():
+    # Before #26 these fell through to 'unreachable' ("may be transient").
+    from rocktalk.triage import classify_exception
+    url = CAT.format(31187)
+    exc = MbmgNoDownloads("dead_link", "none of 1 FileDirector links are live "
+                          "(status: Superseded; description: Superceded by MBMG 632 and MBMG 633)",
+                          url)
+    out = classify_exception(exc, url)
+    assert (out.status, out.evidence_url) == ("dead_link", url)
+    assert "Superceded by MBMG 632" in out.reason
 
 
 def test_resolve_doi():

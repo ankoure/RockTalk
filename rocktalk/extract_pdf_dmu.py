@@ -109,7 +109,8 @@ from pathlib import Path
 
 import pymupdf
 
-from unit_codes import AGES_FONT_MAP, AGES_FONT_RE, GEOAGE_FONT_MAP, fold_unit_code, normalize_unit_code
+from unit_codes import (AGES_FONT_MAP, AGES_FONT_RE, GEOAGE_FONT_MAP, expand_glyphs, fold_unit_code,
+                        normalize_unit_code)
 
 log = logging.getLogger("extract_pdf_dmu")
 # pdf_dmu_llm imports this module by name; run as a script, make that name
@@ -148,8 +149,12 @@ def normalize_code(raw: str) -> str:
 _CODE_CORE = r"[A-Za-z][A-Za-z0-9]{0,6}(?:_[A-Za-z0-9]{1,4})?"
 CODE_RE = re.compile(_CODE_CORE + r"(?:\([A-Za-z0-9]{1,3}\))?[?']?")
 
-# Separators between a unit name and its description.
-_SEP = r"(?:\s+[-–—]\s+|\s*[⎯—]\s*|:\s+)"
+# Separators between a unit name and its description. '--' is the typed em
+# dash of MBMG reports ("Travertine deposit (Pleistocene) -- Deposits of").
+_SEP = r"(?:\s+[-–—]\s+|\s*[⎯—]\s*|\s*-{2,3}\s*|:\s+)"
+# Separators that rarely occur in running prose: after one, a sentence-case
+# name ("Compound and complex barchan dunes⎯") still makes a head row.
+_DASH_SEPS = ("⎯", "—", "--", "---")
 _HEAD_RE = re.compile(rf"^(?P<name>[A-Z(].{{0,400}}?)(?P<sep>{_SEP})(?P<rest>.*)$", re.S)
 _INLINE_CODE_RE = re.compile(rf"^(?P<code>\S{{1,10}}){_SEP}(?P<rest>.*)$", re.S)
 # "edp  Parabolic dunes⎯" (two spaces) or "agp SANDY SILT, ..." (caps name).
@@ -519,6 +524,10 @@ def read_rows(doc: pymupdf.Document, glyph_map: dict[str, str]) -> list[Row]:
     """Lines merged into baseline rows, per block, in block order."""
     rows: list[Row] = []
     for pno, page in enumerate(doc):
+        # Text comes back in unrotated page space. A landscape sheet stored
+        # with /Rotate 90 (MBMG 483, 593) then reads as vertical lines, so
+        # work in the page as displayed.
+        rot = page.rotation_matrix if page.rotation else None
         for block in page.get_text("dict", flags=page_text_flags(page))["blocks"]:
             lines = []
             for line in block.get("lines", []):
@@ -535,6 +544,8 @@ def read_rows(doc: pymupdf.Document, glyph_map: dict[str, str]) -> list[Row]:
                 lines.append((tuple(line["bbox"]), text, max(s["size"] for s in spans),
                               bold[0], all(bold), _bold_prefix(line["spans"], glyph_map),
                               False))
+            if rot:
+                lines = [(tuple(pymupdf.Rect(ln[0]) * rot),) + tuple(ln[1:]) for ln in lines]
             # Cluster lines into baselines (superscripts and word-per-line
             # PDFs split one visual line into several), then merge pieces
             # that touch horizontally.
@@ -679,12 +690,27 @@ def _is_head_row(row: Row) -> bool:
     m = _HEAD_RE.match(t)
     if m and _title_like(m["name"].strip()):
         return True
-    # "⎯" / "—" rarely occur in running prose, so sentence-case names
+    # "⎯" / "—" / "--" rarely occur in running prose, so sentence-case names
     # ("Compound and complex barchan dunes⎯") are accepted after them.
-    if m and m["sep"].strip() in ("⎯", "—") and len(m["name"].split()) <= 12 \
+    if m and m["sep"].strip() in _DASH_SEPS and len(m["name"].split()) <= 12 \
             and m["name"].count("(") == m["name"].count(")"):
         return True
     return False
+
+
+# A bare page number ("5") between two rows of an entry.
+_PAGE_NUMBER_RE = re.compile(r"\d{1,4}")
+
+
+def _row_names_unit(r: Row, codes: "CodeSet") -> bool:
+    """A head row that is a unit of its own: an inline code from the code
+    list, or a name the GIS gives one unit ("Gypsum Spring Formation")."""
+    t = r.text.strip()
+    code = _inline_code(_INLINE_CODE_RE.match(t) or _CODE_THEN_NAME_RE.match(t))
+    if code and codes.resolve_any(normalize_code(code)):
+        return True
+    m = _HEAD_RE.match(t)
+    return bool(m) and codes.by_name(m["name"], set()) is not None
 
 
 def _paragraph_break(entry: Entry, r: Row) -> bool:
@@ -736,14 +762,18 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
 
     # "| Qa | Alluvium (Holocene)" / "Qap1 Platte River Alluvium, ...": OCR
     # (and some exports) put the legend box label at the start of the head
-    # row. Split it off as an anchor on the row's baseline.
+    # row. Split it off as an anchor on the row's baseline. The head may
+    # carry its separator too ("Qat2 Alluvial gravel (Pleistocene)—Gravel",
+    # MBMG); then the part before it has to read as a name.
     prefixed: dict[int, Anchor] = {}
     for r in rows:
         if id(r) not in text_ids:
             continue
         m = _BOX_PREFIX_RE.match(r.text.strip())
-        if not m or re.search(_SEP, m["rest"]):
+        if not m:
             continue
+        head = _HEAD_RE.match(m["rest"])
+        name_part = head["name"] if head else m["rest"]
         code = normalize_code(m["code"])
         if codes is not None:
             if not codes.resolve_any(code):
@@ -751,9 +781,9 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
             # A bold head that is an exact feature code followed by a
             # sentence ("Qap1a Deposits have abundant bar and swale
             # topography.") is a sub-unit entry, not a name.
-            if not _name_like(m["rest"]) and not (r.bold and code in codes.by_norm):
+            if not _name_like(name_part) and not (r.bold and code in codes.by_norm):
                 continue
-        elif not _name_like(m["rest"]) or not _plausible_prefix_code(code):
+        elif not _name_like(name_part) or not _plausible_prefix_code(code):
             continue
         prefixed[id(r)] = (r, m["code"], code, m["rest"])
     if codes is None:
@@ -876,6 +906,8 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
             continue
         if id(r) not in text_ids:
             continue
+        if _PAGE_NUMBER_RE.fullmatch(r.text.strip()):
+            continue    # page furniture; an entry runs on past it to the next page
         new_block = prev is None or (prev.page, prev.block) != (r.page, r.block)
         gap_break = (prev is not None and not new_block
                      and (r.y0 - prev.y0) > 1.6 * max(prev.size, r.size))
@@ -915,6 +947,14 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
                          and tleft - 2 * r.size <= r.x0 <= rows_left + 5 * r.size
                          and not (r.bold and not last.bold and len(target.rows) > 1)
                          and not outdented(r, target) and not new_head(r, target))
+        # Inside a code-opened entry, a row that reads like a head but brings
+        # no code of its own continues the description: a sub-unit paragraph
+        # under an undivided unit ("Kcf ... undivided (Upper Cretaceous) --"
+        # then "Cody Shale:  Gray shale ..."), or a wrapped line ("... --
+        # Three" / "Forks Formation (Devonian):  Mainly ..."). Only with a
+        # code list, which tells a unit's own head from a sub-unit's.
+        sub_unit = (anchored_open and codes is not None and _is_head_row(r)
+                    and not _row_names_unit(r, codes))
         # A bold name that wraps: "**Sand and Gravel – Collapse and Debris
         # Flow**" / "**Deposits.** Unit ranges ...".
         bold_open = (current is not None and len(current.rows) < 3
@@ -966,6 +1006,9 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
             current = None
             if last_anchored is not None and in_column(r, last_anchored):
                 last_anchored = None
+        elif sub_unit:
+            target.rows.append(r)
+            current = target
         elif opens_entry(r) or (target is not None and in_column(r, target)
                                 and outdented(r, target)):
             start(r)
@@ -1002,19 +1045,32 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
 # --------------------------------------------------------------------------
 
 class CodeSet:
-    """Feature unit codes (archetype B), with optional unit names."""
+    """Feature unit codes (archetype B), with optional unit names.
 
-    def __init__(self, names: dict[str, str | None]):
+    ``glyphs`` is the schema family's code-glyph map
+    (``detect_schema.Family.code_glyphs``): GIS codes typed with ASCII
+    stand-ins for age symbols ('&Ma', '*Ma') are printed expanded in the
+    document ('IPMa'), so the expanded form resolves to the GIS code.
+    """
+
+    def __init__(self, names: dict[str, str | None], glyphs: dict[str, str] | None = None):
         self.raw = dict(names)
         self.by_norm: dict[str, str] = {normalize_code(c): c for c in names}
         self.by_fold: dict[str, list[str]] = defaultdict(list)
         self.family: dict[str, list[str]] = defaultdict(list)
+        self.alias: dict[str, str] = {}
         for c in names:
             n = normalize_code(c)
             self.by_fold[n.casefold()].append(n)
             m = re.match(r"^(.+?)\([A-Za-z0-9]{1,3}\)$", n)
             if m:
                 self.family[m[1]].append(n)
+            if glyphs:
+                e = normalize_code(expand_glyphs(c, glyphs))
+                if e and e != n and e not in self.by_norm:
+                    self.alias[e] = n
+        for e, n in self.alias.items():
+            self.by_fold[e.casefold()].append(n)
 
     def name(self, norm: str) -> str | None:
         return self.raw.get(self.by_norm.get(norm, norm))
@@ -1026,6 +1082,8 @@ class CodeSet:
         """Return (code_norm, method, confidence) or (None, ...)."""
         if code in self.by_norm:
             return code, "exact", 1.0
+        if code in self.alias:
+            return self.alias[code], "glyph", 1.0
         folded = self.by_fold.get(code.casefold(), [])
         if len(folded) == 1:
             return folded[0], "casefold", 0.85
@@ -1364,20 +1422,28 @@ def _unit_name_ok(name: str) -> bool:
 
 
 def _gate_to_dmu(entries: list[Entry], rows: list[Row], npages: int) -> list[Entry]:
-    """Pamphlets: keep entries between the DMU heading and the references."""
+    """Pamphlets: keep entries between the DMU heading and the references.
+
+    A table of contents names both ("Description of Map Units......6",
+    "References......12"), and so can a list of appendices, so of all DMU
+    headings the one whose section holds the most entries wins (MBMG 664,
+    585)."""
     if npages <= 1:
         return entries
-    start = next((r for r in rows if DMU_HEADING_RE.match(r.text.strip())
-                  and r.text.strip().upper().startswith("DESCRIPTION")), None)
-    if start is None:
+    starts = [r for r in rows if DMU_HEADING_RE.match(r.text.strip())
+              and r.text.strip().upper().startswith("DESCRIPTION")]
+    if not starts:
         return entries
-    end = next((r for r in rows if END_HEADING_RE.match(r.text.strip())
-                and (r.page, r.y0) > (start.page, start.y0)), None)
+    ends = [r for r in rows if END_HEADING_RE.match(r.text.strip())]
 
-    def inside(e: Entry) -> bool:
-        k = (e.page, e.head.y0)
-        return k > (start.page, start.y0) and (end is None or k < (end.page, end.y0))
-    return [e for e in entries if inside(e)]
+    def section(start: Row) -> list[Entry]:
+        end = next((r for r in ends if (r.page, r.y0) > (start.page, start.y0)), None)
+
+        def inside(e: Entry) -> bool:
+            k = (e.page, e.head.y0)
+            return k > (start.page, start.y0) and (end is None or k < (end.page, end.y0))
+        return [e for e in entries if inside(e)]
+    return max((section(s) for s in starts), key=len)   # ties: the first heading
 
 
 def _x_aligned(a: Anchor, b: Anchor) -> bool:
@@ -1831,12 +1897,21 @@ def extract_file(path: Path, codes: CodeSet | None = None, *,
 # Inputs and outputs
 # --------------------------------------------------------------------------
 
-NAME_COLUMNS = ("Formation_Name", "MAPUNITS", "UnitName", "MapUnitNam", "Name",
+NAME_COLUMNS = ("Formation_Name", "MAPUNITS", "UnitName", "MapUnitName", "MapUnitNam", "Name",
                 "GLG_NAME", "FORMATION_", "unitname", "name")
 
 
+def code_glyphs(schema_family: str | None) -> dict[str, str]:
+    """The code-glyph map of a detect_schema family ({} if none or unknown)."""
+    if not schema_family:
+        return {}
+    import detect_schema
+    fam = detect_schema.FAMILY_BY_NAME.get(schema_family)
+    return dict(fam.code_glyphs) if fam else {}
+
+
 def codes_from_gis(src: str, layer: str | None, code_col: str,
-                   name_col: str | None = None) -> CodeSet:
+                   name_col: str | None = None, glyphs: dict[str, str] | None = None) -> CodeSet:
     import pyogrio
     df = pyogrio.read_dataframe(src, layer=layer, read_geometry=False)
     if name_col is None:
@@ -1847,7 +1922,7 @@ def codes_from_gis(src: str, layer: str | None, code_col: str,
         if c is None or str(c).strip() == "":
             continue
         names.setdefault(str(c).strip(), str(r[name_col]) if name_col else None)
-    return CodeSet(names)
+    return CodeSet(names, glyphs)
 
 
 AGE_COLUMNS = ("AGE_TEXT", "Age", "AGE", "UnitAge", "age")
@@ -1997,7 +2072,9 @@ def _codes_from_dataset(conn, s3, bucket, dataset_id, workdir: Path) -> CodeSet 
     """
     from sqlalchemy import text
     import pandas as pd
-    row = conn.execute(text("SELECT s3_feature_key, unit_column FROM dataset WHERE id = :id"),
+    row = conn.execute(text("""
+        SELECT s3_feature_key, unit_column, schema_family FROM dataset WHERE id = :id
+    """),
                        {"id": dataset_id}).mappings().first()
     names: dict[str, str | None] = {}
     if row and row["s3_feature_key"] and row["unit_column"]:
@@ -2005,7 +2082,8 @@ def _codes_from_dataset(conn, s3, bucket, dataset_id, workdir: Path) -> CodeSet 
         s3.download_file(bucket, row["s3_feature_key"], str(local))
         attrs = pd.read_parquet(local, columns=["attrs"])["attrs"].map(json.loads)
         local.unlink()
-        found = codes_from_attrs(attrs, row["unit_column"])
+        found = codes_from_attrs(attrs, row["unit_column"],
+                                 code_glyphs(row["schema_family"]))
         if found is not None:
             return found
     for r in conn.execute(text("SELECT unit_code_raw FROM feature_unit_codes "
@@ -2014,10 +2092,11 @@ def _codes_from_dataset(conn, s3, bucket, dataset_id, workdir: Path) -> CodeSet 
     return CodeSet(names) if names else None
 
 
-def codes_from_attrs(attrs, unit_column: str) -> CodeSet | None:
+def codes_from_attrs(attrs, unit_column: str,
+                     glyphs: dict[str, str] | None = None) -> CodeSet | None:
     """CodeSet from feature attribute dicts. ``unit_column`` is matched
     case-insensitively, as in feature_unit_codes: a dataset tagged
-    'LithCode' may store 'LITHCODE'."""
+    'LithCode' may store 'LITHCODE'. ``glyphs``: the family's code glyphs."""
     want = unit_column.lower()
     names: dict[str, str | None] = {}
     for a in attrs:
@@ -2027,7 +2106,7 @@ def codes_from_attrs(attrs, unit_column: str) -> CodeSet | None:
             continue
         name_col = next((k for k in NAME_COLUMNS if k in a), None)
         names.setdefault(str(c).strip(), a.get(name_col) if name_col else None)
-    return CodeSet(names) if names else None
+    return CodeSet(names, glyphs) if names else None
 
 
 def _reference_units(conn, dataset_id) -> dict[str, tuple[str | None, str | None]]:
@@ -2350,6 +2429,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--name-col")
     ap.add_argument("--age-col", help="unit age column in --gis (default: AGE_TEXT, Age, ...)")
     ap.add_argument("--codes", help="comma-separated code list instead of --gis")
+    ap.add_argument("--family", help="schema family whose code glyphs the --gis/--codes codes "
+                                     "are typed in, e.g. mbmg_arcinfo ('&Ma' is 'IPMa')")
     ap.add_argument("--glyph-map", help='JSON object of extra GeoAge glyphs, e.g. {"_": "PC"}')
     ap.add_argument("--no-ocr", action="store_true")
     ap.add_argument("--out", help="write rows + report as JSON here (default: stdout)")
@@ -2416,11 +2497,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.gis:
         if not args.code_col:
             ap.error("--gis needs --code-col")
-        codes = codes_from_gis(args.gis, args.layer, args.code_col, args.name_col)
+        codes = codes_from_gis(args.gis, args.layer, args.code_col, args.name_col,
+                               glyphs=code_glyphs(args.family))
         reference = reference_from_gis(args.gis, args.layer, args.code_col, args.name_col,
                                        args.age_col)
     elif args.codes:
-        codes = CodeSet({c.strip(): None for c in args.codes.split(",") if c.strip()})
+        codes = CodeSet({c.strip(): None for c in args.codes.split(",") if c.strip()},
+                        code_glyphs(args.family))
     glyphs = json.loads(args.glyph_map) if args.glyph_map else None
 
     rows, report = extract_file(Path(args.path), codes, glyph_map=glyphs,
