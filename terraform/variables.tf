@@ -102,3 +102,20 @@ variable "extra_api_env" {
   default     = {}
   description = "More settings for the API's .env, e.g. { REPORT_MAX_AREA_KM2 = \"500\" }. Applied on the next deploy."
 }
+
+variable "cost_alert_email" {
+  type        = string
+  description = "Email address the cost budget and anomaly alerts go to (cost_monitoring.tf). After apply, AWS sends a confirmation email; nothing is delivered until it is clicked."
+}
+
+variable "monthly_cost_budget_usd" {
+  type        = string
+  default     = "50"
+  description = "Monthly budget (USD) for spend tagged project=rocktalk. Expected spend is about $36 (docs/deploy.md, \"Costs\")."
+}
+
+variable "cost_anomaly_threshold_usd" {
+  type        = string
+  default     = "5"
+  description = "Smallest dollar impact of a cost anomaly that sends an alert: about four days of normal spend."
+}
