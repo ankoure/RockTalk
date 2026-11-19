@@ -122,7 +122,7 @@ _SPLIT_RE = re.compile(r"\.(zip|7z|tar)\.\d{3}$")
 # *IMG.zip page images): never map units, often hundreds of MB.
 _SKIP_NAMES_RE = re.compile(
     r"(version_?hist|\.mxd$|\.mxd\.zip$|\.style$|\.lyr$|\.md5$|\.e?ps(\.gz|\.z)?$"
-    r"|/(basemaps?|bathymetry|backscatter|sidescan|hillshade)/"
+    r"|/[^/]*(basemaps?|bathymetry|backscatter|sidescan|hillshade)[^/]*/"
     r"|/(bathymetry|backscatter)[^/]*$|_bases?\.(zip|tar|tgz)"
     r"|/[^/]*(basemap|topo_?base)[^/]*$"
     r"|\.(tiff?|img|jpe?g|jp2|sid|png)\.zip$|(img|images?|photos?|photographs?)\.zip$)",
