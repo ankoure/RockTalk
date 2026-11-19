@@ -591,7 +591,7 @@ def recover_crs(layer: Layer, root: Path,
     # FGDC metadata in indented-text form (`Metadata.txt`, `*.met`), with
     # an EPSG-able projection (DOGAMI GMS-112, #33) or custom parameters
     # (I-1420 Albers, #14).
-    crs, where = find_metadata_crs(search, metadata_dirs)
+    crs, where = find_metadata_crs(search, metadata_dirs, layer_name=layer.name)
     if crs is not None:
         return crs, f"FGDC metadata {where}"
     return None, None

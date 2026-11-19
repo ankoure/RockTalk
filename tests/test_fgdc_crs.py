@@ -203,9 +203,10 @@ def test_find_metadata_crs_needs_agreement(tmp_path):
     (tmp_path / "extra").mkdir()
     (tmp_path / "extra" / "same.txt").write_text(SIM2843_TM)
     crs, where = find_metadata_crs(tmp_path / "a", (tmp_path / "extra",))
-    assert crs is not None and where in ("geo.met", "same.txt")
-    (tmp_path / "extra" / "other.txt").write_text(KITSAP_LCC)
-    assert find_metadata_crs(tmp_path / "a", (tmp_path / "extra",)) == (None, None)
+    assert crs is not None and where == "geo.met"
+    # Two files in the archive that disagree, neither named after the layer.
+    (tmp_path / "a" / "other.txt").write_text(KITSAP_LCC)
+    assert find_metadata_crs(tmp_path / "a", (tmp_path / "extra",), layer_name="polys") == (None, None)
 
 
 def test_prj_less_shapefile_uses_standalone_metadata_file(tmp_path):
@@ -264,3 +265,19 @@ def test_projected_metadata_on_degree_coordinates_is_refused(tmp_path):
     meta.write_text(I1420_ALBERS)
     with pytest.raises(ing.MissingCRS, match="look like degrees"):
         ing.ingest_local([shp_dir, meta])
+
+
+def test_archive_metadata_wins_and_layer_named_file_breaks_ties(tmp_path):
+    archive, extra = tmp_path / "archive", tmp_path / "extra"
+    archive.mkdir()
+    extra.mkdir()
+    # Stand-alone files disagree (a geographic base map vs the geology)...
+    (extra / "statesp020meta.txt").write_text(KITSAP_LCC)
+    (extra / "lakemead_interpmeta.txt").write_text(SIM2843_TM)
+    crs, where = find_metadata_crs(archive, (extra,), layer_name="lakemead_interp")
+    assert where == "lakemead_interpmeta.txt" and "tmerc" in crs.to_proj4()
+    assert find_metadata_crs(archive, (extra,), layer_name="geology") == (None, None)
+    # ...but metadata inside the archive decides when there is some.
+    (archive / "geo.met").write_text(I1420_ALBERS)
+    crs, where = find_metadata_crs(archive, (extra,), layer_name="lakemead_interp")
+    assert where == "geo.met"
