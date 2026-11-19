@@ -10,9 +10,20 @@ As a guard against a wrong series number, when the record's title names a
 quadrangle the matched row's title must name it too.
 
 Most rows are print-only: the row has a price and no file link. Those
-records are matched to their row but recorded as unmatched with a
-"print only" reason, so they carry an explicit status instead of zero
-files and no explanation. Only rows that link a PDF emit FileCandidates.
+records are matched to their row but recorded as unmatched with a reason
+led by a #9 status word, which triage_status.py uses as the record's
+status instead of `needs_catalog_match`:
+
+- `paywalled`: the row is sold in print (`$2.50`, `Please Call`), or it
+  is out of print and names a replacement that is sold in print
+  (OFP-02-04 "Out-of-Print, please see OFR-150").
+- `no_files`: the row has neither a file nor a price, or the record's
+  series number is newer than any row in its series (OFR-267..270, 2024:
+  the catalog ends at OFR-266).
+
+Any other miss (no series number, a number the catalog skips, a quad
+name that disagrees) keeps a bare reason and stays `needs_catalog_match`.
+Only rows that link a PDF emit FileCandidates.
 
 `digital-data.html` (quad GIS zips) is not used: its files sit on
 `ftp://ftpdata.dnr.sc.gov`, which refused connections when probed
@@ -91,6 +102,23 @@ def title_quad(title):
     return _normalize(m.group("name")) if m else None
 
 
+def _number(key):
+    """`OFR-269` -> ("OFR", 269); None when the key has no leading number."""
+    m = re.match(r"([A-Z]+)-(\d+)", key or "")
+    return (m.group(1), int(m.group(2))) if m else None
+
+
+def _not_in_catalog(key, entries):
+    """Reason for a series number with no row; `no_files` if it is newer than the series."""
+    n = _number(key)
+    if n:
+        in_series = [x[1] for x in map(_number, (e.key for e in entries)) if x and x[0] == n[0]]
+        if in_series and n[1] > max(in_series):
+            return (f"no_files: series number {key} is newer than the catalog, whose highest "
+                    f"{n[0]} is {n[0]}-{max(in_series)}")
+    return f"series number {key} is not in the catalog"
+
+
 def match_seed(seed, entries):
     """Return (entry, method, reason). entry is None when unmatched."""
     key = seed_series_key(seed.series)
@@ -98,7 +126,7 @@ def match_seed(seed, entries):
         return None, None, f"series {seed.series!r} has no SCGS series number"
     hits = [e for e in entries if e.key == key]
     if not hits:
-        return None, None, f"series number {key} is not in the catalog"
+        return None, None, _not_in_catalog(key, entries)
     if len(hits) > 1:
         return None, None, f"ambiguous: {len(hits)} catalog rows numbered {key}"
     entry = hits[0]
@@ -112,13 +140,41 @@ def match_seed(seed, entries):
     return entry, "series_number", None
 
 
-def _no_file_reason(entry):
+# OFP-02-04: "... Out-of-Print, please see OFR-150".
+_SEE_RE = re.compile(r"out[\s-]+of[\s-]+print\b.*?\bsee\s+(?P<ref>[A-Za-z]+[\s-]*\d[\w-]*)", re.I)
+
+
+def _price(entry):
+    """`$2.50`, `price: Please Call`, or None when the row has no price."""
     price = (entry.price or "").strip()
     if re.fullmatch(r"\d+(?:\.\d+)?", price):
-        return f"print only: catalog row {entry.product} has no download (sold in print, ${price})"
+        return f"${price}"
+    return f"price: {price}" if price else None
+
+
+def _replacement(entry, entries):
+    """The row an out-of-print row points to, if it names exactly one."""
+    m = _SEE_RE.search(entry.title or "")
+    if not m:
+        return None
+    key = seed_series_key(m.group("ref"))
+    hits = [e for e in entries if e.key == key]
+    return hits[0] if len(hits) == 1 else None
+
+
+def _no_file_reason(entry, entries):
+    """Why a matched row gives no file, led by a #9 status word where one fits."""
+    price = _price(entry)
     if price:
-        return f"print only: catalog row {entry.product} has no download (price: {price})"
-    return f"catalog row {entry.product} has no download link and no price"
+        return f"paywalled: catalog row {entry.product} is sold in print only ({price}), no download"
+    successor = _replacement(entry, entries)
+    if successor is not None and not successor.files and _price(successor):
+        return (f"paywalled: catalog row {entry.product} is out of print; SCGS points to "
+                f"{successor.product}, sold in print only ({_price(successor)}), no download")
+    if successor is not None:
+        # The replacement has a file: worth a hand match, not a status.
+        return f"catalog row {entry.product} is out of print; SCGS points to {successor.product}"
+    return f"no_files: catalog row {entry.product} has no download link and no price"
 
 
 class SCGSPublicationsCatalogResolver(CatalogResolver):
@@ -144,7 +200,8 @@ class SCGSPublicationsCatalogResolver(CatalogResolver):
                 matches.append(CatalogMatch(seed.seed_page_id, None, reason=reason))
                 continue
             if not entry.files:
-                matches.append(CatalogMatch(seed.seed_page_id, None, reason=_no_file_reason(entry)))
+                matches.append(CatalogMatch(seed.seed_page_id, None,
+                                            reason=_no_file_reason(entry, entries)))
                 continue
             matches.append(CatalogMatch(seed.seed_page_id, entry.key, method=method))
             if entry.key not in emitted:
