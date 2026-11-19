@@ -21,7 +21,7 @@ Coverage by where the descriptions come from:
 | `pdf_text`, kerning-split sheets (Groton, East Corinth, BarreEast, Woodsville) and the VG2022-1..3 reports (Brookfield, Mount Ellen, Lincoln) | 7 | 19 / 100 |
 | None yet: scanned sheets (Burlington ×2, Colchester, Charlotte, Plainfield, Williston, Manchester, Richmond), reports with no legend the extractor reads (Wallingford, Rutland, Londonderry, Monkton, Jeffersonville), Stowe | 14 | 0 / 224 |
 
-The kerning-split descriptions are the right text with stray spaces (`Silt, sa nd , a nd gra vel`). The remaining gap is #6 work: OCR for the scanned sheets (`ocrmypdf` isn't installed here), re-spacing kerned text, and the prose DMUs in the older reports.
+The kerning-split descriptions are the right text with stray spaces (`Silt, sa nd , a nd gra vel`). The remaining gap is #6 work: reading legends from OCR output, re-spacing kerned text, and the prose DMUs in the older reports. OCR itself works (ocrmypdf ≥ 17, no Ghostscript needed; the Burlington sheet takes 12 s), but the extractor matched only 1 of Burlington's 11 codes in the OCR'd legend, so these scans weren't run.
 
 Four `pdf_text` rows were deleted by hand as wrong: Groton `Hw` ("Glacial Striation", a map symbol), Wallingford `K` (several entries run together) and `R` (contour text), and Londonderry `De` (a citation, written when the extractor missed the code list; fixed in `codes_from_attrs`).
 
@@ -123,7 +123,7 @@ The issue guessed "B, no map-unit polygon layer", based on Wallingford. The poly
   - Inline `attribute` descriptions in 7 anrmaps zips (see the family above).
   - `pdf_text` from the map sheet or report. `extract_pdf_dmu.py` reads the VGS legend layout: a bold box label, larger than the text and a few points below the first line, beside `Name. Description` (VG10-3 Craftsbury, VG2017-6 Joes Pond, VG2021-3 Roxbury, VG2022-4 Barnet). `--dataset-id` also opens the PDFs inside the dataset's zips, which is the only copy for zip-only records.
   - Not readable yet:
-    - Scanned sheets with no text layer: Burlington, Colchester, Charlotte, Plainfield, Randolph, Williston, Brandon, Dorset, Woodstock, Manchester, Richmond, and the VG2022-1..3 map sheets. They need OCR (`ocrmypdf`).
+    - Scanned sheets with no text layer: Burlington, Colchester, Charlotte, Plainfield, Randolph, Williston, Brandon, Dorset, Woodstock, Manchester, Richmond, and the VG2022-1..3 map sheets. They need OCR, and then legend parsing that copes with OCR output: on Burlington, OCR followed by `extract_pdf_dmu.py` matches 1 of 11 codes.
     - Sheets whose text layer splits words at every kerning pair (`Alluvia l T erra c e Deposits`), with the box labels drawn as graphics: Groton, Woodsville, East Corinth, BarreEast.
 - **Download sizes.** The issue's "~30 MB" is low. Zips range from 1.2 MB (Randolph) to 233 MB (Lincoln). Richmond (184 MB), Brookfield (160 MB), Mount Ellen (165 MB), Jeffersonville (145 MB) and Bolton Mountain (143 MB) are all over 100 MB.
 - **#10.** The only Hub link NGMDB has (Pico Peak) duplicates a zip the record already links. The five Hub "GIS Data" links on the OFR page (`geodata.vermont.gov/documents/VTANR::…`, VG2022-1..5) weren't probed. `files_for_record` takes those quads' zips from the anrmaps index instead, so VGS doesn't wait on #10.
