@@ -8,6 +8,7 @@ acceptance checks against the real sample archives (see bottom of file).
 from __future__ import annotations
 
 import json
+import logging
 import os
 import zipfile
 from pathlib import Path
@@ -457,6 +458,54 @@ def test_no_polygon_layer_raises_no_vector_source(tmp_path):
     pyogrio.write_dataframe(_lines(30), d / "contacts.shp")
     with pytest.raises(ing.NoVectorSource):
         ing.ingest_local([d])
+
+
+def _sdc_gdb(path: Path, layers: dict, sdc: str) -> Path:
+    """A gdb whose layer ``sdc`` is stored with Esri Smart Data Compression,
+    as far as GDAL can tell: an ``.sdc`` file next to the layer's table."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    for name, df in layers.items():
+        before = set(path.glob("*.gdbtable"))
+        _gdb(path, {name: df})
+        if name == sdc:
+            table = max(set(path.glob("*.gdbtable")) - before)  # after the system tables
+            table.with_name(table.name + ".sdc").write_bytes(b"")
+    return path
+
+
+def test_sdc_gdb_is_logged_and_the_shapefile_copy_selected(tmp_path, caplog):
+    # USGS DS 425 (#94): Surficial_materials.gdb lists only State_lines; the
+    # polygons come from USGS_DS_425_SHAPES.zip.
+    gdb = _sdc_gdb(tmp_path / "USGS_DS_425" / "Surficial_materials.gdb", {
+        "Surficial_materials": _polys(4, UNIT_CODE=[11, 12, 11, 12]),
+        "State_lines": _lines(3),
+    }, sdc="Surficial_materials")
+    shapes = tmp_path / "USGS_DS_425_SHAPES"
+    shapes.mkdir()
+    pyogrio.write_dataframe(_polys(4, UNIT_CODE=[11, 12, 11, 12]),
+                            shapes / "Surficial_materials.shp")
+
+    [g] = ds.inventory(gdb.parent)
+    assert [l.name for l in g.layers] == ["State_lines"]
+    assert g.unreadable == ("Surficial_materials",)
+
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="detect_schema"):
+        res = ing.ingest_local([shapes, gdb.parent])
+    assert res.selection.group.kind == "loose"
+    assert res.selection.polygon.label() == "Surficial_materials.shp"
+    [w] = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert "Surficial_materials.gdb" in w and "Smart Data Compression" in w
+
+
+def test_sdc_gdb_alone_is_unsupported(tmp_path):
+    gdb = _sdc_gdb(tmp_path / "pub" / "Surficial_materials.gdb", {
+        "Surficial_materials": _polys(2),
+        "State_lines": _lines(3),
+    }, sdc="Surficial_materials")
+    with pytest.raises(ds.UnsupportedFormat,
+                       match=r"Smart Data Compression.*Surficial_materials\.gdb \(Surficial_materials\)"):
+        ing.ingest_local([gdb.parent])
 
 
 def test_reference_containers_and_e00_names():

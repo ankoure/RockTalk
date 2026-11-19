@@ -33,7 +33,10 @@ The only GIS FGS publishes for these records is the statewide map: the
 "Surficial Geology of Florida" hub item (80f5b31c966d4b0aaf57b06f2503e2f2,
 "compiled ... to produce the 2001 Geologic Map of the State of Florida")
 is ArcGIS layer FGS_PUBLIC/MapServer/6, with GEOLOGICUNITCODE, LITHOLOGY
-and GEOLOGICHISTORY per polygon. The county maps exist only as scans.
+and GEOLOGICHISTORY per polygon. The ingester knows it as schema family
+`fgs` (detect_schema.py), and `extract_fgs_ofr80.py` adds its unit
+descriptions from OFR 80. The county maps are vector PDFs whose text is
+drawn as outlines (no text layer), so they are archetype C: document only.
 """
 
 import re

@@ -92,12 +92,14 @@ MAX_ZIP_DEPTH = 2
 # Refuse archives that would expand past this (zip-bomb guard).
 MAX_UNCOMPRESSED_BYTES = 8 * 1024**3
 
-NON_ARCHIVE_ZIPS = {".kmz", ".docx", ".xlsx", ".pptx", ".odt"}
+NON_ARCHIVE_ZIPS = {".kmz", ".docx", ".xlsx", ".pptx", ".odt", ".ods"}
 RASTER_EXTS = {".tif", ".tiff", ".img", ".jp2", ".ecw", ".sid", ".asc", ".dem"}
-# File types never worth downloading for feature ingest.
+# File types never worth downloading for feature ingest. A downloaded
+# 'arcgis_service' row is not one: download_worker stored the layer as
+# GeoJSON (`.../arcgis_layer.geojson`), which inventories as a loose layer.
 DOCUMENT_TYPES = {
     "pdf", "doc", "docx", "htm", "html", "txt", "jpg", "jpeg", "png", "gif",
-    "tif", "tiff", "sid", "jp2", "ecw", "arcgis_service",
+    "tif", "tiff", "sid", "jp2", "ecw",
 }
 
 
@@ -624,6 +626,11 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
     if sel is None:
         if unsupported:
             raise unsupported
+        hidden = [f"{g.path.name} ({', '.join(g.unreadable)})" for g in groups if g.unreadable]
+        if hidden:  # the map units are most likely in the layers GDAL skipped
+            raise UnsupportedFormat(
+                "no readable polygon map-unit layer; GDAL cannot read gdb tables stored "
+                f"with Esri Smart Data Compression (SDC): {'; '.join(hidden)}")
         raise NoVectorSource("no polygon map-unit layer found among refs "
                              "(point, line and reference layers are never selected)")
 
@@ -665,7 +672,7 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
 
     found = find_sidecars(gdf, sel, units, unit_column, root)
     if unit_column is None and found:
-        unit_column = max(found, key=lambda s: s.coverage).unit_column
+        unit_column = found[0].unit_column  # they all describe the same column
 
     return IngestResult(features=features, selection=sel, units=units,
                         source_crs=_crs_label(crs), unit_column=unit_column,
