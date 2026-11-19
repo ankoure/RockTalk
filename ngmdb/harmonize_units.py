@@ -50,13 +50,22 @@ UNIT_COLUMNS = ("id", "dataset_id", "schema_family", "unit_code_raw", "unit_code
 
 # Units the LLM still has to see: below the threshold, not from the source or a
 # reviewer, not classified by the LLM yet, and with text to classify.
+# geomaterial_score is REAL, and REAL 0.7 < NUMERIC 0.7 in Postgres, so the
+# threshold is cast to REAL too; otherwise rule scores of exactly 0.7, which
+# harmonize_geomaterial counts as passing, would be selected on every run.
 NEEDS_LLM_SQL = f"""
     coalesce(geomaterial_method, '') NOT IN ('source', 'manual', 'llm')
-    AND coalesce(geomaterial_score, 0) < {LLM_THRESHOLD}
+    AND coalesce(geomaterial_score, 0) < CAST({LLM_THRESHOLD} AS REAL)
     AND geomaterial_llm_at IS NULL
     AND (nullif(description, '') IS NOT NULL OR nullif(name, '') IS NOT NULL)
 """
 MANUAL_REVIEW_COLUMNS = ("manual_geomaterial", "manual_age_text")
+# An age field the rules couldn't read: no age, or one from a fallback
+# (name, description, made land, unit code) rather than the field itself.
+AGE_TEXT_UNREAD_SQL = """
+    nullif(trim(age_text), '') IS NOT NULL AND coalesce(age_method, '') <> 'manual'
+    AND (age_max_ma IS NULL OR age_evidence ~ '^(name: |description: |human-made land|unit code )')
+"""
 
 REVIEW_COLUMNS = (
     "map_unit_id", "dataset_id", "schema_family", "unit_code_raw", "name", "age_text",
@@ -123,7 +132,7 @@ def update_review(rows: list[dict], processed, path: Path) -> int:
     units the run didn't touch stay as they are. Returns how many processed
     units are in the queue.
     """
-    processed = {str(i) for i in processed}
+    processed = list(dict.fromkeys(str(i) for i in processed))  # run order: new rows append in it
     new = {str(r["map_unit_id"]): r for r in rows}
     queue: dict[str, dict] = {}
     if path.exists():
@@ -196,7 +205,7 @@ def cmd_run(args) -> dict:
             keep_age = u["age_method"] == "manual"
             if tracker is not None:
                 tracker.answered = False
-            cols = harmonize_unit(u, llm=None if keep_geo else tracker)
+            cols = harmonize_unit(u, llm=tracker, keep_geo=keep_geo)
             answered = tracker is not None and tracker.answered
             if not args.dry_run:
                 _update(conn, u["id"], cols, keep_geo, keep_age, llm_answered=answered)
@@ -267,16 +276,18 @@ def cmd_report(args) -> dict:
                AND coalesce(geomaterial_method, '') <> 'source'
              GROUP BY 1 ORDER BY 2 DESC LIMIT 25
         """)).mappings()]
-        age = conn.execute(text("""
+        age = conn.execute(text(f"""
             SELECT count(*) AS n,
                    count(*) FILTER (WHERE age_max_ma IS NOT NULL) AS resolved,
-                   count(*) FILTER (WHERE age_text IS NOT NULL AND age_max_ma IS NULL) AS text_unparsed,
+                   count(*) FILTER (WHERE {AGE_TEXT_UNREAD_SQL}) AS text_unparsed,
+                   count(*) FILTER (WHERE age_evidence LIKE 'description: %') AS from_description,
+                   count(*) FILTER (WHERE age_evidence LIKE 'human-made land%') AS from_made_land,
                    count(*) FILTER (WHERE age_evidence LIKE 'unit code%') AS from_code_only
               FROM map_unit WHERE unit_code_norm IS NOT NULL
         """)).mappings().one()
-        unparsed_ages = [dict(r) for r in conn.execute(text("""
+        unparsed_ages = [dict(r) for r in conn.execute(text(f"""
             SELECT age_text, count(*) AS n FROM map_unit
-             WHERE unit_code_norm IS NOT NULL AND age_text IS NOT NULL AND age_max_ma IS NULL
+             WHERE unit_code_norm IS NOT NULL AND {AGE_TEXT_UNREAD_SQL}
              GROUP BY 1 ORDER BY 2 DESC LIMIT 25
         """)).mappings()]
     n = gems["n_with_source"]
