@@ -27,10 +27,10 @@ run to hundreds of MB and carry no unit attributes.
 import re
 from urllib.parse import parse_qs, unquote, urlparse
 
-import requests
 from requests.utils import requote_uri
 
 from rocktalk.resolvers.base import FileCandidate, Resolver
+from rocktalk.resolvers.http import session
 
 
 DATA_URL = "https://geology.utah.gov/apps/pubs_landing/data.php"
@@ -108,7 +108,7 @@ class UgsPubsResolver(Resolver):
         return pub_id(url) is not None
 
     def fetch(self, pub):
-        r = requests.get(DATA_URL, params={"pub": pub}, timeout=_TIMEOUT)
+        r = session().get(DATA_URL, params={"pub": pub}, timeout=_TIMEOUT)
         r.raise_for_status()
         return r.json()
 

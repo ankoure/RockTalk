@@ -23,9 +23,16 @@ descriptions inside it can be found without the download (#5). Set
 REMOTE_MANIFEST=0 to turn that off. `remote_zip.py URL --sidecars --out DIR`
 fetches just those members.
 
-`--ngmdb-id ID [ID ...]` limits the run to files linked from those NGMDB
-records, so one source issue's files can be fetched without draining the
-whole queue.
+`--publisher NAME` only claims files linked from that publisher's records
+(dataset.publisher), so one source can be downloaded while other sources'
+queues are left to their own runs. `--url-regex REGEX` only claims rows
+whose URL matches (PostgreSQL `~*`). `--ngmdb-id ID [ID ...]` only claims
+files linked from those NGMDB records (one source issue's records). They
+can be combined.
+
+Run:
+    uv run python rocktalk/download_worker.py [--publisher "U.S. Geological Survey"]
+        [--url-regex REGEX] [--ngmdb-id ID ...]
 """
 
 import argparse
@@ -180,26 +187,33 @@ def seed_urls(ngmdb_ids) -> list[str]:
 # Files linked from the given NGMDB records (seed page -> link -> destination
 # page -> page_filereference), the way record_triage counts them.
 RECORD_SCOPE_SQL = """
-    AND id IN (SELECT pf.filereference_id
-                 FROM page s
-                 JOIN link l ON l.source_page_id = s.id
-                 JOIN page_filereference pf ON pf.page_id = l.destination_page_id
-                WHERE s.is_seed AND s.url = ANY(:seed_urls))"""
+                    AND f.id IN (SELECT pf.filereference_id
+                                   FROM page s
+                                   JOIN link l ON l.source_page_id = s.id
+                                   JOIN page_filereference pf ON pf.page_id = l.destination_page_id
+                                  WHERE s.is_seed AND s.url = ANY(:seed_urls))"""
 
 
-def _claim_next(conn, ngmdb_ids=None):
-    scope, params = "", {}
+def _claim_next(conn, publisher=None, url_regex=None, ngmdb_ids=None):
+    scope, params = "", {"publisher": publisher, "url_regex": url_regex}
     if ngmdb_ids:
-        scope, params = RECORD_SCOPE_SQL, {"seed_urls": seed_urls(ngmdb_ids)}
+        scope, params["seed_urls"] = RECORD_SCOPE_SQL, seed_urls(ngmdb_ids)
     row = conn.execute(
         text(f"""
             UPDATE filereference
                SET status = 'downloading',
                    attempts = attempts + 1
              WHERE id = (
-                 SELECT id FROM filereference
-                  WHERE status = 'pending' {scope}
-                  ORDER BY created_at
+                 SELECT f.id FROM filereference f
+                  WHERE f.status = 'pending'
+                    AND (CAST(:publisher AS TEXT) IS NULL OR EXISTS (
+                        SELECT 1 FROM page_filereference pf
+                          JOIN link l ON l.destination_page_id = pf.page_id
+                          JOIN dataset d ON d.source_page_id = l.source_page_id
+                         WHERE pf.filereference_id = f.id
+                           AND d.publisher = CAST(:publisher AS TEXT)))
+                    AND (CAST(:url_regex AS TEXT) IS NULL OR f.url ~* CAST(:url_regex AS TEXT)){scope}
+                  ORDER BY f.created_at
                   FOR UPDATE SKIP LOCKED
                   LIMIT 1
              )
@@ -409,9 +423,9 @@ def _handle_arcgis(engine, s3, bucket, row_id, url, page_id, attempts):
             pass
 
 
-def process_one(engine, s3, bucket, ngmdb_ids=None):
+def process_one(engine, s3, bucket, publisher=None, url_regex=None, ngmdb_ids=None):
     with engine.begin() as conn:
-        claim = _claim_next(conn, ngmdb_ids)
+        claim = _claim_next(conn, publisher, url_regex, ngmdb_ids)
     if not claim:
         return False
 
@@ -459,6 +473,11 @@ def process_one(engine, s3, bucket, ngmdb_ids=None):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--publisher", metavar="NAME",
+                    help="only download files linked from this publisher's records "
+                         "(dataset.publisher, e.g. 'U.S. Geological Survey')")
+    ap.add_argument("--url-regex", metavar="REGEX",
+                    help="only download files whose URL matches REGEX (case-insensitive)")
     ap.add_argument("--ngmdb-id", type=int, nargs="+", metavar="ID",
                     help="only files linked from these NGMDB records")
     args = ap.parse_args()
@@ -474,7 +493,8 @@ def main():
     engine = create_engine(connection)
 
     processed = 0
-    while process_one(engine, s3, bucket, args.ngmdb_id):
+    while process_one(engine, s3, bucket, publisher=args.publisher, url_regex=args.url_regex,
+                      ngmdb_ids=args.ngmdb_id):
         processed += 1
     log.info("done. processed=%d", processed)
 
