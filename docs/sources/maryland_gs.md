@@ -140,9 +140,12 @@ Coverage here means codes on the selected polygons with a description, as define
 ## Re-ingest
 
 ```
-UPDATE dataset SET status = 'pending', attempts = 0 WHERE id IN (...);  -- the 22 MGS dataset ids
+-- the 22 MGS dataset ids; NULL, not '' ('' means "reviewed, no unit column")
+UPDATE dataset SET status = 'pending', attempts = 0, unit_column = NULL WHERE id IN (...);
 uv run python rocktalk/ingest_features.py --dataset-id <id> ...
-uv run python rocktalk/harmonize_units.py run
+uv run python rocktalk/harmonize_units.py run --dataset-id <id>   # once per dataset
 ```
 
-`--dataset-id` claims only the listed rows, so pending rows that other work has queued are left alone.
+- **Clear `unit_column` first.** A re-ingest keeps a `unit_column` set earlier whenever the new layer still has that column, so that a tagged or hand-set choice survives. Before #40, these datasets held `MapUnit` (Mount Baker's column, and the family default) and `ANNO_LABEL` (Middletown's old `middl_quat` layer). Kept, those columns gave 0% and 75% coverage.
+- **2026-11-19 live run.** The first pass kept them, and six datasets were fixed afterwards: their `unit_column` was set to the ingester's choice, then `unit_coverage.py --refresh --dataset <id>` was run.
+- **`--dataset-id`.** It claims only the listed rows, so pending rows that other work has queued are left alone. It does not stop *other* sessions' unscoped workers from taking these rows while they are pending. Check `ps` for `ingest_features.py` first.
