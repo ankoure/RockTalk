@@ -8,6 +8,7 @@ acceptance checks against the real sample archives (see bottom of file).
 from __future__ import annotations
 
 import json
+import logging
 import os
 import zipfile
 from pathlib import Path
@@ -351,6 +352,54 @@ def test_no_polygon_layer_raises_no_vector_source(tmp_path):
         ing.ingest_local([d])
 
 
+def _sdc_gdb(path: Path, layers: dict, sdc: str) -> Path:
+    """A gdb whose layer ``sdc`` is stored with Esri Smart Data Compression,
+    as far as GDAL can tell: an ``.sdc`` file next to the layer's table."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    for name, df in layers.items():
+        before = set(path.glob("*.gdbtable"))
+        _gdb(path, {name: df})
+        if name == sdc:
+            table = max(set(path.glob("*.gdbtable")) - before)  # after the system tables
+            table.with_name(table.name + ".sdc").write_bytes(b"")
+    return path
+
+
+def test_sdc_gdb_is_logged_and_the_shapefile_copy_selected(tmp_path, caplog):
+    # USGS DS 425 (#94): Surficial_materials.gdb lists only State_lines; the
+    # polygons come from USGS_DS_425_SHAPES.zip.
+    gdb = _sdc_gdb(tmp_path / "USGS_DS_425" / "Surficial_materials.gdb", {
+        "Surficial_materials": _polys(4, UNIT_CODE=[11, 12, 11, 12]),
+        "State_lines": _lines(3),
+    }, sdc="Surficial_materials")
+    shapes = tmp_path / "USGS_DS_425_SHAPES"
+    shapes.mkdir()
+    pyogrio.write_dataframe(_polys(4, UNIT_CODE=[11, 12, 11, 12]),
+                            shapes / "Surficial_materials.shp")
+
+    [g] = ds.inventory(gdb.parent)
+    assert [l.name for l in g.layers] == ["State_lines"]
+    assert g.unreadable == ("Surficial_materials",)
+
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="detect_schema"):
+        res = ing.ingest_local([shapes, gdb.parent])
+    assert res.selection.group.kind == "loose"
+    assert res.selection.polygon.label() == "Surficial_materials.shp"
+    [w] = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert "Surficial_materials.gdb" in w and "Smart Data Compression" in w
+
+
+def test_sdc_gdb_alone_is_unsupported(tmp_path):
+    gdb = _sdc_gdb(tmp_path / "pub" / "Surficial_materials.gdb", {
+        "Surficial_materials": _polys(2),
+        "State_lines": _lines(3),
+    }, sdc="Surficial_materials")
+    with pytest.raises(ds.UnsupportedFormat,
+                       match=r"Smart Data Compression.*Surficial_materials\.gdb \(Surficial_materials\)"):
+        ing.ingest_local([gdb.parent])
+
+
 def test_reference_containers_and_e00_names():
     # Redwood County Atlas: xsec_model.gdb/xs_lixpy (and failed on its CRS);
     # Rice County Atlas: pls.e00 next to bgpg.e00 / sgpge.e00.
@@ -404,6 +453,143 @@ def test_county_atlas_archive_selects_geology_shapefile(tmp_path):
     assert res.selection.family is None
     assert set(res.features["source_layer"]) == {"surficial_geology"}
     assert len(res.features) == 5
+
+
+# ---------------------------------------------------------------------------
+# One polygon layer per map unit (Oklahoma GS OGQ, #24)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("name,code", [
+    ("Qal", "Qal"), ("Qtg1", "Qtg1"), ("COag", "COag"), ("Pcv1", "Pcv1"),
+    ("Pgr_polygon", "Pgr"), ("Water", "Water"), ("af", "af"),
+    ("Petroleum_Well", None), ("Map_Extent", None), ("Large_Collapse", None),
+    ("Tailings", None), ("Sand_Bar", None), ("Quarry", None), ("PsnL", None),
+])
+def test_unit_layer_code(name, code):
+    assert ds.unit_layer_code(name) == code
+
+
+def _ogq_group(*extra):
+    """OGQ-54 Edmond, as inventoried: per-unit polygons with only an ID,
+    point and line layers beside them."""
+    return _group(
+        "loose", "OGQ-54_Edmond_24K",
+        *(ds.Layer(path=Path(f"{n}.shp"), layer=None, name=n, geom_type="Polygon",
+                   fields=("ID",), feature_count=c)
+          for n, c in (("Pgr", 22), ("Phy", 9), ("Qal", 9), ("Qtg1", 3), ("Qtg4", 3),
+                       ("Water", 3), ("af", 2))),
+        _layer("Petroleum_Well", "Point", 400), _layer("Unit_Contact", "LineString", 50),
+        _layer("Exotic_Cobble", "Point", 6),
+        *extra)
+
+
+def test_per_unit_layers_are_selected_together():
+    sel = ds.select([_ogq_group(_layer("Map_Extent", "Polygon", 1))])
+    assert [c for c, _ in sel.unit_layers] == ["Pgr", "Phy", "Qal", "Qtg1", "Qtg4", "Water", "af"]
+    assert sel.family is None and sel.polygon.name == ds.UNIT_LAYERS_NAME
+    assert sel.polygon.feature_count == 51
+    assert sel.polygon_layer_names == {"Pgr", "Phy", "Qal", "Qtg1", "Qtg4", "Water", "af"}
+    assert sel.polygon.has_column("MapUnit")
+
+
+def test_per_unit_group_beats_an_unhinted_layer_but_not_a_geology_layer():
+    # OGQ-83 Sapulpa North: the per-unit layers are in an .mdb, and the
+    # loose shapefiles beside it are base-map water (597 polygons).
+    pgeo = _group("pgeo", "Sapulpa_North_Geologic_Map_pgeo.gpkg",
+                  *(_layer(n, n=5) for n in ("Pnb", "Phs", "Pcv1", "Psm", "Qal")))
+    loose = _group("loose", "OGQ-83", _layer("Water", "Polygon", 597),
+                   _layer("Sand_Bar", "Polygon", 5))
+    assert ds.select([loose, pgeo]).group is pgeo
+    geology = _group("gdb", "q.gdb", _layer("geology_polys", n=10))
+    assert ds.select([pgeo, geology]).group is geology
+
+
+@pytest.mark.parametrize("change", [
+    "geology layer", "two codes", "lowercase only", "attributes", "minority",
+])
+def test_groups_not_laid_out_per_unit(change):
+    def poly(name, n=5, fields=("ID",)):
+        return ds.Layer(path=Path(f"{name}.shp"), layer=None, name=name,
+                        geom_type="Polygon", fields=fields, feature_count=n)
+
+    layers = [poly("Qal"), poly("Pgr"), poly("Qtg")]
+    if change == "geology layer":     # the unit layer is the geology one
+        layers.append(poly("geology", 50, ("ID", "UNIT")))
+    elif change == "two codes":
+        layers.pop()
+    elif change == "lowercase only":  # Minnesota GS abbreviations
+        layers = [poly(n) for n in ("qspg", "papg", "ocpg", "copg")]
+    elif change == "attributes":      # a unit layer carrying its own attributes
+        layers[0] = poly("Qal", fields=("ID", "UNIT", "NAME", "AGE"))
+    elif change == "minority":
+        layers += [poly(n) for n in ("Map_Extent", "Sand_Bar", "Large_Collapse")]
+    g = _group("loose", "pub", *layers)
+    assert ds.unit_layers(g) == []
+    assert not ds.select([g]).unit_layers
+
+
+def _ogq_archive(tmp_path) -> Path:
+    """An OGQ-shaped GIS zip: per-unit polygon shapefiles with only an ID,
+    point/line layers, a polygon of mine tailings from the base map, and a
+    line twin of a unit layer."""
+    d = tmp_path / "OGQ-61_Sperry_24K"
+    d.mkdir()
+    nad27 = 26715
+    for i, (name, n) in enumerate((("Qal", 3), ("Pog", 2), ("Psm", 4), ("af", 1))):
+        pyogrio.write_dataframe(_polys(n, crs=nad27, y0=Y0 + 20 * i, ID=list(range(n))),
+                                d / f"{name}.shp")
+    pyogrio.write_dataframe(_polys(2, crs=nad27, test=["aaaa", "bbbbbb"], test2=["a", "b"]),
+                            d / "Pcb_polygon.shp")
+    pyogrio.write_dataframe(_polys(1, crs=26915, ID=[0]), d / "Water.shp")   # NAD83
+    pyogrio.write_dataframe(_polys(40, crs=nad27, ID=list(range(40))), d / "Tailings.shp")
+    pyogrio.write_dataframe(_lines(3, crs=nad27), d / "Pcb_polyline.shp")
+    pyogrio.write_dataframe(_lines(9, crs=nad27), d / "Unit_Contact.shp")
+    wells = gpd.GeoDataFrame({"ID": [1, 2]}, geometry=gpd.points_from_xy([X0, X0 + 1], [Y0, Y0]),
+                             crs=nad27)
+    pyogrio.write_dataframe(wells, d / "Petroleum_Well.shp")
+    return _zip_dir(d, tmp_path / "OGQ-61.zip")
+
+
+def test_per_unit_archive_ingests_every_unit_layer(tmp_path):
+    res = ing.ingest_local([_ogq_archive(tmp_path)])
+    sel = res.selection
+    assert res.unit_column == "MapUnit" and res.source_crs == "EPSG:26715"
+    assert set(res.features["source_layer"]) == {"Qal", "Pog", "Psm", "af", "Pcb_polygon", "Water"}
+    assert len(res.features) == 13 and res.features.crs.to_epsg() == 4326
+    attrs = {}
+    for layer, a in zip(res.features["source_layer"], res.features["attrs"]):
+        attrs.setdefault(layer, []).append(json.loads(a))
+    # The layer's own fields are kept; the unit code comes from its name.
+    assert attrs["Pcb_polygon"] == [{"MapUnit": "Pcb", "test": "aaaa", "test2": "a"},
+                                    {"MapUnit": "Pcb", "test": "bbbbbb", "test2": "b"}]
+    assert attrs["Water"] == [{"MapUnit": "Water", "ID": 0}]
+    polys = res.features[res.features["source_layer"].isin(sel.polygon_layer_names)]
+    codes = ing.feature_unit_codes(polys["attrs"], res.unit_column)
+    assert {c["unit_code_raw"]: c["n_features"] for c in codes} == {
+        "Qal": 3, "Pog": 2, "Psm": 4, "af": 1, "Pcb": 2, "Water": 1}
+    cov = ing.local_coverage(res)
+    assert cov["codes_in_features"] == 6 and cov["codes_matched"] == 0
+
+
+def test_reingest_of_per_unit_layers_writes_codes_from_every_layer():
+    members = [(c, ds.Layer(path=Path(f"{c}.shp"), layer=None, name=c, geom_type="Polygon",
+                            fields=("ID",), feature_count=1)) for c in ("Qal", "Pgr", "Qtg")]
+    group = ds.Group("loose", Path("."), [l for _, l in members])
+    poly = ds._unit_layers_polygon(group, members)
+    sel = ds.Selection(group, None, poly, None, None, unit_layers=tuple(members))
+    feats = gpd.GeoDataFrame({"source_layer": ["Qal", "Pgr", "Qtg", "Unit_Contact"],
+                              "attrs": [json.dumps({"ID": 1, "MapUnit": c})
+                                        for c in ("Qal", "Pgr", "Qtg", "x")],
+                              "geom": [box(0, 0, 1, 1)] * 4}, geometry="geom", crs=4326)
+    res = ing.IngestResult(features=feats, selection=sel, units=[], source_crs="EPSG:4326",
+                           unit_column="MapUnit", origin={"id": "fr-1"}, root=Path("."),
+                           sidecars=[])
+    conn = _ScalarConn("MapUnit")
+    ing._write_unit_rows(conn, "ds-1", res)
+    upd = next(p for s, p in conn.calls if "UPDATE dataset" in s)
+    assert upd["u"] == "MapUnit" and "mapunit" in upd["fields"]
+    inserts = [p for s, p in conn.calls if "INSERT INTO feature_unit_codes" in s]
+    assert sorted(p["unit_code_raw"] for p in inserts) == ["Pgr", "Qal", "Qtg"]
 
 
 # ---------------------------------------------------------------------------
@@ -651,3 +837,124 @@ def test_sample_archives(fname, family, dmu_rows):
     assert all(ds.normalize_name(u["source_locator"]["table"]).endswith("descriptionofmapunits")
                for u in res.units)
     assert [u["source_locator"]["row"] for u in res.units] == list(range(len(res.units)))
+
+
+# ---------------------------------------------------------------------------
+# Maryland GS (#40): template folders, unit column, gdb lookup tables
+# ---------------------------------------------------------------------------
+
+def _mgs_polys(abbrevs, names, x0=X0):
+    """MapUnitPolys as Maryland GS's 2013-2014 gdbs (ESRI Geologic Mapping
+    Template) hold them: the code in MapUnitAbbrev, the name in MapUnit."""
+    return _polys(len(abbrevs), x0=x0, MapUnitAbbrev=abbrevs, MapUnit=names,
+                  Label=[a.replace("C", "_", 1) if a.startswith("C") else a for a in abbrevs])
+
+
+MASON = [("Orr", "Rockdale Run Formation"), ("Oc", "Chambersburg Formation"),
+         ("Ccu", "Conococheague Formation, upper member")]
+
+
+def _mason_gdb(path, dmu_rows=None):
+    abbrevs, names = zip(*MASON)
+    dmu = pd.DataFrame(dmu_rows if dmu_rows is not None else [
+        {"MapUnit": a, "Name": n, "Description": f"{n}: limestone and dolomite."}
+        for a, n in MASON])
+    return _gdb(path, {
+        "MapUnitPolys": _mgs_polys(list(abbrevs), list(names)),
+        "DescriptionOfMapUnits": dmu,
+        "StandardLithology": pd.DataFrame({"MapUnit": ["Orr"], "Lithology": ["limestone"]}),
+    })
+
+
+def test_template_and_example_folders_are_skipped(tmp_path):
+    # CL_HE_2014_1.zip ships ESRI's Geologic Mapping Template; its Mount Baker
+    # example (Washington State, more polygons) won over the quad's own gdb.
+    root = tmp_path / "CL_HE_2014_1" / "ArcGIS_Files"
+    (root / "database").mkdir(parents=True)
+    _mason_gdb(root / "database" / "ClearSpringGeo.gdb")
+    ex = root / "documentation" / "ESRI_Geology_Template" / "ESRI_Geologic_Mapping_Template_1.2"
+    (ex / "MountBakerExample").mkdir(parents=True)
+    _gdb(ex / "MountBakerExample" / "MountBaker.gdb", {
+        "MapUnitPolys": _polys(50),
+        "DescriptionOfMapUnits": _dmu(),
+        "StandardLithology": pd.DataFrame({"MapUnit": ["Qal"], "Lithology": ["sand"]}),
+    })
+    pyogrio.write_dataframe(_polys(60), ex / "MountBakerExample" / "mb_geology.shp")
+    groups = ds.inventory(tmp_path)
+    assert [g.path.name for g in groups] == ["ClearSpringGeo.gdb"]
+    # A data container that is itself named '..._template.gdb' is kept.
+    _gdb(tmp_path / "mgs_esri_gmln_template.gdb", {"Geology_poly": _polys(2)})
+    assert "mgs_esri_gmln_template.gdb" in {g.path.name for g in ds.inventory(tmp_path)}
+
+
+def test_unit_column_follows_the_dmu_codes(tmp_path):
+    res = ing.ingest_local([_mason_gdb(tmp_path / "MasonDixonGeology.gdb")])
+    assert res.selection.family.name == "ncgmp09"
+    assert res.unit_column == "MapUnitAbbrev"  # MapUnit holds the names
+    cov = ing.local_coverage(res)
+    assert cov["codes_in_features"] == 3 and cov["codes_with_description"] == 3
+
+
+def test_family_unit_column_kept_when_it_matches(tmp_path):
+    _gdb(tmp_path / "q.gdb", {
+        "MapUnitPolys": _polys(2, MapUnit=["Qal", "Qc"], MapUnitAbbrev=["x", "y"]),
+        "DescriptionOfMapUnits": _dmu(),
+        "StandardLithology": pd.DataFrame({"MapUnit": ["Qal"], "Lithology": ["sand"]}),
+    })
+    assert ing.ingest_local([tmp_path / "q.gdb"]).unit_column == "MapUnit"
+
+
+def test_empty_dmu_lets_a_sidecar_pick_the_unit_column(tmp_path):
+    # Western Maryland (2013): an empty DescriptionOfMapUnits, names in
+    # MapUnit, GeoAge codes in MapUnitAbbrev ('*a' = IPa), and a lookup sheet
+    # keyed by code. The name-keyed join missed 3 of 27 units on spelling
+    # ('Keefer Formation' vs 'Keefer Sandstone').
+    root = tmp_path / "WesternMD"
+    (root / "Documents").mkdir(parents=True)
+    _gdb(root / "WesternMDGeology.gdb", {
+        "MapUnitPolys": _polys(3, MapUnitAbbrev=["*a", "Sk", "Dh"],
+                               MapUnit=["Allegheny Formation", "Keefer Formation",
+                                        "Hampshire Formation"]),
+        "DescriptionOfMapUnits": pd.DataFrame(
+            [{"MapUnit": None, "Name": "BEDROCK", "ParagraphStyle": "DMUHeading1"}]),
+        "StandardLithology": pd.DataFrame({"MapUnit": ["Sk"], "Lithology": ["sandstone"]}),
+    })
+    (root / "Documents" / "units.csv").write_text(
+        "Label,Map_Unit,Description\n"
+        "IPa,Allegheny Formation,Cyclic sandstone shale and coal.\n"
+        "Sk,Keefer Sandstone,Fine to medium grained quartz sandstone.\n"
+        "Dh,Hampshire Formation,Red sandstone siltstone and shale.\n"
+        "Swc,Wills Creek Formation,Shale and dolomite.\n")
+    res = ing.ingest_local([root])
+    assert res.unit_column == "MapUnitAbbrev"
+    [sc] = res.sidecars
+    assert sc.unit_column == "MapUnitAbbrev" and sc.coverage == 1.0
+    cov = ing.local_coverage(res)
+    assert cov["codes_in_features"] == 3 and cov["codes_with_description"] == 3
+
+
+def test_gdb_table_is_a_lookup_sidecar(tmp_path):
+    # Accident-McHenry: no family; the DMU is a gdb table with its own name.
+    _gdb(tmp_path / "Accident-McHenry.gdb", {
+        "QuaternaryPoly": _polys(4, formation=["Qal", "Qc", "Qs", "Qcl"]),
+        "AccidentMcHenryDMU": pd.DataFrame({
+            "MapUnit": ["Qal", "Qs", "Qc", "Pa"],
+            "Name": ["Alluvium", "Swamp", "Colluvium/Landslide", "Allegheny Formation"],
+            "description": ["Pebbles, cobbles and boulders.", "Organic-rich muck.",
+                            "Unsorted diamicton.", "Shale, sandstone and coal."],
+            "age": ["Quaternary"] * 3 + ["Pennsylvanian"],
+        }),
+        # GeMS tables that never describe units are not candidates, even
+        # when their keys happen to cover the codes better.
+        "Glossary": pd.DataFrame({
+            "Term": ["Qal", "Qc", "Qs", "Qcl"],
+            "Definition": ["A term defined at length for the glossary of this map."] * 4,
+        }),
+    })
+    res = ing.ingest_local([tmp_path / "Accident-McHenry.gdb"])
+    assert res.selection.family is None and res.unit_column == "formation"
+    [sc] = res.sidecars
+    assert sc.kind == "table" and sc.coverage == 0.75  # Qcl isn't in the DMU
+    qal = next(u for u in sc.units if u["unit_code_norm"] == "Qal")
+    assert qal["name"] == "Alluvium" and qal["age_text"] == "Quaternary"
+    assert qal["source_locator"]["table"] == "AccidentMcHenryDMU"
