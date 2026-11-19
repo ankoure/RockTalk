@@ -358,6 +358,68 @@ def test_claude_classifier_refusal_returns_none():
     assert clf(UNIT) is None and clf.failures == 1
 
 
+class _FakeRun:
+    """Stands in for subprocess.run; replays `claude -p --output-format json` results."""
+
+    def __init__(self, *outputs):
+        self.outputs, self.calls = list(outputs), []
+
+    def __call__(self, cmd, **kw):
+        self.calls.append((cmd, kw))
+        out = self.outputs.pop(0)
+        stdout = out if isinstance(out, str) else json.dumps(out)
+        return SimpleNamespace(returncode=0, stdout=stdout, stderr="")
+
+
+def _cc_ok(payload, cost=0.01):
+    return {"type": "result", "subtype": "success", "is_error": False, "api_error_status": None,
+            "result": json.dumps(payload), "structured_output": payload, "total_cost_usd": cost}
+
+
+def test_claude_code_classifier_runs_claude_p_without_tools(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    run = _FakeRun(_cc_ok({"geomaterial": "Mostly mudstone", "confidence": 0.85,
+                           "evidence": ["siltstone with lenses of fine-grained sandstone"]}))
+    clf = L.ClaudeCodeClassifier(run=run)
+    r = clf(UNIT)
+    assert (r.term.name, r.method, r.confidence) == ("Mostly mudstone", "llm", 0.85)
+    cmd, kw = run.calls[0]
+    flag = lambda name: cmd[cmd.index(name) + 1]
+    assert cmd[:2] == ["claude", "-p"] and "--bare" not in cmd  # --bare ignores the plan login
+    assert flag("--model") == "claude-opus-5-5" and flag("--tools") == ""
+    assert len(json.loads(flag("--json-schema"))["properties"]["geomaterial"]["enum"]) == 101
+    assert "Mostly carbonate rock" in flag("--system-prompt")
+    assert "Kayenta Formation" in kw["input"]
+    assert "ANTHROPIC_API_KEY" not in kw["env"]
+    assert clf.api_equivalent_usd == pytest.approx(0.01)
+
+
+def test_claude_code_classifier_failures():
+    clf = L.ClaudeCodeClassifier(run=_FakeRun(
+        {"type": "result", "subtype": "error_max_turns", "is_error": True, "result": "x"},
+        "not json"))
+    assert clf(UNIT) is None and clf(UNIT) is None and clf.failures == 2
+
+    # A run of failures (e.g. the plan's usage limit) stops instead of draining the queue.
+    clf = L.ClaudeCodeClassifier(run=_FakeRun(*["boom"] * 5))
+    for _ in range(4):
+        assert clf(UNIT) is None
+    with pytest.raises(RuntimeError, match="5 times in a row"):
+        clf(UNIT)
+
+    # Login problems stop at once.
+    clf = L.ClaudeCodeClassifier(run=_FakeRun(
+        {"type": "result", "subtype": "success", "is_error": True, "api_error_status": 401,
+         "result": "Invalid API key · Please run /login"}))
+    with pytest.raises(RuntimeError, match="401"):
+        clf(UNIT)
+
+
+def test_llm_backend_flag_picks_classifier(monkeypatch):
+    args = SimpleNamespace(llm=True, llm_backend="claude-code", model="claude-opus-5-5", effort="low")
+    assert isinstance(hu._llm(args), L.ClaudeCodeClassifier)
+
+
 # ---------------------------------------------------------------------------
 # Evaluation
 # ---------------------------------------------------------------------------
@@ -434,11 +496,71 @@ def test_update_keeps_manual_columns():
     assert params["id"] == "u1" and params["age_max_ma"] == 0.0117
 
 
+def test_update_marks_llm_answers():
+    cols = harmonize_unit({"schema_family": None, "name": "Alluvium"})
+    conn = _RecordingConn()
+    hu._update(conn, "u1", cols, keep_geo=False, keep_age=False, llm_answered=True)
+    hu._update(conn, "u2", cols, keep_geo=False, keep_age=False)
+    assert "geomaterial_llm_at = NOW()" in conn.calls[0][0]
+    assert "geomaterial_llm_at" not in conn.calls[1][0]
+
+
+def test_answer_tracker():
+    t = hu._AnswerTracker(lambda unit: None if unit.get("fail") else "res")
+    t({"fail": True})
+    assert t.answered is False
+    t({})
+    assert t.answered is True
+
+
+def _queue(path):
+    return pd.read_csv(path, dtype=str, keep_default_na=False)
+
+
+def test_update_review_keeps_one_row_per_unit(tmp_path):
+    q = tmp_path / "queue.csv"
+    row = lambda uid, name: {"map_unit_id": uid, "name": name, "geomaterial_std": "Sediment"}
+    assert hu.update_review([], ["x"], q) == 0 and not q.exists()
+
+    assert hu.update_review([row("u1", "A"), row("u2", "B"), row("u3", "C")],
+                            ["u1", "u2", "u3"], q) == 3
+    df = _queue(q)
+    df.loc[df.map_unit_id == "u2", "manual_geomaterial"] = "Mostly mudstone"
+    df.to_csv(q, index=False)
+
+    # Second run over u1-u3 and a new u4: u1 updated in place, u2 (reviewed) and
+    # u3 (no longer needs review) handled, u4 added, u5 (not processed) untouched.
+    with open(q, "a", newline="") as fh:
+        fh.write("u5,,,,E" + "," * (len(hu.REVIEW_COLUMNS) - 5) + "\n")
+    n = hu.update_review([row("u1", "A2"), row("u2", "B2"), row("u4", "D")],
+                         ["u1", "u2", "u3", "u4"], q)
+    df = _queue(q)
+    assert n == 3
+    assert list(df.map_unit_id) == ["u1", "u2", "u5", "u4"]
+    assert df.set_index("map_unit_id").loc["u1", "name"] == "A2"
+    u2 = df.set_index("map_unit_id").loc["u2"]
+    assert (u2["name"], u2["manual_geomaterial"]) == ("B2", "Mostly mudstone")
+
+    # A reviewed unit stays even once it no longer needs review.
+    hu.update_review([], ["u2"], q)
+    assert "u2" in set(_queue(q).map_unit_id)
+
+
+def test_update_review_collapses_old_append_only_duplicates(tmp_path):
+    q = tmp_path / "queue.csv"
+    pd.DataFrame([{"map_unit_id": "u1", "name": "old", "manual_geomaterial": "Sandstone"},
+                  {"map_unit_id": "u1", "name": "newer"}],
+                 columns=hu.REVIEW_COLUMNS).to_csv(q, index=False)
+    hu.update_review([], [], q)
+    df = _queue(q)
+    assert len(df) == 1 and (df.name[0], df.manual_geomaterial[0]) == ("newer", "Sandstone")
+
+
 def test_review_roundtrip_and_manual_validation(tmp_path):
     q = tmp_path / "queue.csv"
     cols = harmonize_unit({"schema_family": None, "name": "Kayenta Formation"})
-    hu.append_review([{"map_unit_id": "u1", "name": "Kayenta Formation", **cols}], q)
-    hu.append_review([{"map_unit_id": "u2", "name": "Moenave", **cols}], q)
+    hu.update_review([{"map_unit_id": "u1", "name": "Kayenta Formation", **cols}], ["u1"], q)
+    hu.update_review([{"map_unit_id": "u2", "name": "Moenave", **cols}], ["u2"], q)
     df = pd.read_csv(q, dtype=str, keep_default_na=False)
     assert list(df.columns) == list(hu.REVIEW_COLUMNS)
     df.loc[0, "manual_geomaterial"] = "Mostly mudstone"
