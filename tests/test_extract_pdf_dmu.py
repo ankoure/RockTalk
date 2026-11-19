@@ -1110,6 +1110,36 @@ def test_box_legend_name_only_takes_descriptions_by_name(tmp_path):
     assert got["Mu"].page == 1 and got["Mu"].bbox[0] < 200  # locator points at the paragraph
 
 
+def _keyed_column_legend(page):
+    """Joppa-G / Massac-G: [box] Name explanation, and a stratigraphic column
+    of letter-keyed paragraphs, one cut after its first line, beside a
+    narrative paragraph that also names the unit."""
+    for i, (code, name) in enumerate([("Qm", "Metropolis Formation"), ("Km", "McNairy Formation"),
+                                      ("Qh", "Henry Formation")]):
+        _box(page, 600, 100 + 45 * i, code)
+        page.insert_text((650, 113 + 45 * i), name, fontsize=8, fontname="helv")
+    page.insert_text((100, 120), "G   Metropolis Formation Silt, sand, clay, and gravel, with",
+                     fontsize=8, fontname="helv")
+    page.insert_text((100, 130), "scattered chert pebbles and lenses of clean sand.",
+                     fontsize=8, fontname="helv")
+    page.insert_text((100, 170), "The Metropolis is interpreted as fluvial sediments of an underfit "
+                     "valley.", fontsize=8, fontname="helv")
+    page.insert_text((100, 210), "K   McNairy Formation Sand, silt, and clay; sand is light gray "
+                     "and fine grained.", fontsize=8, fontname="helv")
+
+
+def test_box_legend_reads_keyed_column_paragraphs(tmp_path):
+    rows, rep = X.extract_file(_sheet(tmp_path, _keyed_column_legend), None, allow_ocr=False)
+    assert rep["layout"] == "box_legend"
+    got = {r.unit_code_norm: r.description for r in rows}
+    # The key letter is dropped, the cut paragraph is read to its end, and
+    # the narrative ("The Metropolis is ...") does not compete.
+    assert got["Qm"] == ("Metropolis Formation Silt, sand, clay, and gravel, with scattered chert "
+                         "pebbles and lenses of clean sand.")
+    assert got["Km"].startswith("McNairy Formation Sand, silt, and clay;")
+    assert got["Qh"] == ""
+
+
 def test_box_legend_ties_keep_the_text_layout(tmp_path):
     # The SDGS-style legend already reads fully through the text pass; boxes
     # drawn around its labels must not change the result.
