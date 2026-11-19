@@ -11,6 +11,7 @@ canonical `map_unit` columns.
 | `nps_gri_dinounit.csv` | nps_gri | `<park>unit` table | hand-written from the GRI column names seen in triage (NPS DINO 2302704) |
 | `ugs_GeoUnitsAttributes.csv` | ugs | lookup CSV | hand-written from the UGS M-127DR column names; first description is >254 chars on purpose |
 | `mbmg_MapUnitPolys.csv` | mbmg | polygon attributes | hand-written from MBMG OF-450 column names; `Qal` repeated to exercise per-unit collapsing |
+| `lgs_Ball_Surface_Geology.csv` | lgs | polygon attributes | **extracted**: LGS Ball 7.5' quad (`3109237_Ball_Surface_Geology/Ball_Surface_Geology.shp`, NGMDB 84351), first polygon of 5 units plus a second `Ha` and the undescribed `Open Water` |
 | `sdgs_Jolly_Geology.csv` | sdgs | polygon attributes | **extracted**: SDGS GQ24K-38 `Jolly.gdb` / `Jolly_Geology`, first 5 distinct units |
 | `dogami_legacy_map_polygons.csv` | dogami_legacy | polygon attributes | **extracted**: DOGAMI GMS-112 `Map/Shp/map_polygons.dbf`, first 5 distinct units |
 | `usgs_arcinfo_cudd_polygons.csv` | usgs_arcinfo | polygon attributes | hand-written from the USGS OF 2006-1276 `cudd_polygons` layout (PAT columns + PTYPE) |
