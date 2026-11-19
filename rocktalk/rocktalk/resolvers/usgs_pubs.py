@@ -742,10 +742,28 @@ class UsgsPubsResolver(Resolver):
             if ngmdb_hosted is not None:
                 ngmdb_hosted.append((url, target))
             return 0
+        if _host(target).endswith("usgs.gov") and _DATA_CATALOG_RE.search(urlparse(target).path):
+            # California State Waters blocks published after DS 781: the DOI
+            # lands on cmgds.marine.usgs.gov/data/csmp/<Block>/data_catalog_<Block>.html.
+            return (yield from self._resolve_data_catalog(target))
         if not self.sciencebase.matches(target):
             log.info("data release %s -> %s is not a ScienceBase item; skipped", url, target)
             return 0
         return (yield from self._delegate_sciencebase(target))
+
+    def _resolve_data_catalog(self, url):
+        """Files on a USGS data catalog page, within its own directory."""
+        try:
+            final_url, html = self.fetch_html(url)
+        except requests.RequestException as e:
+            log.warning("data catalog %s failed: %s", url, e)
+            return 0
+        if not html:
+            return 0
+        files = drop_tar_twins(parse_page(final_url, html).files)
+        for f in files:
+            yield FileCandidate(url=f, file_type=file_extension(f), resolver=self.name)
+        return len(files)
 
     def _delegate_sciencebase(self, url):
         n = 0
