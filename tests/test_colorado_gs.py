@@ -6,10 +6,11 @@ Fixtures in tests/fixtures/colorado_gs are the <main> of real publication pages
 
 import io
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from rocktalk.resolvers import colorado_gs as cgs
+from rocktalk.resolvers import http
 from rocktalk.resolvers.colorado_gs import CgsPublicationUnavailable, CgsResolver, extract_downloads
 
 FIXTURES = Path(__file__).parent / "fixtures" / "colorado_gs"
@@ -103,7 +104,7 @@ def fake_get(final_url, body, status_code=200):
 def test_resolve_follows_doi_to_publication_page(monkeypatch):
     doi = "https://doi.org/10.58783/cgs.of2208.lfhf7370"
     get, calls = fake_get(WINDSOR, page("windsor_of2208.html"))
-    monkeypatch.setattr(cgs.requests, "get", get)
+    monkeypatch.setattr(http, "_session", SimpleNamespace(get=get))
 
     out = list(CgsResolver().resolve(doi))
 
@@ -115,14 +116,14 @@ def test_resolve_follows_doi_to_publication_page(monkeypatch):
 
 def test_resolve_doi_to_unexpected_page_raises(monkeypatch):
     get, _ = fake_get("https://coloradogeologicalsurvey.org/maps/", page("windsor_of2208.html"))
-    monkeypatch.setattr(cgs.requests, "get", get)
+    monkeypatch.setattr(http, "_session", SimpleNamespace(get=get))
     with pytest.raises(CgsPublicationUnavailable, match="non-publication page"):
         list(CgsResolver().resolve("https://doi.org/10.58783/cgs.xyz"))
 
 
 def test_resolve_http_error_propagates(monkeypatch):
     get, _ = fake_get(WINDSOR, "", status_code=404)
-    monkeypatch.setattr(cgs.requests, "get", get)
+    monkeypatch.setattr(http, "_session", SimpleNamespace(get=get))
     with pytest.raises(RuntimeError, match="404"):
         list(CgsResolver().resolve(WINDSOR))
 

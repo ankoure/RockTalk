@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+import add_curated_links
 from rocktalk import arcgis_export
 from rocktalk.resolvers import box, lgs_index
 from rocktalk.resolvers.box import BoxItemUnavailable, BoxSharedLinkResolver, parse_shared_page
@@ -242,3 +243,22 @@ def test_box_download_disabled():
     })
     with pytest.raises(BoxItemUnavailable, match="download disabled"):
         parse_shared_page(html, "lsu.app.box.com", "tok")
+
+
+# --- Curated links (records NGMDB gives no link for) ---------------------------
+
+def test_curated_lgs_links_are_index_box_links():
+    rows = [r for r in add_curated_links.load_rows() if r["source"] == "louisiana_gs.csv"]
+    index = {f["attributes"]["quadrangle"]: f["attributes"]
+             for f in json.loads((FIXTURES / "index.json").read_text())["features"]}
+    by_record = {}
+    for r in rows:
+        by_record.setdefault(r["ngmdb_id"], set()).add(r["url"])
+    industrial, pine_grove = index["Industrial"], index["Pine Grove"]
+    assert by_record == {
+        119013: {industrial["map_url"], industrial["shapefile_url"]},  # no NGMDB link
+        108738: {pine_grove["map_url"], pine_grove["pamphlet_url"]},   # dead landing page
+    }
+    resolver = BoxSharedLinkResolver()
+    assert all(resolver.matches(r["url"]) for r in rows)
+    assert not any(LgsIndexResolver().matches(r["url"]) for r in rows)
