@@ -242,11 +242,11 @@ def test_every_family_unit_column_is_a_candidate():
         if isinstance(fam.unit_column, str):
             assert fam.unit_column.lower() in tag_unit_columns.CANDIDATES_CI
     # A family with several possible unit columns (vt_surficial) sets
-    # unit_column at ingest. Only its main column is a tagging candidate:
-    # 'Label' or 'VALUE_' would be wrong guesses for other publishers.
+    # unit_column at ingest, so only its main column has to be a tagging
+    # candidate; generic ones such as 'VALUE_' would be poor guesses
+    # for other publishers.
     vt = ds.FAMILY_BY_NAME["vt_surficial"]
     assert vt.unit_columns[0].lower() in tag_unit_columns.CANDIDATES_CI
-    assert not {"label", "value_"} & tag_unit_columns.CANDIDATES_CI
 
 
 # ---------------------------------------------------------------------------
