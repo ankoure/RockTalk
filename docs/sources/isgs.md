@@ -114,5 +114,9 @@ uv run python ingest_features.py --publisher '%Illinois State Geological%'
 uv run python extract_pdf_dmu.py --pdf-only --publisher 'Illinois State Geological Survey'
 ```
 
+Since main's newer text pass, a `--pdf-only` run also writes Metropolis-SG (54251) and
+Geneva-SG (54255), whose text results are wrong (see above). Delete their
+`pdf_text` rows afterwards, or run `--dataset-id` on the other datasets.
+
 Other sessions share the pending queues. Always scope the download and ingest
 workers with `--publisher` (or `--url-regex`), and `--shard` within that.
