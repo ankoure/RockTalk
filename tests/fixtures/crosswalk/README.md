@@ -17,6 +17,7 @@ canonical `map_unit` columns.
 | `lgs_Ball_Surface_Geology.csv` | lgs | polygon attributes | **extracted**: LGS Ball 7.5' quad (`3109237_Ball_Surface_Geology/Ball_Surface_Geology.shp`, NGMDB 84351), first polygon of 5 units plus a second `Ha` and the undescribed `Open Water` |
 | `sdgs_Jolly_Geology.csv` | sdgs | polygon attributes | **extracted**: SDGS GQ24K-38 `Jolly.gdb` / `Jolly_Geology`, first 5 distinct units |
 | `dogami_legacy_map_polygons.csv` | dogami_legacy | polygon attributes | **extracted**: DOGAMI GMS-112 `Map/Shp/map_polygons.dbf`, first 5 distinct units |
+| `isgs_gmdm_Geo_Unit_Legend_Tb.csv` | isgs_gmdm | legend table | **extracted**: ISGS IGQ Elgin-SG (`elgin-sg.zip` / `IGQElginSG.mdb`, via `ogr2ogr -f CSV`), units `c`, `h`, `h(w)`, `water`, `dg/h`; GUUID/LastUpdate/UpdatedBy columns dropped |
 | `usgs_arcinfo_cudd_polygons.csv` | usgs_arcinfo | polygon attributes | hand-written from the USGS OF 2006-1276 `cudd_polygons` layout (PAT columns + PTYPE) |
 | `cgs_geo_poly_sr217_geo_poly.csv` | cgs_geo_poly | polygon attributes | **extracted**: CGS SR 217 `socal_Q_surficial_deposits.gdb` / `geo_poly` (portal item 620cf23f53ac450799faee98b1162df8), first 4 distinct units plus a repeat of `Tsh`; `Tss`'s name keeps its trailing space |
 | `vt_surficial_PicoPeak_contact.csv` | vt_surficial | polygon attributes | **extracted**: VGS VG12-1 `PicoPeak_Quad_Surficial.zip` / `contact.shp`, 4 units (`Qt` twice). The stray `q`s (`Quatqernary`) are in the source |
