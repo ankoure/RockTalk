@@ -26,3 +26,8 @@ output "db_password" {
   sensitive   = true
   description = "Password of the read-only DB role; docs/deploy.md sets it on the role without printing it."
 }
+
+output "cost_alerts_topic_arn" {
+  value       = aws_sns_topic.cost_alerts.arn
+  description = "SNS topic the cost budget and anomaly alerts publish to. `aws sns publish` a test message to check the email arrives."
+}
