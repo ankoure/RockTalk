@@ -1,8 +1,10 @@
 """Tests for rocktalk/extract_pdf_dmu.py (#6).
 
-Synthetic PDFs reproduce the three layouts seen on the test sheets:
-legend boxes left of the entries (SDGS/NDGS map sheets), codes on the
-head's baseline (USGS pamphlet), and codes inline in the head.
+Synthetic PDFs reproduce the layouts seen on the test sheets: legend boxes
+left of the entries (SDGS/NDGS map sheets), codes on the head's baseline
+(USGS pamphlet), codes inline in the head, and the Michigan GS sheets (#39):
+bold "Name." heads, boxes centred on their entries, plain age headings,
+several boxes sharing one entry, and legends with no unit names.
 
 Set DMU_TEST_PDF_DIR to a directory holding the issue's test files to run
 the acceptance checks against the real PDFs as well.
@@ -235,6 +237,213 @@ def test_duplicate_code_goes_to_review(tmp_path):
     assert rec["file"] == "sheet.pdf" and json.loads(rec["bbox"])
 
 
+# --------------------------------------------------------------------------
+# Michigan GS map sheets (#39)
+# --------------------------------------------------------------------------
+
+BOLD, REG = pymupdf.Font("hebo"), pymupdf.Font("helv")
+
+
+def _wrap(text, width=70):
+    lines, line = [], ""
+    for wd in text.split():
+        if line and len(line) + len(wd) > width:
+            lines.append(line.rstrip())
+            line = ""
+        line += wd + " "
+    return lines + [line.rstrip()]
+
+
+def _mgs_entry(page, x, y, name, body, codes=(), size=10, step=12, label_dx=-70,
+               label_size=None):
+    """A Michigan-style entry: "**Name.** body" wrapped at x, with box labels
+    left of it, centred on the entry. Returns the y below the entry."""
+    lines = _wrap(name + " " + body) if name else _wrap(body)
+    for i, ln in enumerate(lines):
+        tw = pymupdf.TextWriter(page.rect)
+        if i == 0 and name:
+            tw.append((x, y + i * step), name, font=BOLD, fontsize=size)
+            tw.append(tw.last_point, ln[len(name):], font=REG, fontsize=size)
+        else:
+            tw.append((x, y + i * step), ln, font=REG, fontsize=size)
+        tw.write_text(page)
+    mid = y + (len(lines) - 1) * step / 2
+    for k, code in enumerate(codes):
+        dy = (k - (len(codes) - 1) / 2) * 2.2 * size
+        page.insert_text((x + label_dx, mid + dy), code, fontsize=label_size or size,
+                         fontname="helv")
+    return y + len(lines) * step + 2
+
+
+TILL = ("Brown to reddish brown sandy diamicton on rolling to hummocky upland surfaces. "
+        "Generally less than 3 m thick. Yellow brown to tan, bedded sands to silt to clay "
+        "may underlie the diamicton. The diamicton may be missing in places where sand and "
+        "gravel or other materials are present at the surface. Saginaw lobe.")
+
+
+def _mgs_sheet(page):
+    # Map face: labels with no prose next to them.
+    for code, x, y in [("Qds", 80, 120), ("Qp", 220, 300), ("T01S", 400, 380),
+                       ("Scarp", 300, 520), ("Qsgdf", 150, 640)]:
+        page.insert_text((x, y), code, fontsize=8, fontname="helv")
+    page.insert_text((700, 80), "Description of Map Units", fontsize=16, fontname="hebo")
+    page.insert_text((700, 110), "Holocene", fontsize=11, fontname="helv")
+    y = 130
+    y = _mgs_entry(page, 780, y, "Peat and Muck.", "Isolated, poorly drained depressions "
+                   "or flood plains. Underlain by bedded sand and gravel, silt and clay.", ["Qp"])
+    y = _mgs_entry(page, 780, y, "Alluvium.", "(sand and gravel) Alluvial deposits overlain "
+                   "by peat and muck of wetland origin.", ["Qal"])
+    page.insert_text((700, y + 12), "Pleistocene", fontsize=11, fontname="helv")
+    y += 22
+    y = _mgs_entry(page, 780, y, "Diamicton (till).", TILL, ["Qds"])
+    y = _mgs_entry(page, 780, y, "Sand and Gravel – Collapse and Debris Flow Deposits.",
+                   "Unit ranges from allochthonous blocks of bedded, well sorted sands and "
+                   "gravels (slumps) to completely re-mixed sediments.", ["Qsgdf"])
+    y = _mgs_entry(page, 780, y, "Till - associated with the Saginaw Lobe.",
+                   "Sediment consists primarily of poorly sorted silt to fine sand matrix "
+                   "with lesser amounts of coarse sand to gravel.", ["Qts"])
+    y += 30
+    _mgs_entry(page, 780, y, "Terrace Deposit.", "Flat to gently sloping surface adjacent to "
+               "modern streams. Underlain by bedded sand and gravel.", ["Qt1", "Qt2", "Qt3"])
+
+
+def test_michigan_bold_heads_centred_boxes(tmp_path):
+    rows, rep = X.extract_file(_sheet(tmp_path, _mgs_sheet), None, allow_ocr=False)
+    got = {r.unit_code_norm: r for r in rows}
+    assert set(got) == {"Qp", "Qal", "Qds", "Qsgdf", "Qts", "Qt1", "Qt2", "Qt3"}
+    assert rep["duplicates"] == [] and rep["legend_labels_without_entry"] == []
+    assert got["Qp"].name == "Peat and Muck"
+    assert got["Qp"].description.startswith("Isolated, poorly drained")
+    assert got["Qp"].age_text == "Holocene" and got["Qds"].age_text == "Pleistocene"
+    # A 5-line entry: the box sits at its middle, below the first lines.
+    assert got["Qds"].name == "Diamicton (till)"
+    assert got["Qds"].description == TILL
+    # Separators inside a bold name are part of it; "Till" is not a code.
+    assert got["Qsgdf"].name == "Sand and Gravel – Collapse and Debris Flow Deposits"
+    assert got["Qts"].name == "Till - associated with the Saginaw Lobe"
+    # Three boxes beside one description: one pairs, two share it for review.
+    assert {got[c].description for c in ("Qt1", "Qt2", "Qt3")} == {got["Qt2"].description}
+    shared = sorted(c for c in got if got[c].match_method == "shared")
+    assert shared == ["Qt1", "Qt3"]
+    assert all(got[c].extraction_confidence < X.REVIEW_THRESHOLD for c in shared)
+    assert all(r.bbox[0] >= 779 for r in rows)
+
+
+def _nameless_legend(page):
+    """Orangeville quad: no unit names, each entry a block of its own, one
+    box with no description."""
+    y = 100
+    for code, body in [("Qdmlm", "Hummocky to rolling upland surface, moderate to high relief; "
+                        "mainly sandy diamicton with boulders. End moraine of the Lake "
+                        "Michigan Lobe."),
+                       ("Qf1", "Glaciofluvial fan. Bedded sand and gravel on depositional "
+                        "surface sloping away from moraine."),
+                       ("Ql1", "Low relief terrain at center of the Gun Plain. Sediment "
+                        "consists of thin bedded sand and silt.")]:
+        y = _mgs_entry(page, 780, y, None, body, [code], label_dx=-60) + 10
+    page.insert_text((720, y + 10), "Ql", fontsize=10, fontname="helv")   # box only
+    # A label beside prose elsewhere on the sheet is not a legend.
+    page.insert_text((200, 600), "Qx", fontsize=10, fontname="helv")
+    page.insert_text((240, 600), "The quadrangle was mapped as part of the larger county "
+                     "project.", fontsize=10, fontname="helv")
+
+
+def test_nameless_legend_pairs_by_column(tmp_path):
+    rows, rep = X.extract_file(_sheet(tmp_path, _nameless_legend), None, allow_ocr=False)
+    got = {r.unit_code_norm: r for r in rows}
+    assert set(got) == {"Qdmlm", "Qf1", "Ql1"}
+    assert {r.match_method for r in rows} == {"left_unnamed"}
+    assert got["Qdmlm"].name is None
+    assert got["Qdmlm"].description.startswith("Hummocky to rolling")
+    assert (got["Qf1"].name, got["Qf1"].description[:12]) == ("Glaciofluvial fan", "Bedded sand ")
+
+
+def test_label_fused_to_bold_head(tmp_path):
+    """Edwardsburg quad: "Q al" and "**Alluvium.**" in one PDF line."""
+    def draw(page):
+        for i, (code, name) in enumerate([("Q p", "Peat and muck."), ("Q al", "Alluvium."),
+                                          ("Q sg1", "Outwash.")]):
+            tw = pymupdf.TextWriter(page.rect)
+            y = 100 + i * 14
+            tw.append((760, y), code, font=REG, fontsize=10)
+            tw.append(tw.last_point, " " + name, font=BOLD, fontsize=10)
+            tw.append(tw.last_point, " Bedded sand and gravel on relatively flat surfaces.",
+                      font=REG, fontsize=10)
+            tw.write_text(page)
+    rows, rep = X.extract_file(_sheet(tmp_path, draw), None, allow_ocr=False)
+    assert [(r.unit_code_norm, r.name) for r in rows] == [
+        ("Qp", "Peat and muck"), ("Qal", "Alluvium"), ("Qsg1", "Outwash")]
+
+
+def test_stray_bold_hyphen_is_not_a_label():
+    spans = [{"text": "Pale", "font": "Arial", "flags": 0},
+             {"text": "-", "font": "Arial,Bold", "flags": 16},
+             {"text": "yellowish-brown, crossbedded sandstone.", "font": "Arial", "flags": 0}]
+    assert X._split_label(spans, X.GEOAGE_GLYPHS) is None
+
+
+@pytest.mark.parametrize("bold,text,code,name", [
+    ("Peat and Muck.", "Peat and Muck. Isolated, poorly drained", None, "Peat and Muck"),
+    ("Kame.", "Kame.Conical hill underlain by bedded sand", None, "Kame"),
+    ("Glacial Lake Chicago:", "Glacial Lake Chicago: Low relief, poorly drained", None,
+     "Glacial Lake Chicago"),
+    ("Diamicton (Till) - Lake Michigan Lobe Slope/Upland.",
+     "Diamicton (Till) - Lake Michigan Lobe Slope/Upland. Generally massive",
+     None, "Diamicton (Till) - Lake Michigan Lobe Slope/Upland"),
+    ("Till - associated with the Saginaw Lobe.",
+     "Till - associated with the Saginaw Lobe. Sediment consists", None,
+     "Till - associated with the Saginaw Lobe"),
+    # An open bold run is the name when no separator follows it.
+    ("Diamicton-Saginaw Lobe Ridge, undifferentiated",
+     "Diamicton-Saginaw Lobe Ridge, undifferentiated Mostly clay/silt rich till", None,
+     "Diamicton-Saginaw Lobe Ridge, undifferentiated"),
+    ("Qal - Alluvium.", "Qal - Alluvium. Sand and gravel", "Qal", "Alluvium"),
+])
+def test_split_head_bold(bold, text, code, name):
+    row = X.Row(0, 0, text, (0, 0, 100, 10), 10, True, False, bold)
+    c, n, desc = X.Entry(0, [row]).split_head()
+    assert (c, n) == (code, name)
+    assert desc and not desc.startswith((".", ":"))
+
+
+@pytest.mark.parametrize("text,is_age", [
+    ("Holocene", True), ("Holocene/Pleistocene", True), ("Pleistocene-Holocene", True),
+    ("Quaternary Period - Pleistocene Epoch", True), ("HOLOCENE AND LATE WISCONSIN", True),
+    ("Alluvium (Holocene)", False), ("Late Holocene and largely historic sediments", False),
+    ("Holocene alluvium of the Kalamazoo River.", False),
+])
+def test_is_age_heading(text, is_age):
+    assert X._is_age_heading(X.Row(0, 0, text, (0, 0, 100, 10), 10, False, False)) is is_age
+
+
+@pytest.mark.parametrize("text,code", [
+    ("Qsgdf", "Qsgdf"), ("Qdmlm", "Qdmlm"), ("Qsggv1", "Qsggv1"), ("Q dlm", "Qdlm"),
+    ("Holocene", None), ("Linear", None), ("Glacial", None),
+])
+def test_code_like_archetype_c(text, code):
+    # Vowel-poor words ("Esker", "Scarp") still pass; a legend column check
+    # keeps such map-face labels out (test_michigan_bold_heads_centred_boxes).
+    assert X._is_code_like(text, None) == code
+
+
+def test_write_map_units_keeps_the_best_duplicate():
+    class Conn:
+        def __init__(self):
+            self.params = []
+
+        def execute(self, stmt, params=None):
+            if params is None:
+                return type("R", (), {"scalar": lambda self: "map_unit"})()
+            self.params.append(params)
+
+    def row(desc, conf):
+        return X.UnitRow("pC", "pC", "Granite", None, desc, 1, [0, 0, 1, 1], conf, "left", False)
+    conn = Conn()
+    n = X.write_map_units(conn, "d", "f", [row("good", 0.72), row("worse", 0.5)])
+    inserts = [p for p in conn.params if "descr" in p]
+    assert n == 1 and [p["descr"] for p in inserts] == ["good"]
+
+
 @pytest.mark.parametrize("raw,norm", [
     ("Qal", "Qal"), (" Qc r ", "Qcr"), ("pꞒ", "pC"), ("Q₁", "Q1"), ("b′", "b'"), ("Ʀc", "TRc"),
 ])
@@ -267,6 +476,10 @@ def test_maryland_ages_font_maps_cambrian():
     ("FILL DEPOSITS: Cut and fill materials", None, "FILL DEPOSITS"),
     ("SU BGLACIAL TILL: Gray to dark-gray", None, "SU BGLACIAL TILL"),
     ("RESIDUUM 1, AND SHEETWASH ALLUVIUM 2⎯Yellow", None, "RESIDUUM, AND SHEETWASH ALLUVIUM"),
+    # MBMG types the em dash as '--'; a later ' - ' in the text is not it.
+    ("Travertine deposit (Pleistocene) -- Ages of 19.57 + - 0.12 ka", None,
+     "Travertine deposit (Pleistocene)"),
+    ("Qal--Alluvium of modern channels", "Qal", None),      # inline code: rest is text
 ])
 def test_split_head(text, code, name):
     row = X.Row(0, 0, text, (0, 0, 100, 10), 10, False, False)
@@ -279,9 +492,99 @@ def test_split_head(text, code, name):
     ("Average formation thickness of 600 ft (182.9 m) is calculated", False),
     ("Nebraska)⎯Comprises paleochannel and high terrace alluvium", False),
     ("Compound and complex barchan dunes⎯Crescentic dunes", True),
+    ("Alluvial gravel undivided (Holocene and Pleistocene?) -- Gravel, sand", True),
 ])
 def test_is_head_row(text, is_head):
     assert X._is_head_row(X.Row(0, 0, text, (0, 0, 100, 10), 10, False, False)) is is_head
+
+
+# MBMG report layout (OF-480 Paradise Valley, OF-450 Belt): 12 pt, double
+# spaced, codes in a column at x=72 and text at x=108, '--' as the dash.
+MBMG_PITCH = 27.6
+
+
+def _mbmg_entry(page, y, head, body_lines, code=None, dash="-- "):
+    """One DMU entry. ``code`` alone in the left column, or (code=None) the
+    code typed at the start of the bold head, as MBMG does for most units."""
+    x = 108 if code else 72
+    if code:
+        page.insert_text((72, y), code, fontsize=12, fontname="hebo")
+    page.insert_text((x, y), head + " ", fontsize=12, fontname="hebo")
+    w = pymupdf.get_text_length(head + " ", fontname="hebo", fontsize=12)
+    # Base-14 fonts are Latin-1 only; the built-in CJK font has the em dash.
+    font = "helv" if dash.isascii() else "china-s"
+    page.insert_text((x + w, y), dash + body_lines[0], fontsize=12, fontname=font)
+    for i, ln in enumerate(body_lines[1:], 1):
+        page.insert_text((108, y + i * MBMG_PITCH), ln, fontsize=12, fontname="helv")
+    return y + (len(body_lines) + 0.5) * MBMG_PITCH
+
+
+def _mbmg_report(page):
+    page.insert_text((200, 60), "DESCRIPTION OF MAP UNITS", fontsize=12, fontname="hebo")
+    y = 100
+    y = _mbmg_entry(page, y, "Qgoc Glacial outwash, Chico advance (Pleistocene)",
+                    ["Dominantly poorly sorted and", "stratified gravels of glaciofluvial deposits",
+                     "associated with the Pinedale advance of the glacier."])
+    y = _mbmg_entry(page, y, "Travertine deposit (Pleistocene)",
+                    ["Deposits of travertine on the east", "side of the Yellowstone Valley; quarried for",
+                     "stone. Two distinct U-Th ages have been reported",
+                     "for this deposit, 19.57 + - 0.12 ka and 22.64 +- 0.17 ka."], code="Qtr")
+    y = _mbmg_entry(page, y, "Qat2 Alluvial gravel, terrace level 2 (Pleistocene)",
+                    ["Gravel", "underlying terraces about 40 to 60 ft above streams;",
+                     "clasts are well rounded and moderately sorted."], dash="\u2014")
+    _mbmg_entry(page, y, "IPMa Amsden Formation (Lower Pennsylvanian)",
+                ["Red to yellowish siltstone", "and mudstone with thin beds of cherty limestone",
+                 "near the top; about 150 ft thick."])
+
+
+def test_mbmg_report_layout(tmp_path):
+    from unit_codes import MBMG_ARCINFO_GLYPHS
+    doc = pymupdf.open()
+    _mbmg_report(doc.new_page(width=612, height=792))
+    path = tmp_path / "MBMG480.pdf"
+    doc.save(path)
+    # contacts.e00 MBMG_CODE values; '&' is MBMG's Pennsylvanian stand-in.
+    codes = X.CodeSet({"Qgoc": None, "Qtr": None, "Qat2": None, "&Ma": None},
+                      MBMG_ARCINFO_GLYPHS)
+    rows, rep = X.extract_file(path, codes, allow_ocr=False)
+    got = {r.unit_code_norm: r for r in rows}
+    assert rep["missing"] == [] and rep["duplicates"] == []
+    assert got["Qgoc"].name == "Glacial outwash, Chico advance (Pleistocene)"
+    assert got["Qgoc"].description.endswith("Pinedale advance of the glacier.")
+    assert got["Qtr"].name == "Travertine deposit (Pleistocene)"
+    assert got["Qtr"].description.startswith("Deposits of travertine")
+    assert "19.57 + - 0.12 ka" in got["Qtr"].description
+    assert got["Qat2"].name == "Alluvial gravel, terrace level 2 (Pleistocene)"
+    assert got["Qat2"].description.startswith("Gravel underlying terraces about 40")
+    assert (got["&Ma"].unit_code_raw, got["&Ma"].match_method) == ("IPMa", "baseline/glyph")
+    assert got["&Ma"].description.endswith("about 150 ft thick.")
+
+
+def test_table_of_contents_does_not_hide_the_dmu(tmp_path):
+    # MBMG 664: page 3 lists "Description of Map Units....6" and
+    # "References....12" before the real headings.
+    doc = pymupdf.open()
+    toc = doc.new_page(width=1200, height=900)
+    toc.insert_text((72, 80), "CONTENTS", fontsize=12, fontname="hebo")
+    toc.insert_text((72, 110), "Description of Map Units" + "." * 40 + "2", fontsize=10, fontname="helv")
+    toc.insert_text((72, 125), "References" + "." * 54 + "3", fontsize=10, fontname="helv")
+    _pamphlet(doc.new_page(width=1200, height=900))
+    doc.new_page(width=1200, height=900).insert_text((72, 80), "REFERENCES", fontsize=12,
+                                                    fontname="hebo")
+    path = tmp_path / "report.pdf"
+    doc.save(path)
+    codes = X.CodeSet({"al": "ALLUVIUM", "jca": "LANDSLIDE DEPOSITS"})
+    rows, rep = X.extract_file(path, codes, allow_ocr=False)
+    assert {r.unit_code_norm for r in rows} == {"al", "jca"}
+    assert all(r.page == 2 for r in rows)
+
+
+def test_code_glyph_alias_does_not_shadow_a_real_code():
+    from unit_codes import MBMG_ARCINFO_GLYPHS
+    # A map with both 'IPMa' and '&Ma' keeps 'IPMa' for itself.
+    codes = X.CodeSet({"IPMa": None, "&Ma": None}, MBMG_ARCINFO_GLYPHS)
+    assert codes.resolve("IPMa", None) == ("IPMa", "exact", 1.0)
+    assert X.CodeSet({"&Ma": None}).resolve("IPMa", None)[0] is None   # no family: no alias
 
 
 def test_rank_sibling_docs():
@@ -292,6 +595,611 @@ def test_rank_sibling_docs():
         {"id": 4, "url": "https://x/Columbus_SW_Quad.jpg", "storage_key": "a/q.jpg", "anchor_text": "Map"},
     ]
     assert [r["id"] for r in X.rank_sibling_docs(refs)] == [3, 2, 4]
+
+
+def _units_pdf(page):
+    """Nebraska CSD *_Geologic_Units.pdf: bold code and name on one baseline,
+    body flush with the code (not the name), bold "CODE sentence" sub-units,
+    underscore codes, and a parent unit that is not in the GIS."""
+    y = 80
+
+    def para(text, x=90):
+        nonlocal y
+        page.insert_text((x, y), text, fontsize=12, fontname="helv")
+        y += 14
+
+    for code, name, body in [
+        ("Qa", "Alluvium (Holocene)", ["Silt and clay with local sandy deposits.",
+                                       "Predominantly late Holocene sedimentation from smaller",
+                                       "streams. Contains abandoned oxbow lakes locally."]),
+        ("Qaf", "Alluvial Fan Deposits (late Pleistocene and Holocene)",
+         ["Silt and clay with local sandy deposits.",
+          "Silt and clay deposits that gently slope away from the uplands."]),
+    ]:
+        page.insert_text((90, y), code, fontsize=12, fontname="hebo")
+        page.insert_text((126, y), name, fontsize=12, fontname="hebo")
+        y += 28
+        for i, line in enumerate(body):
+            para(line)
+            if i == 0:
+                y += 14          # paragraph gap
+        y += 14
+    page.insert_text((90, y), "Qap1 Platte River Alluvium, recent braided channel belt",
+                     fontsize=12, fontname="hebo")
+    y += 28
+    para("Fine to coarse sand with local areas of silt or clay, bar and swale.")
+    y += 14
+    page.insert_text((126, y), "Qap1a Deposits have abundant bar and swale topography.",
+                     fontsize=12, fontname="hebo")
+    y += 28
+    page.insert_text((162, y), "Qap1_FC Flood channel.  Channels that are occupied during",
+                     fontsize=12, fontname="hebo")
+    y += 14
+    para("flooding events on the Platte River.", x=198)
+
+
+UNITS_CODES = X.CodeSet({c: None for c in ("Qa", "Qaf", "Qap1a", "Qap1_FC", "W")})
+
+
+def test_units_pdf_flush_body_and_sub_units(tmp_path):
+    rows, rep = X.extract_file(_sheet(tmp_path, _units_pdf), UNITS_CODES, allow_ocr=False)
+    got = {r.unit_code_norm: r for r in rows}
+    assert set(got) == {"Qa", "Qaf", "Qap1a", "Qap1_FC"}
+    assert rep["missing"] == ["W"]
+    assert got["Qa"].name == "Alluvium (Holocene)"
+    assert got["Qa"].description.startswith("Silt and clay")
+    assert got["Qa"].description.endswith("oxbow lakes locally.")
+    # The next bold head (and the non-GIS parent Qap1) end the entry above.
+    assert "Platte" not in got["Qaf"].description
+    assert got["Qap1a"].description == "Deposits have abundant bar and swale topography."
+    assert got["Qap1_FC"].description.endswith("flooding events on the Platte River.")
+
+
+def _hanging_indent(page):
+    """MBMG/UGS pamphlet: code in the margin, bold head indented, body
+    indented further, and a second paragraph opening with proper nouns."""
+    page.insert_text((90, 100), "Tdc", fontsize=10, fontname="helv")
+    page.insert_text((144, 100), "Dunbar Creek Formation (Tertiary, late Eocene) -",
+                     fontsize=10, fontname="hebo")
+    body = ["Yellowish-gray, grayish-orange pink, light brown and subordinate white",
+            "or light gray ash, tuffaceous mudstone and sandstone with local gravel",
+            "that is easily confused with colluvium or other transported deposits."]
+    y = 112
+    for line in body:
+        page.insert_text((162, y), line, fontsize=10, fontname="helv")
+        y += 12
+    y += 14                                              # paragraph break
+    for x, line in [(172, "Working in Petrified Forest National Park in Montana, Smith"),
+                    (162, "(1985) divided the formation into upper and lower members"),
+                    (162, "separated by a thin sandstone bed of regional extent.")]:
+        page.insert_text((x, y), line, fontsize=10, fontname="helv")
+        y += 12
+
+
+def test_hanging_indent_keeps_every_paragraph(tmp_path):
+    rows, rep = X.extract_file(_sheet(tmp_path, _hanging_indent), X.CodeSet({"Tdc": None}),
+                               allow_ocr=False)
+    (tdc,) = rows
+    assert tdc.name == "Dunbar Creek Formation (Tertiary, late Eocene)"
+    assert tdc.description.startswith("Yellowish-gray")
+    assert tdc.description.endswith("thin sandstone bed of regional extent.")
+
+
+def _ocr_legend(page):
+    """OCR text of a scanned legend: no bold, code labels read only for some
+    boxes, body indented past the code, and map-face labels on the same
+    lines, written in between in the content stream."""
+    y = 100
+    page.insert_text((700, y), "Qa | Alluvium (Holocene)", fontsize=10, fontname="helv")
+    page.insert_text((100, y), "17'30\"", fontsize=10, fontname="helv")     # map face
+    y += 16
+    page.insert_text((740, y), "Silt and clay with local sandy deposits.", fontsize=10, fontname="helv")
+    y += 14
+    # Body text is justified to the column's width; name lines are shorter.
+    page.insert_text((740, y), "Predominantly late Holocene sedimentation from smaller streams "
+                     "that are tributary to the", fontsize=10, fontname="helv")
+    page.insert_text((300, y), "Qa", fontsize=10, fontname="helv")              # map face
+    y += 14
+    page.insert_text((740, y), "Platte or Loup Rivers. Contains abandoned oxbow lakes locally.",
+                     fontsize=10, fontname="helv")
+    y += 18
+    # Label lost by OCR: the name sits where body text does.
+    page.insert_text((740, y), "Alluvial Fan Deposits (late Pleistocene and Holocene)",
+                     fontsize=10, fontname="helv")
+    y += 16
+    page.insert_text((740, y), "Silt and clay deposits that slope away from the uplands.",
+                     fontsize=10, fontname="helv")
+    y += 18
+    page.insert_text((700, y), "DM Artificial Fill", fontsize=10, fontname="helv")
+    y += 16
+    page.insert_text((740, y), "Largely silt and clay fills, including dams of small streams.",
+                     fontsize=10, fontname="helv")
+
+
+def test_ocr_legend_entries_stop_at_the_next_unit(tmp_path):
+    codes = X.CodeSet({"Qa": None, "Qaf": None, "F": None})
+    rows, rep = X.extract_file(_sheet(tmp_path, _ocr_legend), codes, allow_ocr=False)
+    got = {r.unit_code_norm: r for r in rows}
+    assert set(got) == {"Qa"}
+    assert got["Qa"].description == ("Silt and clay with local sandy deposits. Predominantly late "
+                                     "Holocene sedimentation from smaller streams that are "
+                                     "tributary to the Platte or Loup Rivers. Contains "
+                                     "abandoned oxbow lakes locally.")
+    assert got["Qa"].bbox[0] >= 699
+
+
+def _three_pages(tmp_path, words_per_page):
+    doc = pymupdf.open()
+    for n in words_per_page:
+        page = doc.new_page()
+        for i in range(0, n, 10):
+            page.insert_text((50, 50 + i), " ".join(["word"] * min(10, n - i)), fontsize=6)
+    out = tmp_path / "doc.pdf"
+    doc.save(out)
+    return out
+
+
+def test_needs_ocr_only_when_most_pages_are_textless(tmp_path):
+    assert X.needs_ocr(_three_pages(tmp_path, [200, 0, 200])) is False      # a figure page
+    assert X.needs_ocr(_three_pages(tmp_path, [0, 0, 200])) is True
+    assert X.needs_ocr(tmp_path / "scan.jpg") is True
+
+
+def test_llm_line_ids_are_the_dmu_pages(tmp_path):
+    doc = pymupdf.open()
+    for text in ["Introduction text", "DESCRIPTION OF MAP UNITS", "Qal Alluvium", "REFERENCES CITED"]:
+        doc.new_page().insert_text((72, 72), text, fontsize=10)
+    rows = X.read_rows(doc, {})
+    assert {rows[i].page for i in X._llm_line_ids(rows, doc.page_count)} == {1, 2, 3}
+    assert X._llm_line_ids(rows[:1] + rows[2:3], 3) == [0, 1]          # no heading, short doc
+    assert X._llm_line_ids(rows[:1], X.MAX_PAGES_WITHOUT_DMU_HEADING + 1) is None
+
+
+def test_run_log_retries(tmp_path):
+    log = tmp_path / "runs.jsonl"
+    recs = [
+        {"dataset_id": "a", "status": "done", "archetype": "B", "coverage": 0.95},
+        {"dataset_id": "b", "status": "error"},
+        {"dataset_id": "c", "status": "needs_ocr"},
+        {"dataset_id": "d", "status": "done", "archetype": "B", "coverage": 0.2},
+        {"dataset_id": "e", "status": "no_units", "archetype": "C", "units": 0,
+         "llm_skipped": "LLM budget of $5.00 spent", "llm_pending": True},
+        {"dataset_id": "f", "status": "no_units", "archetype": "C", "units": 0,
+         "llm_skipped": "60 pages and no DMU heading"},
+        {"dataset_id": "g", "status": "done", "archetype": "B", "coverage": 0.3,
+         "llm_requests": 1},
+        {"dataset_id": "b", "status": "done", "archetype": "C", "units": 9},  # retried, now done
+    ]
+    log.write_text("\n".join(json.dumps(r) for r in recs) + "\n")
+    assert X._logged(log) == {"a", "b", "d", "e", "f", "g"}
+    assert X._logged(log, llm=True) == {"a", "b", "f", "g"}
+
+
+# --------------------------------------------------------------------------
+# LLM-assisted extraction (pdf_dmu_llm), with fake backends
+# --------------------------------------------------------------------------
+
+import pdf_dmu_llm as L  # noqa: E402
+
+
+class FakeBackend:
+    model = "claude-opus-5-5"
+
+    def __init__(self, payload, usd_per_call=0.05):
+        self.payload, self.usd_per_call = payload, usd_per_call
+        self.calls = self.failures = 0
+        self.usd = 0.0
+        self.prompts = []
+
+    def __call__(self, system, user, schema):
+        self.calls += 1
+        self.usd += self.usd_per_call
+        self.prompts.append(user)
+        return self.payload(user) if callable(self.payload) else self.payload
+
+
+def _ids(user: str, *needles: str) -> list[int]:
+    """Line ids of the prompt lines containing each needle."""
+    out = []
+    for n in needles:
+        line = next(ln for ln in user.splitlines() if n in ln and ln.startswith("L"))
+        out.append(int(line.split()[0][1:]))
+    return out
+
+
+def _ocr_payload(user):
+    return {"units": [
+        # Box label lost by OCR: the code is inferred from the list.
+        {"code": "Qaf", "name": "Alluvial Fan Deposits", "age": "late Pleistocene and Holocene",
+         "lines": _ids(user, "Alluvial Fan Deposits", "slope away"),
+         "description_start": "Silt and clay deposits that", "confidence": 0.95},
+        {"code": "F", "name": "Artificial Fill", "age": "",
+         "lines": _ids(user, "Artificial Fill", "Largely silt"),
+         "description_start": "Largely silt and clay", "confidence": 0.9},
+        {"code": "Qxx", "name": "Made-up unit", "age": "",
+         "lines": _ids(user, "Largely silt"), "description_start": "Largely", "confidence": 0.9},
+        {"code": "Qa", "name": "Alluvium", "age": "", "lines": [99999],
+         "description_start": "Silt", "confidence": 0.9},
+    ]}
+
+
+def test_llm_fills_units_the_rules_missed(tmp_path):
+    codes = X.CodeSet({"Qa": "Alluvium", "Qaf": "Alluvial Fan Deposits", "F": "Artificial Fill"})
+    backend = FakeBackend(_ocr_payload)
+    llm = L.LlmExtractor(backend, mode="auto")
+    rows, rep = X.extract_file(_sheet(tmp_path, _ocr_legend), codes, allow_ocr=False, llm=llm)
+    got = {r.unit_code_norm: r for r in rows}
+    assert set(got) == {"Qa", "Qaf", "F"}
+    assert got["Qa"].description_source == "pdf_text"        # the rules' row is kept
+    qaf = got["Qaf"]
+    assert qaf.description_source == "llm_extracted" and qaf.verified
+    # Verbatim PDF text from description_start on, not text the model wrote.
+    assert qaf.description == "Silt and clay deposits that slope away from the uplands."
+    assert qaf.bbox[0] >= 739 and qaf.page == 1
+    assert qaf.match_method == "llm/exact/inferred"
+    assert qaf.extraction_confidence < X.REVIEW_THRESHOLD
+    assert "DM Artificial Fill" not in got["F"].description
+    reasons = {r["code"]: r["reason"] for r in rep["llm_rejected"]}
+    assert reasons == {"Qxx": "code not in the feature code set", "Qa": "no valid line ids"}
+    assert rep["llm_added"] == 2 and rep["coverage"] == 1.0
+    # The prompt carries the code list with GIS names and boxed lines.
+    assert "Qaf (Alluvial Fan Deposits)" in backend.prompts[0]
+    assert "[740 " in backend.prompts[0]
+
+
+def test_llm_not_asked_when_rules_cover_the_codes(tmp_path):
+    backend = FakeBackend({"units": []})
+    X.extract_file(_sheet(tmp_path, _units_pdf), UNITS_CODES, allow_ocr=False,
+                   llm=L.LlmExtractor(backend, mode="auto", min_coverage=0.8))
+    assert backend.calls == 0
+
+
+def test_llm_archetype_c_needs_a_printed_code(tmp_path):
+    def payload(user):
+        return {"units": [
+            {"code": "Qa", "name": "Alluvium", "age": "Holocene",
+             "lines": _ids(user, "Alluvium (Holocene)", "sandy deposits", "Predominantly",
+                           "oxbow"), "description_start": "Silt and clay", "confidence": 0.8},
+            {"code": "Qaf", "name": "Alluvial Fan Deposits", "age": "",
+             "lines": _ids(user, "Alluvial Fan Deposits", "slope away"),
+             "description_start": "Silt and clay deposits", "confidence": 0.8},
+        ]}
+    llm = L.LlmExtractor(FakeBackend(payload), mode="always")
+    rows, rep = X.extract_file(_sheet(tmp_path, _ocr_legend), None, allow_ocr=False, llm=llm)
+    # Without a code list the rules keep a lone "Qa | ..." head only if other
+    # boxed heads line up with it, so Qa comes from the LLM, unverified.
+    (qa,) = rows
+    assert (qa.unit_code_norm, qa.description_source, qa.verified) == ("Qa", "llm_extracted", False)
+    assert qa.description.startswith("Silt and clay") and qa.age_text == "Holocene"
+    assert qa.extraction_confidence == pytest.approx(0.8 * L.UNVERIFIED_FACTOR)
+    # Qaf is printed nowhere on the page: an invented code is rejected.
+    assert {r["code"]: r["reason"] for r in rep["llm_rejected"]} == {
+        "Qaf": "code not printed on the page"}
+
+
+def test_llm_budget_stops_further_calls(tmp_path):
+    backend = FakeBackend({"units": []})
+    backend.usd = 5.0
+    llm = L.LlmExtractor(backend, mode="always", max_usd=5.0)
+    rows, rep = X.extract_file(_sheet(tmp_path, _ocr_legend), None, allow_ocr=False, llm=llm)
+    assert backend.calls == 0 and "budget" in rep["llm_skipped"]
+
+
+def test_page_groups_split_long_documents():
+    rows = [X.Row(p, 0, "x" * 100, (0, 0, 10, 10), 10, False, False)
+            for p in range(4) for _ in range(10)]
+    groups = L.page_groups(rows, list(range(len(rows))), limit=2600)
+    assert [sorted({rows[i].page for i in g}) for g in groups] == [[0, 1], [2, 3]]
+
+
+def test_find_squashed_maps_back_to_the_original_text():
+    text = "Alluvium  (Holocene) Silt and\nclay with sand."
+    assert text[L._find_squashed(text, "silt AND clay"):] == "Silt and\nclay with sand."
+    assert L._find_squashed(text, "gravel") == -1
+
+
+def test_claude_code_backend_reads_structured_output():
+    seen = {}
+
+    def run(cmd, **kw):
+        seen["cmd"], seen["input"] = cmd, kw["input"]
+        out = {"subtype": "success", "is_error": False, "total_cost_usd": 0.09,
+               "structured_output": {"units": []}}
+        return type("P", (), {"stdout": json.dumps(out), "stderr": "", "returncode": 0})()
+
+    be = L.ClaudeCodeBackend(run=run)
+    assert be("sys", "doc lines", L.SCHEMA) == {"units": []}
+    assert seen["input"] == "doc lines" and "--json-schema" in seen["cmd"]
+    assert "ANTHROPIC_API_KEY" not in be.env and be.usd == 0.09
+
+
+def test_api_backend_streams_and_prices_usage():
+    class Stream:
+        def __init__(self, msg): self.msg = msg
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def get_final_message(self): return self.msg
+
+    class Messages:
+        def __init__(self): self.kw = None
+        def stream(self, **kw):
+            self.kw = kw
+            usage = type("U", (), {"input_tokens": 10_000, "output_tokens": 1_000,
+                                   "cache_creation_input_tokens": 0,
+                                   "cache_read_input_tokens": 0})()
+            block = type("B", (), {"type": "text", "text": '{"units": []}'})()
+            return Stream(type("M", (), {"usage": usage, "stop_reason": "end_turn",
+                                         "content": [block]})())
+
+    client = type("C", (), {})()
+    client.beta = type("Beta", (), {})()
+    client.beta.messages = Messages()
+    be = L.ApiBackend(client=client)
+    assert be("sys", "doc", L.SCHEMA) == {"units": []}
+    kw = client.beta.messages.kw
+    assert kw["output_config"]["format"]["schema"] is L.SCHEMA and kw["fallbacks"] == "default"
+    assert be.usd == pytest.approx((10_000 * 4 + 1_000 * 20) / 1e6)
+
+
+# --------------------------------------------------------------------------
+# Legend-box columns (#23: Illinois SGS layouts)
+# --------------------------------------------------------------------------
+
+def _box(page, x, y, code, w=36, h=20, fill=(1, 1, 0.6), size=8):
+    """A legend box with its code centred inside (fill=None: outline only)."""
+    page.draw_rect(pymupdf.Rect(x, y, x + w, y + h), color=(0, 0, 0), fill=fill, width=0.5)
+    tw = pymupdf.get_text_length(code, fontname="helv", fontsize=size)
+    page.insert_text((x + (w - tw) / 2, y + h / 2 + size / 3), code, fontsize=size, fontname="helv")
+
+
+def _text(page, x, y, lines, size=8, bold=0):
+    """Lines from (x, y) down; the first ``bold`` lines in bold."""
+    for i, ln in enumerate(lines):
+        page.insert_text((x, y + i * size * 1.25), ln, fontsize=size,
+                         fontname="hebo" if i < bold else "helv")
+
+
+def _centred(page, cx, y, line, size=8, bold=True):
+    font = "hebo" if bold else "helv"
+    page.insert_text((cx - pymupdf.get_text_length(line, fontname=font, fontsize=size) / 2, y),
+                     line, fontsize=size, fontname=font)
+
+
+def _map_face(page):
+    # Map polygons with unit labels, plus a single labelled box: none of
+    # them line up in a column, so none can anchor a legend unit.
+    for code, x, y in [("c", 60, 90), ("pr", 180, 300), ("g", 90, 520), ("pr", 240, 640)]:
+        page.insert_text((x, y), code, fontsize=8, fontname="helv")
+    _box(page, 150, 420, "dg", fill=(0.8, 0.8, 0.8))
+
+
+def _table_legend(page):
+    """Collinsville-SG: material | name over [box] | interpretation, with
+    episode headings across the table."""
+    _map_face(page)
+    _centred(page, 618, 80, "HUDSON EPISODE (0 to ~12,000 years before present)")
+    units = [
+        ("dg", ["disturbed ground"], ["Heterogeneous textures from silt", "to sand to rubble; up to 20 ft thick"],
+         ["Man-made materials in road", "interchanges, landfills, and pits"]),
+        ("c", ["Cahokia Formation"], ["Silt, silty clay loam, and silty", "clay; local sand and gravel;",
+                                      "soft to moderately stiff; 5-25 ft thick"],
+         ["Modern stream sediment in creek", "floodplains and lower valley reaches"]),
+        None,   # WISCONSIN EPISODE heading
+        ("pr", ["Peoria Silt and", "Roxana Silt"], ["Silt to silt loam; massive to", "faintly stratified; 5-80 ft thick"],
+         ["Wind-blown sediment that blankets", "uplands and thins eastward"]),
+        ("e", ["Equality Formation", "cross sections only"], ["Silt to clayey silt; massive to",
+                                                             "laminated; gray to brown; calcareous"],
+         ["Lake sediment in terraces that are", "blanketed by Peoria and Roxana Silt"]),
+    ]
+    y = 100
+    for u in units:
+        if u is None:
+            _centred(page, 618, y + 4, "WISCONSIN EPISODE (~12,000 to 75,000 years before present)")
+            y += 24
+            continue
+        code, name, left, right = u
+        _text(page, 440, y, left)
+        _text(page, 680, y, right, bold=1)
+        for i, ln in enumerate(name):
+            _centred(page, 618, y + i * 10, ln, bold=(i == 0))
+        _box(page, 600, y + len(name) * 10 - 4, code)
+        y += 80
+
+
+def test_box_legend_table_layout(tmp_path):
+    rows, rep = X.extract_file(_sheet(tmp_path, _table_legend), None, allow_ocr=False)
+    assert rep["layout"] == "box_legend"
+    got = {r.unit_code_norm: r for r in rows}
+    assert list(got) == ["dg", "c", "pr", "e"]          # 'dg' on the map face is not a unit
+    c = got["c"]
+    assert c.name == "Cahokia Formation"
+    assert c.description == ("Silt, silty clay loam, and silty clay; local sand and gravel; soft to "
+                             "moderately stiff; 5-25 ft thick; Modern stream sediment in creek "
+                             "floodplains and lower valley reaches")
+    assert c.age_text == "HUDSON EPISODE (0 to ~12,000 years before present)"
+    assert got["pr"].name == "Peoria Silt and Roxana Silt"
+    assert got["pr"].age_text.startswith("WISCONSIN EPISODE")
+    assert got["e"].name == "Equality Formation (cross sections only)"
+    assert all(r.bbox[0] >= 430 and not r.verified and r.match_method == "box" for r in rows)
+    assert all(r.extraction_confidence >= X.REVIEW_THRESHOLD for r in rows)
+    assert rep["legend_labels_without_entry"] == []
+
+
+def test_box_legend_resolves_archetype_b_codes(tmp_path):
+    codes = X.CodeSet({"dg": None, "c": "Cahokia", "pr": None, "E": None})
+    rows, rep = X.extract_file(_sheet(tmp_path, _table_legend), codes, allow_ocr=False)
+    got = {r.unit_code_norm: r.match_method for r in rows}
+    assert got == {"dg": "box/exact", "c": "box/exact", "pr": "box/exact", "E": "box/casefold"}
+    assert rep["coverage"] == 1.0
+
+
+def _run_in_legend(page):
+    """Grafton-SG: [box] then a bold run-in name and prose; one box drawn as
+    an outline only, one as two halves with the label on the seam."""
+    y = 100
+    page.insert_text((100, y - 16), "Hudson Episode (0 to about 10,000 years before present)",
+                     fontsize=9, fontname="hebo")
+    entries = [
+        ("c/eb", "Cahokia Formation, overlying Equality Formation", [
+            "Alluvium (river sediment) ranges from silt to coarse sand and",
+            "gravel; silty deposits are derived from loess."]),
+        ("py", "Peyton Formation", [
+            "Colluvium (sediment moved downslope by gravity) originated",
+            "as a relatively unsorted mixture of loess and residuum."]),
+        ("o", "Oak formation", [
+            "Deposits of residual clay, cherty clay, and silty clay are",
+            "red to yellow-brown, with grey mottles at some sites."]),
+    ]
+    for code, name, body in entries:
+        if code == "py":
+            page.draw_rect(pymupdf.Rect(100, y, 118, y + 20), color=(0, 0, 0), fill=(0.9, 0.7, 0.5))
+            page.draw_rect(pymupdf.Rect(118, y, 136, y + 20), color=(0, 0, 0), fill=(0.7, 0.5, 0.3))
+            page.insert_text((113, y + 13), code, fontsize=8, fontname="helv")
+        else:
+            _box(page, 100, y, code, fill=None if code == "o" else (1, 0.9, 0.4))
+        page.insert_text((150, y + 8), name, fontsize=8, fontname="hebo")
+        w = pymupdf.get_text_length(name + " ", fontname="hebo", fontsize=8)
+        head, tail = " ".join(body[0].split()[:4]), " ".join(body[0].split()[4:])
+        page.insert_text((150 + w, y + 8), head, fontsize=8, fontname="helv")
+        _text(page, 150, y + 18, [tail] + body[1:])
+        y += 70
+
+
+def test_box_legend_run_in_names_outlined_and_split_boxes(tmp_path):
+    rows, rep = X.extract_file(_sheet(tmp_path, _run_in_legend), None, allow_ocr=False)
+    assert rep["layout"] == "box_legend"
+    got = {r.unit_code_norm: r for r in rows}
+    assert list(got) == ["c/eb", "py", "o"]
+    assert got["c/eb"].name == "Cahokia Formation, overlying Equality Formation"
+    assert got["c/eb"].description.startswith("Alluvium (river sediment) ranges from silt")
+    assert got["py"].name == "Peyton Formation"          # one box drawn as two halves
+    assert got["o"].description.endswith("grey mottles at some sites.")   # outline-only box
+    assert all(r.age_text.startswith("Hudson Episode") for r in rows)
+
+
+def _name_only_legend(page):
+    """County bedrock maps: an explanation of [box] Name, separated by
+    'unconformity', with the descriptions in a stratigraphic column that
+    names each unit rather than giving its code."""
+    names = [("Qal", "Alluvial deposits"), ("Mu", "Ullin Limestone"),
+             ("Ms", "Springville Shale"), ("Dgk", "Grassy Knob Chert")]
+    y = 100
+    for code, name in names:
+        _box(page, 600, y, code)
+        page.insert_text((650, y + 13), name, fontsize=8, fontname="helv")
+        _centred(page, 618, y + 34, "unconformity", bold=False)
+        y += 45
+    y = 120
+    for text in ["Ullin Limestone is a light gray to white grainstone composed of crinoidal debris.",
+                 "Springville Shale is a mint green silty shale that weathers in platelets.",
+                 "Grassy Knob Chert is a white to yellowish orange chert with rare fossils."]:
+        page.insert_text((100, y), text, fontsize=8, fontname="helv")
+        y += 40
+
+
+def test_box_legend_name_only_takes_descriptions_by_name(tmp_path):
+    rows, rep = X.extract_file(_sheet(tmp_path, _name_only_legend), None, allow_ocr=False)
+    assert rep["layout"] == "box_legend"
+    got = {r.unit_code_norm: r for r in rows}
+    assert {c: r.name for c, r in got.items()} == {
+        "Qal": "Alluvial deposits", "Mu": "Ullin Limestone",
+        "Ms": "Springville Shale", "Dgk": "Grassy Knob Chert"}
+    assert got["Qal"].description == ""                    # no paragraph names it
+    assert got["Mu"].description.startswith("Ullin Limestone is a light gray")
+    assert got["Mu"].match_method == "box+name_text"
+    assert got["Mu"].page == 1 and got["Mu"].bbox[0] < 200  # locator points at the paragraph
+
+
+def test_box_legend_ties_keep_the_text_layout(tmp_path):
+    # The SDGS-style legend already reads fully through the text pass; boxes
+    # drawn around its labels must not change the result.
+    def draw(page):
+        _map_sheet(page)
+        for y in (100, 180, 260):
+            page.draw_rect(pymupdf.Rect(866, y + 2, 896, y + 16), color=(0, 0, 0))
+    rows, rep = X.extract_file(_sheet(tmp_path, draw), CODESET, allow_ocr=False)
+    assert rep["layout"] == "text"
+    assert {r.unit_code_norm for r in rows} == {"Qal", "Qt1", "Kb", "Jgs"}
+
+
+def test_stratagem_age_glyphs():
+    assert X._span_text({"text": "&cm", "font": "StratagemAge"}, X.GEOAGE_GLYPHS) == "IPcm"
+    assert X._span_text({"text": "|", "font": "StratagemAge"}, X.GEOAGE_GLYPHS) == "Pz"
+    assert X._span_text({"text": "&", "font": "Helvetica"}, X.GEOAGE_GLYPHS) == "&"
+
+
+@pytest.mark.parametrize("raw,fixed", [
+    ("Sand, silty ﬁ ne to medium", "Sand, silty fine to medium"),
+    ("stratiﬁ ed; Landﬁ ll", "stratified; Landfill"),
+    ("ﬁ  Fill", "fi  Fill"),
+])
+def test_fix_ligatures(raw, fixed):
+    assert X._fix_ligatures(raw) == fixed
+
+
+def _row(text, bold=False):
+    return X.Row(0, 0, text, (0, 0, 100, 10), 10, bold, bold)
+
+
+@pytest.mark.parametrize("text,is_age", [
+    ("WISCONSIN EPISODE (~12,000 to 75,000 years before present)", True),
+    ("(10,000–0 years before present)", True),
+    ("QUATERNARY DEPOSITS", True),
+    ("CRETACEOU S", True),
+    ("lite Climacograptus putillus indicates an upper Ordovician age. The", False),
+    ("Wisconsin Episode in Illinois (fig. A; Hansel and Johnson 1996).", False),
+    ("Cahokia Formation", False),
+])
+def test_legend_age_heading(text, is_age):
+    assert X._legend_age_heading(_row(text)) is is_age
+
+
+@pytest.mark.parametrize("text,prose", [
+    ("Silt to silt loam; massive to faintly stratified; 5-80 ft thick", True),
+    ("McNairy Formation", False),
+    ("Decorah Formation and Plattin Limestone (cross sections only)", False),
+    ("Tertiary, undifferentiated; Porters Creek and Clayton Formations in Massac Creek Graben", False),
+    (None, False),
+])
+def test_descriptive(text, prose):
+    assert X._descriptive(text) is prose
+
+
+def test_legend_name_joins_lines_and_notes():
+    assert X._legend_name([_row("Equality Formation", True), _row("cross sections only")]) == \
+        "Equality Formation (cross sections only)"
+    assert X._legend_name([_row("Teneriffe Silt", True), _row("cross sections"), _row("only")]) == \
+        "Teneriffe Silt (cross sections only)"
+    assert X._legend_name([_row("Near-surface"), _row("Pennsylvanian"), _row("bedrock")]) == \
+        "Near-surface Pennsylvanian bedrock"
+
+
+class _RecordingConn:
+    def __init__(self):
+        self.calls = []
+
+    def execute(self, stmt, params=None):
+        self.calls.append((str(stmt), params))
+
+        class _R:
+            @staticmethod
+            def scalar():
+                return "map_unit"
+        return _R()
+
+
+def test_write_map_units_replaces_pdf_rows_and_keeps_best_per_code():
+    def unit(code, desc, conf):
+        return X.UnitRow(code, code, None, None, desc, 1, [0, 0, 1, 1], conf, "box", False)
+    conn = _RecordingConn()
+    n = X.write_map_units(conn, "ds-1", "fr-1", [
+        unit("c", "weak copy", 0.5), unit("c", "Silt and clay", 0.85), unit("dg", "", 0.75)])
+    assert n == 2
+    deletes = [p for sql, p in conn.calls if "DELETE FROM map_unit" in sql]
+    assert deletes == [{"did": "ds-1", "srcs": ["pdf_text", "pdf_ocr"]}]
+    inserts = {p["norm"]: p for sql, p in conn.calls if "INSERT INTO map_unit" in sql}
+    assert inserts["c"]["descr"] == "Silt and clay"
+    assert inserts["dg"]["descr"] is None
 
 
 # --------------------------------------------------------------------------
@@ -370,14 +1278,16 @@ def test_nbmg_pamphlet_bold_heads(tmp_path):
 
 def test_report_without_dmu_heading_gives_nothing_in_archetype_c(tmp_path):
     # NBMG Bulletin 92: a 145-page report with no DMU section. Without a code
-    # list its index and references must not become units.
+    # list its index and references must not become units. (A short units
+    # sheet without the heading still counts.)
     doc = pymupdf.open()
     p1 = doc.new_page(width=612, height=792)
     for i, (code, name) in enumerate([("Qy", "Youngest alluvium (Holocene)"),
                                       ("Qc", "Colluvium (Holocene)"),
                                       ("Tb", "Basalt (Miocene)")]):
         _bold_head(p1, 58, 100 + i * 60, code, name, [LOREM[:55], LOREM[55:]])
-    doc.new_page(width=612, height=792).insert_text((58, 80), "Index of mines", fontsize=10)
+    for _ in range(X.MAX_PAGES_C_WITHOUT_DMU_HEADING):
+        doc.new_page(width=612, height=792).insert_text((58, 80), "Index of mines", fontsize=10)
     path = tmp_path / "report.pdf"
     doc.save(path)
     assert X.extract_file(path, None, allow_ocr=False)[0] == []
@@ -436,54 +1346,12 @@ def test_needs_ocr_majority_of_pages(tmp_path):
     assert X.needs_ocr(pdf([0]))
 
 
-def test_ocr_dpi_caps_pixels():
-    assert X._ocr_dpi(612, 792) == X.OCR_DPI
-    dpi = X._ocr_dpi(4176, 3010)            # NBMG M77 plate, 58 x 42 in.
-    assert dpi < X.OCR_DPI and (4176 / 72 * dpi) * (3010 / 72 * dpi) <= X.OCR_MAX_PIXELS
-
-
-@pytest.mark.skipif(not __import__("shutil").which("tesseract"), reason="tesseract not installed")
-def test_tesseract_fallback_without_ocrmypdf(tmp_path, monkeypatch):
-    src = pymupdf.open()
-    page = src.new_page(width=612, height=200)
-    page.insert_text((40, 100), "Qal Alluvium and gravel", fontsize=28)
-    scan = pymupdf.open()
-    scan.new_page(width=612, height=200).insert_image(
-        pymupdf.Rect(0, 0, 612, 200), pixmap=page.get_pixmap(dpi=200))
-    path = tmp_path / "scan.pdf"
-    scan.save(path)
-    assert X.needs_ocr(path)
-    real_which = X.shutil.which
-    monkeypatch.setattr(X.shutil, "which", lambda n: None if n == "ocrmypdf" else real_which(n))
-    out = X.ocr_to_pdf(path, tmp_path)
-    with pymupdf.open(out) as doc:
-        # Points, not pixels (Tesseract rounds to whole pixels).
-        assert doc[0].rect.width == pytest.approx(612, abs=1)
-        assert doc[0].rect.height == pytest.approx(200, abs=1)
-        words = [w[4] for w in doc[0].get_text("words")]
-    assert "Alluvium" in words
 
 
 
 
 
 
-def test_best_per_code_keeps_the_better_twin():
-    def row(code, conf, name):
-        return X.UnitRow(code, code, name, None, "Limestone.", 1, [0, 0, 1, 1], conf, "baseline", False)
-    upper, lower = row("Cn", 0.72, "upper plate"), row("Cn", 0.5, "lower plate")
-    other, nocode = row("Op", 0.72, "Pogonip"), row(None, 0.72, "no code")
-    assert X.best_per_code([upper, other, lower, nocode]) == [upper, other]
-    assert X.best_per_code([lower, upper]) == [upper]
-
-
-def test_source_locator_names_zip_member():
-    r = X.UnitRow("Qy", "Qy", "Youngest alluvium", "Holocene", "Silt.", 9, [1, 2, 3, 4],
-                  0.72, "baseline", False)
-    assert X.source_locator("abc", r, "m188_text.pdf") == {
-        "filereference_id": "abc", "member": "m188_text.pdf", "page": 9, "bbox": [1, 2, 3, 4],
-        "match_method": "baseline", "verified": False}
-    assert "member" not in X.source_locator("abc", r)
 
 
 # --------------------------------------------------------------------------
@@ -741,6 +1609,31 @@ def test_acceptance_ndgs_hickson():
     assert rep["legend_labels_without_entry"] == []
 
 
+# Michigan GS sheets (#39), hand-checked against the rendered legends.
+# Files: $DMU_TEST_PDF_DIR/mi/{Barry_SGM_25-04,Kent_SGM,OrangevilleQuad}.pdf
+MI_SHEETS = {
+    "Barry_SGM_25-04.pdf": ["Qaf", "Qal", "Qp", "Qt1", "Qt2", "Qt", "Ql1", "Ql2", "Qsg3", "Qsg2",
+                            "Qsg1", "Qf2", "Qflm", "Qfs", "Qiw", "Qsgdf", "Qe", "Qdmlm", "Qdlm",
+                            "Qdms", "Qds"],
+    "Kent_SGM.pdf": ["Qds", "Qdsr", "Qdlm", "Qdlmvr", "Qe", "Qfs", "Qflm", "Qsgk", "Qsge", "Qsgm",
+                     "Qsgcv", "Qsg", "Qlcs", "Qsgcc", "Qlr", "Qls", "Ql", "Qllc", "Qsggv2",
+                     "Qsggv1", "Qsd", "Qsgt", "Qt2", "Qt3", "Qt1", "Qalf", "Qal", "Qp", "Qaf"],
+    "OrangevilleQuad.pdf": ["Qdmlm", "Qp", "Qsg1", "Qsg2", "Qf2", "Qf1", "Ql1", "Ql2"],
+}
+
+
+@needs_pdfs
+@pytest.mark.parametrize("name", sorted(MI_SHEETS))
+def test_acceptance_michigan(name):
+    path = Path(PDF_DIR) / "mi" / name
+    if not path.exists():
+        pytest.skip(f"{path} not present")
+    rows, rep = X.extract_file(path, None, allow_ocr=False)
+    assert [r.unit_code_norm for r in rows] == MI_SHEETS[name]
+    assert rep["duplicates"] == []
+    assert all(r.description and r.page == 1 for r in rows)
+
+
 def test_pdf_members_extracts_pdfs_under_generated_names(tmp_path):
     import zipfile
     z = tmp_path / "Joes_Pond.zip"
@@ -804,3 +1697,41 @@ def test_acceptance_nps_gri_flfo():
     twm = next(r for r in rows if r.unit_code_norm == "Twm")
     assert twm.description.startswith("Rhyolitic welded tuff")
     assert twm.description.endswith("(McIntosh and others, 1992).")
+
+
+# NBMG pamphlets (#35), hand-checked against their bold DMU heads. Files:
+# $DMU_TEST_PDF_DIR/nbmg/<name>, the text PDFs of data.nbmg.unr.edu's
+# freedownloads/{m,of,b,fs}/<code>.zip.
+NBMG_PAMPHLETS = {
+    "m188_text.pdf": [
+        "Qy", "Qls", "Qc", "Qya", "Qmb", "Qoa", "Qg", "Qp", "Tj", "Tls", "Pk", "Pp", "Plc",
+        "IPe", "Dg", "DOd", "Oe", "OCm", "OCmi", "CZpmi", "Zmm", "Zmum", "Tmg", "Twg", "Thg",
+        "Trqd", "TKlg"],
+    "of2013-06_text.pdf": [
+        "Qdl", "Qa", "Qe", "Qoa1", "Qoag", "Qp", "Qoa2", "Tmcu", "Tmcl", "Tmcc", "Tb", "Ti",
+        "Trs", "Trc", "Thl", "Thr", "Kbr", "Kbo", "Kbw", "Kwt", "Ja", "Jmk", "TRc", "TRm",
+        "PMb", "Mm", "MDs", "Op", "Cn", "Cd", "Cbk"],
+    "of2025-05_text.pdf": [
+        "Qac", "Qam", "Qfm", "Qc", "Qt", "Ql", "Qta", "QTt", "QTfc", "Tb", "Tn", "Tref", "Tret",
+        "Tapf", "Tapt", "Tdr", "Tkc", "Tkgu", "Tkgl", "Tsc", "Trm", "Tdru", "Tcc", "Tnc", "Tbs",
+        "Tpm", "Thi", "Thm", "Tra", "Tvb", "Ts", "Ch", "Chm", "Chc", "Chs", "Chb", "Cc", "Cl",
+        "Cp", "Cz"],
+    # Reports with no DMU: in archetype C they give nothing.
+    "b092_text.pdf": [],
+    "fs020_text.pdf": [],
+}
+
+
+@needs_pdfs
+@pytest.mark.parametrize("name", sorted(NBMG_PAMPHLETS))
+def test_acceptance_nbmg(name):
+    path = Path(PDF_DIR) / "nbmg" / name
+    if not path.exists():
+        pytest.skip(f"{path} not present")
+    rows, rep = X.extract_file(path, None, allow_ocr=False)
+    assert [r.unit_code_norm for r in rows] == NBMG_PAMPHLETS[name]
+    assert all(r.description and r.page and len(r.bbox) == 4 for r in rows)
+    if name == "m188_text.pdf":
+        qy = rows[0]
+        assert (qy.name, qy.age_text) == ("Youngest alluvium (upper Holocene)", "upper Holocene")
+        assert qy.description.startswith("Unconsolidated silt, sand, and gravel")

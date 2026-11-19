@@ -41,7 +41,8 @@ The pamphlets broke the archetype-C (no code list) extractor in several ways, al
 | FGDC GeoAge glyphs extracted at a Private Use Area offset (U+E05F) or as control codes (`\x1f` Cambrian, `\x1e` Pennsylvanian; checked by rendering) | Mapped, so `\x1fpc` is `Cpc` and not `pc` |
 | Descriptions cut at column and page breaks, and by running headers and folios | Continue into the next column/page; drop lines repeated in the page margins |
 | OF 2025-02's Cambria font gives 55 pt line boxes, so rows come out of order | Line boxes at font size around the baseline |
-| Bulletin 92's 145-page report (no DMU section) gave 23 "units" from its index and references | In C mode a multi-page document needs a DMU heading; `run_dataset` writes nothing when the best sibling gives fewer than 3 units |
+| Bulletin 92's 145-page report (no DMU section) gave 23 "units" from its index and references | In C mode a document over 4 pages needs a DMU heading; `run_dataset` writes nothing when the best document gives fewer than 3 units (`no_legend`) |
+| A plate's box legend names as many units as the pamphlet describes (OF 2013-06: 31 each, 9 described) | In C mode `run_dataset` scores a document by units *with a description* |
 
 **Hand check (precision)** against the bold heads of three DMUs:
 
@@ -56,7 +57,7 @@ I read every extracted row of these three. Names and descriptions belong to thei
 - 480 rows have an `age_text`.
 - 4 codes are described twice (OF 2025-02's Op, Cn, Cd and Cpc, for the upper and the lower plate). `map_unit` keeps the first description of each, and the second goes to the review queue at confidence 0.5. So 489 extracted units make 485 rows.
 
-**Scans.** The tesseract fallback is new: when `ocrmypdf` isn't installed, `ocr_to_pdf` renders pages and runs `tesseract … pdf` itself, and map sheets are thresholded to black ink first. It reads the scanned plates' text well; M76's legend comes out as "Qha1 Alluvium 1. Gravel and sand, well vege-". But Tesseract's lines run across the legend columns, and map-face labels add false codes. The units it finds are real, but the descriptions bleed between entries, so OCR output isn't written. These 9 records need the column-aware or LLM-assisted step in #6. Run them with `--no-ocr` until then.
+**Scans.** OCR (`ocrmypdf`, `uv run --group ocr`) reads the scanned plates' text well once the map's colour fill is out of the way. M76's legend comes out as "Qha1 Alluvium 1. Gravel and sand, well vege-". But Tesseract's lines run across the legend columns, and map-face labels add false codes. In a 2026-11-19 trial the units it found were real, but the descriptions bled between entries, so no OCR output was written. These 9 records need the column-aware or LLM-assisted step in #6 (`--llm`). Run them with `--no-ocr` until then.
 
 ## Running it
 
