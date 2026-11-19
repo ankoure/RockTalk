@@ -761,10 +761,6 @@ def _fgdc_text_domains(text: str) -> dict[str, list[tuple[str, str | None]]]:
     return out
 
 
-def is_fgdc(text: str) -> bool:
-    return bool(_FGDC_MARKERS.search(text[:65536].encode("utf-8", errors="replace")))
-
-
 def parse_fgdc_domains(text: str) -> dict[str, list[tuple[str, str | None]]]:
     """``{attribute label: [(edomv, edomvd), ...]}`` from FGDC XML or text.
 

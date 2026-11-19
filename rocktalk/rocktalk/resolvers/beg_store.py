@@ -41,7 +41,6 @@ from rocktalk.resolvers.http import TIMEOUT, session
 
 
 HOST = "store.beg.utexas.edu"
-STORE_URL = f"https://{HOST}/"
 PRODUCT_URL = f"https://{HOST}/publications/open-file-map/ofm{{n:04d}}"
 
 # /publications/<series>/<code> or /product/<id>

@@ -1,7 +1,4 @@
-# Define here the models for your scraped items
-#
-# See documentation in:
-# https://docs.scrapy.org/en/latest/topics/items.html
+# Items the USGS spider yields (https://docs.scrapy.org/en/latest/topics/items.html).
 
 import scrapy
 
@@ -19,14 +16,3 @@ class NgmdbItem(scrapy.Item):
     downloads = scrapy.Field(default=[])
     external_links = scrapy.Field(default=[])
 
-
-class AZGSItem(scrapy.Item):
-    url = scrapy.Field()
-    authors = scrapy.Field(default=[])
-    citations = scrapy.Field(default=[])
-    descriptions = scrapy.Field(default=[])
-    rights = scrapy.Field(default=[])
-    series_report_numbers = scrapy.Field(default=[])
-    additional_links = scrapy.Field(default=[])
-    issue_dates = scrapy.Field(default=[])
-    datasets = scrapy.Field(default=[])

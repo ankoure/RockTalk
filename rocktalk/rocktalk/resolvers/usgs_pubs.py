@@ -573,11 +573,6 @@ class UsgsPubsResolver(Resolver):
             elif ltype in KEEP_LINK_TYPES and file_extension(url) and not _SKIP_NAMES_RE.search(url):
                 yield url, "file"
 
-    @staticmethod
-    def files_from_html(page_url, html):
-        """File links on an index page that stay inside its directory."""
-        return parse_page(page_url, html).files
-
     def _fetch_external(self, url, result):
         """Fetch an Index Page on another USGS host; record it as dead
         instead of raising when it's gone or redirects away."""

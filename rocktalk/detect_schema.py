@@ -582,7 +582,6 @@ _CONTACTS = named("contactsandfaults")
 CONTAINER_RANK = {"gdb": 5, "gpkg": 4, "pgeo": 4, "loose": 2, "e00": 1, "coverage": 1}
 
 LOOSE_VECTOR_EXTS = {".shp", ".geojson", ".json", ".kml", ".tab"}
-TABLE_EXTS = {".csv", ".dbf"}
 
 
 @dataclass
