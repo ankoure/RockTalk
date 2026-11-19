@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "RockTalk",
-    "description": "Geologic map data from the USGS National Geologic Map Database and state\ngeological surveys: the map polygons in a bounding box, and full-text search\nover map unit descriptions.\n\nCoordinates are EPSG:4326 longitude/latitude in degrees, and geometries are\nGeoJSON. Every endpoint except `/healthz` needs an API key in the\n`X-API-Key` header.\n",
+    "description": "Geologic map data from the USGS National Geologic Map Database and state\ngeological surveys: what the maps in a bounding box hold, the features at a\npoint, and full-text search over map unit descriptions.\n\nCoordinates are EPSG:4326 longitude/latitude in degrees, and geometries are\nGeoJSON. Every endpoint except `/healthz` needs an API key in the\n`X-API-Key` header.\n\nThe polygons themselves are served as vector tiles: a PMTiles archive at\n`/tiles/features.pmtiles`, read with HTTP range requests (and the same API\nkey). Its `geology` layer has every polygon with `dataset_id`, `unit_code`,\n`classification`, `geomaterial_key` (GeMS GeoMaterial hierarchy key),\n`age_min_ma` and `age_max_ma`; its `datasets` layer has each map's outline.\n",
     "version": "0.1.0"
   },
   "paths": {
@@ -11,8 +11,8 @@
         "tags": [
           "report"
         ],
-        "summary": "Map features in a bounding box",
-        "description": "Every feature, with its attributes and geometry, from each ingested\ndataset that has features intersecting the box.\n\nResponses carry full geometry and can run to tens of megabytes, so the\nserver caps the box's area (1,000 km² by default) and answers a 400\nabove it.",
+        "summary": "What the maps in a bounding box hold",
+        "description": "Each ingested dataset with features intersecting the box: how many,\nand which unit codes they carry, with the map unit each code belongs to.\n\nThe map draws the polygons from the vector tiles, so by default no\ngeometry is returned and the box can be state-sized (250,000 km² by\ndefault). Above the server's cap for the request, the answer is a 400.",
         "operationId": "report",
         "security": [
           {
@@ -87,6 +87,18 @@
               "title": "Classification"
             },
             "description": "Only datasets mapped as this kind of geology"
+          },
+          {
+            "name": "geometry",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Also return every feature in the box with its attributes and GeoJSON geometry. Responses can then run to tens of megabytes, so a much smaller area cap applies (1,000 km² by default).",
+              "default": false,
+              "title": "Geometry"
+            },
+            "description": "Also return every feature in the box with its attributes and GeoJSON geometry. Responses can then run to tens of megabytes, so a much smaller area cap applies (1,000 km² by default)."
           }
         ],
         "responses": {
@@ -112,6 +124,130 @@
           },
           "400": {
             "description": "Invalid bounding box, or one larger than the server's area cap",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/features/at": {
+      "get": {
+        "tags": [
+          "features"
+        ],
+        "summary": "The features at a point",
+        "description": "Each dataset's features that hold the point, with their source\nattributes and the map unit they belong to. This is what clicking the\nmap shows; the tiles carry no attributes.",
+        "operationId": "features_at",
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "lon",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "maximum": 180,
+              "minimum": -180,
+              "title": "Lon"
+            }
+          },
+          {
+            "name": "lat",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "maximum": 90,
+              "minimum": -90,
+              "title": "Lat"
+            }
+          },
+          {
+            "name": "dataset_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Only these datasets, answered in this order. Repeat the parameter for several. Without it, every dataset whose extent holds the point (the first 50).",
+              "default": [],
+              "title": "Dataset Id"
+            },
+            "description": "Only these datasets, answered in this order. Repeat the parameter for several. Without it, every dataset whose extent holds the point (the first 50)."
+          },
+          {
+            "name": "tolerance",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 0.01,
+              "minimum": 0,
+              "description": "Degrees. When no polygon of a dataset holds the point, the nearest one within this distance answers instead: the map's tiles are simplified, so a click near an edge can land just outside the real polygon.",
+              "default": 0,
+              "title": "Tolerance"
+            },
+            "description": "Degrees. When no polygon of a dataset holds the point, the nearest one within this distance answers instead: the map's tiles are simplified, so a click near an edge can land just outside the real polygon."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "description": "Most features per dataset",
+              "default": 5,
+              "title": "Limit"
+            },
+            "description": "Most features per dataset"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeaturesAt"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid dataset id",
             "content": {
               "application/json": {
                 "schema": {
@@ -590,6 +726,87 @@
         }
       }
     },
+    "/units/{unit_id}/extent": {
+      "get": {
+        "tags": [
+          "units"
+        ],
+        "summary": "The extent of a map unit's polygons",
+        "description": "The bounding box of the polygons `/units/{unit_id}/features` would\nreturn, and how many there are, without their geometry. The map zooms to\na unit with it.",
+        "operationId": "unit_extent",
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "unit_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "A unit `id` from `/units`",
+              "format": "uuid",
+              "title": "Unit Id"
+            },
+            "description": "A unit `id` from `/units`"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnitExtent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such unit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The unit's dataset has no features, or no way to tell their units apart",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/healthz": {
       "get": {
         "tags": [
@@ -742,6 +959,212 @@
         "title": "Error",
         "description": "What every 4xx except 422 returns."
       },
+      "FeatureHere": {
+        "properties": {
+          "dataset": {
+            "$ref": "#/components/schemas/ReportDatasetInfo"
+          },
+          "source_layer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Layer",
+            "description": "Layer the feature came from in the source data"
+          },
+          "unit_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Code",
+            "description": "`attrs[unit_column]`, as `/report` gives it"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeatureUnit"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The map unit the code belongs to; null when none has it"
+          },
+          "distance": {
+            "type": "number",
+            "title": "Distance",
+            "description": "Degrees from the point to the feature: 0 inside it"
+          },
+          "attrs": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Attrs",
+            "description": "The feature's attributes, as the source data has them"
+          }
+        },
+        "type": "object",
+        "required": [
+          "dataset",
+          "source_layer",
+          "unit_code",
+          "unit",
+          "distance",
+          "attrs"
+        ],
+        "title": "FeatureHere"
+      },
+      "FeatureUnit": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "unit_code_norm": {
+            "type": "string",
+            "title": "Unit Code Norm"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "full_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Name"
+          },
+          "age": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age",
+            "description": "Age as the source states it"
+          },
+          "geomaterial": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Geomaterial",
+            "description": "Lithology as the source states it"
+          },
+          "geomaterial_std": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Geomaterial Std",
+            "description": "The GeMS GeoMaterialDict term the unit's lithology was harmonised to"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "description_source": {
+            "type": "string",
+            "enum": [
+              "gems_dmu",
+              "lookup_table",
+              "attribute",
+              "fgdc_metadata",
+              "pdf_text",
+              "doc_text",
+              "pdf_ocr",
+              "llm_extracted",
+              "manual"
+            ],
+            "title": "Description Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "unit_code_norm",
+          "name",
+          "full_name",
+          "age",
+          "geomaterial",
+          "geomaterial_std",
+          "description",
+          "description_source"
+        ],
+        "title": "FeatureUnit",
+        "description": "The map unit a feature belongs to, with its best description."
+      },
+      "FeaturesAt": {
+        "properties": {
+          "lon": {
+            "type": "number",
+            "title": "Lon"
+          },
+          "lat": {
+            "type": "number",
+            "title": "Lat"
+          },
+          "tolerance": {
+            "type": "number",
+            "title": "Tolerance"
+          },
+          "features": {
+            "items": {
+              "$ref": "#/components/schemas/FeatureHere"
+            },
+            "type": "array",
+            "title": "Features",
+            "description": "Per dataset, the features that contain the point, or else the nearest within the tolerance. In the order of `dataset_id` when it is given."
+          }
+        },
+        "type": "object",
+        "required": [
+          "lon",
+          "lat",
+          "tolerance",
+          "features"
+        ],
+        "title": "FeaturesAt"
+      },
       "Geometry": {
         "properties": {
           "type": {
@@ -824,18 +1247,24 @@
             "title": "Bbox",
             "description": "minx, miny, maxx, maxy in EPSG:4326 degrees"
           },
+          "geometry": {
+            "type": "boolean",
+            "title": "Geometry",
+            "description": "Whether `features` were asked for"
+          },
           "datasets": {
             "items": {
               "$ref": "#/components/schemas/ReportDataset"
             },
             "type": "array",
             "title": "Datasets",
-            "description": "Datasets with at least one feature in the bbox. Order is not significant."
+            "description": "Datasets with at least one feature in the bbox, most features first"
           }
         },
         "type": "object",
         "required": [
           "bbox",
+          "geometry",
           "datasets"
         ],
         "title": "Report"
@@ -949,16 +1378,65 @@
             "title": "Unit Column",
             "description": "The attribute in `attrs` that holds each feature's map unit code"
           },
+          "extent": {
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array",
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Extent",
+            "description": "The whole dataset's extent, not just the part in the bbox"
+          },
+          "feature_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feature Count",
+            "description": "Features in the whole dataset"
+          },
           "feature_count_in_bbox": {
             "type": "integer",
             "title": "Feature Count In Bbox"
           },
-          "features": {
+          "units": {
             "items": {
-              "$ref": "#/components/schemas/ReportFeature"
+              "$ref": "#/components/schemas/ReportUnit"
             },
             "type": "array",
-            "title": "Features"
+            "title": "Units",
+            "description": "The unit codes of the features in the bbox, most features first. Empty when the dataset has no `unit_column`."
+          },
+          "features": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ReportFeature"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Features",
+            "description": "Only with `geometry=true`: every feature in the bbox, with geometry"
           }
         },
         "type": "object",
@@ -973,10 +1451,137 @@
           "classification",
           "source_url",
           "unit_column",
+          "extent",
+          "feature_count",
           "feature_count_in_bbox",
-          "features"
+          "units"
         ],
         "title": "ReportDataset"
+      },
+      "ReportDatasetInfo": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "authors": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Authors"
+          },
+          "publisher": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publisher"
+          },
+          "series": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series"
+          },
+          "publication_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publication Date",
+            "description": "As the source gives it: usually a year, sometimes a full date or free text"
+          },
+          "map_scale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Map Scale",
+            "description": "As the source gives it, e.g. `1:24,000`"
+          },
+          "classification": {
+            "type": "string",
+            "enum": [
+              "surficial",
+              "bedrock",
+              "mixed",
+              "other"
+            ],
+            "title": "Classification"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url",
+            "description": "The publication's page at its publisher"
+          },
+          "unit_column": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Column",
+            "description": "The attribute in `attrs` that holds each feature's map unit code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "authors",
+          "publisher",
+          "series",
+          "publication_date",
+          "map_scale",
+          "classification",
+          "source_url",
+          "unit_column"
+        ],
+        "title": "ReportDatasetInfo"
       },
       "ReportFeature": {
         "properties": {
@@ -1035,6 +1640,67 @@
           "geometry"
         ],
         "title": "ReportFeature"
+      },
+      "ReportUnit": {
+        "properties": {
+          "unit_code": {
+            "type": "string",
+            "title": "Unit Code",
+            "description": "The code as the features carry it in `unit_column`, trimmed, a whole number without `.0`. The map tiles' `unit_code` property holds the same."
+          },
+          "feature_count": {
+            "type": "integer",
+            "title": "Feature Count",
+            "description": "Features with this code that intersect the bbox"
+          },
+          "unit_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Id",
+            "description": "The map unit the code belongs to, as a `/units` id. Null when no unit in the dataset's description of map units has the code. A composite label (`Qal/Tb`) gives its first unit."
+          },
+          "unit_code_norm": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Code Norm",
+            "description": "That unit's normalised code"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "description": "That unit's name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "unit_code",
+          "feature_count",
+          "unit_id",
+          "unit_code_norm",
+          "name"
+        ],
+        "title": "ReportUnit",
+        "description": "One unit code among a dataset's features in the bbox."
       },
       "Unit": {
         "properties": {
@@ -1168,6 +1834,14 @@
             "title": "Has Features",
             "description": "Whether `/units/{unit_id}/features` returns any polygons for this unit"
           },
+          "feature_codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Feature Codes",
+            "description": "The codes the unit's polygons carry: its own, also queried (`Qal?`), composite labels that name it (`Qal/Tb`), another letter case. The map tiles' `unit_code` property holds the same values, so a style filter on `dataset_id` and these codes draws the unit."
+          },
           "feature_count": {
             "anyOf": [
               {
@@ -1199,11 +1873,73 @@
           "description_source",
           "extraction_confidence",
           "has_features",
+          "feature_codes",
           "feature_count",
           "dataset"
         ],
         "title": "Unit",
         "description": "A map unit from a dataset's description of map units, with the best\ndescription available for it."
+      },
+      "UnitExtent": {
+        "properties": {
+          "unit_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Unit Id"
+          },
+          "dataset_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Dataset Id"
+          },
+          "unit_code": {
+            "type": "string",
+            "title": "Unit Code"
+          },
+          "feature_count": {
+            "type": "integer",
+            "title": "Feature Count",
+            "description": "Polygons carrying the unit's codes"
+          },
+          "bbox": {
+            "anyOf": [
+              {
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array",
+                "maxItems": 4,
+                "minItems": 4,
+                "description": "minx, miny, maxx, maxy in EPSG:4326 degrees"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bbox",
+            "description": "Their extent; null when there are none"
+          }
+        },
+        "type": "object",
+        "required": [
+          "unit_id",
+          "dataset_id",
+          "unit_code",
+          "feature_count",
+          "bbox"
+        ],
+        "title": "UnitExtent"
       },
       "UnitFeature": {
         "properties": {
@@ -1438,6 +2174,10 @@
     {
       "name": "report",
       "description": "Map features in a bounding box"
+    },
+    {
+      "name": "features",
+      "description": "The features at a point"
     },
     {
       "name": "units",

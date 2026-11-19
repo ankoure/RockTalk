@@ -14,7 +14,8 @@ import pytest
 from api.search import (
     EARTH_RADIUS_KM, HEADLINE_OPTIONS, HL_START, HL_STOP, SYNONYM_GROUP_SQL,
     SYNONYM_GROUPS, SYNONYM_TOKEN_SQL, FeatureCode, UnitFeatures, UnitSearch,
-    _synonym_rule_sql, bbox_area_km2, build_features_sql, build_units_sql,
+    _synonym_rule_sql, bbox_area_km2, build_features_sql, build_units_sql, code_units,
+    group_code_units, units_of_code,
     group_feature_codes, json_path, locate_unit_features, match_feature_codes,
     parse_bbox, snippet_html,
 )
@@ -313,3 +314,27 @@ def test_features_sql_filters_attrs_by_raw_codes(tmp_path):
     assert xs(["Tb", "Qal/Tb"]) == [4, 6]
     assert xs(["12"]) == [7]  # stored as JSON 12.0, recorded as code '12'
     assert len(xs(["Qal"], limit=1)) == 1
+
+
+# ---------------------------------------------- code -> unit, for labelling
+
+def test_code_units_turns_the_match_around():
+    got = code_units(["Qal", "Tb", "TB"], [
+        fc("Qal?", "Qal"), fc("QAL"), fc("tb"), fc("Tb/Qal", components=["Tb", "Qal"]), fc("Zz")])
+    # A composite names its units in label order; ambiguous and unknown codes are left out.
+    assert got == {"Qal?": ["Qal"], "QAL": ["Qal"], "Tb/Qal": ["Tb", "Qal"]}
+
+
+def test_group_code_units_and_fallback():
+    feature_rows = [{"dataset_id": "d1", "unit_code_raw": "Qal?", "unit_code_norm": "Qal",
+                     "components": None, "n_features": 3, "unit_column": "MapUnit"}]
+    unit_rows = [{"dataset_id": "d1", "unit_code_norm": "Qal"},
+                 {"dataset_id": "d2", "unit_code_norm": "Tb"}]
+    by = group_code_units(feature_rows, unit_rows)
+    assert by == {"d1": {"Qal?": ["Qal"]}}
+    assert units_of_code(by, "d1", "Qal?", {"Qal"}) == ["Qal"]
+    assert units_of_code(by, "d1", "Qal", {"Qal"}) == []      # recorded codes are complete
+    # d2's feature codes aren't recorded: a code names the unit with that code.
+    assert units_of_code(by, "d2", "Tb", {"Tb"}) == ["Tb"]
+    assert units_of_code(by, "d2", "Tx", {"Tb"}) == []
+    assert units_of_code(by, "d2", None, {"Tb"}) == []

@@ -190,8 +190,39 @@ A dry run (local copies, read-only, `--no-ocr`, `map_unit_best` ordered as in mi
 - [ ] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/019_map_unit_doc_text.sql` (`doc_text` description source for Word units documents, #29; fresh DBs get it from `schema.sql`). Then run `csd_units.py --all` as in `docs/sources/nebraska_csd.md`.
 - [ ] `uv run python rocktalk/api_keys.py create "laptop"` for an API key (printed once). Every data endpoint wants it in the `X-API-Key` header
 - [ ] `uv run uvicorn rocktalk.api.main:app --reload` (from the repo root)
-- [ ] `curl -H "X-API-Key: $KEY" 'http://localhost:8000/report?minx=-111.95&miny=33.40&maxx=-111.85&maxy=33.49'` — expect non-empty datasets over Phoenix. Boxes over `REPORT_MAX_AREA_KM2` (1,000 km²) get a 400
-- [ ] Open `/map`, enter the key when it asks, draw a bbox, confirm datasets list renders and result geometries appear on the map
+- [ ] `curl -H "X-API-Key: $KEY" 'http://localhost:8000/report?minx=-111.95&miny=33.40&maxx=-111.85&maxy=33.49'` — expect non-empty datasets over Phoenix, with feature counts and unit codes but no geometry. Boxes over `REPORT_SUMMARY_MAX_AREA_KM2` (250,000 km²) get a 400; with `&geometry=true` the features come back too, and the cap is `REPORT_MAX_AREA_KM2` (1,000 km²)
+- [ ] Open `/map`, enter the key when it asks: geology draws from the tiles (below). Draw a bbox and confirm the datasets list renders and its maps stand out; click a polygon for its unit and attributes
+
+### Map tiles and sorted parquets (#101)
+
+The map draws every polygon from one PMTiles archive instead of GeoJSON from the API, and the API answers questions about them: `/report` returns counts and unit codes, `/features/at` the attributes under a click, `/units/{id}/extent` where to zoom. Highlighting a unit or a report's datasets is a style filter on the tiles' `dataset_id` and `unit_code`.
+
+- [x] Sort the existing feature parquets once: `uv run python rocktalk/sort_feature_parquets.py --dry-run`, then without `--dry-run`. Done on the live bucket 2026-11-19: 1,542 parquets, 6.10 GB → 5.75 GB, 2,130 row groups, 8 minutes, no conflicts. It rewrites each parquet Hilbert-sorted, with a `bbox` covering column and ~8 MB row groups (`rocktalk/feature_parquet.py`), checks the rows are the same, and uploads it only if the object hasn't changed since it was read (S3 `If-Match`). Parquets that already have the column are skipped, so re-run it after a branch with the old ingester re-ingests anything. `ingest_features.py` writes the new layout itself. The API reads both layouts: a file without the column is found on the first query that names it and read without the row-group filter
+- [ ] Install tippecanoe, a system binary rather than a Python dependency: `apt install tippecanoe` (Ubuntu 24.04+; 2.49 was used here) or build github.com/felt/tippecanoe
+- [x] Build and upload the tiles: `uv run python rocktalk/build_tiles.py --cache-dir ~/.cache/rocktalk-parquet --upload` (first build uploaded 2026-11-19). It reads every ingested dataset's parquet from S3 and its map units from Postgres, writes GeoJSONSeq, runs tippecanoe, and uploads `s3://$BUCKET_NAME/tiles/features.pmtiles`, which the API proxies at `/tiles/features.pmtiles`. `--cache-dir` keeps the parquets between builds, downloading only those whose ETag changed. Try `--bbox -73.6,41.2,-69.9,42.9 --out ma.pmtiles` first (13 datasets, 233k polygons, 4 minutes, 346 MB); serve a local build with `TILES_PATH=ma.pmtiles uv run uvicorn rocktalk.api.main:app`
+- [ ] Rebuild after each ingest batch and after `harmonize_units.py` runs (the colours come from it). Every build is a full one; the corpus only grows
+- [x] The instance role needs `s3:GetObject` on `tiles/*` (`terraform/iam.tf`): applied 2026-11-19 (state serial 34)
+Measured on 2026-11-19 (32-core workstation, parquets already in `--cache-dir`):
+
+| | |
+|---|---|
+| Input | 1,542 ingested datasets, 1,505 with polygons; 3,081,669 polygons, 44,921 distinct unit codes |
+| Reading parquets and units, writing GeoJSONSeq | 93 s (12 parallel reads); 18.6 GB of GeoJSONSeq on scratch disk. A cold cache downloads the 5.75 GB of parquets first |
+| tippecanoe | 28.5 min (1,710 s); the build peaked at 19.5 GB RSS |
+| Total | 30 min |
+| Output | `features.pmtiles`, 1,205 MB; about 600,000 tiles to z12 (447,000 at z12) |
+| Largest tiles | 486 KB, under tippecanoe's 500 KB limit. Only 20 tiles pass 400 KB: low zooms over the national compilations, northeastern Minnesota (the Lake and Cook County atlases), and the misplaced Hennepin/Brown County cross sections below |
+| Upload | 12 s |
+| Colour coverage | 983,300 polygons (32%) have a GeoMaterial key and 958,944 (31%) an age: only 544 of the 1,259 datasets with map units have been through `harmonize_units.py`. The map draws the rest in one grey, with their unit boundaries, until a harmonize run and a rebuild. 2,061,270 polygons (67%) have a unit code |
+
+Found while checking the tiles: the Hennepin and Brown County atlas `[Part A]` datasets (`881df59e…`, `bf4cacfa…`) hold cross-section lithology polygons (`lixpy_cwi`, `lixpy_xslns`), drawn in section coordinates, so they land within 0.03° of the equator at -97.5°. Hennepin's are 193k polygons. Both are on #142's re-ingest list, which replaces them with map layers; rebuild the tiles after that run. 6 ingested US datasets have extents reaching south of 15°N, worth the same check.
+
+Answers to #101's open questions:
+
+- **Overlapping datasets.** Per-scale minzooms are enough so far. On Massachusetts (the statewide 1:24k map under 1:1M and 1:5M compilations) the largest tile is 484 KB at z3–z4 and 304 KB at z10, under tippecanoe's 500 KB limit, with `--coalesce-smallest-as-needed` as the fallback. No separate surficial/bedrock layers were needed.
+- **The California State Waters sediment-thickness model** (925,882 polygons) is no longer ingested: #87's layer selection skips it (`status = 'skipped'`).
+- **Serving.** The bucket stays private. The API proxies range requests to S3 behind the API key (`rocktalk/api/tiles.py`), so no CloudFront or public bucket is needed. Same origin, so no CORS either.
+- **Property set.** The tiles carry `geomaterial_key` and the age interval, so the map can colour by lithology or age. That ties a rebuild to harmonize runs, which a full rebuild handles.
 - [ ] **Performance target**: 10km × 10km dense bbox, <2s cold / <1s warm. If not met:
   - Check DuckDB query plan — is it scanning all parquets or just candidates?
   - Consider partitioning parquets by state or H3 cell
@@ -206,7 +237,7 @@ A dry run (local copies, read-only, `--no-ocr`, `map_unit_best` ordered as in mi
 ## 8. Open decisions (from plan §"Open decisions")
 
 - [x] Deployment target for the API: Docker on an EC2 instance in us-east-1, the same region as Crunchy Bridge and the bucket, behind Caddy, at rocktalk.gtfscast.com. `terraform/` creates the AWS side, and `deploy-api.yml` deploys on push to `main`. Runbook: `docs/deploy.md`
-- [ ] Whether `/report` should truncate large `attrs` blobs and expose them via a per-feature detail endpoint (currently returns everything)
+- [x] Whether `/report` should truncate large `attrs` blobs and expose them via a per-feature detail endpoint: since #101 `/report` returns counts and unit codes unless `geometry=true`, and `/features/at` returns one point's features with their `attrs`
 - [ ] Whether to eventually split `dataset` into one-row-per-layer (deferred; current schema supports it via `source_layer` column + partial unique index). Until then a publication with both a surficial and a bedrock map (County Atlas Part A) gets its surficial layer (#87)
 
 ## 9. Things deliberately skipped
@@ -214,4 +245,4 @@ A dry run (local copies, read-only, `--no-ocr`, `map_unit_best` ordered as in mi
 - **Thin test suite.** Only the link resolvers are covered (`uv run pytest`, offline). Add coverage for the rest once shapes stabilize.
 - **No CI.** Fine for now; revisit before more than one person is committing.
 - **No per-key usage tracking or quotas.** API keys (`rocktalk/api_keys.py`, `docs/deploy.md`) gate every data endpoint, but nothing records which key made a request.
-- **No rate limiting / caching on `/report`.** It rejects boxes over `REPORT_MAX_AREA_KM2` (1,000 km² by default), but a box under the cap over dense data can still be 70 MB (#101).
+- **No rate limiting / caching on `/report`.** Without geometry it answers state-sized boxes with counts (25 KB over Massachusetts). With `geometry=true` it rejects boxes over `REPORT_MAX_AREA_KM2` (1,000 km² by default), but a box under that cap over dense data can still be 70 MB.

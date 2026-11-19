@@ -13,7 +13,12 @@ SELECT id::text AS id, s3_feature_key, unit_column,
    AND bbox_miny <= :maxy
    AND bbox_maxy >= :miny
    {classification_clause}
+   {dataset_clause}
 """
+
+# Optional CATALOG_SQL filters.
+CLASSIFICATION_CLAUSE = "AND classification = :classification"
+DATASET_CLAUSE = "AND id = ANY(CAST(:dataset_ids AS uuid[]))"
 
 # Per-dataset unit-code join coverage (#7). {where} is "" or a dataset filter.
 COVERAGE_SQL = """
