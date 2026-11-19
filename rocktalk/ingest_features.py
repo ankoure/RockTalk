@@ -933,7 +933,7 @@ def local_units(res: IngestResult) -> list[dict]:
     rows += [(u, sc.description_source) for sc in res.sidecars or [] for u in sc.units]
 
     def rank(row):
-        return (not (row[0].get("description") or "").strip(),
+        return (not row[0].get("description"),     # octet_length(description) = 0
                 _SOURCE_RANK.get(_unit_source(row[0], fam, row[1]), len(_SOURCE_RANK)))
     return [u for u, _ in sorted(rows, key=rank)]  # stable: source order kept
 
