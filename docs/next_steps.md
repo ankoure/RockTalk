@@ -21,6 +21,7 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 - [ ] `uv run python rocktalk/match_usgs_pubs.py` to link the 15 USGS records that have no NGMDB link to their Pubs Warehouse record, by series number with a title check (#14). Run it before `resolve_links.py`. The USGS runbook, including `resolve_links.py --rerun-resolver usgs_pubs` and the `--publisher` worker runs, is in `docs/sources/usgs_pubs.md`.
 - [ ] `uv run python rocktalk/resolve_links.py` to turn outbound links into `filereference` rows (`status='pending'`). The spider no longer writes `filereference` itself, so this is required.
 - [ ] `uv run python rocktalk/download_worker.py` to pull archives into S3 (`filereference.status='downloaded'`)
+  - `--ngmdb-id ID …` limits a run to the files of those records (one source issue at a time); `ingest_features.py` takes the same option
 
 ## 3. Catalog backfill (step 2)
 
@@ -83,6 +84,7 @@ All 69 FGS records have downloaded files via `match_fgs_catalog.py`. Only Map Se
 - [ ] `uv run python rocktalk/tag_unit_columns.py` (auto pass)
 - [ ] `uv run python rocktalk/tag_unit_columns.py --review` for ambiguous and rejected rows
 - [ ] Spot-check: pick 5 datasets, confirm `unit_column` value is actually the map unit label
+- [ ] Kansas GS (#32): once the DASC historical county geology datasets are ingested and tagged (`Areal_Geol`/`Areal_Geog`), run `uv run python rocktalk/kgs_legend.py --all`. It reads the KGS sheet legends into `map_unit`. Run order and results: `docs/sources/kansas_gs.md`
 
 ### Unit join coverage (#7)
 
@@ -143,6 +145,18 @@ A dry run (local copies, read-only, `--no-ocr`, `map_unit_best` ordered as in mi
   ```
 - [ ] `uv run python rocktalk/unit_coverage.py --unmatched`, then report on #26
 
+### Descriptions from PDFs and scans (#6)
+
+`rocktalk/extract_pdf_dmu.py` reads the map-sheet legend or pamphlet DMU of datasets whose descriptions exist only in a PDF or a scan (archetypes B and C) and writes `map_unit` rows with `description_source` `pdf_text`, `pdf_ocr` or `llm_extracted`, and `source_locator` = `{filereference_id, page, bbox, match_method, verified}`. Codes are checked against the dataset's feature codes (B) or kept unverified (C). Rows below 0.7 confidence are written and also appended to `review/pdf_dmu_queue.csv`.
+
+- [ ] OCR needs the `tesseract` binary (`apt install tesseract-ocr`) and the `ocr` dependency group, so run the commands below with `uv run --group ocr`. Without `ocrmypdf` the run stops at once; `--no-ocr` runs anyway and logs datasets whose only documents are scans as `needs_ocr`, which the next run retries.
+- [ ] Dry run on a few datasets first: `uv run --group ocr python rocktalk/extract_pdf_dmu.py --all --limit 20 --dry-run`. It prints per-dataset coverage and writes nothing.
+- [ ] Full run, rules only: `uv run --group ocr python rocktalk/extract_pdf_dmu.py --all`. Candidates are datasets with a downloaded PDF/image sibling and no description from GeMS, lookup tables, attributes or metadata (`--include-described` adds those). Each dataset is logged to `review/pdf_dmu_runs.jsonl`, and a rerun skips logged datasets (`--redo` to redo them), so a stopped run resumes. Errors and `needs_ocr` datasets are retried, and an `--llm` run also retries datasets that an earlier rules-only run (or one out of LLM budget) left under the LLM thresholds. Per dataset it tries up to `--max-docs 5` siblings (pamphlet/text/plate names first, skipping files over `--max-mb 200`) and keeps the one that matches the most codes.
+- [ ] Optional LLM pass for layouts the rules miss: add `--llm auto --llm-backend claude-code` (or `api`). `auto` asks only when the rules leave the best document under 90% code coverage (B) or under 3 units (C), with one request per dataset, on its best document. The model gets the lines with their boxes and returns line ids, so descriptions are verbatim PDF text. Codes outside the feature set are rejected, and codes it inferred because the legend box was unreadable land in the review queue. `--llm-max-usd` (default 5) caps the run's spend; the run output reports `llm_usd`.
+- [ ] Single files: `uv run --group ocr python rocktalk/extract_pdf_dmu.py sheet.pdf --gis Jolly.gdb --layer Jolly_Geology --code-col Formation_Symbol --name-col Formation_Name --out units.json`.
+- Acceptance checks against the issue's test PDFs: `DMU_TEST_PDF_DIR=<dir> uv run pytest tests/test_extract_pdf_dmu.py` (layout in the test file).
+- [ ] After the run: `harmonize_units.py run` picks up the new rows, and `unit_coverage.py` shows the description rate going up.
+
 ### Lithology and age harmonisation (issue #12)
 
 `rocktalk/harmonize_units.py` gives every `map_unit` row a GeMS GeoMaterial term (`geomaterial_std`) and an age interval in Ma (`age_max_ma` / `age_min_ma` plus the interval names). Each value records its method (`source|rule|llm|manual`), a 0–1 score, and the evidence that decided it. The source columns (`geomaterial`, `age_text`) are left as ingested.
@@ -174,6 +188,7 @@ A dry run (local copies, read-only, `--no-ocr`, `map_unit_best` ordered as in mi
 ## 6. API + map (steps 7–8)
 
 - [ ] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/016_api_key.sql` (`api_key`; fresh DBs get it from `schema.sql`)
+- [ ] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/019_map_unit_doc_text.sql` (`doc_text` description source for Word units documents, #29; fresh DBs get it from `schema.sql`). Then run `csd_units.py --all` as in `docs/sources/nebraska_csd.md`.
 - [ ] `uv run python rocktalk/api_keys.py create "laptop"` for an API key (printed once). Every data endpoint wants it in the `X-API-Key` header
 - [ ] `uv run uvicorn rocktalk.api.main:app --reload` (from the repo root)
 - [ ] `curl -H "X-API-Key: $KEY" 'http://localhost:8000/report?minx=-111.95&miny=33.40&maxx=-111.85&maxy=33.49'` — expect non-empty datasets over Phoenix. Boxes over `REPORT_MAX_AREA_KM2` (1,000 km²) get a 400
