@@ -22,8 +22,12 @@ stored in archive_member with source='remote', so sidecar unit
 descriptions inside it can be found without the download (#5). Set
 REMOTE_MANIFEST=0 to turn that off. `remote_zip.py URL --sidecars --out DIR`
 fetches just those members.
+
+`--url-regex REGEX` only claims rows whose URL matches (PostgreSQL `~*`),
+e.g. one publisher's files while another source's queue stays pending.
 """
 
+import argparse
 import hashlib
 import logging
 import os
@@ -156,7 +160,7 @@ def _upload(s3, bucket, key, path):
     s3.upload_file(path, bucket, key)
 
 
-def _claim_next(conn):
+def _claim_next(conn, url_regex=None):
     row = conn.execute(
         text("""
             UPDATE filereference
@@ -165,12 +169,14 @@ def _claim_next(conn):
              WHERE id = (
                  SELECT id FROM filereference
                   WHERE status = 'pending'
+                    AND (CAST(:url_regex AS TEXT) IS NULL OR url ~* CAST(:url_regex AS TEXT))
                   ORDER BY created_at
                   FOR UPDATE SKIP LOCKED
                   LIMIT 1
              )
          RETURNING id, url, source_page_id, attempts, file_type
-        """)
+        """),
+        {"url_regex": url_regex},
     ).fetchone()
     return row
 
@@ -375,9 +381,9 @@ def _handle_arcgis(engine, s3, bucket, row_id, url, page_id, attempts):
             pass
 
 
-def process_one(engine, s3, bucket):
+def process_one(engine, s3, bucket, url_regex=None):
     with engine.begin() as conn:
-        claim = _claim_next(conn)
+        claim = _claim_next(conn, url_regex)
     if not claim:
         return False
 
@@ -424,6 +430,11 @@ def process_one(engine, s3, bucket):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--url-regex", metavar="REGEX",
+                        help="only download files whose URL matches REGEX (case-insensitive)")
+    args = parser.parse_args()
+
     connection = os.getenv("CONNECTION_STRING")
     bucket = os.getenv("BUCKET_NAME")
     profile = os.getenv("AWS_PROFILE")
@@ -435,7 +446,7 @@ def main():
     engine = create_engine(connection)
 
     processed = 0
-    while process_one(engine, s3, bucket):
+    while process_one(engine, s3, bucket, url_regex=args.url_regex):
         processed += 1
     log.info("done. processed=%d", processed)
 
