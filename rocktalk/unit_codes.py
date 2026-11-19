@@ -17,14 +17,22 @@ compare equal across all of them:
   ``feature_unit_match`` view, migration 012).
 - Composite labels (``Qal/Tb``, ``Qal+Qc``, ``Qa-Qc``) keep the whole label as
   the norm and list their parts in ``components``; the coverage join counts a
-  match if the whole label or any part matches.
+  match if the whole label or any part matches. Overlay labels are composites
+  too: ``Q on Ce`` (a Quaternary veneer on Ce) and ``water CZl`` (water over
+  CZl), as Maryland GS coverages label them, list ``Q``/``Ce`` and
+  ``water``/``CZl``.
 
 FGDC GeoAge font: text typed in that font stores ASCII punctuation that the
 font draws as an age symbol (``^`` is the Triassic symbol). Pass
 ``font_map=GEOAGE_FONT_MAP`` for text known to be in that font, i.e. PDF spans
-whose font is GeoAge (#6) and attribute columns typed in it. It is never
-applied by default because ``/`` and ``-`` are composite separators in
-ordinary text.
+whose font is GeoAge (#6) and attribute columns typed in it. The whole map is
+never applied by default because ``/`` and ``-`` are composite separators in
+ordinary text. A period glyph that *starts* a code is mapped by default,
+though: ``^ * _ = |`` before a letter (``*a`` -> ``IPa``, ``_cu`` -> ``Ccu``).
+No unit code starts with that punctuation, and attribute columns copied from
+GeoAge-typed labels are common (Maryland GS ``MapUnitAbbrev``, ``ANNO_LABEL``).
+:func:`font_glyph_map` picks the map for a PDF font, including Maryland GS's
+``AGES`` font, where ``\\`` is the Cambrian symbol too.
 
 Run ``python rocktalk/unit_codes.py 'Qal?' 'Q₁/Tb'`` to see how codes normalise.
 """
@@ -55,11 +63,38 @@ GEOAGE_FONT_MAP: dict[str, str] = {
     "<": "Pt",   # Proterozoic
 }
 
+# Period glyphs mapped at the start of a code (or of a composite's part) by
+# default. Bracket glyphs ('{', '}', '<') and ':' are left out: they
+# enclose or separate codes in ordinary text.
+_LEADING_GLYPHS = {ch: GEOAGE_FONT_MAP[ch] for ch in "^*_=|"}
+_LEADING_GLYPH_RE = re.compile(r"(?:^|(?<=[\s/+&,\-–—]))([\^*_=|])(?=[A-Za-z])")
+
+# PDF fonts whose ASCII stands for age symbols. GeoAge is the FGDC font;
+# 'AGES' (AAAGESLight) is Maryland GS's, with GeoAge's keyboard map plus
+# '\' for Cambrian ('\h' is Ch, Harpers Formation, in the MGS Middletown
+# geologic text). A subset prefix ('ABCDEF+AAAGESLight') is allowed.
+GEOAGE_FONT_RE = re.compile(r"geoage|geoafa", re.I)
+AGES_FONT_RE = re.compile(r"(?:^|\+)a*ages", re.I)
+AGES_FONT_MAP: dict[str, str] = {**GEOAGE_FONT_MAP, "\\": "C"}
+
+
+def font_glyph_map(font: str) -> dict[str, str] | None:
+    """Glyph map for text in PDF font ``font``, or None for ordinary fonts."""
+    if GEOAGE_FONT_RE.search(font or ""):
+        return GEOAGE_FONT_MAP
+    if AGES_FONT_RE.search(font or ""):
+        return AGES_FONT_MAP
+    return None
+
 # Unicode age letters and prime-like marks seen in ordinary fonts.
 _CHAR_MAP: dict[str, str] = {
     "Ꞓ": "C",    # Ꞓ  C with bar (Cambrian; pꞒ = Precambrian)
     "ꞓ": "c",    # ꞓ
     "Ʀ": "TR",   # Ʀ  (Triassic)
+    # KGS DASC historical county geology shapefiles store the Pennsylvanian
+    # symbol as byte 0x99 ("\x99dl" = IPdl); read as cp1252 it is "™".
+    "\x99": "IP",
+    "™": "IP",
     "′": "'",    # ′ prime
     "’": "'",    # ’
     "‘": "'",    # ‘
@@ -83,6 +118,11 @@ _DQUOTES = "\"“”"
 _SPLIT_RE = re.compile(r"\s*[/+&,]\s*")
 _DASH_RE = re.compile(r"\s*[-–—]\s*")
 _CODEISH = re.compile(r"[A-Za-z]\S+")
+# Overlay labels: 'Q on Ce' (Quaternary veneer on Ce), 'water CZl' (water
+# over CZl). Both sides must look like codes (capital first), so prose such
+# as 'water bodies' or 'deposits on terraces' stays whole.
+_OVERLAY_RE = re.compile(
+    r"^(?:(?P<top>[A-Z][A-Za-z0-9']*)\s+on|(?P<water>(?i:water)))\s+(?P<base>[A-Z][A-Za-z0-9']*)$")
 
 
 @dataclass(frozen=True)
@@ -153,12 +193,17 @@ def parse_unit_code(raw, *, font_map: dict[str, str] | None = None) -> UnitCode 
         s = _strip_enclosing(s)
     if not s:
         return None
+    s = _LEADING_GLYPH_RE.sub(lambda m: _LEADING_GLYPHS[m.group(1)], s)
 
     parts = []
     for p in (_strip_enclosing(x) for x in _SPLIT_RE.split(s)):
         sub = [q for q in _DASH_RE.split(p) if q]
         parts.extend(sub if len(sub) > 1 and all(_CODEISH.fullmatch(q) for q in sub) else [p])
     parts = [p for p in parts if p]
+    if len(parts) == 1:
+        m = _OVERLAY_RE.match(parts[0])
+        if m:
+            parts = [m["top"] or m["water"], m["base"]]
     components = tuple(dict.fromkeys(parts)) if len(parts) > 1 else ()
     return UnitCode(raw=raw_s, norm=s, fold=fold_unit_code(s),
                     queried=queried, components=components)

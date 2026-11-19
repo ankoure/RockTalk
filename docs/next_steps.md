@@ -18,8 +18,10 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 - [ ] `cd rocktalk && uv run python run_spiders.py` to refill `page`, `link`, `metadata`
 - [ ] `uv run python rocktalk/match_mdeq_catalog.py` to link the 4 MDEQ records that only point at the shared Open-File Reports listing (OF-320–323) to their own publication posts (#37). Run before `resolve_links.py`.
 - [ ] `uv run python rocktalk/match_fgs_catalog.py` to link the 69 Florida Geological Survey records (67 share a floridadep.gov login wall) to their files on `publicfiles.dep.state.fl.us` by series number, plus the MS146 ArcGIS layer (#25). Run before `resolve_links.py`.
+- [ ] `uv run python rocktalk/match_usgs_pubs.py` to link the 15 USGS records that have no NGMDB link to their Pubs Warehouse record, by series number with a title check (#14). Run it before `resolve_links.py`. The USGS runbook, including `resolve_links.py --rerun-resolver usgs_pubs` and the `--publisher` worker runs, is in `docs/sources/usgs_pubs.md`.
 - [ ] `uv run python rocktalk/resolve_links.py` to turn outbound links into `filereference` rows (`status='pending'`). The spider no longer writes `filereference` itself, so this is required.
 - [ ] `uv run python rocktalk/download_worker.py` to pull archives into S3 (`filereference.status='downloaded'`)
+  - `--ngmdb-id ID …` limits a run to the files of those records (one source issue at a time); `ingest_features.py` takes the same option
 
 ## 3. Catalog backfill (step 2)
 
@@ -49,7 +51,26 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 - [ ] Investigate the `failed` pile — patterns likely fall into: missing CRS, corrupt zips, exotic formats, oversized files, and timeouts (`last_error` starting `timeout:`: reading the files took longer than `--timeout`, 10 min by default). Decide per-bucket whether to fix code or leave skipped.
 - [ ] Re-ingest datasets that got a reference or point/line layer before #87 (County Atlas PLS grids, QDI/CWI points, cross sections, lakes, annotation; Indiana PLSS grids; e00 `ARC`/`LAB`): reset them to `status='pending', attempts=0`. A successful re-ingest replaces the dataset's ingester-sourced `map_unit` rows, `feature_unit_codes` and a `unit_column` the new layer lacks; a dataset that now has no polygon layer goes to `skipped`
 
+- [ ] Re-ingest the 49 Oklahoma GS OGQ datasets that ship one shapefile per map unit (#24). Before the change each kept only its largest layer, so it had one unit and no `unit_column`. Reset them to `status='pending', attempts=0`: `UPDATE dataset SET status = 'pending', attempts = 0 WHERE publisher = 'Oklahoma Geological Survey' AND status = 'ingested' AND schema_family IS NULL AND unit_column IS NULL;`. Afterwards each has `unit_column = 'MapUnit'` and `feature_unit_codes` for every unit.
+
 Layer selection without a detected schema family (#87): only polygon layers qualify, reference layers (PLS grids, well data, cross sections, link hotspots, annotation, labels, and cultural/hydrographic layers without a geology name) are never chosen, and the layer name ranks ahead of the container kind: surficial geology > other geology / aquifer units > generic polygon > anything else (derived maps such as depth to bedrock, bedrock topography and sand models count as "anything else"). Then gdb > gpkg > loose shapefiles > e00, then polygon count.
+
+One polygon layer per map unit (#24, `detect_schema.unit_layers()`): a group whose polygon layers are mostly named like unit symbols (`Qal.shp`, `Qtg1.shp`, `Pgr_polygon.shp`, `af.shp`) is read as one map-unit layer. It needs at least 3 capitalised names, layers with no unit attribute of their own, and no polygon layer named like a geologic map. Each feature takes its layer's name, without a `_polygon` suffix, as its `MapUnit`, keeps its layer name as `source_layer`, and the dataset's `unit_column` is `MapUnit`. `Water` counts as a unit; point and line layers, and polygons named for something else (`Map_Extent`, `Tailings`, `Large_Collapse`), are left out.
+
+### Florida Geological Survey statewide map (#25)
+
+All 69 FGS records have downloaded files via `match_fgs_catalog.py`. Only Map Series 146 (NGMDB 54101, the 2001 state geologic map) has GIS: the ArcGIS layer `FGS_PUBLIC/MapServer/6`, 37 polygons. Its first export failed with HTTP 500 because the server cannot build all 37 full-resolution polygons in one query. `export_layer_geojson` now halves a page on 5xx or a timeout. The other 68 records (county maps OFMS 3–68 and RI 123) are archetype C. Their PDFs are vector drawings with no text layer, so their unit text would need OCR (#6).
+
+- [ ] Re-queue the layer and the dataset. The download and ingest workers then pick them up with the rest of their queues:
+  ```sql
+  UPDATE filereference SET status = 'pending', attempts = 0, failure_status = NULL, last_error = NULL
+   WHERE url = 'https://ca.dep.state.fl.us/arcgis/rest/services/OpenData/FGS_PUBLIC/MapServer/6';
+  UPDATE dataset SET status = 'pending', attempts = 0, last_error = NULL
+   WHERE source_url = 'https://ngmdb.usgs.gov/Prodesc/proddesc_54101.htm';
+  ```
+- [ ] `download_worker.py`, then `ingest_features.py`. Expect schema family `fgs`, 37 features and 37 `attribute` units. Those units carry the code, name, age and the LITHOLOGY rock list (as `geomaterial`), and no description.
+- [ ] `uv run python rocktalk/extract_fgs_ofr80.py` (use `--dry-run` first). It writes 37 `pdf_text` rows from Open-File Report 80, the map's companion text. Then run `harmonize_units.py run`.
+- [ ] Coverage counts these descriptions only after migration 018 (#41) lets described rows win `map_unit_best`. Until then the undescribed `attribute` rows rank first. With 018 applied, a local dry run gives 37/37 codes described.
 
 ### Known risks in the ingester that will surface here
 
@@ -59,15 +80,47 @@ Layer selection without a detected schema family (#87): only polygon layers qual
 
 ## 5. Unit-column tagging (step 6)
 
+- [ ] `uv run python rocktalk/tag_unit_columns.py --dry-run --csv outcomes.csv` (auto / ambiguous / rejected / none counts, per publisher; writes nothing)
 - [ ] `uv run python rocktalk/tag_unit_columns.py` (auto pass)
-- [ ] `uv run python rocktalk/tag_unit_columns.py --review` for ambiguous rows
+- [ ] `uv run python rocktalk/tag_unit_columns.py --review` for ambiguous and rejected rows
 - [ ] Spot-check: pick 5 datasets, confirm `unit_column` value is actually the map unit label
+- [ ] Kansas GS (#32): once the DASC historical county geology datasets are ingested and tagged (`Areal_Geol`/`Areal_Geog`), run `uv run python rocktalk/kgs_legend.py --all`. It reads the KGS sheet legends into `map_unit`. Run order and results: `docs/sources/kansas_gs.md`
 
 ### Unit join coverage (#7)
 
 - [ ] Apply `rocktalk/migrations/012_unit_join_coverage.sql`
 - [ ] `uv run python rocktalk/unit_coverage.py --refresh` once: backfills `feature_unit_codes` for datasets ingested before 012 and renormalises existing `map_unit` codes (they were trim-only)
+- [ ] After #40 (a leading GeoAge period glyph is now mapped: `*a` → `IPa`, `_cu` → `Ccu`; overlay labels `Q on Ce` / `water CZl` list their parts): `uv run python rocktalk/unit_coverage.py --refresh` renormalises stored codes. 33 datasets have codes that start with a glyph. On the 2026-11-19 data, one dataset gains a match, none loses one, and no two codes collapse into one
+- [ ] To re-ingest only some datasets, set them to `status='pending', attempts=0` and run `ingest_features.py --dataset-id <uuid> ...`. Other pending rows are left for a later run. `docs/sources/maryland_gs.md` lists the 22 Maryland GS datasets to re-ingest after #40
 - [ ] `uv run python rocktalk/unit_coverage.py --unmatched` (or `GET /coverage`, served with `ENABLE_COVERAGE_ENDPOINT=1`): per-dataset match and description rates. Every source issue reports this as its acceptance metric
+
+### PDF descriptions for NPS GRI datasets (#41)
+
+GRI gdbs name every unit in `<park>unit` (ingested as `lookup_table` rows) but describe none; the text is in `<park>_geology.pdf`, which bookmarks each unit as `CODE - Name (Age)`. `extract_pdf_dmu.py` reads that outline before anything else (no layout inference, no OCR) and checks each entry against the dataset's `<park>unit` name and age.
+
+- [ ] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/018_map_unit_best_described.sql` (`map_unit_best` takes a described row over an undescribed one, then source rank; fresh DBs get it from `schema.sql`). Without it the undescribed `lookup_table` rows outrank the PDF text, and coverage stays at 0. `GET /units` applies the same order inline, so it doesn't matter whether the API deploys before or after
+- [ ] Extract, then harmonise the new rows, for each ingested GRI dataset:
+  ```sh
+  for id in $(psql "$CONNECTION_STRING" -Atc "SELECT DISTINCT df.dataset_id FROM dataset_file df
+      JOIN filereference fr ON fr.id = df.filereference_id JOIN dataset d ON d.id = df.dataset_id
+      WHERE fr.resolver = 'nps_datastore' AND d.status = 'ingested'"); do
+    uv run python rocktalk/extract_pdf_dmu.py --dataset-id "$id"
+    uv run python rocktalk/harmonize_units.py run --dataset-id "$id"
+  done
+  ```
+- [ ] `uv run python rocktalk/unit_coverage.py --unmatched`. A dry run on 2026-11-19 gave these description rates: FOBO 47/47, LISP 18/19, BLCA-CURE 175/182, COLM 32/33, GSAM 56/58, MCMO 25/27, FLFO 10/11, DINO 76/95. The misses are water, unmapped area and fault zone; units whose only text is "No (additional) description provided"; and BLCA-CURE's `Tfpg`, whose text GRI files under `Tfg`. DINO is under 90% because the 18 units from the Mellen Hill Quadrangle source map have only that placeholder, and the document reproduces that map's legend as images
+
+### Descriptions from PDFs and scans (#6)
+
+`rocktalk/extract_pdf_dmu.py` reads the map-sheet legend or pamphlet DMU of datasets whose descriptions exist only in a PDF or a scan (archetypes B and C) and writes `map_unit` rows with `description_source` `pdf_text`, `pdf_ocr` or `llm_extracted`, and `source_locator` = `{filereference_id, page, bbox, match_method, verified}`. Codes are checked against the dataset's feature codes (B) or kept unverified (C). Rows below 0.7 confidence are written and also appended to `review/pdf_dmu_queue.csv`.
+
+- [ ] OCR needs the `tesseract` binary (`apt install tesseract-ocr`) and the `ocr` dependency group, so run the commands below with `uv run --group ocr`. Without `ocrmypdf` the run stops at once; `--no-ocr` runs anyway and logs datasets whose only documents are scans as `needs_ocr`, which the next run retries.
+- [ ] Dry run on a few datasets first: `uv run --group ocr python rocktalk/extract_pdf_dmu.py --all --limit 20 --dry-run`. It prints per-dataset coverage and writes nothing.
+- [ ] Full run, rules only: `uv run --group ocr python rocktalk/extract_pdf_dmu.py --all`. Candidates are datasets with a downloaded PDF/image sibling and no description from GeMS, lookup tables, attributes or metadata (`--include-described` adds those). Each dataset is logged to `review/pdf_dmu_runs.jsonl`, and a rerun skips logged datasets (`--redo` to redo them), so a stopped run resumes. Errors and `needs_ocr` datasets are retried, and an `--llm` run also retries datasets that an earlier rules-only run (or one out of LLM budget) left under the LLM thresholds. Per dataset it tries up to `--max-docs 5` siblings (pamphlet/text/plate names first, skipping files over `--max-mb 200`) and keeps the one that matches the most codes.
+- [ ] Optional LLM pass for layouts the rules miss: add `--llm auto --llm-backend claude-code` (or `api`). `auto` asks only when the rules leave the best document under 90% code coverage (B) or under 3 units (C), with one request per dataset, on its best document. The model gets the lines with their boxes and returns line ids, so descriptions are verbatim PDF text. Codes outside the feature set are rejected, and codes it inferred because the legend box was unreadable land in the review queue. `--llm-max-usd` (default 5) caps the run's spend; the run output reports `llm_usd`.
+- [ ] Single files: `uv run --group ocr python rocktalk/extract_pdf_dmu.py sheet.pdf --gis Jolly.gdb --layer Jolly_Geology --code-col Formation_Symbol --name-col Formation_Name --out units.json`.
+- Acceptance checks against the issue's test PDFs: `DMU_TEST_PDF_DIR=<dir> uv run pytest tests/test_extract_pdf_dmu.py` (layout in the test file).
+- [ ] After the run: `harmonize_units.py run` picks up the new rows, and `unit_coverage.py` shows the description rate going up.
 
 ### Lithology and age harmonisation (issue #12)
 

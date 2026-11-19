@@ -6,15 +6,22 @@ endpoints in ``main.py`` wire these to Postgres and DuckDB.
 GET /units runs one Postgres query (``build_units_sql``):
   1. ``description_tsv @@ websearch_to_tsquery`` hits the GIN index on
      ``map_unit`` (migration 011);
-  2. a NOT EXISTS against a more trusted ``description_source`` for the same
-     (dataset, unit) keeps only what ``map_unit_best`` would pick, without
+  2. a NOT EXISTS against a row ``map_unit_best`` would rank higher for the
+     same (dataset, unit) (a described row, then a more trusted
+     ``description_source``) keeps only what it would pick, without
      materialising DISTINCT ON over the whole table;
   3. the bbox filter on ``dataset`` (``idx_dataset_bbox``);
   4. rank + LIMIT in an inner query, so ``ts_headline`` (which re-parses the
      description) only runs on the rows returned.
 
+Before step 1, ``ts_rewrite`` widens the query with geologic synonyms and
+spelling variants (``SYNONYM_GROUPS``) unless the caller turns that off.
+After it, ``FEATURE_CODES_SQL`` and ``UNIT_CODES_SQL`` fetch the feature
+unit codes of the datasets on the page (``feature_unit_codes``, #7), and
+``match_feature_codes`` decides which polygons belong to each unit.
+
 GET /units/{id}/features filters the dataset's feature parquet in DuckDB by
-unit code (``build_features_sql``).
+the raw codes ``match_feature_codes`` gives the unit (``build_features_sql``).
 """
 
 from __future__ import annotations
@@ -22,6 +29,8 @@ from __future__ import annotations
 import html
 import math
 import re
+from collections import defaultdict
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
 
@@ -41,6 +50,55 @@ HEADLINE_OPTIONS = (
 )
 
 MAX_LIMIT = 200
+
+# Terms that should find each other. English stemming already joins plurals
+# and verb forms (varves/varved, deposits/deposit); these are what it can't:
+# an -ium noun and its -ial adjective ('alluvium' stems to alluvium,
+# 'alluvial' to alluvi), spelling variants, and names for the same material.
+# On the corpus in Nov 2026, 'alluvium' alone missed 1,990 units that only
+# say "alluvial", and 'till' missed 160 described only as diamicton.
+#
+# A multi-word term is a phrase, so it expands only a quoted phrase in the
+# query ("volcanic mudflow"), never the same words given separately. Terms
+# are lower-case letters and spaces, because they are spliced into SQL text.
+SYNONYM_GROUPS: tuple[tuple[str, ...], ...] = (
+    ("alluvium", "alluvial"),
+    ("colluvium", "colluvial"),
+    ("till", "diamicton", "diamict"),
+    ("loess", "loessial", "loessal"),
+    ("eolian", "aeolian"),
+    ("caliche", "calcrete"),
+    ("lahar", "volcanic mudflow", "volcanic debris flow"),
+    ("volcaniclastic", "volcanoclastic"),
+    ("gray", "grey"),
+    ("sulfur", "sulphur"),
+)
+
+
+def _synonym_rule_sql(groups: tuple[tuple[str, ...], ...]) -> tuple[str, str]:
+    """The two rule queries ``ts_rewrite(query, select)`` runs, in order.
+
+    ts_rewrite applies its rules one after another, and a later rule also
+    rewrites lexemes inside an earlier rule's substitute ('till' becomes
+    'till | diamicton', then 'diamicton' is expanded again), so one pass
+    piles up duplicates. Two passes don't: first every term becomes its
+    group's token, then every token becomes the whole group. A token holds a
+    space, which no lexeme parsed from the query can.
+    """
+    for g in groups:
+        for term in g:
+            if not re.fullmatch(r"[a-z]+( [a-z]+)*", term):
+                raise ValueError(f"synonym {term!r}: use lower-case letters and spaces")
+    rows = ", ".join(f"('{term}', 'syn {i}')" for i, g in enumerate(groups) for term in g)
+    to_token = ("SELECT phraseto_tsquery('english', t), quote_literal(g)::tsquery"
+                f" FROM (VALUES {rows}) v(t, g)")
+    to_group = ("SELECT quote_literal(g)::tsquery,"
+                " string_agg('(' || phraseto_tsquery('english', t)::text || ')', ' | ')::tsquery"
+                f" FROM (VALUES {rows}) v(t, g) GROUP BY g")
+    return to_token, to_group
+
+
+SYNONYM_TOKEN_SQL, SYNONYM_GROUP_SQL = _synonym_rule_sql(SYNONYM_GROUPS)
 
 EARTH_RADIUS_KM = 6371.0088  # IUGG mean radius
 
@@ -89,6 +147,7 @@ class UnitSearch:
     sources: list[str] = field(default_factory=list)  # empty = all
     min_confidence: float | None = None
     fuzzy: bool = False
+    synonyms: bool = True
     limit: int = 50
     offset: int = 0
 
@@ -99,12 +158,16 @@ def build_units_sql(s: UnitSearch) -> tuple[str, dict]:
     where = [
         "mu.unit_code_norm IS NOT NULL",
         "d.status = 'ingested'",
+        # map_unit_best's order (migration 018): described first, then source.
+        # octet_length() reads the stored length without detoasting the text.
         """NOT EXISTS (
                 SELECT 1 FROM map_unit b
                  WHERE b.dataset_id = mu.dataset_id
                    AND b.unit_code_norm = mu.unit_code_norm
-                   AND map_unit_source_rank(b.description_source)
-                       < map_unit_source_rank(mu.description_source))""",
+                   AND (coalesce(octet_length(b.description), 0) = 0,
+                        map_unit_source_rank(b.description_source))
+                     < (coalesce(octet_length(mu.description), 0) = 0,
+                        map_unit_source_rank(mu.description_source)))""",
     ]
 
     if s.fuzzy:
@@ -124,7 +187,9 @@ def build_units_sql(s: UnitSearch) -> tuple[str, dict]:
         ]
     if s.geomaterial:
         params["geomaterial"] = f"%{_like_escape(s.geomaterial)}%"
-        where.append("mu.geomaterial ILIKE :geomaterial")
+        # The source's own lithology term, or its GeMS GeoMaterial (#12).
+        where.append("(mu.geomaterial ILIKE :geomaterial"
+                     " OR mu.geomaterial_std ILIKE :geomaterial)")
     if s.sources:
         for i, src in enumerate(s.sources):
             params[f"src{i}"] = src
@@ -136,13 +201,18 @@ def build_units_sql(s: UnitSearch) -> tuple[str, dict]:
         where.append("(mu.extraction_confidence IS NULL"
                      " OR mu.extraction_confidence >= :min_confidence)")
 
+    tsquery = "websearch_to_tsquery('english', :q)"
+    if s.synonyms:
+        params.update(syn_token=SYNONYM_TOKEN_SQL, syn_group=SYNONYM_GROUP_SQL)
+        tsquery = f"ts_rewrite(ts_rewrite({tsquery}, :syn_token), :syn_group)"
+
     params["hl_opts"] = HEADLINE_OPTIONS
     conditions = "\n       AND ".join(where)
     sql = f"""
-WITH tq AS (SELECT websearch_to_tsquery('english', :q) AS q),
+WITH tq AS (SELECT {tsquery} AS q),
 hits AS (
     SELECT mu.id, mu.dataset_id, mu.unit_code_raw, mu.unit_code_norm,
-           mu.name, mu.full_name, mu.age_text, mu.geomaterial,
+           mu.name, mu.full_name, mu.age_text, mu.geomaterial, mu.geomaterial_std,
            mu.description, mu.description_source, mu.extraction_confidence,
            {score} AS rank
       FROM map_unit mu
@@ -154,13 +224,13 @@ hits AS (
 )
 SELECT h.id::text AS id, h.dataset_id::text AS dataset_id,
        h.unit_code_raw, h.unit_code_norm, h.name, h.full_name, h.age_text,
-       h.geomaterial, h.description_source, h.extraction_confidence,
+       h.geomaterial, h.geomaterial_std, h.description_source, h.extraction_confidence,
        h.rank,
        ts_headline('english', coalesce(h.description, ''), tq.q,
                    :hl_opts) AS snippet,
        d.title, d.authors, d.publisher, d.series, d.publication_date,
        d.map_scale, d.source_url, d.classification,
-       (d.s3_feature_key IS NOT NULL AND d.unit_column IS NOT NULL) AS has_features
+       d.s3_feature_key IS NOT NULL AS has_parquet, d.unit_column
   FROM hits h
   JOIN dataset d ON d.id = h.dataset_id
  CROSS JOIN tq
@@ -172,7 +242,7 @@ SELECT h.id::text AS id, h.dataset_id::text AS dataset_id,
 UNIT_LOOKUP_SQL = """
 SELECT mu.id::text AS id, mu.dataset_id::text AS dataset_id,
        mu.unit_code_raw, mu.unit_code_norm, mu.name,
-       d.s3_feature_key, d.unit_column
+       d.s3_feature_key, d.s3_feature_key IS NOT NULL AS has_parquet, d.unit_column
   FROM map_unit mu
   JOIN dataset d ON d.id = mu.dataset_id
  WHERE mu.id = CAST(:id AS uuid)
@@ -193,28 +263,145 @@ def json_path(column: str) -> str:
     return '$."' + column.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def build_features_sql(url: str, unit_column: str | None, code: str,
-                       bbox: tuple[float, float, float, float] | None,
-                       has_norm_column: bool, limit: int) -> tuple[str, list]:
-    """DuckDB SQL + params for one unit's features in one dataset parquet.
+# ------------------------------------------------- which polygons are a unit's
 
-    Once the ingester writes a ``unit_code_norm`` parquet column (#7) it is
-    used directly; until then the code is read from ``attrs`` under the
-    dataset's ``unit_column`` and trimmed, which is exactly what
-    ``read_dmu.normalize_unit_code`` does today.
+@dataclass(frozen=True)
+class FeatureCode:
+    """One distinct unit code in a dataset's features: a ``feature_unit_codes``
+    row, written by the ingester with ``unit_codes.parse_unit_code`` (#7)."""
+
+    raw: str                          # the unit_column value, trimmed
+    norm: str
+    components: tuple[str, ...] = ()  # parts of a composite label ('Qal/Tb')
+    n_features: int = 0
+    unit_column: str | None = None
+
+
+# The feature codes, and the map unit codes they can match, of some datasets.
+FEATURE_CODES_SQL = """
+SELECT dataset_id::text AS dataset_id, unit_code_raw, unit_code_norm,
+       components, n_features, unit_column
+  FROM feature_unit_codes
+ WHERE dataset_id = ANY(CAST(:ids AS uuid[]))
+"""
+UNIT_CODES_SQL = """
+SELECT DISTINCT dataset_id::text AS dataset_id, unit_code_norm
+  FROM map_unit
+ WHERE dataset_id = ANY(CAST(:ids AS uuid[])) AND unit_code_norm IS NOT NULL
+"""
+
+
+def match_feature_codes(unit_norms: Iterable[str], codes: Iterable[FeatureCode]
+                        ) -> dict[str, list[FeatureCode]]:
+    """Group one dataset's feature codes under the map unit each belongs to.
+
+    The rules are the ``feature_unit_match`` view's (migration 012), so a
+    unit's polygons are the ones the coverage metric counts as matched:
+
+    1. the same ``unit_code_norm`` (so ``Qal?`` polygons are ``Qal``'s);
+    2. else the same code in another case, if only one unit has it that way
+       (``QAL`` -> ``Qal``, but ``tb`` is nobody's when ``Tb`` and ``TB``
+       are both units);
+    3. else each part of a composite label, by rule 1 then rule 2.
+
+    One difference: the view counts a composite label once, against its
+    first matching part. Here it belongs to every unit it names, since its
+    polygons are partly each of them.
     """
-    if has_norm_column:
-        code_expr = "unit_code_norm"
-        params: list = [url, code]
-    else:
-        if not unit_column:
-            raise ValueError("dataset has no unit_column")
-        code_expr = "nullif(trim(json_extract_string(attrs, ?)), '')"
-        params = [url, json_path(unit_column), code]
-    sql = f"""
+    norms = set(unit_norms)
+    by_fold: dict[str, list[str]] = defaultdict(list)
+    for n in norms:
+        by_fold[n.lower()].append(n)  # unit_codes.fold_unit_code is str.lower
+
+    def unit_for(code: str) -> str | None:
+        if code in norms:
+            return code
+        folded = by_fold.get(code.lower(), [])
+        return folded[0] if len(folded) == 1 else None
+
+    out: dict[str, list[FeatureCode]] = defaultdict(list)
+    for fc in codes:
+        unit = unit_for(fc.norm)
+        units = [unit] if unit else [u for u in dict.fromkeys(map(unit_for, fc.components)) if u]
+        for u in units:
+            out[u].append(fc)
+    return dict(out)
+
+
+def group_feature_codes(feature_rows: Iterable[Mapping], unit_rows: Iterable[Mapping]
+                        ) -> dict[str, dict[str, list[FeatureCode]]]:
+    """``FEATURE_CODES_SQL`` and ``UNIT_CODES_SQL`` rows -> {dataset_id:
+    {unit_code_norm: [FeatureCode]}}. A dataset with no feature codes
+    recorded is left out, which callers read as "not known"."""
+    codes: dict[str, list[FeatureCode]] = defaultdict(list)
+    for r in feature_rows:
+        codes[r["dataset_id"]].append(FeatureCode(
+            raw=r["unit_code_raw"], norm=r["unit_code_norm"],
+            components=tuple(r["components"] or ()), n_features=r["n_features"],
+            unit_column=r["unit_column"]))
+    norms: dict[str, list[str]] = defaultdict(list)
+    for r in unit_rows:
+        norms[r["dataset_id"]].append(r["unit_code_norm"])
+    return {ds: match_feature_codes(norms[ds], fcs) for ds, fcs in codes.items()}
+
+
+@dataclass(frozen=True)
+class UnitFeatures:
+    """Where one unit's polygons are in its dataset's feature parquet."""
+
+    unit_column: str | None
+    raw_codes: tuple[str, ...]
+    count: int | None  # None when the dataset's feature codes aren't recorded
+
+
+def locate_unit_features(codes_by_dataset: Mapping[str, Mapping[str, list[FeatureCode]]],
+                         dataset_id: str, unit_code_norm: str, *, has_parquet: bool,
+                         dataset_unit_column: str | None) -> UnitFeatures | None:
+    """The unit's feature codes from ``group_feature_codes``, or None if the
+    dataset has no features to look in.
+
+    A dataset ingested before feature_unit_codes existed, and not since
+    backfilled (``unit_coverage.py --refresh``), has none recorded. Its
+    polygons are then looked up by the unit's own code under the dataset's
+    unit_column, and their number isn't known.
+    """
+    if not has_parquet:
+        return None
+    by_unit = codes_by_dataset.get(dataset_id)
+    if by_unit is None:
+        if not dataset_unit_column:
+            return None
+        return UnitFeatures(dataset_unit_column, (unit_code_norm,), None)
+    fcs = by_unit.get(unit_code_norm, [])
+    return UnitFeatures(fcs[0].unit_column if fcs else dataset_unit_column,
+                        tuple(fc.raw for fc in fcs), sum(fc.n_features for fc in fcs))
+
+
+# What Python's str.strip() removes from the ingester's codes, that DuckDB's
+# one-argument trim() (spaces only) would keep.
+_STRIP_CHARS = " \t\n\r\x0b\x0c\xa0"
+
+
+def build_features_sql(url: str, unit_column: str, raw_codes: Iterable[str],
+                       bbox: tuple[float, float, float, float] | None,
+                       limit: int) -> tuple[str, list]:
+    """DuckDB SQL + params for the features of one dataset parquet whose
+    ``attrs[unit_column]`` is one of ``raw_codes``.
+
+    Values compare the way the ingester read them into feature_unit_codes:
+    trimmed, and with a whole number as an integer (it stored a JSON
+    ``12.0`` as code ``12``, which DuckDB reads back as '12.0').
+    """
+    values = set()
+    for c in raw_codes:
+        values.add(c)
+        if re.fullmatch(r"-?\d+", c):
+            values.add(c + ".0")
+    sql = """
 SELECT source_layer, attrs, ST_AsGeoJSON(geom) AS geom_json
   FROM read_parquet(?)
- WHERE {code_expr} = ?"""
+ WHERE list_contains(?, trim(json_extract_string(attrs, ?), ?))"""
+    params: list = [url, sorted(values), json_path(unit_column), _STRIP_CHARS]
     if bbox is not None:
         sql += "\n   AND ST_Intersects(geom, ST_MakeEnvelope(?, ?, ?, ?))"
         params.extend(bbox)

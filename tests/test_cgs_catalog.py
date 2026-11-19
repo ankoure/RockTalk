@@ -28,10 +28,12 @@ from rocktalk.resolvers.cgs import (
     CGSCatalogResolver,
     CGSDocumentResolver,
     CgsFileUnavailable,
+    file_request_entries,
     match_seed,
     quad_from_title,
     seed_series,
 )
+from rocktalk.triage import FileEvidence, LinkEvidence, rollup_record
 
 FIXTURES = Path(__file__).parent / "fixtures" / "cgs"
 
@@ -51,6 +53,7 @@ def entries(preliminary):
         preliminary
         + parse_series_documents(_read("rgm_maps.html"), RGM_MAPS_URL)
         + parse_series_documents(_read("publications_gmc.html"), GMC_URL)
+        + file_request_entries()
     )
 
 
@@ -169,8 +172,8 @@ def test_quad_from_title(title, quad):
     assert quad_from_title(title) == quad
 
 
-# Records that reach downloadable files, by the catalog key they match.
-EXPECTED_MATCHED = {
+# Records whose matched entry has a direct download, by catalog key.
+EXPECTED_DIRECT = {
     63084: "RGM-1", 71051: "RGM-4", 82679: "RGM-2", 84173: "RGM-3", 115248: "RGM-5",
     96750: "GDM-2",
     111836: "PGM-21-02", 114203: "PGM-22-05", 114204: "PGM-22-06", 114205: "PGM-22-07",
@@ -178,39 +181,64 @@ EXPECTED_MATCHED = {
     117092: "PGM-23-02", 118653: "PGM-24-03", 118654: "PGM-24-01", 118668: "PGM-24-02",
     119297: "PGM-22-02", 119298: "PGM-22-03", 119299: "PGM-22-04",
 }
-# Not in any catalog: the superseded Oakdale east half, and Map Sheet 70.
-EXPECTED_UNMATCHED = {111838, 119868}
+# On no catalog page, only in the file-request index (FILE_REQUEST_ONLY).
+EXPECTED_FILE_REQUEST_ONLY = {111838: "PGM-21-04", 119868: "MS-70"}
 
 
-def test_every_catalog_linked_record_gets_an_explicit_outcome(entries, records):
+@pytest.fixture(scope="module")
+def catalog_result(entries, records):
     linked = catalog_linked(records)
     assert len(linked) == 112
+    return CGSCatalogResolver(loader=lambda: entries).match_entries(
+        entries, [seed(r) for r in linked])
 
-    result = CGSCatalogResolver(loader=lambda: entries).match_entries(entries, [seed(r) for r in linked])
-    by_id = {int(m.seed_page_id): m for m in result.matches}
+
+def test_every_catalog_linked_record_is_matched(catalog_result):
+    by_id = {int(m.seed_page_id): m for m in catalog_result.matches}
     assert len(by_id) == 112
+    assert {m.status for m in by_id.values()} == {"matched"}
 
-    matched = {i: m.catalog_key for i, m in by_id.items() if m.status == "matched"}
-    assert matched == EXPECTED_MATCHED
-
-    unmatched = {i: m.reason for i, m in by_id.items() if m.status == "unmatched"}
-    assert all(reason for reason in unmatched.values())
-    email = {i for i, r in unmatched.items() if r.startswith("email_required:")}
-    assert set(unmatched) - email == EXPECTED_UNMATCHED
-    assert len(email) == 89
-    assert all("filerequest.conservation.ca.gov/?q=" in unmatched[i] for i in email)
+    downloadable = {c.catalog_key for c in catalog_result.candidates if c.status == "pending"}
+    direct = {i: m.catalog_key for i, m in by_id.items() if m.catalog_key in downloadable}
+    assert direct == EXPECTED_DIRECT
+    # The rest have only files CGS emails on request.
+    assert len(by_id) - len(direct) == 91
+    assert {i: by_id[i].catalog_key for i in EXPECTED_FILE_REQUEST_ONLY} == EXPECTED_FILE_REQUEST_ONLY
+    assert "superseded by PGM-22-09" in by_id[111838].reason
 
 
-def test_candidates_are_direct_files_of_matched_entries_only(entries, records):
-    linked = catalog_linked(records)
-    result = CGSCatalogResolver(loader=lambda: entries).match_entries(entries, [seed(r) for r in linked])
-
-    assert {c.catalog_key for c in result.candidates} == set(EXPECTED_MATCHED.values())
-    assert not any(is_email_gated(c.url) for c in result.candidates)
-    assert len({c.url for c in result.candidates}) == len(result.candidates)
-    assert all(c.resolver == "cgs_catalog" for c in result.candidates)
-    gis = {c.catalog_key for c in result.candidates if c.url.endswith("GIS.zip")}
+def test_candidates_are_every_file_of_matched_entries(catalog_result):
+    candidates = catalog_result.candidates
+    assert {c.catalog_key for c in candidates} == {m.catalog_key for m in catalog_result.matches}
+    assert len({c.url for c in candidates}) == len(candidates)
+    assert all(c.resolver == "cgs_catalog" for c in candidates)
+    for c in candidates:
+        if is_email_gated(c.url):
+            assert c.status == "skipped"
+            assert c.reason.startswith("login_required: ")
+        else:
+            assert (c.status, c.reason) == ("pending", None)
+    gis = {c.catalog_key for c in candidates if c.url.endswith("GIS.zip")}
     assert gis == {"RGM-1", "RGM-2", "RGM-3", "RGM-4"}
+
+
+def test_file_request_candidate(entries):
+    dana = next(e for e in entries if e.key == "24k:dana point")
+    [c] = CGSCatalogResolver(loader=lambda: ()).candidates_for_entry(dana)
+    assert (c.url, c.file_type, c.catalog_key, c.status) == (
+        "https://filerequest.conservation.ca.gov/?q=dana_point.pdf", "pdf", "24k:dana point", "skipped")
+    assert "'dana_point.pdf'" in c.reason
+
+
+def test_email_only_record_rolls_up_to_login_required(entries):
+    ms70 = next(e for e in entries if e.key == "MS-70")
+    files = [FileEvidence(status=c.status, file_type=c.file_type, last_error=c.reason)
+             for c in CGSCatalogResolver(loader=lambda: ()).candidates_for_entry(ms70)]
+    link = LinkEvidence(url="https://www.conservation.ca.gov/cgs", page_status="resolved",
+                        files=files, catalog_status="matched", catalog_resolver="cgs_catalog")
+    outcome = rollup_record([link])
+    assert outcome.status == "login_required"
+    assert "MS_70_Daggett-Minneola_24k_v1_Map.pdf" in outcome.reason
 
 
 @pytest.mark.parametrize(
@@ -232,11 +260,19 @@ def test_quad_name_matches(entries, records, ngmdb_id, key):
     assert (entry.key, method, reason) == (key, "quad_name", None)
 
 
-def test_half_sheet_reason_points_at_the_full_sheet(entries, records):
-    r = next(r for r in records if r["ngmdb_id"] == 111838)
-    entry, _, reason = match_seed(seed(r), entries)
+def test_half_sheet_reason_points_at_the_full_sheet(entries):
+    s = SeedRecord("x", "Preliminary geologic map of the east half of the Oakdale 30' x 60' quadrangle",
+                   None, 2021)
+    entry, _, reason = match_seed(s, entries)
     assert entry is None
     assert "only the full 'oakdale' sheet" in reason
+
+
+def test_superseded_half_sheet_matches_by_series(entries, records):
+    r = next(r for r in records if r["ngmdb_id"] == 111838)
+    entry, method, _ = match_seed(seed(r), entries)
+    assert (entry.key, method) == ("PGM-21-04", "series_number")
+    assert all(is_email_gated(u) for _, u in entry.files)
 
 
 def test_series_conflict_is_not_matched_by_name(entries):
