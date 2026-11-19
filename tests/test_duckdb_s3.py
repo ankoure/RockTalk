@@ -78,9 +78,9 @@ def tag_env(tmp_path, monkeypatch):
     url = f"sqlite:///{tmp_path / 'cat.db'}"
     with create_engine(url).begin() as c:
         c.execute(text("CREATE TABLE dataset (id TEXT, s3_feature_key TEXT, title TEXT,"
-                       " status TEXT, unit_column TEXT)"))
-        c.execute(text("INSERT INTO dataset VALUES ('a', 'features/a.parquet', 'A', 'ingested', NULL),"
-                       " ('b', 'features/b.parquet', 'B', 'ingested', NULL)"))
+                       " publisher TEXT, status TEXT, unit_column TEXT)"))
+        c.execute(text("INSERT INTO dataset VALUES ('a', 'features/a.parquet', 'A', 'P', 'ingested', NULL),"
+                       " ('b', 'features/b.parquet', 'B', 'P', 'ingested', NULL)"))
     monkeypatch.setenv("CONNECTION_STRING", url)
     monkeypatch.setenv("BUCKET_NAME", "bucket")
     monkeypatch.setattr("sys.argv", ["tag_unit_columns.py"])
@@ -91,7 +91,7 @@ def test_tag_exits_nonzero_when_every_read_fails(tag_env, monkeypatch):
     def forbidden(con, url):
         raise duckdb.HTTPException("HTTP 403 Forbidden")
 
-    monkeypatch.setattr(tag_unit_columns, "_attrs_keys", forbidden)
+    monkeypatch.setattr(tag_unit_columns, "_column_stats", forbidden)
     with pytest.raises(SystemExit) as exc:
         tag_unit_columns.main()
     assert exc.value.code not in (None, 0)
@@ -101,7 +101,7 @@ def test_tag_tolerates_some_read_failures(tag_env, monkeypatch):
     def one_fails(con, url):
         if url.endswith("a.parquet"):
             raise duckdb.HTTPException("HTTP 404")
-        return {"OBJECTID": [1]}  # readable, but no unit column
+        return tag_unit_columns.column_stats([{"OBJECTID": 1}])  # readable, no unit column
 
-    monkeypatch.setattr(tag_unit_columns, "_attrs_keys", one_fails)
+    monkeypatch.setattr(tag_unit_columns, "_column_stats", one_fails)
     tag_unit_columns.main()

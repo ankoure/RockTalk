@@ -43,8 +43,6 @@ import re
 from functools import lru_cache
 from urllib.parse import urlparse
 
-import requests
-
 from rocktalk.parsers.cgs import (
     is_email_gated,
     normalize_name,
@@ -60,6 +58,7 @@ from rocktalk.resolvers.catalog import (
     candidates_for,
 )
 from rocktalk.resolvers.direct_file import _extension_for
+from rocktalk.resolvers.http import session
 
 log = logging.getLogger(__name__)
 
@@ -188,7 +187,7 @@ def email_required_reason(entry, gated):
 
 
 def _get(url):
-    r = requests.get(url, timeout=_TIMEOUT, allow_redirects=True)
+    r = session().get(url, timeout=_TIMEOUT, allow_redirects=True)
     r.raise_for_status()
     return r
 
@@ -265,7 +264,7 @@ class CGSDocumentResolver(Resolver):
         )
 
     def _status(self, url):
-        r = requests.head(url, timeout=_TIMEOUT, allow_redirects=True)
+        r = session().head(url, timeout=_TIMEOUT, allow_redirects=True)
         return r.status_code
 
     def resolve(self, url: str):
