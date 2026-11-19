@@ -23,21 +23,28 @@ From the resource list we keep:
 - any other resource whose URL has a known file extension.
 
 Packages with no downloadable resources raise `WgnhsPublicationUnavailable`
-with a reason, which the resolver worker logs.
+with a reason (triage status `no_files`).
 
 robots.txt
 ----------
-As of 2026-11-17 both hosts ask crawlers to stay out:
+As of 2026-11-17 (rechecked 2026-11-19) both hosts ask crawlers to stay out:
 
     wgnhs.wisc.edu/robots.txt       Disallow: /catalog/   Disallow: /pubshare/
     data.wgnhs.wisc.edu/robots.txt  Disallow: pubshare/*
 
+(The data host's rule has no leading slash, so Python's robotparser
+would let `/pubshare/...` through; the intent is plain, so we don't
+rely on a live robots check here.)
+
 So by default this resolver claims every WGNHS URL (catalog pages, WGNHS
-DOIs, direct `pubshare` files) and raises `WgnhsPublicationUnavailable`
-without touching the network. That keeps `generic_html` and
-`direct_file` from fetching disallowed paths, and leaves a logged reason
-for each record. Set `WGNHS_CRAWL_PERMITTED=1` only once WGNHS has
-granted permission; the resolver then uses the CKAN API as described above.
+DOIs, direct `pubshare` files) and refuses it without touching the
+network, with triage status `blocked` and the host's robots.txt as
+evidence (the #9 meaning of `blocked` includes "robots.txt disallows
+us"). That keeps `generic_html` and `direct_file` from fetching
+disallowed paths. Set `WGNHS_CRAWL_PERMITTED=1` only once WGNHS has
+granted permission; the resolver then uses the CKAN API as described
+above, sending the project's identifying User-Agent. docs/sources/wgnhs.md
+has the steps to run after that.
 """
 
 import os
@@ -45,10 +52,10 @@ import os
 import re
 from urllib.parse import urlparse
 
-import requests
-
 from rocktalk.resolvers.base import FileCandidate, Resolver
 from rocktalk.resolvers.direct_file import _extension_for
+from rocktalk.resolvers.http import TIMEOUT, session
+from rocktalk.triage import Outcome, Unresolvable
 
 
 _DATA_HOSTS = {"data.wgnhs.wisc.edu"}
@@ -58,7 +65,6 @@ _DOI_HOSTS = {"doi.org", "dx.doi.org", "www.doi.org"}
 _DOI_PREFIX = "/10.54915/"
 _PACKAGE_RE = re.compile(r"/catalog/publication/([^/?#]+)", re.IGNORECASE)
 _API = "https://wgnhs.wisc.edu/catalog/api/3/action/package_show"
-_TIMEOUT = (10, 60)
 
 # `IC66-dataset01-v2.zip` -> ("ic66-dataset01", 2); unversioned -> version 1.
 _DATASET_RE = re.compile(r"^(.*?-dataset\d+)(?:[-_]v(\d+))?\.zip$", re.IGNORECASE)
@@ -71,11 +77,22 @@ ROBOTS_REASON = (
 
 
 class WgnhsPublicationUnavailable(Exception):
-    """The publication has no downloadable resources, or we may not fetch them."""
+    """The publication has no downloadable resources."""
 
 
 def crawl_permitted() -> bool:
     return os.getenv("WGNHS_CRAWL_PERMITTED", "").strip().lower() in ("1", "true", "yes")
+
+
+def robots_refusal(url: str) -> Unresolvable:
+    """The `blocked` outcome for a WGNHS URL we may not fetch.
+
+    Evidence is the robots.txt of the host we'd have to fetch: the data
+    host for direct pubshare links, the catalog host otherwise (WGNHS
+    DOIs redirect into /catalog/).
+    """
+    host = "data.wgnhs.wisc.edu" if urlparse(url).netloc.lower() in _DATA_HOSTS else "wgnhs.wisc.edu"
+    return Unresolvable(Outcome("blocked", ROBOTS_REASON, None, f"https://{host}/robots.txt"))
 
 
 def package_id(url: str):
@@ -153,16 +170,16 @@ class WgnhsResolver(Resolver):
         return host in _CATALOG_HOSTS and package_id(url) is not None
 
     def _follow_doi(self, url):
-        r = requests.head(url, allow_redirects=True, timeout=_TIMEOUT)
+        r = session().head(url, allow_redirects=True, timeout=TIMEOUT)
         if r.status_code >= 400:
             # Some DOI targets only answer GET.
-            r = requests.get(url, allow_redirects=True, stream=True, timeout=_TIMEOUT)
+            r = session().get(url, allow_redirects=True, stream=True, timeout=TIMEOUT)
             r.close()
         r.raise_for_status()
         return r.url
 
     def _package(self, pkg):
-        r = requests.get(_API, params={"id": pkg}, timeout=_TIMEOUT)
+        r = session().get(_API, params={"id": pkg}, timeout=TIMEOUT)
         if r.status_code in (403, 404):
             return None, r.status_code
         r.raise_for_status()
@@ -173,7 +190,7 @@ class WgnhsResolver(Resolver):
 
     def resolve(self, url: str):
         if not self.permitted:
-            raise WgnhsPublicationUnavailable(f"{ROBOTS_REASON} ({url})")
+            raise robots_refusal(url)
 
         if urlparse(url).netloc.lower() in _DATA_HOSTS:
             ext = _extension_for(url)
