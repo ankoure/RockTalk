@@ -4,8 +4,8 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 
 ## 1. Fresh DB + env
 
-- [x] Fresh `ngmdb` schema in the `surficialgeology` database (legacy notebook tables — `ngmdb_item`, `ngmdb_item_xlink`, `crawl_metadata` — stay untouched in `public`)
-- [x] Apply schema: `psql "$CONNECTION_STRING" -f rocktalk/schema.sql` (the URL's `options=-csearch_path%3Dngmdb,public` targets the `ngmdb` schema; `schema.sql` already includes migrations 001 and 002)
+- [x] Fresh `rocktalk` schema (named `ngmdb` until migration 017) in the `surficialgeology` database (legacy notebook tables — `ngmdb_item`, `ngmdb_item_xlink`, `crawl_metadata` — stay untouched in `public`)
+- [x] Apply schema: `psql "$CONNECTION_STRING" -f rocktalk/schema.sql` (the URL's `options=-csearch_path%3Drocktalk,public` targets the `rocktalk` schema; `schema.sql` already includes migrations 001 and 002)
 - [ ] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/004_catalog_match.sql` (adds `catalog_match`, `filereference.catalog_key`, and the catalog filter on `dataset_file`; fresh installs get it from `schema.sql`)
 - [ ] Existing DBs, after 004: `psql "$CONNECTION_STRING" -f rocktalk/migrations/005_dataset_file_catalog_key.sql` (`dataset_file` joins catalog files on `(resolver, catalog_key)`, so a catalog linked under several URLs, like OGS `ou.edu/ogs` and `ou.edu/ogs/maps/ogq`, still reaches every matched record)
 - [ ] Apply `rocktalk/migrations/008_resolve_outcome.sql` to the existing DB (`page.resolved_url` / `resolve_chain` / `resolve_status`); fresh installs get it from `schema.sql`
