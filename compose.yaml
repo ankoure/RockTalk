@@ -9,7 +9,9 @@
 services:
   api:
     build: .
-    image: ngmdb-api
+    # On the box, deploy/deploy.sh sets API_IMAGE to the ECR image it deploys
+    # and runs with --no-build. Locally this builds ngmdb-api from the repo.
+    image: ${API_IMAGE:-ngmdb-api}
     env_file: .env
     restart: unless-stopped
     # If the API outgrows this it is killed and restarted, rather than
