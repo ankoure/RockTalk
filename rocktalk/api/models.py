@@ -115,7 +115,11 @@ class Unit(BaseModel):
     name: str | None
     full_name: str | None
     age: str | None = Field(description="Age as the source states it")
-    geomaterial: str | None = Field(description="GeMS GeoMaterial, where known")
+    geomaterial: str | None = Field(
+        description="Lithology as the source states it: a GeMS GeoMaterial, an NCGMP09 "
+                    "GeneralLithology, or the source's own term")
+    geomaterial_std: str | None = Field(
+        description="The GeMS GeoMaterialDict term the unit's lithology was harmonised to")
     rank: float = Field(description="Relevance score; results are sorted by it, highest first")
     snippet_html: str | None = Field(
         description="Up to two fragments of the description around the matched terms, "
@@ -126,7 +130,11 @@ class Unit(BaseModel):
     extraction_confidence: float | None = Field(
         description="0 to 1, for machine-extracted descriptions. Null for curated sources.")
     has_features: bool = Field(
-        description="Whether `/units/{unit_id}/features` can return this unit's polygons")
+        description="Whether `/units/{unit_id}/features` returns any polygons for this unit")
+    feature_count: int | None = Field(
+        description="How many polygons carry this unit's code, with no bbox applied. "
+                    "Null when the dataset's codes haven't been indexed, so only "
+                    "`/units/{unit_id}/features` can tell.")
     dataset: DatasetInfo
 
 

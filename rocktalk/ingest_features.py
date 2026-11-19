@@ -2,8 +2,9 @@
 
 Polls Dataset rows with status='pending', pulls every non-document
 FileReference reachable from the dataset from S3, expands archives
-(including nested zips, depth <= 2), and inventories the geodatabases /
-GeoPackages / shapefiles / CSV exports inside.
+(zip, tar and 7-zip, including ArcGIS .mpk / .ppkx packages; nested ones
+depth <= 2), and inventories the geodatabases / GeoPackages / shapefiles /
+CSV exports inside.
 
 detect_schema.py then detects the schema family (GeMS, NCGMP09, NPS GRI,
 UGS, ...) and picks exactly one map-unit polygon layer (never "all layers";
@@ -11,14 +12,15 @@ basemap, cross-section, CMU and T_1_* topology layers, reference layers such
 as PLS grids and well points, and point or line layers are never chosen).
 That layer is reprojected to EPSG:4326 and written as one GeoParquet per
 dataset. The family's description / lookup table (GeMS
-DescriptionOfMapUnits, GRI <park>unit, UGS *_GeoUnitsAttributes.csv) is read
-by read_dmu.py into map_unit rows.
+DescriptionOfMapUnits, GRI <park>unit) is read by read_dmu.py into map_unit
+rows; families without one (MBMG, UGS, ...) get theirs from the polygon
+attributes.
 
 Descriptions the family doesn't provide are then looked for in sidecar
-files in the same archive (sidecars.py, #5): lookup tables, plain-text
-unit descriptions and FGDC enumerated domains, anchored on the unit codes
-of the selected polygons. Every expanded archive's member list is stored
-in archive_member.
+files in the same archive (sidecars.py, #5): lookup tables (UGS's
+*_GeoUnitsAttributes.csv and kin), plain-text unit descriptions and FGDC
+enumerated domains, anchored on the unit codes of the selected polygons.
+Every expanded archive's member list is stored in archive_member.
 
 A layer without a CRS is never assumed to be EPSG:4326: the .shp.xml and
 FGDC spref metadata are tried, and if those don't settle it the dataset
@@ -33,6 +35,9 @@ Run:
     uv run python rocktalk/ingest_features.py --shard 0/8      # one of 8 parallel workers
     uv run python rocktalk/ingest_features.py --local a.zip    # dry run, no DB/S3
     uv run python rocktalk/ingest_features.py --timeout 900    # per-dataset budget (s)
+    uv run python rocktalk/ingest_features.py --publisher '%Utah%'  # one source only
+    uv run python rocktalk/ingest_features.py --publisher "U.S. Geological Survey"
+    uv run python rocktalk/ingest_features.py --dataset-id <uuid> ...  # only these pending rows
 
 Each dataset's inventory and reads run in a child process with a time budget
 (--timeout, default 10 min). One that runs past it fails with
@@ -57,6 +62,7 @@ import subprocess
 import tarfile
 import tempfile
 import uuid
+import warnings
 import zipfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -65,6 +71,7 @@ from pathlib import Path, PurePosixPath
 import boto3
 import geopandas as gpd
 import pandas as pd
+import py7zr
 from dotenv import load_dotenv
 from pyproj import CRS
 from sqlalchemy import create_engine, text
@@ -75,7 +82,7 @@ import read_dmu
 import sidecars
 import unit_codes
 from detect_schema import Layer, Selection, UnsupportedFormat
-from rocktalk.fgdc_crs import find_metadata_crs
+from rocktalk.fgdc_crs import find_metadata_crs, metadata_crs_candidates, pick_metadata_crs
 
 
 load_dotenv()
@@ -90,12 +97,23 @@ MAX_ZIP_DEPTH = 2
 # Refuse archives that would expand past this (zip-bomb guard).
 MAX_UNCOMPRESSED_BYTES = 8 * 1024**3
 
-NON_ARCHIVE_ZIPS = {".kmz", ".docx", ".xlsx", ".pptx", ".odt"}
+NON_ARCHIVE_ZIPS = {".kmz", ".docx", ".xlsx", ".pptx", ".odt", ".ods"}
+# ArcGIS map / layer / project / geoprocessing packages are 7-zip archives
+# around a file geodatabase or shapefiles (NMBGMR ships .mpk and .ppkx, #28).
+SEVEN_ZIP_SUFFIXES = {".7z", ".mpk", ".mpkx", ".lpk", ".lpkx", ".ppkx", ".gpk"}
+# Archive members that expand_archive opens in turn.
+NESTED_ARCHIVE_SUFFIXES = {".zip"} | SEVEN_ZIP_SUFFIXES
 RASTER_EXTS = {".tif", ".tiff", ".img", ".jp2", ".ecw", ".sid", ".asc", ".dem"}
-# File types never worth downloading for feature ingest.
+# Stand-alone metadata files (FGDC text/XML) a publication lists next to
+# its archives. They're fetched, small ones only, to find a layer's CRS.
+METADATA_SUFFIXES = {".txt", ".met", ".xml", ".fgd"}
+MAX_METADATA_BYTES = 2 * 1024**2
+# File types never worth downloading for feature ingest. A downloaded
+# 'arcgis_service' row is not one: download_worker stored the layer as
+# GeoJSON (`.../arcgis_layer.geojson`), which inventories as a loose layer.
 DOCUMENT_TYPES = {
     "pdf", "doc", "docx", "htm", "html", "txt", "jpg", "jpeg", "png", "gif",
-    "tif", "tiff", "sid", "jp2", "ecw", "arcgis_service",
+    "tif", "tiff", "sid", "jp2", "ecw", "met", "fgd",
 }
 
 
@@ -129,7 +147,7 @@ def _find_filereferences(conn, dataset_id):
     """
     return conn.execute(text("""
         SELECT fr.id, fr.url, fr.storage_key, fr.file_type, fr.checksum,
-               df.anchor_text
+               fr.file_size, df.anchor_text
           FROM dataset_file df
           JOIN filereference fr ON fr.id = df.filereference_id
          WHERE df.dataset_id = :did
@@ -323,7 +341,7 @@ def _write_unit_rows(conn, dataset_id, res: "IngestResult") -> None:
                          schema_family=fam.name if fam else None)
     unit_col = conn.execute(text("SELECT unit_column FROM dataset WHERE id = :id"),
                             {"id": dataset_id}).scalar()
-    polys = res.features[res.features["source_layer"] == res.selection.polygon.name]
+    polys = res.features[res.features["source_layer"].isin(res.selection.polygon_layer_names)]
     _write_feature_unit_codes(conn, dataset_id, unit_col,
                               feature_unit_codes(polys["attrs"], unit_col) if unit_col else [])
 
@@ -339,6 +357,21 @@ def _download_from_s3(s3, bucket, key, dest_dir: Path) -> Path:
     return local
 
 
+def _member_target(name: str, out: Path) -> Path | None:
+    """Where archive member ``name`` lands under resolved ``out``, or None
+    (logged) when it would escape it: absolute, drive-letter or ``..`` paths."""
+    parts = PurePosixPath(name.replace("\\", "/")).parts
+    if not parts or name.startswith(("/", "\\")) or ".." in parts \
+            or re.match(r"^[A-Za-z]:", parts[0]):
+        log.warning("skipping unsafe archive member %r", name)
+        return None
+    target = (out / Path(*parts)).resolve()
+    if out not in target.parents and target != out:
+        log.warning("skipping unsafe archive member %r", name)
+        return None
+    return target
+
+
 def _safe_extract(zf: zipfile.ZipFile, out: Path) -> None:
     """Extract without escaping ``out``. Contents are data only, never run."""
     total = sum(i.file_size for i in zf.infolist())
@@ -346,14 +379,8 @@ def _safe_extract(zf: zipfile.ZipFile, out: Path) -> None:
         raise ValueError(f"archive expands to {total} bytes; refusing")
     out = out.resolve()
     for info in zf.infolist():
-        parts = PurePosixPath(info.filename.replace("\\", "/")).parts
-        if not parts or info.filename.startswith(("/", "\\")) or ".." in parts \
-                or re.match(r"^[A-Za-z]:", parts[0]):
-            log.warning("skipping unsafe archive member %r", info.filename)
-            continue
-        target = (out / Path(*parts)).resolve()
-        if out not in target.parents and target != out:
-            log.warning("skipping unsafe archive member %r", info.filename)
+        target = _member_target(info.filename, out)
+        if target is None:
             continue
         if info.is_dir():
             target.mkdir(parents=True, exist_ok=True)
@@ -361,6 +388,48 @@ def _safe_extract(zf: zipfile.ZipFile, out: Path) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         with zf.open(info) as src, open(target, "wb") as dst:
             shutil.copyfileobj(src, dst)
+
+
+_SEVEN_ZIP_MAGIC = b"7z\xbc\xaf\x27\x1c"
+
+
+def is_7z(path: Path) -> bool:
+    try:
+        with open(path, "rb") as fh:
+            return fh.read(len(_SEVEN_ZIP_MAGIC)) == _SEVEN_ZIP_MAGIC
+    except OSError:
+        return False
+
+
+def _extract_7z(path: Path, out: Path) -> None:
+    """Expand a 7-zip archive (.7z, ArcGIS .mpk / .ppkx) into ``out``.
+
+    Only regular files and directories whose paths stay inside ``out`` are
+    extracted; symlinks, junctions and unsafe names are skipped. Encrypted
+    archives raise ValueError.
+    """
+    out.mkdir(parents=True, exist_ok=True)
+    out = out.resolve()
+    try:
+        z = py7zr.SevenZipFile(path)
+    except py7zr.exceptions.PasswordRequired:  # encrypted header
+        raise ValueError(f"{path.name} is encrypted") from None
+    with z:
+        if z.needs_password():
+            raise ValueError(f"{path.name} is encrypted")
+        entries = z.files
+        total = sum(f.uncompressed or 0 for f in entries if not f.is_directory)
+        if total > MAX_UNCOMPRESSED_BYTES:
+            raise ValueError(f"archive expands to {total} bytes; refusing")
+        targets = []
+        for f in entries:
+            if f.is_symlink or f.is_junction or f.is_socket:
+                log.warning("skipping link archive member %r", f.filename)
+                continue
+            if _member_target(f.filename, out) is not None:
+                targets.append(f.filename)
+        if targets:
+            z.extract(path=out, targets=targets)
 
 
 _TAR_SUFFIXES = (".tar", ".tar.gz", ".tgz", ".tar.z", ".taz")
@@ -389,15 +458,18 @@ def _extract_tar(path: Path, out: Path) -> None:
 
 
 def expand_archive(path: Path, out: Path, depth: int = 1) -> Path:
-    """Expand ``path`` into ``out`` and recurse into nested zips.
+    """Expand ``path`` into ``out`` and recurse into nested archives.
 
     Returns the root to inventory: ``out`` for archives, ``path`` itself for
-    plain files. Nested ``foo.zip`` lands next to itself as ``foo_unz/``.
-    Tarballs (including Unix-compressed ``.tar.Z``) are expanded too.
+    plain files. Nested ``foo.zip`` (or ``foo.mpk``) lands next to itself as
+    ``foo_unz/``. Tarballs (including Unix-compressed ``.tar.Z``) and 7-zip
+    archives, which ArcGIS map and project packages are, are expanded too.
     """
     if path.is_file() and path.name.lower().endswith(_TAR_SUFFIXES):
         out.mkdir(parents=True, exist_ok=True)
         _extract_tar(path, out)
+    elif path.is_file() and is_7z(path):
+        _extract_7z(path, out)
     # Sniff content, not the suffix: S3 keys inherit URL names, and e.g. the
     # AZGS collection endpoint serves a zip with no extension. KMZ/Office
     # files are zips too, but not archives of GIS data.
@@ -409,14 +481,14 @@ def expand_archive(path: Path, out: Path, depth: int = 1) -> Path:
         with zipfile.ZipFile(path) as zf:
             _safe_extract(zf, out)
     for nested in sorted(out.rglob("*")):
-        if nested.suffix.lower() != ".zip" or not nested.is_file():
+        if nested.suffix.lower() not in NESTED_ARCHIVE_SUFFIXES or not nested.is_file():
             continue
         if depth >= MAX_ZIP_DEPTH:
             log.info("not expanding %s: nested deeper than %d", nested.name, MAX_ZIP_DEPTH)
             continue
         try:
             expand_archive(nested, nested.with_name(nested.stem + "_unz"), depth + 1)
-        except (zipfile.BadZipFile, ValueError) as e:
+        except (zipfile.BadZipFile, py7zr.exceptions.ArchiveError, ValueError) as e:
             log.warning("nested archive %s unreadable: %s", nested.name, e)
     return out
 
@@ -430,11 +502,34 @@ def _is_raster_only(root: Path) -> bool:
     return all(p.suffix.lower() in RASTER_EXTS for p in files)
 
 
-def _is_document(ref) -> bool:
+def _ref_type(ref) -> str:
     ft = (ref.get("file_type") or "").lower().lstrip(".")
     if not ft:
         ft = Path((ref.get("url") or "").split("?")[0]).suffix.lower().lstrip(".")
-    return ft in DOCUMENT_TYPES
+    return ft
+
+
+def _is_document(ref) -> bool:
+    return _ref_type(ref) in DOCUMENT_TYPES
+
+
+def _is_metadata_file(ref) -> bool:
+    """A stand-alone file that may be FGDC metadata (read for a CRS only)."""
+    size = ref.get("file_size")
+    return ("." + _ref_type(ref)) in METADATA_SUFFIXES and (size is None or size <= MAX_METADATA_BYTES)
+
+
+def _download_metadata(s3, bucket, refs, dest: Path) -> tuple[Path, ...]:
+    """Fetch stand-alone metadata files into ``dest``; () if there are none."""
+    got = 0
+    for i, ref in enumerate(refs):
+        try:
+            local = _download_from_s3(s3, bucket, ref["storage_key"], dest / str(i))
+        except Exception as e:  # metadata is only a CRS fallback
+            log.warning("metadata ref %s not fetched: %s", ref["id"], e)
+            continue
+        got += local.exists()
+    return (dest,) if got else ()
 
 
 # ---------------------------------------------------------------------------
@@ -491,11 +586,72 @@ def crs_from_metadata(xml_text: str) -> CRS | None:
     return None
 
 
-def recover_crs(layer: Layer, root: Path) -> tuple[CRS | None, str | None]:
-    """Look for a CRS in the layer's .shp.xml, then FGDC metadata in the archive.
+def _agreed(found: dict, what: str) -> tuple[CRS | None, str | None]:
+    """The one CRS in ``{wkt: (CRS, source name)}``, or (None, None)."""
+    if len(found) == 1:
+        return next(iter(found.values()))
+    if len(found) > 1:
+        log.warning("%s disagree on CRS (%s); not guessing", what,
+                    ", ".join(v[1] for v in found.values()))
+    return None, None
 
-    Archive-wide metadata is only trusted if every file that states a CRS
-    agrees.
+
+def _coverage_crs(searches: list[Path], exclude: Path) -> tuple[CRS | None, str | None]:
+    """CRS of the ArcInfo export (.e00) files and binary coverages under
+    ``searches``, when they all agree.
+
+    Legacy USGS archives ship each coverage twice: as an .e00 export, whose
+    PRJ section ArcInfo wrote, and as shapefiles converted without a .prj
+    (SIM 2836: elgeolt.e00 next to elgeoltp.shp).
+    """
+    import pyogrio
+    sources = []
+    for search in searches:
+        sources += sorted(p for p in search.rglob("*") if p.suffix.lower() == ".e00" and p.is_file())
+        sources += sorted(p.parent for p in search.rglob("arc.adf"))
+    found: dict[str, tuple[CRS, str]] = {}
+    for src in sources[:50]:
+        if src == exclude:
+            continue
+        try:
+            layers = pyogrio.list_layers(src)
+            wkt = pyogrio.read_info(src, layer=layers[0][0])["crs"] if len(layers) else None
+            crs = CRS.from_user_input(wkt) if wkt else None
+        except Exception:
+            continue
+        if crs is not None:
+            found.setdefault(crs.to_wkt(), (crs, src.name))
+    return _agreed(found, "coverages")
+
+
+def _sibling_prj_crs(shp: Path) -> tuple[CRS | None, str | None]:
+    """CRS of the other shapefiles' .prj files in the same directory, when
+    they agree: I-1420 NK-13's chesAV.zip has geo_lin_arc.prj but no .prj
+    for geo_net_poly.shp."""
+    if shp.suffix.lower() != ".shp":
+        return None, None
+    found: dict[str, tuple[CRS, str]] = {}
+    for prj in sorted(shp.parent.glob("*")):
+        if prj.suffix.lower() != ".prj" or prj.stem.lower() == shp.stem.lower():
+            continue
+        try:
+            crs = CRS.from_user_input(prj.read_text(errors="replace").strip())
+        except Exception:
+            continue
+        found.setdefault(crs.to_wkt(), (crs, prj.name))
+    return _agreed(found, "sibling .prj files")
+
+
+def recover_crs(layer: Layer, root: Path, metadata_dirs: tuple[Path, ...] = (),
+                sibling_roots: tuple[Path, ...] = ()) -> tuple[CRS | None, str | None]:
+    """Look for a CRS in, in order: the layer's .shp.xml; the .prj files of
+    the shapefiles next to it; the archive's XML metadata; its .e00 exports
+    and coverages; its FGDC metadata; then the same in the publication's
+    other archives (`sibling_roots`), and its stand-alone metadata files
+    (`metadata_dirs`, like I-1420 NM-14's winmet.txt).
+
+    Each source is only trusted if every file that states a CRS agrees
+    (FGDC metadata: or exactly one is named after the layer).
     """
     p = layer.path
     if p.is_file():
@@ -504,6 +660,9 @@ def recover_crs(layer: Layer, root: Path) -> tuple[CRS | None, str | None]:
                 crs = crs_from_metadata(xml.read_text(errors="replace"))
                 if crs:
                     return crs, xml.name
+        crs, where = _sibling_prj_crs(p)
+        if crs is not None:
+            return crs, where
     found: dict[str, tuple[CRS, str]] = {}
     search = root if root.is_dir() else root.parent
     for xml in sorted(search.rglob("*.xml")):
@@ -515,24 +674,49 @@ def recover_crs(layer: Layer, root: Path) -> tuple[CRS | None, str | None]:
             continue
         if crs:
             found.setdefault(crs.to_wkt(), (crs, xml.name))
-    if len(found) == 1:
-        return next(iter(found.values()))
     if len(found) > 1:
-        log.warning("metadata in archive disagrees on CRS (%s); not guessing",
-                    ", ".join(v[1] for v in found.values()))
+        _agreed(found, "XML metadata in the archive")
         return None, None
-    # FGDC metadata in indented-text form (`Metadata.txt`) or with a
-    # projection crs_from_metadata doesn't know (Oregon Lambert), e.g.
-    # DOGAMI GMS-112 (#33).
-    epsg = find_metadata_crs(search)
-    if epsg:
-        return CRS.from_epsg(epsg), "FGDC metadata"
+    if found:
+        return next(iter(found.values()))
+    crs, where = _coverage_crs([search], exclude=p)
+    if crs is not None:
+        return crs, where
+    # FGDC metadata in indented-text form (`Metadata.txt`, `*.met`), with
+    # an EPSG-able projection (DOGAMI GMS-112, #33) or custom parameters
+    # (I-1420 Albers, #14).
+    crs, where = find_metadata_crs(search, layer_name=layer.name)
+    if crs is not None:
+        return crs, f"FGDC metadata {where}"
+    # The publication's other archives (I-1420's chesGIS.zip of .e00 exports
+    # next to chesAV.zip of shapefiles; the original tarball next to NGMDB's
+    # shapefile repackaging) and its stand-alone metadata files.
+    others = [r if r.is_dir() else r.parent for r in sibling_roots]
+    others = [r for r in others if r != search]
+    crs, where = _coverage_crs(others, exclude=p)
+    if crs is not None:
+        return crs, where
+    crs, where = pick_metadata_crs(metadata_crs_candidates(*others, *metadata_dirs),
+                                   layer.name)
+    if crs is not None:
+        return crs, f"FGDC metadata {where}"
     return None, None
 
 
 def _crs_label(crs: CRS) -> str:
+    """'EPSG:26917', or for a custom CRS (FGDC parameters, .e00 PRJ) a short
+    PROJ string ('+proj=tmerc +lat_0=0 +lon_0=-108 +k=0.9996 ...'), so
+    dataset.source_crs never says just 'unknown'."""
     auth = crs.to_authority(min_confidence=70)
-    return f"{auth[0]}:{auth[1]}" if auth else (crs.name or "unknown")[:64]
+    if auth:
+        return f"{auth[0]}:{auth[1]}"
+    if crs.name and crs.name.lower() not in ("unknown", "unnamed"):
+        return crs.name[:64]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # "you will likely lose ... information"
+        proj = crs.to_proj4() or ""
+    proj = re.sub(r"\s*\+(no_defs|type=crs|units=m)\b", "", proj).strip()
+    return (proj or "unknown")[:64]
 
 
 def _check_coordinates(gdf: gpd.GeoDataFrame, label: str) -> None:
@@ -551,22 +735,59 @@ def _check_coordinates(gdf: gpd.GeoDataFrame, label: str) -> None:
 # Reading
 # ---------------------------------------------------------------------------
 
-def read_layer(layer: Layer, root: Path) -> tuple[gpd.GeoDataFrame, CRS]:
+def read_layer(layer: Layer, root: Path, metadata_dirs: tuple[Path, ...] = (),
+               sibling_roots: tuple[Path, ...] = ()) -> tuple[gpd.GeoDataFrame, CRS]:
     if e00_polygons.is_pal(layer.path, layer.layer):
         gdf = e00_polygons.read_pal(layer.path)   # AVCE00's PAL reader takes hours (#88)
     else:
         gdf = gpd.read_file(layer.path, layer=layer.layer, engine="pyogrio")
     if gdf.crs is None:
-        crs, where = recover_crs(layer, root)
+        crs, where = recover_crs(layer, root, metadata_dirs, sibling_roots)
         if crs is None:
             raise MissingCRS(
                 f"missing CRS: {layer.label()} has no .prj / spatial reference, "
-                "and no .shp.xml or FGDC spref states one"
+                "and no .shp.xml, .e00 export or FGDC metadata states one"
             )
+        if crs.is_projected and not gdf.empty:
+            minx, miny, maxx, maxy = gdf.total_bounds
+            if -180.5 <= minx and maxx <= 180.5 and -90.5 <= miny and maxy <= 90.5:
+                # Degrees under a projected CRS would land near the
+                # projection's origin, looking plausible but wrong.
+                raise MissingCRS(
+                    f"missing CRS: {layer.label()} coordinates look like degrees "
+                    f"(bounds {minx:.3f},{miny:.3f},{maxx:.3f},{maxy:.3f}) but {where} "
+                    f"states a projected CRS ({_crs_label(crs)})"
+                )
         log.info("CRS for %s recovered from %s: %s", layer.label(), where, _crs_label(crs))
         gdf = gdf.set_crs(crs)
     _check_coordinates(gdf, layer.label())
     return gdf, gdf.crs
+
+
+def read_unit_layers(sel: Selection, root: Path, metadata_dirs: tuple[Path, ...] = (),
+                     sibling_roots: tuple[Path, ...] = ()) -> tuple[gpd.GeoDataFrame, CRS, list]:
+    """Read a group's per-unit layers (#24) as one map-unit layer.
+
+    Each layer's features get its unit code in ``UNIT_LAYER_COLUMN``.
+    Returns the union in the first layer's CRS (for unit codes and
+    sidecars), that CRS, and one EPSG:4326 feature frame per layer, each
+    keeping its own layer name as ``source_layer``.
+    """
+    col = detect_schema.UNIT_LAYER_COLUMN
+    parts, frames, crs = [], [], None
+    for code, layer in sel.unit_layers:
+        gdf, layer_crs = read_layer(layer, root, metadata_dirs, sibling_roots)
+        crs = crs or layer_crs
+        # A field already called MapUnit loses to the layer name, which is
+        # what the publisher keyed the unit on.
+        gdf = gdf.drop(columns=[c for c in gdf.columns if c.lower() == col.lower()])
+        gdf.insert(0, col, code)
+        frames.append(_to_feature_frame(gdf, layer.name).to_crs(4326))
+        if gdf.geometry.name != "geometry":
+            gdf = gdf.rename_geometry("geometry")
+        parts.append(gdf.to_crs(crs))
+    union = gpd.GeoDataFrame(pd.concat(parts, ignore_index=True), geometry="geometry", crs=crs)
+    return union, crs, frames
 
 
 def _to_feature_frame(gdf: gpd.GeoDataFrame, source_layer: str) -> gpd.GeoDataFrame:
@@ -596,11 +817,14 @@ class IngestResult:
 
 
 def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
-                   with_contacts: bool = False) -> IngestResult:
+                   with_contacts: bool = False,
+                   metadata_dirs: tuple[Path, ...] = ()) -> IngestResult:
     """Inventory expanded roots, select layers, read features and units.
 
-    ``sources`` is a list of ``(origin, expanded_root)``. Raises
-    NoVectorSource, UnsupportedFormat or MissingCRS.
+    ``sources`` is a list of ``(origin, expanded_root)``. ``metadata_dirs``
+    hold the publication's stand-alone metadata files (FGDC .txt/.met/.xml
+    listed next to the archives), searched for a CRS when a layer has none.
+    Raises NoVectorSource, UnsupportedFormat or MissingCRS.
     """
     groups = []
     unsupported: UnsupportedFormat | None = None
@@ -622,27 +846,36 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
     if sel is None:
         if unsupported:
             raise unsupported
+        hidden = [f"{g.path.name} ({', '.join(g.unreadable)})" for g in groups if g.unreadable]
+        if hidden:  # the map units are most likely in the layers GDAL skipped
+            raise UnsupportedFormat(
+                "no readable polygon map-unit layer; GDAL cannot read gdb tables stored "
+                f"with Esri Smart Data Compression (SDC): {'; '.join(hidden)}")
         raise NoVectorSource("no polygon map-unit layer found among refs "
                              "(point, line and reference layers are never selected)")
 
     root = roots[id(sel.group)]
     fam = sel.family
     log.info("selected family=%s container=%s polygon=%s table=%s",
-             fam.name if fam else None, sel.group.path.name, sel.polygon.label(),
+             fam.name if fam else None, sel.group.path.name, sel.polygon_label(),
              sel.unit_table.label() if sel.unit_table else None)
 
-    gdf, crs = read_layer(sel.polygon, root)
-    frames = [_to_feature_frame(gdf, sel.polygon.name).to_crs(4326)]
+    siblings = tuple(r for _, r in sources if r != root)
+    if sel.unit_layers:
+        gdf, crs, frames = read_unit_layers(sel, root, metadata_dirs, siblings)
+    else:
+        gdf, crs = read_layer(sel.polygon, root, metadata_dirs, siblings)
+        frames = [_to_feature_frame(gdf, sel.polygon.name).to_crs(4326)]
     if sel.contacts is not None:
         try:
-            cgdf, _ = read_layer(sel.contacts, root)
+            cgdf, _ = read_layer(sel.contacts, root, metadata_dirs, siblings)
             frames.append(_to_feature_frame(cgdf, sel.contacts.name).to_crs(4326))
         except MissingCRS as e:
             log.warning("dropping contacts layer: %s", e)
     features = gpd.GeoDataFrame(pd.concat(frames, ignore_index=True),
                                 geometry="geom", crs="EPSG:4326")
     if features.empty:
-        raise NoVectorSource(f"{sel.polygon.label()} has no non-empty geometries")
+        raise NoVectorSource(f"{sel.polygon_label()} has no non-empty geometries")
 
     units: list[dict] = []
     if fam and sel.unit_table is not None:
@@ -658,12 +891,26 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
 
     unit_column = None
     if fam and fam.unit_column:
-        unit_column = next((f for f in sel.polygon.fields
-                            if f.lower() == fam.unit_column.lower()), None)
+        unit_column = fam.unit_column_in(sel.polygon.fields)
+    elif sel.unit_layers:
+        unit_column = detect_schema.UNIT_LAYER_COLUMN
+    unit_column = dmu_unit_column(gdf, unit_column, units)
 
     found = find_sidecars(gdf, sel, units, unit_column, root)
+    if unit_column is not None and fam and sel.unit_table is not None \
+            and not _unit_codes(units):
+        # The family's DMU is empty (Maryland GS's 2013 western Maryland gdb):
+        # its unit column is only a guess, so a sidecar that describes
+        # another column better decides it.
+        alt = find_sidecars(gdf, sel, units, None, root)
+        if alt and _best_coverage(alt) > _best_coverage(found):
+            col = max(alt, key=lambda s: s.coverage).unit_column
+            log.info("empty %s; %s describes %s better than %s; using it",
+                     sel.unit_table.label(), max(alt, key=lambda s: s.coverage).path,
+                     col, unit_column)
+            unit_column, found = col, [s for s in alt if s.unit_column == col]
     if unit_column is None and found:
-        unit_column = max(found, key=lambda s: s.coverage).unit_column
+        unit_column = found[0].unit_column  # they all describe the same column
 
     return IngestResult(features=features, selection=sel, units=units,
                         source_crs=_crs_label(crs), unit_column=unit_column,
@@ -722,23 +969,64 @@ def _origin_name(origin) -> str:
 
 def ingest_sources_budgeted(sources: list[tuple[object, Path]], workdir: Path,
                             with_contacts: bool = False,
-                            timeout: float | None = DEFAULT_TIMEOUT_S) -> IngestResult:
+                            timeout: float | None = DEFAULT_TIMEOUT_S,
+                            metadata_dirs: tuple[Path, ...] = ()) -> IngestResult:
     """:func:`ingest_sources` in a child process, given ``timeout`` seconds.
 
     No budget (in-process) when ``timeout`` is falsy. Origins stay in this
     process: the child sees list indices.
     """
     if not timeout:
-        return ingest_sources(sources, workdir, with_contacts=with_contacts)
+        return ingest_sources(sources, workdir, with_contacts=with_contacts,
+                              metadata_dirs=metadata_dirs)
     origins = [o for o, _ in sources]
     indexed = [(i, root) for i, (_, root) in enumerate(sources)]
     try:
-        res = run_with_timeout(ingest_sources, (indexed, workdir, with_contacts),
+        res = run_with_timeout(ingest_sources, (indexed, workdir, with_contacts, metadata_dirs),
                                timeout, workdir)
     except IngestTimeout as e:
         raise IngestTimeout(f"{e} reading {', '.join(map(_origin_name, origins))}") from None
     res.origin = res.selection.group.origin = origins[res.origin]
     return res
+
+
+def _unit_codes(units: list[dict]) -> set[str]:
+    return {u["unit_code_norm"] for u in units if u.get("unit_code_norm")}
+
+
+def _best_coverage(found: list) -> float:
+    return max((s.coverage for s in found), default=0.0)
+
+
+def dmu_unit_column(gdf, unit_column: str | None, units: list[dict]) -> str | None:
+    """The polygon column the family's unit table actually describes.
+
+    The family names the column (GeMS ``MapUnit``), but some publishers
+    put something else there. Maryland GS's 2013-2014 gdbs, built on ESRI's
+    Geologic Mapping Template, hold the unit *name* in ``MapUnitPolys.MapUnit``
+    and the code in ``MapUnitAbbrev``, while ``DescriptionOfMapUnits.MapUnit``
+    holds the code. When the family's column matches under MIN_COVERAGE of
+    the DMU codes and another column of the polygon layer matches more (at
+    least MIN_COVERAGE), that column is the unit column. Without DMU codes
+    the family's column stands.
+    """
+    dmu = _unit_codes(units)
+    if not dmu or gdf is None:
+        return unit_column
+    attrs = pd.DataFrame(gdf.drop(columns=gdf.geometry.name))
+    sets = sidecars.feature_code_sets(attrs)
+    if unit_column:
+        sets.update(sidecars.feature_code_sets(attrs, unit_column))
+    score = {c: sidecars._coverage(dmu, codes) for c, codes in sets.items()}
+    own = score.get(unit_column, 0.0)
+    if own >= sidecars.MIN_COVERAGE or not score:
+        return unit_column
+    best = max(score, key=score.get)
+    if best != unit_column and score[best] >= sidecars.MIN_COVERAGE and score[best] > own:
+        log.info("unit table describes %s (%.0f%% of its codes), not %s (%.0f%%); using %s",
+                 best, 100 * score[best], unit_column, 100 * own, best)
+        return best
+    return unit_column
 
 
 def find_sidecars(gdf, sel: Selection, units: list[dict], unit_column: str | None,
@@ -747,21 +1035,34 @@ def find_sidecars(gdf, sel: Selection, units: list[dict], unit_column: str | Non
 
     A GeMS DMU or family lookup table wins over a sidecar of the same
     source (unique per dataset/code/source), so that source isn't searched.
+    Units read off the polygons are 'attribute' rows, whatever the family's
+    table source: UGS's lookup table is still searched for then.
+    When nothing filled the units, the other non-spatial tables of the
+    polygon layer's own container (a gdb's ``AccidentMcHenryDMU``) are
+    candidates too.
     """
     fam = sel.family
-    taken = {fam.description_source} if fam and units else set()
+    taken = set()
+    if fam and units:
+        taken.add(fam.description_source if sel.unit_table is not None else "attribute")
     wanted = tuple(s for s in ("lookup_table", "fgdc_metadata") if s not in taken)
     if not wanted or not root.is_dir():
         return []
     exclude = []
     if sel.unit_table is not None:
         exclude.append(sel.unit_table.path)
-    p = sel.polygon.path
-    if p.is_file():
-        exclude += [p.with_suffix(ext) for ext in (".dbf", ".DBF")]
+    for layer in [sel.polygon] + [l for _, l in sel.unit_layers]:
+        p = layer.path
+        if p.is_file():
+            exclude += [p.with_suffix(ext) for ext in (".dbf", ".DBF")]
+    tables = ()
+    if not units and sel.group.kind != "loose":  # loose tables are files, scanned anyway
+        tables = tuple(layer for layer in sel.group.layers
+                       if layer.is_table and layer is not sel.unit_table)
     try:
         return sidecars.find_sidecar_units(root, gdf, unit_column=unit_column,
-                                           exclude=tuple(exclude), sources=wanted)
+                                           exclude=tuple(exclude), sources=wanted,
+                                           tables=tables)
     except Exception as e:  # never fail an ingest over an optional sidecar
         log.warning("sidecar search failed in %s: %s", root, e)
         return []
@@ -773,7 +1074,9 @@ def find_sidecars(gdf, sel: Selection, units: list[dict], unit_column: str | Non
 
 def process_one(engine, s3, bucket, with_contacts: bool = False,
                 shard: tuple[int, int] | None = None,
-                timeout: float | None = DEFAULT_TIMEOUT_S) -> bool:
+                timeout: float | None = DEFAULT_TIMEOUT_S,
+                publisher: str | None = None,
+                dataset_ids: list[str] | None = None) -> bool:
     # The claim commits straight away and leaves status='pending', so SKIP
     # LOCKED does not keep two workers off the same row while it is being
     # processed. Parallel workers must each take a disjoint --shard instead.
@@ -781,6 +1084,12 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
     if shard is not None:
         shard_sql = "AND mod(abs(hashtext(id::text)::bigint), :shard_n) = :shard_k"
         params = {"shard_k": shard[0], "shard_n": shard[1]}
+    if publisher is not None:
+        shard_sql += " AND publisher ILIKE :publisher"
+        params["publisher"] = publisher
+    if dataset_ids:
+        shard_sql += " AND id = ANY(CAST(:ids AS uuid[]))"
+        params["ids"] = list(dataset_ids)
     with engine.begin() as conn:
         row = conn.execute(text(f"""
             SELECT id, source_page_id, attempts
@@ -803,6 +1112,7 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
         attempts += 1
         refs = _find_filereferences(conn, dataset_id)
 
+    meta_refs = [r for r in refs if _is_metadata_file(r)]
     refs = [r for r in refs if not _is_document(r)]
     if not refs:
         with engine.begin() as conn:
@@ -828,9 +1138,10 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
         except Exception as e:  # the manifest is analytics, not ingest
             log.warning("archive manifest not written for dataset=%s: %s", dataset_id, e)
 
+        metadata_dirs = _download_metadata(s3, bucket, meta_refs, workdir / "metadata")
         try:
             res = ingest_sources_budgeted(sources, workdir, with_contacts=with_contacts,
-                                          timeout=timeout)
+                                          timeout=timeout, metadata_dirs=metadata_dirs)
         except NoVectorSource as e:
             with engine.begin() as conn:
                 _mark(conn, dataset_id, status="skipped", last_error=str(e))
@@ -884,10 +1195,18 @@ def ingest_local(paths: list[Path], with_contacts: bool = False,
     """Dry run on local archives/files: no DB, no S3."""
     workdir = Path(tempfile.mkdtemp(prefix="ingest_local_"))
     try:
+        meta = [Path(p) for p in paths if Path(p).is_file()
+                and Path(p).suffix.lower() in METADATA_SUFFIXES]
+        metadata_dirs = ()
+        if meta:
+            (workdir / "metadata").mkdir()
+            for i, m in enumerate(meta):
+                shutil.copy(m, workdir / "metadata" / f"{i}_{m.name}")
+            metadata_dirs = (workdir / "metadata",)
         sources = [(str(p), expand_archive(Path(p), workdir / f"ref_{i}"))
-                   for i, p in enumerate(paths)]
+                   for i, p in enumerate(paths) if Path(p) not in meta]
         return ingest_sources_budgeted(sources, workdir, with_contacts=with_contacts,
-                                       timeout=timeout)
+                                       timeout=timeout, metadata_dirs=metadata_dirs)
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
 
@@ -900,7 +1219,7 @@ def _print_local(res: IngestResult) -> None:
         "origin": res.origin,
         "schema_family": sel.family.name if sel.family else None,
         "container": f"{sel.group.kind}:{sel.group.path.name}",
-        "polygon_layer": sel.polygon.label(),
+        "polygon_layer": sel.polygon_label(),
         "unit_table": sel.unit_table.label() if sel.unit_table else None,
         "unit_column": res.unit_column,
         "source_crs": res.source_crs,
@@ -926,14 +1245,15 @@ _SOURCE_RANK = {"gems_dmu": 0, "lookup_table": 1, "attribute": 2, "fgdc_metadata
 
 def local_units(res: IngestResult) -> list[dict]:
     """Every map_unit row process_one would write: the family's units and the
-    sidecars', best description source first so a first-wins match picks the
-    same row as map_unit_best."""
+    sidecars', in map_unit_best's order (described rows first, then the best
+    description source) so a first-wins match picks the same row."""
     fam = res.selection.family
     rows = [(u, None) for u in res.units] if fam else []
     rows += [(u, sc.description_source) for sc in res.sidecars or [] for u in sc.units]
 
     def rank(row):
-        return _SOURCE_RANK.get(_unit_source(row[0], fam, row[1]), len(_SOURCE_RANK))
+        return (not row[0].get("description"),     # octet_length(description) = 0
+                _SOURCE_RANK.get(_unit_source(row[0], fam, row[1]), len(_SOURCE_RANK)))
     return [u for u, _ in sorted(rows, key=rank)]  # stable: source order kept
 
 
@@ -942,7 +1262,7 @@ def local_coverage(res: IngestResult) -> dict | None:
     if not res.unit_column:
         return None
     import unit_coverage
-    polys = res.features[res.features["source_layer"] == res.selection.polygon.name]
+    polys = res.features[res.features["source_layer"].isin(res.selection.polygon_layer_names)]
     return unit_coverage.compute_coverage(feature_unit_codes(polys["attrs"], res.unit_column),
                                           local_units(res))
 
@@ -966,10 +1286,17 @@ def main():
     ap.add_argument("--shard", type=_parse_shard, metavar="K/N",
                     help="only claim datasets with hash(id) %% N == K; run one worker "
                          "per K (0..N-1) to ingest in parallel")
+    ap.add_argument("--publisher", metavar="PATTERN",
+                    help="only claim datasets whose publisher (dataset.publisher) matches "
+                         "this ILIKE pattern: a name ('U.S. Geological Survey') or "
+                         "'%%Utah%%', leaving other sources' pending rows to their own runs")
     ap.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_S, metavar="SECONDS",
                     help="time budget per dataset for reading its files; past it the "
                          "dataset fails with 'timeout: ...' (0 = no budget; default "
                          "%(default)g)")
+    ap.add_argument("--dataset-id", nargs="+", metavar="UUID",
+                    help="only claim these datasets (they must be status='pending'); "
+                         "other pending rows are left for a later run")
     args = ap.parse_args()
 
     if args.local:
@@ -989,7 +1316,8 @@ def main():
 
     processed = 0
     while process_one(engine, s3, bucket, with_contacts=args.with_contacts,
-                      shard=args.shard, timeout=args.timeout):
+                      shard=args.shard, timeout=args.timeout, publisher=args.publisher,
+                      dataset_ids=args.dataset_id):
         processed += 1
     log.info("done. processed=%d shard=%s", processed,
              "/".join(map(str, args.shard)) if args.shard else None)

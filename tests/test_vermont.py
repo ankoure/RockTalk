@@ -1,4 +1,4 @@
-"""Tests for the Vermont GS resolver and catalog matcher (issue #30).
+"""Tests for the Vermont GS resolvers and catalog matcher (issue #30).
 
 Fixtures in tests/fixtures/vermont are pages saved on 2026-11-17:
 - open_file_reports.html: dec.vermont.gov/geological-survey/publications-gis/
@@ -11,9 +11,11 @@ from pathlib import Path
 
 import pytest
 
-from catalog_match import vermont as cat
+import resolve_links
 from rocktalk.resolvers import vermont
-from rocktalk.resolvers.vermont import NeedsCatalogMatch, VermontResolver
+from rocktalk.resolvers import vermont as cat
+from rocktalk.resolvers.catalog import SeedRecord
+from rocktalk.resolvers.vermont import VermontCatalogResolver, VermontResolver
 
 FIXTURES = Path(__file__).parent / "fixtures" / "vermont"
 OFR = "https://dec.vermont.gov/geological-survey/publications-gis/open-file-reports"
@@ -148,8 +150,8 @@ def test_match_index_zip(zips, title, expected):
 
 @pytest.mark.parametrize("ngmdb_id, title, series", OFR_ONLY_RECORDS)
 def test_files_for_record(entries, zips, ngmdb_id, title, series):
-    label, files = cat.files_for_record(title, OFR, entries, zips)
-    assert label == series
+    key, files, method = cat.files_for_record(title, OFR, entries, zips)
+    assert (key, method) == (series, "ofr_title")
     exts = {u.rsplit(".", 1)[-1] for _, u in files}
     assert "pdf" in exts
     # Every OFR-only record gets a GIS zip, from the page or the index,
@@ -159,7 +161,7 @@ def test_files_for_record(entries, zips, ngmdb_id, title, series):
 
 
 def test_files_for_record_adds_index_zip_for_hub_entries(entries, zips):
-    _, files = cat.files_for_record(
+    _, files, _ = cat.files_for_record(
         "Surficial Geologic Map of the Barnet 7.5 Minute Quadrangle, Vermont", OFR, entries, zips
     )
     assert files[-1] == ("GIS data (anrmaps index)", "https://anrmaps.vermont.gov/websites/geology/BarnetQuadSurficial.zip")
@@ -168,10 +170,20 @@ def test_files_for_record_adds_index_zip_for_hub_entries(entries, zips):
 def test_files_for_record_index_and_unrelated(entries, zips):
     title = "Geology and hydrogeology of the Town of Calais, Vermont"
     assert cat.files_for_record(title, "http://anrmaps.vermont.gov/websites/geology/", entries, zips) == (
-        "index",
+        "index:CalaisTownHydroGeo.zip",
         [("GIS data", "https://anrmaps.vermont.gov/websites/geology/CalaisTownHydroGeo.zip")],
+        "index_place_name",
     )
-    assert cat.files_for_record(title, "https://example.org/", entries, zips) == (None, [])
+    key, files, reason = cat.files_for_record(title, "https://example.org/", entries, zips)
+    assert (key, files) == (None, [])
+    assert reason.startswith("not a VGS catalog page")
+
+
+def test_duplicate_series_labels_get_distinct_keys(entries):
+    keys = [e.key for e in entries]
+    assert len(keys) == len(set(keys))
+    assert [k for k in keys if k.startswith("VG98-335A")] == ["VG98-335A#1", "VG98-335A#2"]
+    assert next(e for e in entries if e.series == "VG2025-1").key == "VG2025-1"
 
 
 # --- resolver -------------------------------------------------------------
@@ -180,9 +192,10 @@ def test_files_for_record_index_and_unrelated(entries, zips):
 @pytest.mark.parametrize(
     "url, expected",
     [
-        (OFR, True),
-        ("https://dec.vermont.gov/geological-survey/publication-gis/ofr", True),
-        ("http://anrmaps.vermont.gov/websites/geology/", True),
+        # The shared catalogs belong to VermontCatalogResolver.
+        (OFR, False),
+        ("https://dec.vermont.gov/geological-survey/publication-gis/ofr", False),
+        ("http://anrmaps.vermont.gov/websites/geology/", False),
         ("https://dec.vermont.gov/geological-survey/groundwater/town-gw/brandon", True),
         # Files go to direct_file.
         ("http://anrmaps.vermont.gov/websites/geology/Wallingford_Town_Surficial.zip", False),
@@ -196,14 +209,92 @@ def test_matches(url, expected):
     assert VermontResolver().matches(url) is expected
 
 
-@pytest.mark.parametrize("url", [OFR, "https://dec.vermont.gov/geological-survey/publication-gis/ofr/", "http://anrmaps.vermont.gov/websites/geology/"])
-def test_shared_catalogs_raise_without_fetching(monkeypatch, url):
-    def boom(*a, **kw):
-        raise AssertionError("should not fetch a shared catalog page")
+# --- catalog resolver -------------------------------------------------------
 
-    monkeypatch.setattr(vermont.requests, "get", boom)
-    with pytest.raises(NeedsCatalogMatch):
-        list(VermontResolver().resolve(url))
+CATALOG_URLS = [
+    OFR,
+    "https://dec.vermont.gov/geological-survey/publication-gis/ofr",
+    "https://www.dec.vermont.gov/geological-survey/publication-gis/ofr/",
+    "http://anrmaps.vermont.gov/websites/geology/",
+    "https://anrmaps.vermont.gov/websites/geology",
+]
+
+
+@pytest.mark.parametrize("url", CATALOG_URLS)
+def test_catalog_resolver_claims_the_shared_pages(url):
+    assert VermontCatalogResolver().matches(url)
+    # resolve_links checks CATALOG_RESOLVERS first, so these never reach
+    # generic_html.
+    assert isinstance(next(c for c in resolve_links.CATALOG_RESOLVERS if c.matches(url)),
+                      VermontCatalogResolver)
+
+
+@pytest.mark.parametrize("url", [
+    "https://dec.vermont.gov/geological-survey/groundwater/town-gw/brandon",
+    "http://anrmaps.vermont.gov/websites/geology/Wallingford_Town_Surficial.zip",
+    "https://dec.vermont.gov/geological-survey/publications-gis",
+])
+def test_catalog_resolver_leaves_other_pages(url):
+    assert not VermontCatalogResolver().matches(url)
+
+
+def _fixture_fetch(url):
+    if url == cat.INDEX_URL:
+        return (FIXTURES / "anrmaps_geology_index.html").read_text()
+    assert url == cat.OFR_URLS[0], url
+    return (FIXTURES / "open_file_reports.html").read_text()
+
+
+def _seed(i, title):
+    return SeedRecord(seed_page_id=f"seed-{i}", title=title, series=None, year=None)
+
+
+def test_catalog_resolver_matches_every_ofr_only_record():
+    seeds = [_seed(i, t) for i, t, _ in OFR_ONLY_RECORDS]
+    seeds.append(_seed(0, "Surficial Geologic Map of Nowhere, Vermont"))
+    res = VermontCatalogResolver(fetch=_fixture_fetch).resolve_catalog(OFR, seeds)
+
+    by_seed = {m.seed_page_id: m for m in res.matches}
+    for i, _, series in OFR_ONLY_RECORDS:
+        m = by_seed[f"seed-{i}"]
+        assert (m.status, m.catalog_key, m.method) == ("matched", series, "ofr_title")
+    nowhere = by_seed["seed-0"]
+    assert nowhere.status == "unmatched"
+    assert nowhere.reason.startswith("no Open File Report entry has the title")
+
+    # Every file is tagged with its entry, once, under the catalog's name.
+    urls = [c.url for c in res.candidates]
+    assert len(urls) == len(set(urls))
+    assert {c.resolver for c in res.candidates} == {"vermont_vgs"}
+    assert {c.catalog_key for c in res.candidates} == {s for _, _, s in OFR_ONLY_RECORDS}
+    barnet = [c for c in res.candidates if c.catalog_key == "VG2022-4"]
+    assert ("https://anrmaps.vermont.gov/websites/geology/BarnetQuadSurficial.zip", "zip") in {
+        (c.url, c.file_type) for c in barnet}
+    assert all(c.file_type == "pdf" for c in barnet if not c.url.endswith(".zip"))
+
+
+def test_catalog_resolver_index_only_fetches_the_index():
+    fetched = []
+
+    def fetch(url):
+        fetched.append(url)
+        return _fixture_fetch(url)
+
+    seeds = [
+        _seed(1, "Geology and hydrogeology of the Town of Calais, Vermont"),
+        _seed(2, "Surficial geology of the Cabot 7 1/2 minute quadrangle, Vermont"),
+    ]
+    res = VermontCatalogResolver(fetch=fetch).resolve_catalog(
+        "http://anrmaps.vermont.gov/websites/geology/", seeds)
+    assert fetched == [cat.INDEX_URL]
+    assert [(m.catalog_key, m.method) for m in res.matches] == [
+        ("index:CalaisTownHydroGeo.zip", "index_place_name"),
+        ("index:CabotQuadrangleSurficial.zip", "index_place_name"),
+    ]
+    assert [(c.url.rsplit("/", 1)[-1], c.catalog_key) for c in res.candidates] == [
+        ("CalaisTownHydroGeo.zip", "index:CalaisTownHydroGeo.zip"),
+        ("CabotQuadrangleSurficial.zip", "index:CabotQuadrangleSurficial.zip"),
+    ]
 
 
 class FakeResponse:
