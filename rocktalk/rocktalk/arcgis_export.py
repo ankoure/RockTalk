@@ -141,8 +141,49 @@ def query_rows(layer_url: str, where: str = "1=1", out_fields: str = "*") -> lis
         offset += len(features)
 
 
+def _is_overload(exc: Exception) -> bool:
+    """A query the server failed on, not a missing or locked layer.
+
+    ArcGIS answers a page whose response is too large or slow to build with
+    HTTP 5xx ("Error performing query operation"), or not at all before the
+    read timeout. FGS_PUBLIC/MapServer/6 does this for its 37 full-resolution
+    statewide polygons while serving 5 at a time (#25).
+    """
+    if isinstance(exc, requests.Timeout):
+        return True
+    if isinstance(exc, requests.HTTPError):
+        resp = exc.response
+        return resp is not None and resp.status_code >= 500
+    if isinstance(exc, Unresolvable):
+        code = exc.outcome.http_status
+        return isinstance(code, int) and code >= 500
+    return False
+
+
+def _query_features(query_url: str, oid_field: str, oids: list) -> list:
+    """GeoJSON features for a sorted run of OIDs, halving the run on overload."""
+    params = {
+        "where": f"{oid_field} >= {oids[0]} AND {oid_field} <= {oids[-1]}",
+        "outFields": "*",
+        "f": "geojson",
+        "outSR": "4326",
+    }
+    try:
+        return _get_json(query_url, params).get("features") or []
+    except Exception as e:
+        if len(oids) == 1 or not _is_overload(e):
+            raise
+    mid = len(oids) // 2
+    return (_query_features(query_url, oid_field, oids[:mid])
+            + _query_features(query_url, oid_field, oids[mid:]))
+
+
 def export_layer_geojson(url: str, out_path: str) -> int:
     """Download every feature in the layer to `out_path` as GeoJSON.
+
+    Pages by OBJECTID, at most maxRecordCount per query. A page the server
+    can't build (5xx or a read timeout) is split in half and retried, down
+    to single features.
 
     Returns the feature count written.
     """
@@ -173,14 +214,7 @@ def export_layer_geojson(url: str, out_path: str) -> int:
         first = True
         for chunk_start in range(0, len(oids), max_rec):
             chunk = oids[chunk_start : chunk_start + max_rec]
-            params = {
-                "where": f"{oid_field} >= {chunk[0]} AND {oid_field} <= {chunk[-1]}",
-                "outFields": "*",
-                "f": "geojson",
-                "outSR": "4326",
-            }
-            page = _get_json(query_url, params)
-            for feat in page.get("features") or []:
+            for feat in _query_features(query_url, oid_field, chunk):
                 if not first:
                     f.write(",")
                 else:
