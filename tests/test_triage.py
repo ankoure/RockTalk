@@ -236,6 +236,31 @@ def test_unmatched_catalog_record_needs_catalog_match():
     assert o.reason == "catalog mgs_quadrangle: no catalog row for FUNKSKST20091"
 
 
+@pytest.mark.parametrize(
+    "reason, status, text",
+    [
+        # SCGS (#31): the record's row was found, but it is a print product.
+        ("paywalled: catalog row OFR-30 is sold in print only ($2.50), no download",
+         "paywalled", "catalog scgs_publications: catalog row OFR-30 is sold in print only ($2.50), no download"),
+        ("no_files: series number OFR-269 is newer than the catalog",
+         "no_files", "catalog scgs_publications: series number OFR-269 is newer than the catalog"),
+        # Not a #9 status word: still waiting on a match.
+        ("email_required: the PDF is sent by email",
+         "needs_catalog_match", "catalog scgs_publications: email_required: the PDF is sent by email"),
+        ("catalog row OFR-30 is titled 'Oakwood: map', which does not name 'graniteville'",
+         "needs_catalog_match", None),
+        ("paywalled:", "needs_catalog_match", None),
+        ("paywalled:  ", "needs_catalog_match", None),
+    ],
+)
+def test_catalog_reason_with_status_prefix(reason, status, text):
+    links = [link("https://www.dnr.sc.gov/geology/publications.html", "resolved",
+                  catalog=("unmatched", "scgs_publications", reason))]
+    o = rollup_record(links)
+    assert o.status == status
+    assert o.reason == (text or f"catalog scgs_publications: {reason}")
+
+
 def test_failed_catalog_files_explain_the_record():
     links = [
         link("https://www.ou.edu/ogs/maps/ogq", "resolved", catalog=("matched", "ogs_ogq", None),
