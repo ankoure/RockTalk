@@ -22,8 +22,18 @@ stored in archive_member with source='remote', so sidecar unit
 descriptions inside it can be found without the download (#5). Set
 REMOTE_MANIFEST=0 to turn that off. `remote_zip.py URL --sidecars --out DIR`
 fetches just those members.
+
+`--publisher NAME` only claims files linked from that publisher's records
+(dataset.publisher), so one source can be downloaded while other sources'
+queues are left to their own runs. `--url-regex REGEX` only claims rows
+whose URL matches (PostgreSQL `~*`). Both can be given.
+
+Run:
+    uv run python rocktalk/download_worker.py [--publisher "U.S. Geological Survey"]
+        [--url-regex REGEX]
 """
 
+import argparse
 import hashlib
 import logging
 import os
@@ -168,21 +178,29 @@ def _upload(s3, bucket, key, path):
     s3.upload_file(path, bucket, key)
 
 
-def _claim_next(conn):
+def _claim_next(conn, publisher=None, url_regex=None):
     row = conn.execute(
         text("""
             UPDATE filereference
                SET status = 'downloading',
                    attempts = attempts + 1
              WHERE id = (
-                 SELECT id FROM filereference
-                  WHERE status = 'pending'
-                  ORDER BY created_at
+                 SELECT f.id FROM filereference f
+                  WHERE f.status = 'pending'
+                    AND (CAST(:publisher AS TEXT) IS NULL OR EXISTS (
+                        SELECT 1 FROM page_filereference pf
+                          JOIN link l ON l.destination_page_id = pf.page_id
+                          JOIN dataset d ON d.source_page_id = l.source_page_id
+                         WHERE pf.filereference_id = f.id
+                           AND d.publisher = CAST(:publisher AS TEXT)))
+                    AND (CAST(:url_regex AS TEXT) IS NULL OR f.url ~* CAST(:url_regex AS TEXT))
+                  ORDER BY f.created_at
                   FOR UPDATE SKIP LOCKED
                   LIMIT 1
              )
          RETURNING id, url, source_page_id, attempts, file_type
-        """)
+        """),
+        {"publisher": publisher, "url_regex": url_regex},
     ).fetchone()
     return row
 
@@ -387,9 +405,9 @@ def _handle_arcgis(engine, s3, bucket, row_id, url, page_id, attempts):
             pass
 
 
-def process_one(engine, s3, bucket):
+def process_one(engine, s3, bucket, publisher=None, url_regex=None):
     with engine.begin() as conn:
-        claim = _claim_next(conn)
+        claim = _claim_next(conn, publisher, url_regex)
     if not claim:
         return False
 
@@ -436,6 +454,14 @@ def process_one(engine, s3, bucket):
 
 
 def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--publisher", metavar="NAME",
+                    help="only download files linked from this publisher's records "
+                         "(dataset.publisher, e.g. 'U.S. Geological Survey')")
+    ap.add_argument("--url-regex", metavar="REGEX",
+                    help="only download files whose URL matches REGEX (case-insensitive)")
+    args = ap.parse_args()
+
     connection = os.getenv("CONNECTION_STRING")
     bucket = os.getenv("BUCKET_NAME")
     profile = os.getenv("AWS_PROFILE")
@@ -447,7 +473,7 @@ def main():
     engine = create_engine(connection)
 
     processed = 0
-    while process_one(engine, s3, bucket):
+    while process_one(engine, s3, bucket, publisher=args.publisher, url_regex=args.url_regex):
         processed += 1
     log.info("done. processed=%d", processed)
 
