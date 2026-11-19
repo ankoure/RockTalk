@@ -949,6 +949,58 @@ def test_final_failure_clears_but_a_retry_keeps():
     assert retry.calls[-1][1]["status"] == "pending"
 
 
+class _ClaimConn(_RecordingConn):
+    """Answers the claim SELECT with one row and the refs query with none."""
+
+    def __init__(self, row):
+        super().__init__()
+        self.row = row
+
+    def execute(self, stmt, params=None):
+        super().execute(stmt, params)
+        row = self.row if "FOR UPDATE SKIP LOCKED" in str(stmt) else None
+        return type("R", (), {"fetchone": lambda _s: row,
+                              "mappings": lambda _s: type("M", (), {"all": lambda _m: []})()})()
+
+
+class _ClaimEngine:
+    def __init__(self, row):
+        self.conn = _ClaimConn(row)
+
+    def begin(self):
+        conn = self.conn
+
+        class _Ctx:
+            def __enter__(self):
+                return conn
+
+            def __exit__(self, *exc):
+                return False
+        return _Ctx()
+
+
+def test_reingest_claims_from_any_status_and_drops_the_old_unit_column():
+    engine = _ClaimEngine(("ds-1", "page-1", 3, "ingested"))
+    assert ing.process_one(engine, None, "bucket", dataset_ids=["ds-1"], reingest=True)
+    sql = [s for s, _ in engine.conn.calls]
+    claim = next(s for s in sql if "FOR UPDATE SKIP LOCKED" in s)
+    assert "status IN ('pending', 'ingested', 'failed', 'skipped')" in claim
+    assert engine.conn.calls[0][1]["ids"] == ["ds-1"]
+    reset = next(s for s in sql if "attempts = 0" in s)
+    assert "unit_column = CASE WHEN unit_column = '' THEN '' END" in reset
+    # No refs: it ends skipped, and the old layer's rows are cleared.
+    _assert_cleared(engine.conn)
+    assert engine.conn.calls[-1][1]["status"] == "skipped"
+
+
+def test_plain_claim_takes_only_pending_rows():
+    engine = _ClaimEngine(None)
+    assert not ing.process_one(engine, None, "bucket", dataset_ids=["ds-1"])
+    assert "WHERE status = 'pending'" in engine.conn.calls[0][0]
+    with pytest.raises(ValueError):
+        ing.process_one(engine, None, "bucket", reingest=True)
+
+
 def test_reingest_writes_unit_codes_for_a_kept_unit_column():
     res = _result_for("surficial_geology", [{"QUNIT": "Qt"}, {"QUNIT": "Qal"}], ("QUNIT",))
     conn = _ScalarConn("QUNIT")
