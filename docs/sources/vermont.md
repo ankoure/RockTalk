@@ -10,13 +10,13 @@
 | 8 | zip only | `direct_file`. The zip contains the report PDF (see below) |
 | 2 | zip + `…/groundwater/town-gw/<town>` page (Brandon `90289`, Dover `97286`) | `direct_file` for the zip. `VermontResolver` harvests the PDFs in the page body (the plates) |
 | 1 | zip + ArcGIS Hub document (Pico Peak `97282`) | `direct_file` for the zip. The Hub item `36f69dfe…` is a `Document Link` to **the same** `PicoPeak_Quad_Surficial.zip`, so following it (#10) adds nothing |
-| 1 | PDF only (Huntington `109157`) | `direct_file`. The OFR page also lists GIS data for this map (`OpenFile/HuntingtonQuadSurficial.zip`, 47 MB, HTTP 200), which NGMDB doesn't link. Relocation candidate (#9) |
-| 2 | PDFs + the `anrmaps…/websites/geology/` index (Calais `104842`, Cabot `104844`) | PDFs via `direct_file`. The index is shared, so `VermontResolver` raises `NeedsCatalogMatch`. `catalog_match.vermont` picks `CalaisTownHydroGeo.zip` / `CabotQuadrangleSurficial.zip` |
-| 17 | only the Open File Report list (`publications-gis/open-file-reports` ×10, `publication-gis/ofr` ×7, same page) | `VermontResolver` raises `NeedsCatalogMatch`. `catalog_match.vermont.files_for_record` matches all 17 by title (see below) |
+| 1 | PDF only (Huntington `109157`) | `direct_file`. NGMDB doesn't link the GIS data. `curated_links/vermont_gs.csv` adds the VG2019-3 entry's zip (`OpenFile/HuntingtonQuadSurficial.zip`, a GeMS gdb) and report |
+| 2 | PDFs + the `anrmaps…/websites/geology/` index (Calais `104842`, Cabot `104844`) | PDFs via `direct_file`. The index is shared: `VermontCatalogResolver` matches each record to `CalaisTownHydroGeo.zip` / `CabotQuadrangleSurficial.zip` by place name (`catalog_key` `index:<zip>`) |
+| 17 | only the Open File Report list (`publications-gis/open-file-reports` ×10, `publication-gis/ofr` ×7, same page) | `VermontCatalogResolver` matches all 17 by title (see below); `catalog_key` is the series |
 
 All 61 distinct VGS file URLs returned HTTP 200 (HEAD). All files from the 19 catalog matches also returned 200. **Nothing here is dead or blocked.** Two records (`106030`, `107592`) link the same `JoesPond_Quad_Surficial.zip`.
 
-`catalog_match.vermont` only computes the matches. Writing them to the database (a `catalog_entry` table, or file references keyed per record) is the framework in #9. Until that exists, `python -m catalog_match.vermont` (run from `rocktalk/`) prints the per-record file list.
+`VermontCatalogResolver` (`rocktalk/rocktalk/resolvers/vermont.py`) is a #9 catalog resolver: `resolve_links.py` writes one `catalog_match` row per linking record and tags each file with its entry's `catalog_key`, so the `dataset_file` view gives every record only its own files. Series labels repeat on the page (`VG98-335A` twice), so a repeated label is keyed `VG98-335A#1`, `#2`.
 
 ### OFR catalog matches (17 records)
 
@@ -66,10 +66,24 @@ The issue guessed "B, no map-unit polygon layer", based on Wallingford. The poly
 | Stowe (quad, 2020) | `SurficialGeologicMap/Stowe_MapUnitPolys.shp` | not checked | not checked |
 | Newport (2025, `VT_*_1-1.zip`) | `NewportQuad_GeMS.gdb` | `MapUnit` (GeMS) | GeMS `DescriptionOfMapUnits` |
 
-### Schema family "VT town/quad surficial" (2006–2020 anrmaps zips)
-- One polygon layer whose name contains `contact` (`contacts`, `Contacts`, `contact`, `<Place>Contacts`, `<Place>ContactPolys`, `<Place>ContactPolygons`, `Contacts_Polygons`). Newer zips have a `MapUnitPolys` layer instead.
-- Unit code in `Lithcode`/`LITHCODE`/`LithCode`. Wallingford, the oldest, uses `UNIT`.
-- Usually `Age` and `Descriptio` (C200–C254). The description is truncated at the DBF limit, so treat it as a short description and take the full text from the report.
+### Schema family `vt_surficial` (2006–2020 anrmaps zips)
+`detect_schema.py` has it as `vt_surficial`.
+- One polygon layer named for the contacts (`contacts`, `Contacts`, `contact`, `MonktonContacts`, `CabotContactPolys`, `CalaisContactPolygons`, `Contacts_Polygon(s)`), or `SurficialUnits` / `SurficialGeologicMapUnits`. Never a bedrock layer: Cabot also ships `Cabot100kBedrockContactPolys`.
+- The unit column changes from release to release. It's the first of `Lithcode`, `Lith`, `SurfUnit`, `UnitCode`, `Unit_Code`, `MapUnit`, `UNIT`, `Label`, `VALUE_` that the layer has (`Family.unit_column` takes a tuple of alternatives):
+
+  | Unit column | Zips |
+  |---|---|
+  | `Lithcode` / `LITHCODE` / `LithCode` | Brandon, Burlington, Craftsbury, Dorset, Joes Pond, Londonderry, Monkton, Pico Peak, Randolph, Woodstock |
+  | `LITH` / `Lith` | Manchester, Jeffersonville |
+  | `SurfUnit` | Charlotte, Plainfield, Williston |
+  | `UnitCode` / `Unit_Code` | Weathersfield, Bolton Mountain |
+  | `MapUnit` | Richmond (`SurficialGeologicMapUnits`) |
+  | `UNIT` | Wallingford (`MAJOR_UNIT` is coarser) |
+  | `Label` | Rutland, Dover |
+  | `VALUE_` | Colchester |
+- Text columns: `UnitName`, `Material` or `Type` give the name, `Age` the age, and `Descriptio`, `Descrip`, `UnitDesc` or `Unit_Desc` the description. Descriptions are cut at the DBF limit (200–254 characters). Several releases put only a unit name in `Descriptio` (Craftsbury `thin till`, Joes Pond `alluvium`, Londonderry, Plainfield, Burlington). When no description on the layer is longer than 40 characters, the values are read as names (`label_max_len`). `map_unit_best` ranks `attribute` above `pdf_text`, so a label stored as a description would hide the report's text.
+- Inline descriptions: Bolton Mountain, Brandon, Dorset, Pico Peak, Randolph, Weathersfield and Woodstock. The rest carry codes, or codes and names, only.
+- BarreEast (`SurficialGeologicMap.shp`), Groton and Stowe (`<Place>_MapUnitPolys.shp`) have `MapUnit` only and no family; the existing fallback picks their layer and `tag_unit_columns` their `MapUnit`.
 - Other layers: isopach and potentiometric contours, recharge-potential and aquifer polygons, field stations, striae, cross-section lines, and **water-well layers** (`*WellsGSEdit*`, `Wells_*`). The well layers carry driller and owner names, and some carry a `mapunit`/`LITHCODE` per well.
 - **Each zip includes the report PDF** (e.g. `VG2006-1DeSimoneWallingfordSurficialGeology.pdf`, `VG12-1WrightSurficialGeologyPicoPeakQuad.pdf`). It's the same file NGMDB links separately, when it does.
 
