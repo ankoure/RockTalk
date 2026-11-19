@@ -494,6 +494,7 @@ def test_drop_tar_twins():
     ("http://pubs.usgs.gov/ds/781/X/data/XGIS.mxd.zip", True),
     ("https://pubs.usgs.gov/of/2008/1366/downloads/OF08-1366Map.pdf.md5", True),
     ("https://pubs.usgs.gov/imap/i-1420/nk-16/downloads/chicagoIMG.zip", True),
+    ("https://pubs.usgs.gov/of/2006/1260/E/GIS/24k_basemaps/chatham.tif", True),
     ("https://pubs.usgs.gov/of/2006/1260/A/clinton.tif.zip", True),
     ("https://pubs.usgs.gov/of/2011/1121/Basemap.zip", True),
     ("https://pubs.usgs.gov/sim/3069/3069_TopoBase.zip", True),
