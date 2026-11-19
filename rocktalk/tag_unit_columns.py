@@ -119,12 +119,14 @@ COLUMN_TIERS: tuple[tuple[str, ...], ...] = (
         "ulabel",                       # GSA Mojave e00 coverages
         "qgeocode",                     # MGS statewide Quaternary map (MGSCODE is a number)
     ),
-    # Generic columns that hold codes in most layers but not all.
+    # Generic columns that hold codes in most layers but not all. Michigan
+    # GS quad map packages store the code as UNIT, Units or Lithology.
     (
-        "unit", "label",
+        "unit", "units", "label",
         "maplabel", "map_label",        # MGS county atlases (their 'Formation' holds names)
         "cadtext",                      # Colorado GS (CAD annotation text)
         "formation",
+        "lithology",                    # Michigan GS quads (elsewhere a rock name)
         "descriptio", "descripton",     # Colorado GS / USGS: codes under a cut-off 'description'
     ),
     # Unit names, for layers with no code column.
@@ -139,10 +141,11 @@ COLUMN_RANK: dict[str, tuple[int, int]] = {
     name: (tier, i) for tier, names in enumerate(COLUMN_TIERS) for i, name in enumerate(names)
 }
 
-# LABEL is also a cartographic label and FORMATION a formation name, so they
-# count only when their values are codes that repeat across features. The
-# same goes for the other generic names in the 'Unit' tier.
-LOOSE_COLUMNS = frozenset(COLUMN_TIERS[UNIT_TIER]) - {"unit"}
+# LABEL is also a cartographic label, FORMATION a formation name and
+# LITHOLOGY a rock name, so they count only when their values are codes that
+# repeat across features. The same goes for the other generic names in the
+# 'Unit' tier.
+LOOSE_COLUMNS = frozenset(COLUMN_TIERS[UNIT_TIER]) - {"unit", "units"}
 
 CANDIDATES_CI = frozenset(COLUMN_RANK)
 
