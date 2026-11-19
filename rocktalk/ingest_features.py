@@ -74,6 +74,7 @@ import geopandas as gpd
 import pandas as pd
 import py7zr
 from dotenv import load_dotenv
+from pyogrio.errors import DataSourceError
 from pyproj import CRS
 from sqlalchemy import create_engine, text
 
@@ -834,6 +835,7 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
     """
     groups = []
     unsupported: UnsupportedFormat | None = None
+    unopenable: DataSourceError | None = None
     roots: dict[int, Path] = {}
     for origin, root in sources:
         if _is_raster_only(root):
@@ -842,6 +844,13 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
             gs = detect_schema.inventory(root, workdir)
         except UnsupportedFormat as e:
             unsupported = e
+            continue
+        except DataSourceError as e:
+            # A file ref GDAL can't open must not sink the others: AZGS
+            # ships CasaGrande.gpkg as an empty schema next to the real gdb
+            # (#15). It is the error only if nothing else is readable.
+            log.warning("cannot open %s: %s", root.name, e)
+            unopenable = e
             continue
         for g in gs:
             g.origin = origin
@@ -852,6 +861,8 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
     if sel is None:
         if unsupported:
             raise unsupported
+        if unopenable:
+            raise unopenable
         hidden = [f"{g.path.name} ({', '.join(g.unreadable)})" for g in groups if g.unreadable]
         if hidden:  # the map units are most likely in the layers GDAL skipped
             raise UnsupportedFormat(

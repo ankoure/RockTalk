@@ -1088,3 +1088,30 @@ def test_read_layer_closes_unclosed_rings(tmp_path):
     assert list(gdf["MapUnit"]) == ["Qa", "Tb"]
     assert gdf.geometry.notna().all() and gdf.geometry.is_valid.all()
     assert gdf.geometry.iloc[0].equals(box(0, 0, 1, 1))
+
+
+def _unopenable_gpkg(path):
+    # AZGS CasaGrande.gpkg: a SQLite file GDAL reports as "not recognized".
+    path.write_bytes(b"SQLite format 3\x00" + bytes(4080))
+    with pytest.raises(pyogrio.errors.DataSourceError):
+        pyogrio.list_layers(path)
+    return path
+
+
+def test_unopenable_file_ref_does_not_sink_the_others(tmp_path):
+    # Casa Grande (#15) ships an empty gpkg next to the real gdb; the gpkg
+    # used to fail the whole dataset.
+    bad = _unopenable_gpkg(tmp_path / "CasaGrande.gpkg")
+    good = tmp_path / "pub"
+    good.mkdir()
+    gpd.GeoDataFrame({"MapUnit": ["Qa", "Tb"]}, geometry=[box(0, 0, 1, 1), box(1, 0, 2, 1)],
+                     crs="EPSG:4326").to_file(good / "geology.shp")
+    res = ing.ingest_local([bad, good])
+    assert res.selection.polygon.name == "geology"
+    assert len(res.features) == 2
+
+
+def test_lone_unopenable_file_ref_still_fails(tmp_path):
+    bad = _unopenable_gpkg(tmp_path / "CasaGrande.gpkg")
+    with pytest.raises(pyogrio.errors.DataSourceError):
+        ing.ingest_local([bad])
