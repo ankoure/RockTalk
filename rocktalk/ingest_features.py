@@ -33,6 +33,7 @@ Run:
     uv run python rocktalk/ingest_features.py --shard 0/8      # one of 8 parallel workers
     uv run python rocktalk/ingest_features.py --local a.zip    # dry run, no DB/S3
     uv run python rocktalk/ingest_features.py --timeout 900    # per-dataset budget (s)
+    uv run python rocktalk/ingest_features.py --publisher "U.S. Geological Survey"
 
 Each dataset's inventory and reads run in a child process with a time budget
 (--timeout, default 10 min). One that runs past it fails with
@@ -57,6 +58,7 @@ import subprocess
 import tarfile
 import tempfile
 import uuid
+import warnings
 import zipfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -92,10 +94,14 @@ MAX_UNCOMPRESSED_BYTES = 8 * 1024**3
 
 NON_ARCHIVE_ZIPS = {".kmz", ".docx", ".xlsx", ".pptx", ".odt"}
 RASTER_EXTS = {".tif", ".tiff", ".img", ".jp2", ".ecw", ".sid", ".asc", ".dem"}
+# Stand-alone metadata files (FGDC text/XML) a publication lists next to
+# its archives. They're fetched, small ones only, to find a layer's CRS.
+METADATA_SUFFIXES = {".txt", ".met", ".xml", ".fgd"}
+MAX_METADATA_BYTES = 2 * 1024**2
 # File types never worth downloading for feature ingest.
 DOCUMENT_TYPES = {
     "pdf", "doc", "docx", "htm", "html", "txt", "jpg", "jpeg", "png", "gif",
-    "tif", "tiff", "sid", "jp2", "ecw", "arcgis_service",
+    "tif", "tiff", "sid", "jp2", "ecw", "arcgis_service", "met", "fgd",
 }
 
 
@@ -129,7 +135,7 @@ def _find_filereferences(conn, dataset_id):
     """
     return conn.execute(text("""
         SELECT fr.id, fr.url, fr.storage_key, fr.file_type, fr.checksum,
-               df.anchor_text
+               fr.file_size, df.anchor_text
           FROM dataset_file df
           JOIN filereference fr ON fr.id = df.filereference_id
          WHERE df.dataset_id = :did
@@ -430,11 +436,34 @@ def _is_raster_only(root: Path) -> bool:
     return all(p.suffix.lower() in RASTER_EXTS for p in files)
 
 
-def _is_document(ref) -> bool:
+def _ref_type(ref) -> str:
     ft = (ref.get("file_type") or "").lower().lstrip(".")
     if not ft:
         ft = Path((ref.get("url") or "").split("?")[0]).suffix.lower().lstrip(".")
-    return ft in DOCUMENT_TYPES
+    return ft
+
+
+def _is_document(ref) -> bool:
+    return _ref_type(ref) in DOCUMENT_TYPES
+
+
+def _is_metadata_file(ref) -> bool:
+    """A stand-alone file that may be FGDC metadata (read for a CRS only)."""
+    size = ref.get("file_size")
+    return ("." + _ref_type(ref)) in METADATA_SUFFIXES and (size is None or size <= MAX_METADATA_BYTES)
+
+
+def _download_metadata(s3, bucket, refs, dest: Path) -> tuple[Path, ...]:
+    """Fetch stand-alone metadata files into ``dest``; () if there are none."""
+    got = 0
+    for i, ref in enumerate(refs):
+        try:
+            local = _download_from_s3(s3, bucket, ref["storage_key"], dest / str(i))
+        except Exception as e:  # metadata is only a CRS fallback
+            log.warning("metadata ref %s not fetched: %s", ref["id"], e)
+            continue
+        got += local.exists()
+    return (dest,) if got else ()
 
 
 # ---------------------------------------------------------------------------
@@ -491,11 +520,46 @@ def crs_from_metadata(xml_text: str) -> CRS | None:
     return None
 
 
-def recover_crs(layer: Layer, root: Path) -> tuple[CRS | None, str | None]:
-    """Look for a CRS in the layer's .shp.xml, then FGDC metadata in the archive.
+def _coverage_crs(search: Path, exclude: Path) -> tuple[CRS | None, str | None]:
+    """CRS of the ArcInfo export (.e00) files and binary coverages in the
+    archive, when they all agree.
 
-    Archive-wide metadata is only trusted if every file that states a CRS
-    agrees.
+    Legacy USGS archives ship each coverage twice: as an .e00 export, whose
+    PRJ section ArcInfo wrote, and as shapefiles converted without a .prj
+    (SIM 2836: elgeolt.e00 next to elgeoltp.shp).
+    """
+    import pyogrio
+    sources = sorted(p for p in search.rglob("*") if p.suffix.lower() == ".e00" and p.is_file())
+    sources += sorted(p.parent for p in search.rglob("arc.adf"))
+    found: dict[str, tuple[CRS, str]] = {}
+    for src in sources[:50]:
+        if src == exclude:
+            continue
+        try:
+            layers = pyogrio.list_layers(src)
+            wkt = pyogrio.read_info(src, layer=layers[0][0])["crs"] if len(layers) else None
+            crs = CRS.from_user_input(wkt) if wkt else None
+        except Exception:
+            continue
+        if crs is not None:
+            found.setdefault(crs.to_wkt(), (crs, src.name))
+    if len(found) == 1:
+        return next(iter(found.values()))
+    if len(found) > 1:
+        log.warning("coverages in archive disagree on CRS (%s); not guessing",
+                    ", ".join(v[1] for v in found.values()))
+    return None, None
+
+
+def recover_crs(layer: Layer, root: Path,
+                metadata_dirs: tuple[Path, ...] = ()) -> tuple[CRS | None, str | None]:
+    """Look for a CRS in the layer's .shp.xml, then the archive's XML
+    metadata, then its .e00 exports / coverages, then FGDC metadata in the
+    archive or in `metadata_dirs` (metadata files the publication lists
+    on their own, like I-1420 NM-14's winmet.txt).
+
+    Each archive-wide source is only trusted if every file that states a
+    CRS agrees.
     """
     p = layer.path
     if p.is_file():
@@ -521,18 +585,32 @@ def recover_crs(layer: Layer, root: Path) -> tuple[CRS | None, str | None]:
         log.warning("metadata in archive disagrees on CRS (%s); not guessing",
                     ", ".join(v[1] for v in found.values()))
         return None, None
-    # FGDC metadata in indented-text form (`Metadata.txt`) or with a
-    # projection crs_from_metadata doesn't know (Oregon Lambert), e.g.
-    # DOGAMI GMS-112 (#33).
-    epsg = find_metadata_crs(search)
-    if epsg:
-        return CRS.from_epsg(epsg), "FGDC metadata"
+    crs, where = _coverage_crs(search, exclude=p)
+    if crs is not None:
+        return crs, where
+    # FGDC metadata in indented-text form (`Metadata.txt`, `*.met`), with
+    # an EPSG-able projection (DOGAMI GMS-112, #33) or custom parameters
+    # (I-1420 Albers, #14).
+    crs, where = find_metadata_crs(search, metadata_dirs)
+    if crs is not None:
+        return crs, f"FGDC metadata {where}"
     return None, None
 
 
 def _crs_label(crs: CRS) -> str:
+    """'EPSG:26917', or for a custom CRS (FGDC parameters, .e00 PRJ) a short
+    PROJ string ('+proj=tmerc +lat_0=0 +lon_0=-108 +k=0.9996 ...'), so
+    dataset.source_crs never says just 'unknown'."""
     auth = crs.to_authority(min_confidence=70)
-    return f"{auth[0]}:{auth[1]}" if auth else (crs.name or "unknown")[:64]
+    if auth:
+        return f"{auth[0]}:{auth[1]}"
+    if crs.name and crs.name.lower() not in ("unknown", "unnamed"):
+        return crs.name[:64]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # "you will likely lose ... information"
+        proj = crs.to_proj4() or ""
+    proj = re.sub(r"\s*\+(no_defs|type=crs|units=m)\b", "", proj).strip()
+    return (proj or "unknown")[:64]
 
 
 def _check_coordinates(gdf: gpd.GeoDataFrame, label: str) -> None:
@@ -551,18 +629,29 @@ def _check_coordinates(gdf: gpd.GeoDataFrame, label: str) -> None:
 # Reading
 # ---------------------------------------------------------------------------
 
-def read_layer(layer: Layer, root: Path) -> tuple[gpd.GeoDataFrame, CRS]:
+def read_layer(layer: Layer, root: Path,
+               metadata_dirs: tuple[Path, ...] = ()) -> tuple[gpd.GeoDataFrame, CRS]:
     if e00_polygons.is_pal(layer.path, layer.layer):
         gdf = e00_polygons.read_pal(layer.path)   # AVCE00's PAL reader takes hours (#88)
     else:
         gdf = gpd.read_file(layer.path, layer=layer.layer, engine="pyogrio")
     if gdf.crs is None:
-        crs, where = recover_crs(layer, root)
+        crs, where = recover_crs(layer, root, metadata_dirs)
         if crs is None:
             raise MissingCRS(
                 f"missing CRS: {layer.label()} has no .prj / spatial reference, "
-                "and no .shp.xml or FGDC spref states one"
+                "and no .shp.xml, .e00 export or FGDC metadata states one"
             )
+        if crs.is_projected and not gdf.empty:
+            minx, miny, maxx, maxy = gdf.total_bounds
+            if -180.5 <= minx and maxx <= 180.5 and -90.5 <= miny and maxy <= 90.5:
+                # Degrees under a projected CRS would land near the
+                # projection's origin, looking plausible but wrong.
+                raise MissingCRS(
+                    f"missing CRS: {layer.label()} coordinates look like degrees "
+                    f"(bounds {minx:.3f},{miny:.3f},{maxx:.3f},{maxy:.3f}) but {where} "
+                    f"states a projected CRS ({_crs_label(crs)})"
+                )
         log.info("CRS for %s recovered from %s: %s", layer.label(), where, _crs_label(crs))
         gdf = gdf.set_crs(crs)
     _check_coordinates(gdf, layer.label())
@@ -596,11 +685,14 @@ class IngestResult:
 
 
 def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
-                   with_contacts: bool = False) -> IngestResult:
+                   with_contacts: bool = False,
+                   metadata_dirs: tuple[Path, ...] = ()) -> IngestResult:
     """Inventory expanded roots, select layers, read features and units.
 
-    ``sources`` is a list of ``(origin, expanded_root)``. Raises
-    NoVectorSource, UnsupportedFormat or MissingCRS.
+    ``sources`` is a list of ``(origin, expanded_root)``. ``metadata_dirs``
+    hold the publication's stand-alone metadata files (FGDC .txt/.met/.xml
+    listed next to the archives), searched for a CRS when a layer has none.
+    Raises NoVectorSource, UnsupportedFormat or MissingCRS.
     """
     groups = []
     unsupported: UnsupportedFormat | None = None
@@ -631,11 +723,11 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
              fam.name if fam else None, sel.group.path.name, sel.polygon.label(),
              sel.unit_table.label() if sel.unit_table else None)
 
-    gdf, crs = read_layer(sel.polygon, root)
+    gdf, crs = read_layer(sel.polygon, root, metadata_dirs)
     frames = [_to_feature_frame(gdf, sel.polygon.name).to_crs(4326)]
     if sel.contacts is not None:
         try:
-            cgdf, _ = read_layer(sel.contacts, root)
+            cgdf, _ = read_layer(sel.contacts, root, metadata_dirs)
             frames.append(_to_feature_frame(cgdf, sel.contacts.name).to_crs(4326))
         except MissingCRS as e:
             log.warning("dropping contacts layer: %s", e)
@@ -722,18 +814,20 @@ def _origin_name(origin) -> str:
 
 def ingest_sources_budgeted(sources: list[tuple[object, Path]], workdir: Path,
                             with_contacts: bool = False,
-                            timeout: float | None = DEFAULT_TIMEOUT_S) -> IngestResult:
+                            timeout: float | None = DEFAULT_TIMEOUT_S,
+                            metadata_dirs: tuple[Path, ...] = ()) -> IngestResult:
     """:func:`ingest_sources` in a child process, given ``timeout`` seconds.
 
     No budget (in-process) when ``timeout`` is falsy. Origins stay in this
     process: the child sees list indices.
     """
     if not timeout:
-        return ingest_sources(sources, workdir, with_contacts=with_contacts)
+        return ingest_sources(sources, workdir, with_contacts=with_contacts,
+                              metadata_dirs=metadata_dirs)
     origins = [o for o, _ in sources]
     indexed = [(i, root) for i, (_, root) in enumerate(sources)]
     try:
-        res = run_with_timeout(ingest_sources, (indexed, workdir, with_contacts),
+        res = run_with_timeout(ingest_sources, (indexed, workdir, with_contacts, metadata_dirs),
                                timeout, workdir)
     except IngestTimeout as e:
         raise IngestTimeout(f"{e} reading {', '.join(map(_origin_name, origins))}") from None
@@ -773,7 +867,8 @@ def find_sidecars(gdf, sel: Selection, units: list[dict], unit_column: str | Non
 
 def process_one(engine, s3, bucket, with_contacts: bool = False,
                 shard: tuple[int, int] | None = None,
-                timeout: float | None = DEFAULT_TIMEOUT_S) -> bool:
+                timeout: float | None = DEFAULT_TIMEOUT_S,
+                publisher: str | None = None) -> bool:
     # The claim commits straight away and leaves status='pending', so SKIP
     # LOCKED does not keep two workers off the same row while it is being
     # processed. Parallel workers must each take a disjoint --shard instead.
@@ -781,6 +876,9 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
     if shard is not None:
         shard_sql = "AND mod(abs(hashtext(id::text)::bigint), :shard_n) = :shard_k"
         params = {"shard_k": shard[0], "shard_n": shard[1]}
+    if publisher is not None:
+        shard_sql += " AND publisher = :publisher"
+        params["publisher"] = publisher
     with engine.begin() as conn:
         row = conn.execute(text(f"""
             SELECT id, source_page_id, attempts
@@ -803,6 +901,7 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
         attempts += 1
         refs = _find_filereferences(conn, dataset_id)
 
+    meta_refs = [r for r in refs if _is_metadata_file(r)]
     refs = [r for r in refs if not _is_document(r)]
     if not refs:
         with engine.begin() as conn:
@@ -828,9 +927,10 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
         except Exception as e:  # the manifest is analytics, not ingest
             log.warning("archive manifest not written for dataset=%s: %s", dataset_id, e)
 
+        metadata_dirs = _download_metadata(s3, bucket, meta_refs, workdir / "metadata")
         try:
             res = ingest_sources_budgeted(sources, workdir, with_contacts=with_contacts,
-                                          timeout=timeout)
+                                          timeout=timeout, metadata_dirs=metadata_dirs)
         except NoVectorSource as e:
             with engine.begin() as conn:
                 _mark(conn, dataset_id, status="skipped", last_error=str(e))
@@ -884,10 +984,18 @@ def ingest_local(paths: list[Path], with_contacts: bool = False,
     """Dry run on local archives/files: no DB, no S3."""
     workdir = Path(tempfile.mkdtemp(prefix="ingest_local_"))
     try:
+        meta = [Path(p) for p in paths if Path(p).is_file()
+                and Path(p).suffix.lower() in METADATA_SUFFIXES]
+        metadata_dirs = ()
+        if meta:
+            (workdir / "metadata").mkdir()
+            for i, m in enumerate(meta):
+                shutil.copy(m, workdir / "metadata" / f"{i}_{m.name}")
+            metadata_dirs = (workdir / "metadata",)
         sources = [(str(p), expand_archive(Path(p), workdir / f"ref_{i}"))
-                   for i, p in enumerate(paths)]
+                   for i, p in enumerate(paths) if Path(p) not in meta]
         return ingest_sources_budgeted(sources, workdir, with_contacts=with_contacts,
-                                       timeout=timeout)
+                                       timeout=timeout, metadata_dirs=metadata_dirs)
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
 
@@ -966,6 +1074,9 @@ def main():
     ap.add_argument("--shard", type=_parse_shard, metavar="K/N",
                     help="only claim datasets with hash(id) %% N == K; run one worker "
                          "per K (0..N-1) to ingest in parallel")
+    ap.add_argument("--publisher", metavar="NAME",
+                    help="only claim datasets of this publisher (dataset.publisher), leaving "
+                         "other sources' pending rows to their own runs")
     ap.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_S, metavar="SECONDS",
                     help="time budget per dataset for reading its files; past it the "
                          "dataset fails with 'timeout: ...' (0 = no budget; default "
@@ -989,7 +1100,7 @@ def main():
 
     processed = 0
     while process_one(engine, s3, bucket, with_contacts=args.with_contacts,
-                      shard=args.shard, timeout=args.timeout):
+                      shard=args.shard, timeout=args.timeout, publisher=args.publisher):
         processed += 1
     log.info("done. processed=%d shard=%s", processed,
              "/".join(map(str, args.shard)) if args.shard else None)
