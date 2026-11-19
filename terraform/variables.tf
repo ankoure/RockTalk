@@ -17,14 +17,14 @@ variable "name" {
 
 variable "domain_name" {
   type        = string
-  default     = "rocktalk.andrewkoure.com"
+  default     = "rocktalk.gtfscast.com"
   description = "Hostname the API is served at. Caddy gets its TLS certificate."
 }
 
 variable "route53_zone" {
   type        = string
-  default     = "andrewkoure.com"
-  description = "Public Route 53 zone that holds domain_name."
+  default     = "gtfscast.com"
+  description = "Public Route 53 zone that holds domain_name. The domain must be delegated to it: plan fails if public DNS names other nameservers (andrewkoure.com, for one, is served by Vercel)."
 }
 
 variable "github_repository" {

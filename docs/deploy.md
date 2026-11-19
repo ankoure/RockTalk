@@ -1,6 +1,6 @@
 # Deploying the API
 
-The bbox report API (`ngmdb/api`) is served at https://rocktalk.andrewkoure.com
+The bbox report API (`ngmdb/api`) is served at https://rocktalk.gtfscast.com
 from one EC2 instance (t4g.medium, Amazon Linux 2023, arm64) in us-east-1,
 behind Caddy. Every data endpoint wants an API key in the `X-API-Key` header
 (see [API keys](#api-keys)). Only `/healthz`, the `/map` page and the `/docs`
@@ -68,6 +68,11 @@ The new box runs its first-boot setup (`terraform/user_data.sh`): Docker, the
 compose plugin, the ECR credential helper and 2 GiB of swap. It takes a few
 minutes. `deploy.sh` refuses to run until it has finished.
 
+The DNS record goes in the Route 53 zone `route53_zone` (`gtfscast.com`).
+Before creating it, plan checks that public DNS really uses that zone's
+nameservers. Having a hosted zone isn't enough: `andrewkoure.com` has one, but
+Vercel serves its DNS.
+
 ### 2. Database role
 
 From the main checkout, with the admin `CONNECTION_STRING`:
@@ -102,11 +107,11 @@ gh run watch
 Caddy gets its certificate within a minute of starting. Then:
 
 ```sh
-curl https://rocktalk.andrewkoure.com/healthz
-curl -H "X-API-Key: $KEY" 'https://rocktalk.andrewkoure.com/report?minx=-111.95&miny=33.40&maxx=-111.85&maxy=33.49'
+curl https://rocktalk.gtfscast.com/healthz
+curl -H "X-API-Key: $KEY" 'https://rocktalk.gtfscast.com/report?minx=-111.95&miny=33.40&maxx=-111.85&maxy=33.49'
 ```
 
-Open https://rocktalk.andrewkoure.com/map. It asks for a key the first time
+Open https://rocktalk.gtfscast.com/map. It asks for a key the first time
 the API turns it down, and keeps it in that browser.
 
 ## Day to day

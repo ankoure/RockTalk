@@ -45,10 +45,9 @@ data "aws_iam_policy_document" "instance" {
     actions = ["ssm:GetParameter"]
     # SecureString uses the AWS-managed aws/ssm key, whose key policy already
     # lets account principals decrypt through SSM: no kms:Decrypt needed here.
-    resources = [
-      aws_ssm_parameter.settings.arn,
-      aws_ssm_parameter.connection_string.arn,
-    ]
+    # The prefix, not the parameters' ARNs: those read as unknown while a
+    # parameter is updated, and this policy would be rewritten every time.
+    resources = ["arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter${local.param_prefix}/*"]
   }
 }
 
