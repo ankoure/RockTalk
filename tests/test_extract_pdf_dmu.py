@@ -320,3 +320,44 @@ def test_acceptance_ndgs_hickson():
     assert [r.unit_code_norm for r in rows] == [
         "Af", "Hlsa", "Hls", "Hal", "Hfr", "Hs", "Qb", "Qcr", "Ql", "Qcs", "Ku", "pC", "pC"]
     assert rep["legend_labels_without_entry"] == []
+
+
+def test_pdf_members_extracts_pdfs_under_generated_names(tmp_path):
+    import zipfile
+    z = tmp_path / "Joes_Pond.zip"
+    with zipfile.ZipFile(z, "w") as zf:
+        zf.writestr("JoesPond/PDFs/VG2017-6_Map.pdf", b"%PDF-1.4 map")
+        zf.writestr("JoesPond/Contacts_Polygons.shp", b"shp")
+        zf.writestr("../../evil.PDF", b"%PDF-1.4 x")
+        zf.writestr("JoesPond/PDFs/", b"")
+    out = tmp_path / "out"
+    out.mkdir()
+    got = X.pdf_members(z, out)
+    assert [m for m, _ in got] == ["JoesPond/PDFs/VG2017-6_Map.pdf", "../../evil.PDF"]
+    assert all(p.parent == out and p.name.startswith("member_") for _, p in got)
+    assert got[0][1].read_bytes() == b"%PDF-1.4 map"
+    assert not (tmp_path.parent / "evil.PDF").exists()
+
+
+def test_archive_refs_and_member_locator():
+    refs = [{"storage_key": "k/a/Map.pdf", "url": "u/Map.pdf"},
+            {"storage_key": "k/b/Wallingford_Town_Surficial.zip", "url": "u/W.zip"}]
+    assert X.archive_refs(refs) == [refs[1]]
+
+    class Conn:
+        def __init__(self):
+            self.params = []
+
+        def execute(self, stmt, params=None):
+            self.params.append(params)
+            return self
+
+        def scalar(self):
+            return "map_unit"
+
+    row = X.UnitRow("Hal", "Hal", "Alluvium", None, "Silt and sand.", 1, [0, 0, 1, 1], 0.9,
+                    "baseline/exact", True)
+    conn = Conn()
+    assert X.write_map_units(conn, "ds", "fr", [row], member="PDFs/VG2017-6_Map.pdf") == 1
+    loc = json.loads(conn.params[-1]["loc"])
+    assert (loc["filereference_id"], loc["member"], loc["page"]) == ("fr", "PDFs/VG2017-6_Map.pdf", 1)

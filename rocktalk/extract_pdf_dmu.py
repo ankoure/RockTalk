@@ -48,7 +48,8 @@ Usage::
     # Local file, archetype C
     python rocktalk/extract_pdf_dmu.py Hickson_24K_sg.pdf --out units.json
 
-    # From the database: sibling PDFs of a dataset via the dataset_file view
+    # From the database: sibling PDFs of a dataset via the dataset_file view,
+    # and the PDFs inside its zips; the one matching the most codes is kept
     python rocktalk/extract_pdf_dmu.py --dataset-id <uuid>
 """
 
@@ -914,16 +915,51 @@ PREFER_RE = re.compile(r"pamphlet|text|booklet|explanation|plate", re.I)
 DOC_EXTS = {".pdf"} | IMAGE_EXTS
 
 
+def _ref_ext(r: dict) -> str:
+    return Path((r.get("storage_key") or r.get("url") or "").split("?")[0]).suffix.lower()
+
+
 def rank_sibling_docs(refs: list[dict]) -> list[dict]:
     """PDF/image siblings, preferred names first (pamphlet|text|...)."""
-    def ext(r):
-        return Path((r.get("storage_key") or r.get("url") or "").split("?")[0]).suffix.lower()
+    ext = _ref_ext
     docs = [r for r in refs if ext(r) in DOC_EXTS or (r.get("file_type") or "").lower() == "pdf"]
 
     def key(r):
         hint = f"{r.get('anchor_text') or ''} {Path(r.get('url') or '').name}"
         return (0 if PREFER_RE.search(hint) else 1, 0 if ext(r) == ".pdf" else 1)
     return sorted(docs, key=key)
+
+
+# PDFs inside a dataset's zips (Vermont GS ships the report and map sheet
+# in the GIS zip, and some records link only the zip). Members over this
+# size are skipped.
+MAX_MEMBER_BYTES = 400 * 1024**2
+
+
+def archive_refs(refs: list[dict]) -> list[dict]:
+    return [r for r in refs if _ref_ext(r) == ".zip"]
+
+
+def pdf_members(zip_path: Path, out_dir: Path) -> list[tuple[str, Path]]:
+    """Extract the PDF members of a zip as (member name, local path).
+
+    Members are written under generated names, never their own paths
+    (archive names are untrusted).
+    """
+    import zipfile
+    out = []
+    with zipfile.ZipFile(zip_path) as zf:
+        for i, info in enumerate(zf.infolist()):
+            if info.is_dir() or not info.filename.lower().endswith(".pdf"):
+                continue
+            if info.file_size > MAX_MEMBER_BYTES:
+                log.info("skipping %s in %s: %d bytes", info.filename, zip_path.name, info.file_size)
+                continue
+            dest = out_dir / f"member_{i}.pdf"
+            with zf.open(info) as src, dest.open("wb") as fh:
+                shutil.copyfileobj(src, fh)
+            out.append((info.filename, dest))
+    return out
 
 
 def write_review_queue(rows: list[UnitRow], path: Path, *, context: dict) -> int:
@@ -944,8 +980,13 @@ def write_review_queue(rows: list[UnitRow], path: Path, *, context: dict) -> int
     return len(pending)
 
 
-def write_map_units(conn, dataset_id, filereference_id, rows: list[UnitRow]) -> int:
-    """Upsert rows into map_unit (#3). Needs the #3 migration applied."""
+def write_map_units(conn, dataset_id, filereference_id, rows: list[UnitRow],
+                    member: str | None = None) -> int:
+    """Upsert rows into map_unit (#3). Needs the #3 migration applied.
+
+    ``member`` is the PDF's path inside the archive ``filereference_id``
+    when it came from one; it goes into ``source_locator``.
+    """
     from sqlalchemy import text
     if conn.execute(text("SELECT to_regclass('map_unit')")).scalar() is None:
         raise RuntimeError("map_unit table missing: apply the #3 migration first")
@@ -971,8 +1012,9 @@ def write_map_units(conn, dataset_id, filereference_id, rows: list[UnitRow]) -> 
             "dataset_id": dataset_id, "raw": r.unit_code_raw or r.unit_code_norm,
             "norm": r.unit_code_norm, "fold": fold_unit_code(r.unit_code_norm), "name": r.name, "age": r.age_text,
             "descr": r.description, "src": r.description_source, "frid": filereference_id,
-            "loc": json.dumps({"filereference_id": str(filereference_id), "page": r.page,
-                               "bbox": r.bbox, "match_method": r.match_method,
+            "loc": json.dumps({"filereference_id": str(filereference_id),
+                               **({"member": member} if member else {}),
+                               "page": r.page, "bbox": r.bbox, "match_method": r.match_method,
                                "verified": r.verified}),
             "conf": r.extraction_confidence,
         })
@@ -1022,33 +1064,54 @@ def run_dataset(dataset_id: str, *, review_csv: Path, allow_ocr: bool = True) ->
                AND fr.storage_key IS NOT NULL
         """), {"did": dataset_id}).mappings()]
     docs = rank_sibling_docs(refs)
-    if not docs:
+    archives = archive_refs(refs)
+    if not docs and not archives:
         return {"dataset_id": dataset_id, "status": "skipped", "reason": "no PDF/image sibling"}
 
     with tempfile.TemporaryDirectory(prefix="dmu_ds_") as tmp:
         work = Path(tmp)
         with engine.connect() as conn:
             codes = _codes_from_dataset(conn, s3, bucket, dataset_id, work)
+
+        def candidates():
+            """(ref, local path, archive member or None): siblings, then the
+            PDFs inside the dataset's zips."""
+            for i, ref in enumerate(docs):
+                local = work / f"doc_{i}{_ref_ext(ref)}"
+                s3.download_file(bucket, ref["storage_key"], str(local))
+                yield ref, local, None
+            for i, ref in enumerate(archives):
+                local = work / f"archive_{i}.zip"
+                s3.download_file(bucket, ref["storage_key"], str(local))
+                out = work / f"archive_{i}"
+                out.mkdir()
+                try:
+                    members = pdf_members(local, out)
+                except Exception as e:
+                    log.warning("ref %s: cannot read zip: %s", ref["id"], e)
+                    continue
+                for member, path in members:
+                    yield ref, path, member
+
         best = None
-        for ref in docs:
-            local = work / Path(ref["storage_key"]).name
-            s3.download_file(bucket, ref["storage_key"], str(local))
+        for ref, local, member in candidates():
             try:
                 rows, report = extract_file(local, codes, allow_ocr=allow_ocr)
             except Exception as e:  # one bad sibling must not stop the others
-                log.warning("ref %s failed: %s", ref["id"], e)
+                log.warning("ref %s%s failed: %s", ref["id"], f" ({member})" if member else "", e)
                 continue
             score = report.get("matched", len(rows))
             if best is None or score > best[0]:
-                best = (score, ref, rows, report)
+                best = (score, ref, member, rows, report)
         if best is None:
             return {"dataset_id": dataset_id, "status": "failed", "reason": "no readable sibling"}
-        _, ref, rows, report = best
+        _, ref, member, rows, report = best
         with engine.begin() as conn:
-            written = write_map_units(conn, dataset_id, ref["id"], rows)
+            written = write_map_units(conn, dataset_id, ref["id"], rows, member=member)
         queued = write_review_queue(rows, review_csv, context={
             "dataset_id": dataset_id, "filereference_id": str(ref["id"])})
-    return {"dataset_id": dataset_id, "filereference_id": str(ref["id"]), "written": written,
+    return {"dataset_id": dataset_id, "filereference_id": str(ref["id"]),
+            **({"member": member} if member else {}), "written": written,
             "queued_for_review": queued, **report}
 
 
