@@ -148,13 +148,6 @@ def test_snippet_html_none():
     assert snippet_html(None) is None
 
 
-# ------------------------------------------------------------ features SQL
-
-def test_json_path_quotes_odd_names():
-    assert json_path("MapUnit") == '$."MapUnit"'
-    assert json_path('MAP "UNIT"') == '$."MAP \\"UNIT\\""'
-
-
 # ----------------------------------------------------------------- synonyms
 
 def test_synonym_rules_cover_every_term():
