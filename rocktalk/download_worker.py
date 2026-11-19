@@ -22,8 +22,12 @@ stored in archive_member with source='remote', so sidecar unit
 descriptions inside it can be found without the download (#5). Set
 REMOTE_MANIFEST=0 to turn that off. `remote_zip.py URL --sidecars --out DIR`
 fetches just those members.
+
+`--url-prefix https://data.nbmg.unr.edu/` downloads only one source's
+pending files, leaving the rest of the queue alone.
 """
 
+import argparse
 import hashlib
 import logging
 import os
@@ -156,7 +160,8 @@ def _upload(s3, bucket, key, path):
     s3.upload_file(path, bucket, key)
 
 
-def _claim_next(conn):
+def _claim_next(conn, url_prefix=None):
+    """Claim the oldest pending row (only URLs starting with `url_prefix`, if set)."""
     row = conn.execute(
         text("""
             UPDATE filereference
@@ -165,12 +170,15 @@ def _claim_next(conn):
              WHERE id = (
                  SELECT id FROM filereference
                   WHERE status = 'pending'
+                    AND (CAST(:prefix AS TEXT) IS NULL
+                         OR left(url, length(CAST(:prefix AS TEXT))) = CAST(:prefix AS TEXT))
                   ORDER BY created_at
                   FOR UPDATE SKIP LOCKED
                   LIMIT 1
              )
          RETURNING id, url, source_page_id, attempts, file_type
-        """)
+        """),
+        {"prefix": url_prefix},
     ).fetchone()
     return row
 
@@ -375,9 +383,9 @@ def _handle_arcgis(engine, s3, bucket, row_id, url, page_id, attempts):
             pass
 
 
-def process_one(engine, s3, bucket):
+def process_one(engine, s3, bucket, url_prefix=None):
     with engine.begin() as conn:
-        claim = _claim_next(conn)
+        claim = _claim_next(conn, url_prefix)
     if not claim:
         return False
 
@@ -424,6 +432,12 @@ def process_one(engine, s3, bucket):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--url-prefix",
+                        help="only download pending files whose URL starts with this, e.g. "
+                             "https://data.nbmg.unr.edu/ for one source's files")
+    args = parser.parse_args()
+
     connection = os.getenv("CONNECTION_STRING")
     bucket = os.getenv("BUCKET_NAME")
     profile = os.getenv("AWS_PROFILE")
@@ -435,7 +449,7 @@ def main():
     engine = create_engine(connection)
 
     processed = 0
-    while process_one(engine, s3, bucket):
+    while process_one(engine, s3, bucket, args.url_prefix):
         processed += 1
     log.info("done. processed=%d", processed)
 
