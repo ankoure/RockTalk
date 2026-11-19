@@ -535,6 +535,20 @@ SELECT i.ngmdb_id,
   LEFT JOIN record_status rs USING (ngmdb_id);
 
 -- ==========================
+-- API keys for the bbox report API (migration 016). Clients send a key in
+-- the X-API-Key header; only its SHA-256 hash is stored. ngmdb/api_keys.py
+-- creates, lists and revokes keys.
+-- ==========================
+CREATE TABLE api_key (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    name TEXT NOT NULL,                 -- who or what the key is for
+    key_prefix VARCHAR(16) NOT NULL,    -- first characters, for listings
+    key_hash CHAR(64) NOT NULL UNIQUE,  -- SHA-256 of the whole key, hex
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    revoked_at TIMESTAMP
+);
+
+-- ==========================
 -- Completed Schema
 -- ==========================
 COMMENT ON TABLE CrawlRun IS 'Logs each individual crawl session';
@@ -553,3 +567,4 @@ COMMENT ON VIEW feature_unit_match IS 'Best map_unit_best match per feature unit
 COMMENT ON VIEW unit_join_coverage IS 'Per-dataset unit-code join coverage: the acceptance metric (issue #7)';
 COMMENT ON TABLE record_status IS 'Per-record triage status: auto roll-up or manual (issue #9)';
 COMMENT ON VIEW record_triage IS 'Every ngmdb_item with file counts and triage status';
+COMMENT ON TABLE api_key IS 'API keys for the bbox report API, stored as SHA-256 hashes';

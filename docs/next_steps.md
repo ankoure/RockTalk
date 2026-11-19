@@ -99,9 +99,11 @@ Layer selection without a detected schema family (#87): only polygon layers qual
 
 ## 6. API + map (steps 7–8)
 
+- [ ] Existing DBs: `psql "$CONNECTION_STRING" -f ngmdb/migrations/016_api_key.sql` (`api_key`; fresh DBs get it from `schema.sql`)
+- [ ] `uv run python ngmdb/api_keys.py create "laptop"` for an API key (printed once). Every data endpoint wants it in the `X-API-Key` header
 - [ ] `uv run uvicorn ngmdb.api.main:app --reload` (from the repo root)
-- [ ] `curl 'http://localhost:8000/report?minx=-112&miny=33&maxx=-111&maxy=34'` — expect non-empty datasets over Arizona
-- [ ] Open `/map`, draw a bbox, confirm datasets list renders and result geometries appear on the map
+- [ ] `curl -H "X-API-Key: $KEY" 'http://localhost:8000/report?minx=-111.95&miny=33.40&maxx=-111.85&maxy=33.49'` — expect non-empty datasets over Phoenix. Boxes over `REPORT_MAX_AREA_KM2` (1,000 km²) get a 400
+- [ ] Open `/map`, enter the key when it asks, draw a bbox, confirm datasets list renders and result geometries appear on the map
 - [ ] **Performance target**: 10km × 10km dense bbox, <2s cold / <1s warm. If not met:
   - Check DuckDB query plan — is it scanning all parquets or just candidates?
   - Consider partitioning parquets by state or H3 cell
@@ -123,5 +125,5 @@ Layer selection without a detected schema family (#87): only polygon layers qual
 
 - **Thin test suite.** Only the link resolvers are covered (`uv run pytest`, offline). Add coverage for the rest once shapes stabilize.
 - **No CI.** Fine for now; revisit before more than one person is committing.
-- **Basic auth only.** The deployment guards the API with Caddy's basic auth (`docs/deploy.md`) until API-key auth is built into the app.
+- **No per-key usage tracking or quotas.** API keys (`ngmdb/api_keys.py`, `docs/deploy.md`) gate every data endpoint, but nothing records which key made a request.
 - **No rate limiting / caching on `/report`.** It rejects boxes over `REPORT_MAX_AREA_KM2` (1,000 km² by default), but a box under the cap over dense data can still be 70 MB (#101).

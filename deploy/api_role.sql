@@ -1,6 +1,7 @@
 -- Read-only login role for the deployed API (docs/deploy.md). The API only
--- reads (dataset, map_unit, map_unit_best, unit_join_coverage); the scripts
--- keep using the admin role. Run once, then give the role a password:
+-- reads (dataset, map_unit, map_unit_best, unit_join_coverage, and api_key to
+-- check keys); the scripts keep using the admin role. Run once, then give the
+-- role a password:
 --
 --   psql "$CONNECTION_STRING" -f deploy/api_role.sql
 --   psql "$CONNECTION_STRING" -c '\password ngmdb_api'
