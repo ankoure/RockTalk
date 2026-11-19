@@ -10,7 +10,7 @@ Publisher: Nevada Bureau of Mines and Geology. Probed on 2026-11-17 (#56) and 20
 |---|---|
 | Free zip downloaded | **26 / 28** (24 from NGMDB links, 2 attached by `curated_links/nevada_bmg.csv`) |
 | `paywalled` (no free download; store only) | 2: Bulletins 109 and 111 |
-| Unit list with descriptions (`pdf_text`) | **16 / 26**: 489 units, every one with a page + bbox |
+| Unit list with descriptions (`pdf_text`) | **16 / 26**: 485 `map_unit` rows, every one with a page + bbox |
 | Scans only (OCR), no units written | 9: M50, M76, M77, M97, M98, FS16, FS20, OF 1998-07, B92 |
 | No geologic units | 1: M190, a surface-rupture map of the 2020 Monte Cristo Range earthquake |
 
@@ -54,7 +54,7 @@ The pamphlets broke the archetype-C (no code list) extractor in several ways, al
 I read every extracted row of these three. Names and descriptions belong to their unit, and no description runs into the next head. Across all 16 pamphlets (54,588 words of description):
 - 461 of 489 descriptions end on a full stop or bracket. The rest mostly stop where a head wraps oddly (M184) or a group heading follows.
 - 480 rows have an `age_text`.
-- 4 codes that occur twice are demoted to the review queue (confidence 0.5).
+- 4 codes are described twice (OF 2025-02's Op, Cn, Cd and Cpc, for the upper and the lower plate). `map_unit` keeps the first description of each, and the second goes to the review queue at confidence 0.5. So 489 extracted units make 485 rows.
 
 **Scans.** The tesseract fallback is new: when `ocrmypdf` isn't installed, `ocr_to_pdf` renders pages and runs `tesseract … pdf` itself, and map sheets are thresholded to black ink first. It reads the scanned plates' text well; M76's legend comes out as "Qha1 Alluvium 1. Gravel and sand, well vege-". But Tesseract's lines run across the legend columns, and map-face labels add false codes. The units it finds are real, but the descriptions bleed between entries, so OCR output isn't written. These 9 records need the column-aware or LLM-assisted step in #6. Run them with `--no-ocr` until then.
 

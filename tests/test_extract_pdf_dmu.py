@@ -433,6 +433,15 @@ def test_zip_name_falls_back_to_unique_file_name(tmp_path):
             X._zip_name(zf, "other.pdf")
 
 
+def test_best_per_code_keeps_the_better_twin():
+    def row(code, conf, name):
+        return X.UnitRow(code, code, name, None, "Limestone.", 1, [0, 0, 1, 1], conf, "baseline", False)
+    upper, lower = row("Cn", 0.72, "upper plate"), row("Cn", 0.5, "lower plate")
+    other, nocode = row("Op", 0.72, "Pogonip"), row(None, 0.72, "no code")
+    assert X.best_per_code([upper, other, lower, nocode]) == [upper, other]
+    assert X.best_per_code([lower, upper]) == [upper]
+
+
 def test_source_locator_names_zip_member():
     r = X.UnitRow("Qy", "Qy", "Youngest alluvium", "Holocene", "Silt.", 9, [1, 2, 3, 4],
                   0.72, "baseline", False)
