@@ -266,6 +266,11 @@ def test_fallback_picks_one_hinted_polygon_layer(tmp_path):
     ("xs_lixpy", True), ("50x_01_lixpy", True), ("X_sec_Clip", True), ("xs05_pg", True),
     ("bg_links", True), ("bsan_annotation", True), ("tic_labels", True),
     ("VernonNE_GeologicUnits_labels", True),
+    ("Deadwood_South_Cross_Section_AA_Geology", True), ("Deadwood_South_Geology_1", False),
+    # DGGS Kavik River: hydrography and a PLS section grid beside kavik_Q_units
+    ("hydro_polygons", True), ("sec_grid_clip", True), ("kavik_Q_units", False),
+    ("Hydrostratigraphic_Units", False), ("hydrogeology_poly", False),
+    ("rdf2024-19-border-webmercator", True), ("Pringle_Map_Border_1", True),
     # cultural / hydrographic / boundary layers with no geology hint
     ("lake_openwpy3", True), ("counties", True), ("cnty_outln", True),
     ("Local_Roads", True), ("State_lines", True), ("chis_bdry_counpy2", True),
@@ -381,6 +386,35 @@ def test_family_selection_ignores_name_hints():
     loose = _group("loose", "pub", _layer("surficial_geology", "Polygon", 500))
     sel = ds.select([loose, gems])
     assert sel.family.name == "gems" and sel.polygon.name == "MapUnitPolys"
+
+
+def _sdgs_layer(name, n):
+    layer = _layer(name, n=n)
+    layer.fields = ("Formation_Name", "Formation_Symbol", "Shape_Length", "Shape_Area")
+    return layer
+
+
+def test_family_never_selects_a_cross_section():
+    # SDGS Spearfish.gdb: only the cross sections match '<Quad>_Geology'; the
+    # map itself is Spearfish_Geology_1. Previously ingested as sdgs /
+    # Spearfish_Cross_Section_BB_Geology (44 polygons).
+    g = _group("gdb", "Spearfish.gdb",
+               _sdgs_layer("Spearfish_Geology_1", 641),
+               _sdgs_layer("Spearfish_Cross_Section_AA_Geology", 35),
+               _sdgs_layer("Spearfish_Cross_Section_BB_Geology", 44),
+               _layer("Spearfish_Geology_Labels_1", n=583))
+    sel = ds.select([g])
+    assert sel.family.name == "sdgs" and sel.polygon.name == "Spearfish_Geology_1"
+
+    # A cross section alone is neither a family's layer nor a fallback pick.
+    xs = _group("gdb", "Pringle.gdb", _sdgs_layer("Pringle_Cross_Section_A_Geology", 43))
+    assert ds.detect_family(xs) is None and ds.select([xs]) is None
+
+
+def test_reference_container_gets_no_family():
+    xsec = _group("gdb", "xsec_model.gdb", _layer("MapUnitPolys", n=900),
+                  _layer("DescriptionOfMapUnits", None, 9))
+    assert ds.detect_family(xsec) is None and ds.select([xsec]) is None
 
 
 def test_county_atlas_archive_selects_geology_shapefile(tmp_path):
@@ -589,6 +623,36 @@ def test_reingest_clears_rows_from_the_previous_layer():
     assert upd["fields"] == ["qunit"] and upd["u"] is None
     assert any("DELETE FROM feature_unit_codes" in s for s in sql)
     assert not any("INSERT" in s for s in sql)
+
+
+def _assert_cleared(conn):
+    sql = [s for s, _ in conn.calls]
+    upd = next(s for s in sql if "s3_feature_key = NULL" in s)
+    assert "bbox_minx = NULL" in upd and "unit_column" not in upd
+    mu = next(p for s, p in conn.calls if "DELETE FROM map_unit" in s)
+    assert mu["src"] == list(ing.INGESTER_SOURCES)
+    assert any("DELETE FROM feature_unit_codes" in s for s in sql)
+
+
+def test_reingest_ending_skipped_clears_the_old_layer():
+    # Indiana PLSS-only package: was ingested as plss_benton, now has no
+    # polygon map-unit layer. Its features and unit rows must go with it.
+    conn = _RecordingConn()
+    ing._mark_skipped(conn, "ds-1", "no polygon map-unit layer found")
+    _assert_cleared(conn)
+    assert conn.calls[-1][1]["status"] == "skipped"
+
+
+def test_final_failure_clears_but_a_retry_keeps():
+    conn = _RecordingConn()
+    ing._mark_failed(conn, "ds-1", ing.MissingCRS("missing CRS"), attempts=1, final=True)
+    _assert_cleared(conn)
+    assert conn.calls[-1][1]["status"] == "failed"
+
+    retry = _RecordingConn()
+    ing._mark_failed(retry, "ds-1", RuntimeError("S3 timeout"), attempts=1)
+    assert not any("DELETE" in s or "s3_feature_key" in s for s, _ in retry.calls)
+    assert retry.calls[-1][1]["status"] == "pending"
 
 
 def test_reingest_writes_unit_codes_for_a_kept_unit_column():
