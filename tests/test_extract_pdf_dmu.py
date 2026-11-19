@@ -1709,6 +1709,21 @@ def test_shards_partition_ids_and_keep_them():
     assert X.in_shard(ids[0], None)
 
 
+def test_needs_descriptions_takes_only_its_shard(monkeypatch, capsys):
+    import uuid
+    ids = [str(uuid.UUID(int=i * 7919 + 13)) for i in range(40)]
+    monkeypatch.setattr(X, "datasets_needing_descriptions",
+                        lambda publisher, rate: [(i, n, 0.1) for n, i in enumerate(ids)])
+    monkeypatch.setattr(X, "_connect", lambda: None)
+    seen = []
+    monkeypatch.setattr(X, "run_dataset", lambda did, **kw: seen.append(did) or {"status": "done"})
+    args = X.argparse.Namespace(publisher=None, min_rate=0.9, limit=None, shard=(2, 3),
+                                review_csv=None, no_ocr=True, max_docs=5, max_mb=200,
+                                dry_run=True)
+    assert X.run_needs_descriptions(args) == 0
+    assert seen and seen == [i for i in ids if X.in_shard(i, (2, 3))]
+
+
 @pytest.mark.parametrize("value, ok", [("0/4", (0, 4)), ("3/4", (3, 4)), ("4/4", None),
                                        ("1/0", None), ("x", None)])
 def test_parse_shard(value, ok):
