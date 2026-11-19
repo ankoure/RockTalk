@@ -657,6 +657,26 @@ def is_file_gdb(p: Path) -> bool:
     return p.is_dir() and p.suffix.lower() == ".gdb" and any(p.glob("*.gdbtable"))
 
 
+def _gdb_only(p: Path, root: Path, workdir: Path | None) -> Path:
+    """A File GDB folder that also holds shapefiles opens as a shapefile
+    folder: GDAL lists the shapefiles and none of the geodatabase (SDGS
+    GQ250K-4 keeps its road shapefiles inside RapidCity_250k.gdb, next to
+    RapidCity_Geology). Link the geodatabase's own files into a folder of
+    their own, outside the archive, and read that instead."""
+    if not any(p.glob("*.shp")):
+        return p
+    import tempfile
+    base = Path(workdir) if workdir is not None else Path(tempfile.mkdtemp(prefix="gdb_only_"))
+    out = base / "_gdb_only" / root.name / Path(*_rel_parts(p, root))   # one per archive
+    if not out.exists():
+        out.mkdir(parents=True)
+        for f in p.iterdir():
+            if f.is_file() and (f.name in ("gdb", "timestamps") or f.name.lower().startswith("a0")):
+                (out / f.name).symlink_to(f.resolve())
+    log.info("%s holds shapefiles too; reading its geodatabase from %s", p.name, out)
+    return out
+
+
 def is_coverage(p: Path) -> bool:
     """ArcInfo binary coverage directory (AVCBin)."""
     return p.is_dir() and ((p / "arc.adf").exists() or (p / "pal.adf").exists())
@@ -898,7 +918,7 @@ def inventory(root: Path, workdir: Path | None = None) -> list[Group]:
         return []
 
     if is_file_gdb(root):
-        return [_multi_layer_group("gdb", root)]
+        return [_multi_layer_group("gdb", _gdb_only(root, root.parent, workdir))]
     if is_coverage(root):
         return [_multi_layer_group("coverage", root)]
 
@@ -923,7 +943,7 @@ def inventory(root: Path, workdir: Path | None = None) -> list[Group]:
                 continue
             kind = "gdb" if ext == ".gdb" else "coverage"
             try:
-                groups.append(_multi_layer_group(kind, p))
+                groups.append(_multi_layer_group(kind, _gdb_only(p, root, workdir) if kind == "gdb" else p))
             except Exception as e:
                 log.warning("cannot open %s: %s", p, e)
         elif p.is_file() and ext in (".gpkg", ".e00") and not _in_basemap(p, root):
