@@ -138,16 +138,53 @@ def test_code_list_without_text_is_not_a_sidecar(tmp_path):
 
 
 def test_family_lookup_table_is_not_searched_again(tmp_path):
-    d = tmp_path / "ugs"
+    # NPS GRI: the family's own <park>unit table is a lookup_table.
+    d = tmp_path / "gri"
     d.mkdir()
-    _shp(d / "A_GeologicUnits.shp", "UnitSymbol", ["Qal", "Tb"])
-    pd.DataFrame({"UnitSymbol": ["Qal", "Tb"], "UnitName": ["a", "b"],
-                  "Description": ["x", "y"]}).to_csv(d / "A_GeoUnitsAttributes.csv", index=False)
-    pd.DataFrame({"UnitSymbol": ["Qal", "Tb"], "Description": ["other", "copy"]}) \
+    _shp(d / "dinoglg.shp", "GLG_SYM", ["Qal", "Tb"])
+    pd.DataFrame({"GLG_SYM": ["Qal", "Tb"], "GLG_NAME": ["a", "b"]}) \
+        .to_csv(d / "dinounit.csv", index=False)
+    pd.DataFrame({"GLG_SYM": ["Qal", "Tb"], "Description": ["other", "copy"]}) \
         .to_csv(d / "copy.csv", index=False)
     res = ing.ingest_local([d])
-    assert res.selection.family.name == "ugs" and len(res.units) == 2
+    assert res.selection.family.name == "nps_gri" and len(res.units) == 2
     assert not [s for s in res.sidecars if s.description_source == "lookup_table"]
+
+
+def test_lookup_table_is_searched_when_family_units_come_from_polygons(tmp_path):
+    # UGS: the family's units are 'attribute' rows, so its lookup table,
+    # under any name, is still looked for.
+    d = tmp_path / "ugs"
+    d.mkdir()
+    _shp(d / "A_GeologicUnits.shp", "UnitSymbol", ["Qal", "Tb"], UnitName=["a", "b"])
+    pd.DataFrame({"UnitSymbol": ["Qal", "Tb"], "UnitName": ["a", "b"],
+                  "Description": ["x", "y"]}).to_csv(d / "A_GIS_attributes.csv", index=False)
+    res = ing.ingest_local([d])
+    assert res.selection.family.name == "ugs"
+    assert {u["description_source"] for u in res.units} == {"attribute"}
+    (sc,) = [s for s in res.sidecars if s.description_source == "lookup_table"]
+    assert sc.path == "A_GIS_attributes.csv" and len(sc.units) == 2
+
+
+@pytest.mark.parametrize("raw", [
+    # UGS M-298DM: '|'-delimited.
+    b"OBJECTID|UnitSymbol|UnitName|Description\r\n"
+    b"1|Qal|Alluvium|Sand, silt, and clay.\r\n2|Tb|Basalt|Dark lava.\r\n",
+    # UGS Saltair NE / OFR-698DR: a title banner and bare-CR line endings;
+    # a short row is padded, not dropped.
+    b"Geologic map of X - GeologicUnits table,,,\r,,,\r"
+    b'UnitRank,UnitSymbol,UnitName,Description\r1,Qal,Alluvium,"Sand, silt, and clay."\r'
+    b"2,Tb,Basalt,Dark lava.\r3,Tv\r",
+])
+def test_csv_lookup_table_layouts(tmp_path, raw):
+    p = tmp_path / "Map_GISattributes.csv"
+    p.write_bytes(raw)
+    ((name, df),) = sidecars._read_tables(p, "csv")
+    assert name == "Map_GISattributes"
+    assert {"UnitSymbol", "UnitName", "Description"} <= set(df.columns)
+    rows = df.set_index("UnitSymbol")
+    assert rows.loc["Qal", "Description"] == "Sand, silt, and clay."
+    assert rows.loc["Tb", "UnitName"] == "Basalt"
 
 
 @pytest.mark.parametrize("ext", ["xls", "xlsx"])

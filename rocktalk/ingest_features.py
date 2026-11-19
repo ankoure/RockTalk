@@ -11,14 +11,15 @@ basemap, cross-section, CMU and T_1_* topology layers, reference layers such
 as PLS grids and well points, and point or line layers are never chosen).
 That layer is reprojected to EPSG:4326 and written as one GeoParquet per
 dataset. The family's description / lookup table (GeMS
-DescriptionOfMapUnits, GRI <park>unit, UGS *_GeoUnitsAttributes.csv) is read
-by read_dmu.py into map_unit rows.
+DescriptionOfMapUnits, GRI <park>unit) is read by read_dmu.py into map_unit
+rows; families without one (MBMG, UGS, ...) get theirs from the polygon
+attributes.
 
 Descriptions the family doesn't provide are then looked for in sidecar
-files in the same archive (sidecars.py, #5): lookup tables, plain-text
-unit descriptions and FGDC enumerated domains, anchored on the unit codes
-of the selected polygons. Every expanded archive's member list is stored
-in archive_member.
+files in the same archive (sidecars.py, #5): lookup tables (UGS's
+*_GeoUnitsAttributes.csv and kin), plain-text unit descriptions and FGDC
+enumerated domains, anchored on the unit codes of the selected polygons.
+Every expanded archive's member list is stored in archive_member.
 
 A layer without a CRS is never assumed to be EPSG:4326: the .shp.xml and
 FGDC spref metadata are tried, and if those don't settle it the dataset
@@ -33,6 +34,7 @@ Run:
     uv run python rocktalk/ingest_features.py --shard 0/8      # one of 8 parallel workers
     uv run python rocktalk/ingest_features.py --local a.zip    # dry run, no DB/S3
     uv run python rocktalk/ingest_features.py --timeout 900    # per-dataset budget (s)
+    uv run python rocktalk/ingest_features.py --publisher '%Utah%'  # one source only
 
 Each dataset's inventory and reads run in a child process with a time budget
 (--timeout, default 10 min). One that runs past it fails with
@@ -747,9 +749,13 @@ def find_sidecars(gdf, sel: Selection, units: list[dict], unit_column: str | Non
 
     A GeMS DMU or family lookup table wins over a sidecar of the same
     source (unique per dataset/code/source), so that source isn't searched.
+    Units read off the polygons are 'attribute' rows, whatever the family's
+    table source: UGS's lookup table is still searched for then.
     """
     fam = sel.family
-    taken = {fam.description_source} if fam and units else set()
+    taken = set()
+    if fam and units:
+        taken.add(fam.description_source if sel.unit_table is not None else "attribute")
     wanted = tuple(s for s in ("lookup_table", "fgdc_metadata") if s not in taken)
     if not wanted or not root.is_dir():
         return []
@@ -773,7 +779,8 @@ def find_sidecars(gdf, sel: Selection, units: list[dict], unit_column: str | Non
 
 def process_one(engine, s3, bucket, with_contacts: bool = False,
                 shard: tuple[int, int] | None = None,
-                timeout: float | None = DEFAULT_TIMEOUT_S) -> bool:
+                timeout: float | None = DEFAULT_TIMEOUT_S,
+                publisher: str | None = None) -> bool:
     # The claim commits straight away and leaves status='pending', so SKIP
     # LOCKED does not keep two workers off the same row while it is being
     # processed. Parallel workers must each take a disjoint --shard instead.
@@ -781,6 +788,9 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
     if shard is not None:
         shard_sql = "AND mod(abs(hashtext(id::text)::bigint), :shard_n) = :shard_k"
         params = {"shard_k": shard[0], "shard_n": shard[1]}
+    if publisher is not None:
+        shard_sql += " AND publisher ILIKE :publisher"
+        params["publisher"] = publisher
     with engine.begin() as conn:
         row = conn.execute(text(f"""
             SELECT id, source_page_id, attempts
@@ -970,6 +980,10 @@ def main():
                     help="time budget per dataset for reading its files; past it the "
                          "dataset fails with 'timeout: ...' (0 = no budget; default "
                          "%(default)g)")
+    ap.add_argument("--publisher", metavar="PATTERN",
+                    help="only claim datasets whose publisher matches this ILIKE pattern "
+                         "(e.g. '%%Utah%%'), so a source can be re-ingested while other "
+                         "datasets are pending")
     args = ap.parse_args()
 
     if args.local:
@@ -989,7 +1003,7 @@ def main():
 
     processed = 0
     while process_one(engine, s3, bucket, with_contacts=args.with_contacts,
-                      shard=args.shard, timeout=args.timeout):
+                      shard=args.shard, timeout=args.timeout, publisher=args.publisher):
         processed += 1
     log.info("done. processed=%d shard=%s", processed,
              "/".join(map(str, args.shard)) if args.shard else None)
