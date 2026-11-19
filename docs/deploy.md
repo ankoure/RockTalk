@@ -10,7 +10,7 @@ pages are open, and they serve no data.
 |---|---|
 | AWS resources: the instance, its Elastic IP and security group, the DNS record, the ECR repository, the instance and deploy roles, and the box's settings | `terraform/`, with local state |
 | Build and deploy | `.github/workflows/deploy-api.yml`. On a push to `main`, it builds the arm64 image, pushes it to ECR and runs `deploy/deploy.sh` on the box over SSM |
-| Postgres | Crunchy Bridge, AWS us-east-1. The API connects as the read-only `ngmdb_api` role (`deploy/api_role.sql`); Terraform generates its password |
+| Postgres | Crunchy Bridge, AWS us-east-1. The API connects as the read-only `rocktalk_api` role (`deploy/api_role.sql`); Terraform generates its password |
 | Feature parquets | The S3 bucket, us-east-1. The API reads it with the instance's IAM role |
 
 Everything is in the same region, so reading the parquets costs nothing in
@@ -38,7 +38,7 @@ The API reads the same `.env` as the scripts (`.env.example`), plus these:
 |---|---|---|
 | `DUCKDB_MEMORY_LIMIT` | 80% of RAM | Terraform sets `1GB` (`duckdb_memory_limit`) |
 | `REPORT_MAX_AREA_KM2` | `1000` | Largest bbox `/report` accepts. `0` turns the cap off |
-| `ENABLE_COVERAGE_ENDPOINT` | off | `GET /coverage` costs about a minute of Postgres time, and `ngmdb_api`'s 30 s statement timeout stops it anyway |
+| `ENABLE_COVERAGE_ENDPOINT` | off | `GET /coverage` costs about a minute of Postgres time, and `rocktalk_api`'s 30 s statement timeout stops it anyway |
 | `SITE_ADDRESS` | (required by compose) | The API's domain name (`domain_name` in Terraform); Caddy gets its certificate |
 | `API_MEM_LIMIT` | `3g` | The container's memory cap. Over it, Docker kills the API and restarts it |
 
@@ -80,7 +80,7 @@ From the main checkout, with the admin `CONNECTION_STRING`:
 ```sh
 psql "$CONNECTION_STRING" -f deploy/api_role.sql
 psql "$CONNECTION_STRING" -v pw="$(terraform -chdir=terraform output -raw db_password)" <<'SQL'
-ALTER ROLE ngmdb_api PASSWORD :'pw';
+ALTER ROLE rocktalk_api PASSWORD :'pw';
 SQL
 ```
 
