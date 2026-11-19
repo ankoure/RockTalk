@@ -336,6 +336,23 @@ FAMILIES: tuple[Family, ...] = (
         # Code only: names and descriptions are in the pamphlet PDF.
         attribute_columns={"unit_code": "PTYPE"},
     ),
+    # USGS Quaternary Geologic Atlas of the United States (I-1420), 4° x 6°
+    # sheets (#14): geopoly / geo_netpoly / geo_net_poly (or the geo_net
+    # coverage's PAL) with GEOCODE and the legend label in MAPUNITS or
+    # MAP_UNITS ("Loamy till", "CAROLINA BAY--Shallow, oval ..."). The label
+    # is the unit's name; the description is in the sheet's text-only PDF.
+    Family(
+        name="usgs_qga",
+        requires=(named(r"geo_?(?:net_?)?(?:polys?|p)|pal"),),
+        polygon=named(r"geo_?(?:net_?)?(?:polys?|p)|pal"),
+        polygon_columns=("GEOCODE",),
+        unit_column="GEOCODE",
+        attribute_columns={
+            "unit_code": "GEOCODE",
+            "name": "MAP*UNITS",
+            "age_text": "AGE",
+        },
+    ),
 )
 
 FAMILY_BY_NAME = {f.name: f for f in FAMILIES}
