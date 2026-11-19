@@ -18,6 +18,7 @@ dependencies = [
     # Feature ingester (step 3+)
     "pyogrio",
     "geopandas",
+    "pandas",
     "shapely",
     "pyarrow",
     # .xls / .xlsx sidecar tables (sidecars.py reads both with engine="calamine")
@@ -38,9 +39,6 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    # Notebooks (get_NGMDB_Publications.ipynb, rocktalk/ArizonaTest.ipynb)
-    "ipykernel",
-    "pandas",
     "pytest>=9.2.0",
     # FastAPI's TestClient (tests/test_api_auth.py)
     "httpx>=0.28.1",

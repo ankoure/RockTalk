@@ -115,7 +115,7 @@ def main():
         )] += n_links
 
     total = sum(buckets.values())
-    print(f"| resolver | links | % |\n|---|---:|---:|")
+    print("| resolver | links | % |\n|---|---:|---:|")
     for name, n in buckets.most_common():
         print(f"| `{name}` | {n:,} | {100 * n / total:.1f}% |")
     print(f"| **total** | **{total:,}** | |")
