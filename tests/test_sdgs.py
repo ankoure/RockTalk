@@ -1,4 +1,5 @@
-"""Tests for the SDGS dead-host relocation resolver (issue #34).
+"""Tests for the SDGS dead-host relocation resolver (issue #34), and for
+reading the SDGS GIS archives.
 
 Fixtures in tests/fixtures/sdgs are the sddenr.net directory listings
 saved on 2026-11-17. OLD_URLS is every www.sdgs.usd.edu link on the
@@ -165,3 +166,36 @@ def test_parse_index_drops_parent_and_subdirs():
     assert NEW_ZIP + "GQ24K-38_2024.zip" in listing
     assert all(not u.endswith("/") for u in listing)
     assert "https://sddenr.net/pubs/" not in listing
+
+
+def test_gdb_folder_that_also_holds_shapefiles(tmp_path):
+    # GQ250K-4_2023.zip: RapidCity_250k.gdb holds the geodatabase and two
+    # road shapefiles. GDAL opened it as a shapefile folder, so the roads
+    # were the only layers and RapidCity_Geology was never seen.
+    import geopandas as gpd
+    import pyogrio
+    from shapely.geometry import LineString, box
+
+    import detect_schema as ds
+    import ingest_features as ing
+
+    root = tmp_path / "GQ250K-4_2023"
+    root.mkdir()
+    gdb = root / "RapidCity_250k.gdb"
+    geology = gpd.GeoDataFrame({"Formation_Symbol": ["Qal", "Kp"]},
+                               geometry=[box(-103, 44, -102.9, 44.1), box(-102.9, 44, -102.8, 44.1)],
+                               crs=4269)
+    pyogrio.write_dataframe(geology, gdb, layer="RapidCity_Geology", driver="OpenFileGDB")
+    roads = gpd.GeoDataFrame({"NAME": ["a"]}, geometry=[LineString([(-103, 44), (-102.9, 44.1)])],
+                             crs=4269)
+    pyogrio.write_dataframe(roads, gdb / "Local_Roads.shp")
+    work = tmp_path / "work"
+    work.mkdir()
+
+    sel = ds.select(ds.inventory(root, work))
+    assert (sel.family.name, sel.polygon.name, sel.polygon.feature_count) == \
+        ("sdgs", "RapidCity_Geology", 2)
+    assert work in sel.polygon.path.parents          # linked outside the archive
+    gdf, _ = ing.read_layer(sel.polygon, root)
+    assert sorted(gdf["Formation_Symbol"]) == ["Kp", "Qal"]
+    assert sorted(p.name for p in root.rglob("*") if p.parent == root) == ["RapidCity_250k.gdb"]
