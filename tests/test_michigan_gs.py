@@ -145,11 +145,11 @@ def test_curated_links_are_valid_and_resolvable():
     assert len(urls) == len(set(urls)), "duplicate curated URL"
     for row in rows:
         # Every curated Michigan link is an ArcGIS item the new resolver
-        # handles, or a WMU esrs PDF (a direct file).
+        # handles, or a WMU esrs PDF or GIS zip (a direct file).
         if row["source"] == "michigan_gs.csv":
             if urlparse(row["url"]).netloc == "www.esrs.wmich.edu":
                 [c] = DirectFileResolver().resolve(row["url"])
-                assert c.file_type == "pdf", row["url"]
+                assert c.file_type in ("pdf", "zip"), row["url"]
                 continue
             assert item_id_from_url(row["url"]), row["url"]
             assert urlparse(row["url"]).netloc == "www.arcgis.com"
@@ -160,3 +160,5 @@ def test_curated_links_cover_michigan_records_without_usable_links():
     # Allegan and Cass (no NGMDB link), St. Joseph (homepage link only),
     # Kent County 2000 (store link only; a free PDF on esrs).
     assert {115256, 118093, 116276, 109558} <= ids
+    # GIS packages for the nine quads NGMDB links only as PDFs.
+    assert {117210, 117225, 117226, 117227, 117236, 117237, 117238, 117239, 117317} <= ids
