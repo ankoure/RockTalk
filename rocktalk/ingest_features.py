@@ -889,8 +889,7 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
 
     unit_column = None
     if fam and fam.unit_column:
-        unit_column = next((f for f in sel.polygon.fields
-                            if f.lower() == fam.unit_column.lower()), None)
+        unit_column = fam.unit_column_in(sel.polygon.fields)
     elif sel.unit_layers:
         unit_column = detect_schema.UNIT_LAYER_COLUMN
     unit_column = dmu_unit_column(gdf, unit_column, units)
