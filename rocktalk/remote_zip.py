@@ -157,7 +157,7 @@ class RangeFile(io.RawIOBase):
 
 _EXT_KIND = {
     ".csv": "csv", ".mdb": "mdb", ".accdb": "mdb", ".xls": "xls", ".xlsx": "xlsx",
-    ".txt": "txt", ".met": "txt", ".xml": "xml", ".pdf": "pdf", ".e00": "e00",
+    ".ods": "ods", ".txt": "txt", ".met": "txt", ".xml": "xml", ".pdf": "pdf", ".e00": "e00",
     ".shp": "shp", ".zip": "archive", ".tar": "archive", ".gz": "archive",
     ".tgz": "archive", ".z": "archive", ".7z": "archive",
     ".tif": "raster", ".tiff": "raster", ".img": "raster", ".jp2": "raster",
@@ -165,7 +165,7 @@ _EXT_KIND = {
 }
 # Kinds that can hold unit descriptions (sidecars.py reads all but pdf/mdb;
 # pamphlet PDFs go to extract_pdf_dmu.py).
-SIDECAR_KINDS = {"csv", "dbf_without_shp", "xls", "xlsx", "txt", "xml", "pdf", "mdb"}
+SIDECAR_KINDS = {"csv", "dbf_without_shp", "xls", "xlsx", "ods", "txt", "xml", "pdf", "mdb"}
 
 
 @dataclass

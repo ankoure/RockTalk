@@ -1,0 +1,5 @@
+ngmdb_id,url,anchor_text,evidence
+119013,https://lsu.box.com/s/65muwz3eune25azm9turvlyoulauswgj,Publication,"No NGMDB link. LGS_24k_geology_links/FeatureServer/0 row 'Industrial' map_url (Industrial.pdf); the only Industrial quad in the LGS index. NGMDB's title says Vernon Parish, but its own mapView center (-89.8125, 30.3125) and the shapefile's FGDC title ('Industrial 7.5 minute quadrangle St. Tammany Parish') put it in St. Tammany (checked 2026-11-19)"
+119013,https://lsu.box.com/s/i65eoczx7yeokiwc3xx7u43i4hnqezvt,Shapefiles,"Same LGS index row, shapefile_url (3008926_Industrial.zip: Industrial_Surface_Geology_z16, bounds -89.875..-89.75 W, 30.5..30.625 N)"
+108738,https://lsu.box.com/s/j4jzm626z303bgj1dakuygffi020x6hz,Publication,"NGMDB's Publication link is the dead 24k-Geology.php landing page (HTTP 404). LGS_24k_geology_links/FeatureServer/0 row 'Pine Grove' map_url (pinegrovesurfacegeology.pdf); its shapefile already resolves from NGMDB's zip link (checked 2026-11-19)"
+108738,https://lsu.box.com/s/ht35r4ghom1fnizev6bgx2mcxl7wchno,Pamphlet,"Same LGS index row, pamphlet_url (Pine_Grove.pdf)"
