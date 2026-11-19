@@ -280,6 +280,7 @@
                   "attribute",
                   "fgdc_metadata",
                   "pdf_text",
+                  "doc_text",
                   "pdf_ocr",
                   "llm_extracted",
                   "manual"
@@ -1118,6 +1119,7 @@
               "attribute",
               "fgdc_metadata",
               "pdf_text",
+              "doc_text",
               "pdf_ocr",
               "llm_extracted",
               "manual"

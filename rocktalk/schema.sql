@@ -294,7 +294,7 @@ CREATE TABLE map_unit (
     description_source VARCHAR(32) NOT NULL
         CHECK (description_source IN (
             'attribute', 'gems_dmu', 'lookup_table', 'fgdc_metadata',
-            'pdf_text', 'pdf_ocr', 'llm_extracted', 'manual')),
+            'pdf_text', 'doc_text', 'pdf_ocr', 'llm_extracted', 'manual')),
     source_filereference_id UUID REFERENCES FileReference(id) ON DELETE SET NULL,
     source_locator JSONB,                -- {"table": "DescriptionOfMapUnits", ...}
     extraction_confidence REAL CHECK (extraction_confidence BETWEEN 0 AND 1),
@@ -358,6 +358,7 @@ LANGUAGE SQL IMMUTABLE PARALLEL SAFE AS $$
         WHEN 'attribute'     THEN 2
         WHEN 'fgdc_metadata' THEN 3
         WHEN 'pdf_text'      THEN 4
+        WHEN 'doc_text'      THEN 4
         WHEN 'llm_extracted' THEN 5
         WHEN 'pdf_ocr'       THEN 6
         ELSE 7
