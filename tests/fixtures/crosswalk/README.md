@@ -15,5 +15,6 @@ canonical `map_unit` columns.
 | `sdgs_Jolly_Geology.csv` | sdgs | polygon attributes | **extracted**: SDGS GQ24K-38 `Jolly.gdb` / `Jolly_Geology`, first 5 distinct units |
 | `dogami_legacy_map_polygons.csv` | dogami_legacy | polygon attributes | **extracted**: DOGAMI GMS-112 `Map/Shp/map_polygons.dbf`, first 5 distinct units |
 | `usgs_arcinfo_cudd_polygons.csv` | usgs_arcinfo | polygon attributes | hand-written from the USGS OF 2006-1276 `cudd_polygons` layout (PAT columns + PTYPE) |
+| `fgs_Stratigraphic_Geology.csv` | fgs | polygon attributes | **extracted**: FGS_PUBLIC/MapServer/6 (Map Series 146 statewide geology, #25), 5 of its 37 units, geometry dropped |
 
 Replace the hand-written files with real extracts when the sample archives are downloaded.
