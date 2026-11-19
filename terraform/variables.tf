@@ -1,0 +1,93 @@
+variable "region" {
+  type    = string
+  default = "us-east-1" # where Crunchy Bridge and the data bucket are
+}
+
+variable "aws_profile" {
+  type        = string
+  default     = null
+  description = "AWS named profile for the provider. It must be able to create IAM roles (admin; PowerUserAccess can't). Null uses the default credential chain."
+}
+
+variable "name" {
+  type        = string
+  default     = "rocktalk-api"
+  description = "Name of the instance, ECR repository, roles and security group, the Application tag the deploy workflow finds the box by, and the Parameter Store prefix (/<name>/...). deploy-api.yml has the same value in env.NAME."
+}
+
+variable "domain_name" {
+  type        = string
+  default     = "rocktalk.gtfscast.com"
+  description = "Hostname the API is served at. Caddy gets its TLS certificate."
+}
+
+variable "route53_zone" {
+  type        = string
+  default     = "gtfscast.com"
+  description = "Public Route 53 zone that holds domain_name. The domain must be delegated to it: plan fails if public DNS names other nameservers (andrewkoure.com, for one, is served by Vercel)."
+}
+
+variable "github_repository" {
+  type        = string
+  default     = "ankoure/RockTalk"
+  description = "owner/repo whose main branch may assume the deploy role. Case-sensitive: it must match GitHub's OIDC subject."
+}
+
+variable "create_github_oidc_provider" {
+  type        = bool
+  default     = false
+  description = "An account has one GitHub OIDC provider; other repos' deploy roles already use it. Set true only if the account has none."
+}
+
+variable "data_bucket" {
+  type        = string
+  description = "S3 bucket holding the feature parquets (BUCKET_NAME in .env). The box may read features/* only."
+}
+
+variable "db_host" {
+  type        = string
+  description = "Postgres host (Crunchy Bridge), from CONNECTION_STRING in .env."
+}
+
+variable "db_name" {
+  type    = string
+  default = "surficialgeology"
+}
+
+variable "db_user" {
+  type        = string
+  default     = "ngmdb_api"
+  description = "The read-only role deploy/api_role.sql creates. Terraform generates its password; docs/deploy.md has the command that sets it."
+}
+
+variable "instance_type" {
+  type    = string
+  default = "t4g.medium" # 4 GB: a cap-sized /report peaked the API container at 1.6 GB
+}
+
+variable "root_volume_gb" {
+  type    = number
+  default = 30 # AL2023 + Docker + two image versions (~2 GB each) + swap
+}
+
+variable "availability_zone" {
+  type    = string
+  default = "us-east-1a"
+}
+
+variable "compose_version" {
+  type        = string
+  default     = "v5.6.1"
+  description = "docker compose plugin release (AL2023's docker package doesn't include it)."
+}
+
+variable "duckdb_memory_limit" {
+  type    = string
+  default = "1GB" # compose.yaml caps the API container at 3g
+}
+
+variable "extra_api_env" {
+  type        = map(string)
+  default     = {}
+  description = "More settings for the API's .env, e.g. { REPORT_MAX_AREA_KM2 = \"500\" }. Applied on the next deploy."
+}
