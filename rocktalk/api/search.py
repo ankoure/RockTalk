@@ -22,6 +22,9 @@ unit codes of the datasets on the page (``feature_unit_codes``, #7), and
 
 GET /units/{id}/features filters the dataset's feature parquet in DuckDB by
 the raw codes ``match_feature_codes`` gives the unit (``build_features_sql``).
+GET /units returns those raw codes too (``feature_codes``), which the map
+matches against the tiles' ``unit_code`` property to highlight a unit
+without fetching its polygons (#101).
 """
 
 from __future__ import annotations
@@ -32,6 +35,8 @@ import re
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+
+from .features import intersects_sql, json_path, unit_filter_sql  # noqa: F401 (json_path re-exported)
 
 
 DESCRIPTION_SOURCES = (
@@ -249,18 +254,24 @@ SELECT mu.id::text AS id, mu.dataset_id::text AS dataset_id,
 """
 
 
+# The best row of each unit of some datasets (map_unit_best's order,
+# migration 018), for naming the units of features. {extra} adds columns;
+# {norms} restricts to some codes.
+UNIT_INFO_SQL = """
+SELECT id::text AS id, dataset_id::text AS dataset_id, unit_code_norm, name{extra}
+  FROM map_unit_best
+ WHERE dataset_id = ANY(CAST(:ids AS uuid[])){norms}
+"""
+UNIT_DETAIL_COLUMNS = (", full_name, age_text, geomaterial, geomaterial_std,"
+                       " description, description_source")
+
+
 def snippet_html(snippet: str | None) -> str | None:
     """HTML-escape a ts_headline snippet, then turn the sentinels into <mark>."""
     if snippet is None:
         return None
     s = html.escape(snippet, quote=True)
     return s.replace(HL_START, "<mark>").replace(HL_STOP, "</mark>")
-
-
-def json_path(column: str) -> str:
-    """DuckDB JSON path for a top-level key, quoted so names with dots or
-    spaces ('MAP UNIT', 'GLG_SYM') work."""
-    return '$."' + column.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
 # ------------------------------------------------- which polygons are a unit's
@@ -308,6 +319,17 @@ def match_feature_codes(unit_norms: Iterable[str], codes: Iterable[FeatureCode]
     first matching part. Here it belongs to every unit it names, since its
     polygons are partly each of them.
     """
+    units_for = _unit_resolver(unit_norms)
+    out: dict[str, list[FeatureCode]] = defaultdict(list)
+    for fc in codes:
+        for u in units_for(fc):
+            out[u].append(fc)
+    return dict(out)
+
+
+def _unit_resolver(unit_norms: Iterable[str]):
+    """``match_feature_codes``'s rules as a function: FeatureCode -> the
+    units it belongs to, a composite label's in the order it names them."""
     norms = set(unit_norms)
     by_fold: dict[str, list[str]] = defaultdict(list)
     for n in norms:
@@ -319,13 +341,51 @@ def match_feature_codes(unit_norms: Iterable[str], codes: Iterable[FeatureCode]
         folded = by_fold.get(code.lower(), [])
         return folded[0] if len(folded) == 1 else None
 
-    out: dict[str, list[FeatureCode]] = defaultdict(list)
-    for fc in codes:
+    def units_for(fc: FeatureCode) -> list[str]:
         unit = unit_for(fc.norm)
-        units = [unit] if unit else [u for u in dict.fromkeys(map(unit_for, fc.components)) if u]
-        for u in units:
-            out[u].append(fc)
-    return dict(out)
+        return [unit] if unit else [u for u in dict.fromkeys(map(unit_for, fc.components)) if u]
+
+    return units_for
+
+
+def code_units(unit_norms: Iterable[str], codes: Iterable[FeatureCode]) -> dict[str, list[str]]:
+    """Raw feature code -> the units its polygons belong to
+    (``match_feature_codes`` turned around), for labelling a polygon by its
+    code. A code that belongs to no unit is left out."""
+    units_for = _unit_resolver(unit_norms)
+    out: dict[str, list[str]] = {}
+    for fc in codes:
+        if units := units_for(fc):
+            out.setdefault(fc.raw, units)
+    return out
+
+
+def group_code_units(feature_rows: Iterable[Mapping], unit_rows: Iterable[Mapping]
+                     ) -> dict[str, dict[str, list[str]]]:
+    """``FEATURE_CODES_SQL`` and ``UNIT_CODES_SQL`` rows -> {dataset_id:
+    {raw code: [unit_code_norm]}} (``code_units`` per dataset). A dataset
+    with no feature codes recorded is left out; ``units_of_code`` falls back
+    to the code itself for those."""
+    codes: dict[str, list[FeatureCode]] = defaultdict(list)
+    for r in feature_rows:
+        codes[r["dataset_id"]].append(_feature_code(r))
+    norms: dict[str, list[str]] = defaultdict(list)
+    for r in unit_rows:
+        norms[r["dataset_id"]].append(r["unit_code_norm"])
+    return {ds: code_units(norms[ds], fcs) for ds, fcs in codes.items()}
+
+
+def units_of_code(by_dataset: Mapping[str, Mapping[str, list[str]]], dataset_id: str,
+                  raw: str | None, dataset_norms: set[str]) -> list[str]:
+    """The units a feature labelled ``raw`` belongs to, from
+    ``group_code_units``. For a dataset whose feature codes aren't recorded,
+    the unit whose code is ``raw`` exactly, if there is one."""
+    if raw is None:
+        return []
+    by_code = by_dataset.get(dataset_id)
+    if by_code is None:
+        return [raw] if raw in dataset_norms else []
+    return by_code.get(raw, [])
 
 
 def group_feature_codes(feature_rows: Iterable[Mapping], unit_rows: Iterable[Mapping]
@@ -335,14 +395,17 @@ def group_feature_codes(feature_rows: Iterable[Mapping], unit_rows: Iterable[Map
     recorded is left out, which callers read as "not known"."""
     codes: dict[str, list[FeatureCode]] = defaultdict(list)
     for r in feature_rows:
-        codes[r["dataset_id"]].append(FeatureCode(
-            raw=r["unit_code_raw"], norm=r["unit_code_norm"],
-            components=tuple(r["components"] or ()), n_features=r["n_features"],
-            unit_column=r["unit_column"]))
+        codes[r["dataset_id"]].append(_feature_code(r))
     norms: dict[str, list[str]] = defaultdict(list)
     for r in unit_rows:
         norms[r["dataset_id"]].append(r["unit_code_norm"])
     return {ds: match_feature_codes(norms[ds], fcs) for ds, fcs in codes.items()}
+
+
+def _feature_code(r: Mapping) -> FeatureCode:
+    return FeatureCode(raw=r["unit_code_raw"], norm=r["unit_code_norm"],
+                       components=tuple(r["components"] or ()), n_features=r["n_features"],
+                       unit_column=r["unit_column"])
 
 
 @dataclass(frozen=True)
@@ -377,34 +440,23 @@ def locate_unit_features(codes_by_dataset: Mapping[str, Mapping[str, list[Featur
                         tuple(fc.raw for fc in fcs), sum(fc.n_features for fc in fcs))
 
 
-# What Python's str.strip() removes from the ingester's codes, that DuckDB's
-# one-argument trim() (spaces only) would keep.
-_STRIP_CHARS = " \t\n\r\x0b\x0c\xa0"
-
-
 def build_features_sql(url: str, unit_column: str, raw_codes: Iterable[str],
                        bbox: tuple[float, float, float, float] | None,
-                       limit: int) -> tuple[str, list]:
+                       limit: int, has_covering: bool = False) -> tuple[str, list]:
     """DuckDB SQL + params for the features of one dataset parquet whose
-    ``attrs[unit_column]`` is one of ``raw_codes``.
-
-    Values compare the way the ingester read them into feature_unit_codes:
-    trimmed, and with a whole number as an integer (it stored a JSON
-    ``12.0`` as code ``12``, which DuckDB reads back as '12.0').
-    """
-    values = set()
-    for c in raw_codes:
-        values.add(c)
-        if re.fullmatch(r"-?\d+", c):
-            values.add(c + ".0")
-    sql = """
+    ``attrs[unit_column]`` is one of ``raw_codes`` (``unit_filter_sql``).
+    With a bbox, only those intersecting it; ``has_covering`` says the file
+    has the ``bbox`` column that lets DuckDB skip row groups (#101)."""
+    where, params = unit_filter_sql(unit_column, raw_codes)
+    sql = f"""
 SELECT source_layer, attrs, ST_AsGeoJSON(geom) AS geom_json
   FROM read_parquet(?)
- WHERE list_contains(?, trim(json_extract_string(attrs, ?), ?))"""
-    params: list = [url, sorted(values), json_path(unit_column), _STRIP_CHARS]
+ WHERE {where}"""
+    params = [url, *params]
     if bbox is not None:
-        sql += "\n   AND ST_Intersects(geom, ST_MakeEnvelope(?, ?, ?, ?))"
-        params.extend(bbox)
+        box_sql, box_params = intersects_sql(bbox, has_covering)
+        sql += f"\n   AND {box_sql}"
+        params.extend(box_params)
     sql += "\n LIMIT ?"
     params.append(limit)
     return sql, params
