@@ -263,6 +263,26 @@ def test_renormalize_map_units_dedupes_queried():
     assert updates == {"b": ("Qal", "qal"), "c": ("Q1", "q1")}
 
 
+def test_renormalize_map_units_leaves_pdf_rows():
+    # extract_pdf_dmu stores the printed label as raw and the feature code it
+    # resolved to as norm (SDGS GQ24K-09: 'IP m1' is PPm1, 'Tg' is QTg).
+    # Renormalising from raw broke every non-exact PDF match (#34).
+    rows = [
+        {"id": "p1", "unit_code_raw": "IP m1", "unit_code_norm": "PPm1", "unit_code_fold": "ppm1",
+         "description_source": "pdf_text", "src_row": None},
+        {"id": "p2", "unit_code_raw": "Tg", "unit_code_norm": "QTg", "unit_code_fold": "qtg",
+         "description_source": "pdf_ocr", "src_row": None},
+        {"id": "l1", "unit_code_raw": "TRPsg", "unit_code_norm": "TrPsg", "unit_code_fold": "trpsg",
+         "description_source": "llm_extracted", "src_row": None},
+        {"id": "a1", "unit_code_raw": "Q₁", "unit_code_norm": "Q₁", "unit_code_fold": None,
+         "description_source": "attribute", "src_row": None},
+    ]
+    conn = _RecordingConn([_Rows(rows)])
+    assert cov.renormalize_map_units(conn, "ds-1") == {"renormalized": 1, "deleted_duplicates": 0}
+    updates = {p["id"] for sql, p in conn.calls if "SET unit_code_norm = :norm" in sql}
+    assert updates == {"a1"}
+
+
 def test_format_table():
     out = cov.format_table([{
         "dataset_id": "00000000-0000-0000-0000-000000000001", "title": "PIR 2002-1C",
