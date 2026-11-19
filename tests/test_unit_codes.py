@@ -63,8 +63,54 @@ def test_geoage_glyphs():
     assert normalize_unit_code("=W", font_map=GEOAGE_FONT_MAP) == "pCW"
     assert normalize_unit_code("*Mm", font_map=GEOAGE_FONT_MAP) == "IPMm"
     assert normalize_unit_code("_s", font_map=GEOAGE_FONT_MAP) == "Cs"
-    # Not applied unless the text is known to be in the font.
-    assert normalize_unit_code("^Ps") == "^Ps"
+    # The whole map is not applied unless the text is known to be in the
+    # font: '/' stays a composite separator.
+    assert parse_unit_code("Qal/Tb").components == ("Qal", "Tb")
+
+
+@pytest.mark.parametrize("raw,norm", [
+    # A period glyph that starts a code is mapped by default (#40): Maryland
+    # GS MapUnitAbbrev '*a' is the Pennsylvanian Allegheny Fm, 'IPa' in its
+    # lookup sheet; ANNO_LABEL '_cm' is 'Ccm'.
+    ("^Ps", "TRPs"), ("*a", "IPa"), ("_cm", "Ccm"), ("=W", "pCW"), ("|u", "Pzu"),
+    ("[_Zl]", "CZl"), ("_cu?", "Ccu"),
+    ("_cu/_cm", "Ccu/Ccm"),          # each part of a composite
+    # Not a leading glyph, or not a period glyph with a safe prefix.
+    ("Qal_1", "Qal_1"), ("_", "_"), ("^", "^"), ("*1", "*1"), ("{g", "{g"), (":w", ":w"),
+])
+def test_leading_geoage_glyph(raw, norm):
+    assert normalize_unit_code(raw) == norm
+
+
+def test_leading_glyph_components():
+    assert parse_unit_code("_cu/_cm").components == ("Ccu", "Ccm")
+
+
+@pytest.mark.parametrize("raw,components", [
+    # Maryland GS coverage overlay labels (#40, Keedysville UNIT_LABEL).
+    ("Q on Ce", ("Q", "Ce")),
+    ("Q on Cwar", ("Q", "Cwar")),
+    ("water CZl", ("water", "CZl")),
+    ("Water Ca", ("Water", "Ca")),
+    # Prose, not codes.
+    ("water bodies", ()),
+    ("deposits on terraces", ()),
+    ("Rockdale Run Formation", ()),
+])
+def test_overlay_labels(raw, components):
+    u = parse_unit_code(raw)
+    assert u.components == components
+    assert u.norm == raw  # the whole label stays the norm
+
+
+def test_font_glyph_map():
+    from unit_codes import AGES_FONT_MAP, font_glyph_map
+    assert font_glyph_map("FGDCGeoAge") is GEOAGE_FONT_MAP
+    assert font_glyph_map("AAAGESLight") is AGES_FONT_MAP
+    assert font_glyph_map("ABCDEF+AAAGESLight") is AGES_FONT_MAP
+    assert AGES_FONT_MAP["\\"] == "C" and AGES_FONT_MAP["_"] == "C"
+    for ordinary in ("TimesNewRoman", "TimesNewRoman,Bold", "Pages", "ArialMT", ""):
+        assert font_glyph_map(ordinary) is None
 
 
 @pytest.mark.parametrize("raw,norm", [
