@@ -1,0 +1,132 @@
+# Source: USGS publications (issue #14)
+
+258 NGMDB records (`ngmdb_item.publisher = 'U.S. Geological Survey'`), 288 links. Probed 2026-11-19 against the live DB and the live sites. The resolver is `UsgsPubsResolver` (`rocktalk/rocktalk/resolvers/usgs_pubs.py`). The first round (PR #67) covered the Pubs Warehouse API, index pages, the download size cap and `.tar.Z`. This round covers what that left.
+
+## Where things stood
+
+| Stage | Records |
+|---|---|
+| A downloaded file | 219 |
+| No NGMDB link (`no_link`) | 23 |
+| `unreachable` (really `UsgsPubsNoFiles`, misclassified) | 14 |
+| `no_files` | 2 |
+
+Of the 258 datasets, 101 were ingested, 28 failed and 129 were skipped:
+- **Failed:** 25 of the 28 were legacy shapefiles without a `.prj` (`missing CRS`).
+- **Skipped, 121 with no non-document file:** 82 of these had PDFs only.
+- **Skipped, 8 with no readable vector layer.**
+
+70 datasets had unit codes, and 31 of them were at least 90% described.
+
+## Resolution
+
+| Records | What NGMDB links | What happens |
+|---|---|---|
+| most | `pubs.usgs.gov/publication/<id>`, `doi.org/10.3133/<id>`, series index pages | The API's typed links are merged with the Index Page HTML (PR #67). |
+| 68 that had PDFs only | Index pages that list only PDFs | A "Downloads Directory" (`downloads/`, `contents/`; Apache listings, opened two levels deep), `html/catalog.html` / `html/data.html`, or a DS 781 "Data Catalog" page holds the GIS. These sub-pages are followed only when the API and the index pages have no GIS data, and 12 pages at most. |
+| 15 California State Waters SIMs/OFRs | Sheets and pamphlet PDFs | Each block's DS 781 data catalog (`ds/781/<Block>/data_catalog_<Block>.html`). Bathymetry, backscatter and the `.mxd.zip` are skipped; `Geology_<Block>.zip` is the map-unit layer. |
+| 1 (`80461`, OFR 2006-1199) | `of/2006/1199/index.html` | The API files the index page under "Document". A Document link to a series directory now counts as an Index Page. |
+| 1 (`18910`, DDS-38) | `pubs.usgs.gov/dds/dds38/` | "This report has been superseded by Data Series 656" → `FollowUrl(…/ds/656/, 'superseded')`. |
+| 15 of the 23 unlinked | none | `match_usgs_pubs.py` builds the indexId from `ngmdb_item.series` (`MF-2354` → `mf2354`, `I-1420(NG-14)` → `i1420(NG14)`, `OF-98-38` → `ofr9838`) and keeps it only if the titles name the same place. 12 of the 15 have GIS. |
+
+Files skipped everywhere:
+- base maps (`/basemaps/`, `*_bases.zip`, `Basemap.zip`, `*TopoBase.zip`)
+- bathymetry, backscatter and sidescan rasters
+- zipped TIFFs (`*.tif.zip`) and I-1420's `*IMG.zip` page images (up to 71 MB)
+- photo appendices
+- `.md5` files and ArcMap `.mxd.zip`
+
+Two more rules:
+- When a directory offers `X.zip` and `X.tar.gz`, only the zip is kept.
+- A loose `.dbf` next to its `.shp` in a listing is dropped. A shapefile can't be downloaded as separate files anyway.
+
+`.met` FGDC metadata is now downloaded. The ingester reads CRSs from it.
+
+## Records that end without a file, and why
+
+| Records | Status | Why |
+|---|---|---|
+| 9: OFR 96-370 to 96-381 (Oklahoma 1:250k digital geology, `40012`–`40023` except 3) | `dead_link` | The Pubs record's only Index Page is `ok.water.usgs.gov/gis/geology/`, which now redirects to the Oklahoma-Texas Water Science Center home page. The three that survive (`96-376`, `96-379`, `96-380`) have a zip on Pubs. |
+| 8 data releases (`111596`, `116182`, `117109`, `118645`, `118876`, `118893`–`118895`), plus `64` (I-1125) and `4107` (MF-882) | `blocked` (hand-recorded in `triage_manual.csv`) | NGMDB hosts these GeMS databases itself. Their 10.5066 DOIs resolve to the NGMDB fact page. The only download is the fact page's "GIS data" button, which opens `gems_download_form.pl` behind a Cloudflare Turnstile challenge, so it isn't fetched automatically. `64` and `116182` are the same database (`aid=2425`). |
+| `98784` DS 781 | `no_files` | DS 781 is the series-wide data catalog. Its index page lists 21 per-block catalogs, each the data of its own SIM/OFR (and NGMDB record). A page with more than 3 data catalogs isn't opened. |
+| `34514` OFR 99-175, `8973` I-1113 | `no_files` | The Pubs record lists only the NGMDB fact page and a legacy ScienceBase mirror item (404). No copy found. |
+| `62512` | `no_files` | It links the `usgs.gov` "Science Explorer: Geology" topic page. |
+
+That leaves 23 records without a file: 9 + 10 + 4. Once the runbook below has run, 235 of 258 (91%) have one:
+- the 219 that already had one;
+- 12 of the 15 matched unlinked records;
+- OFR 2006-1199, 2008-1366 and 2009-1150;
+- DDS-38, which reaches DS 656.
+
+`118545` (DR-1210, the national compilation) counts as downloaded through its metadata zip. Its 10.7 GB database is `deferred_large`, and its four FeatureServers are `out_of_scope`.
+
+## Ingest
+
+Most of the failures were CRS failures. The CRS is stated, just not where the ingester looked (`recover_crs`, in order):
+
+1. the layer's `.shp.xml`;
+2. the archive's XML metadata;
+3. **new:** the archive's `.e00` exports and binary coverages, when they agree. ArcInfo wrote their PRJ (SIM 2836: `elgeolt.e00` next to `elgeoltp.shp`);
+4. FGDC metadata in the archive, **and now** the metadata files the publication lists separately (`winmet.txt`, `geol_meta.txt`, `*.met`). `process_one` fetches the dataset's small `.txt`/`.met`/`.xml`/`.fgd` refs.
+
+`fgdc_crs.crs_from_fgdc_params` builds the CRS from the projection parameters themselves, for the custom projections these maps use:
+- Albers 29.5/45.5/−96/23 for the I-1420 sheets;
+- Lambert Conformal Conic (I-1420 NM-14; Washington North in survey feet, Kitsap);
+- Transverse Mercator off the UTM grid (SIM 2836 at −89.8125, SIM 2843 at −108).
+
+It needs every parameter and a datum (or Clarke 1866 / GRS 80 ellipsoid), else it gives no answer. A projected CRS recovered for coordinates that look like degrees is refused.
+
+Two more fallbacks:
+- the `.prj` of another shapefile in the same directory (I-1420 NK-13);
+- the publication's other archives: `chesGIS.zip`'s `.e00` exports next to `chesAV.zip`, or the original tarball next to NGMDB's shapefile repackaging.
+
+Local check of every failed USGS dataset (2026-11-19), with each dataset's downloaded files passed to `ingest_features.py --local`:
+
+| NGMDB | Map | CRS now recovered from | Bbox (lon/lat) |
+|---|---|---|---|
+| 9215–9229 (11 sheets) | I-1420 Quaternary Atlas, 4°×6° | FGDC Albers (`chicago.txt`, …); NK-13 from `geo_lin_arc.prj` | exactly the sheet, e.g. NK-16 −90…−84 × 40…44 |
+| 26852 | I-1420 NM-14 (Winnipeg) | `.e00` / `winmet.txt` LCC, NAD27 | −102…−96 × 48…52 |
+| 25863 | OF 99-548 | coverage PRJ, NAD27 / Idaho West | Coeur d'Alene area |
+| 34086 | OF 00-224 | stand-alone `geol_meta.txt`, UTM 17 NAD83 | 7.5′ quad at −81.25, 40 |
+| 34831, 36784 | MF-2359, MF-2331 | FGDC Polyconic, NAD27 | 7.5′ quads in western Colorado |
+| 34849 | OF 99-130 | FGDC Lambert (California zone), NAD27 | 7.5′ quad at −119.1, 34.6 |
+| 68342–68346 | SIM 2836, 2837, 2838, … (Shelby County, TN, 7.5′ quads) | `.e00` PRJ / `.met` Transverse Mercator at each quad's meridian | the 7.5′ quads near −89.9, 35.1 |
+| 69977 | SIM 2843 | `sim2843.met` TM −108, NAD27 | −114…−102 × 46.9…50 |
+| 86948 | Kitsap County | `kitsap_metadata.txt` LCC, survey feet | −123.1…−122.5 × 47.3…48.0 |
+| 16670 | OF 94-231 Santa Clara County | sibling `pal_utm_arc.prj` | one 7.5′ quad: NGMDB's zip has one shapefile per quad, and a dataset takes one layer |
+| 22975 | OF 97-93 | still refused: GRASS metadata says "UTM, Zone 11" with no datum | |
+| 114769 | OF 91-356B (NGMDB repackaging) | still refused: the projection is only in prose, with no datum | |
+
+Two failures aren't about CRS, and they remain:
+- `86688`: a ring that isn't closed;
+- `111593`: an unquoted newline in a CSV sidecar.
+
+PGeo `.mdb` (OFR 2009-1149 `RoanokeRapidsNC.mdb`, OFR 2011-1121) is read via the system `ogr2ogr` (`detect_schema._open_pgeo`). This needs GDAL with PGeo and the mdbtools ODBC driver; both are on the pipeline machine.
+
+Known gaps:
+- **Oklahoma OFR 96-376 / 96-379 / 96-380:** the polygons are in `GEOLOGY.GZ`, gzipped DLG-3 (Digital Line Graph). GDAL has no reader for it.
+- **DS 656** (`96638`, and `18910` via "superseded"): `USGS_DS_656.gdb` stores its feature classes compressed (`.sdc`). GDAL's OpenFileGDB can't open them.
+- **`114769`:** NGMDB's own conversion of OF-91-356B. The projection is only in prose ("Lambert Conformal Conic … standard parallels at 40°40' and 43°20'") with no datum, so it isn't guessed.
+
+## Descriptions
+
+Legacy USGS databases carry a unit code (`PTYPE`, `MAP_UNIT`, …), and the description of map units (DMU) is in a pamphlet or text-only PDF (archetype B). `extract_pdf_dmu.py --needs-descriptions --publisher "U.S. Geological Survey"` runs #6's extractor over every ingested dataset that has unit codes, has no PDF rows yet, and has under 90% of its codes described.
+
+## Runbook (USGS only; other sources' queues are left alone)
+
+Run from the repo root, with `.env` set:
+
+```
+uv run python rocktalk/match_usgs_pubs.py                     # 15 seed -> Pubs links
+uv run python rocktalk/resolve_links.py                        # the new links
+uv run python rocktalk/resolve_links.py --rerun-resolver usgs_pubs   # 229 pages again; adds files
+uv run python rocktalk/download_worker.py --publisher "U.S. Geological Survey"
+uv run python rocktalk/triage_status.py load-manual && uv run python rocktalk/triage_status.py rollup
+# re-ingest USGS datasets that were skipped or failed (and any that gained files):
+psql "$CONNECTION_STRING" -c "UPDATE dataset SET status='pending', attempts=0
+  WHERE publisher='U.S. Geological Survey' AND status IN ('skipped','failed')"
+uv run python rocktalk/ingest_features.py --publisher "U.S. Geological Survey"
+uv run python rocktalk/tag_unit_columns.py
+uv run python rocktalk/unit_coverage.py --refresh
+uv run python rocktalk/extract_pdf_dmu.py --needs-descriptions --publisher "U.S. Geological Survey"
+```

@@ -412,7 +412,8 @@
             <div class="meta">${badge(u.description_source)}${conf}
               ${u.age ? `<span class="chip">${escape(u.age)}</span>` : ''}
               ${u.geomaterial ? `<span class="chip">${escape(u.geomaterial)}</span>` : ''}
-              ${u.has_features ? '' : '<span class="chip" title="no feature parquet or unit column for this dataset">no polygons</span>'}
+              ${u.feature_count ? `<span class="chip" title="polygons carrying this unit's code">${u.feature_count.toLocaleString()} polygon${u.feature_count === 1 ? '' : 's'}</span>` : ''}
+              ${u.has_features ? '' : '<span class="chip" title="no polygon in this dataset carries this unit\'s code">no polygons</span>'}
             </div>
             ${u.snippet_html ? `<div class="snippet">${u.snippet_html}</div>` : ''}
             <div class="meta">${escape(d.title || '(untitled)')}
