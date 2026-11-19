@@ -86,6 +86,26 @@ def font_glyph_map(font: str) -> dict[str, str] | None:
         return AGES_FONT_MAP
     return None
 
+
+# Montana BMG's pre-GeMS ArcInfo coverages use their own three stand-ins,
+# stated in every archive's readme ("^ = Cambrian, & = Pennsylvanian,
+# @ = Triassic"). '^' is Cambrian here but Triassic in GeoAge, so a family
+# says which convention its codes are typed in (detect_schema.Family.
+# code_glyphs), and extract_pdf_dmu.py matches the expanded code a PDF prints
+# against the GIS code. The stored norm is not family-aware: the leading-
+# glyph default above still makes '^s' 'TRs', on features and map_unit alike.
+MBMG_ARCINFO_GLYPHS: dict[str, str] = {
+    "^": "C",    # Cambrian
+    "&": "IP",   # Pennsylvanian
+    "@": "TR",   # Triassic
+}
+
+
+def expand_glyphs(code: str, glyphs: dict[str, str]) -> str:
+    """``code`` with each stand-in character replaced by its age prefix."""
+    return "".join(glyphs.get(ch, ch) for ch in code)
+
+
 # Unicode age letters and prime-like marks seen in ordinary fonts.
 _CHAR_MAP: dict[str, str] = {
     "Ꞓ": "C",    # Ꞓ  C with bar (Cambrian; pꞒ = Precambrian)
@@ -178,7 +198,7 @@ def parse_unit_code(raw, *, font_map: dict[str, str] | None = None) -> UnitCode 
     raw_s = str(raw)
     s = raw_s
     if font_map:
-        s = "".join(font_map.get(ch, ch) for ch in s)
+        s = expand_glyphs(s, font_map)
     s = s.translate(_CHAR_TABLE)
     s = unicodedata.normalize("NFKC", s).translate(_CHAR_TABLE)
     s = re.sub(r"\s+", " ", s).strip()
