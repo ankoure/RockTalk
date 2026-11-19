@@ -48,8 +48,6 @@ import re
 from functools import lru_cache
 from urllib.parse import urlparse
 
-import requests
-
 from rocktalk.parsers.cgs import (
     FILEREQUEST_HOST,
     CgsEntry,
@@ -63,6 +61,7 @@ from rocktalk.parsers.cgs import (
 from rocktalk.resolvers.base import FileCandidate, Resolver
 from rocktalk.resolvers.catalog import CatalogMatch, CatalogResolver, CatalogResult
 from rocktalk.resolvers.direct_file import _extension_for
+from rocktalk.resolvers.http import session
 
 log = logging.getLogger(__name__)
 
@@ -221,7 +220,7 @@ def match_seed(seed, entries):
 
 
 def _get(url):
-    r = requests.get(url, timeout=_TIMEOUT, allow_redirects=True)
+    r = session().get(url, timeout=_TIMEOUT, allow_redirects=True)
     r.raise_for_status()
     return r
 
@@ -299,7 +298,7 @@ class CGSDocumentResolver(Resolver):
         )
 
     def _status(self, url):
-        r = requests.head(url, timeout=_TIMEOUT, allow_redirects=True)
+        r = session().head(url, timeout=_TIMEOUT, allow_redirects=True)
         return r.status_code
 
     def resolve(self, url: str):
