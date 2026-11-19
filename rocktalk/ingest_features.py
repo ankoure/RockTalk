@@ -12,14 +12,15 @@ basemap, cross-section, CMU and T_1_* topology layers, reference layers such
 as PLS grids and well points, and point or line layers are never chosen).
 That layer is reprojected to EPSG:4326 and written as one GeoParquet per
 dataset. The family's description / lookup table (GeMS
-DescriptionOfMapUnits, GRI <park>unit, UGS *_GeoUnitsAttributes.csv) is read
-by read_dmu.py into map_unit rows.
+DescriptionOfMapUnits, GRI <park>unit) is read by read_dmu.py into map_unit
+rows; families without one (MBMG, UGS, ...) get theirs from the polygon
+attributes.
 
 Descriptions the family doesn't provide are then looked for in sidecar
-files in the same archive (sidecars.py, #5): lookup tables, plain-text
-unit descriptions and FGDC enumerated domains, anchored on the unit codes
-of the selected polygons. Every expanded archive's member list is stored
-in archive_member.
+files in the same archive (sidecars.py, #5): lookup tables (UGS's
+*_GeoUnitsAttributes.csv and kin), plain-text unit descriptions and FGDC
+enumerated domains, anchored on the unit codes of the selected polygons.
+Every expanded archive's member list is stored in archive_member.
 
 A layer without a CRS is never assumed to be EPSG:4326: the .shp.xml and
 FGDC spref metadata are tried, and if those don't settle it the dataset
@@ -34,6 +35,7 @@ Run:
     uv run python rocktalk/ingest_features.py --shard 0/8      # one of 8 parallel workers
     uv run python rocktalk/ingest_features.py --local a.zip    # dry run, no DB/S3
     uv run python rocktalk/ingest_features.py --timeout 900    # per-dataset budget (s)
+    uv run python rocktalk/ingest_features.py --publisher '%Utah%'  # one source only
     uv run python rocktalk/ingest_features.py --publisher "U.S. Geological Survey"
     uv run python rocktalk/ingest_features.py --dataset-id <uuid> ...  # only these pending rows
 
@@ -1033,12 +1035,16 @@ def find_sidecars(gdf, sel: Selection, units: list[dict], unit_column: str | Non
 
     A GeMS DMU or family lookup table wins over a sidecar of the same
     source (unique per dataset/code/source), so that source isn't searched.
+    Units read off the polygons are 'attribute' rows, whatever the family's
+    table source: UGS's lookup table is still searched for then.
     When nothing filled the units, the other non-spatial tables of the
     polygon layer's own container (a gdb's ``AccidentMcHenryDMU``) are
     candidates too.
     """
     fam = sel.family
-    taken = {fam.description_source} if fam and units else set()
+    taken = set()
+    if fam and units:
+        taken.add(fam.description_source if sel.unit_table is not None else "attribute")
     wanted = tuple(s for s in ("lookup_table", "fgdc_metadata") if s not in taken)
     if not wanted or not root.is_dir():
         return []
@@ -1079,7 +1085,7 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
         shard_sql = "AND mod(abs(hashtext(id::text)::bigint), :shard_n) = :shard_k"
         params = {"shard_k": shard[0], "shard_n": shard[1]}
     if publisher is not None:
-        shard_sql += " AND publisher = :publisher"
+        shard_sql += " AND publisher ILIKE :publisher"
         params["publisher"] = publisher
     if dataset_ids:
         shard_sql += " AND id = ANY(CAST(:ids AS uuid[]))"
@@ -1280,9 +1286,10 @@ def main():
     ap.add_argument("--shard", type=_parse_shard, metavar="K/N",
                     help="only claim datasets with hash(id) %% N == K; run one worker "
                          "per K (0..N-1) to ingest in parallel")
-    ap.add_argument("--publisher", metavar="NAME",
-                    help="only claim datasets of this publisher (dataset.publisher), leaving "
-                         "other sources' pending rows to their own runs")
+    ap.add_argument("--publisher", metavar="PATTERN",
+                    help="only claim datasets whose publisher (dataset.publisher) matches "
+                         "this ILIKE pattern: a name ('U.S. Geological Survey') or "
+                         "'%%Utah%%', leaving other sources' pending rows to their own runs")
     ap.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_S, metavar="SECONDS",
                     help="time budget per dataset for reading its files; past it the "
                          "dataset fails with 'timeout: ...' (0 = no budget; default "
