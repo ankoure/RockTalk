@@ -38,6 +38,8 @@ dev = [
     "ipykernel",
     "pandas",
     "pytest>=9.2.0",
+    # FastAPI's TestClient (tests/test_api_auth.py)
+    "httpx>=0.28.1",
 ]
 
 [tool.pytest.ini_options]

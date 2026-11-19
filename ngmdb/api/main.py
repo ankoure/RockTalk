@@ -15,6 +15,11 @@ GET /units/{id}/features?bbox=|minx..maxy
 
 GET /map -> static MapLibre page that calls /report and /units.
 
+Auth: every endpoint except /healthz and /map (and the /docs pages) needs an
+API key in the X-API-Key header (ngmdb/api/auth.py; keys from
+ngmdb/api_keys.py). Data endpoints go on the `api` router, which requires
+one; the app refuses to start if any other route lacks it.
+
 GET /coverage[?dataset_id=] -> per-dataset unit-code join coverage (#7).
     Only served with ENABLE_COVERAGE_ENDPOINT=1.
 
@@ -32,10 +37,11 @@ from typing import Any
 
 import duckdb
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import APIRouter, FastAPI, HTTPException, Query, Security
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import create_engine, text
 
+from ngmdb.api.auth import LOOKUP_SQL, ApiKeys, require_api_key, unprotected_routes
 from ngmdb.api.queries import CATALOG_SQL, COVERAGE_SQL
 from ngmdb.api.search import (
     DESCRIPTION_SOURCES, MAX_LIMIT, UNIT_LOOKUP_SQL, UnitSearch,
@@ -94,7 +100,18 @@ def _duck_query(sql: str, params: list[Any]) -> list[tuple]:
     with duck.cursor() as cur:
         return cur.execute(sql, params).fetchall()
 
+def _lookup_key(key_hash: str) -> str | None:
+    with engine.connect() as conn:
+        return conn.execute(text(LOOKUP_SQL), {"key_hash": key_hash}).scalar()
+
+
 app = FastAPI(title="NGMDB bbox report")
+app.state.api_keys = ApiKeys(_lookup_key)
+
+# Every data endpoint goes on `api`, which requires an API key. Only these
+# paths may go without one; startup fails if any other route does.
+PUBLIC_PATHS = {"/healthz", "/map"}
+api = APIRouter(dependencies=[Security(require_api_key)])
 
 _static_dir = Path(__file__).parent / "static"
 if _static_dir.exists():
@@ -138,7 +155,7 @@ def _features_for(urls: list[str], minx, miny, maxx, maxy) -> dict[str, list[dic
     return out
 
 
-@app.get("/report")
+@api.get("/report")
 def report(
     minx: float = Query(...),
     miny: float = Query(...),
@@ -215,7 +232,7 @@ def coverage(dataset_id: list[str] | None = Query(None)):
 
 
 if ENABLE_COVERAGE_ENDPOINT:
-    app.get("/coverage")(coverage)
+    api.get("/coverage")(coverage)
 
 
 def _bbox_or_400(bbox, minx, miny, maxx, maxy):
@@ -225,7 +242,7 @@ def _bbox_or_400(bbox, minx, miny, maxx, maxy):
         raise HTTPException(400, str(e)) from None
 
 
-@app.get("/units")
+@api.get("/units")
 def search_units(
     q: str = Query(..., min_length=1, max_length=500,
                    description="websearch_to_tsquery syntax: words, \"phrases\", or, -not"),
@@ -288,7 +305,7 @@ def _parquet_has_column(url: str, column: str) -> bool:
     return any(c[0] == column for c in cols)
 
 
-@app.get("/units/{unit_id}/features")
+@api.get("/units/{unit_id}/features")
 def unit_features(
     unit_id: str,
     bbox: str | None = Query(None),
@@ -348,3 +365,10 @@ def map_page():
 @app.get("/healthz")
 def healthz():
     return {"ok": True}
+
+
+app.include_router(api)
+
+if _open := unprotected_routes(app.routes, PUBLIC_PATHS):
+    raise RuntimeError(f"routes without API-key auth: {', '.join(_open)}. "
+                       "Put them on the `api` router, or add them to PUBLIC_PATHS.")

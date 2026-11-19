@@ -1,9 +1,9 @@
 # Deploying the API
 
 The bbox report API (`ngmdb/api`) runs as a Docker container on one EC2
-instance in us-east-1, behind Caddy. The deployment is private for now: Caddy
-asks for a basic-auth password on everything except `/healthz`, until API-key
-auth is built into the app.
+instance in us-east-1, behind Caddy. Every data endpoint wants an API key in
+the `X-API-Key` header (see [API keys](#api-keys)). Only `/healthz`, the `/map`
+page and the `/docs` pages are open, and they serve no data.
 
 | Piece | Where |
 |---|---|
@@ -24,7 +24,6 @@ The API reads the same `.env` as the scripts (`.env.example`), plus these:
 | `REPORT_MAX_AREA_KM2` | `1000` | Largest bbox `/report` accepts. `0` turns the cap off |
 | `ENABLE_COVERAGE_ENDPOINT` | off | `GET /coverage` costs about a minute of Postgres time, and `ngmdb_api`'s 30 s statement timeout stops it anyway |
 | `SITE_ADDRESS` | (required by compose) | The API's domain name; Caddy gets its certificate |
-| `BASIC_AUTH_USER`, `BASIC_AUTH_HASH` | (required by compose) | Hash from `docker run --rm caddy:2.10 caddy hash-password --plaintext '<password>'`, in single quotes |
 | `API_MEM_LIMIT` | `3g` | The container's memory cap. Over it, Docker kills the API and restarts it |
 
 On the server, leave `AWS_PROFILE` blank so S3 reads use the instance role.
@@ -48,6 +47,9 @@ migrations create, as long as you run the migrations as the same admin role.
 
 In the Crunchy Bridge dashboard, add the instance's Elastic IP (step 3) to the
 cluster's firewall rules.
+
+Then apply `ngmdb/migrations/016_api_key.sql` if the database predates it
+(fresh databases get the `api_key` table from `schema.sql`).
 
 ### 2. IAM role
 
@@ -105,18 +107,35 @@ AWS_REGION=us-east-1
 AWS_PROFILE=
 DUCKDB_MEMORY_LIMIT=1GB
 SITE_ADDRESS=api.example.org
-BASIC_AUTH_USER=...
-BASIC_AUTH_HASH='$2a$14$...'
 ```
 
 ```sh
 docker compose up -d --build
 docker compose logs -f caddy        # watch it get the certificate
 curl https://api.example.org/healthz
-curl -u USER 'https://api.example.org/report?minx=-111.95&miny=33.40&maxx=-111.85&maxy=33.49'
+curl -H "X-API-Key: $KEY" 'https://api.example.org/report?minx=-111.95&miny=33.40&maxx=-111.85&maxy=33.49'
 ```
 
-Then open `https://api.example.org/map`; the browser asks for the password.
+Then open `https://api.example.org/map`. It asks for a key the first time
+the API turns it down, and keeps it in that browser.
+
+## API keys
+
+Keys are created on your own machine, with the admin `CONNECTION_STRING`.
+Local development and the server share the database, so one key works
+against both:
+
+```sh
+uv run python ngmdb/api_keys.py create "laptop"    # prints the key, once
+uv run python ngmdb/api_keys.py list
+uv run python ngmdb/api_keys.py revoke ngm_AbC123  # prefix from `list`, or the id
+```
+
+- Only a key's SHA-256 hash is stored, so a lost key can't be recovered; revoke it and create another.
+- The API caches each key check for 60 s, so a revoked key stops working within a minute.
+- A request without a valid key gets a 401.
+- The `/map` page keeps its key in the browser's localStorage. The "API key" button replaces the key, and saving an empty field forgets it.
+- Interactive docs are at `/docs`. Use "Authorize" there to send a key.
 
 ## Updating
 
@@ -143,7 +162,7 @@ venv is 1 GB); an `api` dependency group would slim it down.
 
 ## Not done yet
 
-- **API keys in the app.** When they land, drop `basic_auth` from `deploy/Caddyfile`.
+- **Per-key usage.** The access log doesn't record which key made a request, and keys have no quotas.
 - **Rate limiting.** Stock Caddy has none (it needs the `caddy-ratelimit` plugin and a custom build), so the bbox cap is the only guard on load.
 - **CI.** Nothing builds or deploys the image automatically yet.
 - **#101.** Once the map draws from PMTiles and `/report` stops returning geometry, the area cap can go up.
