@@ -122,6 +122,31 @@ Known gaps:
 
 Legacy USGS databases carry a unit code (`PTYPE`, `MAP_UNIT`, …), and the description of map units (DMU) is in a pamphlet or text-only PDF (archetype B). `extract_pdf_dmu.py --needs-descriptions --publisher "U.S. Geological Survey"` runs #6's extractor over every ingested dataset that has unit codes, has no PDF rows yet, and has under 90% of its codes described.
 
+## Live run (2026-11-19)
+
+Run against the live DB with the runbook below, scoped to USGS with `--publisher`.
+
+| | Before | After |
+|---|---|---|
+| Records with a downloaded file | 219 / 258 (84.9%) | **235 / 258 (91.1%)** |
+| Records with no file but an explicit status | 39 (14 of them misclassified `unreachable`) | 23 (`blocked` 10, `dead_link` 9, `no_files` 4) |
+| Datasets ingested | 101 | **202** (failed 28 → 5) |
+| Datasets with unit codes | 83 | 180 |
+| Unit codes joined to a map_unit | 2,827 / 5,263 | 5,854 / 8,516 (69%) |
+| Unit codes with a description | 1,618 | 4,667 (55%) |
+| Datasets with ≥ 90% of codes joined | 45 | 115 (64%) |
+| Datasets with ≥ 90% of codes described | 33 | **93 (52%)** |
+
+Other things the run did:
+- resolved 2,285 candidate files and downloaded about 880 new ones;
+- skipped 112 base-map rasters;
+- the PDF step wrote 2,215 `pdf_text` rows for 76 datasets; low-confidence rows went to the main checkout's `review/pdf_dmu_queue.csv`.
+
+The record targets are met: every record has a file or a status, and 91% have a file. The description target (≥ 90%) is not met. 87 datasets are still under 90% described:
+- **39 got nothing from the PDF step.** It ran with `--no-ocr` because `ocrmypdf` isn't installed here, and the older sheets are scans. Next: install `ocrmypdf` and rerun `extract_pdf_dmu.py --needs-descriptions --publisher "U.S. Geological Survey"`.
+- **48 are partly described.** Their codes join, but the extractor didn't anchor every entry. These go to review.
+- **21 ingested datasets still have no unit column.** 3 are ambiguous (`UNIT` vs `SYMBOL`); the rest use column names no rule knows yet (`GEO`, `LABEL`, `PTYPE24K`, `UNIT_ABBREV`, `Map_Units`). That's for the #114 tagger, not this PR.
+
 ## Runbook (USGS only; other sources' queues are left alone)
 
 Run from the repo root, with `.env` set:
@@ -136,7 +161,7 @@ uv run python rocktalk/triage_status.py load-manual && uv run python rocktalk/tr
 psql "$CONNECTION_STRING" -c "UPDATE dataset SET status='pending', attempts=0
   WHERE publisher='U.S. Geological Survey' AND status IN ('skipped','failed')"
 uv run python rocktalk/ingest_features.py --publisher "U.S. Geological Survey"
-uv run python rocktalk/tag_unit_columns.py
-uv run python rocktalk/unit_coverage.py --refresh
-uv run python rocktalk/extract_pdf_dmu.py --needs-descriptions --publisher "U.S. Geological Survey"
+# unit columns: the #114 tagger (its auto pass was applied to USGS datasets only)
+uv run python rocktalk/extract_pdf_dmu.py --needs-descriptions --publisher "U.S. Geological Survey" \
+    [--no-ocr]   # needs ocrmypdf otherwise
 ```
