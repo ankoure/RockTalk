@@ -35,6 +35,11 @@ Pipeline, per document:
    (``tlx`` + ``End moraine`` -> ``tlx(e)``). In C mode codes are kept but
    marked unverified.
 
+Documents that bookmark every unit skip all of that: in the NPS GRI map
+document (#41) each ``CODE - Name (Age)`` outline entry gives the code, name
+and age, and the unit's text runs to the next bookmark. ``extract_file``
+tries the outline first; see ``extract_outline_units``.
+
 Rows carry ``extraction_confidence``; rows under ``REVIEW_THRESHOLD`` go to
 the review queue CSV.
 
@@ -44,6 +49,10 @@ Usage::
     python rocktalk/extract_pdf_dmu.py sheet.pdf --gis Jolly.gdb \\
         --layer Jolly_Geology --code-col Formation_Symbol \\
         --name-col Formation_Name --out units.json
+
+    # NPS GRI map document, checked against the <park>unit table
+    python rocktalk/extract_pdf_dmu.py dino_geology.pdf --gis dino_geology.gdb \\
+        --layer dinounit --code-col GLG_SYM --out units.json
 
     # Local file, archetype C
     python rocktalk/extract_pdf_dmu.py Hickson_24K_sg.pdf --out units.json
@@ -64,7 +73,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from collections import defaultdict
+from bisect import bisect_left
+from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -822,6 +832,308 @@ def _report(out: list[UnitRow], anchors: list[Anchor], used: set[int],
 
 
 # --------------------------------------------------------------------------
+# Outline extraction (bookmarked DMUs: the NPS GRI map document, #41)
+# --------------------------------------------------------------------------
+#
+# The NPS Geologic Resources Inventory map document (older releases call it
+# the "Ancillary Map Information Document") bookmarks every unit as
+# "Qfp - Floodplain deposits (Holocene)", pointing at the unit's heading.
+# The unit's text runs from that heading to the next bookmark of any level:
+# the next unit, a group such as "Hinsdale Formation", or the next section.
+# So the outline does the segmentation the layout heuristics above infer,
+# and codes come from bookmarks, never from the page.
+#
+# A GRI unit compiled from several source maps repeats each map's
+# description under a bold body-size sub-head carrying that map's own
+# symbol ("af - Artificial fill (latest Holocene)" under GRI unit Qaf),
+# ending "Description from source map: <quadrangle>." Sub-heads stay in the
+# description, each on its own line; their symbols are not unit codes.
+#
+# One document can cover several GRI maps that reuse a code for different
+# units (GRSA: the park map and the preserve map both have Qaf). The entry
+# whose name and age agree with the dataset's own unit table then wins.
+
+OUTLINE_UNIT_RE = re.compile(r"^(?P<code>[A-Za-z]\S{0,15})\s+[-–—]\s+(?P<rest>\S.*)$")
+OUTLINE_DMU_RE = re.compile(r"\b(map unit descriptions?|descriptions? of (the )?map units)\b", re.I)
+MIN_OUTLINE_UNITS = 3
+# Stands in for a missing description: "No unit description provided on source
+# map.", "No additional description provided. Unit present on source map: X."
+PLACEHOLDER_RE = re.compile(
+    r"^no (additional |further |unit )*descriptions? (was |were |is )?(provided|available)\b", re.I)
+# Bookmark destinations sit a point or two above the heading's text.
+_OUTLINE_TOL = 2.5
+
+
+@dataclass
+class OutlineUnit:
+    code: str
+    name: str | None
+    age_text: str | None
+    title: str
+    page: int                       # 0-based
+    y: float                        # top of the heading
+    end: tuple[int, float]          # (page, y) of the next bookmark
+    section: int                    # which DMU section of the outline
+
+
+def split_outline_title(title: str) -> tuple[str, str, str | None] | None:
+    """``'Qt - Terrace deposits (Kansan(?) or older) (Pleistocene)'`` ->
+    ``('Qt', 'Terrace deposits (Kansan(?) or older)', 'Pleistocene')``.
+    None when the bookmark doesn't name a unit."""
+    m = OUTLINE_UNIT_RE.match(_clean(title))
+    if not m or not normalize_code(m["code"]):
+        return None
+    rest = m["rest"]
+    if rest.endswith(")"):
+        depth = 0
+        for i in range(len(rest) - 1, -1, -1):
+            depth += {")": 1, "(": -1}.get(rest[i], 0)
+            if depth == 0:
+                if rest[:i].strip():
+                    return m["code"], rest[:i].strip(), _clean(rest[i + 1:-1]) or None
+                break
+    return m["code"], rest, None
+
+
+def _squash(text: str) -> str:
+    return re.sub(r"\W+", "", text).casefold()
+
+
+def _outline_marks(doc: pymupdf.Document) -> list[tuple[int, str, int, float]]:
+    """(level, title, page, y) per bookmark, in outline order; page 0-based."""
+    out = []
+    for item in doc.get_toc(simple=False):
+        level, title, page = item[0], item[1], item[2] - 1
+        if not 0 <= page < doc.page_count:
+            continue
+        dest = item[3] if len(item) > 3 and isinstance(item[3], dict) else {}
+        to = dest.get("to")
+        y = float(to.y) if to is not None else 0.0
+        out.append((level, title, page, y if 0 <= y <= doc[page].rect.height else 0.0))
+    return out
+
+
+def _snap(title: str, page: int, y: float, by_page: dict[int, list[Row]]) -> float:
+    """Top of the heading a bookmark points at, so a destination at the
+    baseline instead of the top still starts the region at the heading."""
+    want = _squash(title)
+    best = None
+    for r in by_page.get(page, ()):
+        if not -3 * r.size <= r.y0 - y <= 3 * r.size:
+            continue
+        got = _squash(r.text)
+        n = min(len(got), len(want))
+        if n >= 4 and got[:n] == want[:n] and (best is None or abs(r.y0 - y) < abs(best - y)):
+            best = r.y0
+    return best if best is not None else y
+
+
+def outline_units(doc: pymupdf.Document, rows: list[Row]) -> list[OutlineUnit]:
+    """Unit bookmarks with the region each one's text occupies.
+
+    When the outline has "Map Unit Descriptions" sections, only bookmarks
+    inside them count, so a bookmarked unit list or figure never does.
+    """
+    marks = _outline_marks(doc)
+    by_page: dict[int, list[Row]] = defaultdict(list)
+    for r in rows:
+        by_page[r.page].append(r)
+    starts = [(p, _snap(t, p, y, by_page)) for _, t, p, y in marks]
+    order = sorted(set(starts))
+    has_dmu = any(OUTLINE_DMU_RE.search(t) and not split_outline_title(t) for _, t, _, _ in marks)
+
+    units, section, sec_level = [], -1, None
+    for (level, title, _, _), start in zip(marks, starts):
+        parts = split_outline_title(title)
+        if parts is None and OUTLINE_DMU_RE.search(title):
+            section, sec_level = section + 1, level
+            continue
+        if sec_level is not None and level <= sec_level:
+            sec_level = None
+        if parts is None or (has_dmu and sec_level is None):
+            continue
+        i = bisect_left(order, (start[0], start[1] + 1))
+        end = order[i] if i < len(order) else (doc.page_count, 0.0)
+        units.append(OutlineUnit(*parts, title=_clean(title), page=start[0], y=start[1],
+                                 end=end, section=max(section, 0)))
+    return units
+
+
+def _running_rows(doc: pymupdf.Document, rows: list[Row]) -> set[int]:
+    """ids of running headers and footers: page-margin rows whose text,
+    digits aside, repeats across the document."""
+    def margin(r):
+        h = doc[r.page].rect.height
+        return r.y1 < 0.12 * h or r.y0 > 0.88 * h
+
+    def key(r):
+        return re.sub(r"\d+", "#", _clean(r.text))
+    counts = Counter(key(r) for r in rows if margin(r))
+    need = max(3, 0.3 * doc.page_count)
+    return {id(r) for r in rows if margin(r) and counts[key(r)] >= need}
+
+
+def _join_lines(lines: list[str]) -> str:
+    out = ""
+    for t in lines:
+        t = t.strip()
+        if not out:
+            out = t
+        elif (out.endswith("-") and t[:1].islower()) or out.endswith("/"):
+            out += t          # "low-" + "water", "and/" + "or"
+        else:
+            out += " " + t
+    return _clean(out)
+
+
+def outline_description(rows: list[Row], title: str) -> str:
+    """The text of one unit's region (rows in reading order), without its
+    heading. Source-map sub-heads start their own block; paragraphs and
+    blocks are separated by blank lines; placeholders are dropped."""
+    plain = Counter(round(r.size * 2) / 2 for r in rows if not r.all_bold).most_common(1)
+    body = plain[0][0] if plain else None
+
+    def bigger(r):
+        return body is not None and r.size > body + 0.5
+
+    # The heading: leading rows spelling out the bookmark title, or bold and
+    # larger than the body text. A wrapped heading is several rows.
+    want, acc, i = _squash(title), "", 0
+    while i < len(rows):
+        cand = acc + _squash(rows[i].text)
+        if (rows[i].all_bold and bigger(rows[i])) or (cand and want.startswith(cand)):
+            acc, i = cand, i + 1
+        else:
+            break
+
+    blocks: list[list] = []          # [sub-head or None, [paragraph, ...]]
+    para: list[str] = []
+    prev, prev_sub = None, False
+
+    def flush():
+        if para:
+            if not blocks:
+                blocks.append([None, []])
+            blocks[-1][1].append(_join_lines(para))
+            para.clear()
+
+    for r in rows[i:]:
+        if r.all_bold and bigger(r):
+            break       # another unit's heading with no bookmark: its text isn't ours
+        sub = r.all_bold and not bigger(r)
+        if sub:
+            flush()
+            if prev_sub and blocks and not blocks[-1][1]:
+                blocks[-1][0] = _clean(blocks[-1][0] + " " + r.text)   # wrapped sub-head
+            else:
+                blocks.append([_clean(r.text), []])
+        else:
+            if (prev is not None and not prev_sub and prev.page == r.page
+                    and r.y0 - prev.y1 > 0.4 * prev.size):
+                flush()                                                  # paragraph gap
+            para.append(r.text)
+        prev, prev_sub = r, sub
+    flush()
+
+    out = []
+    for head, paras in blocks:
+        paras = [p for p in paras if not PLACEHOLDER_RE.match(p)]
+        if paras:
+            out.append(("" if head is None else head + "\n") + "\n\n".join(paras))
+    return "\n\n".join(out)
+
+
+def _name_similarity(a: str, b: str) -> float:
+    ta, tb = set(re.findall(r"[a-z0-9]+", a.casefold())), set(re.findall(r"[a-z0-9]+", b.casefold()))
+    return len(ta & tb) / len(ta | tb) if ta and tb else 0.0
+
+
+def extract_outline_units(doc: pymupdf.Document, codes: CodeSet | None = None, *,
+                          glyph_map: dict[str, str] | None = None,
+                          reference: dict[str, tuple[str | None, str | None]] | None = None,
+                          ) -> tuple[list[UnitRow], dict] | None:
+    """DMU rows from the document outline, or None when the outline names
+    fewer than ``MIN_OUTLINE_UNITS`` units (the layout extractor's job).
+
+    ``reference`` maps a unit code to the (name, age) the dataset's own
+    unit table gives it: entries that disagree are marked down to the
+    review queue, and decide between entries that share a code.
+    """
+    gmap = {**GEOAGE_GLYPHS, **(glyph_map or {})}
+    rows = read_rows(doc, gmap)
+    units = outline_units(doc, rows)
+    if len(units) < MIN_OUTLINE_UNITS:
+        return None
+    skip = _running_rows(doc, rows)
+    body = sorted((r for r in rows if id(r) not in skip), key=lambda r: (r.page, r.y0, r.x0))
+    keys = [(r.page, r.y0) for r in body]
+    ref = {normalize_code(k): v for k, v in (reference or {}).items()}
+
+    cands, unresolved = [], []
+    for u in units:
+        region = body[bisect_left(keys, (u.page, u.y - _OUTLINE_TOL)):
+                      bisect_left(keys, (u.end[0], u.end[1] - _OUTLINE_TOL))]
+        norm = normalize_code(u.code)
+        if codes is not None:
+            resolved, method, conf = codes.resolve(norm, u.name)
+            if resolved is None:
+                unresolved.append(u.code)
+                continue
+        else:
+            resolved, method, conf = norm, "unverified", 0.9
+        sim = None
+        if resolved in ref and any(ref[resolved]):
+            sim = _name_similarity(" ".join(filter(None, ref[resolved])),
+                                   " ".join(filter(None, (u.name, u.age_text))))
+            conf *= 1.0 if sim >= 0.5 else 0.8 if sim >= 0.25 else 0.6
+        else:
+            conf *= 0.95
+        cands.append((u, resolved, method, conf, sim, region))
+
+    # A code bookmarked more than once (several GRI maps in one document):
+    # keep the entry that agrees with the unit table, else the one from the
+    # section with more of the dataset's codes, else the first.
+    per_section = Counter(c[0].section for c in cands)
+    by_code: dict[str, list] = defaultdict(list)
+    for c in cands:
+        by_code[c[1]].append(c)
+    dups = sorted(code for code, cs in by_code.items() if len(cs) > 1)
+
+    out, empty = [], []
+    for code, cs in by_code.items():
+        u, resolved, method, conf, sim, region = max(
+            cs, key=lambda c: (c[4] or 0.0, per_section[c[0].section], -c[0].page, -c[0].y))
+        desc = outline_description(region, u.title)
+        if not desc:
+            empty.append(u.code)
+            continue
+        on_page = [r for r in region if r.page == u.page] or region
+        bbox = [round(min(r.x0 for r in on_page), 1), round(min(r.y0 for r in on_page), 1),
+                round(max(r.x1 for r in on_page), 1), round(max(r.y1 for r in on_page), 1)]
+        out.append(UnitRow(u.code, resolved, u.name, u.age_text, desc, u.page + 1, bbox,
+                           round(conf, 2), f"outline/{method}", codes is not None))
+
+    found = {r.unit_code_norm for r in out}
+    report = {
+        "method": "outline",
+        "units": len(out),
+        "with_description": len(out),
+        "outline_units": len(units),
+        "duplicates": [],
+        "duplicates_resolved": dups,
+        "no_description": sorted(empty),
+        "unresolved": sorted(set(unresolved)),
+    }
+    if codes is not None:
+        expected = set(codes.by_norm)
+        report["expected"] = len(expected)
+        report["matched"] = len(expected & found)
+        report["coverage"] = round(report["matched"] / len(expected), 3) if expected else None
+        report["missing"] = sorted(expected - found)
+    return out, report
+
+
+# --------------------------------------------------------------------------
 # OCR
 # --------------------------------------------------------------------------
 
@@ -854,8 +1166,20 @@ def ocr_to_pdf(path: Path, workdir: Path) -> Path:
 
 def extract_file(path: Path, codes: CodeSet | None = None, *,
                  glyph_map: dict[str, str] | None = None,
-                 allow_ocr: bool = True) -> tuple[list[UnitRow], dict]:
+                 allow_ocr: bool = True,
+                 reference: dict[str, tuple[str | None, str | None]] | None = None,
+                 ) -> tuple[list[UnitRow], dict]:
     path = Path(path)
+    if path.suffix.lower() not in IMAGE_EXTS:
+        # A bookmarked DMU needs no layout inference, and no OCR: GRI map
+        # documents have figure pages that would send the whole file to it.
+        with pymupdf.open(path) as doc:
+            outline = extract_outline_units(doc, codes, glyph_map=glyph_map,
+                                            reference=reference)
+        if outline is not None and outline[0]:
+            rows, report = outline
+            report["description_source"] = "pdf_text"
+            return rows, report
     source = "pdf_text"
     with tempfile.TemporaryDirectory(prefix="dmu_") as tmp:
         target = path
@@ -889,6 +1213,30 @@ def codes_from_gis(src: str, layer: str | None, code_col: str,
             continue
         names.setdefault(str(c).strip(), str(r[name_col]) if name_col else None)
     return CodeSet(names)
+
+
+AGE_COLUMNS = ("AGE_TEXT", "Age", "AGE", "UnitAge", "age")
+
+
+def reference_from_gis(src: str, layer: str | None, code_col: str, name_col: str | None = None,
+                       age_col: str | None = None) -> dict[str, tuple[str | None, str | None]]:
+    """(name, age) per code from a unit table (GRI ``<park>unit``), for
+    ``extract_outline_units``."""
+    import pandas as pd
+    import pyogrio
+    df = pyogrio.read_dataframe(src, layer=layer, read_geometry=False)
+    name_col = name_col or next((c for c in NAME_COLUMNS if c in df.columns), None)
+    age_col = age_col or next((c for c in AGE_COLUMNS if c in df.columns), None)
+
+    def value(r, col):
+        v = r[col] if col else None
+        return None if v is None or pd.isna(v) or not str(v).strip() else str(v).strip()
+    out: dict[str, tuple[str | None, str | None]] = {}
+    for _, r in df.iterrows():
+        c = value(r, code_col)
+        if c is not None:
+            out.setdefault(c, (value(r, name_col), value(r, age_col)))
+    return out
 
 
 PREFER_RE = re.compile(r"pamphlet|text|booklet|explanation|plate", re.I)
@@ -983,6 +1331,20 @@ def _codes_from_dataset(conn, s3, bucket, dataset_id, workdir: Path) -> CodeSet 
     return CodeSet(names) if names else None
 
 
+def _reference_units(conn, dataset_id) -> dict[str, tuple[str | None, str | None]]:
+    """(name, age) per unit from the dataset's own unit table rows (not PDF
+    or LLM rows): what outline entries are checked against."""
+    from sqlalchemy import text
+    rows = conn.execute(text("""
+        SELECT DISTINCT ON (unit_code_norm) unit_code_norm, name, age_text
+          FROM map_unit
+         WHERE dataset_id = :id AND unit_code_norm IS NOT NULL
+           AND description_source NOT IN ('pdf_text', 'pdf_ocr', 'llm_extracted')
+         ORDER BY unit_code_norm, map_unit_source_rank(description_source)
+    """), {"id": dataset_id})
+    return {code: (name, age) for code, name, age in rows if name or age}
+
+
 def run_dataset(dataset_id: str, *, review_csv: Path, allow_ocr: bool = True) -> dict:
     import boto3
     from dotenv import load_dotenv
@@ -1010,18 +1372,22 @@ def run_dataset(dataset_id: str, *, review_csv: Path, allow_ocr: bool = True) ->
         work = Path(tmp)
         with engine.connect() as conn:
             codes = _codes_from_dataset(conn, s3, bucket, dataset_id, work)
+            reference = _reference_units(conn, dataset_id)
         best = None
         for ref in docs:
             local = work / Path(ref["storage_key"]).name
             s3.download_file(bucket, ref["storage_key"], str(local))
             try:
-                rows, report = extract_file(local, codes, allow_ocr=allow_ocr)
+                rows, report = extract_file(local, codes, allow_ocr=allow_ocr,
+                                            reference=reference)
             except Exception as e:  # one bad sibling must not stop the others
                 log.warning("ref %s failed: %s", ref["id"], e)
                 continue
             score = report.get("matched", len(rows))
             if best is None or score > best[0]:
                 best = (score, ref, rows, report)
+            if report.get("method") == "outline" and (report.get("coverage") or 0) >= 0.9:
+                break   # a bookmarked DMU covering the map; skip the GIS readme etc.
         if best is None:
             return {"dataset_id": dataset_id, "status": "failed", "reason": "no readable sibling"}
         _, ref, rows, report = best
@@ -1042,6 +1408,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--layer")
     ap.add_argument("--code-col")
     ap.add_argument("--name-col")
+    ap.add_argument("--age-col", help="unit age column in --gis (default: AGE_TEXT, Age, ...)")
     ap.add_argument("--codes", help="comma-separated code list instead of --gis")
     ap.add_argument("--glyph-map", help='JSON object of extra GeoAge glyphs, e.g. {"_": "PC"}')
     ap.add_argument("--no-ocr", action="store_true")
@@ -1056,17 +1423,19 @@ def main(argv: list[str] | None = None) -> int:
     if not args.path:
         ap.error("path or --dataset-id is required")
 
-    codes = None
+    codes = reference = None
     if args.gis:
         if not args.code_col:
             ap.error("--gis needs --code-col")
         codes = codes_from_gis(args.gis, args.layer, args.code_col, args.name_col)
+        reference = reference_from_gis(args.gis, args.layer, args.code_col, args.name_col,
+                                       args.age_col)
     elif args.codes:
         codes = CodeSet({c.strip(): None for c in args.codes.split(",") if c.strip()})
     glyphs = json.loads(args.glyph_map) if args.glyph_map else None
 
     rows, report = extract_file(Path(args.path), codes, glyph_map=glyphs,
-                                allow_ocr=not args.no_ocr)
+                                allow_ocr=not args.no_ocr, reference=reference)
     queued = write_review_queue(rows, args.review_csv, context={"file": args.path})
     report["queued_for_review"] = queued
     payload = json.dumps({"report": report, "units": [asdict(r) for r in rows]}, indent=2)
