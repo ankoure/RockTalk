@@ -38,6 +38,7 @@ Run:
     uv run python rocktalk/ingest_features.py --publisher '%Utah%'  # one source only
     uv run python rocktalk/ingest_features.py --publisher "U.S. Geological Survey"
     uv run python rocktalk/ingest_features.py --dataset-id <uuid> ...  # only these pending rows
+    uv run python rocktalk/ingest_features.py --ngmdb-id 114024 118898  # these records only
 
 Each dataset's inventory and reads run in a child process with a time budget
 (--timeout, default 10 min). One that runs past it fails with
@@ -1076,7 +1077,8 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
                 shard: tuple[int, int] | None = None,
                 timeout: float | None = DEFAULT_TIMEOUT_S,
                 publisher: str | None = None,
-                dataset_ids: list[str] | None = None) -> bool:
+                dataset_ids: list[str] | None = None,
+                ngmdb_ids: list[int] | None = None) -> bool:
     # The claim commits straight away and leaves status='pending', so SKIP
     # LOCKED does not keep two workers off the same row while it is being
     # processed. Parallel workers must each take a disjoint --shard instead.
@@ -1090,6 +1092,10 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
     if dataset_ids:
         shard_sql += " AND id = ANY(CAST(:ids AS uuid[]))"
         params["ids"] = list(dataset_ids)
+    if ngmdb_ids:
+        shard_sql += " AND source_url = ANY(:seed_urls)"
+        params["seed_urls"] = [f"https://ngmdb.usgs.gov/Prodesc/proddesc_{i}.htm"
+                               for i in ngmdb_ids]
     with engine.begin() as conn:
         row = conn.execute(text(f"""
             SELECT id, source_page_id, attempts
@@ -1297,6 +1303,8 @@ def main():
     ap.add_argument("--dataset-id", nargs="+", metavar="UUID",
                     help="only claim these datasets (they must be status='pending'); "
                          "other pending rows are left for a later run")
+    ap.add_argument("--ngmdb-id", type=int, nargs="+", metavar="ID",
+                    help="only the datasets of these NGMDB records (status='pending')")
     args = ap.parse_args()
 
     if args.local:
@@ -1317,7 +1325,7 @@ def main():
     processed = 0
     while process_one(engine, s3, bucket, with_contacts=args.with_contacts,
                       shard=args.shard, timeout=args.timeout, publisher=args.publisher,
-                      dataset_ids=args.dataset_id):
+                      dataset_ids=args.dataset_id, ngmdb_ids=args.ngmdb_id):
         processed += 1
     log.info("done. processed=%d shard=%s", processed,
              "/".join(map(str, args.shard)) if args.shard else None)
