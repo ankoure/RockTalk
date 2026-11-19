@@ -38,6 +38,7 @@ Run:
     uv run python rocktalk/ingest_features.py --publisher '%Utah%'  # one source only
     uv run python rocktalk/ingest_features.py --publisher "U.S. Geological Survey"
     uv run python rocktalk/ingest_features.py --dataset-id <uuid> ...  # only these pending rows
+    uv run python rocktalk/ingest_features.py --reingest --dataset-id <uuid> ...  # redo these, any status
     uv run python rocktalk/ingest_features.py --ngmdb-id 114024 118898  # these records only
 
 Each dataset's inventory and reads run in a child process with a time budget
@@ -1128,10 +1129,20 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
                 timeout: float | None = DEFAULT_TIMEOUT_S,
                 publisher: str | None = None,
                 dataset_ids: list[str] | None = None,
-                ngmdb_ids: list[int] | None = None) -> bool:
+                ngmdb_ids: list[int] | None = None,
+                reingest: bool = False) -> bool:
     # The claim commits straight away and leaves status='pending', so SKIP
     # LOCKED does not keep two workers off the same row while it is being
     # processed. Parallel workers must each take a disjoint --shard instead.
+    #
+    # reingest: claim ``dataset_ids`` from whatever status they are in, so the
+    # rows never sit in 'pending' where other sessions' unscoped workers would
+    # take them with their own code. The claim restarts attempts and drops a
+    # unit_column chosen for the old layer ('' = reviewed, none, is kept).
+    if reingest and not dataset_ids:
+        raise ValueError("reingest needs dataset_ids")
+    status_sql = ("status IN ('pending', 'ingested', 'failed', 'skipped')" if reingest
+                  else "status = 'pending'")
     shard_sql, params = "", {}
     if shard is not None:
         shard_sql = "AND mod(abs(hashtext(id::text)::bigint), :shard_n) = :shard_k"
@@ -1148,9 +1159,9 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
                                for i in ngmdb_ids]
     with engine.begin() as conn:
         row = conn.execute(text(f"""
-            SELECT id, source_page_id, attempts
+            SELECT id, source_page_id, attempts, status
               FROM dataset
-             WHERE status = 'pending'
+             WHERE {status_sql}
                {shard_sql}
              ORDER BY created_at
              FOR UPDATE SKIP LOCKED
@@ -1158,7 +1169,15 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
         """), params).fetchone()
         if not row:
             return False
-        dataset_id, page_id, attempts = row
+        dataset_id, page_id, attempts, status = row
+        if reingest and status != "pending":
+            attempts = 0
+            conn.execute(text("""
+                UPDATE dataset
+                   SET attempts = 0,
+                       unit_column = CASE WHEN unit_column = '' THEN '' END
+                 WHERE id = :id
+            """), {"id": dataset_id})
         conn.execute(text("""
             UPDATE dataset
                SET attempts = attempts + 1,
@@ -1333,6 +1352,28 @@ def _parse_shard(value: str) -> tuple[int, int]:
     return k, n
 
 
+def _reingest(engine, s3, bucket, args) -> int:
+    """Re-ingest each --dataset-id once, claimed from its current status.
+
+    A transient failure puts the row back to 'pending'; it is retried here
+    (up to MAX_ATTEMPTS) rather than left for some other worker.
+    """
+    processed = 0
+    for did in args.dataset_id:
+        for _ in range(MAX_ATTEMPTS):
+            if not process_one(engine, s3, bucket, with_contacts=args.with_contacts,
+                               shard=args.shard, timeout=args.timeout,
+                               dataset_ids=[did], reingest=True):
+                break  # another shard's, or not a dataset
+            processed += 1
+            with engine.connect() as conn:
+                status = conn.execute(text("SELECT status FROM dataset WHERE id = :id"),
+                                      {"id": did}).scalar()
+            if status != "pending":
+                break
+    return processed
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--with-contacts", action="store_true",
@@ -1353,9 +1394,15 @@ def main():
     ap.add_argument("--dataset-id", nargs="+", metavar="UUID",
                     help="only claim these datasets (they must be status='pending'); "
                          "other pending rows are left for a later run")
+    ap.add_argument("--reingest", action="store_true",
+                    help="with --dataset-id: re-ingest each of these once, claimed from "
+                         "any status (never set to 'pending', where other workers would "
+                         "take them); drops a unit_column chosen for the old layer")
     ap.add_argument("--ngmdb-id", type=int, nargs="+", metavar="ID",
                     help="only the datasets of these NGMDB records (status='pending')")
     args = ap.parse_args()
+    if args.reingest and not args.dataset_id:
+        ap.error("--reingest needs --dataset-id")
 
     if args.local:
         _print_local(ingest_local(args.local, with_contacts=args.with_contacts,
@@ -1373,9 +1420,12 @@ def main():
     engine = create_engine(connection)
 
     processed = 0
-    while process_one(engine, s3, bucket, with_contacts=args.with_contacts,
-                      shard=args.shard, timeout=args.timeout, publisher=args.publisher,
-                      dataset_ids=args.dataset_id, ngmdb_ids=args.ngmdb_id):
+    if args.reingest:
+        processed = _reingest(engine, s3, bucket, args)
+    while not args.reingest and process_one(
+            engine, s3, bucket, with_contacts=args.with_contacts,
+            shard=args.shard, timeout=args.timeout, publisher=args.publisher,
+            dataset_ids=args.dataset_id, ngmdb_ids=args.ngmdb_id):
         processed += 1
     log.info("done. processed=%d shard=%s", processed,
              "/".join(map(str, args.shard)) if args.shard else None)
