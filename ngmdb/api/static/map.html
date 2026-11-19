@@ -230,7 +230,7 @@
       unitFeatures.clear();
       try {
         const r = await fetch(url);
-        if (!r.ok) throw new Error(await r.text());
+        if (!r.ok) throw new Error(await errorText(r));
         const data = await r.json();
         unitResults = data.units || [];
         renderUnits(data);
@@ -331,7 +331,7 @@
       panel.innerHTML = '<div class="empty">Loading…</div>';
       try {
         const r = await fetch(url);
-        if (!r.ok) throw new Error(await r.text());
+        if (!r.ok) throw new Error(await errorText(r));
         const data = await r.json();
         render(data);
       } catch (e) {
@@ -363,6 +363,12 @@
       map.getSource(RESULT_SRC).setData({ type:'FeatureCollection', features: all });
     }
 
+    // FastAPI errors are {"detail": "..."}; show the message, not the JSON.
+    async function errorText(r) {
+      const body = await r.text();
+      try { const d = JSON.parse(body).detail; return typeof d === 'string' ? d : body; }
+      catch { return body; }
+    }
     function escape(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
   </script>
 </body>

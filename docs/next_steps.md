@@ -67,7 +67,7 @@ Layer selection without a detected schema family (#87): only polygon layers qual
 
 - [ ] Apply `ngmdb/migrations/012_unit_join_coverage.sql`
 - [ ] `uv run python ngmdb/unit_coverage.py --refresh` once: backfills `feature_unit_codes` for datasets ingested before 012 and renormalises existing `map_unit` codes (they were trim-only)
-- [ ] `uv run python ngmdb/unit_coverage.py --unmatched` (or `GET /coverage`): per-dataset match and description rates. Every source issue reports this as its acceptance metric
+- [ ] `uv run python ngmdb/unit_coverage.py --unmatched` (or `GET /coverage`, served with `ENABLE_COVERAGE_ENDPOINT=1`): per-dataset match and description rates. Every source issue reports this as its acceptance metric
 
 ### Lithology and age harmonisation (issue #12)
 
@@ -115,7 +115,7 @@ Layer selection without a detected schema family (#87): only polygon layers qual
 
 ## 8. Open decisions (from plan §"Open decisions")
 
-- [ ] Deployment target for the API (VM vs. Lambda) — affects DuckDB extension packaging
+- [x] Deployment target for the API: Docker on an EC2 instance in us-east-1, the same region as Crunchy Bridge and the bucket, behind Caddy. Private for now. Runbook: `docs/deploy.md`
 - [ ] Whether `/report` should truncate large `attrs` blobs and expose them via a per-feature detail endpoint (currently returns everything)
 - [ ] Whether to eventually split `dataset` into one-row-per-layer (deferred; current schema supports it via `source_layer` column + partial unique index). Until then a publication with both a surficial and a bedrock map (County Atlas Part A) gets its surficial layer (#87)
 
@@ -123,5 +123,5 @@ Layer selection without a detected schema family (#87): only polygon layers qual
 
 - **Thin test suite.** Only the link resolvers are covered (`uv run pytest`, offline). Add coverage for the rest once shapes stabilize.
 - **No CI.** Fine for now; revisit before more than one person is committing.
-- **No auth on the API.** Assumes it runs behind a trusted network or gets auth bolted on at deploy time.
-- **No rate limiting / caching on `/report`.** A single large-bbox query over the full US will be slow and there's nothing stopping it.
+- **Basic auth only.** The deployment guards the API with Caddy's basic auth (`docs/deploy.md`) until API-key auth is built into the app.
+- **No rate limiting / caching on `/report`.** It rejects boxes over `REPORT_MAX_AREA_KM2` (1,000 km² by default), but a box under the cap over dense data can still be 70 MB (#101).
