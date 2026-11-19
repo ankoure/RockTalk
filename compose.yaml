@@ -1,0 +1,40 @@
+# Private deployment of the bbox report API (docs/deploy.md): the API behind
+# Caddy, which gets the TLS certificate for SITE_ADDRESS and, until API-key
+# auth lands in the app, asks for a basic-auth password.
+#
+#   docker compose up -d --build
+#
+# Settings come from .env in this directory, the same file the scripts read.
+
+services:
+  api:
+    build: .
+    image: ngmdb-api
+    env_file: .env
+    restart: unless-stopped
+    # If the API outgrows this it is killed and restarted, rather than
+    # starving Caddy and the host. Keep DUCKDB_MEMORY_LIMIT well under it.
+    mem_limit: ${API_MEM_LIMIT:-3g}
+
+  caddy:
+    image: caddy:2.10
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env}
+      BASIC_AUTH_USER: ${BASIC_AUTH_USER:?set BASIC_AUTH_USER in .env}
+      BASIC_AUTH_HASH: ${BASIC_AUTH_HASH:?set BASIC_AUTH_HASH in .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data      # certificates; keep across rebuilds
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  caddy_data:
+  caddy_config:

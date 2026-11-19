@@ -15,7 +15,11 @@ GET /units/{id}/features?bbox=|minx..maxy
 
 GET /map -> static MapLibre page that calls /report and /units.
 
-GET /coverage[?dataset_id=] -> per-dataset unit-code join coverage (#7)
+GET /coverage[?dataset_id=] -> per-dataset unit-code join coverage (#7).
+    Only served with ENABLE_COVERAGE_ENDPOINT=1.
+
+Deployment settings (env, see docs/deploy.md): DUCKDB_MEMORY_LIMIT,
+REPORT_MAX_AREA_KM2, ENABLE_COVERAGE_ENDPOINT.
 """
 
 from __future__ import annotations
@@ -35,7 +39,7 @@ from sqlalchemy import create_engine, text
 from ngmdb.api.queries import CATALOG_SQL, COVERAGE_SQL
 from ngmdb.api.search import (
     DESCRIPTION_SOURCES, MAX_LIMIT, UNIT_LOOKUP_SQL, UnitSearch,
-    build_features_sql, build_units_sql, parse_bbox, snippet_html,
+    bbox_area_km2, build_features_sql, build_units_sql, parse_bbox, snippet_html,
 )
 from ngmdb.duckdb_s3 import configure_s3
 
@@ -50,9 +54,22 @@ AWS_REGION = os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION") or "us-e
 if not (CONNECTION and BUCKET):
     raise RuntimeError("CONNECTION_STRING and BUCKET_NAME env vars are required")
 
+# DuckDB's own default is 80% of the machine's RAM, which leaves too little for
+# Python on a small server. Any DuckDB size string ("1GB", "1500MB").
+DUCKDB_MEMORY_LIMIT = os.getenv("DUCKDB_MEMORY_LIMIT") or None
+# /report returns every polygon in the bbox as GeoJSON with no limit (#101).
+# A 914 km² box over Boston is 8,095 polygons and 71 MB, and the process peaked
+# at 1.6 GB. 0 = no cap.
+REPORT_MAX_AREA_KM2 = float(os.getenv("REPORT_MAX_AREA_KM2") or 1000)
+# /coverage computes the unit_join_coverage view on every call, about a
+# minute of Postgres time on the full corpus, so it is off unless asked for.
+ENABLE_COVERAGE_ENDPOINT = (os.getenv("ENABLE_COVERAGE_ENDPOINT", "").strip().lower()
+                            in ("1", "true", "yes"))
+
 
 def _duckdb_connect() -> duckdb.DuckDBPyConnection:
-    con = duckdb.connect(database=":memory:")
+    config = {"memory_limit": DUCKDB_MEMORY_LIMIT} if DUCKDB_MEMORY_LIMIT else {}
+    con = duckdb.connect(database=":memory:", config=config)
     con.execute("INSTALL spatial; LOAD spatial;")
     configure_s3(con, profile=AWS_PROFILE, region=AWS_REGION)
     return con
@@ -123,6 +140,10 @@ def report(
     classification: str | None = Query(None),
 ):
     _validate_bbox(minx, miny, maxx, maxy)
+    area = bbox_area_km2(minx, miny, maxx, maxy)
+    if REPORT_MAX_AREA_KM2 > 0 and area > REPORT_MAX_AREA_KM2:
+        raise HTTPException(400, f"bbox covers {area:,.0f} km²; /report accepts up to "
+                                 f"{REPORT_MAX_AREA_KM2:,.0f} km². Draw a smaller box.")
 
     clause = ""
     params = {"minx": minx, "miny": miny, "maxx": maxx, "maxy": maxy}
@@ -176,7 +197,6 @@ def report(
     return {"bbox": [minx, miny, maxx, maxy], "datasets": datasets}
 
 
-@app.get("/coverage")
 def coverage(dataset_id: list[str] | None = Query(None)):
     """Rows of the unit_join_coverage view, worst match rate first."""
     where = "WHERE c.dataset_id::text = ANY(:ids)" if dataset_id else ""
@@ -185,6 +205,10 @@ def coverage(dataset_id: list[str] | None = Query(None)):
                             {"ids": dataset_id or []}).mappings().all()
     return {"datasets": [{**r, "unmatched_codes": list(r["unmatched_codes"] or [])}
                          for r in rows]}
+
+
+if ENABLE_COVERAGE_ENDPOINT:
+    app.get("/coverage")(coverage)
 
 
 def _bbox_or_400(bbox, minx, miny, maxx, maxy):
