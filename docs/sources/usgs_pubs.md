@@ -25,6 +25,7 @@ Of the 258 datasets, 101 were ingested, 28 failed and 129 were skipped:
 | most | `pubs.usgs.gov/publication/<id>`, `doi.org/10.3133/<id>`, series index pages | The API's typed links are merged with the Index Page HTML (PR #67). |
 | 68 that had PDFs only | Index pages that list only PDFs | A "Downloads Directory" (`downloads/`, `contents/`; Apache listings, opened two levels deep), `html/catalog.html` / `html/data.html`, or a DS 781 "Data Catalog" page holds the GIS. These sub-pages are followed only when the API and the index pages have no GIS data, and 12 pages at most. |
 | 15 California State Waters SIMs/OFRs | Sheets and pamphlet PDFs | Each block's DS 781 data catalog (`ds/781/<Block>/data_catalog_<Block>.html`). Bathymetry, backscatter and the `.mxd.zip` are skipped; `Geology_<Block>.zip` is the map-unit layer. |
+| Later State Waters blocks (OFR 2015-1232, 2016-1024/1025/1072, …) | PDFs; a Data Release DOI | The DOI lands on `cmgds.marine.usgs.gov/data/csmp/<Block>/data_catalog_<Block>.html`, which has the same layout and is parsed the same way. |
 | 1 (`80461`, OFR 2006-1199) | `of/2006/1199/index.html` | The API files the index page under "Document". A Document link to a series directory now counts as an Index Page. |
 | 1 (`18910`, DDS-38) | `pubs.usgs.gov/dds/dds38/` | "This report has been superseded by Data Series 656" → `FollowUrl(…/ds/656/, 'superseded')`. |
 | 15 of the 23 unlinked | none | `match_usgs_pubs.py` builds the indexId from `ngmdb_item.series` (`MF-2354` → `mf2354`, `I-1420(NG-14)` → `i1420(NG14)`, `OF-98-38` → `ofr9838`) and keeps it only if the titles name the same place. 12 of the 15 have GIS. |
@@ -101,7 +102,16 @@ Two failures aren't about CRS, and they remain:
 - `86688`: a ring that isn't closed;
 - `111593`: an unquoted newline in a CSV sidecar.
 
-PGeo `.mdb` (OFR 2009-1149 `RoanokeRapidsNC.mdb`, OFR 2011-1121) is read via the system `ogr2ogr` (`detect_schema._open_pgeo`). This needs GDAL with PGeo and the mdbtools ODBC driver; both are on the pipeline machine.
+PGeo `.mdb` (OFR 2009-1149 `RoanokeRapidsNC.mdb`, OFR 2011-1121) is read via the system `ogr2ogr` (`detect_schema._open_pgeo`). This needs GDAL with PGeo and the mdbtools ODBC driver; both are on the pipeline machine. A `.mdb` downloaded on its own (not inside an archive) is now inventoried too.
+
+### Schema family `usgs_qga` (Quaternary Geologic Atlas, I-1420)
+
+23 datasets are I-1420 4°×6° sheets. Each has a `geopoly` / `geo_netpoly` / `geo_net_poly` layer (or the `geo_net` coverage's PAL) carrying:
+- `GEOCODE`, the unit code;
+- `MAPUNITS` or `MAP_UNITS`, the legend label ("Loamy till", "CAROLINA BAY--Shallow, oval …");
+- `AGE`.
+
+The family sets `unit_column = GEOCODE` and writes one `attribute` map_unit per code, with the label as its name. The label isn't counted as a description: the descriptions are in each sheet's text-only PDF, which the PDF step reads (it can anchor on the names). One sheet (Winnipeg, NM-14) has its codes in `NAME`, not `GEOCODE`.
 
 Known gaps:
 - **Oklahoma OFR 96-376 / 96-379 / 96-380:** the polygons are in `GEOLOGY.GZ`, gzipped DLG-3 (Digital Line Graph). GDAL has no reader for it.
