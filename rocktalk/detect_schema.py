@@ -9,6 +9,9 @@ follows, and picks:
 
 * exactly one map-unit polygon layer (never "all layers", and never a
   point/line layer or a reference layer such as a PLS grid; see select()),
+  except where a publication ships one polygon layer per map unit, named
+  for the unit (Oklahoma GS: Qal.shp, Pgr.shp; see unit_layers()): those
+  are read together as one,
 * optionally the ContactsAndFaults line layer, and
 * the unit description / lookup table, if the family has one.
 
@@ -441,6 +444,21 @@ class Selection:
     polygon: Layer
     contacts: Layer | None
     unit_table: Layer | None
+    # One layer per map unit (see unit_layers()): ``polygon`` then stands for
+    # their union, and each (code, layer) is read with ``code`` as its unit.
+    unit_layers: tuple[tuple[str, Layer], ...] = ()
+
+    @property
+    def polygon_layer_names(self) -> set[str]:
+        """``source_layer`` values of the map-unit features in the parquet."""
+        if self.unit_layers:
+            return {l.name for _, l in self.unit_layers}
+        return {self.polygon.name}
+
+    def polygon_label(self) -> str:
+        if self.unit_layers:
+            return f"{UNIT_LAYERS_NAME} ({', '.join(l.label() for _, l in self.unit_layers)})"
+        return self.polygon.label()
 
 
 class UnsupportedFormat(Exception):
@@ -759,6 +777,104 @@ def _fallback_polygon(group: Group) -> tuple[int, Layer] | None:
     return max(cands, key=lambda c: (c[0], c[1].feature_count), default=None)
 
 
+# ---------------------------------------------------------------------------
+# One layer per map unit
+# ---------------------------------------------------------------------------
+#
+# Oklahoma GS OGQ releases (2001-2008) ship one polygon layer per map unit,
+# with no unit attribute: the unit symbol is the layer's name (Qal.shp,
+# Qtg1.shp, Pgr_polygon.shp, af.shp; the same inside OGQ-83's .mdb). Their
+# point and line layers sit beside them (Petroleum_Well, Unit_Contact, Fault).
+# Such a group is read as one map-unit layer, each layer's features taking
+# its name as their unit code (#24).
+
+# Column the unit code is written to, and the name the merged layer goes by.
+UNIT_LAYER_COLUMN = "MapUnit"
+UNIT_LAYERS_NAME = "unit_layers"
+# Fewer than this many layers named like capitalised symbols is not a
+# per-unit group.
+MIN_UNIT_LAYERS = 3
+# A per-unit layer has no unit attribute: at most this many fields beyond
+# id, area and length ones (OGQ-61's Pcb_polygon has 'test' and 'test2').
+MAX_UNIT_LAYER_FIELDS = 2
+
+_UNIT_LAYER_SUFFIX = re.compile(r"_poly(?:gons?|s)?$", re.IGNORECASE)
+# A map-unit symbol: age capitals then lowercase (Qal, Qtg1, COag, TRc,
+# Water), or a short all-lowercase one (af).
+_CAPITAL_CODE = re.compile(r"^[A-Z]{1,3}[a-z][a-z0-9]{0,5}$")
+_LOWER_CODE = re.compile(r"^[a-z]{1,4}\d?$")
+# Words that fit the symbol shape but name map features, frames or file
+# kinds, not units. Point and line layers never count, so only polygon
+# features matter here. 'Water' is a unit: GeMS maps water as one.
+_NOT_UNIT_WORDS = frozenset("""
+    area areas border bound clip dam dams dump dumps extent frame grid lake
+    lakes levee map maps mask mine mines pit pits poly polys polygon pond
+    ponds quad quads quarry road roads sheet sink sinks slide spoil
+    pal pat lab arc cnt tic bnd aat txt
+""".split())
+_ID_FIELD = re.compile(
+    r"^(?:fid|id|objectid\w*|cnt_id|shape_\w+|area|perimeter|len|length|acres|hectares|count)$",
+    re.IGNORECASE)
+
+
+def unit_layer_code(name: str) -> str | None:
+    """The unit symbol a per-unit layer is named for, or None:
+    'Qal' -> 'Qal', 'Pgr_polygon' -> 'Pgr', 'Water' -> 'Water', 'af' -> 'af';
+    'Petroleum_Well', 'Map_Extent', 'Tailings', 'Quarry' -> None."""
+    code = _UNIT_LAYER_SUFFIX.sub("", name)
+    if not (_CAPITAL_CODE.match(code) or _LOWER_CODE.match(code)) \
+            or code.lower() in _NOT_UNIT_WORDS:
+        return None
+    return code
+
+
+def _attribute_poor(layer: Layer) -> bool:
+    return sum(1 for f in layer.fields if not _ID_FIELD.match(f)) <= MAX_UNIT_LAYER_FIELDS
+
+
+def unit_layers(group: Group) -> list[tuple[str, Layer]]:
+    """``(code, layer)`` for each layer of a group that holds one polygon
+    layer per map unit, or [] when the group is not laid out that way.
+
+    It is when, of its polygon layers:
+
+    * more than half are named like unit symbols (:func:`unit_layer_code`),
+      and at least :data:`MIN_UNIT_LAYERS` of those like capitalised ones
+      (Qal, Pgr). All-lowercase names (af) only join such a group: Minnesota
+      GS names its layers in lowercase abbreviations (qspg, papg, ocpg);
+    * every one named like a symbol has no attributes to speak of (at most
+      :data:`MAX_UNIT_LAYER_FIELDS` beyond id, area and length ones);
+    * none is named like a geologic map (a name hint of 2 or more): that
+      one is the map-unit layer.
+
+    Point, line, empty, auxiliary, basemap and reference layers are left
+    out, and so are polygon layers named for something else (Map_Extent,
+    Large_Collapse, Tailings).
+    """
+    if group.kind in ARCINFO_KINDS or _is_reference_container(group):
+        return []
+    polys = [l for l in group.layers
+             if l.is_polygon and l.feature_count != 0 and not is_auxiliary_layer(l.name)
+             and not is_basemap_name(l.name) and not is_reference_name(l.name)]
+    if any(name_hint(l.name) >= 2 for l in polys):
+        return []
+    coded = [(code, l) for l in polys if (code := unit_layer_code(l.name))]
+    capital = sum(1 for code, _ in coded if _CAPITAL_CODE.match(code))
+    if capital < MIN_UNIT_LAYERS or len(coded) * 2 <= len(polys):
+        return []
+    if not all(_attribute_poor(l) for _, l in coded):
+        return []
+    return coded
+
+
+def _unit_layers_polygon(group: Group, members: list[tuple[str, Layer]]) -> Layer:
+    """A stand-in Layer for the union of a group's per-unit layers."""
+    fields = dict.fromkeys([UNIT_LAYER_COLUMN] + [f for _, l in members for f in l.fields])
+    return Layer(path=group.path, layer=None, name=UNIT_LAYERS_NAME, geom_type="Polygon",
+                 fields=tuple(fields),
+                 feature_count=sum(max(l.feature_count, 0) for _, l in members))
+
+
 # ArcInfo's own formats: an export (.e00) file or a binary coverage.
 ARCINFO_KINDS = ("e00", "coverage")
 
@@ -828,16 +944,23 @@ def select(groups: list[Group], with_contacts: bool = False) -> Selection | None
     :func:`_export_of`) is ranked with the ArcInfo layer's family, so the
     container rank picks the copy (#88). The copy's own name often carries
     no family signature (``geology_poly.shp``, ``of06_1035_2c.shp``).
+
+    A group with one polygon layer per map unit (:func:`unit_layers`) is a
+    candidate as a whole, with a geology name hint: the selection's
+    ``unit_layers`` lists the layers to read.
     """
     top_hint = 4  # a family's own polygon pattern beats any name hint
     candidates: list[tuple[tuple, Selection]] = []
     for g in groups:
         fam = detect_family(g)
+        members: list[tuple[str, Layer]] = []
         if fam:
             poly = _best([l for l in g.layers if l.is_polygon], fam.polygon)
             table = _best([l for l in g.layers if l.is_table], fam.unit_table) \
                 if fam.unit_table is not None else None
             hint = top_hint
+        elif members := unit_layers(g):
+            hint, poly, table = 2, _unit_layers_polygon(g, members), None
         else:
             hint, poly = _fallback_polygon(g) or (0, None)
             table = None
@@ -845,7 +968,8 @@ def select(groups: list[Group], with_contacts: bool = False) -> Selection | None
             continue
         fam_rank = len(FAMILIES) - FAMILIES.index(fam) if fam else 0
         key = (fam_rank, hint, CONTAINER_RANK.get(g.kind, 0), poly.feature_count)
-        candidates.append((key, Selection(g, fam, poly, _contacts(g, with_contacts), table)))
+        candidates.append((key, Selection(g, fam, poly, _contacts(g, with_contacts), table,
+                                          unit_layers=tuple(members))))
 
     for (fam_rank, hint, _, _), s in list(candidates):
         fam = s.family

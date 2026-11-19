@@ -456,6 +456,143 @@ def test_county_atlas_archive_selects_geology_shapefile(tmp_path):
 
 
 # ---------------------------------------------------------------------------
+# One polygon layer per map unit (Oklahoma GS OGQ, #24)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("name,code", [
+    ("Qal", "Qal"), ("Qtg1", "Qtg1"), ("COag", "COag"), ("Pcv1", "Pcv1"),
+    ("Pgr_polygon", "Pgr"), ("Water", "Water"), ("af", "af"),
+    ("Petroleum_Well", None), ("Map_Extent", None), ("Large_Collapse", None),
+    ("Tailings", None), ("Sand_Bar", None), ("Quarry", None), ("PsnL", None),
+])
+def test_unit_layer_code(name, code):
+    assert ds.unit_layer_code(name) == code
+
+
+def _ogq_group(*extra):
+    """OGQ-54 Edmond, as inventoried: per-unit polygons with only an ID,
+    point and line layers beside them."""
+    return _group(
+        "loose", "OGQ-54_Edmond_24K",
+        *(ds.Layer(path=Path(f"{n}.shp"), layer=None, name=n, geom_type="Polygon",
+                   fields=("ID",), feature_count=c)
+          for n, c in (("Pgr", 22), ("Phy", 9), ("Qal", 9), ("Qtg1", 3), ("Qtg4", 3),
+                       ("Water", 3), ("af", 2))),
+        _layer("Petroleum_Well", "Point", 400), _layer("Unit_Contact", "LineString", 50),
+        _layer("Exotic_Cobble", "Point", 6),
+        *extra)
+
+
+def test_per_unit_layers_are_selected_together():
+    sel = ds.select([_ogq_group(_layer("Map_Extent", "Polygon", 1))])
+    assert [c for c, _ in sel.unit_layers] == ["Pgr", "Phy", "Qal", "Qtg1", "Qtg4", "Water", "af"]
+    assert sel.family is None and sel.polygon.name == ds.UNIT_LAYERS_NAME
+    assert sel.polygon.feature_count == 51
+    assert sel.polygon_layer_names == {"Pgr", "Phy", "Qal", "Qtg1", "Qtg4", "Water", "af"}
+    assert sel.polygon.has_column("MapUnit")
+
+
+def test_per_unit_group_beats_an_unhinted_layer_but_not_a_geology_layer():
+    # OGQ-83 Sapulpa North: the per-unit layers are in an .mdb, and the
+    # loose shapefiles beside it are base-map water (597 polygons).
+    pgeo = _group("pgeo", "Sapulpa_North_Geologic_Map_pgeo.gpkg",
+                  *(_layer(n, n=5) for n in ("Pnb", "Phs", "Pcv1", "Psm", "Qal")))
+    loose = _group("loose", "OGQ-83", _layer("Water", "Polygon", 597),
+                   _layer("Sand_Bar", "Polygon", 5))
+    assert ds.select([loose, pgeo]).group is pgeo
+    geology = _group("gdb", "q.gdb", _layer("geology_polys", n=10))
+    assert ds.select([pgeo, geology]).group is geology
+
+
+@pytest.mark.parametrize("change", [
+    "geology layer", "two codes", "lowercase only", "attributes", "minority",
+])
+def test_groups_not_laid_out_per_unit(change):
+    def poly(name, n=5, fields=("ID",)):
+        return ds.Layer(path=Path(f"{name}.shp"), layer=None, name=name,
+                        geom_type="Polygon", fields=fields, feature_count=n)
+
+    layers = [poly("Qal"), poly("Pgr"), poly("Qtg")]
+    if change == "geology layer":     # the unit layer is the geology one
+        layers.append(poly("geology", 50, ("ID", "UNIT")))
+    elif change == "two codes":
+        layers.pop()
+    elif change == "lowercase only":  # Minnesota GS abbreviations
+        layers = [poly(n) for n in ("qspg", "papg", "ocpg", "copg")]
+    elif change == "attributes":      # a unit layer carrying its own attributes
+        layers[0] = poly("Qal", fields=("ID", "UNIT", "NAME", "AGE"))
+    elif change == "minority":
+        layers += [poly(n) for n in ("Map_Extent", "Sand_Bar", "Large_Collapse")]
+    g = _group("loose", "pub", *layers)
+    assert ds.unit_layers(g) == []
+    assert not ds.select([g]).unit_layers
+
+
+def _ogq_archive(tmp_path) -> Path:
+    """An OGQ-shaped GIS zip: per-unit polygon shapefiles with only an ID,
+    point/line layers, a polygon of mine tailings from the base map, and a
+    line twin of a unit layer."""
+    d = tmp_path / "OGQ-61_Sperry_24K"
+    d.mkdir()
+    nad27 = 26715
+    for i, (name, n) in enumerate((("Qal", 3), ("Pog", 2), ("Psm", 4), ("af", 1))):
+        pyogrio.write_dataframe(_polys(n, crs=nad27, y0=Y0 + 20 * i, ID=list(range(n))),
+                                d / f"{name}.shp")
+    pyogrio.write_dataframe(_polys(2, crs=nad27, test=["aaaa", "bbbbbb"], test2=["a", "b"]),
+                            d / "Pcb_polygon.shp")
+    pyogrio.write_dataframe(_polys(1, crs=26915, ID=[0]), d / "Water.shp")   # NAD83
+    pyogrio.write_dataframe(_polys(40, crs=nad27, ID=list(range(40))), d / "Tailings.shp")
+    pyogrio.write_dataframe(_lines(3, crs=nad27), d / "Pcb_polyline.shp")
+    pyogrio.write_dataframe(_lines(9, crs=nad27), d / "Unit_Contact.shp")
+    wells = gpd.GeoDataFrame({"ID": [1, 2]}, geometry=gpd.points_from_xy([X0, X0 + 1], [Y0, Y0]),
+                             crs=nad27)
+    pyogrio.write_dataframe(wells, d / "Petroleum_Well.shp")
+    return _zip_dir(d, tmp_path / "OGQ-61.zip")
+
+
+def test_per_unit_archive_ingests_every_unit_layer(tmp_path):
+    res = ing.ingest_local([_ogq_archive(tmp_path)])
+    sel = res.selection
+    assert res.unit_column == "MapUnit" and res.source_crs == "EPSG:26715"
+    assert set(res.features["source_layer"]) == {"Qal", "Pog", "Psm", "af", "Pcb_polygon", "Water"}
+    assert len(res.features) == 13 and res.features.crs.to_epsg() == 4326
+    attrs = {}
+    for layer, a in zip(res.features["source_layer"], res.features["attrs"]):
+        attrs.setdefault(layer, []).append(json.loads(a))
+    # The layer's own fields are kept; the unit code comes from its name.
+    assert attrs["Pcb_polygon"] == [{"MapUnit": "Pcb", "test": "aaaa", "test2": "a"},
+                                    {"MapUnit": "Pcb", "test": "bbbbbb", "test2": "b"}]
+    assert attrs["Water"] == [{"MapUnit": "Water", "ID": 0}]
+    polys = res.features[res.features["source_layer"].isin(sel.polygon_layer_names)]
+    codes = ing.feature_unit_codes(polys["attrs"], res.unit_column)
+    assert {c["unit_code_raw"]: c["n_features"] for c in codes} == {
+        "Qal": 3, "Pog": 2, "Psm": 4, "af": 1, "Pcb": 2, "Water": 1}
+    cov = ing.local_coverage(res)
+    assert cov["codes_in_features"] == 6 and cov["codes_matched"] == 0
+
+
+def test_reingest_of_per_unit_layers_writes_codes_from_every_layer():
+    members = [(c, ds.Layer(path=Path(f"{c}.shp"), layer=None, name=c, geom_type="Polygon",
+                            fields=("ID",), feature_count=1)) for c in ("Qal", "Pgr", "Qtg")]
+    group = ds.Group("loose", Path("."), [l for _, l in members])
+    poly = ds._unit_layers_polygon(group, members)
+    sel = ds.Selection(group, None, poly, None, None, unit_layers=tuple(members))
+    feats = gpd.GeoDataFrame({"source_layer": ["Qal", "Pgr", "Qtg", "Unit_Contact"],
+                              "attrs": [json.dumps({"ID": 1, "MapUnit": c})
+                                        for c in ("Qal", "Pgr", "Qtg", "x")],
+                              "geom": [box(0, 0, 1, 1)] * 4}, geometry="geom", crs=4326)
+    res = ing.IngestResult(features=feats, selection=sel, units=[], source_crs="EPSG:4326",
+                           unit_column="MapUnit", origin={"id": "fr-1"}, root=Path("."),
+                           sidecars=[])
+    conn = _ScalarConn("MapUnit")
+    ing._write_unit_rows(conn, "ds-1", res)
+    upd = next(p for s, p in conn.calls if "UPDATE dataset" in s)
+    assert upd["u"] == "MapUnit" and "mapunit" in upd["fields"]
+    inserts = [p for s, p in conn.calls if "INSERT INTO feature_unit_codes" in s]
+    assert sorted(p["unit_code_raw"] for p in inserts) == ["Pgr", "Qal", "Qtg"]
+
+
+# ---------------------------------------------------------------------------
 # CRS
 # ---------------------------------------------------------------------------
 
