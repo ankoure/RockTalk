@@ -42,8 +42,13 @@ row through page_filereference), catalog pages with catalog_match
 rows are not picked up again, and other pages that produced no files
 are retried with --recheck.
 
+After a resolver learns to find more (UsgsPubsResolver following
+downloads directories, #14), `--rerun-resolver NAME` runs NAME's pages
+again: the ones it already got files from, and the ones without files
+whose URL it now claims. New files are added; nothing is removed.
+
 Run:
-    uv run python rocktalk/resolve_links.py [--recheck]
+    uv run python rocktalk/resolve_links.py [--recheck] [--rerun-resolver NAME]
 """
 
 import argparse
@@ -332,33 +337,79 @@ def dispatch(url: str, n_records: int = 1) -> Dispatch:
     return Dispatch(STATUS_NO_FILES, last_name, [], "no resolver produced files", None, url)
 
 
-def iter_unresolved_pages(conn, after_id=None, batch_size=500, recheck=False):
-    """Return [(page_id, url, n_records)] for destination pages not yet promoted.
+class PageRow(NamedTuple):
+    id: object
+    url: str
+    n_records: int
+    resolved_url: Optional[str] = None
+    # Selected only because of --rerun-resolver; see wanted_for_rerun().
+    rerun_only: bool = False
+    has_rerun_files: bool = False
+
+
+def iter_unresolved_pages(conn, after_id=None, batch_size=500, recheck=False,
+                          rerun_resolver=None):
+    """Return [PageRow] for destination pages not yet promoted.
 
     n_records is the number of distinct fact pages linking the
     destination. Paginates by page.id so repeat calls advance instead of
     re-scanning the same URLs that no resolver matches. Pages that already
     have a resolve_status are skipped unless `recheck`.
+
+    With `rerun_resolver`, pages that resolver already took files from,
+    and pages without files that have a resolve_status, are returned too
+    (`rerun_only`); wanted_for_rerun() narrows the latter to the URLs the
+    resolver claims.
     """
     result = conn.execute(
         text("""
-            SELECT p.id, p.url, count(DISTINCT l.source_page_id) AS n_records
-            FROM page p
-            JOIN link l ON l.destination_page_id = p.id
-            LEFT JOIN page_filereference pf ON pf.page_id = p.id
-            WHERE pf.page_id IS NULL
-              AND NOT EXISTS (
-                  SELECT 1 FROM catalog_match cm WHERE cm.destination_page_id = p.id
-              )
-              AND (CAST(:recheck AS BOOLEAN) OR p.resolve_status IS NULL)
-              AND (CAST(:after_id AS UUID) IS NULL OR p.id > CAST(:after_id AS UUID))
-            GROUP BY p.id, p.url
-            ORDER BY p.id
-            LIMIT :batch_size
+            WITH cand AS (
+                SELECT p.id, p.url, p.resolved_url, p.resolve_status,
+                       EXISTS (SELECT 1 FROM page_filereference pf WHERE pf.page_id = p.id)
+                           AS has_files,
+                       CAST(:rerun AS TEXT) IS NOT NULL AND EXISTS (
+                           SELECT 1 FROM page_filereference pf
+                             JOIN filereference f ON f.id = pf.filereference_id
+                            WHERE pf.page_id = p.id AND f.resolver = CAST(:rerun AS TEXT)
+                       ) AS has_rerun_files
+                  FROM page p
+                 WHERE (CAST(:after_id AS UUID) IS NULL OR p.id > CAST(:after_id AS UUID))
+                   AND EXISTS (SELECT 1 FROM link l WHERE l.destination_page_id = p.id)
+                   AND NOT EXISTS (
+                       SELECT 1 FROM catalog_match cm WHERE cm.destination_page_id = p.id
+                   )
+            )
+            SELECT c.id, c.url,
+                   (SELECT count(DISTINCT l.source_page_id) FROM link l
+                     WHERE l.destination_page_id = c.id) AS n_records,
+                   c.resolved_url,
+                   NOT (NOT c.has_files
+                        AND (CAST(:recheck AS BOOLEAN) OR c.resolve_status IS NULL)) AS rerun_only,
+                   c.has_rerun_files
+              FROM cand c
+             WHERE (NOT c.has_files AND (CAST(:recheck AS BOOLEAN) OR c.resolve_status IS NULL))
+                OR c.has_rerun_files
+                OR (CAST(:rerun AS TEXT) IS NOT NULL AND NOT c.has_files)
+             ORDER BY c.id
+             LIMIT :batch_size
         """),
-        {"after_id": after_id, "batch_size": batch_size, "recheck": recheck},
+        {"after_id": after_id, "batch_size": batch_size, "recheck": recheck,
+         "rerun": rerun_resolver},
     )
-    return list(result)
+    return [PageRow(*r) for r in result]
+
+
+def wanted_for_rerun(row: PageRow, rerun_resolver) -> bool:
+    """Whether a page selected for --rerun-resolver should be dispatched:
+    it has files from that resolver, or the resolver claims its URL."""
+    if not row.rerun_only:
+        return True
+    if row.has_rerun_files:
+        return True
+    resolver = next((r for r in RESOLVERS if r.name == rerun_resolver), None)
+    return bool(resolver) and any(
+        resolver.matches(u) for u in (row.resolved_url, row.url) if u
+    )
 
 
 def insert_file_reference(conn, page_id, candidate):
@@ -573,16 +624,19 @@ def _resolve_catalog(engine, page_id, target, chain, catalog):
     return n
 
 
-def resolve_once(engine, after_id=None, batch_size=500, recheck=False):
+def resolve_once(engine, after_id=None, batch_size=500, recheck=False, rerun_resolver=None):
     inserted = 0
     last_id = after_id
     with engine.connect() as conn:
         pages = iter_unresolved_pages(conn, after_id=after_id, batch_size=batch_size,
-                                      recheck=recheck)
+                                      recheck=recheck, rerun_resolver=rerun_resolver)
     # Network I/O happens outside any long transaction; each page commits
     # on its own so a crash mid-batch keeps the work already done.
-    for page_id, url, n_records in pages:
+    for row in pages:
+        page_id, url, n_records = row.id, row.url, row.n_records
         last_id = page_id
+        if not wanted_for_rerun(row, rerun_resolver):
+            continue
         try:
             target, chain = canonicalize(url)
         except ResolveError as e:
@@ -609,7 +663,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--recheck", action="store_true",
                         help="re-run pages that already have a resolve_status")
+    parser.add_argument("--rerun-resolver", metavar="NAME",
+                        help="also re-run pages resolver NAME (e.g. usgs_pubs) got files "
+                             "from, and pages without files whose URL it claims; new "
+                             "files are added, none removed")
     args = parser.parse_args()
+    if args.rerun_resolver and args.rerun_resolver not in {r.name for r in RESOLVERS}:
+        parser.error(f"unknown resolver {args.rerun_resolver!r}")
 
     connection = os.getenv("CONNECTION_STRING")
     if not connection:
@@ -620,7 +680,8 @@ def main():
     total_inserted = 0
     cursor = None
     while True:
-        scanned, inserted, cursor = resolve_once(engine, after_id=cursor, recheck=args.recheck)
+        scanned, inserted, cursor = resolve_once(engine, after_id=cursor, recheck=args.recheck,
+                                                 rerun_resolver=args.rerun_resolver)
         total_scanned += scanned
         total_inserted += inserted
         log.info("batch: scanned=%d inserted=%d", scanned, inserted)
