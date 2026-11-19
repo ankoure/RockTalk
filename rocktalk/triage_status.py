@@ -7,7 +7,9 @@ and download_worker.py records `filereference.failure_status`; this script
 rolls them up into one `record_status` row per record.
 
 Subcommands:
-    rollup                 recompute automatic statuses (manual rows are kept)
+    rollup [--publisher P] recompute automatic statuses (manual rows are kept);
+                           --publisher limits it to records whose publisher
+                           ILIKE P, leaving every other record's row as is
     load-manual [CSV]      load hand-researched statuses (default triage_manual.csv)
     report                 counts by state/status/publisher + acceptance checks
     probe URL              classify one URL live, without touching the DB
@@ -158,6 +160,14 @@ def cmd_rollup(args):
     engine = _engine()
     with engine.begin() as conn:
         evidence = gather_evidence(conn)
+        if args.publisher:
+            keep = set(conn.execute(
+                text("SELECT ngmdb_id FROM ngmdb_item WHERE publisher ILIKE :p"),
+                {"p": args.publisher},
+            ).scalars())
+            evidence = {k: v for k, v in evidence.items() if k in keep}
+            if not evidence:
+                raise SystemExit(f"no crawled records with publisher ILIKE {args.publisher!r}")
         written = cleared = 0
         counts = defaultdict(int)
         for ngmdb_id, links in evidence.items():
@@ -300,7 +310,9 @@ def cmd_probe(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("rollup").set_defaults(func=cmd_rollup)
+    p = sub.add_parser("rollup")
+    p.add_argument("--publisher", help="only records whose publisher ILIKE this (e.g. '%%Wisconsin%%')")
+    p.set_defaults(func=cmd_rollup)
     p = sub.add_parser("load-manual")
     p.add_argument("csv", nargs="?", default=str(MANUAL_CSV))
     p.set_defaults(func=cmd_load_manual)
