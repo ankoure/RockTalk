@@ -11,6 +11,7 @@ import pytest
 import detect_schema as ds
 import harmonize_units as hu
 import read_dmu
+import harmonize as H
 from harmonize import HARMONIZED_COLUMNS, harmonize_unit, needs_review
 from harmonize import age as A
 from harmonize import evaluate as ev
@@ -103,35 +104,111 @@ def test_unparseable_and_open_ended():
     assert A.parse_age(None) is None
     assert A.parse_age("unknown") is None
     assert A.parse_age("post-Miocene") is None
+    assert A.parse_age("pre-Tertiary") is None
 
 
-@pytest.mark.parametrize("code,expect", [
-    ("Qal", ("Quaternary", "Quaternary")),
-    ("QTg", ("Tertiary", "Quaternary")),
-    ("Kgr", ("Cretaceous", "Cretaceous")),
-    ("TRc", ("Triassic", "Triassic")),
-    ("Xgn", ("Paleoproterozoic", "Paleoproterozoic")),
-    ("pCs", ("Precambrian", "Precambrian")),
-    ("IPs", ("Pennsylvanian", "Pennsylvanian")),
-    ("af", None),
-    ("QUAT", None),
+@pytest.mark.parametrize("text,max_ma,min_ma", [
+    ("Kasimovian-Gzelian", 307.0, 298.9),           # ICS stages
+    ("Albian to Cenomanian", 113.0, 93.9),
+    ("Callovian to Bathonian", 168.2, 161.5),
+    ("Desmoinesian", 312.0, 306.5),                 # North American regional stages
+    ("Wolfcampian-Virgilian", 303.5, 285.0),
+    ("Mississippisan-Valmeyeran", 358.9, 323.2),    # typo + regional
+    ("1938 to present", 0.0005, 0),
+])
+def test_stages_regional_names_and_present(text, max_ma, min_ma):
+    r = A.parse_age(text, fix_typos=True)
+    assert (r.max_ma, r.min_ma) == (max_ma, min_ma)
+
+
+@pytest.mark.parametrize("typo,name", [
+    ("Quarternary", "Quaternary"), ("Pliestocene", "Pleistocene"), ("Oilgocene", "Oligocene"),
+    ("Middle? and Lower Trassic", "Early Triassic"), ("Early Ordivician", "Early Ordovician"),
+    ("Lower Pennsylvanain", "Early Pennsylvanian"), ("Upper Cretatceous", "Late Cretaceous"),
+])
+def test_age_field_typos(typo, name):
+    assert A.parse_age(typo) is None or A.parse_age(typo).max_name != name
+    assert A.parse_age(typo, fix_typos=True).max_name == name
+
+
+def test_typo_matching_leaves_other_words_alone():
+    assert A.parse_age("Missourian", fix_typos=True).max_name == "Missourian"  # not Mississippian
+    for text in ("Ogallala Formation", "Rotliegendes", "Tectonic rocks", "None specified", "undefined"):
+        assert A.parse_age(text, fix_typos=True) is None, text
+
+
+def test_munsell_colours_are_not_ages():
+    for text in ("5YR 5/1", "10YR 7-8/4", "7.5YR 4–6/4", "(5YR 5–6/4; 7.5YR 7/3–4)"):
+        assert A.parse_age(text) is None, text
+    assert A.parse_age("5,000 yr B.P.").max_ma == pytest.approx(0.005)
+
+
+@pytest.mark.parametrize("desc,expect", [
+    ("Morrison Formation (Upper Jurassic)", (161.5, 145.0)),
+    ("Terrace and pediment gravel (Holocene and Pleistocene)", (2.58, 0)),
+    ("Owens Valley Group, Sandstone (Early Triassic or Permian)", (298.9, 247.2)),
+    ("Basaltic andesite dikes (Pliocene?)", (5.333, 2.58)),
+    ("Artificial channel fill (historical)", (0.0005, 0)),
+    # Parentheticals that are not just an age are prose, not the unit's age.
+    ("Conglomerate (likely derived from Permian formations)", None),
+    ("Shale (Mississippian Borden Group)", None),
+    ("Sand (of probable Cretaceous age)", None),
+    ("Silt (5YR 5/1)", None),
+    ("Holocene alluvium", None),
     (None, None),
 ])
-def test_code_prior(code, expect):
+def test_description_age(desc, expect):
+    r = A.description_age(desc)
+    assert (r and (r.max_ma, r.min_ma)) == expect
+
+
+@pytest.mark.parametrize("code,expect,conf", [
+    ("Qal", ("Quaternary", "Quaternary"), A.CONF_CODE_PRIOR_STRONG),
+    ("QTg", ("Tertiary", "Quaternary"), A.CONF_CODE_PRIOR_STRONG),
+    ("Kgr", ("Cretaceous", "Cretaceous"), A.CONF_CODE_PRIOR_STRONG),
+    ("TRc", ("Triassic", "Triassic"), A.CONF_CODE_PRIOR_STRONG),
+    ("pCs", ("Precambrian", "Precambrian"), A.CONF_CODE_PRIOR_STRONG),
+    ("IPs", ("Pennsylvanian", "Pennsylvanian"), A.CONF_CODE_PRIOR_STRONG),
+    ("MDu", ("Devonian", "Mississippian"), A.CONF_CODE_PRIOR_STRONG),  # two symbols
+    ("Xgn", ("Paleoproterozoic", "Paleoproterozoic"), A.CONF_CODE_PRIOR),
+    ("Mi", ("Mississippian", "Mississippian"), A.CONF_CODE_PRIOR),     # or Miocene
+    ("Pit", ("Permian", "Permian"), A.CONF_CODE_PRIOR),
+    ("af", None, None),
+    ("QUAT", None, None),
+    (None, None, None),
+    # Words and interval names, not codes.
+    ("Water", None, None),
+    ("Terrace", None, None),
+    ("Delaware", None, None),
+    ("No data", None, None),
+    ("Sand pit", None, None),
+    ("Ochoan", None, None),
+    ("Paleozoic", None, None),
+])
+def test_code_prior(code, expect, conf):
     r = A.code_prior(code)
     assert (r and (r.max_name, r.min_name)) == expect
     if r:
-        assert r.confidence == A.CONF_CODE_PRIOR
+        assert r.confidence == conf
 
 
 def test_harmonize_age_fallbacks_and_conflict():
-    assert A.harmonize_age(None, None, "Qal").confidence == A.CONF_CODE_PRIOR
+    assert A.harmonize_age(None, None, "Qal").confidence == A.CONF_CODE_PRIOR_STRONG
     named = A.harmonize_age(None, "Holocene alluvium", "Qal")
     assert named.max_ma == 0.0117 and named.confidence == pytest.approx(A.CONF_EXACT * A.NAME_FACTOR)
     clash = A.harmonize_age("Jurassic", None, "Qal")
     assert clash.max_name == "Jurassic"
     assert clash.confidence == pytest.approx(A.CONF_EXACT * A.CONFLICT_FACTOR)
     assert "conflicts" in clash.evidence
+
+
+def test_harmonize_age_reads_description_after_name():
+    r = A.harmonize_age(None, None, "Jm", "Morrison Formation (Upper Jurassic)")
+    assert (r.max_name, r.evidence) == ("Late Jurassic", "description: (Upper Jurassic)")
+    assert r.confidence == pytest.approx(A.CONF_EXACT * A.NAME_FACTOR)
+    assert A.harmonize_age(None, "Holocene alluvium", "Qal", "Gravel (Pleistocene)").max_name == "Holocene"
+    assert A.harmonize_age("Pliestocene", None, None, None).max_name == "Pleistocene"
+    assert A.harmonize_age(None, "Pliestocene gravel", None, None) is None  # typos: age field only
 
 
 # ---------------------------------------------------------------------------
@@ -301,6 +378,39 @@ def test_needs_review():
     assert needs_review(weak)
     none = harmonize_unit({"schema_family": None, "name": "Kayenta Formation"})
     assert none["geomaterial_std"] is None and needs_review(none)
+
+
+MADE = {"geomaterial_std": H.MADE_LAND, "geomaterial_std_hkey": "06.03", "geomaterial_method": "llm",
+        "geomaterial_score": 0.9, "geomaterial_evidence": "llm: 'fill'"}
+
+
+def test_made_land_without_an_age_is_historical():
+    cols = harmonize_unit({"schema_family": None, "unit_code_raw": "af", "name": "Artificial fill"})
+    assert (cols["geomaterial_std"], cols["age_max_name"], cols["age_score"]) == (
+        H.MADE_LAND, "Historical", H.CONF_MADE_LAND)
+    # Over a unit-code prior too; an age in the text still wins.
+    assert harmonize_unit({"unit_code_raw": "Qaf", **MADE}, keep_geo=True)["age_max_name"] == "Historical"
+    assert harmonize_unit({"age_text": "Late Pleistocene", **MADE}, keep_geo=True)["age_max_name"] \
+        == "Late Pleistocene"
+    # An unsure GeoMaterial caps the age, so it stays in review.
+    unsure = harmonize_unit({**MADE, "geomaterial_score": 0.3}, keep_geo=True)
+    assert unsure["age_score"] == 0.3 and needs_review(unsure)
+
+
+def test_keep_geo_keeps_stored_geomaterial_without_calling_llm():
+    def llm(unit):
+        raise AssertionError("LLM called for a kept GeoMaterial")
+    cols = harmonize_unit({"schema_family": None, "name": "Alluvium", **MADE}, llm=llm, keep_geo=True)
+    assert {k: cols[k] for k in MADE} == MADE
+
+
+def test_water_and_unmapped_need_no_age():
+    water = harmonize_unit({"schema_family": None, "unit_code_raw": "w", "name": "Water"})
+    assert water["geomaterial_std"] == "Water or ice" and water["age_max_ma"] is None
+    ok = {**water, "geomaterial_score": 0.9}
+    assert not needs_review(ok)
+    assert not needs_review({**ok, "geomaterial_std": "Unmapped area"})
+    assert needs_review({**ok, "geomaterial_std": "Alluvial sediment"})
 
 
 # ---------------------------------------------------------------------------
