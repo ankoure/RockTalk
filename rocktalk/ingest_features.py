@@ -12,14 +12,15 @@ basemap, cross-section, CMU and T_1_* topology layers, reference layers such
 as PLS grids and well points, and point or line layers are never chosen).
 That layer is reprojected to EPSG:4326 and written as one GeoParquet per
 dataset. The family's description / lookup table (GeMS
-DescriptionOfMapUnits, GRI <park>unit, UGS *_GeoUnitsAttributes.csv) is read
-by read_dmu.py into map_unit rows.
+DescriptionOfMapUnits, GRI <park>unit) is read by read_dmu.py into map_unit
+rows; families without one (MBMG, UGS, ...) get theirs from the polygon
+attributes.
 
 Descriptions the family doesn't provide are then looked for in sidecar
-files in the same archive (sidecars.py, #5): lookup tables, plain-text
-unit descriptions and FGDC enumerated domains, anchored on the unit codes
-of the selected polygons. Every expanded archive's member list is stored
-in archive_member.
+files in the same archive (sidecars.py, #5): lookup tables (UGS's
+*_GeoUnitsAttributes.csv and kin), plain-text unit descriptions and FGDC
+enumerated domains, anchored on the unit codes of the selected polygons.
+Every expanded archive's member list is stored in archive_member.
 
 A layer without a CRS is never assumed to be EPSG:4326: the .shp.xml and
 FGDC spref metadata are tried, and if those don't settle it the dataset
@@ -34,8 +35,10 @@ Run:
     uv run python rocktalk/ingest_features.py --shard 0/8      # one of 8 parallel workers
     uv run python rocktalk/ingest_features.py --local a.zip    # dry run, no DB/S3
     uv run python rocktalk/ingest_features.py --timeout 900    # per-dataset budget (s)
+    uv run python rocktalk/ingest_features.py --publisher '%Utah%'  # one source only
     uv run python rocktalk/ingest_features.py --publisher "U.S. Geological Survey"
     uv run python rocktalk/ingest_features.py --dataset-id <uuid> ...  # only these pending rows
+    uv run python rocktalk/ingest_features.py --ngmdb-id 114024 118898  # these records only
 
 Each dataset's inventory and reads run in a child process with a time budget
 (--timeout, default 10 min). One that runs past it fails with
@@ -71,6 +74,7 @@ import geopandas as gpd
 import pandas as pd
 import py7zr
 from dotenv import load_dotenv
+from pyogrio.errors import DataSourceError
 from pyproj import CRS
 from sqlalchemy import create_engine, text
 
@@ -772,7 +776,12 @@ def read_layer(layer: Layer, root: Path, metadata_dirs: tuple[Path, ...] = (),
     if e00_polygons.is_pal(layer.path, layer.layer):
         gdf = e00_polygons.read_pal(layer.path)   # AVCE00's PAL reader takes hours (#88)
     else:
-        gdf = gpd.read_file(layer.path, layer=layer.layer, engine="pyogrio")
+        # GDAL accepts rings that don't close (it warns "Non closed ring
+        # detected"), but GEOS refuses to build them, which failed the
+        # whole dataset (AZGS Vulture Mountains Plate 2). "fix" closes
+        # them; a geometry it can't fix comes back None and is dropped.
+        gdf = gpd.read_file(layer.path, layer=layer.layer, engine="pyogrio",
+                            on_invalid="fix")
     if gdf.crs is None:
         crs, where = recover_crs(layer, root, metadata_dirs, sibling_roots)
         if crs is None:
@@ -860,6 +869,7 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
     """
     groups = []
     unsupported: UnsupportedFormat | None = None
+    unopenable: DataSourceError | None = None
     roots: dict[int, Path] = {}
     for origin, root in sources:
         if _is_raster_only(root):
@@ -868,6 +878,13 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
             gs = detect_schema.inventory(root, workdir)
         except UnsupportedFormat as e:
             unsupported = e
+            continue
+        except DataSourceError as e:
+            # A file ref GDAL can't open must not sink the others: AZGS
+            # ships CasaGrande.gpkg as an empty schema next to the real gdb
+            # (#15). It is the error only if nothing else is readable.
+            log.warning("cannot open %s: %s", root.name, e)
+            unopenable = e
             continue
         for g in gs:
             g.origin = origin
@@ -878,6 +895,8 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
     if sel is None:
         if unsupported:
             raise unsupported
+        if unopenable:
+            raise unopenable
         hidden = [f"{g.path.name} ({', '.join(g.unreadable)})" for g in groups if g.unreadable]
         if hidden:  # the map units are most likely in the layers GDAL skipped
             raise UnsupportedFormat(
@@ -1067,12 +1086,16 @@ def find_sidecars(gdf, sel: Selection, units: list[dict], unit_column: str | Non
 
     A GeMS DMU or family lookup table wins over a sidecar of the same
     source (unique per dataset/code/source), so that source isn't searched.
+    Units read off the polygons are 'attribute' rows, whatever the family's
+    table source: UGS's lookup table is still searched for then.
     When nothing filled the units, the other non-spatial tables of the
     polygon layer's own container (a gdb's ``AccidentMcHenryDMU``) are
     candidates too.
     """
     fam = sel.family
-    taken = {fam.description_source} if fam and units else set()
+    taken = set()
+    if fam and units:
+        taken.add(fam.description_source if sel.unit_table is not None else "attribute")
     wanted = tuple(s for s in ("lookup_table", "fgdc_metadata") if s not in taken)
     if not wanted or not root.is_dir():
         return []
@@ -1104,7 +1127,8 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
                 shard: tuple[int, int] | None = None,
                 timeout: float | None = DEFAULT_TIMEOUT_S,
                 publisher: str | None = None,
-                dataset_ids: list[str] | None = None) -> bool:
+                dataset_ids: list[str] | None = None,
+                ngmdb_ids: list[int] | None = None) -> bool:
     # The claim commits straight away and leaves status='pending', so SKIP
     # LOCKED does not keep two workers off the same row while it is being
     # processed. Parallel workers must each take a disjoint --shard instead.
@@ -1113,11 +1137,15 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
         shard_sql = "AND mod(abs(hashtext(id::text)::bigint), :shard_n) = :shard_k"
         params = {"shard_k": shard[0], "shard_n": shard[1]}
     if publisher is not None:
-        shard_sql += " AND publisher = :publisher"
+        shard_sql += " AND publisher ILIKE :publisher"
         params["publisher"] = publisher
     if dataset_ids:
         shard_sql += " AND id = ANY(CAST(:ids AS uuid[]))"
         params["ids"] = list(dataset_ids)
+    if ngmdb_ids:
+        shard_sql += " AND source_url = ANY(:seed_urls)"
+        params["seed_urls"] = [f"https://ngmdb.usgs.gov/Prodesc/proddesc_{i}.htm"
+                               for i in ngmdb_ids]
     with engine.begin() as conn:
         row = conn.execute(text(f"""
             SELECT id, source_page_id, attempts
@@ -1314,9 +1342,10 @@ def main():
     ap.add_argument("--shard", type=_parse_shard, metavar="K/N",
                     help="only claim datasets with hash(id) %% N == K; run one worker "
                          "per K (0..N-1) to ingest in parallel")
-    ap.add_argument("--publisher", metavar="NAME",
-                    help="only claim datasets of this publisher (dataset.publisher), leaving "
-                         "other sources' pending rows to their own runs")
+    ap.add_argument("--publisher", metavar="PATTERN",
+                    help="only claim datasets whose publisher (dataset.publisher) matches "
+                         "this ILIKE pattern: a name ('U.S. Geological Survey') or "
+                         "'%%Utah%%', leaving other sources' pending rows to their own runs")
     ap.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_S, metavar="SECONDS",
                     help="time budget per dataset for reading its files; past it the "
                          "dataset fails with 'timeout: ...' (0 = no budget; default "
@@ -1324,6 +1353,8 @@ def main():
     ap.add_argument("--dataset-id", nargs="+", metavar="UUID",
                     help="only claim these datasets (they must be status='pending'); "
                          "other pending rows are left for a later run")
+    ap.add_argument("--ngmdb-id", type=int, nargs="+", metavar="ID",
+                    help="only the datasets of these NGMDB records (status='pending')")
     args = ap.parse_args()
 
     if args.local:
@@ -1344,7 +1375,7 @@ def main():
     processed = 0
     while process_one(engine, s3, bucket, with_contacts=args.with_contacts,
                       shard=args.shard, timeout=args.timeout, publisher=args.publisher,
-                      dataset_ids=args.dataset_id):
+                      dataset_ids=args.dataset_id, ngmdb_ids=args.ngmdb_id):
         processed += 1
     log.info("done. processed=%d shard=%s", processed,
              "/".join(map(str, args.shard)) if args.shard else None)

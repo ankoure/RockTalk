@@ -22,7 +22,7 @@ Classification = Literal["surficial", "bedrock", "mixed", "other"]
 # search.DESCRIPTION_SOURCES, in the same order (tests check they agree).
 DescriptionSource = Literal[
     "gems_dmu", "lookup_table", "attribute", "fgdc_metadata",
-    "pdf_text", "pdf_ocr", "llm_extracted", "manual",
+    "pdf_text", "doc_text", "pdf_ocr", "llm_extracted", "manual",
 ]
 
 UUIDStr = Annotated[str, Field(json_schema_extra={"format": "uuid"})]
