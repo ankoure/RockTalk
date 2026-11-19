@@ -912,6 +912,16 @@ def inventory(root: Path, workdir: Path | None = None) -> list[Group]:
             return [_multi_layer_group("gpkg", root)]
         if ext == ".e00":
             return [_multi_layer_group("e00", root)]
+        if ext in (".mdb", ".accdb"):
+            # A personal geodatabase downloaded on its own, not in an archive
+            # (USGS OF 2009-1149 RoanokeRapidsNC.mdb).
+            g = _open_pgeo(root, workdir or root.parent)
+            if g is None:
+                raise UnsupportedFormat(
+                    "ESRI personal geodatabase needs GDAL with the PGeo driver "
+                    f"(not in the pyogrio wheel; install system GDAL/ogr2ogr): {root.name}"
+                )
+            return [g]
         if ext in LOOSE_VECTOR_EXTS:
             g = _loose_group(root.parent, [])
             return [Group("loose", root.parent, [l for l in g.layers if l.path == root])] if g else []
