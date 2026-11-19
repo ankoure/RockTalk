@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from ngmdb.resolvers.fgs import (
+from rocktalk.resolvers.fgs import (
     PUBLICFILES,
     FgsCatalog,
     FgsPageUnavailable,

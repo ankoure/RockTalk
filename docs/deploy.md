@@ -1,6 +1,6 @@
 # Deploying the API
 
-The bbox report API (`ngmdb/api`) is served at https://rocktalk.gtfscast.com
+The bbox report API (`rocktalk/api`) is served at https://rocktalk.gtfscast.com
 from one EC2 instance (t4g.medium, Amazon Linux 2023, arm64) in us-east-1,
 behind Caddy. Every data endpoint wants an API key in the `X-API-Key` header
 (see [API keys](#api-keys)). Only `/healthz`, the `/map` page and the `/docs`
@@ -10,7 +10,7 @@ pages are open, and they serve no data.
 |---|---|
 | AWS resources: the instance, its Elastic IP and security group, the DNS record, the ECR repository, the instance and deploy roles, and the box's settings | `terraform/`, with local state |
 | Build and deploy | `.github/workflows/deploy-api.yml`. On a push to `main`, it builds the arm64 image, pushes it to ECR and runs `deploy/deploy.sh` on the box over SSM |
-| Postgres | Crunchy Bridge, AWS us-east-1. The API connects as the read-only `ngmdb_api` role (`deploy/api_role.sql`); Terraform generates its password |
+| Postgres | Crunchy Bridge, AWS us-east-1. The API connects as the read-only `rocktalk_api` role (`deploy/api_role.sql`); Terraform generates its password |
 | Feature parquets | The S3 bucket, us-east-1. The API reads it with the instance's IAM role |
 
 Everything is in the same region, so reading the parquets costs nothing in
@@ -38,7 +38,7 @@ The API reads the same `.env` as the scripts (`.env.example`), plus these:
 |---|---|---|
 | `DUCKDB_MEMORY_LIMIT` | 80% of RAM | Terraform sets `1GB` (`duckdb_memory_limit`) |
 | `REPORT_MAX_AREA_KM2` | `1000` | Largest bbox `/report` accepts. `0` turns the cap off |
-| `ENABLE_COVERAGE_ENDPOINT` | off | `GET /coverage` costs about a minute of Postgres time, and `ngmdb_api`'s 30 s statement timeout stops it anyway |
+| `ENABLE_COVERAGE_ENDPOINT` | off | `GET /coverage` costs about a minute of Postgres time, and `rocktalk_api`'s 30 s statement timeout stops it anyway |
 | `SITE_ADDRESS` | (required by compose) | The API's domain name (`domain_name` in Terraform); Caddy gets its certificate |
 | `API_MEM_LIMIT` | `3g` | The container's memory cap. Over it, Docker kills the API and restarts it |
 
@@ -80,7 +80,7 @@ From the main checkout, with the admin `CONNECTION_STRING`:
 ```sh
 psql "$CONNECTION_STRING" -f deploy/api_role.sql
 psql "$CONNECTION_STRING" -v pw="$(terraform -chdir=terraform output -raw db_password)" <<'SQL'
-ALTER ROLE ngmdb_api PASSWORD :'pw';
+ALTER ROLE rocktalk_api PASSWORD :'pw';
 SQL
 ```
 
@@ -89,7 +89,7 @@ It cancels any query that runs past 30 s, and it can read tables that later
 migrations create, as long as you run the migrations as the same admin role.
 The password goes to psql as a variable and is never printed.
 
-Apply `ngmdb/migrations/016_api_key.sql` too if the database predates it;
+Apply `rocktalk/migrations/016_api_key.sql` too if the database predates it;
 fresh databases get the `api_key` table from `schema.sql`.
 
 If the Crunchy Bridge cluster only accepts listed IPs, add the box's address
@@ -145,9 +145,9 @@ Local development and the server share the database, so one key works
 against both:
 
 ```sh
-uv run python ngmdb/api_keys.py create "laptop"    # prints the key, once
-uv run python ngmdb/api_keys.py list
-uv run python ngmdb/api_keys.py revoke ngm_AbC123  # prefix from `list`, or the id
+uv run python rocktalk/api_keys.py create "laptop"    # prints the key, once
+uv run python rocktalk/api_keys.py list
+uv run python rocktalk/api_keys.py revoke rt_AbC123  # prefix from `list`, or the id
 ```
 
 - Only a key's SHA-256 hash is stored, so a lost key can't be recovered; revoke it and create another.
@@ -155,7 +155,7 @@ uv run python ngmdb/api_keys.py revoke ngm_AbC123  # prefix from `list`, or the 
 - A request without a valid key gets a 401.
 - The `/map` page keeps its key in the browser's localStorage. The "API key" button replaces the key, and saving an empty field forgets it.
 - Interactive docs are at `/docs`. Use "Authorize" there to send a key.
-- The OpenAPI spec is at `/openapi.json`. The repo keeps a copy in `docs/openapi.json` for client generation; regenerate it with `uv run python -m ngmdb.api.openapi` when an endpoint changes.
+- The OpenAPI spec is at `/openapi.json`. The repo keeps a copy in `docs/openapi.json` for client generation; regenerate it with `uv run python -m rocktalk.api.openapi` when an endpoint changes.
 
 ## Measured
 

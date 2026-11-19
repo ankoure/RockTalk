@@ -17,10 +17,10 @@ from pathlib import Path
 import pytest
 
 import resolve_links
-from ngmdb.resolvers import esploro, ojs, pa_dcnr
-from ngmdb.resolvers.esploro import EsploroAssetUnavailable, EsploroResolver, files_from_asset
-from ngmdb.resolvers.ojs import OjsGalleysUnavailable, OjsResolver, parse_article_url, parse_galleys
-from ngmdb.resolvers.pa_dcnr import (
+from rocktalk.resolvers import esploro, ojs, pa_dcnr
+from rocktalk.resolvers.esploro import EsploroAssetUnavailable, EsploroResolver, files_from_asset
+from rocktalk.resolvers.ojs import OjsGalleysUnavailable, OjsResolver, parse_article_url, parse_galleys
+from rocktalk.resolvers.pa_dcnr import (
     PaDcnrFileUnavailable,
     PaDcnrResolver,
     download_link,
@@ -28,8 +28,8 @@ from ngmdb.resolvers.pa_dcnr import (
     stream_file_type,
     stream_link,
 )
-from ngmdb.resolvers.sniff import looks_like_download
-from ngmdb.triage import classify_exception
+from rocktalk.resolvers.sniff import looks_like_download
+from rocktalk.triage import classify_exception
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

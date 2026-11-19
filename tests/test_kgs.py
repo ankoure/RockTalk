@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from ngmdb.resolvers import kgs
-from ngmdb.resolvers.kgs import KgsResolver, KgsUnavailable, select_files
+from rocktalk.resolvers import kgs
+from rocktalk.resolvers.kgs import KgsResolver, KgsUnavailable, select_files
 
 FIXTURES = Path(__file__).parent / "fixtures" / "kgs"
 GEO = "https://www.kgs.ku.edu/General/Geology/"
