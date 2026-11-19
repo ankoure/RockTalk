@@ -1033,11 +1033,19 @@ def _codes_from_dataset(conn, s3, bucket, dataset_id, workdir: Path) -> CodeSet 
     local = workdir / "features.parquet"
     s3.download_file(bucket, row["s3_feature_key"], str(local))
     attrs = pd.read_parquet(local, columns=["attrs"])["attrs"].map(json.loads)
-    col = row["unit_column"]
+    return codes_from_attrs(attrs, row["unit_column"])
+
+
+def codes_from_attrs(attrs, unit_column: str) -> CodeSet | None:
+    """CodeSet from feature attribute dicts. ``unit_column`` is matched
+    case-insensitively, as in feature_unit_codes: a dataset tagged
+    'LithCode' may store 'LITHCODE'."""
+    want = unit_column.lower()
     names: dict[str, str | None] = {}
     for a in attrs:
-        c = a.get(col)
-        if c in (None, ""):
+        key = next((k for k in a if k.lower() == want), None)
+        c = a.get(key) if key is not None else None
+        if c is None or str(c).strip() == "":
             continue
         name_col = next((k for k in NAME_COLUMNS if k in a), None)
         names.setdefault(str(c).strip(), a.get(name_col) if name_col else None)
