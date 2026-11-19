@@ -126,7 +126,7 @@ def _term_re() -> re.Pattern:
     names = sorted({k for k in lexicon() if k.split(" ")[0] not in _MOD_CANON.values()},
                    key=len, reverse=True)
     alt = "|".join(re.escape(n) for n in names)
-    mods = rf"(?:(?:early|middle|late)\s*(?:(?:to|and|or|through|-|/|,)\s*)?)*"
+    mods = r"(?:(?:early|middle|late)\s*(?:(?:to|and|or|through|-|/|,)\s*)?)*"
     return re.compile(rf"(?<![\w-])(?P<pre>pre - |post - )?(?P<mods>{mods})(?P<name>{alt})(?![\w])")
 
 

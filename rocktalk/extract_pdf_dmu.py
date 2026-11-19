@@ -3228,7 +3228,6 @@ def run_dataset(dataset_id: str, *, review_csv: Path, allow_ocr: bool = True, ll
     best of them, so a dataset with five plates costs one request, not five.
     A bookmarked DMU (GRI outline) covering the map ends the search.
     """
-    from sqlalchemy import text
     engine, s3, bucket = conn_info or _connect()
 
     with engine.connect() as conn:
