@@ -52,10 +52,14 @@ document (#41) each ``CODE - Name (Age)`` outline entry gives the code, name
 and age, and the unit's text runs to the next bookmark. ``extract_file``
 tries the outline first; see ``extract_outline_units``.
 
+5. Optionally (``--llm``), when the rules leave a document mostly unread,
+   ask Claude for the legend entries as line ids (``pdf_dmu_llm.py``) and
+   add the codes the rules missed as ``llm_extracted`` rows.
+
 Rows carry ``extraction_confidence``; rows under ``REVIEW_THRESHOLD`` go to
 the review queue CSV.
 
-Usage::
+Usage (OCR needs ``uv run --group ocr`` and the tesseract binary)::
 
     # Local file, archetype B, codes from the GIS layer
     python rocktalk/extract_pdf_dmu.py sheet.pdf --gis Jolly.gdb \\
@@ -71,7 +75,14 @@ Usage::
 
     # From the database: sibling PDFs of a dataset via the dataset_file view,
     # and the PDFs inside its zips; the one matching the most codes is kept
-    python rocktalk/extract_pdf_dmu.py --dataset-id <uuid>
+    python rocktalk/extract_pdf_dmu.py --dataset-id <uuid> [--dry-run]
+
+    # Every dataset with a PDF/image sibling and no description yet;
+    # resumable through review/pdf_dmu_runs.jsonl
+    python rocktalk/extract_pdf_dmu.py --all [--limit N] [--dry-run]
+
+    # Plus the LLM for documents the rules leave mostly unread
+    python rocktalk/extract_pdf_dmu.py --all --llm auto --llm-backend claude-code
 
     # Every ingested dataset whose unit codes are under 90% described and
     # that has no PDF rows yet, optionally for one publisher (#14)
@@ -101,6 +112,9 @@ import pymupdf
 from unit_codes import AGES_FONT_MAP, AGES_FONT_RE, GEOAGE_FONT_MAP, fold_unit_code, normalize_unit_code
 
 log = logging.getLogger("extract_pdf_dmu")
+# pdf_dmu_llm imports this module by name; run as a script, make that name
+# resolve to this copy rather than a second one.
+sys.modules.setdefault("extract_pdf_dmu", sys.modules[__name__])
 
 MIN_WORDS_PER_PAGE = 50
 REVIEW_THRESHOLD = 0.7
@@ -129,8 +143,10 @@ def normalize_code(raw: str) -> str:
 
 
 # A unit code: a short token, letters first, optional digits, an optional
-# parenthesised suffix (tlx(e)), and an optional query mark or prime.
-CODE_RE = re.compile(r"[A-Za-z][A-Za-z0-9]{0,6}(?:\([A-Za-z0-9]{1,3}\))?[?']?")
+# underscore suffix (Qap1_FC) or parenthesised suffix (tlx(e)), and an
+# optional query mark or prime.
+_CODE_CORE = r"[A-Za-z][A-Za-z0-9]{0,6}(?:_[A-Za-z0-9]{1,4})?"
+CODE_RE = re.compile(_CODE_CORE + r"(?:\([A-Za-z0-9]{1,3}\))?[?']?")
 
 # Separators between a unit name and its description.
 _SEP = r"(?:\s+[-–—]\s+|\s*[⎯—]\s*|:\s+)"
@@ -142,7 +158,7 @@ _CODE_THEN_NAME_RE = re.compile(
 
 # A box-labelled head that ends its name with a full stop.
 _DOT_HEAD_RE = re.compile(r"^(?P<name>[A-Z][^.;:]{1,80}?)\.\s+(?P<rest>\S.*)$", re.S)
-_BOX_PREFIX_RE = re.compile(r"^[|\[(]?\s*(?P<code>[A-Za-z][A-Za-z0-9]{0,6})\s*[|\])]?\s+(?P<rest>[A-Z].*)$")
+_BOX_PREFIX_RE = re.compile(rf"^[|\[(]?\s*(?P<code>{_CODE_CORE})\s*[|\])]?\s+(?P<rest>[A-Z].*)$")
 _STOP = {"of", "and", "in", "the", "to", "&", "or", "on", "with", "near", "at"}
 _GENERIC = {"formation", "member", "group", "unit", "units", "deposit", "deposits",
             "beds", "bed", "of", "and", "in", "the", "to", "&"}
@@ -181,7 +197,8 @@ def _name_like(text: str) -> bool:
     "Platte River Alluvium, recent braided channel belt (late Holocene)"."""
     t = _clean(text)
     return (bool(t) and t[0].isupper() and len(t.split()) <= 14
-            and not t.endswith(".") and ";" not in t)
+            and not t.endswith(".") and ";" not in t
+            and not re.search(r"[a-z]{2}\.\s+[A-Z]", t))    # "Flood channel. Channels ..."
 
 
 def _name_tokens(name: str | None, *, drop_generic: bool = True) -> set[str]:
@@ -386,7 +403,8 @@ def _plausible_prefix_code(code: str) -> bool:
     Without a code list this has to be strict: "Qa", "Qap1", "TRPs", "Kl"
     pass; "Late", "Clay", "SE", "The" do not.
     """
-    if not CODE_RE.fullmatch(code) or not 2 <= len(code) <= 6 or _code_is_word(code):
+    if not CODE_RE.fullmatch(code) or not 2 <= len(code) <= 6 or _code_is_word(code) \
+            or "_" in code:
         return False
     if code.lower() in _SHORT_WORDS | _STOP or code.isupper():
         return False
@@ -580,7 +598,12 @@ def _is_code_like(text: str, codes: "CodeSet | None") -> str | None:
     if codes is not None:
         return code if codes.resolve_any(code) else None
     # Archetype C: no vocabulary to check against. Reject plain words
-    # ("Linear", "Holocene"), but not vowel-poor codes ("Qsgdf", "Qdmlm").
+    # ("Linear", "Holocene"), but not vowel-poor codes ("Qsgdf", "Qdmlm"), and
+    # underscore names (data-dictionary fields such as "Minimum_Ma").
+    # "to", "Red"; but two-letter "Co" (Cambrian Orr) or "Sw" are real codes.
+    low = code.lower()
+    if "_" in code or low in _STOP or (len(code) > 2 and low in _SHORT_WORDS):
+        return None
     if code.isalpha() and code.islower() and len(code) > 3:
         return None
     if code.isalpha() and code[0].isupper() and code[1:].islower() and len(code) > 4 \
@@ -719,13 +742,18 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
         if id(r) not in text_ids:
             continue
         m = _BOX_PREFIX_RE.match(r.text.strip())
-        if not m or re.search(_SEP, m["rest"]) or not _name_like(m["rest"]):
+        if not m or re.search(_SEP, m["rest"]):
             continue
         code = normalize_code(m["code"])
         if codes is not None:
             if not codes.resolve_any(code):
                 continue
-        elif not _plausible_prefix_code(code):
+            # A bold head that is an exact feature code followed by a
+            # sentence ("Qap1a Deposits have abundant bar and swale
+            # topography.") is a sub-unit entry, not a name.
+            if not _name_like(m["rest"]) and not (r.bold and code in codes.by_norm):
+                continue
+        elif not _name_like(m["rest"]) or not _plausible_prefix_code(code):
             continue
         prefixed[id(r)] = (r, m["code"], code, m["rest"])
     if codes is None:
@@ -765,6 +793,10 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
     entries: list[Entry] = []
     headings: list[Row] = []
     current: Entry | None = None
+    # The latest code-opened entry. OCR text and some exports interleave the
+    # legend column with map-face labels at the same height, so the rows of
+    # one entry need not be consecutive: they are matched by geometry.
+    last_anchored: Entry | None = None
     pending_anchor: Anchor | None = None
     last_heading_by_col: list[Row] = []
     prev: Row | None = None
@@ -781,6 +813,60 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
             if same_col or h.page < row.page:
                 return _clean(h.text)
         return None
+
+    def col_left(e: Entry) -> float:
+        # A code in the left margin is part of the column: body text often
+        # runs flush with the code rather than with the name.
+        left = min(x.x0 for x in e.rows)
+        a = e.after_anchor
+        return min(left, a.bbox[0]) if a is not None and a.page == e.page else left
+
+    def in_column(r: Row, e: Entry) -> bool:
+        return (r.page == e.rows[-1].page and r.x0 < max(x.x1 for x in e.rows) + r.size
+                and r.x1 > col_left(e) - 2 * r.size)
+
+    def outdented(r: Row, e: Entry) -> bool:
+        # Back at the code's x after body text indented past it: the next
+        # unit's head, even without bold (OCR text has no font weights).
+        a = e.after_anchor
+        if a is None or a.page != r.page or len(e.rows) < 2:
+            return False
+        return r.x0 <= a.bbox[0] + r.size and all(x.x0 > a.bbox[0] + 1.5 * r.size
+                                                   for x in e.rows[1:])
+
+    def new_head(r: Row, e: Entry) -> bool:
+        # A unit name after a finished paragraph ("... oxbow lakes locally." /
+        # "Alluvial Fan Deposits (late Pleistocene and Holocene)"): the next
+        # entry, whose legend-box label OCR lost. Only for entries without
+        # bold rows (OCR text has no font weights; where heads are bold, the
+        # bold rule decides), and only for a short line that does not run on
+        # ("Working in Petrified Forest National Park in" is prose).
+        t = r.text.strip()
+        if len(e.rows) < 2 or any(x.bold for x in e.rows) or \
+                not e.rows[-1].text.rstrip().endswith("."):
+            return False
+        words = t.split()
+        if not words or words[-1].lower() in _STOP or t[-1] in ",-\u00ad" or \
+                r.x1 > max(x.x1 for x in e.rows) - 3 * r.size:
+            return False
+        return _name_like(t) and (_title_like(t) or ("(" in t and AGE_RE.search(t) is not None))
+
+    def far_from(r: Row, e: Entry) -> bool:
+        # Same text block but nowhere near the entry's column: a map-face
+        # glyph that OCR put on the legend's line ("streams that are i").
+        return r.page == e.rows[-1].page and (
+            r.x1 < col_left(e) - 4 * r.size or r.x0 > max(x.x1 for x in e.rows) + 4 * r.size)
+
+    def start(r: Row, **kw) -> Entry:
+        nonlocal current, last_anchored
+        e = Entry(r.page, [r], age_text=age_for(r), **kw)
+        entries.append(e)
+        current = e
+        if e.after_anchor is not None:
+            last_anchored = e
+        elif last_anchored is not None and in_column(r, last_anchored):
+            last_anchored = None        # a new entry in that column ends it
+        return e
 
     for r in rows:
         if id(r) in anchor_of:
@@ -804,22 +890,31 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
         page_continuation = (current is not None and r.page == current.rows[-1].page + 1
                              and new_block and not _is_head_row(r) and not _is_heading(r)
                              and abs(r.size - current.rows[-1].size) <= 0.05 * r.size)
+        target = current if current is not None and current.after_anchor is not None \
+            else last_anchored
+        last = target.rows[-1] if target is not None else None
         # A code-opened entry whose name has not hit its separator yet
         # ("LANDSLIDE DEPOSITS, ... RESIDUUM" / "ALLUVIUM⎯...").
-        name_open = (current is not None and current.after_anchor is not None
-                     and len(current.rows) < 4 and r.page == current.rows[-1].page
-                     and (min(r.y1, current.rows[-1].y1) > max(r.y0, current.rows[-1].y0)
-                          or 0 <= r.y0 - current.rows[-1].y1 < 1.5 * r.size)
-                     and not re.search(_SEP, " ".join(x.text for x in current.rows))
-                     and not (current.bold_head() or ("", "", False))[2]
+        name_open = (target is not None and len(target.rows) < 4 and in_column(r, target)
+                     and (min(r.y1, last.y1) > max(r.y0, last.y0)
+                          or 0 <= r.y0 - last.y1 < 1.5 * r.size)
+                     and (r.y0 - last.y0) <= 1.6 * max(last.size, r.size)
+                     and not re.search(_SEP, " ".join(x.text for x in target.rows))
+                     and not (target.bold_head() or ("", "", False))[2]
                      # a sentence has ended: that was the description
-                     and not current.rows[-1].text.rstrip().endswith("."))
+                     and not last.text.rstrip().endswith("."))
         # Entries opened by a code label keep absorbing the paragraphs below
-        # them in the same column (name line, italic summary, prose).
-        anchored_open = (current is not None and current.after_anchor is not None
-                         and r.page == current.rows[-1].page
-                         and -0.5 * r.size <= r.y0 - current.rows[-1].y1 < 3 * r.size
-                         and left - 2 * r.size <= r.x0 <= left + 5 * r.size)
+        # them in the same column (name line, italic summary, prose), up to
+        # the next bold head after body text.
+        # From the code's x (body flush with the code) to just right of the
+        # entry's own left edge (hanging indent: code 90, name 144, body 162).
+        tleft = col_left(target) if target is not None else 0
+        rows_left = min(x.x0 for x in target.rows) if target is not None else 0
+        anchored_open = (target is not None and r.page == last.page
+                         and -0.5 * r.size <= r.y0 - last.y1 < 3 * r.size
+                         and tleft - 2 * r.size <= r.x0 <= rows_left + 5 * r.size
+                         and not (r.bold and not last.bold and len(target.rows) > 1)
+                         and not outdented(r, target) and not new_head(r, target))
         # A bold name that wraps: "**Sand and Gravel – Collapse and Debris
         # Flow**" / "**Deposits.** Unit ranges ...".
         bold_open = (current is not None and len(current.rows) < 3
@@ -849,9 +944,7 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
             # "al  ALLUVIUM⎯..." / "jca  LANDSLIDE DEPOSITS, ...": the code
             # shares the head's baseline, so this row starts an entry even if
             # the name runs over several rows before its separator.
-            current = Entry(r.page, [r], after_anchor=beside, anchor_how="baseline",
-                            age_text=age_for(r))
-            entries.append(current)
+            start(r, after_anchor=beside, anchor_how="baseline")
             pending_anchor = None
             prev = r
             continue
@@ -860,24 +953,30 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
         elif pending_anchor is not None:
             pending_anchor = None   # a map-face label, not a pamphlet code line
         if pending_anchor is not None:
-            current = Entry(r.page, [r], after_anchor=pending_anchor, age_text=age_for(r))
-            entries.append(current)
+            start(r, after_anchor=pending_anchor)
             pending_anchor = None
-        elif (name_open and not gap_break) or bold_open or sentence_open:
+        elif name_open:
+            target.rows.append(r)
+            current = target
+        elif bold_open or sentence_open:
             current.rows.append(r)
         elif _is_age_heading(r) or (_is_heading(r) and not opens_entry(r)):
             headings.append(r)
             last_heading_by_col.append(r)
             current = None
-        elif opens_entry(r):
-            current = Entry(r.page, [r], age_text=age_for(r))
-            entries.append(current)
+            if last_anchored is not None and in_column(r, last_anchored):
+                last_anchored = None
+        elif opens_entry(r) or (target is not None and in_column(r, target)
+                                and outdented(r, target)):
+            start(r)
         elif anchored_open:
-            current.rows.append(r)
+            target.rows.append(r)
+            current = target
         elif gap_break or (current is None) or \
-                (new_block and not continuation and not page_continuation):
-            current = Entry(r.page, [r], age_text=age_for(r))
-            entries.append(current)
+                (new_block and not continuation and not page_continuation) or \
+                far_from(r, current) or (current.after_anchor is not None
+                                         and new_head(r, current)):
+            start(r)
         else:
             current.rows.append(r)
         prev = r
@@ -1004,8 +1103,13 @@ def _pair_score(a: Anchor, e: Entry) -> tuple[float, str] | None:
 
 def extract_units(doc: pymupdf.Document, codes: CodeSet | None = None, *,
                   glyph_map: dict[str, str] | None = None, min_words: int = 6,
-                  source: str = "pdf_text") -> tuple[list[UnitRow], dict]:
-    """Extract DMU rows from an opened document. Returns (rows, report)."""
+                  source: str = "pdf_text", llm=None) -> tuple[list[UnitRow], dict]:
+    """Extract DMU rows from an opened document. Returns (rows, report).
+
+    ``llm`` is an optional :class:`pdf_dmu_llm.LlmExtractor`; it is asked
+    only when the rules leave the document mostly unread, and only adds
+    codes the rules did not find.
+    """
     gmap = {**GEOAGE_GLYPHS, **(glyph_map or {})}
     rows = read_rows(doc, gmap)
     segmented, anchors, _ = segment(rows, codes)
@@ -1023,10 +1127,13 @@ def extract_units(doc: pymupdf.Document, codes: CodeSet | None = None, *,
         parsed[id(e)] = (code, name, desc)
     content = [e for e in entries
                if len(parsed[id(e)][2].split()) >= min_words and _prose_like(parsed[id(e)][2])]
-    entries = [e for e in content if parsed[id(e)][1] or parsed[id(e)][0]]
+
+    def named(e: Entry) -> bool:
+        return bool(parsed[id(e)][1] or parsed[id(e)][0] or _code_is_head(e, parsed[id(e)][2]))
+    entries = [e for e in content if named(e)]
     # Entries with no name or code ("Hummocky to rolling upland surface, ..."
     # beside a Qdmlm box) pair later, with legend-column labels only.
-    nameless = [e for e in content if not (parsed[id(e)][1] or parsed[id(e)][0])]
+    nameless = [e for e in content if not named(e)]
 
     # Anchor -> entry, greedy by layout score, one anchor per entry.
     pairs = []
@@ -1154,7 +1261,61 @@ def extract_units(doc: pymupdf.Document, codes: CodeSet | None = None, *,
             r.extraction_confidence = round(r.extraction_confidence * 0.85, 2)
 
     report = _report(out, anchors, used, codes)
+    if llm is not None:
+        n_words = sum(len(r.text.split()) for r in rows)
+        if llm.wanted(report, codes, len(out), n_words):
+            out, report = _add_llm_units(doc, gmap, codes, llm, out, anchors, used, source)
     return out, report
+
+
+MAX_PAGES_WITHOUT_DMU_HEADING = 40
+
+
+def _llm_line_ids(rows: list[Row], npages: int) -> list[int] | None:
+    """Lines to send: the DMU pages of a pamphlet, or every page. None when a
+    long document has no DMU heading (likely a report, not worth the tokens)."""
+    if npages <= 1:
+        return list(range(len(rows)))
+    start = next((r for r in rows if DMU_HEADING_RE.match(r.text.strip())), None)
+    if start is None:
+        return list(range(len(rows))) if npages <= MAX_PAGES_WITHOUT_DMU_HEADING else None
+    end = next((r for r in rows if END_HEADING_RE.match(r.text.strip())
+                and (r.page, r.y0) > (start.page, start.y0)), None)
+    last = end.page if end is not None else npages - 1
+    return [i for i, r in enumerate(rows) if start.page <= r.page <= last]
+
+
+def _add_llm_units(doc, gmap, codes, llm, out, anchors, used, source):
+    from pdf_dmu_llm import BudgetExceeded
+    llm_rows = read_rows(doc, gmap)     # fresh: segment() strips code prefixes off rows
+    ids = _llm_line_ids(llm_rows, doc.page_count)
+    if ids is None:
+        report = _report(out, anchors, used, codes)
+        report["llm_skipped"] = (f"{doc.page_count} pages and no DMU heading")
+        return out, report
+    page_sizes = {i: (p.rect.width, p.rect.height) for i, p in enumerate(doc)}
+    try:
+        extra, info = llm.extract(llm_rows, codes, page_sizes=page_sizes, ids=ids, source=source)
+    except BudgetExceeded as e:
+        extra, info = [], {"llm_skipped": str(e), "llm_pending": True}
+    have = {r.unit_code_norm for r in out}
+    added = [r for r in extra if r.unit_code_norm not in have]
+    out = out + added
+    report = _report(out, anchors, used, codes)
+    report.update(info)
+    report["llm_added"] = len(added)
+    return out, report
+
+
+def _code_is_head(e: Entry, desc: str) -> bool:
+    """A code-opened entry with no separate name ("Qap1a Deposits have
+    abundant bar and swale topography.", an atlas legend's "Mtd  Ophitic
+    diabase to ophitic augite troctolite."). Its text must start a sentence
+    and be more than a name: a box label centred on an entry's second line
+    opens "entries" mid-sentence ("modern streams. Includes ..."), and one
+    beside a bare name line gets the name ("Residual gravel (Pliocene?)")."""
+    return (e.after_anchor is not None and bool(desc) and (desc[0].isupper() or desc[0].isdigit())
+            and not _name_like(desc))
 
 
 def _shared_entry(a: Anchor, entries: list[Entry], entry_anchor: dict,
@@ -1581,12 +1742,15 @@ IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".tif", ".tiff"}
 
 
 def needs_ocr(path: Path) -> bool:
-    """Some page has no usable text layer (a scan, or an image file)."""
+    """Images, and PDFs where most pages have no usable text layer. A report
+    with a few figure pages keeps its text; a 1-page scan of a map sheet, or
+    a scanned pamphlet, gets OCR."""
     if path.suffix.lower() in IMAGE_EXTS:
         return True
     with pymupdf.open(path) as doc:
         counts = page_word_counts(doc)
-    return any(c < MIN_WORDS_PER_PAGE for c in counts)
+    sparse = sum(c < MIN_WORDS_PER_PAGE for c in counts)
+    return bool(counts) and sparse * 2 >= len(counts)
 
 
 def _text_layer_first(path: Path) -> bool:
@@ -1600,11 +1764,19 @@ def _text_layer_first(path: Path) -> bool:
         return any(c >= MIN_WORDS_PER_PAGE for c in page_word_counts(doc))
 
 
-def ocr_to_pdf(path: Path, workdir: Path) -> Path:
-    """Run ocrmypdf (Tesseract) and return the searchable PDF."""
+OCR_TIMEOUT = 1800   # seconds; a 100-megapixel map scan takes about a minute
+
+
+def ocr_to_pdf(path: Path, workdir: Path, timeout: float = OCR_TIMEOUT) -> Path:
+    """Run ocrmypdf (Tesseract) and return the searchable PDF.
+
+    ocrmypdf comes from the ``ocr`` dependency group (``uv run --group ocr``)
+    and needs the ``tesseract`` binary; Ghostscript is not needed (it
+    rasterises with pypdfium and writes plain PDF, not PDF/A)."""
     exe = shutil.which("ocrmypdf")
     if exe is None:
-        raise RuntimeError("ocrmypdf is not installed (brew install ocrmypdf / apt install ocrmypdf)")
+        raise RuntimeError("ocrmypdf is not installed: run with `uv run --group ocr` "
+                           "(and apt install tesseract-ocr / brew install tesseract)")
     out = workdir / (path.stem + ".ocr.pdf")
     cmd = [exe, "--deskew", "--rotate-pages", "--force-ocr", "--output-type", "pdf",
            "--max-image-mpixels", "1000"]
@@ -1612,15 +1784,18 @@ def ocr_to_pdf(path: Path, workdir: Path) -> Path:
         cmd += ["--image-dpi", "300"]
     cmd += [str(path), str(out)]
     log.info("OCR: %s", " ".join(cmd))
-    subprocess.run(cmd, check=True, capture_output=True, text=True)
+    subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=timeout)
     return out
 
 
 def extract_file(path: Path, codes: CodeSet | None = None, *,
                  glyph_map: dict[str, str] | None = None,
-                 allow_ocr: bool = True,
+                 allow_ocr: bool = True, llm=None,
+                 ocr_dir: Path | None = None,
                  reference: dict[str, tuple[str | None, str | None]] | None = None,
                  ) -> tuple[list[UnitRow], dict]:
+    """Extract DMU rows from a PDF or image file. With ``ocr_dir``, the OCR
+    output is kept there and reused by a later call on the same file."""
     path = Path(path)
     if path.suffix.lower() not in IMAGE_EXTS:
         # A bookmarked DMU needs no layout inference, and no OCR: GRI map
@@ -1635,15 +1810,19 @@ def extract_file(path: Path, codes: CodeSet | None = None, *,
     rows, report, source = [], {}, "pdf_text"
     if _text_layer_first(path):
         with pymupdf.open(path) as doc:
-            rows, report = extract_units(doc, codes, glyph_map=glyph_map, source=source)
+            rows, report = extract_units(doc, codes, glyph_map=glyph_map, source=source, llm=llm)
     if not rows and allow_ocr and needs_ocr(path):
         source = "pdf_ocr"
         with tempfile.TemporaryDirectory(prefix="dmu_") as tmp:
-            with pymupdf.open(ocr_to_pdf(path, Path(tmp))) as doc:
-                rows, report = extract_units(doc, codes, glyph_map=glyph_map, source=source)
+            work = Path(ocr_dir) if ocr_dir is not None else Path(tmp)
+            cached = work / (path.stem + ".ocr.pdf")
+            target = cached if cached.exists() else ocr_to_pdf(path, work)
+            with pymupdf.open(target) as doc:
+                rows, report = extract_units(doc, codes, glyph_map=glyph_map, source=source,
+                                             llm=llm)
     elif not report:
         with pymupdf.open(path) as doc:        # no text layer and no OCR
-            rows, report = extract_units(doc, codes, glyph_map=glyph_map, source=source)
+            rows, report = extract_units(doc, codes, glyph_map=glyph_map, source=source, llm=llm)
     report["description_source"] = source
     return rows, report
 
@@ -1811,17 +1990,28 @@ def write_map_units(conn, dataset_id, filereference_id, rows: list[UnitRow],
 
 
 def _codes_from_dataset(conn, s3, bucket, dataset_id, workdir: Path) -> CodeSet | None:
-    """Distinct unit codes (and names) from the dataset's feature parquet."""
+    """Distinct unit codes (and names) of the dataset's features.
+
+    From the feature parquet, which also gives unit names (name matching and
+    the LLM prompt use them); else from the #7 ``feature_unit_codes`` table.
+    """
     from sqlalchemy import text
     import pandas as pd
     row = conn.execute(text("SELECT s3_feature_key, unit_column FROM dataset WHERE id = :id"),
                        {"id": dataset_id}).mappings().first()
-    if not row or not row["s3_feature_key"] or not row["unit_column"]:
-        return None
-    local = workdir / "features.parquet"
-    s3.download_file(bucket, row["s3_feature_key"], str(local))
-    attrs = pd.read_parquet(local, columns=["attrs"])["attrs"].map(json.loads)
-    return codes_from_attrs(attrs, row["unit_column"])
+    names: dict[str, str | None] = {}
+    if row and row["s3_feature_key"] and row["unit_column"]:
+        local = workdir / "features.parquet"
+        s3.download_file(bucket, row["s3_feature_key"], str(local))
+        attrs = pd.read_parquet(local, columns=["attrs"])["attrs"].map(json.loads)
+        local.unlink()
+        found = codes_from_attrs(attrs, row["unit_column"])
+        if found is not None:
+            return found
+    for r in conn.execute(text("SELECT unit_code_raw FROM feature_unit_codes "
+                               "WHERE dataset_id = :id"), {"id": dataset_id}):
+        names.setdefault(r[0].strip(), None)
+    return CodeSet(names) if names else None
 
 
 def codes_from_attrs(attrs, unit_column: str) -> CodeSet | None:
@@ -1854,29 +2044,58 @@ def _reference_units(conn, dataset_id) -> dict[str, tuple[str | None, str | None
     return {code: (name, age) for code, name, age in rows if name or age}
 
 
-def run_dataset(dataset_id: str, *, review_csv: Path, allow_ocr: bool = True) -> dict:
+DEFAULT_RUN_LOG = Path(__file__).resolve().parent.parent / "review" / "pdf_dmu_runs.jsonl"
+DOC_KEY_RE = r"\.(pdf|jpe?g|png|tiff?)$"
+
+
+def _connect():
     import boto3
     from dotenv import load_dotenv
-    from sqlalchemy import create_engine, text
+    from sqlalchemy import create_engine
     load_dotenv()
     connection, bucket = os.getenv("CONNECTION_STRING"), os.getenv("BUCKET_NAME")
     if not (connection and bucket):
         raise SystemExit("CONNECTION_STRING and BUCKET_NAME env vars are required")
     profile = os.getenv("AWS_PROFILE")
     s3 = (boto3.Session(profile_name=profile) if profile else boto3.Session()).client("s3")
-    engine = create_engine(connection)
+    return create_engine(connection), s3, bucket
+
+
+def _score(report: dict, rows: list[UnitRow]) -> int:
+    """How much of the DMU a document gave: codes matched (B) or units found (C)."""
+    return report.get("matched", sum(1 for r in rows if r.unit_code_norm))
+
+
+def run_dataset(dataset_id: str, *, review_csv: Path, allow_ocr: bool = True, llm=None,
+                max_docs: int = 5, max_mb: float = 200, dry_run: bool = False,
+                conn_info=None) -> dict:
+    """Extract one dataset's DMU from its sibling PDFs/images, and the PDFs
+    inside its zips, and write map_unit.
+
+    The rules run on every candidate (up to ``max_docs`` siblings, preferred
+    names first, then the zips' PDFs); the LLM, if any, runs only on the
+    best of them, so a dataset with five plates costs one request, not five.
+    A bookmarked DMU (GRI outline) covering the map ends the search.
+    """
+    from sqlalchemy import text
+    engine, s3, bucket = conn_info or _connect()
 
     with engine.connect() as conn:
         refs = [dict(r) for r in conn.execute(text("""
-            SELECT fr.id, fr.url, fr.storage_key, fr.file_type, df.anchor_text
+            SELECT fr.id, fr.url, fr.storage_key, fr.file_type, fr.file_size, df.anchor_text
               FROM dataset_file df JOIN filereference fr ON fr.id = df.filereference_id
              WHERE df.dataset_id = :did AND fr.status = 'downloaded'
                AND fr.storage_key IS NOT NULL
         """), {"did": dataset_id}).mappings()]
     docs = rank_sibling_docs(refs)
     archives = archive_refs(refs)
+    too_big = [r for r in docs if (r.get("file_size") or 0) > max_mb * 1e6]
+    docs = [r for r in docs if r not in too_big][:max_docs]
+    base = {"dataset_id": dataset_id}
+    if too_big:
+        base["skipped_large"] = [str(r["id"]) for r in too_big]
     if not docs and not archives:
-        return {"dataset_id": dataset_id, "status": "skipped", "reason": "no PDF/image sibling"}
+        return {**base, "status": "skipped", "reason": "no PDF/image sibling"}
 
     with tempfile.TemporaryDirectory(prefix="dmu_ds_") as tmp:
         work = Path(tmp)
@@ -1904,29 +2123,152 @@ def run_dataset(dataset_id: str, *, review_csv: Path, allow_ocr: bool = True) ->
                 for member, path in members:
                     yield ref, path, member
 
-        best = None
+        tried, best, ocr_skipped = [], None, False
         for ref, local, member in candidates():
+            label = {"filereference_id": str(ref["id"]), **({"member": member} if member else {})}
+            if not allow_ocr and needs_ocr(local):
+                tried.append({**label, "skipped": "needs OCR"})
+                ocr_skipped = True
+                continue
+            # OCR output is cached beside the file: zip members of different
+            # archives share names (member_0.pdf).
             try:
                 rows, report = extract_file(local, codes, allow_ocr=allow_ocr,
-                                            reference=reference)
+                                            ocr_dir=local.parent, reference=reference)
             except Exception as e:  # one bad sibling must not stop the others
-                log.warning("ref %s%s failed: %s", ref["id"], f" ({member})" if member else "", e)
+                log.warning("dataset %s ref %s%s failed: %s", dataset_id, ref["id"],
+                            f" ({member})" if member else "", e)
+                tried.append({**label, "error": str(e)[:300]})
                 continue
-            score = report.get("matched", len(rows))
+            score = _score(report, rows)
+            tried.append({**label, "score": score, "source": report["description_source"]})
             if best is None or score > best[0]:
-                best = (score, ref, member, rows, report)
+                best = (score, ref, member, local, rows, report)
             if report.get("method") == "outline" and (report.get("coverage") or 0) >= 0.9:
                 break   # a bookmarked DMU covering the map; skip the GIS readme etc.
         if best is None:
-            return {"dataset_id": dataset_id, "status": "failed", "reason": "no readable sibling"}
-        _, ref, member, rows, report = best
-        with engine.begin() as conn:
-            written = write_map_units(conn, dataset_id, ref["id"], rows, member=member)
-        queued = write_review_queue(rows, review_csv, context={
-            "dataset_id": dataset_id, "filereference_id": str(ref["id"])})
-    return {"dataset_id": dataset_id, "filereference_id": str(ref["id"]),
-            **({"member": member} if member else {}), "written": written,
-            "queued_for_review": queued, **report}
+            status = "needs_ocr" if ocr_skipped else "failed"
+            return {**base, "status": status, "reason": "no readable sibling", "tried": tried}
+        _, ref, member, local, rows, report = best
+        if llm is not None and report.get("method") != "outline":
+            rows, report = extract_file(local, codes, allow_ocr=allow_ocr, llm=llm,
+                                        ocr_dir=local.parent, reference=reference)
+        written = queued = 0
+        if not dry_run:
+            with engine.begin() as conn:
+                written = write_map_units(conn, dataset_id, ref["id"], rows, member=member)
+            queued = write_review_queue(rows, review_csv, context={
+                "dataset_id": dataset_id, "filereference_id": str(ref["id"])})
+    return {**base, "status": "done" if rows else ("needs_ocr" if ocr_skipped else "no_units"),
+            "archetype": "B" if codes is not None else "C",
+            "filereference_id": str(ref["id"]), **({"member": member} if member else {}),
+            "written": written, "queued_for_review": queued, "tried": tried, **report}
+
+
+def candidate_datasets(engine, *, include_described: bool = False) -> list[str]:
+    """Datasets with a downloaded PDF/image sibling and no description yet
+    (from GeMS, lookup tables, attributes or metadata)."""
+    from sqlalchemy import text
+    described = "" if include_described else """
+           AND NOT EXISTS (SELECT 1 FROM map_unit m
+                            WHERE m.dataset_id = d.id AND nullif(m.description, '') IS NOT NULL
+                              AND m.description_source NOT IN ('pdf_text', 'pdf_ocr', 'llm_extracted'))"""
+    with engine.connect() as conn:
+        return [str(r[0]) for r in conn.execute(text(f"""
+            SELECT d.id FROM dataset d
+             WHERE EXISTS (SELECT 1 FROM dataset_file df
+                             JOIN filereference fr ON fr.id = df.filereference_id
+                            WHERE df.dataset_id = d.id AND fr.status = 'downloaded'
+                              AND fr.storage_key ~* :ext){described}
+             ORDER BY d.id"""), {"ext": DOC_KEY_RE})]
+
+
+RETRY_STATUSES = {"error", "needs_ocr"}
+
+
+def _wants_llm_retry(rec: dict) -> bool:
+    """A record from a run without the LLM (or out of LLM budget) that an
+    ``--llm auto`` run should look at again: the rules left it mostly unread."""
+    if rec.get("status") not in ("done", "no_units") or "llm_requests" in rec:
+        return False
+    if rec.get("llm_skipped") and not rec.get("llm_pending"):
+        return False      # skipped for good reason (long document, no DMU heading)
+    if rec.get("archetype") == "B":
+        return (rec.get("coverage") or 0) < 0.9
+    return (rec.get("units") or 0) < 3
+
+
+def _logged(path: Path, *, llm: bool = False) -> set[str]:
+    """Dataset ids a run can skip: the latest record of each dataset in the
+    run log, except errors, documents left for OCR, and (for an LLM run)
+    datasets the rules left mostly unread."""
+    latest: dict[str, dict] = {}
+    if path.exists():
+        for line in path.read_text().splitlines():
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            latest[rec.get("dataset_id")] = rec
+    return {did for did, rec in latest.items()
+            if rec.get("status") not in RETRY_STATUSES and not (llm and _wants_llm_retry(rec))}
+
+
+def _require_ocr() -> None:
+    if shutil.which("ocrmypdf") is None:
+        raise SystemExit("ocrmypdf not found: run with `uv run --group ocr ...` (and install "
+                         "tesseract), or pass --no-ocr to leave scans for a later run")
+
+
+def run_all(*, review_csv: Path, run_log: Path, allow_ocr: bool = True, llm=None,
+            limit: int | None = None, redo: bool = False, include_described: bool = False,
+            max_docs: int = 5, max_mb: float = 200, dry_run: bool = False) -> dict:
+    import datetime as dt
+    if allow_ocr:
+        _require_ocr()
+    conn_info = _connect()
+    ids = candidate_datasets(conn_info[0], include_described=include_described)
+    if not redo:
+        seen = _logged(run_log, llm=llm is not None)
+        ids = [i for i in ids if i not in seen]
+    if limit:
+        ids = ids[:limit]
+    log.info("%d datasets to process%s", len(ids), " (dry run)" if dry_run else "")
+    totals = defaultdict(int)
+    if not dry_run:
+        run_log.parent.mkdir(parents=True, exist_ok=True)
+    for n, did in enumerate(ids, 1):
+        try:
+            res = run_dataset(did, review_csv=review_csv, allow_ocr=allow_ocr, llm=llm,
+                              max_docs=max_docs, max_mb=max_mb, dry_run=dry_run,
+                              conn_info=conn_info)
+        except Exception as e:
+            log.exception("dataset %s failed", did)
+            res = {"dataset_id": did, "status": "error", "reason": str(e)[:500]}
+        totals[res["status"]] += 1
+        totals["written"] += res.get("written", 0)
+        totals["units"] += res.get("units", 0)
+        totals["queued_for_review"] += res.get("queued_for_review", 0)
+        log.info("[%d/%d] %s %s units=%s coverage=%s llm=%s", n, len(ids), did, res["status"],
+                 res.get("units"), res.get("coverage"), res.get("llm_added"))
+        if not dry_run:
+            res["at"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+            with run_log.open("a") as fh:
+                fh.write(json.dumps(res, default=str) + "\n")
+    out = {"datasets": len(ids), **totals}
+    if llm is not None:
+        out.update(llm_documents=llm.documents, llm_calls=llm.backend.calls,
+                   llm_failures=llm.backend.failures, llm_usd=round(llm.usd, 2))
+    return out
+
+
+def _make_llm(args):
+    if args.llm == "off":
+        return None
+    from pdf_dmu_llm import ApiBackend, ClaudeCodeBackend, LlmExtractor
+    cls = ClaudeCodeBackend if args.llm_backend == "claude-code" else ApiBackend
+    return LlmExtractor(cls(model=args.model, effort=args.effort), mode=args.llm,
+                        max_usd=args.llm_max_usd)
 
 
 NEEDS_DESCRIPTIONS_SQL = """
@@ -1973,14 +2315,17 @@ def datasets_needing_descriptions(publisher: str | None = None,
     return out
 
 
-def run_needs_descriptions(args) -> int:
+def run_needs_descriptions(args, llm=None) -> int:
     todo = datasets_needing_descriptions(args.publisher, args.min_rate)
     if args.limit:
         todo = todo[: args.limit]
     log.info("%d dataset(s) under %.0f%% described", len(todo), 100 * args.min_rate)
+    conn_info = _connect() if todo else None
     for did, ngmdb_id, rate in todo:
         try:
-            res = run_dataset(did, review_csv=args.review_csv, allow_ocr=not args.no_ocr)
+            res = run_dataset(did, review_csv=args.review_csv, allow_ocr=not args.no_ocr, llm=llm,
+                              max_docs=args.max_docs, max_mb=args.max_mb, dry_run=args.dry_run,
+                              conn_info=conn_info)
         except Exception as e:  # one dataset must not stop the batch
             log.warning("dataset %s (ngmdb %s) failed: %s", did, ngmdb_id, e)
             res = {"dataset_id": did, "status": "failed", "reason": str(e)[:300]}
@@ -1992,10 +2337,13 @@ def run_needs_descriptions(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from pdf_dmu_llm import DEFAULT_EFFORT, DEFAULT_MODEL
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s")
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("path", nargs="?", help="local PDF or image")
     ap.add_argument("--dataset-id", help="process a dataset's sibling PDFs from the DB")
+    ap.add_argument("--all", action="store_true",
+                    help="every dataset with a PDF/image sibling and no description yet")
     ap.add_argument("--gis", help="vector source with the feature unit codes (archetype B)")
     ap.add_argument("--layer")
     ap.add_argument("--code-col")
@@ -2012,17 +2360,57 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--publisher", help="with --needs-descriptions: only this ngmdb_item.publisher")
     ap.add_argument("--min-rate", type=float, default=0.9,
                     help="with --needs-descriptions: description rate to reach (default 0.9)")
-    ap.add_argument("--limit", type=int, help="with --needs-descriptions: at most N datasets")
+    g = ap.add_argument_group("database runs (--dataset-id, --all)")
+    g.add_argument("--dry-run", action="store_true",
+                   help="extract and report, but write neither map_unit, the review queue "
+                        "nor the run log")
+    g.add_argument("--limit", type=int,
+                   help="--all / --needs-descriptions: at most this many datasets")
+    g.add_argument("--redo", action="store_true",
+                   help="--all: include datasets already in the run log")
+    g.add_argument("--include-described", action="store_true",
+                   help="--all: include datasets that already have descriptions from "
+                        "GeMS, lookup tables, attributes or metadata")
+    g.add_argument("--run-log", type=Path, default=DEFAULT_RUN_LOG)
+    g.add_argument("--max-docs", type=int, default=5,
+                   help="sibling documents to try per dataset (default 5)")
+    g.add_argument("--max-mb", type=float, default=200,
+                   help="skip sibling documents larger than this (default 200)")
+    g = ap.add_argument_group("LLM-assisted extraction")
+    g.add_argument("--llm", choices=["off", "auto", "always"], default="off",
+                   help="auto: only when the rules leave the document mostly unread "
+                        "(B: coverage < 0.9; C: fewer than 3 units)")
+    g.add_argument("--llm-backend", choices=["api", "claude-code"], default="api",
+                   help="api: Messages API, billed per token; claude-code: `claude -p` "
+                        "with Claude Code's login")
+    g.add_argument("--model", default=DEFAULT_MODEL)
+    g.add_argument("--effort", default=DEFAULT_EFFORT)
+    g.add_argument("--llm-max-usd", type=float, default=5.0,
+                   help="stop asking the LLM once this much is spent in the run (default 5)")
     args = ap.parse_args(argv)
+    llm = _make_llm(args)
 
+    if args.all:
+        print(json.dumps(run_all(review_csv=args.review_csv, run_log=args.run_log,
+                                 allow_ocr=not args.no_ocr, llm=llm, limit=args.limit,
+                                 redo=args.redo, include_described=args.include_described,
+                                 max_docs=args.max_docs, max_mb=args.max_mb,
+                                 dry_run=args.dry_run), indent=2, default=str))
+        return 0
     if args.needs_descriptions:
-        return run_needs_descriptions(args)
+        if not args.no_ocr:
+            _require_ocr()
+        return run_needs_descriptions(args, llm=llm)
     if args.dataset_id:
+        if not args.no_ocr:
+            _require_ocr()
         print(json.dumps(run_dataset(args.dataset_id, review_csv=args.review_csv,
-                                     allow_ocr=not args.no_ocr), indent=2, default=str))
+                                     allow_ocr=not args.no_ocr, llm=llm, max_docs=args.max_docs,
+                                     max_mb=args.max_mb, dry_run=args.dry_run),
+                         indent=2, default=str))
         return 0
     if not args.path:
-        ap.error("path or --dataset-id is required")
+        ap.error("path, --dataset-id or --all is required")
 
     codes = reference = None
     if args.gis:
@@ -2036,7 +2424,7 @@ def main(argv: list[str] | None = None) -> int:
     glyphs = json.loads(args.glyph_map) if args.glyph_map else None
 
     rows, report = extract_file(Path(args.path), codes, glyph_map=glyphs,
-                                allow_ocr=not args.no_ocr, reference=reference)
+                                allow_ocr=not args.no_ocr, llm=llm, reference=reference)
     queued = write_review_queue(rows, args.review_csv, context={"file": args.path})
     report["queued_for_review"] = queued
     payload = json.dumps({"report": report, "units": [asdict(r) for r in rows]}, indent=2)
