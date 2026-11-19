@@ -76,10 +76,12 @@ Layer selection without a detected schema family (#87): only polygon layers qual
 - Vocabularies live in `ngmdb/harmonize/vocab/`:
   - `geomaterial_dict.csv`: the GeMS tools' `GeoMaterialDict`, 101 terms.
   - `geomaterial_crosswalk.csv`: legacy GeMS terms and NCGMP09 GeneralLithology terms. Add rows as `report` surfaces new values.
-  - `geologic_time.csv`: the ICS 2023/09 chart, plus Tertiary, USGS Precambrian W/X/Y/Z, Wisconsinan/Illinoian and Historical.
+  - `geologic_time.csv`: the ICS 2023/09 chart down to stages (Ordovician to Neogene), plus Tertiary, USGS Precambrian W/X/Y/Z, Wisconsinan/Illinoian, North American regional stages (Desmoinesian, Wolfcampian, Chesterian, ...; bounds are approximate ICS correlations) and Historical.
+- Age sources, best first: the age field (misspelt interval names are matched there), the unit name, a description parenthetical that holds only an age ("Morrison Formation (Upper Jurassic)"), "Historical" for `"Made" or human-engineered land`, and the unit-code prefix. Code prefixes that agree with the age field on 95%+ of units (Q, T, K, J, TR, Z, IP, pC and any two-symbol run such as QT; 98.5% together) score 0.5 and clear review; single letters other conventions reuse (M, P, O, C, D, S, W, X, Y) score 0.3 and stay in it. Water and unmapped areas never go to review for a missing age.
 - [ ] Existing DBs: `psql "$CONNECTION_STRING" -f ngmdb/migrations/014_harmonize_map_unit.sql` (fresh DBs get it from `schema.sql`)
 - [ ] `uv run python ngmdb/harmonize_units.py run` runs the rules only, on rows not yet harmonised. Use `--redo` to recompute everything except `manual` values, or `--dry-run` to write nothing.
-- [ ] `uv run python ngmdb/harmonize_units.py report`. Acceptance: `gems_passthrough.rate` ≥ 0.95. `gems_values_not_in_vocab` and `top_unparsed_age_text` show what to add to the crosswalk and the time vocab.
+- [ ] `uv run python ngmdb/harmonize_units.py report`. Acceptance: `gems_passthrough.rate` ≥ 0.95. `gems_values_not_in_vocab` and `top_unparsed_age_text` show what to add to the crosswalk and the time vocab (`top_unparsed_age_text` counts age fields whose age came from a fallback too).
+- [ ] After changing the rules or vocabularies: `run --redo` (rules only; keeps `llm` and `manual` values) to recompute and refresh the review queue.
 - [ ] Optional: `run --redo --llm` classifies units the rules leave below 0.7 with Claude (`claude-opus-5-5`, effort `low`), one call per low-confidence unit; try `--dataset-id` or `--limit` first. Two backends:
   - `--llm-backend api` (default): the Messages API, billed per token. Needs `ANTHROPIC_API_KEY` or `ant auth login`.
   - `--llm-backend claude-code`: one headless `claude -p` run per unit on Claude Code's login, so a Pro or Max plan covers it and its usage limits apply. About 3 s per unit. The run output's `llm_api_equivalent_usd` is what the same calls would have cost on the API.
