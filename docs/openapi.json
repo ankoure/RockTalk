@@ -1,0 +1,1414 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "NGMDB bbox report",
+    "description": "Geologic map data from the USGS National Geologic Map Database and state\ngeological surveys: the map polygons in a bounding box, and full-text search\nover map unit descriptions.\n\nCoordinates are EPSG:4326 longitude/latitude in degrees, and geometries are\nGeoJSON. Every endpoint except `/healthz` needs an API key in the\n`X-API-Key` header.\n",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/report": {
+      "get": {
+        "tags": [
+          "report"
+        ],
+        "summary": "Map features in a bounding box",
+        "description": "Every feature, with its attributes and geometry, from each ingested\ndataset that has features intersecting the box.\n\nResponses carry full geometry and can run to tens of megabytes, so the\nserver caps the box's area (1,000 km² by default) and answers a 400\nabove it.",
+        "operationId": "report",
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "minx",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "description": "West edge, -180 to 180",
+              "title": "Minx"
+            },
+            "description": "West edge, -180 to 180"
+          },
+          {
+            "name": "miny",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "description": "South edge, -90 to 90",
+              "title": "Miny"
+            },
+            "description": "South edge, -90 to 90"
+          },
+          {
+            "name": "maxx",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "description": "East edge; greater than minx",
+              "title": "Maxx"
+            },
+            "description": "East edge; greater than minx"
+          },
+          {
+            "name": "maxy",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "description": "North edge; greater than miny",
+              "title": "Maxy"
+            },
+            "description": "North edge; greater than miny"
+          },
+          {
+            "name": "classification",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "surficial",
+                    "bedrock",
+                    "mixed",
+                    "other"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only datasets mapped as this kind of geology",
+              "title": "Classification"
+            },
+            "description": "Only datasets mapped as this kind of geology"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Report"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid bounding box, or one larger than the server's area cap",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/units": {
+      "get": {
+        "tags": [
+          "units"
+        ],
+        "summary": "Search map unit descriptions",
+        "description": "Units whose descriptions match `q`, most relevant first. Only units\nfrom ingested datasets are searched, and only the most trusted\ndescription of each. With a bbox, only datasets whose extent overlaps\nit.",
+        "operationId": "search_units",
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "Search terms in web-search syntax: words, \"quoted phrases\", `or`, and `-word` to exclude. English stemming applies.",
+              "examples": [
+                "glacial till"
+              ],
+              "title": "Q"
+            },
+            "description": "Search terms in web-search syntax: words, \"quoted phrases\", `or`, and `-word` to exclude. English stemming applies."
+          },
+          {
+            "name": "bbox",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Bounding box as `minx,miny,maxx,maxy`. Instead of `bbox`, you can give `minx`, `miny`, `maxx` and `maxy` separately.",
+              "examples": [
+                "-112,33,-111,34"
+              ],
+              "title": "Bbox"
+            },
+            "description": "Bounding box as `minx,miny,maxx,maxy`. Instead of `bbox`, you can give `minx`, `miny`, `maxx` and `maxy` separately."
+          },
+          {
+            "name": "minx",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Minx"
+            }
+          },
+          {
+            "name": "miny",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Miny"
+            }
+          },
+          {
+            "name": "maxx",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Maxx"
+            }
+          },
+          {
+            "name": "maxy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Maxy"
+            }
+          },
+          {
+            "name": "geomaterial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Case-insensitive substring of the GeMS GeoMaterial",
+              "title": "Geomaterial"
+            },
+            "description": "Case-insensitive substring of the GeMS GeoMaterial"
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "gems_dmu",
+                  "lookup_table",
+                  "attribute",
+                  "fgdc_metadata",
+                  "pdf_text",
+                  "pdf_ocr",
+                  "llm_extracted",
+                  "manual"
+                ],
+                "type": "string"
+              },
+              "description": "Only descriptions from these sources. Repeat the parameter for several.",
+              "default": [],
+              "title": "Source"
+            },
+            "description": "Only descriptions from these sources. Repeat the parameter for several."
+          },
+          {
+            "name": "min_confidence",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "maximum": 1,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Drop machine-extracted descriptions below this confidence. Curated descriptions always pass.",
+              "title": "Min Confidence"
+            },
+            "description": "Drop machine-extracted descriptions below this confidence. Curated descriptions always pass."
+          },
+          {
+            "name": "fuzzy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Also match unit names by trigram similarity, which tolerates typos",
+              "default": false,
+              "title": "Fuzzy"
+            },
+            "description": "Also match unit names by trigram similarity, which tolerates typos"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnitSearchResults"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid bounding box",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/units/{unit_id}/features": {
+      "get": {
+        "tags": [
+          "units"
+        ],
+        "summary": "A map unit's polygons",
+        "description": "The features of one map unit as a GeoJSON FeatureCollection, from the\nunit's own dataset. `truncated` says whether `limit` cut them short.",
+        "operationId": "unit_features",
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "unit_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "A unit `id` from `/units`",
+              "format": "uuid",
+              "title": "Unit Id"
+            },
+            "description": "A unit `id` from `/units`"
+          },
+          {
+            "name": "bbox",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Bounding box as `minx,miny,maxx,maxy`. Instead of `bbox`, you can give `minx`, `miny`, `maxx` and `maxy` separately.",
+              "title": "Bbox"
+            },
+            "description": "Bounding box as `minx,miny,maxx,maxy`. Instead of `bbox`, you can give `minx`, `miny`, `maxx` and `maxy` separately."
+          },
+          {
+            "name": "minx",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Minx"
+            }
+          },
+          {
+            "name": "miny",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Miny"
+            }
+          },
+          {
+            "name": "maxx",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Maxx"
+            }
+          },
+          {
+            "name": "maxy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Maxy"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50000,
+              "minimum": 1,
+              "default": 5000,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnitFeatureCollection"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid bounding box",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such unit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The unit's dataset has no features, or no way to tell their units apart",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/healthz": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Liveness check",
+        "description": "Answers as soon as the app is up, without touching the database.\nNeeds no API key.",
+        "operationId": "healthz",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "DatasetInfo": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "authors": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Authors"
+          },
+          "publisher": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publisher"
+          },
+          "series": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series"
+          },
+          "publication_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publication Date",
+            "description": "As the source gives it: usually a year, sometimes a full date or free text"
+          },
+          "map_scale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Map Scale",
+            "description": "As the source gives it, e.g. `1:24,000`"
+          },
+          "classification": {
+            "type": "string",
+            "enum": [
+              "surficial",
+              "bedrock",
+              "mixed",
+              "other"
+            ],
+            "title": "Classification"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url",
+            "description": "The publication's page at its publisher"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "authors",
+          "publisher",
+          "series",
+          "publication_date",
+          "map_scale",
+          "classification",
+          "source_url"
+        ],
+        "title": "DatasetInfo",
+        "description": "A published map: one row of the dataset catalog."
+      },
+      "Error": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "Error",
+        "description": "What every 4xx except 422 returns."
+      },
+      "Geometry": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "Point",
+              "MultiPoint",
+              "LineString",
+              "MultiLineString",
+              "Polygon",
+              "MultiPolygon",
+              "GeometryCollection"
+            ]
+          },
+          "coordinates": {
+            "items": {},
+            "type": "array"
+          },
+          "geometries": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "title": "Geometry",
+        "description": "A GeoJSON geometry (RFC 7946) in EPSG:4326 lon/lat, as DuckDB's\nST_AsGeoJSON writes it. Map unit features are Polygons or MultiPolygons."
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "Health": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "title": "Health"
+      },
+      "Report": {
+        "properties": {
+          "bbox": {
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array",
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Bbox",
+            "description": "minx, miny, maxx, maxy in EPSG:4326 degrees"
+          },
+          "datasets": {
+            "items": {
+              "$ref": "#/components/schemas/ReportDataset"
+            },
+            "type": "array",
+            "title": "Datasets",
+            "description": "Datasets with at least one feature in the bbox. Order is not significant."
+          }
+        },
+        "type": "object",
+        "required": [
+          "bbox",
+          "datasets"
+        ],
+        "title": "Report"
+      },
+      "ReportDataset": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "authors": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Authors"
+          },
+          "publisher": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publisher"
+          },
+          "series": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series"
+          },
+          "publication_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publication Date",
+            "description": "As the source gives it: usually a year, sometimes a full date or free text"
+          },
+          "map_scale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Map Scale",
+            "description": "As the source gives it, e.g. `1:24,000`"
+          },
+          "classification": {
+            "type": "string",
+            "enum": [
+              "surficial",
+              "bedrock",
+              "mixed",
+              "other"
+            ],
+            "title": "Classification"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url",
+            "description": "The publication's page at its publisher"
+          },
+          "unit_column": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Column",
+            "description": "The attribute in `attrs` that holds each feature's map unit code"
+          },
+          "feature_count_in_bbox": {
+            "type": "integer",
+            "title": "Feature Count In Bbox"
+          },
+          "features": {
+            "items": {
+              "$ref": "#/components/schemas/ReportFeature"
+            },
+            "type": "array",
+            "title": "Features"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "authors",
+          "publisher",
+          "series",
+          "publication_date",
+          "map_scale",
+          "classification",
+          "source_url",
+          "unit_column",
+          "feature_count_in_bbox",
+          "features"
+        ],
+        "title": "ReportDataset"
+      },
+      "ReportFeature": {
+        "properties": {
+          "unit_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Label",
+            "description": "The feature's map unit code: `attrs[unit_column]`. Null when the dataset has no `unit_column`."
+          },
+          "source_layer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Layer",
+            "description": "Layer the feature came from in the source data"
+          },
+          "attrs": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Attrs",
+            "description": "The feature's attributes, as the source data has them"
+          },
+          "geometry": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Geometry"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "unit_label",
+          "source_layer",
+          "attrs",
+          "geometry"
+        ],
+        "title": "ReportFeature"
+      },
+      "Unit": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "unit_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Code",
+            "description": "The unit's code exactly as the source gives it, e.g. `Qal?`"
+          },
+          "unit_code_norm": {
+            "type": "string",
+            "title": "Unit Code Norm",
+            "description": "Normalised code: the key that joins the unit to its features"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "full_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Name"
+          },
+          "age": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age",
+            "description": "Age as the source states it"
+          },
+          "geomaterial": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Geomaterial",
+            "description": "GeMS GeoMaterial, where known"
+          },
+          "rank": {
+            "type": "number",
+            "title": "Rank",
+            "description": "Relevance score; results are sorted by it, highest first"
+          },
+          "snippet_html": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snippet Html",
+            "description": "Up to two fragments of the description around the matched terms, HTML-escaped, with matches wrapped in `<mark>`"
+          },
+          "description_source": {
+            "type": "string",
+            "enum": [
+              "gems_dmu",
+              "lookup_table",
+              "attribute",
+              "fgdc_metadata",
+              "pdf_text",
+              "pdf_ocr",
+              "llm_extracted",
+              "manual"
+            ],
+            "title": "Description Source",
+            "description": "Where the description came from. When a unit has several, only the most trusted one is searched."
+          },
+          "extraction_confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extraction Confidence",
+            "description": "0 to 1, for machine-extracted descriptions. Null for curated sources."
+          },
+          "has_features": {
+            "type": "boolean",
+            "title": "Has Features",
+            "description": "Whether `/units/{unit_id}/features` can return this unit's polygons"
+          },
+          "dataset": {
+            "$ref": "#/components/schemas/DatasetInfo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "unit_code",
+          "unit_code_norm",
+          "name",
+          "full_name",
+          "age",
+          "geomaterial",
+          "rank",
+          "snippet_html",
+          "description_source",
+          "extraction_confidence",
+          "has_features",
+          "dataset"
+        ],
+        "title": "Unit",
+        "description": "A map unit from a dataset's description of map units, with the best\ndescription available for it."
+      },
+      "UnitFeature": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "Feature",
+            "title": "Type"
+          },
+          "geometry": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Geometry"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "properties": {
+            "$ref": "#/components/schemas/UnitFeatureProperties"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "geometry",
+          "properties"
+        ],
+        "title": "UnitFeature"
+      },
+      "UnitFeatureCollection": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "FeatureCollection",
+            "title": "Type"
+          },
+          "unit_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Unit Id"
+          },
+          "dataset_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Dataset Id"
+          },
+          "unit_code": {
+            "type": "string",
+            "title": "Unit Code"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated",
+            "description": "True when `limit` cut the features short"
+          },
+          "features": {
+            "items": {
+              "$ref": "#/components/schemas/UnitFeature"
+            },
+            "type": "array",
+            "title": "Features"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "unit_id",
+          "dataset_id",
+          "unit_code",
+          "truncated",
+          "features"
+        ],
+        "title": "UnitFeatureCollection",
+        "description": "A GeoJSON FeatureCollection, with the unit's ids as foreign members."
+      },
+      "UnitFeatureProperties": {
+        "properties": {
+          "unit_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Unit Id"
+          },
+          "dataset_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Dataset Id"
+          },
+          "unit_code": {
+            "type": "string",
+            "title": "Unit Code"
+          },
+          "source_layer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Layer"
+          },
+          "attrs": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Attrs",
+            "description": "The feature's attributes, as the source data has them"
+          }
+        },
+        "type": "object",
+        "required": [
+          "unit_id",
+          "dataset_id",
+          "unit_code",
+          "source_layer",
+          "attrs"
+        ],
+        "title": "UnitFeatureProperties"
+      },
+      "UnitSearchResults": {
+        "properties": {
+          "q": {
+            "type": "string",
+            "title": "Q"
+          },
+          "bbox": {
+            "anyOf": [
+              {
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array",
+                "maxItems": 4,
+                "minItems": 4,
+                "description": "minx, miny, maxx, maxy in EPSG:4326 degrees"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bbox"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          },
+          "units": {
+            "items": {
+              "$ref": "#/components/schemas/Unit"
+            },
+            "type": "array",
+            "title": "Units"
+          }
+        },
+        "type": "object",
+        "required": [
+          "q",
+          "bbox",
+          "limit",
+          "offset",
+          "units"
+        ],
+        "title": "UnitSearchResults"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    },
+    "securitySchemes": {
+      "APIKeyHeader": {
+        "type": "apiKey",
+        "description": "A key from `ngmdb/api_keys.py create`",
+        "in": "header",
+        "name": "X-API-Key"
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "report",
+      "description": "Map features in a bounding box"
+    },
+    {
+      "name": "units",
+      "description": "Search map unit descriptions, and fetch a unit's polygons"
+    },
+    {
+      "name": "coverage",
+      "description": "How well feature unit codes join to map units (#7)"
+    },
+    {
+      "name": "health"
+    }
+  ]
+}
