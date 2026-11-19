@@ -71,6 +71,16 @@ def test_shared_direct_file_still_resolves(generic):
     assert generic == []
 
 
+def test_ngmdb_gems_download_is_recorded_as_blocked(generic):
+    # SCGS OFR-269 (#31): the fact page's GeMS button, parsed into a link.
+    url = "https://ngmdb.usgs.gov/ngm-bin/gems_download.pl?id=2864&pid=117524"
+    out = resolve_links.resolve_page(url, 1)
+    assert generic == []
+    [c] = out.candidates
+    assert (c.url, c.status, c.resolver) == (url, "skipped", "unobtainable")
+    assert c.reason.startswith("blocked: NGMDB GeMS download sits behind a Cloudflare Turnstile")
+
+
 def test_login_wall_wins_over_shared(generic):
     out = resolve_links.resolve_page("https://floridadep.gov/user/login?destination=node/4192", 67)
     assert out.status == "login_required" and generic == []
