@@ -17,6 +17,10 @@ terraform {
       source  = "hashicorp/random"
       version = "~> 3.6"
     }
+    dns = {
+      source  = "hashicorp/dns"
+      version = "~> 3.4"
+    }
   }
   # State is local (terraform.tfstate, gitignored), as in the rail-archiver
   # repo. It holds the API's generated database password, so keep it private.

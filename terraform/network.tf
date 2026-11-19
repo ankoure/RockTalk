@@ -69,10 +69,28 @@ data "aws_route53_zone" "api" {
   private_zone = false
 }
 
+# The nameservers public DNS has for the zone, to check that Route 53 is the
+# one answering: a hosted zone can exist while the domain is served elsewhere.
+data "dns_ns_record_set" "api_zone" {
+  host = var.route53_zone
+}
+
+locals {
+  public_nameservers  = toset([for n in data.dns_ns_record_set.api_zone.nameservers : lower(trimsuffix(n, "."))])
+  route53_nameservers = toset([for n in data.aws_route53_zone.api.name_servers : lower(trimsuffix(n, "."))])
+}
+
 resource "aws_route53_record" "api" {
   zone_id = data.aws_route53_zone.api.zone_id
   name    = var.domain_name
   type    = "A"
   ttl     = 300
   records = [aws_eip.api.public_ip]
+
+  lifecycle {
+    precondition {
+      condition     = length(setintersection(local.public_nameservers, local.route53_nameservers)) > 0
+      error_message = "${var.route53_zone} is delegated to ${join(", ", sort(local.public_nameservers))}, not this Route 53 zone, so a record here would be ignored. Pick a route53_zone that Route 53 serves, or create the record where the domain's DNS lives."
+    }
+  }
 }
