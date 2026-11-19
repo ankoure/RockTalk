@@ -651,3 +651,124 @@ def test_sample_archives(fname, family, dmu_rows):
     assert all(ds.normalize_name(u["source_locator"]["table"]).endswith("descriptionofmapunits")
                for u in res.units)
     assert [u["source_locator"]["row"] for u in res.units] == list(range(len(res.units)))
+
+
+# ---------------------------------------------------------------------------
+# Maryland GS (#40): template folders, unit column, gdb lookup tables
+# ---------------------------------------------------------------------------
+
+def _mgs_polys(abbrevs, names, x0=X0):
+    """MapUnitPolys as Maryland GS's 2013-2014 gdbs (ESRI Geologic Mapping
+    Template) hold them: the code in MapUnitAbbrev, the name in MapUnit."""
+    return _polys(len(abbrevs), x0=x0, MapUnitAbbrev=abbrevs, MapUnit=names,
+                  Label=[a.replace("C", "_", 1) if a.startswith("C") else a for a in abbrevs])
+
+
+MASON = [("Orr", "Rockdale Run Formation"), ("Oc", "Chambersburg Formation"),
+         ("Ccu", "Conococheague Formation, upper member")]
+
+
+def _mason_gdb(path, dmu_rows=None):
+    abbrevs, names = zip(*MASON)
+    dmu = pd.DataFrame(dmu_rows if dmu_rows is not None else [
+        {"MapUnit": a, "Name": n, "Description": f"{n}: limestone and dolomite."}
+        for a, n in MASON])
+    return _gdb(path, {
+        "MapUnitPolys": _mgs_polys(list(abbrevs), list(names)),
+        "DescriptionOfMapUnits": dmu,
+        "StandardLithology": pd.DataFrame({"MapUnit": ["Orr"], "Lithology": ["limestone"]}),
+    })
+
+
+def test_template_and_example_folders_are_skipped(tmp_path):
+    # CL_HE_2014_1.zip ships ESRI's Geologic Mapping Template; its Mount Baker
+    # example (Washington State, more polygons) won over the quad's own gdb.
+    root = tmp_path / "CL_HE_2014_1" / "ArcGIS_Files"
+    (root / "database").mkdir(parents=True)
+    _mason_gdb(root / "database" / "ClearSpringGeo.gdb")
+    ex = root / "documentation" / "ESRI_Geology_Template" / "ESRI_Geologic_Mapping_Template_1.2"
+    (ex / "MountBakerExample").mkdir(parents=True)
+    _gdb(ex / "MountBakerExample" / "MountBaker.gdb", {
+        "MapUnitPolys": _polys(50),
+        "DescriptionOfMapUnits": _dmu(),
+        "StandardLithology": pd.DataFrame({"MapUnit": ["Qal"], "Lithology": ["sand"]}),
+    })
+    pyogrio.write_dataframe(_polys(60), ex / "MountBakerExample" / "mb_geology.shp")
+    groups = ds.inventory(tmp_path)
+    assert [g.path.name for g in groups] == ["ClearSpringGeo.gdb"]
+    # A data container that is itself named '..._template.gdb' is kept.
+    _gdb(tmp_path / "mgs_esri_gmln_template.gdb", {"Geology_poly": _polys(2)})
+    assert "mgs_esri_gmln_template.gdb" in {g.path.name for g in ds.inventory(tmp_path)}
+
+
+def test_unit_column_follows_the_dmu_codes(tmp_path):
+    res = ing.ingest_local([_mason_gdb(tmp_path / "MasonDixonGeology.gdb")])
+    assert res.selection.family.name == "ncgmp09"
+    assert res.unit_column == "MapUnitAbbrev"  # MapUnit holds the names
+    cov = ing.local_coverage(res)
+    assert cov["codes_in_features"] == 3 and cov["codes_with_description"] == 3
+
+
+def test_family_unit_column_kept_when_it_matches(tmp_path):
+    _gdb(tmp_path / "q.gdb", {
+        "MapUnitPolys": _polys(2, MapUnit=["Qal", "Qc"], MapUnitAbbrev=["x", "y"]),
+        "DescriptionOfMapUnits": _dmu(),
+        "StandardLithology": pd.DataFrame({"MapUnit": ["Qal"], "Lithology": ["sand"]}),
+    })
+    assert ing.ingest_local([tmp_path / "q.gdb"]).unit_column == "MapUnit"
+
+
+def test_empty_dmu_lets_a_sidecar_pick_the_unit_column(tmp_path):
+    # Western Maryland (2013): an empty DescriptionOfMapUnits, names in
+    # MapUnit, GeoAge codes in MapUnitAbbrev ('*a' = IPa), and a lookup sheet
+    # keyed by code. The name-keyed join missed 3 of 27 units on spelling
+    # ('Keefer Formation' vs 'Keefer Sandstone').
+    root = tmp_path / "WesternMD"
+    (root / "Documents").mkdir(parents=True)
+    _gdb(root / "WesternMDGeology.gdb", {
+        "MapUnitPolys": _polys(3, MapUnitAbbrev=["*a", "Sk", "Dh"],
+                               MapUnit=["Allegheny Formation", "Keefer Formation",
+                                        "Hampshire Formation"]),
+        "DescriptionOfMapUnits": pd.DataFrame(
+            [{"MapUnit": None, "Name": "BEDROCK", "ParagraphStyle": "DMUHeading1"}]),
+        "StandardLithology": pd.DataFrame({"MapUnit": ["Sk"], "Lithology": ["sandstone"]}),
+    })
+    (root / "Documents" / "units.csv").write_text(
+        "Label,Map_Unit,Description\n"
+        "IPa,Allegheny Formation,Cyclic sandstone shale and coal.\n"
+        "Sk,Keefer Sandstone,Fine to medium grained quartz sandstone.\n"
+        "Dh,Hampshire Formation,Red sandstone siltstone and shale.\n"
+        "Swc,Wills Creek Formation,Shale and dolomite.\n")
+    res = ing.ingest_local([root])
+    assert res.unit_column == "MapUnitAbbrev"
+    [sc] = res.sidecars
+    assert sc.unit_column == "MapUnitAbbrev" and sc.coverage == 1.0
+    cov = ing.local_coverage(res)
+    assert cov["codes_in_features"] == 3 and cov["codes_with_description"] == 3
+
+
+def test_gdb_table_is_a_lookup_sidecar(tmp_path):
+    # Accident-McHenry: no family; the DMU is a gdb table with its own name.
+    _gdb(tmp_path / "Accident-McHenry.gdb", {
+        "QuaternaryPoly": _polys(4, formation=["Qal", "Qc", "Qs", "Qcl"]),
+        "AccidentMcHenryDMU": pd.DataFrame({
+            "MapUnit": ["Qal", "Qs", "Qc", "Pa"],
+            "Name": ["Alluvium", "Swamp", "Colluvium/Landslide", "Allegheny Formation"],
+            "description": ["Pebbles, cobbles and boulders.", "Organic-rich muck.",
+                            "Unsorted diamicton.", "Shale, sandstone and coal."],
+            "age": ["Quaternary"] * 3 + ["Pennsylvanian"],
+        }),
+        # GeMS tables that never describe units are not candidates, even
+        # when their keys happen to cover the codes better.
+        "Glossary": pd.DataFrame({
+            "Term": ["Qal", "Qc", "Qs", "Qcl"],
+            "Definition": ["A term defined at length for the glossary of this map."] * 4,
+        }),
+    })
+    res = ing.ingest_local([tmp_path / "Accident-McHenry.gdb"])
+    assert res.selection.family is None and res.unit_column == "formation"
+    [sc] = res.sidecars
+    assert sc.kind == "table" and sc.coverage == 0.75  # Qcl isn't in the DMU
+    qal = next(u for u in sc.units if u["unit_code_norm"] == "Qal")
+    assert qal["name"] == "Alluvium" and qal["age_text"] == "Quaternary"
+    assert qal["source_locator"]["table"] == "AccidentMcHenryDMU"

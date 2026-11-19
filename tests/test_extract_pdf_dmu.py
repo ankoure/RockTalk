@@ -203,6 +203,17 @@ def test_geoage_span_mapping():
     assert X._span_text({"text": "^", "font": "ArialMT"}, X.GEOAGE_GLYPHS) == "^"
 
 
+def test_maryland_ages_font_maps_cambrian():
+    # MGS geologic text (#40): '[\h]' and '_cm' in AAAGESLight are Ch and Ccm.
+    assert X._span_text({"text": "\\h", "font": "AAAGESLight"}, X.GEOAGE_GLYPHS) == "Ch"
+    assert X._span_text({"text": "_cm", "font": "AAAGESLight"}, X.GEOAGE_GLYPHS) == "Ccm"
+    assert X._span_text({"text": "\\h", "font": "TimesNewRoman"}, X.GEOAGE_GLYPHS) == "\\h"
+    pdf = Path(__file__).parent / "fixtures" / "mgs" / "middl_gtext.pdf"
+    with X.pymupdf.open(pdf) as doc:
+        rows = X.read_rows(doc, X.GEOAGE_GLYPHS)
+    assert any(r.text == "[Ch]" for r in rows) and not any("\\" in r.text for r in rows)
+
+
 @pytest.mark.parametrize("text,code,name", [
     ("ALLUVIUM⎯Reddish brown clay", None, "ALLUVIUM"),
     ("edp  Parabolic dunes⎯U-shaped in plan view", "edp", "Parabolic dunes"),
