@@ -33,6 +33,7 @@ Run:
     uv run python rocktalk/ingest_features.py --shard 0/8      # one of 8 parallel workers
     uv run python rocktalk/ingest_features.py --local a.zip    # dry run, no DB/S3
     uv run python rocktalk/ingest_features.py --timeout 900    # per-dataset budget (s)
+    uv run python rocktalk/ingest_features.py --ngmdb-id 114024 118898  # these records only
 
 Each dataset's inventory and reads run in a child process with a time budget
 (--timeout, default 10 min). One that runs past it fails with
@@ -773,7 +774,8 @@ def find_sidecars(gdf, sel: Selection, units: list[dict], unit_column: str | Non
 
 def process_one(engine, s3, bucket, with_contacts: bool = False,
                 shard: tuple[int, int] | None = None,
-                timeout: float | None = DEFAULT_TIMEOUT_S) -> bool:
+                timeout: float | None = DEFAULT_TIMEOUT_S,
+                ngmdb_ids: list[int] | None = None) -> bool:
     # The claim commits straight away and leaves status='pending', so SKIP
     # LOCKED does not keep two workers off the same row while it is being
     # processed. Parallel workers must each take a disjoint --shard instead.
@@ -781,6 +783,10 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
     if shard is not None:
         shard_sql = "AND mod(abs(hashtext(id::text)::bigint), :shard_n) = :shard_k"
         params = {"shard_k": shard[0], "shard_n": shard[1]}
+    if ngmdb_ids:
+        shard_sql += " AND source_url = ANY(:seed_urls)"
+        params["seed_urls"] = [f"https://ngmdb.usgs.gov/Prodesc/proddesc_{i}.htm"
+                               for i in ngmdb_ids]
     with engine.begin() as conn:
         row = conn.execute(text(f"""
             SELECT id, source_page_id, attempts
@@ -970,6 +976,8 @@ def main():
                     help="time budget per dataset for reading its files; past it the "
                          "dataset fails with 'timeout: ...' (0 = no budget; default "
                          "%(default)g)")
+    ap.add_argument("--ngmdb-id", type=int, nargs="+", metavar="ID",
+                    help="only the datasets of these NGMDB records")
     args = ap.parse_args()
 
     if args.local:
@@ -989,7 +997,7 @@ def main():
 
     processed = 0
     while process_one(engine, s3, bucket, with_contacts=args.with_contacts,
-                      shard=args.shard, timeout=args.timeout):
+                      shard=args.shard, timeout=args.timeout, ngmdb_ids=args.ngmdb_id):
         processed += 1
     log.info("done. processed=%d shard=%s", processed,
              "/".join(map(str, args.shard)) if args.shard else None)
