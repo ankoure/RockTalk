@@ -1066,3 +1066,52 @@ def test_gdb_table_is_a_lookup_sidecar(tmp_path):
     qal = next(u for u in sc.units if u["unit_code_norm"] == "Qal")
     assert qal["name"] == "Alluvium" and qal["age_text"] == "Quaternary"
     assert qal["source_locator"]["table"] == "AccidentMcHenryDMU"
+
+
+def test_read_layer_closes_unclosed_rings(tmp_path):
+    # GDAL accepts a ring that doesn't close, GEOS refuses to build it; it
+    # used to fail the whole dataset (AZGS Vulture Mountains Plate 2, #15).
+    path = tmp_path / "units.geojson"
+    path.write_text(json.dumps({
+        "type": "FeatureCollection",
+        "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:OGC:1.3:CRS84"}},
+        "features": [
+            {"type": "Feature", "properties": {"MapUnit": "Qa"},
+             "geometry": {"type": "Polygon", "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 1]]]}},
+            {"type": "Feature", "properties": {"MapUnit": "Tb"},
+             "geometry": {"type": "Polygon",
+                          "coordinates": [[[2, 0], [3, 0], [3, 1], [2, 1], [2, 0]]]}},
+        ],
+    }))
+    layer = ds.Layer(path=path, layer=None, name="units", geom_type="Polygon")
+    gdf, _ = ing.read_layer(layer, tmp_path)
+    assert list(gdf["MapUnit"]) == ["Qa", "Tb"]
+    assert gdf.geometry.notna().all() and gdf.geometry.is_valid.all()
+    assert gdf.geometry.iloc[0].equals(box(0, 0, 1, 1))
+
+
+def _unopenable_gpkg(path):
+    # AZGS CasaGrande.gpkg: a SQLite file GDAL reports as "not recognized".
+    path.write_bytes(b"SQLite format 3\x00" + bytes(4080))
+    with pytest.raises(pyogrio.errors.DataSourceError):
+        pyogrio.list_layers(path)
+    return path
+
+
+def test_unopenable_file_ref_does_not_sink_the_others(tmp_path):
+    # Casa Grande (#15) ships an empty gpkg next to the real gdb; the gpkg
+    # used to fail the whole dataset.
+    bad = _unopenable_gpkg(tmp_path / "CasaGrande.gpkg")
+    good = tmp_path / "pub"
+    good.mkdir()
+    gpd.GeoDataFrame({"MapUnit": ["Qa", "Tb"]}, geometry=[box(0, 0, 1, 1), box(1, 0, 2, 1)],
+                     crs="EPSG:4326").to_file(good / "geology.shp")
+    res = ing.ingest_local([bad, good])
+    assert res.selection.polygon.name == "geology"
+    assert len(res.features) == 2
+
+
+def test_lone_unopenable_file_ref_still_fails(tmp_path):
+    bad = _unopenable_gpkg(tmp_path / "CasaGrande.gpkg")
+    with pytest.raises(pyogrio.errors.DataSourceError):
+        ing.ingest_local([bad])

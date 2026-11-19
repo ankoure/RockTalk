@@ -24,6 +24,12 @@ Bundles we emit:
 (embargo, restricted, metadata-only) are skipped too. When nothing is
 left, `DSpaceItemUnavailable` is raised with a reason for the worker log.
 
+Requests go through the shared resolver session (`http.session()`), so
+they carry the crawler's User-Agent. repository.arizona.edu answers the
+default `python-requests/...` User-Agent with 403 Forbidden (#113). A
+401/403 from the API raises `triage.Unresolvable` (`login_required` /
+`blocked`), so a refusal isn't mistaken for an empty item (`no_files`).
+
 Each candidate URL is the bitstream's `/content` link. It has no file
 extension, and DSpace streams it chunked (no Content-Length), but it sends
 `Content-Disposition: attachment; filename="..."`, which the download
@@ -37,10 +43,10 @@ be resolved without first following the redirect to the (403) UI page.
 import re
 from urllib.parse import parse_qsl, unquote, urlencode, urlparse
 
-import requests
-
 from rocktalk.resolvers.base import FileCandidate, Resolver
 from rocktalk.resolvers.direct_file import _FILE_EXTENSIONS
+from rocktalk.resolvers.http import session
+from rocktalk.triage import Outcome, Unresolvable, classify_http
 
 
 # host -> REST API root.
@@ -130,18 +136,33 @@ class DSpace7Resolver(Resolver):
     def matches(self, url: str) -> bool:
         return parse_target(url) is not None
 
-    def _get_json(self, url):
-        r = requests.get(url, timeout=_TIMEOUT, headers={"Accept": "application/json"})
-        if r.status_code in (401, 403, 404):
+    def _get_json(self, url, what):
+        """JSON body of `url`, or (None, 404) when it doesn't exist.
+
+        `what` names the request in the reason of a refusal
+        ("handle 10150/630944: item lookup").
+        """
+        r = session().get(url, timeout=_TIMEOUT, headers={"Accept": "application/json"})
+        if r.status_code == 404:
             return None, r.status_code
+        if r.status_code in (401, 403):
+            # A refusal says nothing about whether the item has files.
+            outcome = classify_http(url, r.status_code, r.headers, r.content)
+            raise Unresolvable(Outcome(
+                outcome.status,
+                f"{what}: {outcome.reason}",
+                r.status_code,
+                url,
+            ))
         r.raise_for_status()
         return r.json(), r.status_code
 
     def _item(self, api, kind, value):
+        what = f"{kind} {value}: item lookup"
         if kind == "handle":
-            data, status = self._get_json(f"{api}/pid/find?id=hdl:{value}")
+            data, status = self._get_json(f"{api}/pid/find?id=hdl:{value}", what)
         else:
-            data, status = self._get_json(f"{api}/core/items/{value}")
+            data, status = self._get_json(f"{api}/core/items/{value}", what)
         if data is None:
             raise DSpaceItemUnavailable(f"{kind} {value}: item lookup HTTP {status}")
         if data.get("type") != "item":
@@ -153,7 +174,7 @@ class DSpace7Resolver(Resolver):
     def _pages(self, url, key):
         """Yield `_embedded[key]` entries across every page of a list."""
         while url:
-            data, status = self._get_json(url)
+            data, status = self._get_json(url, f"list {key}")
             if data is None:
                 raise DSpaceItemUnavailable(f"list {url}: HTTP {status}")
             yield from data.get("_embedded", {}).get(key, [])
