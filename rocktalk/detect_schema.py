@@ -222,6 +222,9 @@ class Family:
 
 _MUP = named("mapunitpolys")
 _DMU = named("descriptionofmapunits")
+# normalize_name drops spaces, so 'Ashland Surface Geology' arrives as
+# 'ashlandsurfacegeology': the prefix need not end in '_'.
+_LGS_SURFACE_GEOLOGY = re.compile(r"^(?P<prefix>.+?)?surface_?geology(?:_z\d+)?$")
 
 # Order matters: the first family whose signature matches wins.
 FAMILIES: tuple[Family, ...] = (
@@ -301,6 +304,22 @@ FAMILIES: tuple[Family, ...] = (
             "name": "MapUnitNam",
             "age_text": "MapUnitA_*",
             "description": "MapUnitDes",   # capped at 254 in the shapefile
+        },
+    ),
+    # Louisiana GS 24k quads: <Quad>_Surface_Geology[_z16].shp (some with
+    # spaces), a GeMS-like shapefile export carrying the unit text (#22).
+    Family(
+        name="lgs",
+        requires=(_LGS_SURFACE_GEOLOGY,),
+        polygon=_LGS_SURFACE_GEOLOGY,
+        polygon_columns=("Descr",),
+        unit_column="MapUnit",
+        attribute_columns={
+            "unit_code": "MapUnit",
+            "name": "Name",
+            "full_name": "FullName",
+            "age_text": "Age",
+            "description": "Descr",        # capped at 254 in the shapefile
         },
     ),
     # South Dakota GS: <Quad>_Geology.
