@@ -156,6 +156,13 @@ parquet and map units, with tippecanoe, and `--upload` puts it at
 needs tippecanoe, a few CPU cores and tens of GB of scratch disk), not on the
 box. Runtime and size are in `docs/next_steps.md`.
 
+```sh
+uv run python rocktalk/build_tiles.py --cache-dir ~/.cache/rocktalk-parquet --upload
+```
+
+`--cache-dir` keeps the downloaded parquets between builds, so a rebuild
+fetches only the datasets whose parquet ETag changed.
+
 The bucket stays private. `GET /tiles/features.pmtiles` answers the HTTP
 range requests MapLibre's pmtiles protocol makes, one S3 range read each,
 and wants the API key like every data endpoint; the map page sends it. Caddy
@@ -295,4 +302,4 @@ QEMU build.
 - **Per-key usage.** The access log doesn't record which key made a request, and keys have no quotas.
 - **Rate limiting.** Stock Caddy has none (it needs the `caddy-ratelimit` plugin and a custom build), so the bbox cap is the only guard on load.
 - **Faster builds.** The arm64 image builds under QEMU on an x86 runner, as rail-archiver's does; an arm64 runner would be faster.
-- **Tile builds are manual.** Nothing rebuilds `features.pmtiles` after an ingest batch or a harmonize run; run `rocktalk/build_tiles.py --upload` by hand.
+- **Tile builds are manual.** Nothing rebuilds `features.pmtiles` after an ingest batch or a harmonize run; run `rocktalk/build_tiles.py --cache-dir ~/.cache/rocktalk-parquet --upload` by hand.
