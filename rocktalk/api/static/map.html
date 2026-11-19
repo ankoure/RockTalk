@@ -328,16 +328,19 @@
         attribution:'Geology: USGS NGMDB and state geological surveys' });
       const before = map.getLayer(BOX_LAYER) ? BOX_LAYER : undefined;
       map.addLayer({ id:L.outlineFill, type:'fill', source:GEO_SRC, 'source-layer':'datasets',
-        paint:{ 'fill-color':'#4a5a6b', 'fill-opacity':0.12 } }, before);
+        paint:{ 'fill-color':'#4a5a6b', 'fill-opacity':0.06 } }, before);
       map.addLayer({ id:L.outlineLine, type:'line', source:GEO_SRC, 'source-layer':'datasets',
         paint:{ 'line-color':'#4a5a6b', 'line-width':1.1 } }, before);
       // Where maps overlap, the most detailed (latest minzoom) draws on top.
       map.addLayer({ id:L.fill, type:'fill', source:GEO_SRC, 'source-layer':'geology',
         layout:{ 'fill-sort-key':['get', 'minzoom'] },
         paint:{ 'fill-color':PLAIN, 'fill-opacity':0.7 } }, before);
-      map.addLayer({ id:L.line, type:'line', source:GEO_SRC, 'source-layer':'geology', minzoom:11,
+      // Unit boundaries, faint at first: they give maps without harmonised
+      // units (drawn in one grey) their structure.
+      map.addLayer({ id:L.line, type:'line', source:GEO_SRC, 'source-layer':'geology', minzoom:9,
         layout:{ 'line-sort-key':['get', 'minzoom'] },
-        paint:{ 'line-color':'#333', 'line-opacity':0.25, 'line-width':0.5 } }, before);
+        paint:{ 'line-color':'#333', 'line-width':0.5,
+                'line-opacity':['interpolate', ['linear'], ['zoom'], 9, 0.1, 12, 0.3] } }, before);
       map.addLayer({ id:L.hitFill, type:'fill', source:GEO_SRC, 'source-layer':'geology',
         filter:['boolean', false], paint:{ 'fill-color':'#e67700', 'fill-opacity':0.6 } }, before);
       map.addLayer({ id:L.hitLine, type:'line', source:GEO_SRC, 'source-layer':'geology',
