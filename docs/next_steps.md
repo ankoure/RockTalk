@@ -74,8 +74,9 @@ All 69 FGS records have downloaded files via `match_fgs_catalog.py`. Only Map Se
 
 ## 5. Unit-column tagging (step 6)
 
+- [ ] `uv run python rocktalk/tag_unit_columns.py --dry-run --csv outcomes.csv` (auto / ambiguous / rejected / none counts, per publisher; writes nothing)
 - [ ] `uv run python rocktalk/tag_unit_columns.py` (auto pass)
-- [ ] `uv run python rocktalk/tag_unit_columns.py --review` for ambiguous rows
+- [ ] `uv run python rocktalk/tag_unit_columns.py --review` for ambiguous and rejected rows
 - [ ] Spot-check: pick 5 datasets, confirm `unit_column` value is actually the map unit label
 
 ### Unit join coverage (#7)
