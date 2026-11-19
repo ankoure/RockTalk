@@ -92,10 +92,12 @@ MAX_UNCOMPRESSED_BYTES = 8 * 1024**3
 
 NON_ARCHIVE_ZIPS = {".kmz", ".docx", ".xlsx", ".pptx", ".odt"}
 RASTER_EXTS = {".tif", ".tiff", ".img", ".jp2", ".ecw", ".sid", ".asc", ".dem"}
-# File types never worth downloading for feature ingest.
+# File types never worth downloading for feature ingest. A downloaded
+# 'arcgis_service' row is not one: download_worker stored the layer as
+# GeoJSON (`.../arcgis_layer.geojson`), which inventories as a loose layer.
 DOCUMENT_TYPES = {
     "pdf", "doc", "docx", "htm", "html", "txt", "jpg", "jpeg", "png", "gif",
-    "tif", "tiff", "sid", "jp2", "ecw", "arcgis_service",
+    "tif", "tiff", "sid", "jp2", "ecw",
 }
 
 

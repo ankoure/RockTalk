@@ -31,6 +31,7 @@ def _csv(name: str) -> pd.DataFrame:
 def test_every_family_has_a_crosswalk_and_fixture():
     assert {f.name for f in ds.FAMILIES} >= {
         "gems", "ncgmp09", "usgs_arcinfo", "nps_gri", "ugs", "mbmg", "sdgs", "dogami_legacy",
+        "fgs",
     }
     for fam in ds.FAMILIES:
         cols = fam.columns or fam.attribute_columns
@@ -144,6 +145,18 @@ def test_usgs_arcinfo_fixture_codes_only():
     assert all(u["name"] is None for u in units)
 
 
+def test_fgs_statewide_fixture_has_no_description():
+    units = read_dmu.units_from_attributes(
+        _csv("fgs_Stratigraphic_Geology.csv"), ds.FAMILY_BY_NAME["fgs"], "arcgis_layer")
+    assert [u["unit_code_norm"] for u in units] == ["Qa", "Qal", "Tap", "Thcc", "TQsu"]
+    qa = units[0]
+    assert qa["name"] == "Anastasia Formation"
+    assert qa["age_text"] == "PLEISTOCENE"
+    assert qa["geomaterial"] == "Limestone, coquina, sand"
+    # LITHOLOGY is a rock list; the descriptions come from OFR 80 (pdf_text).
+    assert all(u["description"] is None for u in units)
+
+
 def test_attribute_collapse_prefers_longest_description_and_common_name():
     fam = ds.FAMILY_BY_NAME["dogami_legacy"]
     df = pd.DataFrame({
@@ -194,6 +207,47 @@ def test_ingest_attribute_family_produces_attribute_units(
     assert len(res.units) == n_units
     assert {u["description_source"] for u in res.units} == {"attribute"}
     assert res.units[0]["source_locator"]["container"] == container
+
+
+def test_ingest_fgs_arcgis_export_with_mixed_polygon_types(tmp_path):
+    # An ArcGIS f=geojson export writes Polygon for single-part features and
+    # MultiPolygon for the rest; GDAL then calls the layer 'Unknown'. The
+    # file is named after download_worker's storage key, not the layer.
+    df = _csv("fgs_Stratigraphic_Geology.csv")
+    feats = []
+    for i, row in enumerate(df.to_dict("records")):
+        ring = [[-82 + i, 28], [-81.5 + i, 28], [-81.5 + i, 28.5], [-82 + i, 28]]
+        geom = ({"type": "Polygon", "coordinates": [ring]} if i % 2 else
+                {"type": "MultiPolygon", "coordinates": [[ring]]})
+        feats.append({"type": "Feature", "geometry": geom, "properties": row})
+    path = tmp_path / "arcgis_layer.geojson"
+    path.write_text(json.dumps({"type": "FeatureCollection", "features": feats}))
+    assert pyogrio.read_info(path)["geometry_type"] == "Unknown"
+
+    res = ing.ingest_local([path])
+    assert res.selection.family.name == "fgs"
+    assert res.unit_column == "GEOLOGICUNITCODE"
+    assert len(res.features) == 5
+    assert {u["description_source"] for u in res.units} == {"attribute"}
+    assert ing.local_coverage(res)["match_rate"] == 1.0
+
+
+def test_mixed_geometry_with_points_stays_unknown(tmp_path):
+    ring = [[0, 0], [1, 0], [1, 1], [0, 0]]
+    path = tmp_path / "mixed.geojson"
+    path.write_text(json.dumps({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {}, "geometry": {"type": "Polygon", "coordinates": [ring]}},
+        {"type": "Feature", "properties": {}, "geometry": {"type": "Point", "coordinates": [0, 0]}},
+    ]}))
+    (layer,) = ds.inventory(path)[0].layers
+    assert not layer.is_polygon
+
+
+def test_downloaded_arcgis_layer_export_is_not_a_document():
+    ref = {"file_type": "arcgis_service",
+           "url": "https://ca.dep.state.fl.us/arcgis/rest/services/OpenData/FGS_PUBLIC/MapServer/6"}
+    assert not ing._is_document(ref)
+    assert ing._is_document({"file_type": "pdf", "url": "https://x/OFR80.pdf"})
 
 
 class _RecordingConn:
