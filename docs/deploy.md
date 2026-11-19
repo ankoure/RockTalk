@@ -136,6 +136,7 @@ uv run python ngmdb/api_keys.py revoke ngm_AbC123  # prefix from `list`, or the 
 - A request without a valid key gets a 401.
 - The `/map` page keeps its key in the browser's localStorage. The "API key" button replaces the key, and saving an empty field forgets it.
 - Interactive docs are at `/docs`. Use "Authorize" there to send a key.
+- The OpenAPI spec is at `/openapi.json`. The repo keeps a copy in `docs/openapi.json` for client generation; regenerate it with `uv run python -m ngmdb.api.openapi` when an endpoint changes.
 
 ## Updating
 
