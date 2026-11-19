@@ -6,8 +6,10 @@ Every result is an interval in Ma: ``max_ma`` is the oldest bound and
 Grammar, in short:
 
 * interval names and aliases from ``vocab/geologic_time.csv`` (ICS 2023/09
-  chart, legacy terms such as Tertiary, USGS Precambrian W/X/Y/Z and North
-  American glacial stages such as Wisconsinan), case-insensitive;
+  chart down to stages, legacy terms such as Tertiary, USGS Precambrian
+  W/X/Y/Z, North American glacial stages such as Wisconsinan and regional
+  stages such as Desmoinesian), case-insensitive; in the age field, a
+  misspelt name ('Pliestocene', 'Cretatceous') is matched to the closest one;
 * optional modifiers before a name: early/lower/earliest, middle/mid,
   late/upper/latest, chained with to/and/or/-/,  ("early to middle Miocene");
 * any number of such terms joined by to/and/or/through/-/, ; the result is the
@@ -19,13 +21,19 @@ A modifier without its own chart entry ("late Quaternary") splits the parent
 into thirds and lowers the confidence. ``pre-``/``post-`` open intervals are
 not resolved.
 
-The unit-code prefix (``Q*`` -> Quaternary, ``Kg`` -> Cretaceous, ``QTg`` ->
-Tertiary to Quaternary) is a weak prior used only when the text gives nothing.
+Sources, best first: the age field, the unit name, an age in parentheses in
+the description ('Morrison Formation (Upper Jurassic)'), and last the
+unit-code prefix (``Q*`` -> Quaternary, ``Kg`` -> Cretaceous, ``QTg`` ->
+Tertiary to Quaternary). The code prefix is a prior: symbols that agree with
+the age field on almost every unit that has both (Q, T, K, J, TR, two-symbol
+codes ...) get ``CONF_CODE_PRIOR_STRONG``; letters that other conventions
+reuse (M for Miocene, P for Pliocene) only ``CONF_CODE_PRIOR``.
 """
 
 from __future__ import annotations
 
 import csv
+import difflib
 import re
 from dataclasses import dataclass
 from functools import lru_cache
@@ -38,9 +46,11 @@ CONF_EXACT = 0.9          # every term found in the chart
 CONF_SPLIT = 0.75         # a modifier had to be computed by splitting the parent
 CONF_NUMERIC = 0.9
 UNCERTAIN_FACTOR = 0.8    # '?' in the text
-NAME_FACTOR = 0.8         # age read from the unit name, not an age field
-CONF_CODE_PRIOR = 0.3     # age from the unit-code prefix only
+NAME_FACTOR = 0.8         # age read from the unit name or description, not an age field
+CONF_CODE_PRIOR = 0.3     # age from an ambiguous unit-code prefix only
+CONF_CODE_PRIOR_STRONG = 0.5  # unit-code symbols that agree with the age field 95%+
 CONFLICT_FACTOR = 0.7     # text interval does not overlap the code prior
+TYPO_CUTOFF = 0.85        # difflib ratio for a misspelt interval name in an age field
 
 
 @dataclass(frozen=True)
@@ -143,8 +153,10 @@ def _sub(iv: Interval, mod: str) -> tuple[Interval, bool]:
 _NUM = r"\d[\d,]*(?:\.\d+)?"
 _UNIT = (r"(?P<unit>ga|ma|m\.?\s?y\.?(?:r\.?)?|myr|ka|k\.?\s?y\.?(?:r\.?)?|kyr|"
          r"(?:14c\s+|radiocarbon\s+|cal(?:ibrated)?\s+)?(?:yr|years?|yrs)\s*(?:b\.?\s?p\.?|ago|old)?)")
-_NUM_RE = re.compile(rf"(?<![\w.])(?P<a>{_NUM})(?:\s*(?:-|to|and)\s*(?P<b>{_NUM}))?\s*{_UNIT}(?![a-z])",
-                     re.I)
+# The lookahead skips Munsell colours: '5YR 5/1' and '10YR 7-8/4' are hue,
+# value/chroma, not ages in years.
+_NUM_RE = re.compile(rf"(?<![\w.])(?P<a>{_NUM})(?:\s*(?:-|to|and)\s*(?P<b>{_NUM}))?\s*{_UNIT}(?![a-z])"
+                     r"(?!\s*\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?\s*/)", re.I)
 _UNIT_MA = {"g": 1000.0, "m": 1.0, "k": 0.001, "y": 1e-6}
 
 
@@ -167,12 +179,42 @@ def _numeric(text: str) -> list[float]:
 # Text parser
 # ---------------------------------------------------------------------------
 
-def parse_age(text: str | None) -> AgeResult | None:
-    """Parse an age expression; None if nothing recognisable is in it."""
+@lru_cache(maxsize=1)
+def _words() -> tuple[str, ...]:
+    """One-word interval names and aliases long enough to correct typos in."""
+    return tuple(k for k in lexicon() if " " not in k and len(k) >= 6)
+
+
+_WORD_RE = re.compile(r"[a-z]{6,}")
+
+
+def _fix_typos(s: str) -> str:
+    """Replace each unknown long word with the interval name it misspells, if
+    one is close enough ('quarternary' -> 'quaternary')."""
+    known = lexicon()
+
+    def fix(m: re.Match) -> str:
+        w = m.group(0)
+        if w in known:
+            return w
+        hit = difflib.get_close_matches(w, _words(), n=1, cutoff=TYPO_CUTOFF)
+        return hit[0] if hit else w
+
+    return _WORD_RE.sub(fix, s)
+
+
+def parse_age(text: str | None, fix_typos: bool = False) -> AgeResult | None:
+    """Parse an age expression; None if nothing recognisable is in it.
+
+    ``fix_typos`` matches misspelt interval names. Only for an age field:
+    in names and prose an unknown word is usually just another word.
+    """
     if not text or not text.strip():
         return None
     uncertain = "?" in text
     s = _norm(text.replace("?", " "))
+    if fix_typos:
+        s = _fix_typos(s)
 
     terms: list[Interval] = []
     computed = False
@@ -219,6 +261,29 @@ def parse_age(text: str | None) -> AgeResult | None:
                      confidence=round(conf, 3), evidence=text.strip())
 
 
+_PAREN = re.compile(r"\(([^()]{3,80})\)")
+# What an age-only parenthetical may hold besides interval names.
+_AGE_FILLER = re.compile(r"\b(?:to|and|or|through|age)\b|[\s,;/&-]+")
+
+
+def description_age(description: str | None) -> AgeResult | None:
+    """Age from a parenthetical that holds nothing but an age, as in a DMU
+    heading: 'Morrison Formation (Upper Jurassic)', 'Alluvial fan deposits
+    (Holocene and Pleistocene)'. Other parentheticals ('(derived from Permian
+    formations)', '(5YR 5/1)') are skipped: prose mentions the ages of clasts,
+    neighbouring units and source rocks too freely."""
+    for m in _PAREN.finditer(description or ""):
+        inner = m.group(1)
+        s = _norm(inner.replace("?", " "))
+        if not _term_re().search(s) or _AGE_FILLER.sub("", _term_re().sub(" ", s)):
+            continue
+        res = parse_age(inner)
+        if res is not None:
+            res.evidence = f"({inner.strip()})"
+            return res
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Unit-code prior
 # ---------------------------------------------------------------------------
@@ -239,9 +304,24 @@ _CODE_SYMBOLS: tuple[tuple[str, str], ...] = (
     ("W", "Archean"),
 )
 
+# Intervals whose single code symbol agreed with a parsed age field on 95%+
+# of the units that have both (14,108 units, Nov 2026): Q 99.7%, J 99.6%,
+# K 99.2%, Z 98.9%, T 98.2%, TR 98.1%, IP/PP 95.9%. The single letters left
+# out are reused by other conventions or words: M (Miocene, 'Mined'), P
+# (Pliocene, 'Pit'), O (Oligocene), C, D, S, W ('Water'), and X/Y (87-93%).
+# A run of two or more symbols ('QT', 'TK', 'MD') agreed on 97-100% whatever
+# the letters.
+_STRONG_PRIORS = frozenset({
+    "Quaternary", "Tertiary", "Cretaceous", "Jurassic", "Triassic", "Neoproterozoic",
+    "Pennsylvanian", "Precambrian", "Cenozoic", "Mesozoic", "Paleozoic",
+})
+# Whole words used as codes: 'Water', 'Terrace', 'Delaware', 'Collapse'.
+_WORD_CODE = re.compile(r"[A-Z][a-z]{6,}")
+_NOT_CODES = frozenset({"water", "mined"})
+
 
 def code_prior(code: str | None) -> AgeResult | None:
-    """Weak age prior from the leading symbols of a unit code ('QTg', 'Kgr').
+    """Age prior from the leading symbols of a unit code ('QTg', 'Kgr').
 
     The symbol run must be followed by a lowercase letter, digit, '?' or the
     end of the code, so 'QTg' -> Tertiary-Quaternary but 'QUAT' and 'af'
@@ -250,6 +330,9 @@ def code_prior(code: str | None) -> AgeResult | None:
     if not code:
         return None
     s = code.strip()
+    if (any(ch.isspace() for ch in s) or _WORD_CODE.fullmatch(s) or s.lower() in _NOT_CODES
+            or lookup(s) is not None):
+        return None  # a word or an interval name, not a unit code
     found: list[Interval] = []
     i = 0
     while i < len(s):
@@ -266,8 +349,15 @@ def code_prior(code: str | None) -> AgeResult | None:
         return None
     oldest = max(found, key=lambda t: t.max_ma)
     youngest = min(found, key=lambda t: t.min_ma)
+    strong = len(found) > 1 or found[0].name in _STRONG_PRIORS
     return AgeResult(oldest.max_ma, youngest.min_ma, oldest.name, youngest.name,
-                     CONF_CODE_PRIOR, method="rule", evidence=f"unit code {s!r}")
+                     CONF_CODE_PRIOR_STRONG if strong else CONF_CODE_PRIOR,
+                     method="rule", evidence=f"unit code {s!r}")
+
+
+def is_code_prior(res: AgeResult) -> bool:
+    """True if the age came from the unit code alone."""
+    return res.evidence.startswith("unit code ")
 
 
 # ---------------------------------------------------------------------------
@@ -275,14 +365,18 @@ def code_prior(code: str | None) -> AgeResult | None:
 # ---------------------------------------------------------------------------
 
 def harmonize_age(age_text: str | None, name: str | None = None,
-                  unit_code: str | None = None) -> AgeResult | None:
-    """Best age for a unit: age field, else unit name, else unit-code prior."""
-    res = parse_age(age_text)
-    if res is None and name:
-        res = parse_age(name)
+                  unit_code: str | None = None, description: str | None = None) -> AgeResult | None:
+    """Best age for a unit: age field, else unit name, else an age-only
+    parenthetical in the description, else unit-code prior."""
+    res = parse_age(age_text, fix_typos=True)
+    for label, found in (("name", lambda: parse_age(name)),
+                         ("description", lambda: description_age(description))):
+        if res is not None:
+            break
+        res = found()
         if res is not None:
             res.confidence = round(res.confidence * NAME_FACTOR, 3)
-            res.evidence = f"name: {res.evidence}"
+            res.evidence = f"{label}: {res.evidence}"
     prior = code_prior(unit_code)
     if res is None:
         return prior
