@@ -1,4 +1,4 @@
-# --- Instance role: SSM sessions/commands, the parquets, ECR pulls, .env -- #
+# --- Instance role: SSM sessions/commands, parquets + tiles, ECR pulls, .env #
 
 data "aws_iam_policy_document" "ec2_assume" {
   statement {
@@ -22,9 +22,14 @@ resource "aws_iam_role_policy_attachment" "instance_ssm" {
 
 data "aws_iam_policy_document" "instance" {
   statement {
-    sid       = "ReadFeatureParquets"
-    actions   = ["s3:GetObject"]
-    resources = ["arn:aws:s3:::${var.data_bucket}/features/*"]
+    sid     = "ReadFeatureParquetsAndTiles"
+    actions = ["s3:GetObject"]
+    # tiles/: the map's PMTiles archive, which /tiles/features.pmtiles proxies
+    # (rocktalk/build_tiles.py, #101).
+    resources = [
+      "arn:aws:s3:::${var.data_bucket}/features/*",
+      "arn:aws:s3:::${var.data_bucket}/tiles/*",
+    ]
   }
   statement {
     sid       = "EcrSignIn"

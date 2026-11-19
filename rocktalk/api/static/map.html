@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <title>RockTalk</title>
   <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link rel="icon" href="data:," />
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
   <style>
     html, body { margin:0; padding:0; height:100%; font-family: system-ui, sans-serif; }
@@ -14,8 +15,15 @@
     button { font:inherit; padding:6px 10px; margin-right:4px; cursor:pointer; }
     .ds { border:1px solid #ddd; border-radius:4px; padding:8px; margin-bottom:8px; background:#fff; }
     .ds h3 { margin:0 0 4px; font-size:14px; }
+    .ds h3 a.zoom { color:inherit; text-decoration:none; cursor:pointer; }
+    .ds h3 a.zoom:hover { text-decoration:underline; }
     .ds .meta { color:#555; font-size:12px; margin-bottom:4px; }
     .ds .count { color:#0a6; font-weight:600; }
+    .ds table.units { border-collapse:collapse; width:100%; margin-top:4px; font-size:12px; }
+    .ds table.units td { padding:1px 4px; border-bottom:1px solid #f3f3f3; vertical-align:top; }
+    .ds table.units tr { cursor:pointer; }
+    .ds table.units tr:hover td, .ds table.units tr.active td { background:#fff1e0; }
+    .ds table.units td.n { text-align:right; color:#666; white-space:nowrap; }
     .chip { display:inline-block; padding:1px 6px; border-radius:10px; background:#eef; font-size:11px; margin-right:4px; }
     select { padding:4px; }
     .empty { color:#666; }
@@ -23,7 +31,7 @@
     .unit { border:1px solid #ddd; border-radius:4px; padding:8px; margin-bottom:8px; background:#fff; cursor:pointer; }
     .unit:hover, .unit.active { border-color:#e67700; }
     .unit h3 { margin:0 0 4px; font-size:14px; }
-    .unit .code { font-family:ui-monospace, monospace; background:#f1f1f1; padding:0 4px; border-radius:3px; }
+    .code { font-family:ui-monospace, monospace; background:#f1f1f1; padding:0 4px; border-radius:3px; }
     .unit .snippet { margin:4px 0; color:#333; }
     .unit mark { background:#ffe58a; }
     .badge { display:inline-block; padding:1px 6px; border-radius:10px; font-size:11px; margin-right:4px; color:#fff; }
@@ -33,6 +41,12 @@
     label.opt { font-size:12px; margin-left:4px; }
     .basemap-ctrl select { border:0; background:#fff; padding:5px 6px; font:inherit; font-size:12px; cursor:pointer; }
     #key-input { width:100%; box-sizing:border-box; padding:5px; margin:6px 0; font:inherit; }
+    #legend { position:absolute; left:10px; bottom:30px; z-index:10; background:rgba(255,255,255,.95); border-radius:6px;
+              box-shadow:0 1px 3px rgba(0,0,0,.2); font-size:11px; max-height:45vh; overflow:auto; }
+    #legend summary { cursor:pointer; padding:5px 8px; font-weight:600; }
+    #legend .rows { padding:0 8px 6px; }
+    #legend .row { display:flex; align-items:center; gap:6px; margin:1px 0; }
+    #legend .sw { width:14px; height:10px; border:1px solid rgba(0,0,0,.25); flex:none; }
     /* Above the toolbar, which otherwise covers a popup opened near the top. */
     .maplibregl-popup { z-index:11; }
     .maplibregl-popup-content { padding:10px 12px; font-size:12px; }
@@ -40,14 +54,17 @@
     .pop details:first-of-type { border-top:0; }
     .pop details.hit { border-left:3px solid #e67700; padding-left:6px; }
     .pop summary { cursor:pointer; font-weight:600; padding-right:14px; }
-    .pop .code { font-family:ui-monospace, monospace; background:#f1f1f1; padding:0 4px; border-radius:3px; }
     .pop .meta { color:#555; margin:2px 0 4px; }
-    .pop .attrs { max-height:240px; overflow:auto; }
+    .pop .desc { margin:4px 0; color:#222; max-height:160px; overflow:auto; }
+    .pop .attrs { max-height:200px; overflow:auto; }
+    .pop details.attrs-box { border-top:0; padding:2px 0 0; }
+    .pop details.attrs-box summary { font-weight:400; color:#555; }
     .pop table { border-collapse:collapse; width:100%; }
     .pop td { padding:1px 4px; vertical-align:top; border-bottom:1px solid #f3f3f3; }
     .pop td.k { color:#666; font-family:ui-monospace, monospace; white-space:nowrap; }
     .pop td.v { word-break:break-word; }
     .pop tr.unitcol td { background:#fff6e5; font-weight:600; }
+    .pop button.zoom-ds { padding:2px 6px; font-size:11px; margin-top:2px; }
   </style>
 </head>
 <body>
@@ -56,12 +73,17 @@
       <div id="toolbar">
         <button id="draw">Draw bbox</button>
         <button id="clear">Clear</button>
-        <select id="classification">
+        <select id="classification" title="Only maps of this kind">
           <option value="">any classification</option>
           <option value="surficial">surficial</option>
           <option value="bedrock">bedrock</option>
           <option value="mixed">mixed</option>
           <option value="other">other</option>
+        </select>
+        <select id="colour" title="Colour the polygons by">
+          <option value="lithology">colour: lithology</option>
+          <option value="age">colour: age</option>
+          <option value="plain">colour: none</option>
         </select>
         <button id="key" title="Set the API key this page sends">API key</button>
         <div style="margin-top:6px;">
@@ -70,12 +92,14 @@
           <label class="opt" title="Hide descriptions extracted by OCR or an LLM"><input id="hide-machine" type="checkbox" /> hide OCR/LLM</label>
         </div>
       </div>
+      <details id="legend"><summary>Legend</summary><div class="rows"></div></details>
       <div id="map"></div>
     </div>
-    <div id="panel"><div class="empty">Draw a bounding box to query datasets, or search unit descriptions.</div></div>
+    <div id="panel"></div>
   </div>
 
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="https://unpkg.com/pmtiles@3.2.1/dist/pmtiles.js"></script>
   <script>
     // Keyless basemaps: OpenFreeMap vector styles plus raster tile services
     // wrapped as minimal styles. (CARTO now needs an API key.)
@@ -98,8 +122,21 @@
       none:         { label:'None',               style:{ version:8, sources:{}, layers:[ BG ] } },
     };
     const BASEMAP_KEY = 'rocktalk.basemap';
+    const COLOUR_KEY = 'rocktalk.colour';
     let basemap = 'positron';
     try { const saved = localStorage.getItem(BASEMAP_KEY); if (saved in BASEMAPS) basemap = saved; } catch (e) {}
+    try { const c = localStorage.getItem(COLOUR_KEY); if (c) document.getElementById('colour').value = c; } catch (e) {}
+
+    // ------------------------------------------------------------ the tiles
+    // Every polygon is drawn from one PMTiles archive (rocktalk/build_tiles.py),
+    // read with range requests through the API, which wants the key on each.
+    // Layer `geology`: dataset_id, unit_code, classification, geomaterial_key,
+    // age_min_ma, age_max_ma, minzoom. Layer `datasets`: map outlines, only
+    // below the zoom their polygons start at.
+    const TILES_URL = location.origin + '/tiles/features.pmtiles';
+    const protocol = new pmtiles.Protocol();
+    maplibregl.addProtocol('pmtiles', protocol.tilev4);
+    let tilesInfo = null;   // the archive's description: { built_at, datasets, features }
 
     const map = new maplibregl.Map({
       container: 'map',
@@ -108,11 +145,20 @@
       zoom: 3,
     });
 
-    // setStyle() replaces every source and layer, so carry the bbox/result/hit
-    // overlays (with their current data) over on top of the new basemap.
+    const GEO_SRC = 'geo-src';
+    const BOX_SRC = 'bbox-src';
+    const BOX_LAYER = 'bbox-layer';
+    const L = {
+      outlineFill: 'datasets-fill', outlineLine: 'datasets-line',
+      fill: 'geology-fill', line: 'geology-line',
+      hitFill: 'hit-fill', hitLine: 'hit-line',
+    };
+
+    // setStyle() replaces every source and layer, so carry the tiles and the
+    // bbox overlay (with their current filters and paint) over the new basemap.
     function keepOverlays(prev, next) {
       if (!prev) return next;
-      const ours = new Set([BOX_SRC, RESULT_SRC, HIT_SRC]);
+      const ours = new Set([GEO_SRC, BOX_SRC]);
       const sources = { ...next.sources };
       for (const id of ours) if (prev.sources[id]) sources[id] = prev.sources[id];
       return { ...next, sources, layers:[ ...next.layers, ...prev.layers.filter(l => ours.has(l.source)) ] };
@@ -140,28 +186,206 @@
       onRemove() { this.el.remove(); }
     }
 
-    // Lightweight drag-to-draw-rectangle (avoids pulling in a draw library).
-    let start = null;
-    let dragging = false;
-    let bbox = null;
-    const BOX_SRC = 'bbox-src';
-    const BOX_LAYER = 'bbox-layer';
-    const RESULT_SRC = 'result-src';
-    const RESULT_LAYER = 'result-layer';
-    const HIT_SRC = 'hit-src';
-    const HIT_LAYER = 'hit-layer';
-    const SOURCES = ['gems_dmu','lookup_table','attribute','fgdc_metadata','pdf_text','doc_text','pdf_ocr','llm_extracted','manual'];
-    const MACHINE = new Set(['pdf_ocr','llm_extracted']);
-    const SOURCE_BADGE = {
-      gems_dmu:['GeMS DMU','trusted'], lookup_table:['lookup table','trusted'],
-      attribute:['attribute','trusted'], manual:['manual','trusted'],
-      fgdc_metadata:['FGDC metadata','derived'], pdf_text:['PDF text','derived'],
-      doc_text:['Word document','derived'],
-      pdf_ocr:['OCR','machine'], llm_extracted:['LLM','machine'],
-    };
-    const MAX_HIGHLIGHT = 25;
+    // ------------------------------------------------------------ colours
+    // Lithology: the GeMS GeoMaterial hierarchy key of the polygon's unit
+    // (harmonize_units.py, #12). Longest prefix first.
+    const NO_DATA = '#c4c9cf';
+    const LITHOLOGY = [
+      ['01.01.01.01', '#ffe08a', 'Sand and gravel'],
+      ['01.01.01.02', '#e8d9a5', 'Silt and clay'],
+      ['01.01.01.03', '#fff4a6', 'Alluvium'],
+      ['01.01.01.04', '#b9dd98', 'Glacial till'],
+      ['01.01.01.05', '#f4bb72', 'Ice-contact and outwash'],
+      ['01.01.01.06', '#f1e3bd', 'Eolian'],
+      ['01.01.01.07', '#a7d2e6', 'Lacustrine'],
+      ['01.01.01.08', '#ece4d4', 'Playa'],
+      ['01.01.01.09', '#f2d9a6', 'Coastal'],
+      ['01.01.01.10', '#b9dbe4', 'Marine'],
+      ['01.01.01.11', '#d6b18a', 'Mass movement'],
+      ['01.01.04',    '#8f7a5a', 'Peat and muck'],
+      ['01.01',       '#f6edc6', 'Other sediment'],
+      ['01.02.02',    '#8cc2e8', 'Carbonate rock'],
+      ['01.02.03',    '#8cc2e8', 'Carbonate rock'],
+      ['01.02.01',    '#d8ae84', 'Clastic sedimentary rock'],
+      ['01.02.07',    '#5b5b5b', 'Coal and lignite'],
+      ['01',          '#cdbb98', 'Other sedimentary'],
+      ['02',          '#e5a6c7', 'Sedimentary and volcanic'],
+      ['03.01',       '#ee8c8c', 'Volcanic'],
+      ['03.02',       '#d9534f', 'Intrusive'],
+      ['03',          '#e07272', 'Igneous'],
+      ['04',          '#b58fc8', 'Igneous and metamorphic'],
+      ['05.02',       '#b3a3d9', 'Metasedimentary'],
+      ['05.03',       '#8d6db3', 'Metaigneous'],
+      ['05',          '#9f86c0', 'Metamorphic'],
+      ['06.03',       '#9a9a9a', 'Made land'],
+      ['06.04',       '#9cc6ea', 'Water or ice'],
+      ['06',          '#d7d7d7', 'Other'],
+    ];
+    // Age: the period of the middle of the unit's age interval, in ICS chart
+    // colours. [upper bound (Ma), colour, name], youngest first.
+    const AGES = [
+      [0.0117, '#feebd2', 'Holocene'],
+      [2.58,   '#f9f97f', 'Pleistocene'],
+      [23.03,  '#ffe619', 'Neogene'],
+      [66.0,   '#fd9a52', 'Paleogene'],
+      [145.0,  '#7fc64e', 'Cretaceous'],
+      [201.4,  '#34b2c9', 'Jurassic'],
+      [251.9,  '#812b92', 'Triassic'],
+      [298.9,  '#f04028', 'Permian'],
+      [358.9,  '#67a599', 'Carboniferous'],
+      [419.2,  '#cb8c37', 'Devonian'],
+      [443.8,  '#b3e1b6', 'Silurian'],
+      [485.4,  '#009270', 'Ordovician'],
+      [538.8,  '#7fa056', 'Cambrian'],
+      [2500,   '#f73563', 'Proterozoic'],
+      [1e9,    '#f0047f', 'Archean'],
+    ];
+    const PLAIN = '#7d97b5';
 
-    // API key: sent as X-API-Key on every API call, and kept in this browser.
+    function fillColour(scheme) {
+      if (scheme === 'plain') return PLAIN;
+      if (scheme === 'age') {
+        const lo = ['coalesce', ['get', 'age_min_ma'], ['get', 'age_max_ma']];
+        const hi = ['coalesce', ['get', 'age_max_ma'], ['get', 'age_min_ma']];
+        const step = ['step', ['/', ['+', lo, hi], 2], AGES[0][1]];
+        for (let i = 1; i < AGES.length; i++) step.push(AGES[i - 1][0], AGES[i][1]);
+        return ['case', ['any', ['has', 'age_min_ma'], ['has', 'age_max_ma']], step, NO_DATA];
+      }
+      const key = ['coalesce', ['get', 'geomaterial_key'], ''];
+      const c = ['case'];
+      for (const [prefix, colour] of LITHOLOGY) c.push(['==', ['slice', key, 0, prefix.length], prefix], colour);
+      c.push(NO_DATA);
+      return c;
+    }
+
+    function renderLegend() {
+      const scheme = colourScheme();
+      const box = document.getElementById('legend');
+      box.style.display = scheme === 'plain' ? 'none' : '';
+      const rows = scheme === 'age' ? AGES.map(([, c, n]) => [c, n]) : LITHOLOGY.map(([, c, n]) => [c, n]);
+      const seen = new Set();
+      box.querySelector('.rows').innerHTML = [...rows, [NO_DATA, 'Not harmonised']]
+        .filter(([, n]) => !seen.has(n) && seen.add(n))
+        .map(([c, n]) => `<div class="row"><span class="sw" style="background:${c}"></span>${escape(n)}</div>`).join('');
+    }
+
+    // ------------------------------------------------------------ state
+    // Everything the style shows besides the tiles themselves.
+    const view = {
+      reportIds: [],          // datasets in the drawn box's /report
+      hits: new Map(),        // dataset_id -> Set(unit_code): highlighted units
+    };
+    const colourScheme = () => document.getElementById('colour').value;
+    const classification = () => document.getElementById('classification').value;
+
+    function hitFilter() {
+      if (!view.hits.size) return ['boolean', false];
+      return ['any', ...[...view.hits].map(([ds, codes]) =>
+        ['all', ['==', ['get', 'dataset_id'], ds], ['in', ['get', 'unit_code'], ['literal', [...codes]]]])];
+    }
+
+    const withClass = (f) => {
+      const cls = classification();
+      return cls ? ['all', ['==', ['get', 'classification'], cls], f] : f;
+    };
+
+    // Polygons the scheme has no colour for (units not harmonised yet, or
+    // none matched) are fainter, so a national map without lithology doesn't
+    // veil everything at low zooms.
+    function baseOpacity(scheme) {
+      if (scheme === 'plain') return 0.6;
+      const known = scheme === 'age' ? ['any', ['has', 'age_min_ma'], ['has', 'age_max_ma']]
+                                     : ['has', 'geomaterial_key'];
+      return ['case', known, 0.75, 0.3];
+    }
+
+    // Applies `view`, the colour scheme and the classification to the layers.
+    function applyStyle() {
+      if (!map.getLayer(L.fill)) return;
+      const report = ['in', ['get', 'dataset_id'], ['literal', view.reportIds]];
+      let opacity = baseOpacity(colourScheme());
+      if (view.hits.size) opacity = 0.25;
+      else if (view.reportIds.length) opacity = ['case', report, opacity, 0.15];
+      map.setPaintProperty(L.fill, 'fill-color', fillColour(colourScheme()));
+      map.setPaintProperty(L.fill, 'fill-opacity', opacity);
+      map.setFilter(L.fill, withClass(['boolean', true]));
+      map.setFilter(L.line, withClass(['boolean', true]));
+      map.setFilter(L.outlineFill, withClass(['boolean', true]));
+      map.setFilter(L.outlineLine, withClass(['boolean', true]));
+      const hitDatasets = ['in', ['get', 'dataset_id'], ['literal', [...view.hits.keys()]]];
+      map.setPaintProperty(L.outlineLine, 'line-color',
+        ['case', hitDatasets, '#e67700', report, '#0066cc', '#4a5a6b']);
+      map.setPaintProperty(L.outlineLine, 'line-width', ['case', ['any', hitDatasets, report], 2.2, 1.1]);
+      map.setFilter(L.hitFill, withClass(hitFilter()));
+      map.setFilter(L.hitLine, withClass(hitFilter()));
+      renderLegend();
+    }
+
+    function addGeologyLayers() {
+      for (const id of Object.values(L)) if (map.getLayer(id)) map.removeLayer(id);
+      if (map.getSource(GEO_SRC)) map.removeSource(GEO_SRC);
+      map.addSource(GEO_SRC, { type:'vector', url:'pmtiles://' + TILES_URL,
+        attribution:'Geology: USGS NGMDB and state geological surveys' });
+      const before = map.getLayer(BOX_LAYER) ? BOX_LAYER : undefined;
+      map.addLayer({ id:L.outlineFill, type:'fill', source:GEO_SRC, 'source-layer':'datasets',
+        paint:{ 'fill-color':'#4a5a6b', 'fill-opacity':0.12 } }, before);
+      map.addLayer({ id:L.outlineLine, type:'line', source:GEO_SRC, 'source-layer':'datasets',
+        paint:{ 'line-color':'#4a5a6b', 'line-width':1.1 } }, before);
+      // Where maps overlap, the most detailed (latest minzoom) draws on top.
+      map.addLayer({ id:L.fill, type:'fill', source:GEO_SRC, 'source-layer':'geology',
+        layout:{ 'fill-sort-key':['get', 'minzoom'] },
+        paint:{ 'fill-color':PLAIN, 'fill-opacity':0.7 } }, before);
+      map.addLayer({ id:L.line, type:'line', source:GEO_SRC, 'source-layer':'geology', minzoom:11,
+        layout:{ 'line-sort-key':['get', 'minzoom'] },
+        paint:{ 'line-color':'#333', 'line-opacity':0.25, 'line-width':0.5 } }, before);
+      map.addLayer({ id:L.hitFill, type:'fill', source:GEO_SRC, 'source-layer':'geology',
+        filter:['boolean', false], paint:{ 'fill-color':'#e67700', 'fill-opacity':0.6 } }, before);
+      map.addLayer({ id:L.hitLine, type:'line', source:GEO_SRC, 'source-layer':'geology',
+        filter:['boolean', false], paint:{ 'line-color':'#a34f00', 'line-width':1.2 } }, before);
+      applyStyle();
+    }
+
+    // A PMTiles reader that sends the current key; replaced when it changes.
+    async function initTiles() {
+      const archive = new pmtiles.PMTiles(new pmtiles.FetchSource(
+        TILES_URL, new Headers(apiKey ? { 'X-API-Key': apiKey } : {})));
+      protocol.add(archive);
+      try {
+        await archive.getHeader();
+      } catch (e) {
+        const msg = String((e && e.message) || e);
+        if (/\b401\b/.test(msg)) return askForKey('Enter the API key you were given.', initTiles);
+        if (/\b404\b/.test(msg)) return showIdle('The map tiles haven’t been built, or the API can’t read them (docs/deploy.md, Map tiles).');
+        return showIdle('Could not load the map tiles: ' + msg);
+      }
+      try { tilesInfo = JSON.parse((await archive.getMetadata()).description || 'null'); } catch (e) {}
+      if (!mapReady) await new Promise(r => map.once('load', r));
+      addGeologyLayers();
+      if (!document.querySelector('#panel .ds, #panel .unit')) showIdle();
+    }
+
+    // The first zoom a dataset's polygons are drawn at: build_tiles.py's
+    // minzoom_for_scale, from the scale in map_scale or the title.
+    function minzoomFor(d) {
+      let s = null;
+      for (const t of [d.map_scale, d.title]) {
+        const m = /1\s*:\s*(\d[\d,]*)/.exec(t || '');
+        if (m) { s = +m[1].replace(/,/g, ''); break; }
+      }
+      if (s == null && /^\s*\d[\d,]*\s*$/.test(d.map_scale || '')) s = +d.map_scale.replace(/,/g, '');
+      if (!(s >= 1000 && s <= 5e7)) s = 100000;
+      return Math.max(0, Math.min(12, Math.round(Math.log2(2.14e8 / s)) - 3));
+    }
+
+    // Fit the box, but zoom in at least far enough to draw the dataset.
+    function zoomTo(b, minZoom) {
+      const cam = map.cameraForBounds([[b[0], b[1]], [b[2], b[3]]], { padding:40, maxZoom:14 });
+      if (!cam) return;
+      map.easeTo({ center:cam.center, zoom:Math.max(cam.zoom, minZoom || 0) });
+    }
+
+    // ------------------------------------------------------------ API key
+    // Sent as X-API-Key on every API call and tile request, kept in this browser.
     const KEY_STORE = 'rocktalk.api_key';
     let apiKey = null;
     try { apiKey = localStorage.getItem(KEY_STORE); } catch {}
@@ -191,35 +415,35 @@
         const k = input.value.trim();
         apiKey = k || null;
         try { if (k) localStorage.setItem(KEY_STORE, k); else localStorage.removeItem(KEY_STORE); } catch {}
-        if (k && retry) retry();
-        else panel.innerHTML = `<div class="empty">${k ? 'Key saved.' : 'Key forgotten.'} Draw a bounding box to query datasets, or search unit descriptions.</div>`;
+        initTiles();
+        if (k && retry && retry !== initTiles) retry();
+        else showIdle(k ? 'Key saved.' : 'Key forgotten.');
       };
     }
 
     document.getElementById('key').onclick = () =>
       askForKey(apiKey ? 'Replace the saved key.' : 'Enter the API key you were given.', null);
-    let unitResults = [];
-    const unitFeatures = new Map();   // unit id -> GeoJSON features
 
-    // Click popups. Each drawn polygon's id indexes one of these arrays, which
-    // keep its dataset, unit and source attributes; the map sources only carry
-    // geometry. Attribute values come from the source data: always escape().
-    let resultInfo = [];  // RESULT_SRC id -> { dataset, unitColumn, unitLabel, sourceLayer, attrs }
-    let hitInfo = [];     // HIT_SRC id -> { unit, sourceLayer, attrs }
-    const POPUP_LAYERS = [HIT_LAYER+'-fill', RESULT_LAYER+'-fill'];  // top layer first
-    const MAX_POPUP_FEATURES = 20;
+    function showIdle(note) {
+      const info = tilesInfo && tilesInfo.features
+        ? `<div class="meta" style="margin-top:8px;">${tilesInfo.datasets.toLocaleString()} maps, `
+          + `${tilesInfo.features.toLocaleString()} polygons; tiles built ${escape(String(tilesInfo.built_at).slice(0, 10))}.</div>` : '';
+      document.getElementById('panel').innerHTML =
+        (note ? `<div class="empty" style="margin-bottom:8px;">${escape(note)}</div>` : '')
+        + `<div class="empty">Draw a bounding box to list the maps in it, search unit descriptions, or click a polygon for its unit and attributes.</div>`
+        + `<div class="meta" style="margin-top:8px;">Each map is drawn from a zoom set by its scale (1:24,000 quads from zoom 10); below that its outline shows where it is.</div>`
+        + info;
+    }
+
+    // ------------------------------------------------------------ popups
+    // Attribute values and descriptions come from the source data: always escape().
+    let unitResults = [];
     let drawing = false;
     let popup = null;
+    let clickSeq = 0;
+    const MAX_DESC = 600;
 
     function closePopup() { if (popup) { popup.remove(); popup = null; } }
-
-    function setHits(features) {
-      const unitsById = new Map(unitResults.map(u => [u.id, u]));
-      hitInfo = features.map(f => ({ unit: unitsById.get(f.properties.unit_id),
-        sourceLayer: f.properties.source_layer, attrs: f.properties.attrs }));
-      map.getSource(HIT_SRC).setData({ type:'FeatureCollection',
-        features: features.map((f, i) => ({ type:'Feature', id:i, geometry:f.geometry, properties:{} })) });
-    }
 
     const attrText = (v) => v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
     const sourceLink = (url, text) =>
@@ -244,71 +468,102 @@
         + sourceLink(d.source_url, 'source');
     }
 
-    function resultSection(r, open) {
-      const d = r.dataset;
-      const label = r.unitLabel != null && r.unitLabel !== '' ? `<span class="code">${escape(r.unitLabel)}</span> ` : '';
-      return `<details${open ? ' open' : ''}><summary>${label}${escape(d.title || '(untitled)')}</summary>
-        <div class="meta">${datasetMeta(d, r.sourceLayer)}</div>${attrsTable(r.attrs, r.unitColumn)}</details>`;
+    const isHit = (ds, code) => !!(view.hits.get(ds) && view.hits.get(ds).has(code));
+
+    function featureSection(f, open) {
+      const d = f.dataset, u = f.unit;
+      const code = f.unit_code != null && f.unit_code !== '' ? `<span class="code">${escape(f.unit_code)}</span> ` : '';
+      const name = u ? escape(u.name || u.full_name || '') : '';
+      const unit = u ? [
+        u.age ? `<span class="chip" title="age">${escape(u.age)}</span>` : '',
+        (u.geomaterial_std || u.geomaterial) ? `<span class="chip" title="lithology">${escape(u.geomaterial_std || u.geomaterial)}</span>` : '',
+        u.description_source ? badge(u.description_source) : '',
+      ].join('') : '';
+      const desc = u && u.description
+        ? `<div class="desc">${escape(u.description.length > MAX_DESC ? u.description.slice(0, MAX_DESC) + '…' : u.description)}</div>` : '';
+      const nAttrs = Object.keys(f.attrs || {}).length;
+      return `<details class="${isHit(d.id, f.unit_code) ? 'hit' : ''}"${open ? ' open' : ''}>
+        <summary>${code}${name || escape(d.title || '(untitled)')}</summary>
+        ${name ? `<div class="meta">${escape(d.title || '(untitled)')}</div>` : ''}
+        <div class="meta">${datasetMeta(d, f.source_layer)}${f.distance > 0 ? ' · nearest polygon' : ''}</div>
+        ${unit ? `<div class="meta">${unit}</div>` : ''}${desc}
+        <details class="attrs-box"${u ? '' : ' open'}><summary>Source attributes (${nAttrs})</summary>${attrsTable(f.attrs, d.unit_column)}</details>
+      </details>`;
     }
 
-    function hitSection(h, open) {
-      const u = h.unit || {}, d = u.dataset || {};
-      return `<details class="hit"${open ? ' open' : ''}><summary><span class="code">${escape(u.unit_code || u.unit_code_norm || '?')}</span> ${escape(u.name || u.full_name || '')}</summary>
-        <div class="meta">${u.description_source ? badge(u.description_source) : ''}search hit · ${escape(d.title || '(untitled)')}</div>
-        <div class="meta">${datasetMeta(d, h.sourceLayer)}</div>${attrsTable(h.attrs, null)}</details>`;
-    }
-
-    // Every result or highlighted polygon under the click, top layer first:
-    // overlapping maps (a quad on a county atlas) all show up.
-    map.on('click', (e) => {
-      if (drawing) return;
-      const layers = POPUP_LAYERS.filter(id => map.getLayer(id));
-      if (!layers.length) return;
-      const seen = new Set(), sections = [];
-      for (const f of map.queryRenderedFeatures(e.point, { layers })) {
-        const key = f.source + ':' + f.id;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        const info = (f.source === HIT_SRC ? hitInfo : resultInfo)[f.id];
-        if (!info) continue;
-        sections.push(f.source === HIT_SRC ? hitSection(info, !sections.length) : resultSection(info, !sections.length));
-      }
+    function openPopup(lngLat, html) {
       closePopup();
-      if (!sections.length) return;
-      const shown = sections.slice(0, MAX_POPUP_FEATURES);
-      const head = sections.length > 1
-        ? `<div class="meta">${sections.length} features here${sections.length > shown.length ? `, showing ${shown.length}` : ''}</div>` : '';
-      popup = new maplibregl.Popup({ maxWidth:'380px' })
-        .setLngLat(e.lngLat).setHTML(`<div class="pop">${head}${shown.join('')}</div>`).addTo(map);
+      popup = new maplibregl.Popup({ maxWidth:'380px' }).setLngLat(lngLat).setHTML(`<div class="pop">${html}</div>`).addTo(map);
+    }
+
+    // Clicking asks the API for the features of the maps drawn under the
+    // point: the tiles carry no attributes. Overlapping maps (a quad on a
+    // county atlas) all show up, top layer first.
+    map.on('click', async (e) => {
+      if (drawing || !map.getLayer(L.fill)) return;
+      const rendered = map.queryRenderedFeatures(e.point, { layers:[L.hitFill, L.fill, L.outlineFill] });
+      const ids = [...new Set(rendered.filter(f => f.layer.id !== L.outlineFill).map(f => f.properties.dataset_id))];
+      const seq = ++clickSeq;
+      if (!ids.length) {
+        const outlines = rendered.filter(f => f.layer.id === L.outlineFill);
+        if (!outlines.length) return closePopup();
+        const seen = new Set();
+        return openPopup(e.lngLat, outlines.filter(f => !seen.has(f.properties.dataset_id) && seen.add(f.properties.dataset_id))
+          .map(f => `<details open><summary>${escape(f.properties.title || '(untitled)')}</summary>
+            <div class="meta">${f.properties.map_scale ? escape(scaleText(f.properties.map_scale)) + ' · ' : ''}${(f.properties.feature_count || 0).toLocaleString()} polygons, drawn from zoom ${f.properties.minzoom}</div>
+            <button class="zoom-ds" data-z="${f.properties.minzoom}">Zoom in</button></details>`).join(''));
+      }
+      const url = new URL('/features/at', location.origin);
+      url.searchParams.set('lon', e.lngLat.lng.toFixed(6));
+      url.searchParams.set('lat', e.lngLat.lat.toFixed(6));
+      // 3 pixels: the tiles are simplified, so a click near an edge can
+      // miss the real polygon.
+      url.searchParams.set('tolerance', Math.min(0.01, 3 * 360 / (512 * 2 ** map.getZoom())).toPrecision(3));
+      for (const id of ids) url.searchParams.append('dataset_id', id);
+      openPopup(e.lngLat, '<div class="meta">Loading…</div>');
+      try {
+        const r = await apiFetch(url);
+        if (!r.ok) throw new Error(await errorText(r));
+        const data = await r.json();
+        if (seq !== clickSeq) return;
+        const sections = data.features.map((f, i) => featureSection(f, i === 0));
+        const head = sections.length > 1 ? `<div class="meta">${sections.length} features here</div>` : '';
+        openPopup(e.lngLat, sections.length ? head + sections.join('') : '<div class="meta">No feature found here.</div>');
+      } catch (err) {
+        if (seq !== clickSeq) return;
+        if (err instanceof AuthError) { closePopup(); return askForKey(err.message, null); }
+        openPopup(e.lngLat, `<div class="meta">Error: ${escape(err.message)}</div>`);
+      }
+    });
+
+    document.getElementById('map').addEventListener('click', (e) => {
+      const b = e.target.closest && e.target.closest('button.zoom-ds');
+      if (!b || !popup) return;
+      map.easeTo({ center: popup.getLngLat(), zoom: Math.max(map.getZoom(), +b.dataset.z) });
+      closePopup();
     });
 
     map.on('mousemove', (e) => {
       if (drawing) return;
-      const layers = POPUP_LAYERS.filter(id => map.getLayer(id));
+      const layers = [L.fill, L.outlineFill].filter(id => map.getLayer(id));
       const over = layers.length > 0 && map.queryRenderedFeatures(e.point, { layers }).length > 0;
       map.getCanvas().style.cursor = over ? 'pointer' : '';
     });
 
+    let mapReady = false;
     map.on('load', () => {
       // Added on load so the first switch always has overlays to carry over.
       map.addControl(new BasemapControl(), 'top-right');
-
       map.addSource(BOX_SRC, { type:'geojson', data:{type:'FeatureCollection', features:[]} });
       map.addLayer({ id:BOX_LAYER, type:'line', source:BOX_SRC,
         paint:{ 'line-color':'#d33', 'line-width':2, 'line-dasharray':[2,2] } });
-
-      map.addSource(RESULT_SRC, { type:'geojson', data:{type:'FeatureCollection', features:[]} });
-      map.addLayer({ id:RESULT_LAYER+'-fill', type:'fill', source:RESULT_SRC,
-        paint:{ 'fill-color':'#06c', 'fill-opacity':0.25 } });
-      map.addLayer({ id:RESULT_LAYER, type:'line', source:RESULT_SRC,
-        paint:{ 'line-color':'#06c', 'line-width':1 } });
-
-      map.addSource(HIT_SRC, { type:'geojson', data:{type:'FeatureCollection', features:[]} });
-      map.addLayer({ id:HIT_LAYER+'-fill', type:'fill', source:HIT_SRC,
-        paint:{ 'fill-color':'#e67700', 'fill-opacity':0.45 } });
-      map.addLayer({ id:HIT_LAYER, type:'line', source:HIT_SRC,
-        paint:{ 'line-color':'#a34f00', 'line-width':1.5 } });
+      mapReady = true;
     });
+
+    // ------------------------------------------------------------ bbox draw
+    let start = null;
+    let dragging = false;
+    let bbox = null;
 
     const boxFeature = (a, b) => ({
       type:'Feature', geometry:{ type:'Polygon', coordinates:[[
@@ -342,25 +597,58 @@
 
     document.getElementById('clear').onclick = () => {
       map.getSource(BOX_SRC).setData({ type:'FeatureCollection', features:[] });
-      map.getSource(RESULT_SRC).setData({ type:'FeatureCollection', features:[] });
-      resultInfo = [];
-      setHits([]);
       closePopup();
-      document.getElementById('panel').innerHTML = '<div class="empty">Draw a bounding box to query datasets, or search unit descriptions.</div>';
       bbox = null;
       unitResults = [];
-      unitFeatures.clear();
+      view.reportIds = [];
+      view.hits = new Map();
+      applyStyle();
+      showIdle();
     };
 
     document.getElementById('search').onclick = () => searchUnits();
     document.getElementById('q').addEventListener('keydown', (e) => { if (e.key === 'Enter') searchUnits(); });
     document.getElementById('hide-machine').onchange = () => { if (query()) searchUnits(); };
+    document.getElementById('colour').onchange = () => {
+      try { localStorage.setItem(COLOUR_KEY, colourScheme()); } catch (e) {}
+      applyStyle();
+    };
+    document.getElementById('classification').onchange = () => {
+      applyStyle();
+      if (bbox && !query()) submit();
+    };
 
     const query = () => document.getElementById('q').value.trim();
 
     function setBbox(url) {
       if (!bbox) return;
       url.searchParams.set('bbox', bbox.join(','));
+    }
+
+    // ------------------------------------------------------------ unit search
+    const SOURCES = ['gems_dmu','lookup_table','attribute','fgdc_metadata','pdf_text','doc_text','pdf_ocr','llm_extracted','manual'];
+    const MACHINE = new Set(['pdf_ocr','llm_extracted']);
+    const SOURCE_BADGE = {
+      gems_dmu:['GeMS DMU','trusted'], lookup_table:['lookup table','trusted'],
+      attribute:['attribute','trusted'], manual:['manual','trusted'],
+      fgdc_metadata:['FGDC metadata','derived'], pdf_text:['PDF text','derived'],
+      doc_text:['Word document','derived'],
+      pdf_ocr:['OCR','machine'], llm_extracted:['LLM','machine'],
+    };
+
+    // Highlights units through a style filter on the tiles: (dataset_id,
+    // unit_code in the unit's feature_codes). No geometry is fetched.
+    function highlight(units) {
+      const hits = new Map();
+      for (const u of units) {
+        const ds = u.dataset_id || (u.dataset && u.dataset.id);
+        const codes = u.feature_codes || [];
+        if (!ds || !codes.length) continue;
+        if (!hits.has(ds)) hits.set(ds, new Set());
+        for (const c of codes) hits.get(ds).add(c);
+      }
+      view.hits = hits;
+      applyStyle();
     }
 
     async function searchUnits() {
@@ -375,16 +663,16 @@
       }
       const panel = document.getElementById('panel');
       panel.innerHTML = '<div class="empty">Searching…</div>';
-      setHits([]);
       closePopup();
-      unitFeatures.clear();
+      view.reportIds = [];
+      highlight([]);
       try {
         const r = await apiFetch(url);
         if (!r.ok) throw new Error(await errorText(r));
         const data = await r.json();
         unitResults = data.units || [];
         renderUnits(data);
-        highlightUnits(unitResults.filter(u => u.has_features).slice(0, MAX_HIGHLIGHT));
+        highlight(unitResults.filter(u => u.has_features));
       } catch (e) {
         if (e instanceof AuthError) return askForKey(e.message, searchUnits);
         panel.innerHTML = `<div class="empty">Error: ${escape(e.message)}</div>`;
@@ -401,7 +689,9 @@
       const units = data.units || [];
       const where = data.bbox ? ' in this bbox' : '';
       if (units.length === 0) { panel.innerHTML = `<div class="empty">No units match “${escape(data.q)}”${where}.</div>`; return; }
-      panel.innerHTML = `<div class="meta" style="margin-bottom:8px;">${units.length}${units.length === data.limit ? '+' : ''} units match “${escape(data.q)}”${where}.</div>`
+      const shown = units.filter(u => u.has_features).length;
+      panel.innerHTML = `<div class="meta" style="margin-bottom:8px;">${units.length}${units.length === data.limit ? '+' : ''} units match “${escape(data.q)}”${where}; `
+        + `the ${shown} with polygons are highlighted. Click one to zoom to it.</div>`
         + units.map((u, i) => {
           const d = u.dataset || {};
           const year = d.publication_date ? String(d.publication_date).slice(0, 4) : '';
@@ -427,54 +717,33 @@
       }
     }
 
-    async function fetchUnitFeatures(u) {
-      if (unitFeatures.has(u.id)) return unitFeatures.get(u.id);
-      const url = new URL(`/units/${encodeURIComponent(u.id)}/features`, location.origin);
-      setBbox(url);
-      try {
-        const r = await apiFetch(url);
-        const fc = r.ok ? await r.json() : { features: [] };
-        const feats = (fc.features || []).filter(f => f.geometry);
-        unitFeatures.set(u.id, feats);
-        return feats;
-      } catch (e) {
-        if (!(e instanceof AuthError)) unitFeatures.set(u.id, []);  // retry once there's a key
-        return [];
-      }
-    }
-
-    async function highlightUnits(units) {
-      const all = (await Promise.all(units.map(fetchUnitFeatures))).flat();
-      setHits(all);
-    }
-
+    // Shows one unit: highlight it alone, and zoom to its polygons' extent.
     async function focusUnit(i, el) {
       const u = unitResults[i];
       if (!u) return;
       for (const other of document.querySelectorAll('.unit.active')) other.classList.remove('active');
       el.classList.add('active');
-      const feats = u.has_features ? await fetchUnitFeatures(u) : [];
       closePopup();
-      setHits(feats);
-      const b = boundsOf(feats);
-      if (b) map.fitBounds(b, { padding: 40, maxZoom: 13 });
+      highlight(u.has_features ? [u] : []);
+      if (!u.has_features) return;
+      try {
+        const r = await apiFetch(new URL(`/units/${encodeURIComponent(u.id)}/extent`, location.origin));
+        if (!r.ok) return;
+        const ext = await r.json();
+        if (ext.bbox) zoomTo(ext.bbox, minzoomFor(u.dataset || {}));
+      } catch (e) {
+        if (e instanceof AuthError) askForKey(e.message, null);
+      }
     }
 
-    function boundsOf(features) {
-      let b = null;
-      const visit = (c) => {
-        if (typeof c[0] === 'number') {
-          b = b ? [Math.min(b[0],c[0]), Math.min(b[1],c[1]), Math.max(b[2],c[0]), Math.max(b[3],c[1])] : [c[0],c[1],c[0],c[1]];
-        } else for (const x of c) visit(x);
-      };
-      for (const f of features) if (f.geometry && f.geometry.coordinates) visit(f.geometry.coordinates);
-      return b && [[b[0], b[1]], [b[2], b[3]]];
-    }
+    // ------------------------------------------------------------ bbox report
+    let reportDatasets = [];
+    const UNITS_SHOWN = 12;
 
     async function submit() {
       if (!bbox) return;
       const [minx, miny, maxx, maxy] = bbox;
-      const cls = document.getElementById('classification').value;
+      const cls = classification();
       const url = new URL('/report', location.origin);
       url.searchParams.set('minx', minx); url.searchParams.set('miny', miny);
       url.searchParams.set('maxx', maxx); url.searchParams.set('maxy', maxy);
@@ -482,51 +751,72 @@
 
       const panel = document.getElementById('panel');
       panel.innerHTML = '<div class="empty">Loading…</div>';
+      view.hits = new Map();
       try {
         const r = await apiFetch(url);
         if (!r.ok) throw new Error(await errorText(r));
-        const data = await r.json();
-        render(data);
+        render(await r.json());
       } catch (e) {
         if (e instanceof AuthError) return askForKey(e.message, submit);
         panel.innerHTML = `<div class="empty">Error: ${escape(e.message)}</div>`;
       }
     }
 
+    function unitRows(d, units, offset) {
+      return units.map((u, j) => `<tr data-ds="${escape(d.id)}" data-j="${j + offset}">
+        <td><span class="code">${escape(u.unit_code)}</span></td><td>${escape(u.name || '')}</td>
+        <td class="n">${u.feature_count.toLocaleString()}</td></tr>`).join('');
+    }
+
     function render(data) {
       const panel = document.getElementById('panel');
       const ds = data.datasets || [];
       closePopup();
-      resultInfo = [];
-      const all = [];
+      reportDatasets = ds;
+      view.reportIds = ds.map(d => d.id);
+      applyStyle();
       if (ds.length === 0) {
-        map.getSource(RESULT_SRC).setData({ type:'FeatureCollection', features:[] });
         panel.innerHTML = '<div class="empty">No datasets intersect this bbox.</div>';
         return;
       }
-
-      panel.innerHTML = '<div class="meta" style="margin-bottom:8px;">Click a polygon on the map for its attributes.</div>' + ds.map(d => {
-        const { features, ...dataset } = d;
-        for (const f of features) {
-          if (!f.geometry) continue;
-          all.push({ type:'Feature', id:resultInfo.length, geometry:f.geometry, properties:{ dataset_id:d.id } });
-          resultInfo.push({ dataset, unitColumn: d.unit_column, unitLabel: f.unit_label,
-                            sourceLayer: f.source_layer, attrs: f.attrs });
-        }
-        return `
+      const total = ds.reduce((n, d) => n + d.feature_count_in_bbox, 0);
+      panel.innerHTML = `<div class="meta" style="margin-bottom:8px;">${ds.length} map${ds.length === 1 ? '' : 's'}, `
+        + `${total.toLocaleString()} polygons in this box. Click a unit to highlight it, a title to zoom to the map, or the map for a polygon's attributes.</div>`
+        + ds.map((d, i) => {
+          const head = d.units.slice(0, UNITS_SHOWN), rest = d.units.slice(UNITS_SHOWN);
+          return `
           <div class="ds">
-            <h3>${escape(d.title || '(untitled)')}</h3>
+            <h3><a class="zoom" data-i="${i}" title="Zoom to this map">${escape(d.title || '(untitled)')}</a></h3>
             <div class="meta">
-              <span class="chip">${d.classification}</span>
+              <span class="chip">${escape(d.classification)}</span>
               ${d.map_scale ? `<span class="chip">${escape(scaleText(d.map_scale))}</span>` : ''}
               ${d.publication_date ? `<span class="chip">${escape(d.publication_date)}</span>` : ''}
             </div>
             <div class="meta">${escape(d.authors || '')}</div>
-            <div><span class="count">${d.feature_count_in_bbox}</span> features in bbox</div>
-            ${d.source_url ? `<div><a href="${escape(d.source_url)}" target="_blank">source page</a></div>` : ''}
+            <div><span class="count">${d.feature_count_in_bbox.toLocaleString()}</span> features in bbox`
+              + `${d.units.length ? `, ${d.units.length} unit${d.units.length === 1 ? '' : 's'}` : ''}</div>
+            ${head.length ? `<table class="units">${unitRows(d, head, 0)}</table>` : ''}
+            ${rest.length ? `<details><summary class="meta">${rest.length} more</summary><table class="units">${unitRows(d, rest, UNITS_SHOWN)}</table></details>` : ''}
+            ${d.source_url ? `<div><a href="${escape(d.source_url)}" target="_blank" rel="noopener">source page</a></div>` : ''}
           </div>`;
-      }).join('');
-      map.getSource(RESULT_SRC).setData({ type:'FeatureCollection', features: all });
+        }).join('');
+      for (const a of panel.querySelectorAll('a.zoom')) {
+        a.onclick = () => { const d = reportDatasets[+a.dataset.i]; zoomTo(d.extent, minzoomFor(d)); };
+      }
+      for (const tr of panel.querySelectorAll('table.units tr')) {
+        tr.onclick = () => {
+          const d = reportDatasets.find(x => x.id === tr.dataset.ds);
+          const u = d && d.units[+tr.dataset.j];
+          if (!u) return;
+          const on = !tr.classList.contains('active');
+          for (const o of panel.querySelectorAll('table.units tr.active')) o.classList.remove('active');
+          if (on) tr.classList.add('active');
+          highlight(on ? [{ dataset_id: d.id, feature_codes: [u.unit_code] }] : []);
+          if (on && map.getZoom() < minzoomFor(d)) {
+            map.easeTo({ center: map.getCenter(), zoom: minzoomFor(d) });
+          }
+        };
+      }
     }
 
     // FastAPI errors are {"detail": "..."}; show the message, not the JSON.
@@ -538,6 +828,10 @@
     // map_scale is stored as "1:24,000" in some rows and "24000" in others.
     const scaleText = (s) => /^1\s*:/.test(String(s)) ? String(s) : '1:' + s;
     function escape(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+    renderLegend();
+    showIdle();
+    initTiles();
   </script>
 </body>
 </html>

@@ -11,7 +11,7 @@ UGS, ...) and picks exactly one map-unit polygon layer (never "all layers";
 basemap, cross-section, CMU and T_1_* topology layers, reference layers such
 as PLS grids and well points, and point or line layers are never chosen).
 That layer is reprojected to EPSG:4326 and written as one GeoParquet per
-dataset. The family's description / lookup table (GeMS
+dataset, Hilbert-sorted with a bbox covering column (feature_parquet.py). The family's description / lookup table (GeMS
 DescriptionOfMapUnits, GRI <park>unit) is read by read_dmu.py into map_unit
 rows; families without one (MBMG, UGS, ...) get theirs from the polygon
 attributes.
@@ -81,6 +81,7 @@ from sqlalchemy import create_engine, text
 
 import detect_schema
 import e00_polygons
+import feature_parquet
 import read_dmu
 import sidecars
 import unit_codes
@@ -1227,7 +1228,9 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
         feature_count = len(res.features)
 
         parquet_local = workdir / "part.parquet"
-        res.features.to_parquet(parquet_local, index=False, compression="zstd")
+        # Hilbert-sorted with a bbox covering column, so the API's bbox
+        # queries skip most row groups (#101).
+        feature_parquet.write_feature_parquet(res.features, parquet_local)
         s3_key = f"features/dataset_id={dataset_id}/part.parquet"
         s3.upload_file(str(parquet_local), bucket, s3_key)
         log.info("uploaded s3://%s/%s (%d features, %d units)",
