@@ -1339,6 +1339,22 @@ def source_locator(filereference_id, r: UnitRow, member: str | None = None) -> d
     return loc
 
 
+def best_per_code(rows: list[UnitRow]) -> list[UnitRow]:
+    """One row per code: the most confident, the first on a tie. map_unit
+    holds one row per (dataset, code, source), so writing a demoted
+    duplicate after its better twin would replace it (OF 2025-02 describes
+    Op, Cn, Cd and Cpc twice, for the upper and the lower plate)."""
+    best: dict[str, UnitRow] = {}
+    for r in rows:
+        if not r.unit_code_norm:
+            continue
+        cur = best.get(r.unit_code_norm)
+        if cur is None or r.extraction_confidence > cur.extraction_confidence:
+            best[r.unit_code_norm] = r
+    keep = {id(r) for r in best.values()}
+    return [r for r in rows if id(r) in keep]
+
+
 def write_map_units(conn, dataset_id, filereference_id, rows: list[UnitRow],
                     member: str | None = None) -> int:
     """Upsert rows into map_unit (#3). Needs the #3 migration applied.
@@ -1349,9 +1365,7 @@ def write_map_units(conn, dataset_id, filereference_id, rows: list[UnitRow],
     if conn.execute(text("SELECT to_regclass('map_unit')")).scalar() is None:
         raise RuntimeError("map_unit table missing: apply the #3 migration first")
     n = 0
-    for r in rows:
-        if not r.unit_code_norm:
-            continue
+    for r in best_per_code(rows):
         conn.execute(text("""
             INSERT INTO map_unit (dataset_id, unit_code_raw, unit_code_norm, unit_code_fold,
                                   name, age_text,
