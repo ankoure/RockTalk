@@ -242,12 +242,12 @@ def test_local_units_put_described_rows_first(tmp_path):
         features=None, selection=ds.Selection(group=None, family=fam, polygon=None,
                                               contacts=None, unit_table=None),
         units=[{"unit_code_norm": "Qal", "description": None},
-               {"unit_code_norm": "Tb", "description": "  "}],
+               {"unit_code_norm": "Tb", "description": ""}],
         source_crs=None, unit_column="GLG_SYM", origin=None, root=tmp_path,
         sidecars=[sidecars.SidecarUnits("fgdc_metadata", "m.xml", "edom", "GLG_SYM", 1.0,
                                         [{"unit_code_norm": "Qal", "description": "x"}])])
     assert [(u["unit_code_norm"], u["description"]) for u in ing.local_units(res)] == [
-        ("Qal", "x"), ("Qal", None), ("Tb", "  ")]
+        ("Qal", "x"), ("Qal", None), ("Tb", "")]
 
 
 # ---------------------------------------------------------------------------

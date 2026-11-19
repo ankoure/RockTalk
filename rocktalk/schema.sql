@@ -371,7 +371,7 @@ SELECT DISTINCT ON (dataset_id, unit_code_norm) *
   FROM map_unit
  WHERE unit_code_norm IS NOT NULL
  ORDER BY dataset_id, unit_code_norm,
-          btrim(coalesce(description, '')) = '',
+          coalesce(octet_length(description), 0) = 0,
           map_unit_source_rank(description_source);
 
 -- ==========================

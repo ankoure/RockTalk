@@ -82,8 +82,9 @@ def test_units_sql_minimal():
     # rank (migration 018), so an undescribed GRI <park>unit row doesn't hide
     # the PDF description.
     assert "NOT EXISTS" in s and "map_unit_source_rank(b.description_source)" in s
-    assert ("(btrim(coalesce(b.description, '')) = '', map_unit_source_rank(b.description_source))"
-            " < (btrim(coalesce(mu.description, '')) = '',"
+    assert ("(coalesce(octet_length(b.description), 0) = 0,"
+            " map_unit_source_rank(b.description_source))"
+            " < (coalesce(octet_length(mu.description), 0) = 0,"
             " map_unit_source_rank(mu.description_source))") in s
     assert "bbox_minx" not in s and "% :q" not in s
     assert params == {"q": "loess", "limit": 50, "offset": 0, "hl_opts": HEADLINE_OPTIONS}
