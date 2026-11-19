@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 
 DESCRIPTION_SOURCES = (
     "gems_dmu", "lookup_table", "attribute", "fgdc_metadata",
-    "pdf_text", "pdf_ocr", "llm_extracted", "manual",
+    "pdf_text", "doc_text", "pdf_ocr", "llm_extracted", "manual",
 )
 
 # Sentinels ts_headline wraps matches in. Control characters never occur in

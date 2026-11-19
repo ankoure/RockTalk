@@ -52,9 +52,66 @@ Marty (98754) is in both groups. Its old-tree link is dead, and its folder is no
 ## Notes for downstream issues
 
 - **#4 ingest:** plain shapefiles, one polygon layer, unit column `Geology` (a `tag_unit_columns.py` candidate since #7). Stack maps have their own shapefile.
-- **#6 descriptions:** the `*_Geologic_Units.pdf` checked (Columbus SW) has a text layer with `<code> <name> (<age>)` headings that match the shapefile codes, including `Qap1_FC` and `Qap1_SR`. So no OCR is needed there. The `.doc` files (2005 Pine Ridge quads) need a DOC reader such as antiword/LibreOffice. Some quads have no units doc, so their legend is on the map sheet. **OCR is needed for the 7 PDF-only quads.** `Mead_Quad.pdf` (2160×2520 pt) has no text layer; `Hire_SW_Quad.pdf` has a partial, garbled one.
-- Arlington, Arlington_Stk, Valley, Valley_Stk and Fremont_East `*_Geologic_Units.pdf` all have the same size (1,764,968 B), so it's likely one shared legend. Leshara/Meadville/Richland/Mead `*_Units.pdf` are byte-for-byte the same size as their `*_Quad.pdf`. The download worker dedups by checksum.
+- **#6 descriptions:** done by `csd_units.py`; see [Unit descriptions](#unit-descriptions-csd_unitspy) below.
+- Arlington, Arlington_Stk, Valley, Valley_Stk and Fremont_East `*_Geologic_Units.pdf` are one file: Open-File Report 68, which describes all five Platte valley quads. Wann's folder holds OFR 56 (Fort Calhoun and Kennard quads) instead, and Ashland East's a one-page list. Leshara/Meadville/Richland/Mead `*_Units.pdf` are byte-for-byte their `*_Quad.pdf`. The download worker dedups by checksum.
+- **Unit columns to fix in the DB:** Wynot's `unit_column` is `Geology`, which holds names; the codes are in `Geology2`. Obert (`SurfGeo`) and the stack maps (`STACKUNIT`) are untagged. Stack units are composites such as `Qa/Qafb/Qasg (< 25 feet)`; they join to `map_unit` through their components.
 - **#9:** the dead `quadsearch.aspx`/`index.aspx` destinations and the digitalcommons 403 still fall to `generic_html` and log a failure on every run. They need #9's status rows. Those records still get their files through the linker or the DOI.
+
+## Unit descriptions (`csd_units.py`)
+
+The generic #6 extractor (`extract_pdf_dmu.py`) described 0–50% of feature codes on these documents. CSD writes every legend in the same shape, so `csd_units.py` reads it directly:
+
+```
+Qa     Alluvium (Holocene)
+Silt and clay with local sandy deposits.
+Predominantly late Holocene sedimentation from smaller streams ...
+```
+
+| Where the record's legend is | Records | Read as |
+|---|---|---|
+| `*_Geologic_Units.docx` / `.doc` | 15 | `doc_text`; Word 97 `.doc` via `olefile` and the piece table |
+| `*_Geologic_Units.pdf` / `*_Units.pdf` with a text layer | 22 | `pdf_text`, page + bbox |
+| map sheet legend column, text layer (no units document; Fremont West's `units.pdf` is a full sheet) | 12 | `pdf_text`, page + bbox |
+| image-only sheet (2022–2024 quads) | 7 | `pdf_ocr` (`--ocr`, ocrmypdf), page + bbox |
+| GeMS DMU (O'Neill, ScienceBase) | 1 | `gems_dmu`, already loaded by the ingester |
+
+The runner tries a dataset's units document and its map sheet, and keeps whichever describes more feature codes. Emerald's sheet beats its `.docx` this way. OCR runs only when nothing has a usable text layer.
+
+What the reader handles:
+
+- **Heads:** a code, then a capitalised name, separated by a tab, a run of spaces, a dash, or a gap in the PDF. Name and age come from `Name (Age)`, `Name, late Pleistocene`, or `(Age)` alone. A description on the head line (`Qe  Eolian sand (Holocene)- Very fine ...`) is kept. `Qap2Quaternary alluvium` (no space) splits at a known code.
+- **Map sheets:** only the lines right of and below the "Description of Mapping Units" title, read column by column. The box label and the head line are merged into one row. Sheets with no title (Marty, Ogallala) are read whole; map-face labels never form a head.
+- **Feature codes (archetype B):** a head counts when its code matches the dataset's codes exactly, case-folded, with `l`/`1` or `_` differences (`Qal_pl`, `Qap1FC`), or as a non-geologic alias (`P`/`Pit`/`Pits`, `F`/`Fill`, a bare `Water` paragraph). `Qap2 (flood channel)` gets `Qap2`'s description (`family`). `Qal_p1a` gets `Qal_p1`'s only when that text names it (`child`).
+- **No feature codes (archetype C):** stack maps, Obert, Springview, the OCR quads. A head needs a code-shaped token set apart from the name, or followed by `Name (Age)`. These rows are `verified: false`.
+- **OCR:** page-wide OCR drops or garbles many of the small stippled box labels. A head row with no readable label has its box re-read on its own: a median filter, then Tesseract `--psm 7`. Sub-unit boxes are re-read the same way. Common digit misreads are undone (`Qall`→`Qal1`, `Qapl`→`Qap1` when `Qap2` is on the sheet). OCR rows score 0.64, under the 0.7 review threshold, and go to `review/csd_units_queue.csv`.
+- **OFR 68:** Wann and Ashland East (surficial and stack) are offered OFR 68 as well. Wann goes from 8/25 to 24/25 of its feature codes and Ashland East from 12/19 to 18/19.
+
+`source_locator` is `{"extractor": "csd_units", "filereference_id", "format", "match_method", "verified", "page", "bbox"}` for PDFs, and `{"paragraphs": [first, last]}` instead of page/bbox for Word files. `parent` is added for `family`/`child` rows. A rerun replaces the dataset's `csd_units` rows.
+
+Migration 019 adds `doc_text` to `map_unit.description_source`, ranked with `pdf_text`. The API's source filter and the map's source badges know it too.
+
+### Results
+
+Feature codes with a description, per dataset, from a read-only `--dry-run` over the live DB (37 ingested datasets) and the same code over local copies of the 20 records not linked yet:
+
+- Units documents: Columbus SW 13/14, Columbus 18/19, Bennet 10/11, Cortland 10/11, Firth 9/11, Walton 9/10, Roca 15/16, Valley 20/21, Wann 24/25, Arlington 14/15, Ashland East 18/19, Fremont East 17/18, Silver Creek SE 10/11, Doniphan 17/19, Grand Island 20/22, Hartington 13/13, Verdel 25/26, Gothenburg 16/20, Kearney 14/16, Scotia 12/13, Table Rock 13/14, Crete North 13/14, Wilber 9/10, Rushville 11/11, Rushville SE 11/11, Clinton SW 18/19, Hay Springs SE 11/12, Hay Springs NE 15/17, Whiteclay SE 9/11, Spoon Butte 4/9.
+- Map sheets: Coleridge 11/11, Coleridge SE 8/8, Denton 9/11, Duncan 17/22, Hallam 9/12, Lynch 14/17, North Platte West 15/21, Ogallala 22/24, Schuyler 17/19, Emerald 12/14, Marty 14/15, Wynot 15/15 (once `Geology2` is its unit column).
+- No feature codes: Obert 16 units described, Valley/Wann/Arlington/Ashland East stack maps 16–24 (counted through stack-unit components), Springview 9, Fremont West 9 (from its 173 MB `Fremont_West_units.pdf` sheet).
+- OCR: Leshara 9, Mead 7, Meadville 11, Richland 13, Belgrade SE 10, Central City West 10, Hire SW 3.
+
+Almost all of the misses are `W` (Water), which every legend lists with no description. Also missed: names-only units (Spoon Butte's five "Unknown Tertiary Unit"s), and non-geology polygons in the shapefiles (`Platte River`, `Town`, `Canal`, `Lincoln`).
+
+With O'Neill's GeMS DMU (108044), all 57 records get a unit list with descriptions once the 20 unlinked records are linked and downloaded. The acceptance target is 80%.
+
+**Hand check** of three sheets, comparing every extracted unit with the rendered legend:
+
+- Columbus SW (units PDF): 15 units, all correct. That includes `Qap1` as the parent of `Qap1a`, `Qap1b`, `Qap1_FC` and `Qap1_SR`, and `W` with a name but no description. The check found two bugs, both now fixed and covered by tests:
+  - the authors' initials ("P. R. Hanson") were read as unit `P`, which is a real feature code;
+  - a wrapped line ("Qap1 surface.") was dropped as figure noise.
+- Denton (map sheet, text layer): 10 units, all correct. This check found that a lithology line right under the head was being read into the age; that is fixed, and tests cover it.
+- Mead (image-only, OCR): `Qal`, `Qap2`, `Qap3`, `Qp`, `Qp_al`, `Qsw`, `F` and `W` are correct, with no false units. The `Qp_Todd` box label stays unreadable, so its paragraph is inside `Qp`'s description.
+
+OCR limits: Hire SW reads only 3 of its units, because most of its box labels OCR as noise. Garbled codes such as `Qaul_7` (Richland) and `Sigg` (Central City West) are left as read, are unverified, and are in the review queue.
 
 ## Running it
 
@@ -64,7 +121,17 @@ cd rocktalk && uv run python run_spiders.py
 uv run python link_nebraska_csd.py        # --dry-run to preview
 uv run python resolve_links.py
 uv run python download_worker.py
+uv run python ingest_features.py          # the new shapefiles
+uv run python tag_unit_columns.py         # then fix Wynot/Obert/stack maps by hand (see notes)
+cd ..
+psql "$CONNECTION_STRING" -f rocktalk/migrations/019_map_unit_doc_text.sql
+uv run --with ocrmypdf python rocktalk/csd_units.py --all --ocr --dry-run --report csd_units.json
+uv run --with ocrmypdf python rocktalk/csd_units.py --all --ocr
+uv run python rocktalk/unit_coverage.py --refresh
+uv run python rocktalk/triage_status.py
 ```
+
+`--ocr` needs ocrmypdf (`uv run --with ocrmypdf`, or the `ocr` dependency group once it lands) and the `tesseract` binary. A sheet takes 30–60 s to OCR. `--cache DIR` keeps downloads and OCR output between runs.
 
 ## Per record
 
