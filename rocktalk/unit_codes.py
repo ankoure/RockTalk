@@ -91,6 +91,10 @@ _CHAR_MAP: dict[str, str] = {
     "Ꞓ": "C",    # Ꞓ  C with bar (Cambrian; pꞒ = Precambrian)
     "ꞓ": "c",    # ꞓ
     "Ʀ": "TR",   # Ʀ  (Triassic)
+    # KGS DASC historical county geology shapefiles store the Pennsylvanian
+    # symbol as byte 0x99 ("\x99dl" = IPdl); read as cp1252 it is "™".
+    "\x99": "IP",
+    "™": "IP",
     "′": "'",    # ′ prime
     "’": "'",    # ’
     "‘": "'",    # ‘

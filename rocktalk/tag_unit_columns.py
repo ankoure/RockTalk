@@ -94,6 +94,7 @@ COLUMN_TIERS: tuple[tuple[str, ...], ...] = (
         "g_sym",                        # WSGS
         "abbv", "muabbv", "unit_abbreviation", "fm_symbol",   # OGS
         "geologicunitcode",             # FGS state geologic map
+        "areal_geol", "areal_geog",     # KGS/DASC historical county geology
         # Nebraska CSD quadrangle shapefiles
         "surfgeol", "surf_geol", "surf_geo", "surfunit", "geolunit", "map_units",
     ),
