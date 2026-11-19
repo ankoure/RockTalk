@@ -41,8 +41,14 @@ _DOWNLOAD_RES = [
         r"/viewcontent\.cgi\?(?:.*&)?article=",  # bepress Digital Commons
         r"^https?://[^/]*\bbox\.com/s/[a-z0-9]+",  # Box shared link (LGS)
         r"/sharing/rest/content/items/[0-9a-f]{32}/data\b",  # ArcGIS Online item data
-        r"^https?://filerequest\.conservation\.ca\.gov/\?q=",  # CGS
     )
+]
+
+# Links that look like downloads but lead to a form that emails the file
+# (#18). CGS's file request (`filerequest.conservation.ca.gov/?q=<file>`)
+# serves a search page; downloading it stores that HTML as the "file".
+_EMAIL_ONLY_RES = [
+    re.compile(r"^https?://filerequest\.conservation\.ca\.gov/\?q=", re.IGNORECASE),
 ]
 
 # Content-Type → file_type, used when there's no usable filename.
@@ -69,6 +75,15 @@ _CD_FILENAME_RE = re.compile(r'filename\s*=\s*(?:"([^"]*)"|([^;]+))', re.IGNOREC
 
 def looks_like_download(url: str) -> bool:
     return any(r.search(url) for r in _DOWNLOAD_RES)
+
+
+def email_only_reason(url: str) -> Optional[str]:
+    """Skip reason (leading with the #9 status) for a link whose file is
+    only sent by email, or None."""
+    if any(r.search(url) for r in _EMAIL_ONLY_RES):
+        return ("login_required: a request form that emails the file to an address "
+                "entered in it; the file is not served for download")
+    return None
 
 
 def filename_from_disposition(header: Optional[str]) -> Optional[str]:

@@ -6,10 +6,11 @@ geology.utah.gov/apps/pubs_landing/data.php (2026-11-17).
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from rocktalk.resolvers import ugs
+from rocktalk.resolvers import http, ugs
 from rocktalk.resolvers.ugs import UgsPubsResolver, UgsPubUnavailable, pub_id
 
 FIXTURES = Path(__file__).parent / "fixtures" / "ugs"
@@ -34,7 +35,7 @@ def resolve(monkeypatch, url, body):
         calls.append((u, params))
         return FakeResponse(body)
 
-    monkeypatch.setattr(ugs.requests, "get", get)
+    monkeypatch.setattr(http, "_session", SimpleNamespace(get=get))
     return list(UgsPubsResolver().resolve(url)), calls
 
 
