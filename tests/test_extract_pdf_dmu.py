@@ -174,6 +174,51 @@ def test_boxed_heads_without_separator(tmp_path):
     assert got["Qap1"].name.startswith("Platte River Alluvium")
 
 
+def _vgs_legend(page):
+    """Vermont GS sheet (VG10-3 Craftsbury, VG2017-6 Joes Pond): a bold box
+    label, larger than the text and a few points below the head line, ~40 pt
+    left of 'Name. Description' paragraphs at an even line spacing."""
+    y = 100
+    for code, name, body in [
+            ("Hal", "Alluvium", "Silt, sand, and gravel deposited by modern streams. " + LOREM),
+            ("Hpm", "Wetland Deposits, Peat or Muck",
+             "Thick accumulation of organic matter with minor clastic sediment. " + LOREM),
+            ("Pt", "Till, Thin", "Descriptions as in preceding unit, bedrock outcrops common. "
+             "Thickness: generally less than 6 meters."),
+            ("Pl", "Lake Deposits, undifferentiated", "")]:
+        page.insert_text((700, y + 9), code, fontsize=14, fontname="hebo")
+        text = f"{name}. {body}".strip()
+        lines, line = [], ""
+        for wd in text.split():
+            if len(line) + len(wd) > 55:
+                lines.append(line)
+                line = ""
+            line += wd + " "
+        lines.append(line)
+        for i, ln in enumerate(lines):
+            page.insert_text((745, y + i * 12), ln, fontsize=10, fontname="helv")
+        y += 12 * len(lines) + 14
+    # A map-face label next to a place name is not a legend entry.
+    page.insert_text((100, 100), "Hal", fontsize=14, fontname="hebo")
+    page.insert_text((130, 95), "Black River", fontsize=10, fontname="helv")
+
+
+def test_vgs_box_labels_below_dot_heads(tmp_path):
+    codes = X.CodeSet({"Hal": None, "Hpm": None, "Pt": None, "Pl": None})
+    rows, rep = X.extract_file(_sheet(tmp_path, _vgs_legend), codes, allow_ocr=False)
+    got = {r.unit_code_norm: r for r in rows}
+    # Pl's entry is a name with no description, so it gives no row.
+    assert set(got) == {"Hal", "Hpm", "Pt"}
+    assert rep["missing"] == ["Pl"]
+    assert got["Hal"].name == "Alluvium"
+    assert got["Hal"].description.startswith("Silt, sand, and gravel deposited")
+    assert got["Hpm"].name == "Wetland Deposits, Peat or Muck"
+    # The full stop ends the name even with a colon later in the text.
+    assert got["Pt"].name == "Till, Thin"
+    assert got["Pt"].description.startswith("Descriptions as in preceding unit")
+    assert all(r.match_method == "baseline/exact" and r.bbox[0] >= 744 for r in rows)
+
+
 def test_duplicate_code_goes_to_review(tmp_path):
     def draw(page):
         _entry(page, 900, 100, "Weathered Granite", LOREM, code="pC")
