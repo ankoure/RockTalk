@@ -159,16 +159,33 @@ def units_from_attributes(df: pd.DataFrame, family: Family, layer_name: str,
     disagree, the most common name/age wins and the longest description
     wins (shapefile exports cut text at ~254 characters, so longer is
     better). Rows carry ``description_source='attribute'``.
+
+    When the family names several possible unit columns, the first one
+    the layer has is the unit code. With ``family.label_max_len``, a
+    description column whose values are all that short holds unit names,
+    so they become names.
     """
     if not family.attribute_columns:
         return []
-    per_poly = map_rows(df, family, family.attribute_columns)
+    columns = dict(family.attribute_columns)
+    if not isinstance(family.unit_column, str) and family.unit_columns:
+        unit_column = family.unit_column_in(df.columns)
+        if unit_column is None:
+            raise ValueError(f"{family.name} layer has none of the unit columns "
+                             f"{family.unit_columns}; columns: {list(df.columns)}")
+        columns["unit_code"] = unit_column
+    per_poly = map_rows(df, family, columns)
+    if family.label_max_len and all(len(r["description"] or "") <= family.label_max_len
+                                    for r in per_poly):
+        for r in per_poly:
+            r["name"] = r["name"] or r["description"]
+            r["description"] = None
     by_code: dict[str, list[dict]] = {}
     for r in per_poly:
         if r["unit_code_norm"] is not None:
             by_code.setdefault(r["unit_code_norm"], []).append(r)
 
-    unit_src = family.attribute_columns["unit_code"]
+    unit_src = columns["unit_code"]
     out = []
     for code, polys in by_code.items():
         row = {c: _pick([p[c] for p in polys if p.get(c)], longest=(c == "description"))

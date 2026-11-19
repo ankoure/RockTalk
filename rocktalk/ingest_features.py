@@ -656,10 +656,7 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
             pd.DataFrame(gdf.drop(columns=gdf.geometry.name)), fam,
             sel.polygon.name, container)
 
-    unit_column = None
-    if fam and fam.unit_column:
-        unit_column = next((f for f in sel.polygon.fields
-                            if f.lower() == fam.unit_column.lower()), None)
+    unit_column = fam.unit_column_in(sel.polygon.fields) if fam else None
 
     found = find_sidecars(gdf, sel, units, unit_column, root)
     if unit_column is None and found:

@@ -43,7 +43,10 @@ rows are not picked up again, and other pages that produced no files
 are retried with --recheck.
 
 Run:
-    uv run python rocktalk/resolve_links.py [--recheck]
+    uv run python rocktalk/resolve_links.py [--recheck] [--url-regex REGEX]
+
+--url-regex limits the run to pages whose URL matches (PostgreSQL `~*`),
+e.g. one publisher's pages while other sources' links stay unresolved.
 """
 
 import argparse
@@ -99,7 +102,7 @@ from rocktalk.resolvers.ugs import UgsPubsResolver
 from rocktalk.resolvers.unobtainable import UnobtainableResolver
 from rocktalk.resolvers.usgs_pubs import UsgsPubsResolver
 from rocktalk.resolvers.va_energy_store import VaEnergyStoreResolver
-from rocktalk.resolvers.vermont import VermontResolver
+from rocktalk.resolvers.vermont import VermontCatalogResolver, VermontResolver
 from rocktalk.resolvers.wgnhs import WgnhsResolver
 from rocktalk.resolvers.wsgs import WsgsResolver
 from rocktalk.resolvers.wrappers import is_webmap_only, unwrap_ngmdb_wrapper
@@ -181,6 +184,7 @@ CATALOG_RESOLVERS = [
     BegStoreCatalogResolver(),
     GsaAlabamaCatalogResolver(),
     MnDnrCgaCatalogResolver(),
+    VermontCatalogResolver(),
 ]
 
 # A destination linked by this many records is a shared page:
@@ -332,13 +336,15 @@ def dispatch(url: str, n_records: int = 1) -> Dispatch:
     return Dispatch(STATUS_NO_FILES, last_name, [], "no resolver produced files", None, url)
 
 
-def iter_unresolved_pages(conn, after_id=None, batch_size=500, recheck=False):
+def iter_unresolved_pages(conn, after_id=None, batch_size=500, recheck=False,
+                          url_regex=None):
     """Return [(page_id, url, n_records)] for destination pages not yet promoted.
 
     n_records is the number of distinct fact pages linking the
     destination. Paginates by page.id so repeat calls advance instead of
     re-scanning the same URLs that no resolver matches. Pages that already
-    have a resolve_status are skipped unless `recheck`.
+    have a resolve_status are skipped unless `recheck`. `url_regex`
+    keeps only pages whose URL matches it (case-insensitive).
     """
     result = conn.execute(
         text("""
@@ -351,12 +357,14 @@ def iter_unresolved_pages(conn, after_id=None, batch_size=500, recheck=False):
                   SELECT 1 FROM catalog_match cm WHERE cm.destination_page_id = p.id
               )
               AND (CAST(:recheck AS BOOLEAN) OR p.resolve_status IS NULL)
+              AND (CAST(:url_regex AS TEXT) IS NULL OR p.url ~* CAST(:url_regex AS TEXT))
               AND (CAST(:after_id AS UUID) IS NULL OR p.id > CAST(:after_id AS UUID))
             GROUP BY p.id, p.url
             ORDER BY p.id
             LIMIT :batch_size
         """),
-        {"after_id": after_id, "batch_size": batch_size, "recheck": recheck},
+        {"after_id": after_id, "batch_size": batch_size, "recheck": recheck,
+         "url_regex": url_regex},
     )
     return list(result)
 
@@ -573,12 +581,12 @@ def _resolve_catalog(engine, page_id, target, chain, catalog):
     return n
 
 
-def resolve_once(engine, after_id=None, batch_size=500, recheck=False):
+def resolve_once(engine, after_id=None, batch_size=500, recheck=False, url_regex=None):
     inserted = 0
     last_id = after_id
     with engine.connect() as conn:
         pages = iter_unresolved_pages(conn, after_id=after_id, batch_size=batch_size,
-                                      recheck=recheck)
+                                      recheck=recheck, url_regex=url_regex)
     # Network I/O happens outside any long transaction; each page commits
     # on its own so a crash mid-batch keeps the work already done.
     for page_id, url, n_records in pages:
@@ -609,6 +617,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--recheck", action="store_true",
                         help="re-run pages that already have a resolve_status")
+    parser.add_argument("--url-regex", metavar="REGEX",
+                        help="only pages whose URL matches REGEX (case-insensitive)")
     args = parser.parse_args()
 
     connection = os.getenv("CONNECTION_STRING")
@@ -620,7 +630,8 @@ def main():
     total_inserted = 0
     cursor = None
     while True:
-        scanned, inserted, cursor = resolve_once(engine, after_id=cursor, recheck=args.recheck)
+        scanned, inserted, cursor = resolve_once(engine, after_id=cursor, recheck=args.recheck,
+                                                 url_regex=args.url_regex)
         total_scanned += scanned
         total_inserted += inserted
         log.info("batch: scanned=%d inserted=%d", scanned, inserted)

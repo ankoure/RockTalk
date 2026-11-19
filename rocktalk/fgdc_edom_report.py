@@ -39,7 +39,7 @@ log = logging.getLogger("fgdc_edom_report")
 
 # Attribute labels that name a unit-code column: the families' unit columns
 # plus anything unit/symbol/label-ish (MD BENED's UNIT_LABEL, ...).
-UNIT_LABELS = {f.unit_column.lower() for f in detect_schema.FAMILIES if f.unit_column}
+UNIT_LABELS = {c.lower() for f in detect_schema.FAMILIES for c in f.unit_columns}
 UNIT_LABEL_RE = re.compile(r"unit|sym|ptype|label|glg|lithcode|formation", re.IGNORECASE)
 
 
