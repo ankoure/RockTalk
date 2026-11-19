@@ -11,7 +11,9 @@ canonical `map_unit` columns.
 | `nps_gri_dinounit.csv` | nps_gri | `<park>unit` table | hand-written from the GRI column names seen in triage (NPS DINO 2302704) |
 | `ugs_GeoUnitsAttributes.csv` | ugs | lookup CSV | hand-written from the UGS M-127DR column names; first description is >254 chars on purpose |
 | `ugs_Magna_GeologicUnits.csv` | ugs | polygon attributes | **extracted**: UGS M-216DM `M216DM_Magna_GeologicUnits.shp`, first 4 units plus a second `Qf` polygon; DBF-truncated `Compositio` / `Descriptio` (cut at 254) |
-| `mbmg_MapUnitPolys.csv` | mbmg | polygon attributes | hand-written from MBMG OF-450 column names; `Qal` repeated to exercise per-unit collapsing |
+| `mbmg_MapUnitPolys.csv` | mbmg | polygon attributes | hand-written from MBMG OF-450 shapefile column names; `Qal` repeated to exercise per-unit collapsing |
+| `mbmg_belt_legacy_MapUnitPolys.csv` | mbmg | polygon attributes | **extracted**: MBMG OF-450 `belt_legacy.gdb` / `MapUnitPolys` (gdb column names), `Qal` twice plus GeoAge-typed `*Mab` and `p_gg`; `MapUnitDesc` is empty in the source |
+| `mbmg_arcinfo_paradise_valley_PAL.csv` | mbmg_arcinfo | polygon attributes | **extracted**: MBMG OF-480 `paradise_valley_50k/contacts.e00` polygon attributes (read from LAB), including MBMG's `&`/`@`/`^` age stand-ins and a `POLYCODE` that differs from `MBMG_CODE` |
 | `lgs_Ball_Surface_Geology.csv` | lgs | polygon attributes | **extracted**: LGS Ball 7.5' quad (`3109237_Ball_Surface_Geology/Ball_Surface_Geology.shp`, NGMDB 84351), first polygon of 5 units plus a second `Ha` and the undescribed `Open Water` |
 | `sdgs_Jolly_Geology.csv` | sdgs | polygon attributes | **extracted**: SDGS GQ24K-38 `Jolly.gdb` / `Jolly_Geology`, first 5 distinct units |
 | `dogami_legacy_map_polygons.csv` | dogami_legacy | polygon attributes | **extracted**: DOGAMI GMS-112 `Map/Shp/map_polygons.dbf`, first 5 distinct units |

@@ -115,8 +115,9 @@ def map_rows(df: pd.DataFrame, family: Family, columns: dict | None = None) -> l
     for rec in df.to_dict(orient="records"):
         out = {c: None for c in CANONICAL_COLUMNS}
         for canon, srcs in resolved.items():
-            vals = [_clean(rec.get(c)) for c in srcs]
-            vals = [v for v in vals if v]
+            # Repeats add nothing: MBMG's MapUnitAgeMin = MapUnitAgeMax for
+            # most units ('Late Cretaceous; Late Cretaceous').
+            vals = list(dict.fromkeys(v for v in (_clean(rec.get(c)) for c in srcs) if v))
             out[canon] = "; ".join(vals) if vals else None
         if all(out[c] is None for c in CANONICAL_COLUMNS):
             continue  # fully blank row

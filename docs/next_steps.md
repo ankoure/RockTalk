@@ -107,6 +107,41 @@ GRI gdbs name every unit in `<park>unit` (ingested as `lookup_table` rows) but d
   done
   ```
 - [ ] `uv run python rocktalk/unit_coverage.py --unmatched`. A dry run on 2026-11-19 gave these description rates: FOBO 47/47, LISP 18/19, BLCA-CURE 175/182, COLM 32/33, GSAM 56/58, MCMO 25/27, FLFO 10/11, DINO 76/95. The misses are water, unmapped area and fault zone; units whose only text is "No (additional) description provided"; and BLCA-CURE's `Tfpg`, whose text GRI files under `Tfg`. DINO is under 90% because the 18 units from the Mellen Hill Quadrangle source map have only that placeholder, and the document reproduces that map's legend as images
+### Montana BMG (#26)
+
+58 of the 60 MBMG records are downloaded. The vector datasets come in three shapes, and in none of them does the GIS carry the unit text: `MapUnitDesc` is empty in every `*_legacy.gdb`, and the ArcInfo `contacts` coverages have only `MBMG_CODE`. The descriptions are in the report PDF.
+
+- `gems` (21, `*_DataBundle.zip`): GeMS DMU, already described.
+- `mbmg` (13, `MBMG4xx_<Quad>.zip`): `<quad>_legacy.gdb` + `Shapefile/`. The family now accepts the gdb's own column names, so the gdb is read instead of the 10-character-truncated shapefile. Codes are typed in GeoAge (`*Ma` = `IPMa`, `p_gg` = `pCgg`).
+- `mbmg_arcinfo` (18 + Silver Bow, `<quad>_<scale>k.zip`): the `contacts` coverage/e00 keyed by `MBMG_CODE`, in MBMG's own glyphs (`&` Pennsylvanian, `^` Cambrian, `@` Triassic). `geol_regions` (mines, clinker, alteration) is never the map-unit layer.
+
+`extract_pdf_dmu.py` matches PDF codes through the family's glyphs (`dataset.schema_family`). It also reads `--` as a name/description dash, reads `/Rotate`d sheets, skips a table of contents ahead of the DMU heading, and keeps sub-unit paragraphs ("Cody Shale: ...") under an undivided unit.
+
+A dry run (local copies, read-only, `--no-ocr`, `map_unit_best` ordered as in migration 018) took the 53 vector datasets from 519 to 1,539 of 1,861 feature codes described (27.9% to 82.7%), and from 20 to 33 datasets at ≥90%. Of the rest, OF-503 Ringling East's DMU lists names only, OF-505 Jefferson Valley's report doesn't describe most of its units, and others print some units as a name with no text or share one paragraph between several codes.
+
+- [ ] Superseded pages (OF-460, OF-469) were `unreachable`; re-resolve them as `dead_link` / `no_files`:
+  ```sql
+  UPDATE page SET resolve_status = NULL
+   WHERE url IN ('http://www.mbmg.mtech.edu/mbmgcat/public/ListCitation.asp?pub_id=31187&',
+                 'http://www.mbmg.mtech.edu/mbmgcat/public/ListCitation.asp?pub_id=11340&');
+  ```
+  then `resolve_links.py` (only pages with a NULL status are resolved) and `triage_status.py rollup`
+- [ ] Re-ingest the non-GeMS MBMG datasets so they pick up the new family, layer and unit column (the ingester also takes any other `pending` rows). NULL the unit column: a re-ingest keeps an old one the new layer still has:
+  ```sql
+  UPDATE dataset SET status = 'pending', attempts = 0, unit_column = NULL
+   WHERE publisher = 'Montana Bureau of Mines and Geology' AND status = 'ingested'
+     AND schema_family IS DISTINCT FROM 'gems';
+  ```
+- [ ] `018_map_unit_best_described.sql` must be applied (see the #41 section above). Without it the undescribed `attribute` rows outrank `pdf_text`, and none of this shows in coverage
+- [ ] Extract and harmonise. `--no-ocr` because most MBMG reports have a sparse cover or figure page, which today sends the whole report through `ocrmypdf --force-ocr`:
+  ```sh
+  for id in $(psql "$CONNECTION_STRING" -Atc "SELECT id FROM dataset
+      WHERE publisher = 'Montana Bureau of Mines and Geology' AND status = 'ingested'"); do
+    uv run python rocktalk/extract_pdf_dmu.py --dataset-id "$id" --no-ocr
+    uv run python rocktalk/harmonize_units.py run --dataset-id "$id"
+  done
+  ```
+- [ ] `uv run python rocktalk/unit_coverage.py --unmatched`, then report on #26
 
 ### Lithology and age harmonisation (issue #12)
 
