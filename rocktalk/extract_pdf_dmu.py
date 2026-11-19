@@ -1767,10 +1767,12 @@ def extract_units(doc: pymupdf.Document, codes: CodeSet | None = None, *,
     box_rows, boxes = extract_box_legend(doc, rows, codes, source=source, allow_ocr=allow_ocr,
                                          glyph_map=glyph_map)
     if box_rows:
+        rest = [e for e in gated if e not in entries]
+        keyed = [e for e in rest if _KEY_PREFIX_RE.match(parsed[id(e)][2].strip())]
         _fill_from_text(box_rows, out, [
-            [(e, parsed[id(e)][1], parsed[id(e)][2]) for e in entries],
-            [(e, parsed[id(e)][1], parsed[id(e)][2]) for e in gated if e not in entries],
-        ])
+            [(e, parsed[id(e)][1], parsed[id(e)][2]) for e in tier]
+            for tier in (entries, keyed, [e for e in rest if e not in keyed])
+        ], order=gated)
         labels = {normalize_code(b.label) for b in boxes}
         if _legend_score(box_rows, labels, codes) > _legend_score(out, labels, codes):
             if source == "pdf_ocr":
@@ -2919,7 +2921,7 @@ def _column_units(col: list[LegendBox], rows: list[Row]) -> list[dict]:
             # "Alluvium - Unconsolidated ..." / "Spearfish Formation - TRPs - Red ..."
             right_text = re.sub(r"^\s*[-–—⎯:]+\s*", "", right_text)
             right_text = re.sub(rf"^{re.escape(b.label)}\s*[-–—⎯:]+\s*", "", right_text)
-        desc = "; ".join(t for t in (left_text.rstrip(" ;"), right_text) if t) or None
+        desc = _clean("; ".join(t for t in (left_text.rstrip(" ;"), right_text) if t)) or None
         if not _descriptive(desc):
             # A name-only explanation whose "text" is just names: the unit
             # has a name here and its description elsewhere (if anywhere).
@@ -3057,16 +3059,47 @@ def _merge_duplicates(rows: list[UnitRow]) -> list[UnitRow]:
     return [best[k] for k in order]
 
 
+# A stratigraphic-column key before a unit name: "K   McNairy Formation Sand,
+# silt, ...", "AA St. Louis Limestone ...", "4. Clore ...".
+_KEY_PREFIX_RE = re.compile(r"^(?:[A-Z]{1,2}|\d{1,2})[.)]?\s+(?=[A-Z])")
+
+
+def _continued(e: "Entry", order: list["Entry"]) -> list["Entry"]:
+    """``e`` and the entries after it that continue its paragraph: same page
+    and column, no paragraph gap, not a new keyed entry. The segmenter can
+    cut a stratigraphic-column paragraph after its first line ("West Baden
+    Sandstone comprises the Cypress Sandstone (youngest), ... and" /
+    "Bethel Sandstone (oldest). It is composed of ...", Massac-G)."""
+    out = [e]
+    try:
+        i = order.index(e)
+    except ValueError:
+        return out
+    for nxt in order[i + 1:]:
+        last, head = out[-1].rows[-1], nxt.rows[0]
+        size = max(last.size, head.size)
+        x0 = min(r.x0 for r in out[0].rows)
+        if nxt.page != e.page or not (x0 - 2 * size <= head.x0 <= x0 + 3 * size) \
+                or not (-0.5 * size <= head.y0 - last.y1 <= 1.2 * size) \
+                or _KEY_PREFIX_RE.match(head.text.strip()) or _is_heading(head):
+            break
+        out.append(nxt)
+    return out
+
+
 def _fill_from_text(units: list[UnitRow], text_rows: list[UnitRow],
-                    entry_tiers: list[list[tuple["Entry", str | None, str]]]) -> None:
+                    entry_tiers: list[list[tuple["Entry", str | None, str]]],
+                    order: list["Entry"] | None = None) -> None:
     """Give name-only legend units the description of the text entry for
     the same unit: same code first, else the entry that names the unit
     (bedrock sheets keep descriptions in a stratigraphic column keyed by
     letters, not codes: "Ullin Limestone is a light gray ...").
 
-    ``entry_tiers`` are searched in order (entries with a head first, then
-    every paragraph); the first tier with any match decides, and only a
-    unique match is taken.
+    ``entry_tiers`` are searched in order (entries with a head, then entries
+    led by a column key, then every paragraph); the first tier with any
+    match decides, and only a unique match is taken. The key is not part of
+    the description. ``order`` (all DMU entries in reading order) lets a
+    paragraph the segmenter cut short be read to its end.
     """
     by_code = {r.unit_code_norm: r for r in text_rows
                if r.unit_code_norm and _descriptive(r.description)}
@@ -3075,7 +3108,7 @@ def _fill_from_text(units: list[UnitRow], text_rows: list[UnitRow],
             continue
         t = by_code.get(u.unit_code_norm)
         if t is not None:
-            u.description, u.page, u.bbox = t.description, t.page, t.bbox
+            u.description, u.page, u.bbox = _clean(t.description), t.page, t.bbox
             u.match_method += "+text"
             continue
         want = _name_tokens(u.name)
@@ -3089,16 +3122,26 @@ def _fill_from_text(units: list[UnitRow], text_rows: list[UnitRow],
         hits = []
         for tier in entry_tiers:
             for e, name, desc in tier:
-                full = _clean(((name or "") + " " + desc))
+                full = _KEY_PREFIX_RE.sub("", _clean(((name or "") + " " + desc)), count=1)
+                if not full or full.lower() == own or own.startswith(full.lower()):
+                    continue
+                # It opens with the name: "Clore Sandstone, ...", "Mounds/Grover
+                # Gravel is ...", not "The Metropolis is interpreted as ...".
                 head = " ".join(full.split()[:n_words + 2])
-                if want <= _name_tokens(head) and _descriptive(desc) and full.lower() != own \
-                        and not own.startswith(full.lower()):
-                    hits.append((e, name, desc))
+                first = _name_tokens(full.split()[0], drop_generic=False)
+                if not (want <= _name_tokens(head)
+                        and first & _name_tokens(u.name, drop_generic=False)):
+                    continue
+                if order and len(full.split()) < 40:
+                    more = _continued(e, order)[1:]
+                    if more:
+                        full = _clean(" ".join([full] + [x.text for x in more]))
+                if _descriptive(full):
+                    hits.append((e, full))
             if hits:
                 break
         if len(hits) == 1:
-            e, name, desc = hits[0]
-            full = desc if not name else f"{name} {desc}"
+            e, full = hits[0]
             u.description, u.page, u.bbox = full, e.page + 1, e.bbox
             u.match_method += "+name_text"
             u.extraction_confidence = min(u.extraction_confidence, 0.75)
@@ -3515,7 +3558,6 @@ def run_dataset(dataset_id: str, *, review_csv: Path, allow_ocr: bool = True, ll
     best of them, so a dataset with five plates costs one request, not five.
     A bookmarked DMU (GRI outline) covering the map ends the search.
     """
-    from sqlalchemy import text
     engine, s3, bucket = conn_info or _connect()
 
     with engine.connect() as conn:

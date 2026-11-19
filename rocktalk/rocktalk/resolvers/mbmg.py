@@ -68,7 +68,6 @@ _HTTPS_MIRROR = "https://mbmg.mtech.edu/FileShare/geology/"
 
 # Role names, best first within each group.
 VECTOR_ROLES = ("gis_bundle", "arcinfo", "map_package")
-SKIP_ROLES = ("raster", "kmz", "web_app", "data", "other")
 
 _TILED_RE = re.compile(r"\btiled\b")
 _REPORT_RE = re.compile(r"report|text|pamphlet|explanation|information|booklet")

@@ -107,10 +107,6 @@ def _links(base_url, soup):
         yield _https(urljoin(base_url, href)), a.get_text(" ", strip=True)
 
 
-def _same_site(url):
-    return urlparse(url).netloc.lower().endswith("kgs.ku.edu")
-
-
 def select_files(urls):
     """Filter harvested file URLs down to what we want to download.
 
