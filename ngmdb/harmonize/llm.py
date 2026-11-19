@@ -11,16 +11,29 @@ rules leave a unit below ``LLM_THRESHOLD``. One Messages API call per unit:
   in the unit text are dropped, and a result with no verified span has its
   confidence cut (``UNVERIFIED_FACTOR``).
 
-Needs Anthropic credentials (``ANTHROPIC_API_KEY`` or an ``ant auth login``
-profile). Refusals and API errors return None so the unit falls through to
-the review queue.
+Two backends with the same contract:
+
+* :class:`ClaudeClassifier` calls the Messages API. Needs Anthropic API
+  credentials (``ANTHROPIC_API_KEY`` or an ``ant auth login`` profile), billed
+  per token.
+* :class:`ClaudeCodeClassifier` runs each unit through headless Claude Code
+  (``claude -p``), so it uses Claude Code's login, e.g. a Pro or Max
+  subscription, and counts against that plan's usage limits instead.
+
+Refusals and per-unit errors return None so the unit falls through to the
+review queue.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import os
 import re
+import shutil
+import subprocess
+import tempfile
+import weakref
 
 from harmonize.geomaterial import GeoResult, find_term, vocabulary
 
@@ -164,4 +177,73 @@ class ClaudeClassifier:
         if not isinstance(payload, dict):
             self.failures += 1
             return None
+        return to_result(payload, unit)
+
+
+class ClaudeCodeClassifier:
+    """Same callable as :class:`ClaudeClassifier`, through ``claude -p``.
+
+    Each unit is one headless Claude Code run with the same system prompt and
+    JSON schema, and no tools, MCP servers, settings, skills or saved
+    session: a classifier, not an agent. It runs in an empty temporary
+    directory so no project CLAUDE.md is read. ``ANTHROPIC_API_KEY`` and
+    ``ANTHROPIC_AUTH_TOKEN`` are removed from its environment so Claude Code
+    uses its own login rather than API billing.
+
+    ``api_equivalent_usd`` adds up the per-run cost Claude Code reports, i.e.
+    what the same calls would have cost on the API.
+    """
+
+    MAX_CONSECUTIVE_FAILURES = 5
+    FATAL_STATUSES = {400, 401, 403, 404}
+
+    def __init__(self, model: str = DEFAULT_MODEL, effort: str = DEFAULT_EFFORT,
+                 claude_bin: str = "claude", timeout: float = 300, run=subprocess.run):
+        self.cmd = [
+            claude_bin, "-p", "--model", model, "--effort", effort,
+            "--output-format", "json", "--json-schema", json.dumps(_schema()),
+            "--system-prompt", _system_prompt(),
+            "--tools", "", "--strict-mcp-config", "--setting-sources", "",
+            "--disable-slash-commands", "--no-session-persistence",
+        ]
+        self.env = {k: v for k, v in os.environ.items()
+                    if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
+        self.timeout = timeout
+        self._run = run
+        self.cwd = tempfile.mkdtemp(prefix="harmonize-claude-")
+        weakref.finalize(self, shutil.rmtree, self.cwd, True)
+        self.calls = 0
+        self.failures = 0
+        self.api_equivalent_usd = 0.0
+        self._consecutive = 0
+
+    def _fail(self, unit: dict, why: str) -> None:
+        self.failures += 1
+        self._consecutive += 1
+        log.warning("claude -p failed for %s: %s", unit.get("unit_code_norm"), why)
+        if self._consecutive >= self.MAX_CONSECUTIVE_FAILURES:
+            # A usage limit or a broken login fails every later unit too.
+            raise RuntimeError(f"claude -p failed {self._consecutive} times in a row; last: {why}")
+
+    def __call__(self, unit: dict) -> GeoResult | None:
+        self.calls += 1
+        try:
+            p = self._run(self.cmd, input=_unit_text(unit), capture_output=True, text=True,
+                          cwd=self.cwd, env=self.env, timeout=self.timeout)
+        except subprocess.TimeoutExpired:
+            self._fail(unit, f"timed out after {self.timeout}s")
+            return None
+        try:
+            out = json.loads(p.stdout)
+        except json.JSONDecodeError:
+            self._fail(unit, f"exit {p.returncode}: {(p.stderr or p.stdout).strip()[:300]}")
+            return None
+        self.api_equivalent_usd += out.get("total_cost_usd") or 0.0
+        if out.get("api_error_status") in self.FATAL_STATUSES:
+            raise RuntimeError(f"claude -p: API error {out['api_error_status']}: {out.get('result')}")
+        payload = out.get("structured_output")
+        if out.get("is_error") or out.get("subtype") != "success" or not isinstance(payload, dict):
+            self._fail(unit, f"{out.get('subtype')}: {str(out.get('result'))[:300]}")
+            return None
+        self._consecutive = 0
         return to_result(payload, unit)
