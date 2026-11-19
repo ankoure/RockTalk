@@ -333,6 +333,7 @@ CREATE TABLE map_unit (
     age_score REAL CHECK (age_score BETWEEN 0 AND 1),
     age_evidence TEXT,
     harmonized_at TIMESTAMP,
+    geomaterial_llm_at TIMESTAMP,         -- last LLM answer (migration 015)
     CONSTRAINT map_unit_age_order_check
         CHECK (age_min_ma IS NULL OR age_max_ma IS NULL OR age_min_ma <= age_max_ma)
 );

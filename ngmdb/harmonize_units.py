@@ -8,6 +8,7 @@ Run:
     uv run python ngmdb/harmonize_units.py run --redo             # every row (not 'manual')
     uv run python ngmdb/harmonize_units.py run --dataset-id <uuid>
     uv run python ngmdb/harmonize_units.py run --llm              # + Claude for low-confidence units
+    uv run python ngmdb/harmonize_units.py run --llm --llm-backend claude-code  # via `claude -p`
     uv run python ngmdb/harmonize_units.py report                 # coverage and acceptance numbers
     uv run python ngmdb/harmonize_units.py apply-review review/harmonize_queue.csv
     uv run python ngmdb/harmonize_units.py sample --n 100 --out review/harmonize_sample.csv
@@ -35,7 +36,7 @@ from sqlalchemy import create_engine, text
 from harmonize import HARMONIZED_COLUMNS, age_columns, harmonize_unit, needs_review
 from harmonize import evaluate as ev
 from harmonize.age import parse_age
-from harmonize.geomaterial import find_term
+from harmonize.geomaterial import LLM_THRESHOLD, find_term
 
 log = logging.getLogger("harmonize_units")
 
@@ -45,7 +46,17 @@ COMMIT_EVERY = 500
 
 UNIT_COLUMNS = ("id", "dataset_id", "schema_family", "unit_code_raw", "unit_code_norm", "name",
                 "full_name", "age_text", "description", "geomaterial", "geomaterial_confidence",
-                "geomaterial_method", "age_method", "description_source")
+                "description_source") + HARMONIZED_COLUMNS
+
+# Units the LLM still has to see: below the threshold, not from the source or a
+# reviewer, not classified by the LLM yet, and with text to classify.
+NEEDS_LLM_SQL = f"""
+    coalesce(geomaterial_method, '') NOT IN ('source', 'manual', 'llm')
+    AND coalesce(geomaterial_score, 0) < {LLM_THRESHOLD}
+    AND geomaterial_llm_at IS NULL
+    AND (nullif(description, '') IS NOT NULL OR nullif(name, '') IS NOT NULL)
+"""
+MANUAL_REVIEW_COLUMNS = ("manual_geomaterial", "manual_age_text")
 
 REVIEW_COLUMNS = (
     "map_unit_id", "dataset_id", "schema_family", "unit_code_raw", "name", "age_text",
@@ -67,45 +78,95 @@ def _engine():
 def _llm(args):
     if not getattr(args, "llm", False):
         return None
-    from harmonize.llm import ClaudeClassifier
-    return ClaudeClassifier(model=args.model, effort=args.effort)
+    from harmonize.llm import ClaudeClassifier, ClaudeCodeClassifier
+    cls = ClaudeCodeClassifier if args.llm_backend == "claude-code" else ClaudeClassifier
+    return cls(model=args.model, effort=args.effort)
 
 
 # ---------------------------------------------------------------------------
 # run
 # ---------------------------------------------------------------------------
 
-def _update(conn, unit_id, cols: dict, keep_geo: bool, keep_age: bool) -> None:
+def _update(conn, unit_id, cols: dict, keep_geo: bool, keep_age: bool,
+            llm_answered: bool = False) -> None:
     keys = [k for k in HARMONIZED_COLUMNS
             if not (keep_geo and k.startswith("geomaterial")) and not (keep_age and k.startswith("age"))]
     sets = ", ".join(f"{k} = :{k}" for k in keys)
+    if llm_answered:
+        sets += ", geomaterial_llm_at = NOW()"
     conn.execute(text(f"UPDATE map_unit SET {sets}, harmonized_at = NOW(), updated_at = NOW() "
                       f"WHERE id = :id"), {**{k: cols[k] for k in keys}, "id": unit_id})
 
 
-def append_review(rows: list[dict], path: Path) -> int:
-    if not rows:
+class _AnswerTracker:
+    """Wraps the LLM classifier to tell whether it answered for the current unit."""
+
+    def __init__(self, llm):
+        self.llm, self.answered = llm, False
+
+    def __call__(self, unit: dict):
+        res = self.llm(unit)
+        self.answered = self.answered or res is not None
+        return res
+
+
+def _has_manual(r: dict) -> bool:
+    return any((r.get(c) or "").strip() for c in MANUAL_REVIEW_COLUMNS)
+
+
+def update_review(rows: list[dict], processed, path: Path) -> int:
+    """Bring the review queue up to date for the units a run processed.
+
+    The queue holds one row per map unit. A processed unit's row is replaced
+    with its new values, dropped when it no longer needs review, or added;
+    manual_* values already typed into the queue are always kept. Rows of
+    units the run didn't touch stay as they are. Returns how many processed
+    units are in the queue.
+    """
+    processed = {str(i) for i in processed}
+    new = {str(r["map_unit_id"]): r for r in rows}
+    queue: dict[str, dict] = {}
+    if path.exists():
+        with open(path, newline="", encoding="utf-8-sig") as fh:
+            for r in csv.DictReader(fh):  # older queues were append-only: last row wins
+                prev = queue.get(r["map_unit_id"])
+                if prev and _has_manual(prev) and not _has_manual(r):
+                    r = {**r, **{c: prev.get(c, "") for c in MANUAL_REVIEW_COLUMNS}}
+                queue[r["map_unit_id"]] = r
+    for uid in processed:
+        old = queue.get(uid)
+        if uid in new:
+            row = {**new[uid], "map_unit_id": uid}
+            if old and _has_manual(old):
+                row.update({c: old.get(c, "") for c in MANUAL_REVIEW_COLUMNS})
+            queue[uid] = row
+        elif old is not None and not _has_manual(old):
+            del queue[uid]
+    if not queue and not path.exists():
         return 0
     path.parent.mkdir(parents=True, exist_ok=True)
-    new = not path.exists()
-    with open(path, "a", newline="", encoding="utf-8") as fh:
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with open(tmp, "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=REVIEW_COLUMNS, extrasaction="ignore")
-        if new:
-            w.writeheader()
-        for r in rows:
-            w.writerow(r)
-    return len(rows)
+        w.writeheader()
+        w.writerows(queue.values())
+    os.replace(tmp, path)
+    return sum(1 for uid in processed if uid in queue)
 
 
 def cmd_run(args) -> dict:
     engine = _engine()
     llm = _llm(args)
+    if args.needs_llm and llm is None:
+        raise SystemExit("--needs-llm needs --llm")
     where = ["unit_code_norm IS NOT NULL"]
     params: dict = {}
     if args.dataset_id:
         where.append("dataset_id = :did")
         params["did"] = args.dataset_id
-    if not args.redo:
+    if args.needs_llm:
+        where.append(NEEDS_LLM_SQL)
+    elif not args.redo:
         where.append("harmonized_at IS NULL")
     sql = f"SELECT {', '.join(UNIT_COLUMNS)} FROM map_unit WHERE {' AND '.join(where)} ORDER BY dataset_id"
     if args.limit:
@@ -116,37 +177,63 @@ def cmd_run(args) -> dict:
     log.info("%d map_unit rows to harmonise", len(units))
 
     stats = {"rows": 0, "queued": 0, "geomaterial": {}, "age_resolved": 0}
+    tracker = _AnswerTracker(llm) if llm is not None else None
+    # With the LLM on, commit after every unit: a run stopped by a usage limit
+    # or Ctrl-C keeps every answer it paid for, and --needs-llm resumes after it.
+    commit_every = 1 if llm is not None else COMMIT_EVERY
+    log_every = 50 if llm is not None else COMMIT_EVERY
     review: list[dict] = []
+    done: list = []
+    pending_review: list[dict] = []
+    pending: list = []
     conn = engine.connect()
     tx = conn.begin()
     try:
         for i, u in enumerate(units, 1):
-            keep_geo = u["geomaterial_method"] == "manual"
+            # Manual values are never replaced; LLM values only by another LLM run.
+            keep_geo = u["geomaterial_method"] == "manual" or (
+                llm is None and u["geomaterial_method"] == "llm")
             keep_age = u["age_method"] == "manual"
-            cols = harmonize_unit(u, llm=None if keep_geo else llm)
+            if tracker is not None:
+                tracker.answered = False
+            cols = harmonize_unit(u, llm=None if keep_geo else tracker)
+            answered = tracker is not None and tracker.answered
             if not args.dry_run:
-                _update(conn, u["id"], cols, keep_geo, keep_age)
-            m = "manual" if keep_geo else (cols["geomaterial_method"] or "none")
+                _update(conn, u["id"], cols, keep_geo, keep_age, llm_answered=answered)
+            # What the row holds now, for the stats and the review queue.
+            held = {**cols,
+                    **{k: u[k] for k in HARMONIZED_COLUMNS
+                       if (keep_geo and k.startswith("geomaterial")) or (keep_age and k.startswith("age"))}}
+            m = held["geomaterial_method"] or "none"
             stats["geomaterial"][m] = stats["geomaterial"].get(m, 0) + 1
-            stats["age_resolved"] += cols["age_max_ma"] is not None or keep_age
+            stats["age_resolved"] += held["age_max_ma"] is not None
             stats["rows"] += 1
-            if not (keep_geo and keep_age) and needs_review(cols):
-                review.append({**u, **cols, "map_unit_id": u["id"]})
-            if i % COMMIT_EVERY == 0 and not args.dry_run:
-                tx.commit()
-                tx = conn.begin()
-                log.info("%d / %d", i, len(units))
+            pending.append(u["id"])
+            if not (keep_geo and keep_age) and needs_review(held):
+                pending_review.append({**u, **held, "map_unit_id": u["id"]})
+            if i % commit_every == 0 or i == len(units):
+                if not args.dry_run:
+                    tx.commit()
+                    tx = conn.begin()
+                done += pending
+                review += pending_review
+                pending, pending_review = [], []
+            if i % log_every == 0:
+                extra = f"  llm calls={llm.calls} failures={llm.failures}" if llm is not None else ""
+                log.info("%d / %d%s", i, len(units), extra)
         if args.dry_run:
             tx.rollback()
-        else:
-            tx.commit()
     finally:
-        conn.close()
-
-    stats["queued"] = append_review(review, args.review_csv) if not args.dry_run else len(review)
+        conn.close()  # rolls back anything not committed
+        if args.dry_run:
+            stats["queued"] = len(review)
+        else:
+            stats["queued"] = update_review(review, done, args.review_csv)
     if llm is not None:
         stats["llm_calls"] = llm.calls
         stats["llm_failures"] = llm.failures
+        if hasattr(llm, "api_equivalent_usd"):
+            stats["llm_api_equivalent_usd"] = round(llm.api_equivalent_usd, 2)
     return stats
 
 
@@ -209,7 +296,7 @@ def cmd_report(args) -> dict:
 # ---------------------------------------------------------------------------
 
 def read_review(path: Path) -> dict[str, dict]:
-    """Last reviewed row per map_unit_id (the queue is append-only)."""
+    """Last reviewed row per map_unit_id (older queues can repeat a unit)."""
     out: dict[str, dict] = {}
     with open(path, newline="", encoding="utf-8-sig") as fh:
         for r in csv.DictReader(fh):
@@ -306,7 +393,10 @@ def main(argv: list[str] | None = None) -> int:
 
     def llm_flags(p):
         p.add_argument("--llm", action="store_true",
-                       help="classify low-confidence units with Claude (billed API calls)")
+                       help="classify low-confidence units with Claude")
+        p.add_argument("--llm-backend", choices=["api", "claude-code"], default="api",
+                       help="api: Messages API, billed per token; claude-code: headless "
+                            "`claude -p` on Claude Code's login (e.g. a Pro/Max plan)")
         p.add_argument("--model", default="claude-opus-5-5")
         p.add_argument("--effort", default="low", choices=["low", "medium", "high", "xhigh", "max"])
 
@@ -315,6 +405,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--redo", action="store_true", help="also rows already harmonised")
     p.add_argument("--limit", type=int)
     p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--needs-llm", action="store_true",
+                   help="with --llm: only units below the LLM threshold that the LLM hasn't "
+                        "classified yet (resumable; already-harmonised rows included)")
     p.add_argument("--review-csv", type=Path, default=DEFAULT_REVIEW_CSV)
     llm_flags(p)
     p.set_defaults(func=cmd_run)

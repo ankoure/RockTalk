@@ -80,7 +80,12 @@ Layer selection without a detected schema family (#87): only polygon layers qual
 - [ ] Existing DBs: `psql "$CONNECTION_STRING" -f ngmdb/migrations/014_harmonize_map_unit.sql` (fresh DBs get it from `schema.sql`)
 - [ ] `uv run python ngmdb/harmonize_units.py run` runs the rules only, on rows not yet harmonised. Use `--redo` to recompute everything except `manual` values, or `--dry-run` to write nothing.
 - [ ] `uv run python ngmdb/harmonize_units.py report`. Acceptance: `gems_passthrough.rate` ≥ 0.95. `gems_values_not_in_vocab` and `top_unparsed_age_text` show what to add to the crosswalk and the time vocab.
-- [ ] Optional: `run --redo --llm` classifies units the rules leave below 0.7 with Claude (`claude-opus-5-5`, effort `low`; needs `ANTHROPIC_API_KEY` or `ant auth login`). These are billed calls, one per low-confidence unit; try `--dataset-id` or `--limit` first.
+- [ ] Optional: `run --redo --llm` classifies units the rules leave below 0.7 with Claude (`claude-opus-5-5`, effort `low`), one call per low-confidence unit; try `--dataset-id` or `--limit` first. Two backends:
+  - `--llm-backend api` (default): the Messages API, billed per token. Needs `ANTHROPIC_API_KEY` or `ant auth login`.
+  - `--llm-backend claude-code`: one headless `claude -p` run per unit on Claude Code's login, so a Pro or Max plan covers it and its usage limits apply. About 3 s per unit. The run output's `llm_api_equivalent_usd` is what the same calls would have cost on the API.
+- [ ] Existing DBs: `psql "$CONNECTION_STRING" -f ngmdb/migrations/015_map_unit_llm_at.sql` (`map_unit.geomaterial_llm_at`, set whenever the LLM answers for a unit; fresh DBs get it from `schema.sql`)
+- [ ] Full LLM pass, resumable: `run --llm --llm-backend claude-code --needs-llm`. It selects only units below 0.7 that the LLM hasn't answered for yet (about 7,800) and commits after each unit, so when a usage limit stops it, run the same command again later. A rules-only `run --redo` keeps LLM results, the way it keeps `manual` ones.
+- The review queue holds one row per unit: each run replaces the rows of the units it processed, drops the ones that no longer need review, and keeps any `manual_*` values already filled in.
 - [ ] Review: low-confidence rows are appended to `review/harmonize_queue.csv`, next to #6's `review/pdf_dmu_queue.csv`. Fill `manual_geomaterial` (a vocab term) and/or `manual_age_text`, then run `harmonize_units.py apply-review review/harmonize_queue.csv`. Manual values are never overwritten.
 - [ ] Evaluation:
   1. `harmonize_units.py sample --n 100` draws a sample stratified by schema family and archetype A/B/C into `review/harmonize_sample.csv`.
