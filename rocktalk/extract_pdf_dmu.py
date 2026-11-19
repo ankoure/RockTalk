@@ -111,6 +111,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import uuid
 from bisect import bisect_left
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, field
@@ -3704,14 +3705,31 @@ def prune_pdf_units(conn, dataset_id, rows: list[UnitRow]) -> int:
     """), {"did": dataset_id, "keep": keep}).rowcount
 
 
-def candidate_datasets(engine, *, include_described: bool = False) -> list[str]:
+# Sources written by document extractors: this script, csd_units (doc_text),
+# kgs_legend, extract_fgs_ofr80, and the LLM pass.
+EXTRACTED_SOURCES = ("pdf_text", "pdf_ocr", "doc_text", "llm_extracted")
+
+
+def candidate_datasets(engine, *, include_described: bool = False,
+                       skip_pdf_described: bool = False) -> list[str]:
     """Datasets with a downloaded PDF/image sibling and no description yet
-    (from GeMS, lookup tables, attributes or metadata)."""
+    (from GeMS, lookup tables, attributes or metadata).
+
+    ``skip_pdf_described`` also leaves out datasets that already have rows
+    from a document extractor (``EXTRACTED_SOURCES``): per-source runs
+    (csd_units, kgs_legend, GRI outlines, ...) wrote those, and a generic
+    re-run would overwrite them and prune what it doesn't reproduce.
+    """
     from sqlalchemy import text
     described = "" if include_described else """
            AND NOT EXISTS (SELECT 1 FROM map_unit m
                             WHERE m.dataset_id = d.id AND nullif(m.description, '') IS NOT NULL
                               AND m.description_source NOT IN ('pdf_text', 'pdf_ocr', 'llm_extracted'))"""
+    if skip_pdf_described:
+        described += """
+           AND NOT EXISTS (SELECT 1 FROM map_unit m
+                            WHERE m.dataset_id = d.id
+                              AND m.description_source = ANY(:extracted))"""
     with engine.connect() as conn:
         return [str(r[0]) for r in conn.execute(text(f"""
             SELECT d.id FROM dataset d
@@ -3719,7 +3737,41 @@ def candidate_datasets(engine, *, include_described: bool = False) -> list[str]:
                              JOIN filereference fr ON fr.id = df.filereference_id
                             WHERE df.dataset_id = d.id AND fr.status = 'downloaded'
                               AND fr.storage_key ~* :ext){described}
-             ORDER BY d.id"""), {"ext": DOC_KEY_RE})]
+             ORDER BY d.id"""), {"ext": DOC_KEY_RE, "extracted": list(EXTRACTED_SOURCES)})]
+
+
+def has_extracted_rows(engine, dataset_id: str) -> bool:
+    """Whether the dataset has rows from a document extractor now. A long
+    ``--skip-pdf-described`` run checks again before each dataset, in case
+    another session's per-source run wrote some since the run started."""
+    from sqlalchemy import text
+    with engine.connect() as conn:
+        return conn.execute(text("""
+            SELECT EXISTS (SELECT 1 FROM map_unit
+                            WHERE dataset_id = :did AND description_source = ANY(:extracted))
+        """), {"did": dataset_id, "extracted": list(EXTRACTED_SOURCES)}).scalar()
+
+
+def in_shard(dataset_id: str, shard: tuple[int, int] | None) -> bool:
+    """Whether ``dataset_id`` belongs to shard ``(k, n)`` of an ``--all`` run.
+
+    Hashes the id rather than its position, so a shard keeps its datasets
+    when the candidate list shrinks between restarts.
+    """
+    if shard is None:
+        return True
+    k, n = shard
+    return uuid.UUID(str(dataset_id)).int % n == k
+
+
+def _parse_shard(value: str) -> tuple[int, int]:
+    try:
+        k, n = (int(x) for x in value.split("/"))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected K/N, got {value!r}")
+    if not (n > 0 and 0 <= k < n):
+        raise argparse.ArgumentTypeError(f"need 0 <= K < N, got {value!r}")
+    return k, n
 
 
 RETRY_STATUSES = {"error", "needs_ocr"}
@@ -3761,12 +3813,16 @@ def _require_ocr() -> None:
 
 def run_all(*, review_csv: Path, run_log: Path, allow_ocr: bool = True, llm=None,
             limit: int | None = None, redo: bool = False, include_described: bool = False,
-            max_docs: int = 5, max_mb: float = 200, dry_run: bool = False) -> dict:
+            max_docs: int = 5, max_mb: float = 200, dry_run: bool = False,
+            skip_pdf_described: bool = False,
+            shard: tuple[int, int] | None = None) -> dict:
     import datetime as dt
     if allow_ocr:
         _require_ocr()
     conn_info = _connect()
-    ids = candidate_datasets(conn_info[0], include_described=include_described)
+    ids = candidate_datasets(conn_info[0], include_described=include_described,
+                             skip_pdf_described=skip_pdf_described)
+    ids = [i for i in ids if in_shard(i, shard)]
     if not redo:
         seen = _logged(run_log, llm=llm is not None)
         ids = [i for i in ids if i not in seen]
@@ -3777,6 +3833,10 @@ def run_all(*, review_csv: Path, run_log: Path, allow_ocr: bool = True, llm=None
     if not dry_run:
         run_log.parent.mkdir(parents=True, exist_ok=True)
     for n, did in enumerate(ids, 1):
+        if skip_pdf_described and has_extracted_rows(conn_info[0], did):
+            log.info("[%d/%d] %s skipped: extracted rows appeared since the run started",
+                     n, len(ids), did)
+            continue
         try:
             res = run_dataset(did, review_csv=review_csv, allow_ocr=allow_ocr, llm=llm,
                               max_docs=max_docs, max_mb=max_mb, dry_run=dry_run,
@@ -3922,6 +3982,12 @@ def main(argv: list[str] | None = None) -> int:
                    help="sibling documents to try per dataset (default 5)")
     g.add_argument("--max-mb", type=float, default=200,
                    help="skip sibling documents larger than this (default 200)")
+    g.add_argument("--skip-pdf-described", action="store_true",
+                   help="--all: leave out datasets that already have pdf_text / pdf_ocr / "
+                        "doc_text / llm_extracted rows, so the run only fills gaps")
+    g.add_argument("--shard", type=_parse_shard, metavar="K/N",
+                   help="--all: only datasets whose id hashes to K mod N, for parallel "
+                        "runs (give each its own --run-log)")
     g = ap.add_argument_group("LLM-assisted extraction")
     g.add_argument("--llm", choices=["off", "auto", "always"], default="off",
                    help="auto: only when the rules leave the document mostly unread "
@@ -3941,7 +4007,9 @@ def main(argv: list[str] | None = None) -> int:
                                  allow_ocr=not args.no_ocr, llm=llm, limit=args.limit,
                                  redo=args.redo, include_described=args.include_described,
                                  max_docs=args.max_docs, max_mb=args.max_mb,
-                                 dry_run=args.dry_run), indent=2, default=str))
+                                 dry_run=args.dry_run,
+                                 skip_pdf_described=args.skip_pdf_described,
+                                 shard=args.shard), indent=2, default=str))
         return 0
     if args.needs_descriptions:
         if not args.no_ocr:
