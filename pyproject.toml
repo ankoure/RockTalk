@@ -28,10 +28,12 @@ dependencies = [
     "fastapi",
     "uvicorn[standard]",
     "duckdb",
-    # PDF DMU extraction (#6). OCR fallback also needs the ocrmypdf CLI
-    # (Tesseract) on PATH: brew install ocrmypdf / apt install ocrmypdf.
+    # PDF DMU extraction (#6). OCR uses the `ocr` group below plus the
+    # tesseract binary (apt install tesseract-ocr / brew install tesseract).
     "pymupdf>=2.1",
     "anthropic>=2.9.0",
+    # Word 97-2003 .doc units files (Nebraska CSD, csd_units.py)
+    "olefile>=0.47",
 ]
 
 [dependency-groups]
@@ -42,6 +44,14 @@ dev = [
     "pytest>=9.2.0",
     # FastAPI's TestClient (tests/test_api_auth.py)
     "httpx>=0.28.1",
+]
+
+# OCR for scanned map sheets and pamphlets (extract_pdf_dmu.py, #6):
+#   uv run --group ocr python rocktalk/extract_pdf_dmu.py ...
+# Not in the API image. ocrmypdf 17 rasterises with pypdfium, so Ghostscript
+# is not needed for the plain-PDF output used here.
+ocr = [
+    "ocrmypdf>=17.0",
 ]
 
 [tool.pytest.ini_options]
