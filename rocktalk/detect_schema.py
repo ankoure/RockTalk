@@ -451,6 +451,18 @@ def _in_basemap(p: Path, root: Path) -> bool:
     return any(is_basemap_name(Path(part).stem) for part in _rel_parts(p, root))
 
 
+# Folders of vendor templates and worked examples shipped as documentation.
+# Maryland GS's 2014 Clear Spring and Williamsport zips carry ESRI's Geologic
+# Mapping Template, whose MountBakerExample/MountBaker.gdb (Washington State,
+# 2,765 polygons) outranked the quadrangle's own gdb (#40). Only folders
+# count: a data container named '..._template.gdb' is kept.
+_TEMPLATE_DIR = re.compile(r"templates?(?![a-z])|examples?(?![a-z])", re.IGNORECASE)
+
+
+def _in_template_dir(p: Path, root: Path) -> bool:
+    return any(_TEMPLATE_DIR.search(part) for part in _rel_parts(p, root)[:-1])
+
+
 def _geom(geom_type) -> str | None:
     return None if geom_type is None or str(geom_type).lower() == "none" else str(geom_type)
 
@@ -502,7 +514,7 @@ def _loose_group(root: Path, skip_dirs: list[Path]) -> Group | None:
     for p in sorted(root.rglob("*")):
         if not p.is_file() or any(d in p.parents for d in skip_dirs):
             continue
-        if _in_basemap(p, root):
+        if _in_basemap(p, root) or _in_template_dir(p, root):
             continue
         ext = p.suffix.lower()
         if ext in LOOSE_VECTOR_EXTS:
@@ -543,7 +555,9 @@ def inventory(root: Path, workdir: Path | None = None) -> list[Group]:
     """Inventory every readable container under an expanded archive root.
 
     Basemap geodatabases/folders (``VECTOR_*``, ``*basemap*``, ``topo``,
-    ``hillshade``) are dropped here. Personal geodatabases (.mdb) need a GDAL
+    ``hillshade``) are dropped here, and so is anything under a template or
+    example folder (ESRI's Geologic Mapping Template and its Mount Baker
+    example, shipped as documentation). Personal geodatabases (.mdb) need a GDAL
     with the PGeo driver; if none is available they are converted with a
     system ``ogr2ogr`` into ``workdir``, else :class:`UnsupportedFormat` is
     raised when nothing else in the archive is readable.
@@ -573,6 +587,12 @@ def inventory(root: Path, workdir: Path | None = None) -> list[Group]:
         if any(d in p.parents for d in container_dirs):
             continue
         ext = p.suffix.lower()
+        if _in_template_dir(p, root) and (is_file_gdb(p) or is_coverage(p) or (
+                p.is_file() and ext in (".gpkg", ".e00", ".mdb", ".accdb"))):
+            if p.is_dir():
+                container_dirs.append(p)
+            log.info("skipping %s: in a template/example folder", p.relative_to(root))
+            continue
         if is_file_gdb(p) or is_coverage(p):
             container_dirs.append(p)
             if _in_basemap(p, root):
