@@ -14,7 +14,7 @@ from typing import get_args
 
 from pydantic import TypeAdapter
 
-from api.models import DescriptionSource, Report, UnitFeatureCollection
+from api.models import DescriptionSource, FeaturesAt, Report, UnitExtent, UnitFeatureCollection
 from api.search import DESCRIPTION_SOURCES
 
 
@@ -56,7 +56,14 @@ def test_data_endpoints_document_the_api_key():
 
 def test_operation_ids_are_function_names():
     ids = {op["operationId"] for _, _, op in _operations()}
-    assert {"report", "search_units", "unit_features", "healthz"} <= ids
+    assert {"report", "features_at", "search_units", "unit_features", "unit_extent",
+            "healthz"} <= ids
+
+
+def test_tiles_left_out():
+    """Binary range responses: documented in the description, not as an operation."""
+    assert "/tiles/features.pmtiles" not in SPEC["paths"]
+    assert "/tiles/features.pmtiles" in SPEC["info"]["description"]
 
 
 def test_map_page_and_coverage_left_out():
@@ -70,10 +77,10 @@ def test_description_sources_agree():
     assert get_args(DescriptionSource) == DESCRIPTION_SOURCES
 
 
-def _roundtrip(model, payload: dict) -> dict:
+def _roundtrip(model, payload: dict, exclude_unset: bool = False) -> dict:
     """What FastAPI sends for `payload` under `model`: validate, dump JSON."""
     ta = TypeAdapter(model)
-    return json.loads(ta.dump_json(ta.validate_python(payload)))
+    return json.loads(ta.dump_json(ta.validate_python(payload), exclude_unset=exclude_unset))
 
 
 DATASET = {
@@ -85,9 +92,29 @@ POLYGON = {"type": "Polygon",
            "coordinates": [[[-113.6, 45.6], [-113.5, 45.6], [-113.5, 45.7], [-113.6, 45.6]]]}
 
 
+REPORT_DATASET = {
+    **DATASET, "unit_column": "MapUnit", "extent": [-113.8, 45.4, -113.3, 45.9],
+    "feature_count": 120, "feature_count_in_bbox": 3,
+    "units": [
+        {"unit_code": "Qal", "feature_count": 2, "unit_id": DATASET["id"],
+         "unit_code_norm": "Qal", "name": "Alluvium"},
+        {"unit_code": "12", "feature_count": 1, "unit_id": None, "unit_code_norm": None,
+         "name": None},
+    ],
+}
+
+
+def test_report_summary_has_no_features_key():
+    """/report is served with response_model_exclude_unset: without
+    geometry=true a dataset has no `features` key at all."""
+    payload = {"bbox": [-113.7, 45.5, -113.4, 45.8], "geometry": False,
+               "datasets": [REPORT_DATASET]}
+    assert _roundtrip(Report, payload, exclude_unset=True) == payload
+
+
 def test_report_passes_through_unchanged():
-    payload = {"bbox": [-113.7, 45.5, -113.4, 45.8], "datasets": [{
-        **DATASET, "unit_column": "MapUnit", "feature_count_in_bbox": 3,
+    payload = {"bbox": [-113.7, 45.5, -113.4, 45.8], "geometry": True, "datasets": [{
+        **REPORT_DATASET,
         "features": [
             {"unit_label": "Qal", "source_layer": "MapUnitPolys",
              "attrs": {"MapUnit": "Qal", "Shape_Area": 1.5, "Notes": None}, "geometry": POLYGON},
@@ -98,7 +125,7 @@ def test_report_passes_through_unchanged():
              "geometry": {"type": "GeometryCollection", "geometries": [POLYGON]}},
         ],
     }]}
-    out = _roundtrip(Report, payload)
+    out = _roundtrip(Report, payload, exclude_unset=True)
     assert out == payload
     assert list(out["datasets"][0]) == list(payload["datasets"][0])   # key order kept
 
@@ -110,3 +137,26 @@ def test_unit_features_pass_through_unchanged():
                    "unit_id": DATASET["id"], "dataset_id": DATASET["id"], "unit_code": "Qal",
                    "source_layer": "MapUnitPolys", "attrs": {"MapUnit": "Qal"}}}]}
     assert _roundtrip(UnitFeatureCollection, payload) == payload
+
+
+def test_features_at_pass_through_unchanged():
+    payload = {"lon": -113.55, "lat": 45.65, "tolerance": 0.0001, "features": [{
+        "dataset": {**DATASET, "unit_column": "MapUnit"},
+        "source_layer": "MapUnitPolys", "unit_code": "Qal?",
+        "unit": {"id": DATASET["id"], "unit_code_norm": "Qal", "name": "Alluvium",
+                 "full_name": None, "age": "Holocene", "geomaterial": "sand",
+                 "geomaterial_std": "Alluvial sediment", "description": "Sand and gravel.",
+                 "description_source": "gems_dmu"},
+        "distance": 0.0, "attrs": {"MapUnit": "Qal?"},
+    }, {
+        "dataset": {**DATASET, "unit_column": None}, "source_layer": None, "unit_code": None,
+        "unit": None, "distance": 0.00004, "attrs": {},
+    }]}
+    assert _roundtrip(FeaturesAt, payload) == payload
+
+
+def test_unit_extent_pass_through_unchanged():
+    for bbox in ([-113.6, 45.6, -113.5, 45.7], None):
+        payload = {"unit_id": DATASET["id"], "dataset_id": DATASET["id"], "unit_code": "Qal",
+                   "feature_count": 0 if bbox is None else 4, "bbox": bbox}
+        assert _roundtrip(UnitExtent, payload) == payload
