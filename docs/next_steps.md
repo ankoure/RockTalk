@@ -100,6 +100,7 @@ Layer selection without a detected schema family (#87): only polygon layers qual
 ## 6. API + map (steps 7–8)
 
 - [ ] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/016_api_key.sql` (`api_key`; fresh DBs get it from `schema.sql`)
+- [ ] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/019_map_unit_doc_text.sql` (`doc_text` description source for Word units documents, #29; fresh DBs get it from `schema.sql`). Then run `csd_units.py --all` as in `docs/sources/nebraska_csd.md`.
 - [ ] `uv run python rocktalk/api_keys.py create "laptop"` for an API key (printed once). Every data endpoint wants it in the `X-API-Key` header
 - [ ] `uv run uvicorn rocktalk.api.main:app --reload` (from the repo root)
 - [ ] `curl -H "X-API-Key: $KEY" 'http://localhost:8000/report?minx=-111.95&miny=33.40&maxx=-111.85&maxy=33.49'` — expect non-empty datasets over Phoenix. Boxes over `REPORT_MAX_AREA_KM2` (1,000 km²) get a 400
