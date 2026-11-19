@@ -34,6 +34,7 @@ Run:
     uv run python rocktalk/ingest_features.py --shard 0/8      # one of 8 parallel workers
     uv run python rocktalk/ingest_features.py --local a.zip    # dry run, no DB/S3
     uv run python rocktalk/ingest_features.py --timeout 900    # per-dataset budget (s)
+    uv run python rocktalk/ingest_features.py --dataset-id <uuid> ...  # only these pending rows
 
 Each dataset's inventory and reads run in a child process with a time budget
 (--timeout, default 10 min). One that runs past it fails with
@@ -758,8 +759,21 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
                             if f.lower() == fam.unit_column.lower()), None)
     elif sel.unit_layers:
         unit_column = detect_schema.UNIT_LAYER_COLUMN
+    unit_column = dmu_unit_column(gdf, unit_column, units)
 
     found = find_sidecars(gdf, sel, units, unit_column, root)
+    if unit_column is not None and fam and sel.unit_table is not None \
+            and not _unit_codes(units):
+        # The family's DMU is empty (Maryland GS's 2013 western Maryland gdb):
+        # its unit column is only a guess, so a sidecar that describes
+        # another column better decides it.
+        alt = find_sidecars(gdf, sel, units, None, root)
+        if alt and _best_coverage(alt) > _best_coverage(found):
+            col = max(alt, key=lambda s: s.coverage).unit_column
+            log.info("empty %s; %s describes %s better than %s; using it",
+                     sel.unit_table.label(), max(alt, key=lambda s: s.coverage).path,
+                     col, unit_column)
+            unit_column, found = col, [s for s in alt if s.unit_column == col]
     if unit_column is None and found:
         unit_column = found[0].unit_column  # they all describe the same column
 
@@ -839,12 +853,54 @@ def ingest_sources_budgeted(sources: list[tuple[object, Path]], workdir: Path,
     return res
 
 
+def _unit_codes(units: list[dict]) -> set[str]:
+    return {u["unit_code_norm"] for u in units if u.get("unit_code_norm")}
+
+
+def _best_coverage(found: list) -> float:
+    return max((s.coverage for s in found), default=0.0)
+
+
+def dmu_unit_column(gdf, unit_column: str | None, units: list[dict]) -> str | None:
+    """The polygon column the family's unit table actually describes.
+
+    The family names the column (GeMS ``MapUnit``), but some publishers
+    put something else there. Maryland GS's 2013-2014 gdbs, built on ESRI's
+    Geologic Mapping Template, hold the unit *name* in ``MapUnitPolys.MapUnit``
+    and the code in ``MapUnitAbbrev``, while ``DescriptionOfMapUnits.MapUnit``
+    holds the code. When the family's column matches under MIN_COVERAGE of
+    the DMU codes and another column of the polygon layer matches more (at
+    least MIN_COVERAGE), that column is the unit column. Without DMU codes
+    the family's column stands.
+    """
+    dmu = _unit_codes(units)
+    if not dmu or gdf is None:
+        return unit_column
+    attrs = pd.DataFrame(gdf.drop(columns=gdf.geometry.name))
+    sets = sidecars.feature_code_sets(attrs)
+    if unit_column:
+        sets.update(sidecars.feature_code_sets(attrs, unit_column))
+    score = {c: sidecars._coverage(dmu, codes) for c, codes in sets.items()}
+    own = score.get(unit_column, 0.0)
+    if own >= sidecars.MIN_COVERAGE or not score:
+        return unit_column
+    best = max(score, key=score.get)
+    if best != unit_column and score[best] >= sidecars.MIN_COVERAGE and score[best] > own:
+        log.info("unit table describes %s (%.0f%% of its codes), not %s (%.0f%%); using %s",
+                 best, 100 * score[best], unit_column, 100 * own, best)
+        return best
+    return unit_column
+
+
 def find_sidecars(gdf, sel: Selection, units: list[dict], unit_column: str | None,
                   root: Path) -> list:
     """Sidecar descriptions for the sources the family didn't already fill.
 
     A GeMS DMU or family lookup table wins over a sidecar of the same
     source (unique per dataset/code/source), so that source isn't searched.
+    When nothing filled the units, the other non-spatial tables of the
+    polygon layer's own container (a gdb's ``AccidentMcHenryDMU``) are
+    candidates too.
     """
     fam = sel.family
     taken = {fam.description_source} if fam and units else set()
@@ -858,9 +914,14 @@ def find_sidecars(gdf, sel: Selection, units: list[dict], unit_column: str | Non
         p = layer.path
         if p.is_file():
             exclude += [p.with_suffix(ext) for ext in (".dbf", ".DBF")]
+    tables = ()
+    if not units and sel.group.kind != "loose":  # loose tables are files, scanned anyway
+        tables = tuple(layer for layer in sel.group.layers
+                       if layer.is_table and layer is not sel.unit_table)
     try:
         return sidecars.find_sidecar_units(root, gdf, unit_column=unit_column,
-                                           exclude=tuple(exclude), sources=wanted)
+                                           exclude=tuple(exclude), sources=wanted,
+                                           tables=tables)
     except Exception as e:  # never fail an ingest over an optional sidecar
         log.warning("sidecar search failed in %s: %s", root, e)
         return []
@@ -872,7 +933,8 @@ def find_sidecars(gdf, sel: Selection, units: list[dict], unit_column: str | Non
 
 def process_one(engine, s3, bucket, with_contacts: bool = False,
                 shard: tuple[int, int] | None = None,
-                timeout: float | None = DEFAULT_TIMEOUT_S) -> bool:
+                timeout: float | None = DEFAULT_TIMEOUT_S,
+                dataset_ids: list[str] | None = None) -> bool:
     # The claim commits straight away and leaves status='pending', so SKIP
     # LOCKED does not keep two workers off the same row while it is being
     # processed. Parallel workers must each take a disjoint --shard instead.
@@ -880,6 +942,9 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
     if shard is not None:
         shard_sql = "AND mod(abs(hashtext(id::text)::bigint), :shard_n) = :shard_k"
         params = {"shard_k": shard[0], "shard_n": shard[1]}
+    if dataset_ids:
+        shard_sql += " AND id = ANY(CAST(:ids AS uuid[]))"
+        params["ids"] = list(dataset_ids)
     with engine.begin() as conn:
         row = conn.execute(text(f"""
             SELECT id, source_page_id, attempts
@@ -1070,6 +1135,9 @@ def main():
                     help="time budget per dataset for reading its files; past it the "
                          "dataset fails with 'timeout: ...' (0 = no budget; default "
                          "%(default)g)")
+    ap.add_argument("--dataset-id", nargs="+", metavar="UUID",
+                    help="only claim these datasets (they must be status='pending'); "
+                         "other pending rows are left for a later run")
     args = ap.parse_args()
 
     if args.local:
@@ -1089,7 +1157,8 @@ def main():
 
     processed = 0
     while process_one(engine, s3, bucket, with_contacts=args.with_contacts,
-                      shard=args.shard, timeout=args.timeout):
+                      shard=args.shard, timeout=args.timeout,
+                      dataset_ids=args.dataset_id):
         processed += 1
     log.info("done. processed=%d shard=%s", processed,
              "/".join(map(str, args.shard)) if args.shard else None)
