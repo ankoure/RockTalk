@@ -1,7 +1,8 @@
 """Sidecar unit descriptions inside archives (#5): manifest, scoring,
 table / plain-text / FGDC parsers, ingester wiring, remote zip listing and
-the FGDC edom report. Fixtures are built on the fly, except the Excel
-ones in fixtures/sidecars/ (see make_excel.py there); no network or DB."""
+the FGDC edom report. Fixtures are built on the fly, except the
+spreadsheet ones in fixtures/sidecars/ (see make_excel.py there); no network
+or DB."""
 
 from __future__ import annotations
 
@@ -47,6 +48,7 @@ def test_manifest_kinds(tmp_path):
     _shp(tmp_path / "geo.shp", "UNIT", ["Qal"])
     (tmp_path / "lookup.dbf").write_bytes(b"")             # DBF without a .shp
     (tmp_path / "units.csv").write_text("a,b\n")
+    (tmp_path / "units.ods").write_bytes(b"")
     (tmp_path / "readme.txt").write_text("hello\n")
     (tmp_path / "meta.txt").write_text("Identification_Information:\n  Citation:\n")
     (tmp_path / "meta.xml").write_text("<metadata><idinfo/></metadata>")
@@ -61,7 +63,7 @@ def test_manifest_kinds(tmp_path):
     kinds = {m.path: m.kind for m in sidecars.build_manifest(tmp_path)}
     assert kinds["geo.shp"] == "shp" and kinds["geo.dbf"] == "shp"
     assert kinds["lookup.dbf"] == "dbf_without_shp"
-    assert kinds["units.csv"] == "csv"
+    assert kinds["units.csv"] == "csv" and kinds["units.ods"] == "ods"
     assert kinds["readme.txt"] == "txt"
     assert kinds["meta.txt"] == "xml-fgdc" and kinds["meta.xml"] == "xml-fgdc"
     assert kinds["other.xml"] == "xml"
@@ -150,7 +152,7 @@ def test_family_lookup_table_is_not_searched_again(tmp_path):
     assert not [s for s in res.sidecars if s.description_source == "lookup_table"]
 
 
-@pytest.mark.parametrize("ext", ["xls", "xlsx"])
+@pytest.mark.parametrize("ext", ["xls", "xlsx", "ods"])
 def test_excel_lookup_table(tmp_path, ext):
     # CGS RGM layout (#90): the gdb polygons carry PTYPE, the descriptions
     # only live in *_Description_of_Map_Units.xls next to it.
@@ -211,7 +213,7 @@ def test_missing_excel_reader_warns_once(tmp_path, monkeypatch, caplog):
     monkeypatch.setitem(sys.modules, "python_calamine", None)  # import fails
     monkeypatch.setattr(sidecars, "_excel_reader_warned", False)
     paths = [shutil.copy(EXCEL_FIXTURES / f"dmu.{ext}", tmp_path / f"dmu.{ext}")
-             for ext in ("xls", "xlsx")]
+             for ext in ("xls", "xlsx", "ods")]
     with caplog.at_level(logging.INFO, logger="sidecars"):
         for p in paths:
             assert sidecars._read_tables(Path(p), Path(p).suffix[1:]) == []
@@ -497,6 +499,64 @@ def test_bracketed_code_with_title_line_and_water_excluded(tmp_path):
     assert qal["description"] == ("Interbedded sand, gravel, and silt-clay. "
                                   "Alluvium underlies stream channels.")
     assert tcsm["name"] == "Choptank and St. Marys Formations (undifferentiated)"
+
+
+def test_integer_code_columns_are_candidates():
+    # USGS DS 425 (#94): UNIT_CODE is int32 (11, 12, 321, ...).
+    df = pd.DataFrame({
+        "UNIT_CODE": pd.array([11, 12, 321, 11, 12, 321], dtype="int32"),
+        "OBJECTID": range(1, 7),                       # one value per feature: an ID
+        "Shape_Area": [1.5, 2.0, 3.0, 1.5, 2.0, 3.0],  # a measurement
+        "MIN_AGE": ["Holocene", "late Pleistocene"] * 3,
+    })
+    assert sidecars.feature_code_sets(df) == {
+        "UNIT_CODE": {"11", "12", "321"}, "MIN_AGE": {"Holocene", "late Pleistocene"}}
+    # A unit column the family names is used even when its values don't repeat.
+    assert sidecars.feature_code_sets(df, "objectid") == {"OBJECTID": {str(i) for i in range(1, 7)}}
+
+
+DS425_FGDC = """<?xml version="1.0"?>
+<metadata><idinfo/><eainfo><detailed>
+  <attr><attrlabl>UNIT_CODE</attrlabl></attr>
+  <attr><attrlabl>MIN_AGE</attrlabl>
+    <attrdomv><edom><edomv>Holocene</edomv><edomvd>The last 11,700 years</edomvd></edom></attrdomv>
+    <attrdomv><edom><edomv>late Pleistocene</edomv>
+      <edomvd>About 129,000 to 11,700 years ago</edomvd></edom></attrdomv>
+  </attr>
+</detailed></eainfo></metadata>
+"""
+
+
+def test_integer_unit_codes_match_dmu_sheet_over_small_fgdc_domain(tmp_path):
+    # USGS DS 425 (#94), shapefile release: the DMU sheet keys the integer
+    # UNIT_CODE as text and leaves out 985. The FGDC metadata has only a
+    # 2-value domain, for MIN_AGE, and covers it fully. 6 of 7 codes
+    # described must beat 2 of 2.
+    codes = [11, 12, 101, 211, 321, 322, 985]
+    d = tmp_path / "USGS_DS_425_SHAPES"
+    d.mkdir()
+    _shp(d / "Surficial_materials.shp", "UNIT_CODE", codes * 2,
+         MIN_AGE=["Holocene", "late Pleistocene"] * len(codes),
+         Shape_Area=[1000.5 + i for i in range(2 * len(codes))])
+    (d / "Surficial_materials.shp.xml").write_text(DS425_FGDC)
+    parent = "Eolian sediments -- silt- and sand-sized sediment deposited by wind. " * 3
+    pd.DataFrame({
+        "UNIT_CODE": [str(c) for c in codes[:-1]] + ["999"],
+        "MapUnitDescription": [f"Unit {c} sediments." for c in codes[:-1]] + ["Water"],
+        # Longer than the units' own text, and blank for some units.
+        "ParentMapUnitDescription": ["", "", "", parent, parent, parent, ""],
+    }).to_csv(d / "DS_425_MapUnitAndLineDescriptions.csv", index=False)
+
+    res = ing.ingest_local([d])
+    assert res.unit_column == "UNIT_CODE"
+    [sc] = res.sidecars
+    assert (sc.description_source, sc.unit_column) == ("lookup_table", "UNIT_CODE")
+    assert sc.coverage == pytest.approx(6 / 7)
+    u321 = next(u for u in sc.units if u["unit_code_norm"] == "321")
+    assert u321["description"] == "Unit 321 sediments."
+    cov = ing.local_coverage(res)
+    assert (cov["codes_in_features"], cov["codes_with_description"]) == (7, 6)
+    assert cov["unmatched_codes"] == ["985"]
 
 
 def test_list_valued_columns_are_skipped():
