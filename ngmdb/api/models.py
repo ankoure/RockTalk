@@ -1,0 +1,186 @@
+"""Response models for the bbox report API, which /openapi.json documents.
+
+Endpoints return plain dicts and declare one of these as their response
+model. FastAPI then validates each response against it and serializes it
+with Pydantic, so the published schema can't drift from what is served, and
+a large /report serializes about 15x faster than through jsonable_encoder.
+A dict key that a model doesn't declare is dropped from the response, so add
+new fields here too.
+
+Kept free of env / DB setup so tests can import it directly.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, RootModel
+
+
+Classification = Literal["surficial", "bedrock", "mixed", "other"]
+
+# search.DESCRIPTION_SOURCES, in the same order (tests check they agree).
+DescriptionSource = Literal[
+    "gems_dmu", "lookup_table", "attribute", "fgdc_metadata",
+    "pdf_text", "pdf_ocr", "llm_extracted", "manual",
+]
+
+UUIDStr = Annotated[str, Field(json_schema_extra={"format": "uuid"})]
+Bbox = Annotated[tuple[float, float, float, float],
+                 Field(description="minx, miny, maxx, maxy in EPSG:4326 degrees")]
+
+# Attribute values straight from the source data. Unparseable attrs come
+# back as {"_raw": <the stored string>}.
+Attrs = Annotated[dict[str, Any], Field(
+    description="The feature's attributes, as the source data has them")]
+
+
+class Geometry(RootModel[dict[str, Any]]):
+    """A GeoJSON geometry (RFC 7946) in EPSG:4326 lon/lat, as DuckDB's
+    ST_AsGeoJSON writes it. Map unit features are Polygons or MultiPolygons."""
+
+    # Validated as a plain dict, so a big /report isn't checked coordinate
+    # by coordinate; the schema still describes the GeoJSON shape.
+    model_config = ConfigDict(json_schema_extra={
+        "required": ["type"],
+        "properties": {
+            "type": {"type": "string", "enum": [
+                "Point", "MultiPoint", "LineString", "MultiLineString",
+                "Polygon", "MultiPolygon", "GeometryCollection"]},
+            "coordinates": {"type": "array", "items": {}},
+            "geometries": {"type": "array", "items": {"type": "object"}},
+        },
+    })
+
+
+class Error(BaseModel):
+    """What every 4xx except 422 returns."""
+
+    detail: str
+
+
+class Health(BaseModel):
+    ok: bool
+
+
+class DatasetInfo(BaseModel):
+    """A published map: one row of the dataset catalog."""
+
+    id: UUIDStr
+    title: str | None
+    authors: str | None
+    publisher: str | None
+    series: str | None
+    publication_date: str | None = Field(
+        description="As the source gives it: usually a year, sometimes a full date or free text")
+    map_scale: str | None = Field(description="As the source gives it, e.g. `1:24,000`")
+    classification: Classification
+    source_url: str | None = Field(description="The publication's page at its publisher")
+
+
+# ------------------------------------------------------------------ /report
+
+class ReportFeature(BaseModel):
+    unit_label: str | int | float | None = Field(
+        description="The feature's map unit code: `attrs[unit_column]`. "
+                    "Null when the dataset has no `unit_column`.")
+    source_layer: str | None = Field(description="Layer the feature came from in the source data")
+    attrs: Attrs
+    geometry: Geometry | None
+
+
+class ReportDataset(DatasetInfo):
+    unit_column: str | None = Field(
+        description="The attribute in `attrs` that holds each feature's map unit code")
+    feature_count_in_bbox: int
+    features: list[ReportFeature]
+
+
+class Report(BaseModel):
+    bbox: Bbox
+    datasets: list[ReportDataset] = Field(
+        description="Datasets with at least one feature in the bbox. Order is not significant.")
+
+
+# ------------------------------------------------------------------- /units
+
+class Unit(BaseModel):
+    """A map unit from a dataset's description of map units, with the best
+    description available for it."""
+
+    id: UUIDStr
+    unit_code: str | None = Field(description="The unit's code exactly as the source gives it, e.g. `Qal?`")
+    unit_code_norm: str = Field(
+        description="Normalised code: the key that joins the unit to its features")
+    name: str | None
+    full_name: str | None
+    age: str | None = Field(description="Age as the source states it")
+    geomaterial: str | None = Field(description="GeMS GeoMaterial, where known")
+    rank: float = Field(description="Relevance score; results are sorted by it, highest first")
+    snippet_html: str | None = Field(
+        description="Up to two fragments of the description around the matched terms, "
+                    "HTML-escaped, with matches wrapped in `<mark>`")
+    description_source: DescriptionSource = Field(
+        description="Where the description came from. When a unit has several, "
+                    "only the most trusted one is searched.")
+    extraction_confidence: float | None = Field(
+        description="0 to 1, for machine-extracted descriptions. Null for curated sources.")
+    has_features: bool = Field(
+        description="Whether `/units/{unit_id}/features` can return this unit's polygons")
+    dataset: DatasetInfo
+
+
+class UnitSearchResults(BaseModel):
+    q: str
+    bbox: Bbox | None
+    limit: int
+    offset: int
+    units: list[Unit]
+
+
+class UnitFeatureProperties(BaseModel):
+    unit_id: UUIDStr
+    dataset_id: UUIDStr
+    unit_code: str
+    source_layer: str | None
+    attrs: Attrs
+
+
+class UnitFeature(BaseModel):
+    type: Literal["Feature"]
+    geometry: Geometry | None
+    properties: UnitFeatureProperties
+
+
+class UnitFeatureCollection(BaseModel):
+    """A GeoJSON FeatureCollection, with the unit's ids as foreign members."""
+
+    type: Literal["FeatureCollection"]
+    unit_id: UUIDStr
+    dataset_id: UUIDStr
+    unit_code: str
+    truncated: bool = Field(description="True when `limit` cut the features short")
+    features: list[UnitFeature]
+
+
+# ---------------------------------------------------------------- /coverage
+
+class DatasetCoverage(BaseModel):
+    """How well a dataset's feature unit codes join to its map units."""
+
+    dataset_id: UUIDStr
+    title: str | None
+    codes_in_features: int = Field(description="Distinct unit codes in the features")
+    codes_matched: int = Field(description="Codes that match a map unit")
+    codes_with_description: int = Field(description="Codes whose map unit has a description")
+    match_rate: float | None = Field(description="codes_matched / codes_in_features")
+    description_rate: float | None = Field(description="codes_with_description / codes_in_features")
+    features: int
+    features_matched: int
+    codes_matched_fallback: int = Field(
+        description="Codes matched only after case-folding or splitting a composite label")
+    unmatched_codes: list[str]
+
+
+class Coverage(BaseModel):
+    datasets: list[DatasetCoverage] = Field(description="Worst match rate first")
