@@ -93,7 +93,7 @@ These are standard GeMS. They are ingested as `gems` with `DescriptionOfMapUnits
 
 ## Per-record outcome
 
-Coverage here means codes on the selected polygons with a description, as defined by the #7 coverage view. "Before" is the live DB before the re-ingest.
+Coverage here means codes on the selected polygons with a description, as defined by the #7 coverage view. "Before" is the live DB before the re-ingest; "After" is the live DB after it (2026-11-19).
 
 | NGMDB id | Record | Layout | Layer · unit column | Before | After |
 |---|---|---|---|---|---|
@@ -108,14 +108,14 @@ Coverage here means codes on the selected polygons with a description, as define
 | 100878 | Hagerstown | 2 | `HagerstownQuad.gdb` · `MapUnitAbbrev` | 8/8, joined by name | **8/8**, by code |
 | 103627 | Garrett, Allegany, western Washington | 3 | `WesternMDGeology.gdb` · `MapUnitAbbrev` | 0/27 | **27/27** (XLS) |
 | 111979 | Accident and McHenry | 4 | `QuaternaryPoly` · `formation` | no unit column | **3/4** (see below) |
-| 115717 | Cecilton (open file) | 5 | GeMS | 13/14 | 13/14 (`Water` has no description) |
+| 115717 | Cecilton (open file) | 5 | GeMS | 13/14 | 14/14 |
 | 117214 | New Windsor | 5 | GeMS | 17/17 | 17/17 |
 | 117215 | Union Bridge | 5 | GeMS | 21/21 | 21/21 |
 | 119119 | Sang Run | 5 | GeMS | 8/8 | 8/8 |
 | 119120 | Friendsville | 5 | GeMS | 9/9 | 9/9 |
 | 119121 | Oakland | 5 | GeMS | 12/12 | 12/12 |
 | 119122 | Garrett and Allegany counties | 5 | GeMS | 22/22 | 22/22 |
-| 119123 | Germantown | 5 | GeMS | 17/18 | 17/18 |
+| 119123 | Germantown | 5 | GeMS | 17/18 | 18/18 |
 | 119124 | Damascus | 5 | GeMS | 13/13 | 13/13 |
 | 119125 | Sykesville | 5 | GeMS | 16/16 | 16/16 |
 | 119126 | Littlestown | 5 | GeMS | 14/14 | 14/14 |
@@ -124,7 +124,7 @@ Coverage here means codes on the selected polygons with a description, as define
 
 - All 22 records are downloaded and ingested.
 - 21 of 22 reach 90% or more of codes with descriptions.
-- Across all MGS datasets, 368 of 372 codes (98.9%) have descriptions.
+- Across all MGS datasets, 370 of 372 codes (99.5%) have descriptions.
 - Every `map_unit` row has `description_source` and `source_locator`.
 
 ## Known gaps
