@@ -1,6 +1,6 @@
-# Private deployment of the bbox report API (docs/deploy.md): the API behind
-# Caddy, which gets the TLS certificate for SITE_ADDRESS and, until API-key
-# auth lands in the app, asks for a basic-auth password.
+# Deployment of the bbox report API (docs/deploy.md): the API, which wants an
+# API key on every data endpoint, behind Caddy, which gets the TLS certificate
+# for SITE_ADDRESS.
 #
 #   docker compose up -d --build
 #
@@ -25,8 +25,6 @@ services:
       - "443:443/udp"
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env}
-      BASIC_AUTH_USER: ${BASIC_AUTH_USER:?set BASIC_AUTH_USER in .env}
-      BASIC_AUTH_HASH: ${BASIC_AUTH_HASH:?set BASIC_AUTH_HASH in .env}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data      # certificates; keep across rebuilds
