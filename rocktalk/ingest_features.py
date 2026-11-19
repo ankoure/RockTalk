@@ -147,8 +147,15 @@ def _mark(conn, dataset_id, **fields):
     """), params)
 
 
+def _mark_skipped(conn, dataset_id, reason):
+    _clear_ingest(conn, dataset_id)
+    _mark(conn, dataset_id, status="skipped", last_error=reason)
+
+
 def _mark_failed(conn, dataset_id, err, attempts, final=False):
     final = final or attempts >= MAX_ATTEMPTS
+    if final:
+        _clear_ingest(conn, dataset_id)
     conn.execute(text("""
         UPDATE dataset
            SET status = :status,
@@ -289,6 +296,33 @@ def _write_feature_unit_codes(conn, dataset_id, unit_column, codes):
 # sidecars). pdf_text / pdf_ocr / llm_extracted / manual rows come from
 # other tools and are left alone.
 INGESTER_SOURCES = ("attribute", "gems_dmu", "lookup_table", "fgdc_metadata")
+
+
+def _clear_ingest(conn, dataset_id) -> None:
+    """Drop what an earlier ingest wrote: the features key, bbox, counts and
+    the ingester's map_unit and feature_unit_codes rows.
+
+    Called when a run ends skipped or finally failed. A re-ingest after a
+    selection change (#87) can find no polygon layer left (an Indiana PLSS
+    grid, a DGGS lidar footprint) or a new layer with no CRS; the old layer's
+    rows must not outlive it. map_unit_best, unit_join_coverage and the
+    unit -> features lookup don't filter on status. unit_column is kept: it
+    may be a reviewed setting, and it is only read for ingested datasets.
+    A first attempt has nothing to clear.
+    """
+    conn.execute(text("""
+        UPDATE dataset
+           SET s3_feature_key = NULL, feature_count = NULL, source_crs = NULL,
+               bbox_minx = NULL, bbox_miny = NULL, bbox_maxx = NULL, bbox_maxy = NULL,
+               schema_family = NULL, ingested_at = NULL
+         WHERE id = :id
+    """), {"id": dataset_id})
+    conn.execute(text("""
+        DELETE FROM map_unit
+         WHERE dataset_id = :did AND description_source = ANY(CAST(:src AS text[]))
+    """), {"did": dataset_id, "src": list(INGESTER_SOURCES)})
+    conn.execute(text("DELETE FROM feature_unit_codes WHERE dataset_id = :did"),
+                 {"did": dataset_id})
 
 
 def _write_unit_rows(conn, dataset_id, res: "IngestResult") -> None:
@@ -806,8 +840,8 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
     refs = [r for r in refs if not _is_document(r)]
     if not refs:
         with engine.begin() as conn:
-            _mark(conn, dataset_id, status="skipped",
-                  last_error="no downloaded non-document filereference for dataset")
+            _mark_skipped(conn, dataset_id,
+                          "no downloaded non-document filereference for dataset")
         log.info("skipped %s: no files", dataset_id)
         return True
 
@@ -833,7 +867,7 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
                                           timeout=timeout)
         except NoVectorSource as e:
             with engine.begin() as conn:
-                _mark(conn, dataset_id, status="skipped", last_error=str(e))
+                _mark_skipped(conn, dataset_id, str(e))
             log.info("skipped %s: %s", dataset_id, e)
             return True
 
