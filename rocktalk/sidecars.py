@@ -325,6 +325,19 @@ def _sheet_table(grid: pd.DataFrame) -> pd.DataFrame:
     return table
 
 
+def _csv_grid(path: Path) -> pd.DataFrame:
+    """A CSV member's cells as strings, like a sheet read with ``header=None``.
+
+    Read with :func:`detect_schema.iter_csv_rows`, so bare-CR and '|'-delimited
+    exports work, and short rows are padded instead of dropped.
+    :func:`_sheet_table` then finds the header below any title banner (UGS
+    Saltair NE: a title line, a blank line, then the header).
+    """
+    rows = list(detect_schema.iter_csv_rows(path))
+    width = max(map(len, rows), default=0)
+    return pd.DataFrame([r + [""] * (width - len(r)) for r in rows])
+
+
 def _read_tables(path: Path, kind: str) -> list[tuple[str, pd.DataFrame]]:
     """(sheet/table name, string DataFrame) for one tabular member."""
     try:
@@ -334,13 +347,7 @@ def _read_tables(path: Path, kind: str) -> list[tuple[str, pd.DataFrame]]:
         return []
     try:
         if kind == "csv":
-            for enc in ("utf-8-sig", "cp1252"):
-                try:
-                    return [(path.stem, pd.read_csv(path, dtype=str, keep_default_na=False,
-                                                    encoding=enc, on_bad_lines="skip"))]
-                except UnicodeDecodeError:
-                    continue
-            return []
+            return [(path.stem, _sheet_table(_csv_grid(path)))]
         if kind == "dbf_without_shp":
             layer = detect_schema.Layer(path=path, layer=None, name=path.stem, geom_type=None)
             return [(path.stem, read_dmu.read_table(layer).astype(object))]
