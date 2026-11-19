@@ -16,6 +16,7 @@ from rocktalk.resolvers.wgnhs import (
     package_id,
     select_resources,
 )
+from rocktalk.triage import Unresolvable, classify_exception
 
 FIXTURES = Path(__file__).parent / "fixtures" / "wgnhs"
 
@@ -57,8 +58,12 @@ def install(monkeypatch, packages, redirects=None):
     def head(url, allow_redirects=True, timeout=None):
         return FakeResponse(200, url=(redirects or {}).get(url, url))
 
-    monkeypatch.setattr(wgnhs.requests, "get", get)
-    monkeypatch.setattr(wgnhs.requests, "head", head)
+    class FakeSession:
+        pass
+
+    fake = FakeSession()
+    fake.get, fake.head = get, head
+    monkeypatch.setattr(wgnhs, "session", lambda: fake)
     return calls
 
 
@@ -164,22 +169,32 @@ def test_doi_landing_elsewhere_raises(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "url",
+    "url, robots",
     [
-        "https://wgnhs.wisc.edu/catalog/publication/000316",
-        "https://doi.org/10.54915/jpzs9081",
-        "https://data.wgnhs.wisc.edu/pubshare/IC66-dataset01-v2.zip",
+        ("https://wgnhs.wisc.edu/catalog/publication/000316", "https://wgnhs.wisc.edu/robots.txt"),
+        ("https://doi.org/10.54915/jpzs9081", "https://wgnhs.wisc.edu/robots.txt"),
+        ("https://data.wgnhs.wisc.edu/pubshare/IC66-dataset01-v2.zip",
+         "https://data.wgnhs.wisc.edu/robots.txt"),
     ],
 )
-def test_refuses_without_permission(monkeypatch, url):
-    def no_network(*a, **kw):
+def test_refuses_without_permission(monkeypatch, url, robots):
+    def no_network():
         raise AssertionError("must not fetch while robots.txt disallows it")
 
-    monkeypatch.setattr(wgnhs.requests, "get", no_network)
-    monkeypatch.setattr(wgnhs.requests, "head", no_network)
+    monkeypatch.setattr(wgnhs, "session", no_network)
     monkeypatch.delenv("WGNHS_CRAWL_PERMITTED", raising=False)
-    with pytest.raises(WgnhsPublicationUnavailable, match="robots.txt"):
+    with pytest.raises(Unresolvable) as exc:
         list(WgnhsResolver().resolve(url))
+    # Triage (#9) reports it as blocked, with robots.txt as the evidence.
+    outcome = classify_exception(exc.value, url)
+    assert outcome.status == "blocked"
+    assert "robots.txt" in outcome.reason
+    assert outcome.evidence_url == robots
+
+
+def test_unavailable_package_is_no_files():
+    outcome = classify_exception(WgnhsPublicationUnavailable("package 1 lists 0 resource(s)"), "u")
+    assert outcome.status == "no_files"
 
 
 @pytest.mark.parametrize("value, ok", [("1", True), ("true", True), ("", False), ("0", False)])
