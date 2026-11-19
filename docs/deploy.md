@@ -12,6 +12,7 @@ pages are open, and they serve no data.
 | Build and deploy | `.github/workflows/deploy-api.yml`. On a push to `main`, it builds the arm64 image, pushes it to ECR and runs `deploy/deploy.sh` on the box over SSM |
 | Postgres | Crunchy Bridge, AWS us-east-1. The API connects as the read-only `rocktalk_api` role (`deploy/api_role.sql`); Terraform generates its password |
 | Feature parquets | The S3 bucket, us-east-1. The API reads it with the instance's IAM role |
+| Map tiles | `tiles/features.pmtiles` in the same bucket, built by `rocktalk/build_tiles.py` on a workstation (see [Map tiles](#map-tiles)) |
 
 Everything is in the same region, so reading the parquets costs nothing in
 data transfer and never crosses the internet. There's no SSH: shell access
@@ -37,7 +38,11 @@ The API reads the same `.env` as the scripts (`.env.example`), plus these:
 | Variable | Default | Notes |
 |---|---|---|
 | `DUCKDB_MEMORY_LIMIT` | 80% of RAM | Terraform sets `1GB` (`duckdb_memory_limit`) |
-| `REPORT_MAX_AREA_KM2` | `1000` | Largest bbox `/report` accepts. `0` turns the cap off |
+| `REPORT_MAX_AREA_KM2` | `1000` | Largest bbox `/report?geometry=true` accepts. `0` turns the cap off |
+| `REPORT_SUMMARY_MAX_AREA_KM2` | `250000` | Largest bbox `/report` accepts without geometry (counts and unit codes only). `0` turns the cap off |
+| `TILES_KEY` | `tiles/features.pmtiles` | The PMTiles archive in the bucket that `/tiles/features.pmtiles` serves |
+| `TILES_PATH` | (unset) | Serve a local archive instead, for development |
+| `FEATURES_BASE_URL` | `s3://$BUCKET_NAME` | Read the feature parquets from elsewhere, e.g. a local directory laid out like the bucket, for development |
 | `ENABLE_COVERAGE_ENDPOINT` | off | `GET /coverage` costs about a minute of Postgres time, and `rocktalk_api`'s 30 s statement timeout stops it anyway |
 | `SITE_ADDRESS` | (required by compose) | The API's domain name (`domain_name` in Terraform); Caddy gets its certificate |
 | `API_MEM_LIMIT` | `3g` | The container's memory cap. Over it, Docker kills the API and restarts it |
@@ -138,6 +143,28 @@ the API turns it down, and keeps it in that browser.
 - **Migrations:** run them from your own machine as the admin role, as before.
 - **Running the stack locally:** `docker compose up --build`, with `SITE_ADDRESS=:8080` in a local `.env`, builds the image from the repo.
 
+## Map tiles
+
+The map draws geology from one PMTiles archive, not from the API's JSON
+(#101). `rocktalk/build_tiles.py` builds it from every ingested dataset's
+parquet and map units, with tippecanoe, and `--upload` puts it at
+`s3://$BUCKET_NAME/tiles/features.pmtiles`. Build it on a workstation (it
+needs tippecanoe, a few CPU cores and tens of GB of scratch disk), not on the
+box. Runtime and size are in `docs/next_steps.md`.
+
+The bucket stays private. `GET /tiles/features.pmtiles` answers the HTTP
+range requests MapLibre's pmtiles protocol makes, one S3 range read each,
+and wants the API key like every data endpoint; the map page sends it. Caddy
+doesn't compress `/tiles/*`: the tiles are already gzipped, and re-encoding
+a byte range would break it. Uploading a new build replaces the archive in
+place. Its ETag changes, and an open map notices and starts over.
+
+The instance role reads `tiles/*` as well as `features/*`
+(`terraform/iam.tf`). On an existing deployment, `terraform apply` that
+change before or with the first deploy that serves tiles; until then the
+map says the tiles can't be loaded. Until a build is uploaded, it says they
+haven't been built.
+
 ## API keys
 
 Keys are created on your own machine, with the admin `CONNECTION_STRING`.
@@ -169,6 +196,22 @@ and Crunchy Bridge over a home connection, so EC2 should be faster.
 | `/report`, 914 km² over Boston (under the cap) | 11.5 s | 71 MB, 8,095 polygons; container peaked at 1.6 GB |
 | `/units?q=glacial till` | 0.3 s | 22 KB |
 
+After #101, measured on 2026-11-19 with the API on a workstation, reading
+S3 over a home connection, before and after `sort_feature_parquets.py`:
+
+| Request | Unsorted parquets | Sorted parquets | Response |
+|---|---|---|---|
+| `/report`, 182 km² over Boston, counts only | 6.8 s cold, 1.6 s warm | 2.5 s cold, 0.37 s warm | 5.6 KB |
+| `/report`, Massachusetts (-73.5, 41.2, -69.9, 42.9) | | 5.3 s cold | 25 KB, 13 datasets |
+| `/report`, 1° × 1° over Phoenix (10,300 km²) | | 10 s cold, 2.7 s warm | 168 KB, 39 datasets |
+| `/features/at`, a click | 1.3 s | 0.46 s | 6 KB |
+| `/report?geometry=true`, Boston | | 0.5 s (local copy) | 6.1 MB |
+| `/units/{id}/extent` | | 0.12 s (local copy) | |
+
+Cold times are mostly S3 reads over the home link; on the box they're
+in-region. The deployed API (before #101) answered the Boston box in 2.8 s
+on the sorted files, against 6.0 s before, since its reads got smaller too.
+
 `/units`'s query on its own, in Postgres, is what #11's acceptance (p95 under
 500 ms on the full corpus) is about. `uv run python
 rocktalk/bench_unit_search.py` times it on a fixed set of searches with
@@ -187,4 +230,4 @@ QEMU build.
 - **Per-key usage.** The access log doesn't record which key made a request, and keys have no quotas.
 - **Rate limiting.** Stock Caddy has none (it needs the `caddy-ratelimit` plugin and a custom build), so the bbox cap is the only guard on load.
 - **Faster builds.** The arm64 image builds under QEMU on an x86 runner, as rail-archiver's does; an arm64 runner would be faster.
-- **#101.** Once the map draws from PMTiles and `/report` stops returning geometry, the area cap can go up.
+- **Tile builds are manual.** Nothing rebuilds `features.pmtiles` after an ingest batch or a harmonize run; run `rocktalk/build_tiles.py --upload` by hand.
