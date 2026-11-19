@@ -2,8 +2,11 @@
 # the API's domain name, and Caddy gets and renews its certificate. Set it to
 # :8080 to serve plain HTTP for a local test. The API checks API keys itself.
 {$SITE_ADDRESS} {
-	# /report answers are large GeoJSON; gzip takes them to about a third.
-	encode zstd gzip
+	# JSON answers compress to about a third. Not the map's tiles: they are
+	# byte ranges of a PMTiles archive whose tiles are already gzipped, and
+	# re-encoding a range would break it (#101).
+	@compressible not path /tiles/*
+	encode @compressible zstd gzip
 
 	reverse_proxy api:8000
 }

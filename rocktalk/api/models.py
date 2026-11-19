@@ -89,17 +89,80 @@ class ReportFeature(BaseModel):
     geometry: Geometry | None
 
 
+class ReportUnit(BaseModel):
+    """One unit code among a dataset's features in the bbox."""
+
+    unit_code: str = Field(
+        description="The code as the features carry it in `unit_column`, trimmed, a whole "
+                    "number without `.0`. The map tiles' `unit_code` property holds the same.")
+    feature_count: int = Field(description="Features with this code that intersect the bbox")
+    unit_id: UUIDStr | None = Field(
+        description="The map unit the code belongs to, as a `/units` id. Null when no unit "
+                    "in the dataset's description of map units has the code. A composite "
+                    "label (`Qal/Tb`) gives its first unit.")
+    unit_code_norm: str | None = Field(description="That unit's normalised code")
+    name: str | None = Field(description="That unit's name")
+
+
 class ReportDataset(DatasetInfo):
     unit_column: str | None = Field(
         description="The attribute in `attrs` that holds each feature's map unit code")
+    extent: Bbox = Field(description="The whole dataset's extent, not just the part in the bbox")
+    feature_count: int | None = Field(description="Features in the whole dataset")
     feature_count_in_bbox: int
-    features: list[ReportFeature]
+    units: list[ReportUnit] = Field(
+        description="The unit codes of the features in the bbox, most features first. "
+                    "Empty when the dataset has no `unit_column`.")
+    features: list[ReportFeature] | None = Field(
+        None, description="Only with `geometry=true`: every feature in the bbox, with geometry")
 
 
 class Report(BaseModel):
     bbox: Bbox
+    geometry: bool = Field(description="Whether `features` were asked for")
     datasets: list[ReportDataset] = Field(
-        description="Datasets with at least one feature in the bbox. Order is not significant.")
+        description="Datasets with at least one feature in the bbox, most features first")
+
+
+# ------------------------------------------------------------- /features/at
+
+class ReportDatasetInfo(DatasetInfo):
+    unit_column: str | None = Field(
+        description="The attribute in `attrs` that holds each feature's map unit code")
+
+
+class FeatureUnit(BaseModel):
+    """The map unit a feature belongs to, with its best description."""
+
+    id: UUIDStr
+    unit_code_norm: str
+    name: str | None
+    full_name: str | None
+    age: str | None = Field(description="Age as the source states it")
+    geomaterial: str | None = Field(description="Lithology as the source states it")
+    geomaterial_std: str | None = Field(
+        description="The GeMS GeoMaterialDict term the unit's lithology was harmonised to")
+    description: str | None
+    description_source: DescriptionSource
+
+
+class FeatureHere(BaseModel):
+    dataset: ReportDatasetInfo
+    source_layer: str | None = Field(description="Layer the feature came from in the source data")
+    unit_code: str | None = Field(description="`attrs[unit_column]`, as `/report` gives it")
+    unit: FeatureUnit | None = Field(
+        description="The map unit the code belongs to; null when none has it")
+    distance: float = Field(description="Degrees from the point to the feature: 0 inside it")
+    attrs: Attrs
+
+
+class FeaturesAt(BaseModel):
+    lon: float
+    lat: float
+    tolerance: float
+    features: list[FeatureHere] = Field(
+        description="Per dataset, the features that contain the point, or else the nearest "
+                    "within the tolerance. In the order of `dataset_id` when it is given.")
 
 
 # ------------------------------------------------------------------- /units
@@ -131,6 +194,11 @@ class Unit(BaseModel):
         description="0 to 1, for machine-extracted descriptions. Null for curated sources.")
     has_features: bool = Field(
         description="Whether `/units/{unit_id}/features` returns any polygons for this unit")
+    feature_codes: list[str] = Field(
+        description="The codes the unit's polygons carry: its own, also queried (`Qal?`), "
+                    "composite labels that name it (`Qal/Tb`), another letter case. The map "
+                    "tiles' `unit_code` property holds the same values, so a style filter "
+                    "on `dataset_id` and these codes draws the unit.")
     feature_count: int | None = Field(
         description="How many polygons carry this unit's code, with no bbox applied. "
                     "Null when the dataset's codes haven't been indexed, so only "
@@ -169,6 +237,14 @@ class UnitFeatureCollection(BaseModel):
     unit_code: str
     truncated: bool = Field(description="True when `limit` cut the features short")
     features: list[UnitFeature]
+
+
+class UnitExtent(BaseModel):
+    unit_id: UUIDStr
+    dataset_id: UUIDStr
+    unit_code: str
+    feature_count: int = Field(description="Polygons carrying the unit's codes")
+    bbox: Bbox | None = Field(description="Their extent; null when there are none")
 
 
 # ---------------------------------------------------------------- /coverage
