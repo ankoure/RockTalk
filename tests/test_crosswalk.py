@@ -31,7 +31,7 @@ def _csv(name: str) -> pd.DataFrame:
 def test_every_family_has_a_crosswalk_and_fixture():
     assert {f.name for f in ds.FAMILIES} >= {
         "gems", "ncgmp09", "usgs_arcinfo", "nps_gri", "ugs", "mbmg", "lgs", "sdgs",
-        "dogami_legacy", "fgs",
+        "dogami_legacy", "fgs", "cgs_geo_poly",
     }
     for fam in ds.FAMILIES:
         cols = fam.columns or fam.attribute_columns
@@ -47,6 +47,10 @@ def test_crosswalk_rows_registry_shape():
     assert by[("gems", "Description")]["canonical_column"] == "description"
     assert by[("gems", "Description")]["description_source"] == "gems_dmu"
     assert by[("ugs", "Genesis")]["canonical_column"] == "geomaterial"
+    # UGS maps its lookup table (found as a sidecar) and its polygons.
+    ugs = {(r["source_kind"], r["source_column"]): r for r in rows if r["schema_family"] == "ugs"}
+    assert ugs[("unit_table", "Description")]["description_source"] == "lookup_table"
+    assert ugs[("polygon", "Descriptio")]["description_source"] == "attribute"
     assert by[("dogami_legacy", "UNIT_DESCR")]["description_source"] == "attribute"
     assert by[("dogami_legacy", "UNIT_DESCR")]["source_kind"] == "polygon"
     assert {r["schema_family"] for r in rows} == {f.name for f in ds.FAMILIES}
@@ -116,6 +120,19 @@ def test_mbmg_fixture_collapses_polygons_per_unit():
     assert qal["source_locator"] == {"layer": "MapUnitPolys", "column": "MapUnit", "polygons": 2}
 
 
+def test_ugs_magna_polygon_fixture():
+    units = read_dmu.units_from_attributes(
+        _csv("ugs_Magna_GeologicUnits.csv"), ds.FAMILY_BY_NAME["ugs"], "M216DM_Magna_GeologicUnits")
+    assert [u["unit_code_norm"] for u in units] == ["Qft", "Qf", "Qly", "Qlay"]
+    qf = units[1]
+    assert (qf["name"], qf["age_text"], qf["geomaterial"]) == (
+        "Artificial fill", "Quaternary", "Engineered fill")   # Compositio; Genesis blank
+    assert qf["description"].startswith("Engineered fill used in the road construction")
+    assert len(qf["description"]) == 254                      # the shapefile's cut
+    assert qf["description_source"] == "attribute"
+    assert qf["source_locator"]["polygons"] == 2
+
+
 def test_lgs_ball_fixture():
     units = read_dmu.units_from_attributes(
         _csv("lgs_Ball_Surface_Geology.csv"), ds.FAMILY_BY_NAME["lgs"], "Ball_Surface_Geology")
@@ -176,6 +193,98 @@ def test_usgs_arcinfo_fixture_codes_only():
     assert all(u["name"] is None for u in units)
 
 
+def test_cgs_geo_poly_sr217_fixture():
+    units = read_dmu.units_from_attributes(
+        _csv("cgs_geo_poly_sr217_geo_poly.csv"), ds.FAMILY_BY_NAME["cgs_geo_poly"], "geo_poly")
+    assert [u["unit_code_norm"] for u in units] == ["Tsh", "Qa", "Qoa", "Tss"]
+    assert units[0]["source_locator"]["polygons"] == 2
+    assert units[1]["name"] == "Alluvial Valley Deposits"
+    # The source map's own unit (source_ptype / source_name) stays in attrs.
+    assert units[3]["name"] == "Coarse-grained Tertiary age formations of sedimentary origin"
+
+
+def test_vt_surficial_lithcode_fixture():
+    units = read_dmu.units_from_attributes(
+        _csv("vt_surficial_PicoPeak_contact.csv"), ds.FAMILY_BY_NAME["vt_surficial"], "contact")
+    assert [u["unit_code_norm"] for u in units] == ["Qt", "Haf", "Qk", "Hal"]
+    qt = units[0]
+    assert qt["age_text"] == "Quatqernary"           # as in the source
+    assert qt["description"].startswith("Unsortqed, dense, heterogeneous mixture")
+    assert qt["description"].endswith("in some areas. Includes")   # cut at the DBF limit
+    assert qt["name"] is None
+    assert qt["source_locator"] == {"layer": "contact", "column": "Lithcode", "polygons": 2}
+
+
+def test_vt_surficial_short_descriptions_are_names():
+    # Craftsbury's Descriptio holds 'till', 'thin till': unit names, which
+    # must not stand in for the descriptions in the report.
+    units = read_dmu.units_from_attributes(
+        _csv("vt_surficial_Craftsbury_Contacts.csv"), ds.FAMILY_BY_NAME["vt_surficial"],
+        "Contacts")
+    assert [(u["unit_code_norm"], u["name"], u["description"]) for u in units] == [
+        ("Pt", "till", None), ("Ptt", "thin till", None),
+        ("Pic", "ice-contact deposit", None), ("Hwp", "wetland", None),
+    ]
+    assert units[0]["source_locator"]["column"] == "LithCode"
+
+
+def test_vt_surficial_unitcode_fixture():
+    units = read_dmu.units_from_attributes(
+        _csv("vt_surficial_Weathersfield_Contacts_Polygon.csv"),
+        ds.FAMILY_BY_NAME["vt_surficial"], "Contacts_Polygon")
+    qal = units[0]
+    assert (qal["unit_code_norm"], qal["name"]) == ("Qal", "Alluvium")
+    assert qal["description"].startswith("Modern stream sediments")
+    assert qal["source_locator"]["column"] == "UnitCode"
+
+
+@pytest.mark.parametrize("fields, expected", [
+    (("OPEN_FILE_", "LITHCODE", "DESCRIPTIO"), "LITHCODE"),
+    (("SURFICIAL_", "SURFICIAL1", "UNIT", "MAJOR_UNIT"), "UNIT"),   # Wallingford
+    (("MapUnit", "Label", "Notes"), "MapUnit"),                      # Groton, Stowe
+    (("Id", "Material", "Label"), "Label"),                          # Rutland
+    (("SURFICIAL_", "SURFICIA_1", "VALUE_"), "VALUE_"),              # Colchester
+    (("Id", "Thickness"), None),
+])
+def test_vt_surficial_unit_column_choice(fields, expected):
+    assert ds.FAMILY_BY_NAME["vt_surficial"].unit_column_in(fields) == expected
+
+
+@pytest.mark.parametrize("name, hit", [
+    ("contacts", True), ("Contacts", True), ("contact", True), ("MonktonContacts", True),
+    ("Contacts_Polygons", True), ("Contacts_Polygon", True), ("CalaisContactPolygons", True),
+    ("CabotContactPolys", True), ("SurficialUnits", True), ("SurficialGeologicMapUnits", True),
+    ("Cabot100kBedrockContactPolys", False), ("Bedrock_Contacts", False),
+    ("ContactsAndFaults", False), ("hydrogeologic_unit", False),
+])
+def test_vt_surficial_polygon_names(name, hit):
+    fam = ds.FAMILY_BY_NAME["vt_surficial"]
+    assert bool(fam.polygon.match(ds.normalize_name(name))) is hit
+
+
+def test_usgs_qga_fixture_names_from_legend_labels():
+    units = read_dmu.units_from_attributes(
+        _csv("usgs_qga_geopoly.csv"), ds.FAMILY_BY_NAME["usgs_qga"], "geopoly")
+    by = {u["unit_code_norm"]: u for u in units}
+    assert list(by) == ["tl", "f", "lc", "ls", "lsa"]
+    assert by["tl"]["name"] == "Loamy till" and by["tl"]["age_text"] == "LATE WISCONSIN"
+    assert by["tl"]["source_locator"]["polygons"] == 2
+    assert by["f"]["name"] is None
+    # The legend label is a name, not a description (that's in the text-only PDF).
+    assert all(u["description"] is None for u in units)
+
+
+@pytest.mark.parametrize("layer, family", [
+    ("geopoly", "usgs_qga"), ("geo_netpoly", "usgs_qga"), ("geo_net_poly", "usgs_qga"),
+    ("geopolys", "usgs_qga"), ("geonetpoly", "usgs_qga"), ("geo_netp", "usgs_qga"),
+])
+def test_usgs_qga_layer_names(tmp_path, layer, family):
+    d = tmp_path / "pub"
+    d.mkdir()
+    _layer_from_fixture("usgs_qga_geopoly.csv", d / f"{layer}.shp", None)
+    assert ing.ingest_local([d]).selection.family.name == family
+
+
 def test_fgs_statewide_fixture_has_no_description():
     units = read_dmu.units_from_attributes(
         _csv("fgs_Stratigraphic_Geology.csv"), ds.FAMILY_BY_NAME["fgs"], "arcgis_layer")
@@ -228,6 +337,10 @@ def _layer_from_fixture(csv_name: str, dest: Path, layer: str | None) -> Path:
     ("mbmg_MapUnitPolys.csv", "MapUnitPolys.shp", None, "mbmg", 4),
     ("lgs_Ball_Surface_Geology.csv", "Ball Surface Geology.shp", None, "lgs", 5),
     ("usgs_arcinfo_cudd_polygons.csv", "cudd_polygons.shp", None, "usgs_arcinfo", 4),
+    ("cgs_geo_poly_sr217_geo_poly.csv", "socal_Q_surficial_deposits.gdb", "geo_poly",
+     "cgs_geo_poly", 4),
+    ("vt_surficial_PicoPeak_contact.csv", "contact.shp", None, "vt_surficial", 4),
+    ("usgs_qga_geopoly.csv", "geopoly.shp", None, "usgs_qga", 5),
 ])
 def test_ingest_attribute_family_produces_attribute_units(
         tmp_path, csv_name, container, layer, family, n_units):
@@ -239,6 +352,33 @@ def test_ingest_attribute_family_produces_attribute_units(
     assert len(res.units) == n_units
     assert {u["description_source"] for u in res.units} == {"attribute"}
     assert res.units[0]["source_locator"]["container"] == container
+
+
+def test_cgs_geo_poly_long_ptype_still_finds_the_dmu_sidecar(tmp_path):
+    """RGM-2 Oceanside: PTYPE holds offshore feature labels over 32 characters.
+    The family names PTYPE as the unit column, so the DMU sidecar still matches."""
+    codes = ["Qya", "Qoa", "Kgd", "Tsa", "area of acoustic anomaly, offshore", "Qya"]
+    d = tmp_path / "pub"
+    (d / "Shapefiles").mkdir(parents=True)
+    geoms = [box(500_000 + i * 10, 4_500_000, 500_009 + i * 10, 4_500_009) for i in range(len(codes))]
+    gpd.GeoDataFrame({"PTYPE": codes}, geometry=geoms, crs=26911).to_file(
+        d / "Shapefiles" / "Oceanside_geo_poly.shp")
+    pd.DataFrame({
+        "PTYPE": ["Qya", "Qoa", "Kgd", "Tsa"],
+        "NAME": ["Young alluvial flood-plain deposits", "Old alluvial flood-plain deposits",
+                 "Granodiorite, undivided", "Santiago Formation"],
+        "AGE": ["Holocene", "late Pleistocene", "Cretaceous", "middle Eocene"],
+        "DESCRIPTION": ["Sand and gravel.", "Reddish-brown sand.", "Biotite granodiorite.",
+                        "Sandstone and conglomerate."],
+    }).to_csv(d / "Shapefiles" / "Oceanside_DMU_Table.csv", index=False)
+
+    res = ing.ingest_local([d])
+    assert res.selection.family.name == "cgs_geo_poly"
+    assert res.unit_column == "PTYPE"
+    [sc] = [s for s in res.sidecars if s.description_source == "lookup_table"]
+    assert sc.path == "Shapefiles/Oceanside_DMU_Table.csv"
+    assert sc.coverage == pytest.approx(4 / 5)
+    assert next(u for u in sc.units if u["unit_code_norm"] == "Tsa")["age_text"] == "middle Eocene"
 
 
 def test_ingest_fgs_arcgis_export_with_mixed_polygon_types(tmp_path):
@@ -303,3 +443,19 @@ def test_write_map_units_uses_attribute_source():
     assert {p["description_source"] for p in inserts} == {"attribute"}
     assert {p["schema_family"] for p in inserts} == {"dogami_legacy"}
     assert json.loads(inserts[0]["source_locator"])["layer"] == "map_polygons"
+
+
+def test_vt_surficial_unit_polygons_beat_the_bedrock_and_aquifer_layers(tmp_path):
+    # A Vermont town zip: the contacts polygons sit next to aquifer and
+    # bedrock polygon layers that also carry a LithCode.
+    d = tmp_path / "pub"
+    d.mkdir()
+    _layer_from_fixture("vt_surficial_Craftsbury_Contacts.csv", d / "Contacts.shp", None)
+    _layer_from_fixture("vt_surficial_Craftsbury_Contacts.csv", d / "hydrogeologic_unit.shp", None)
+    _layer_from_fixture("vt_surficial_Craftsbury_Contacts.csv",
+                        d / "Cabot100kBedrockContactPolys.shp", None)
+    res = ing.ingest_local([d])
+    assert res.selection.family.name == "vt_surficial"
+    assert res.selection.polygon.name == "Contacts"
+    assert res.unit_column == "LithCode"
+    assert [u["name"] for u in res.units] == ["till", "thin till", "ice-contact deposit", "wetland"]

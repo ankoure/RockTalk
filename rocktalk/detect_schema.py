@@ -29,6 +29,10 @@ hyphens, and tolerant of prefixes: ``GM_MapUnitPolys`` and
 
 from __future__ import annotations
 
+import codecs
+import collections
+import csv
+import io
 import logging
 import re
 import warnings
@@ -211,20 +215,55 @@ class Family:
     # canonical column -> source column, or a tuple of source columns joined
     # with '; '. Source names are case-insensitive and may be fnmatch globs
     # ('MapUnitA_*'), which match every such column, in column order.
+    # A family can keep this crosswalk with no ``unit_table`` (UGS): its table
+    # is then found by the sidecar search, which applies the crosswalk to any
+    # table keyed on ``columns['unit_code']``.
     columns: dict = field(default_factory=dict)
-    # Column on the polygon layer that carries the unit code.
-    unit_column: str | None = None
+    # Column on the polygon layer that carries the unit code, or a tuple of
+    # alternatives: the first one the layer has is the unit column.
+    unit_column: str | tuple[str, ...] | None = None
     # Crosswalk for unit text carried as polygon attributes (one map_unit row
     # per distinct unit code, description_source='attribute'). Used for
-    # families with no unit table; same format as ``columns``.
+    # families with no unit table; same format as ``columns``, except that
+    # when ``unit_column`` is a tuple, 'unit_code' is the column it picks.
     attribute_columns: dict = field(default_factory=dict)
+    # If no polygon on the layer has a description longer than this, the
+    # description column holds unit names ('thin till'), not descriptions,
+    # and its values are read as names instead. 0 turns this off.
+    label_max_len: int = 0
+
+    @property
+    def unit_columns(self) -> tuple[str, ...]:
+        u = self.unit_column
+        return (u,) if isinstance(u, str) else tuple(u or ())
+
+    def unit_column_in(self, fields) -> str | None:
+        """The actual name of the unit column among ``fields``, or None."""
+        by_lower = {str(f).lower(): str(f) for f in fields}
+        return next((by_lower[c.lower()] for c in self.unit_columns if c.lower() in by_lower), None)
 
 
 _MUP = named("mapunitpolys")
 _DMU = named("descriptionofmapunits")
+# UGS map-unit polygons; a date or datum suffix ('_20160607', '_NAD27'), but
+# not '_labels' / '_leaders' / '_overlays1' (annotation and overprints).
+_UGS_UNITS = named(r"geologicunits?(?:_(?:nad\d\d|\d{8}))?|geounits|glacialunits|geology_?polys?")
+
 # normalize_name drops spaces, so 'Ashland Surface Geology' arrives as
 # 'ashlandsurfacegeology': the prefix need not end in '_'.
 _LGS_SURFACE_GEOLOGY = re.compile(r"^(?P<prefix>.+?)?surface_?geology(?:_z\d+)?$")
+
+# Vermont GS unit polygons (see the vt_surficial family). Never a bedrock
+# layer: Cabot ships Cabot100kBedrockContactPolys next to CabotContactPolys.
+_VT_POLY = re.compile(
+    r"^(?!.*bedrock)(?P<prefix>.+?)?"
+    r"(?:contacts?(?:_?polys|_?polygons?)?|surficialunits|surficialgeologicmapunits)$"
+)
+# Unit-code columns of the Vermont releases, preferred first: MapUnit
+# before Label (Groton and Stowe carry both, with the same values), UNIT
+# before MAJOR_UNIT (Wallingford; UNIT is finer).
+_VT_UNIT_COLUMNS = ("Lithcode", "Lith", "SurfUnit", "UnitCode", "Unit_Code", "MapUnit",
+                    "UNIT", "Label", "VALUE_")
 
 # Order matters: the first family whose signature matches wins.
 FAMILIES: tuple[Family, ...] = (
@@ -276,12 +315,24 @@ FAMILIES: tuple[Family, ...] = (
         },
         unit_column="GLG_SYM",
     ),
-    # Utah Geological Survey: *_GeologicUnits + *_GeoUnitsAttributes.csv.
+    # Utah Geological Survey (#16): <Map>_GeologicUnits polygons, in a file
+    # gdb and again as shapefiles. Older 30'x60' releases call them geounits,
+    # geology_poly(s), GeologyPolys or GlacialUnits. They always carry
+    # UnitSymbol and UnitName, usually Age_Strat (or Age), Composition and
+    # Genesis, and on newer maps Description (cut at 254 in the shapefile).
+    # About half the maps also ship a lookup table of the same columns with
+    # the full descriptions. It has no fixed name (GeoUnitsAttributes,
+    # GIS_attributes, GIS Map attributes, GeologicUnit_AttributeTable, ...),
+    # header (Unit Symbol, AgeStrat, Decription), or format (CSV with a title
+    # banner, bare-CR or '|'-delimited; XLS; XLSX), and usually sits outside
+    # the gdb. So it isn't the family's unit table: the sidecar search finds
+    # it by its codes and maps it with ``columns``. Its rows (lookup_table)
+    # outrank the units read off the polygons (attribute).
     Family(
         name="ugs",
-        requires=(named("geologicunits"), named("geounitsattributes")),
-        polygon=named("geologicunits"),
-        unit_table=named("geounitsattributes"),
+        requires=(_UGS_UNITS,),
+        polygon=_UGS_UNITS,
+        polygon_columns=("UnitSymbol",),
         description_source="lookup_table",
         columns={
             "unit_code": "UnitSymbol",
@@ -291,6 +342,14 @@ FAMILIES: tuple[Family, ...] = (
             "geomaterial": ("Composition", "Genesis"),
         },
         unit_column="UnitSymbol",
+        attribute_columns={
+            "unit_code": "UnitSymbol",
+            "name": "UnitName",
+            "age_text": ("Age_Strat", "Age"),
+            # Shapefile DBF names stop at 10 characters.
+            "description": ("Description", "Descriptio"),
+            "geomaterial": ("Composition", "Compositio", "Genesis"),
+        },
     ),
     # Montana BMG: MapUnitPolys carrying the description as attributes.
     Family(
@@ -358,6 +417,59 @@ FAMILIES: tuple[Family, ...] = (
         unit_column="PTYPE",
         # Code only: names and descriptions are in the pamphlet PDF.
         attribute_columns={"unit_code": "PTYPE"},
+    ),
+    # California Geological Survey: <area>_geo_poly with PTYPE, next to
+    # geo_arc / str_point (RGM 1-4, the Geologic Map of California, SR 217;
+    # USGS SCAMP-era exports share the layout). RGM and GMC describe their
+    # units in a *_Description_of_Map_Units.xls sidecar; SR 217's geo_poly
+    # carries the unit name. Naming the unit column matters: without one,
+    # sidecar matching skips code columns with values over 32 characters,
+    # and RGM-2 Oceanside's PTYPE holds 'area of acoustic anomaly, offshore'.
+    Family(
+        name="cgs_geo_poly",
+        requires=(named("geo_poly"),),
+        polygon=named("geo_poly"),
+        polygon_columns=("PTYPE",),
+        unit_column="PTYPE",
+        attribute_columns={"unit_code": "PTYPE", "name": "name"},
+    ),
+    # Vermont GS town and quadrangle surficial maps, 2006-2020 anrmaps zips
+    # (#30). The unit polygons are built from the contacts and named for
+    # them (contacts, MonktonContacts, Contacts_Polygons, CabotContactPolys),
+    # or SurficialUnits / SurficialGeologicMapUnits. Each release names the
+    # unit column differently. Descriptions are cut at the DBF limit, and
+    # some releases put only a unit name there ('thin till'); the full text
+    # is in the report PDF.
+    Family(
+        name="vt_surficial",
+        requires=(_VT_POLY,),
+        polygon=_VT_POLY,
+        polygon_columns=_VT_UNIT_COLUMNS,
+        unit_column=_VT_UNIT_COLUMNS,
+        attribute_columns={
+            "unit_code": _VT_UNIT_COLUMNS,
+            "name": ("UnitName", "Material", "Type"),
+            "age_text": "Age",
+            "description": ("Descriptio", "Descrip", "UnitDesc", "Unit_Desc"),
+        },
+        label_max_len=40,
+    ),
+    # USGS Quaternary Geologic Atlas of the United States (I-1420), 4° x 6°
+    # sheets (#14): geopoly / geo_netpoly / geo_net_poly (or the geo_net
+    # coverage's PAL) with GEOCODE and the legend label in MAPUNITS or
+    # MAP_UNITS ("Loamy till", "CAROLINA BAY--Shallow, oval ..."). The label
+    # is the unit's name; the description is in the sheet's text-only PDF.
+    Family(
+        name="usgs_qga",
+        requires=(named(r"geo_?(?:net_?)?(?:polys?|p)|pal"),),
+        polygon=named(r"geo_?(?:net_?)?(?:polys?|p)|pal"),
+        polygon_columns=("GEOCODE",),
+        unit_column="GEOCODE",
+        attribute_columns={
+            "unit_code": "GEOCODE",
+            "name": "MAP*UNITS",
+            "age_text": "AGE",
+        },
     ),
     # Florida Geological Survey statewide geology (FGS_PUBLIC/MapServer/6,
     # the Map Series 146 layer). It arrives as an ArcGIS export named
@@ -509,6 +621,18 @@ def _in_basemap(p: Path, root: Path) -> bool:
     return any(is_basemap_name(Path(part).stem) for part in _rel_parts(p, root))
 
 
+# Folders of vendor templates and worked examples shipped as documentation.
+# Maryland GS's 2014 Clear Spring and Williamsport zips carry ESRI's Geologic
+# Mapping Template, whose MountBakerExample/MountBaker.gdb (Washington State,
+# 2,765 polygons) outranked the quadrangle's own gdb (#40). Only folders
+# count: a data container named '..._template.gdb' is kept.
+_TEMPLATE_DIR = re.compile(r"templates?(?![a-z])|examples?(?![a-z])", re.IGNORECASE)
+
+
+def _in_template_dir(p: Path, root: Path) -> bool:
+    return any(_TEMPLATE_DIR.search(part) for part in _rel_parts(p, root)[:-1])
+
+
 def _geom(geom_type) -> str | None:
     return None if geom_type is None or str(geom_type).lower() == "none" else str(geom_type)
 
@@ -603,7 +727,7 @@ def _loose_group(root: Path, skip_dirs: list[Path]) -> Group | None:
     for p in sorted(root.rglob("*")):
         if not p.is_file() or any(d in p.parents for d in skip_dirs):
             continue
-        if _in_basemap(p, root):
+        if _in_basemap(p, root) or _in_template_dir(p, root):
             continue
         ext = p.suffix.lower()
         if ext in LOOSE_VECTOR_EXTS:
@@ -629,23 +753,77 @@ def _loose_group(root: Path, skip_dirs: list[Path]) -> Group | None:
 
 def _csv_header(p: Path) -> tuple[str, ...]:
     """Column names from the first line that looks like a header (>1 column)."""
-    import csv
-    with open(p, "rb") as fh:
-        for _ in range(10):
-            line = fh.readline().decode("utf-8-sig", errors="replace")
-            if not line:
+    try:
+        for i, row in enumerate(iter_csv_rows(p, max_bytes=CSV_SNIFF_BYTES)):
+            if i >= 10:
                 break
-            cols = [c.strip() for c in next(csv.reader([line]), [])]
+            cols = [c.strip() for c in row]
             if sum(1 for c in cols if c) > 1:
                 return tuple(cols)
+    except (OSError, csv.Error) as e:  # unreadable header: the table just has no fields
+        log.debug("cannot read the header of %s: %s", p, e)
     return ()
+
+
+# Delimiters seen in CSV exports, the default first: UGS M-298DM's lookup
+# table is '|'-delimited.
+CSV_DELIMITERS = (",", "|", "\t", ";")
+CSV_SNIFF_BYTES = 64 * 1024
+
+
+def csv_delimiter(sample: str) -> str:
+    """The delimiter that splits the most of the sample's first lines into
+    the same number (>1) of fields. ',' wins ties, and when none does."""
+    lines = [l for l in sample.splitlines()[:20] if l.strip()]
+    best, top = CSV_DELIMITERS[0], (0, 0)
+    for d in CSV_DELIMITERS:
+        try:
+            widths = collections.Counter(len(r) for r in csv.reader(lines, delimiter=d))
+        except csv.Error:
+            continue
+        widths.pop(1, None)
+        if widths:
+            width, n = widths.most_common(1)[0]
+            if (n, width) > top:
+                best, top = d, (n, width)
+    return best
+
+
+def _decode(raw: bytes, final: bool = True) -> str:
+    """UTF-8 (BOM optional), else cp1252. ``final=False``: ``raw`` is only
+    the start of a file, so a character cut at its end is dropped."""
+    try:
+        return codecs.getincrementaldecoder("utf-8-sig")().decode(raw, final=final)
+    except UnicodeDecodeError:
+        pass
+    try:
+        return raw.decode("cp1252")
+    except UnicodeDecodeError:
+        return raw.decode("utf-8", errors="replace")
+
+
+def iter_csv_rows(p: Path, max_bytes: int | None = None):
+    """Rows of a CSV file as lists of strings.
+
+    Any line ending works, bare CR included (UGS OFR-698DR, saved on a Mac),
+    and the delimiter comes from :func:`csv_delimiter`. Text is UTF-8, else
+    cp1252. With ``max_bytes`` only the start of the file is read, so the
+    last row may be cut short.
+    """
+    with open(p, "rb") as fh:
+        text = _decode(fh.read() if max_bytes is None else fh.read(max_bytes),
+                       final=max_bytes is None)
+    yield from csv.reader(io.StringIO(text, newline=""),
+                          delimiter=csv_delimiter(text[:CSV_SNIFF_BYTES]))
 
 
 def inventory(root: Path, workdir: Path | None = None) -> list[Group]:
     """Inventory every readable container under an expanded archive root.
 
     Basemap geodatabases/folders (``VECTOR_*``, ``*basemap*``, ``topo``,
-    ``hillshade``) are dropped here. Personal geodatabases (.mdb) need a GDAL
+    ``hillshade``) are dropped here, and so is anything under a template or
+    example folder (ESRI's Geologic Mapping Template and its Mount Baker
+    example, shipped as documentation). Personal geodatabases (.mdb) need a GDAL
     with the PGeo driver; if none is available they are converted with a
     system ``ogr2ogr`` into ``workdir``, else :class:`UnsupportedFormat` is
     raised when nothing else in the archive is readable.
@@ -675,6 +853,12 @@ def inventory(root: Path, workdir: Path | None = None) -> list[Group]:
         if any(d in p.parents for d in container_dirs):
             continue
         ext = p.suffix.lower()
+        if _in_template_dir(p, root) and (is_file_gdb(p) or is_coverage(p) or (
+                p.is_file() and ext in (".gpkg", ".e00", ".mdb", ".accdb"))):
+            if p.is_dir():
+                container_dirs.append(p)
+            log.info("skipping %s: in a template/example folder", p.relative_to(root))
+            continue
         if is_file_gdb(p) or is_coverage(p):
             container_dirs.append(p)
             if _in_basemap(p, root):
