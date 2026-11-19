@@ -2,9 +2,10 @@
 
 Many GIS downloads carry geometry plus a unit code, while the unit
 descriptions live in another file in the same archive: a CSV / DBF /
-XLS(X) / ODS lookup table, a plain-text description of map units, or the
-enumerated domain (``edomv`` / ``edomvd``) of the unit attribute in FGDC
-metadata.
+XLS(X) / ODS lookup table (or a non-spatial table in the polygon layer's
+own geodatabase), a plain-text or small text-PDF description of map units
+(Maryland GS ``Geologic_text/<quad>_gtext.pdf``), or the enumerated
+domain (``edomv`` / ``edomvd``) of the unit attribute in FGDC metadata.
 
 The closed set of unit codes found on the map-unit polygons is the anchor:
 a candidate file only counts if its rows / paragraphs / domain values cover
@@ -16,10 +17,17 @@ Entry points:
 * :func:`build_manifest` lists every member of an expanded archive with a
   sniffed kind (stored in ``archive_member``).
 * :func:`find_sidecar_units` scores every candidate and returns at most one
-  :class:`SidecarUnits` per description source (``lookup_table`` for tables
-  and plain text, ``fgdc_metadata`` for FGDC enumerated domains).
-* :func:`parse_fgdc_domains` / :func:`parse_text_units` are the parsers,
-  usable on their own (fgdc_edom_report.py uses the former).
+  :class:`SidecarUnits` per description source (``lookup_table`` for tables,
+  plain text and text PDFs, ``fgdc_metadata`` for FGDC enumerated domains).
+* :func:`parse_fgdc_domains` / :func:`parse_text_units` /
+  :func:`parse_pdf_units` are the parsers, usable on their own
+  (fgdc_edom_report.py uses the first).
+
+A text PDF's units are ``lookup_table`` rows, like a plain-text DMU's: the
+file is a stand-alone DMU the publisher shipped next to the GIS data, so it
+outranks FGDC enumerated domains (often just the unit name). ``pdf_text``
+stays reserved for extract_pdf_dmu.py's reading of map sheets and pamphlets
+(#6), whose rows the ingester never replaces.
 
 Archive contents are untrusted data: everything here only reads them.
 """
@@ -30,6 +38,7 @@ import logging
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 
 import geopandas as gpd
@@ -37,7 +46,7 @@ import pandas as pd
 
 import detect_schema
 import read_dmu
-from unit_codes import fold_unit_code, normalize_unit_code
+from unit_codes import fold_unit_code, font_glyph_map, normalize_unit_code, parse_unit_code
 
 
 log = logging.getLogger(__name__)
@@ -188,8 +197,26 @@ def feature_code_sets(df: pd.DataFrame, unit_column: str | None = None) -> dict[
     return out
 
 
+@lru_cache(maxsize=65536)
+def _components(code: str) -> tuple[str, ...]:
+    u = parse_unit_code(code)
+    return u.components if u else ()
+
+
+def _with_components(codes: set[str]) -> set[str]:
+    """``codes`` plus the parts of its composite and overlay codes."""
+    return codes | {p for c in codes for p in _components(c)}
+
+
+def _n_described(found: set[str], codes: set[str]) -> int:
+    """How many of ``codes`` ``found`` describes: the code itself or, for a
+    composite or overlay label ('Qal/Tb', 'Q on Ce', 'water CZl'), any of
+    its parts. The same rule as the feature_unit_match view (#7)."""
+    return sum(1 for c in codes if c in found or any(p in found for p in _components(c)))
+
+
 def _coverage(found: set[str], codes: set[str]) -> float:
-    return len(found & codes) / len(codes) if codes else 0.0
+    return _n_described(found, codes) / len(codes) if codes else 0.0
 
 
 def _score(found: set[str], codes: set[str]) -> tuple[bool, int, float]:
@@ -201,7 +228,7 @@ def _score(found: set[str], codes: set[str]) -> tuple[bool, int, float]:
     win on coverage alone. In USGS DS 425 a 2-value FGDC age domain covers
     MIN_AGE 100%, and the DMU sheet covers the 50 UNIT_CODE codes 98% (#94).
     """
-    n = len(found & codes)
+    n = _n_described(found, codes)
     cov = n / len(codes) if codes else 0.0
     return cov >= MIN_COVERAGE, n, cov
 
@@ -504,6 +531,147 @@ def parse_text_units(text: str, codes: set[str]) -> dict[str, tuple[int, str, st
 
 
 # ---------------------------------------------------------------------------
+# PDF text: a stand-alone description of map units
+# ---------------------------------------------------------------------------
+
+# A text DMU is a few pages. Bigger PDFs (map sheets, report pamphlets) are
+# left to extract_pdf_dmu.py (#6), which reads their layout.
+MAX_PDF_BYTES = 2 * 1024 * 1024
+MAX_PDF_PAGES = 30
+
+
+@dataclass
+class PdfLine:
+    text: str       # spans joined; GeoAge / AGES glyphs mapped ('\h' -> 'Ch')
+    bold: bool      # every non-blank span is bold
+    page: int       # 1-based
+
+
+def pdf_lines(path: Path) -> list[PdfLine]:
+    """Text lines of a small PDF with a text layer, in reading order.
+
+    Empty when the PDF is too big, unreadable, or has no text (a scan).
+    """
+    try:
+        import pymupdf
+        with pymupdf.open(path) as doc:
+            if doc.page_count > MAX_PDF_PAGES:
+                return []
+            out = []
+            for pno, page in enumerate(doc, 1):
+                for block in page.get_text("dict")["blocks"]:
+                    for line in block.get("lines", []):
+                        spans = [s for s in line["spans"] if s["text"].strip()]
+                        if not spans:
+                            continue
+                        text = ""
+                        for s in line["spans"]:
+                            glyphs = font_glyph_map(s["font"])
+                            text += "".join(glyphs.get(ch, ch) for ch in s["text"]) \
+                                if glyphs else s["text"]
+                        bold = all("bold" in s["font"].lower() or s["flags"] & 16 for s in spans)
+                        out.append(PdfLine(re.sub(r"\s+", " ", text).strip(), bold, pno))
+            return out
+    except Exception as e:  # untrusted file; a broken PDF is just not a sidecar
+        log.debug("unreadable PDF %s: %s", path, e)
+        return []
+
+
+# '[Qal]' alone or before a title ('[Qal] Alluvium'), or several codes
+# sharing one entry ('[Zcr] [Zcrf] [Zcrp]'). Only square brackets: a bare
+# code on its own line is also how map plates lay out legend boxes, cross
+# sections and correlation charts, and reading those as prose DMUs gave
+# number lists and place names as 'descriptions' across the corpus.
+_PDF_CODE = re.compile(r"\[\s*([^\]\s]{1,16})\s*\]")
+_PDF_CODE_LINE = re.compile(r"^(?P<codes>(?:\[\s*[^\]\s]{1,16}\s*\]\s*)+)(?P<rest>\S.*)?$")
+# An age heading: '(Quaternary)', '(Late Proterozoic? – Cambrian?)'.
+_PDF_AGE_LINE = re.compile(r"^\((?P<age>[^()]{3,80})\)$")
+
+
+@dataclass
+class PdfUnit:
+    code: str
+    name: str | None
+    age: str | None
+    description: str
+    page: int
+    line: int
+
+
+def parse_pdf_units(lines: list[PdfLine], codes: set[str]) -> dict[str, PdfUnit]:
+    """Units of a text DMU laid out as code line, title, then description.
+
+    Maryland GS's geologic text (``Geologic_text/<quad>_gtext.pdf``)::
+
+        (Cambrian)            <- age heading, applies to the units below
+        [Ch]                  <- code line (a known code in square brackets)
+        Harpers Formation     <- title (bold, or short without a full stop)
+        Brownish gray to ...  <- description
+        Weverton Formation    <- bold line without a code: a parent unit;
+        Primarily light ...      it ends Ch and is not part of any unit
+
+    A unit ends at the next code line, age heading, bold line or all-caps
+    heading. A line of several codes (``[Zcr] [Zcrf] [Zcrp]``) gives them
+    one shared title and description. When a code starts several entries,
+    the longest wins.
+    """
+    found: dict[str, PdfUnit] = {}
+    cur: dict | None = None
+    expect_title = False
+    age: str | None = None
+
+    def flush():
+        if cur is None:
+            return
+        desc = ""
+        for t in cur["desc"]:
+            # A line that ends in a hyphen breaks a compound word
+            # ('quartz-microcline-' / 'plagioclase'): join, keep the hyphen.
+            desc = desc + t if desc.endswith("-") and t[:1].islower() \
+                else (desc + " " + t if desc else t)
+        for code in cur["codes"]:
+            prev = found.get(code)
+            if desc and (prev is None or len(desc) > len(prev.description)):
+                found[code] = PdfUnit(code, cur["name"], cur["age"], desc,
+                                      cur["page"], cur["line"])
+
+    for n, ln in enumerate(lines, 1):
+        t = ln.text
+        if not t:
+            continue
+        m = _PDF_CODE_LINE.match(t)
+        line_codes = [normalize_unit_code(c) for c in _PDF_CODE.findall(m["codes"])] if m else []
+        line_codes, rest = [c for c in line_codes if c in codes], (m["rest"] if m else None)
+        if line_codes:
+            flush()
+            cur = {"codes": line_codes, "name": None, "age": age, "desc": [],
+                   "page": ln.page, "line": n}
+            expect_title = not rest
+            if rest:
+                cur["name"] = rest
+            continue
+        am = _PDF_AGE_LINE.match(t)
+        if am and _AGE_WORDS.search(am["age"]):
+            flush()
+            cur, age = None, am["age"].strip()
+            continue
+        if cur is None:
+            continue
+        if expect_title:
+            expect_title = False
+            if ln.bold or (len(t) <= 80 and not t.endswith(".")):
+                cur["name"] = t
+                continue
+        if ln.bold or (t.upper() == t and re.search(r"[A-Z]{3}", t)):
+            flush()  # a parent unit or section heading: not this unit's text
+            cur = None
+            continue
+        cur["desc"].append(t)
+    flush()
+    return found
+
+
+# ---------------------------------------------------------------------------
 # FGDC metadata
 # ---------------------------------------------------------------------------
 
@@ -632,16 +800,53 @@ def _fgdc_units(domains, code_sets, rel, unit_column):
 # Search
 # ---------------------------------------------------------------------------
 
+# GeMS / NCGMP09 tables that never describe map units. A Glossary's IDs
+# matched a polygon LocationSourceID column in PA's Beaver/Lawrence drift-
+# thickness gdb, which would have made a "unit column" of it.
+_NON_UNIT_TABLE = detect_schema.named(
+    "glossary|datasources|geomaterialdict|extendedattributes|miscellaneousmapinformation"
+    "|standardlithology|layerlist|cmu\\w*")
+
+
+def _unit_codes_in(codes: set[str]) -> set[str]:
+    """Codes to look for in a text: the polygon codes and the parts of their
+    composite / overlay labels ('Ce' of 'Q on Ce'), but not 'water'."""
+    return {c for c in _with_components(codes) if c.lower() not in NON_UNIT_CODES}
+
+
+def _pdf_sidecars(lines: list[PdfLine], code_sets: dict[str, set[str]], rel: str,
+                  min_coverage: float) -> list[SidecarUnits]:
+    out = []
+    for pcol, codes in code_sets.items():
+        found = parse_pdf_units(lines, _unit_codes_in(codes)) if lines else {}
+        cov = _coverage(set(found), codes)
+        if cov < min_coverage:
+            continue
+        units = []
+        for u in sorted(found.values(), key=lambda u: u.line):
+            units.append(_unit(u.code, name=u.name, age_text=u.age, description=u.description,
+                               locator={"path": rel, "page": u.page, "line": u.line,
+                                        "row": len(units)}))
+            units[-1]["extraction_confidence"] = 0.8  # layout-read, like plain text
+        out.append(SidecarUnits("lookup_table", rel, "pdf", pcol, cov, units))
+    return out
+
+
 def find_sidecar_units(root: Path, features: pd.DataFrame, *, unit_column: str | None = None,
                        exclude: tuple[Path, ...] = (),
                        sources: tuple[str, ...] = ("lookup_table", "fgdc_metadata"),
-                       min_coverage: float = MIN_COVERAGE) -> list[SidecarUnits]:
+                       min_coverage: float = MIN_COVERAGE,
+                       tables: tuple = ()) -> list[SidecarUnits]:
     """Score every sidecar candidate under ``root`` against the feature codes.
 
     ``features`` is the polygon layer's attribute table. ``exclude`` lists
     files already used (the polygon layer's own DBF, the family's unit
-    table). A sidecar counts when it covers at least ``min_coverage`` of a
-    polygon column's codes.
+    table). ``tables`` are non-spatial tables inside the selected container
+    (``detect_schema.Layer``), e.g. a gdb's ``AccidentMcHenryDMU``; they are
+    scored as lookup tables too. Small text PDFs (a stand-alone description
+    of map units, see :func:`parse_pdf_units`) are scored as lookup tables.
+    A sidecar counts when it covers at least ``min_coverage`` of a polygon
+    column's codes.
 
     Without ``unit_column``, the polygon column that the strongest sidecar
     describes (most codes described, see :func:`_score`) becomes the unit
@@ -683,7 +888,7 @@ def find_sidecar_units(root: Path, features: pd.DataFrame, *, unit_column: str |
         elif m.kind == "txt" and "lookup_table" in sources:
             text = _read_text(path)
             for pcol, codes in code_sets.items():
-                paras = parse_text_units(text, codes)
+                paras = parse_text_units(text, _unit_codes_in(codes))
                 cov = _coverage(set(paras), codes)
                 if cov < min_coverage:
                     continue
@@ -699,9 +904,32 @@ def find_sidecar_units(root: Path, features: pd.DataFrame, *, unit_column: str |
                     # Prose split on code lines is less certain than a table row.
                     units[-1]["extraction_confidence"] = 0.8
                 offer(SidecarUnits("lookup_table", rel, "text", pcol, cov, units))
+        elif m.kind == "pdf" and "lookup_table" in sources and m.size <= MAX_PDF_BYTES:
+            for res in _pdf_sidecars(pdf_lines(path), code_sets, rel, min_coverage):
+                offer(res)
         elif m.kind == "xml-fgdc" and "fgdc_metadata" in sources:
             domains = parse_fgdc_domains(_read_text(path))
             offer(_fgdc_units(domains, code_sets, rel, unit_column))
+
+    if "lookup_table" in sources:
+        for layer in tables:
+            if _NON_UNIT_TABLE.match(detect_schema.normalize_name(layer.name)):
+                continue
+            try:
+                df = read_dmu.read_table(layer).astype(object)
+            except Exception as e:
+                log.debug("unreadable table %s: %s", layer.label(), e)
+                continue
+            hit = parse_table(df, code_sets)
+            if not hit:
+                continue
+            key_col, pcol, cov = hit
+            try:
+                rel = layer.path.relative_to(root).as_posix()
+            except ValueError:
+                rel = layer.path.name
+            offer(SidecarUnits("lookup_table", rel, "table", pcol, cov,
+                               _table_units(df, key_col, rel, layer.label())))
 
     if not found:
         return []

@@ -87,6 +87,8 @@ All 69 FGS records have downloaded files via `match_fgs_catalog.py`. Only Map Se
 
 - [ ] Apply `rocktalk/migrations/012_unit_join_coverage.sql`
 - [ ] `uv run python rocktalk/unit_coverage.py --refresh` once: backfills `feature_unit_codes` for datasets ingested before 012 and renormalises existing `map_unit` codes (they were trim-only)
+- [ ] After #40 (a leading GeoAge period glyph is now mapped: `*a` → `IPa`, `_cu` → `Ccu`; overlay labels `Q on Ce` / `water CZl` list their parts): `uv run python rocktalk/unit_coverage.py --refresh` renormalises stored codes. 33 datasets have codes that start with a glyph. On the 2026-11-19 data, one dataset gains a match, none loses one, and no two codes collapse into one
+- [ ] To re-ingest only some datasets, set them to `status='pending', attempts=0` and run `ingest_features.py --dataset-id <uuid> ...`. Other pending rows are left for a later run. `docs/sources/maryland_gs.md` lists the 22 Maryland GS datasets to re-ingest after #40
 - [ ] `uv run python rocktalk/unit_coverage.py --unmatched` (or `GET /coverage`, served with `ENABLE_COVERAGE_ENDPOINT=1`): per-dataset match and description rates. Every source issue reports this as its acceptance metric
 
 ### PDF descriptions for NPS GRI datasets (#41)
