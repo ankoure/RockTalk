@@ -1664,6 +1664,62 @@ def test_acceptance_michigan(name):
     assert all(r.description and r.page == 1 for r in rows)
 
 
+class _CaptureConn:
+    def __init__(self, sink):
+        self.sink = sink
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, sql, params):
+        self.sink.append((str(sql), params))
+        return []
+
+
+class _CaptureEngine:
+    def __init__(self):
+        self.calls = []
+
+    def connect(self):
+        return _CaptureConn(self.calls)
+
+
+def test_candidate_datasets_can_skip_datasets_with_extracted_rows():
+    eng = _CaptureEngine()
+    X.candidate_datasets(eng)
+    X.candidate_datasets(eng, skip_pdf_described=True)
+    (plain, _), (skipping, params) = eng.calls
+    assert ":extracted" not in plain
+    assert "description_source = ANY(:extracted)" in skipping
+    # doc_text (csd_units) counts as extracted, like the PDF sources.
+    assert set(params["extracted"]) == {"pdf_text", "pdf_ocr", "doc_text", "llm_extracted"}
+
+
+def test_shards_partition_ids_and_keep_them():
+    import uuid
+    ids = [str(uuid.UUID(int=i * 7919 + 13)) for i in range(300)]
+    shards = [{i for i in ids if X.in_shard(i, (k, 4))} for k in range(4)]
+    assert sum(map(len, shards)) == len(ids) and set().union(*shards) == set(ids)
+    assert all(shards)
+    # Dropping datasets (described since the last run) moves none between shards.
+    assert {i for i in ids[::2] if X.in_shard(i, (1, 4))} == shards[1] & set(ids[::2])
+    assert X.in_shard(ids[0], None)
+
+
+@pytest.mark.parametrize("value, ok", [("0/4", (0, 4)), ("3/4", (3, 4)), ("4/4", None),
+                                       ("1/0", None), ("x", None)])
+def test_parse_shard(value, ok):
+    import argparse
+    if ok is None:
+        with pytest.raises(argparse.ArgumentTypeError):
+            X._parse_shard(value)
+    else:
+        assert X._parse_shard(value) == ok
+
+
 def test_pdf_members_extracts_pdfs_under_generated_names(tmp_path):
     import zipfile
     z = tmp_path / "Joes_Pond.zip"
