@@ -5,10 +5,11 @@ dggs.alaska.gov (2026-11-17), named by DGGS publication id.
 """
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from rocktalk.resolvers import dggs
+from rocktalk.resolvers import dggs, http
 from rocktalk.resolvers.dggs import (
     DataProduct,
     DggsNoFiles,
@@ -53,7 +54,7 @@ def fake_get(routes):
 
 def resolve(monkeypatch, url, routes):
     get, calls = fake_get(routes)
-    monkeypatch.setattr(dggs.requests, "get", get)
+    monkeypatch.setattr(http, "_session", SimpleNamespace(get=get))
     return [c.url for c in DggsResolver().resolve(url)], calls
 
 
@@ -215,7 +216,7 @@ def test_resolve(monkeypatch, requested, final, pub_id, expected):
 def test_resolve_file_types(monkeypatch):
     url = PUB.format(22081)
     get, _ = fake_get({url: (url, 22081)})
-    monkeypatch.setattr(dggs.requests, "get", get)
+    monkeypatch.setattr(http, "_session", SimpleNamespace(get=get))
     cands = list(DggsResolver().resolve(url))
     assert [(c.file_type, c.resolver) for c in cands] == [("zip", "dggs"), ("pdf", "dggs")]
 

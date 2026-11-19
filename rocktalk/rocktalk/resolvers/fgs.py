@@ -44,9 +44,8 @@ from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse
 
-import requests
-
 from rocktalk.resolvers.base import Resolver
+from rocktalk.resolvers.http import session
 
 
 PUBLICFILES = "https://publicfiles.dep.state.fl.us/FGS/FGS_Publications/"
@@ -175,8 +174,9 @@ def _keep(name):
 class FgsCatalog:
     """Look up FGS publication files by series, reading listings lazily.
 
-    `fetch(url) -> html` is injectable for tests; the default uses
-    requests. Listings are cached for the life of the catalog.
+    `fetch(url) -> html` is injectable for tests; the default uses the
+    shared resolver session. Listings are cached for the life of the
+    catalog.
     """
 
     fetch: object = None
@@ -186,7 +186,7 @@ class FgsCatalog:
     def _fetch(self, url):
         if self.fetch is not None:
             return self.fetch(url)
-        r = requests.get(url, timeout=_TIMEOUT)
+        r = session().get(url, timeout=_TIMEOUT)
         if r.status_code == 404:
             return None
         r.raise_for_status()
