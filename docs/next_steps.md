@@ -55,6 +55,21 @@ Layer selection without a detected schema family (#87): only polygon layers qual
 
 One polygon layer per map unit (#24, `detect_schema.unit_layers()`): a group whose polygon layers are mostly named like unit symbols (`Qal.shp`, `Qtg1.shp`, `Pgr_polygon.shp`, `af.shp`) is read as one map-unit layer. It needs at least 3 capitalised names, layers with no unit attribute of their own, and no polygon layer named like a geologic map. Each feature takes its layer's name, without a `_polygon` suffix, as its `MapUnit`, keeps its layer name as `source_layer`, and the dataset's `unit_column` is `MapUnit`. `Water` counts as a unit; point and line layers, and polygons named for something else (`Map_Extent`, `Tailings`, `Large_Collapse`), are left out.
 
+### Florida Geological Survey statewide map (#25)
+
+All 69 FGS records have downloaded files via `match_fgs_catalog.py`. Only Map Series 146 (NGMDB 54101, the 2001 state geologic map) has GIS: the ArcGIS layer `FGS_PUBLIC/MapServer/6`, 37 polygons. Its first export failed with HTTP 500 because the server cannot build all 37 full-resolution polygons in one query. `export_layer_geojson` now halves a page on 5xx or a timeout. The other 68 records (county maps OFMS 3–68 and RI 123) are archetype C. Their PDFs are vector drawings with no text layer, so their unit text would need OCR (#6).
+
+- [ ] Re-queue the layer and the dataset. The download and ingest workers then pick them up with the rest of their queues:
+  ```sql
+  UPDATE filereference SET status = 'pending', attempts = 0, failure_status = NULL, last_error = NULL
+   WHERE url = 'https://ca.dep.state.fl.us/arcgis/rest/services/OpenData/FGS_PUBLIC/MapServer/6';
+  UPDATE dataset SET status = 'pending', attempts = 0, last_error = NULL
+   WHERE source_url = 'https://ngmdb.usgs.gov/Prodesc/proddesc_54101.htm';
+  ```
+- [ ] `download_worker.py`, then `ingest_features.py`. Expect schema family `fgs`, 37 features and 37 `attribute` units. Those units carry the code, name, age and the LITHOLOGY rock list (as `geomaterial`), and no description.
+- [ ] `uv run python rocktalk/extract_fgs_ofr80.py` (use `--dry-run` first). It writes 37 `pdf_text` rows from Open-File Report 80, the map's companion text. Then run `harmonize_units.py run`.
+- [ ] Coverage counts these descriptions only after migration 018 (#41) lets described rows win `map_unit_best`. Until then the undescribed `attribute` rows rank first. With 018 applied, a local dry run gives 37/37 codes described.
+
 ### Known risks in the ingester that will surface here
 
 - **geopandas `to_parquet` geom encoding**: the API assumes `geom` is queryable by DuckDB spatial directly. If geopandas writes WKB, the API's `ST_Intersects(geom, ...)` needs `ST_GeomFromWKB(geom)`. Check first query; adjust `rocktalk/api/main.py:_features_for` if needed.
@@ -63,8 +78,9 @@ One polygon layer per map unit (#24, `detect_schema.unit_layers()`): a group who
 
 ## 5. Unit-column tagging (step 6)
 
+- [ ] `uv run python rocktalk/tag_unit_columns.py --dry-run --csv outcomes.csv` (auto / ambiguous / rejected / none counts, per publisher; writes nothing)
 - [ ] `uv run python rocktalk/tag_unit_columns.py` (auto pass)
-- [ ] `uv run python rocktalk/tag_unit_columns.py --review` for ambiguous rows
+- [ ] `uv run python rocktalk/tag_unit_columns.py --review` for ambiguous and rejected rows
 - [ ] Spot-check: pick 5 datasets, confirm `unit_column` value is actually the map unit label
 
 ### Unit join coverage (#7)
@@ -72,6 +88,22 @@ One polygon layer per map unit (#24, `detect_schema.unit_layers()`): a group who
 - [ ] Apply `rocktalk/migrations/012_unit_join_coverage.sql`
 - [ ] `uv run python rocktalk/unit_coverage.py --refresh` once: backfills `feature_unit_codes` for datasets ingested before 012 and renormalises existing `map_unit` codes (they were trim-only)
 - [ ] `uv run python rocktalk/unit_coverage.py --unmatched` (or `GET /coverage`, served with `ENABLE_COVERAGE_ENDPOINT=1`): per-dataset match and description rates. Every source issue reports this as its acceptance metric
+
+### PDF descriptions for NPS GRI datasets (#41)
+
+GRI gdbs name every unit in `<park>unit` (ingested as `lookup_table` rows) but describe none; the text is in `<park>_geology.pdf`, which bookmarks each unit as `CODE - Name (Age)`. `extract_pdf_dmu.py` reads that outline before anything else (no layout inference, no OCR) and checks each entry against the dataset's `<park>unit` name and age.
+
+- [ ] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/018_map_unit_best_described.sql` (`map_unit_best` takes a described row over an undescribed one, then source rank; fresh DBs get it from `schema.sql`). Without it the undescribed `lookup_table` rows outrank the PDF text, and coverage stays at 0. `GET /units` applies the same order inline, so it doesn't matter whether the API deploys before or after
+- [ ] Extract, then harmonise the new rows, for each ingested GRI dataset:
+  ```sh
+  for id in $(psql "$CONNECTION_STRING" -Atc "SELECT DISTINCT df.dataset_id FROM dataset_file df
+      JOIN filereference fr ON fr.id = df.filereference_id JOIN dataset d ON d.id = df.dataset_id
+      WHERE fr.resolver = 'nps_datastore' AND d.status = 'ingested'"); do
+    uv run python rocktalk/extract_pdf_dmu.py --dataset-id "$id"
+    uv run python rocktalk/harmonize_units.py run --dataset-id "$id"
+  done
+  ```
+- [ ] `uv run python rocktalk/unit_coverage.py --unmatched`. A dry run on 2026-11-19 gave these description rates: FOBO 47/47, LISP 18/19, BLCA-CURE 175/182, COLM 32/33, GSAM 56/58, MCMO 25/27, FLFO 10/11, DINO 76/95. The misses are water, unmapped area and fault zone; units whose only text is "No (additional) description provided"; and BLCA-CURE's `Tfpg`, whose text GRI files under `Tfg`. DINO is under 90% because the 18 units from the Mellen Hill Quadrangle source map have only that placeholder, and the document reproduces that map's legend as images
 
 ### Lithology and age harmonisation (issue #12)
 
