@@ -32,6 +32,7 @@
     .badge.machine { background:#c92a2a; }
     label.opt { font-size:12px; margin-left:4px; }
     .basemap-ctrl select { border:0; background:#fff; padding:5px 6px; font:inherit; font-size:12px; cursor:pointer; }
+    #key-input { width:100%; box-sizing:border-box; padding:5px; margin:6px 0; font:inherit; }
   </style>
 </head>
 <body>
@@ -47,6 +48,7 @@
           <option value="mixed">mixed</option>
           <option value="other">other</option>
         </select>
+        <button id="key" title="Set the API key this page sends">API key</button>
         <div style="margin-top:6px;">
           <input id="q" type="search" placeholder='Search units: loess, "varved clay", lahar -debris' />
           <button id="search">Search</button>
@@ -142,6 +144,44 @@
       pdf_ocr:['OCR','machine'], llm_extracted:['LLM','machine'],
     };
     const MAX_HIGHLIGHT = 25;
+
+    // API key: sent as X-API-Key on every API call, and kept in this browser.
+    const KEY_STORE = 'ngmdb.api_key';
+    let apiKey = null;
+    try { apiKey = localStorage.getItem(KEY_STORE); } catch {}
+    class AuthError extends Error {}
+
+    async function apiFetch(url) {
+      const r = await fetch(url, { headers: apiKey ? { 'X-API-Key': apiKey } : {} });
+      if (r.status === 401) throw new AuthError(await errorText(r));
+      return r;
+    }
+
+    // Shows the key form in the panel; `retry` runs after a key is saved.
+    function askForKey(message, retry) {
+      const panel = document.getElementById('panel');
+      panel.innerHTML = `
+        <form id="key-form" class="ds">
+          <h3>API key</h3>
+          <div class="meta">${escape(message)}</div>
+          <input id="key-input" type="password" autocomplete="off" placeholder="ngm_…" />
+          <button type="submit">Save</button>
+          <div class="meta" style="margin-top:6px;">Saved in this browser only. Save an empty field to forget the key.</div>
+        </form>`;
+      const input = document.getElementById('key-input');
+      input.focus();
+      document.getElementById('key-form').onsubmit = (e) => {
+        e.preventDefault();
+        const k = input.value.trim();
+        apiKey = k || null;
+        try { if (k) localStorage.setItem(KEY_STORE, k); else localStorage.removeItem(KEY_STORE); } catch {}
+        if (k && retry) retry();
+        else panel.innerHTML = `<div class="empty">${k ? 'Key saved.' : 'Key forgotten.'} Draw a bounding box to query datasets, or search unit descriptions.</div>`;
+      };
+    }
+
+    document.getElementById('key').onclick = () =>
+      askForKey(apiKey ? 'Replace the saved key.' : 'Enter the API key you were given.', null);
     let unitResults = [];
     const unitFeatures = new Map();   // unit id -> GeoJSON features
 
@@ -229,13 +269,14 @@
       map.getSource(HIT_SRC).setData({ type:'FeatureCollection', features:[] });
       unitFeatures.clear();
       try {
-        const r = await fetch(url);
+        const r = await apiFetch(url);
         if (!r.ok) throw new Error(await errorText(r));
         const data = await r.json();
         unitResults = data.units || [];
         renderUnits(data);
         highlightUnits(unitResults.filter(u => u.has_features).slice(0, MAX_HIGHLIGHT));
       } catch (e) {
+        if (e instanceof AuthError) return askForKey(e.message, searchUnits);
         panel.innerHTML = `<div class="empty">Error: ${escape(e.message)}</div>`;
       }
     }
@@ -280,13 +321,13 @@
       const url = new URL(`/units/${encodeURIComponent(u.id)}/features`, location.origin);
       setBbox(url);
       try {
-        const r = await fetch(url);
+        const r = await apiFetch(url);
         const fc = r.ok ? await r.json() : { features: [] };
         const feats = (fc.features || []).filter(f => f.geometry);
         unitFeatures.set(u.id, feats);
         return feats;
       } catch (e) {
-        unitFeatures.set(u.id, []);
+        if (!(e instanceof AuthError)) unitFeatures.set(u.id, []);  // retry once there's a key
         return [];
       }
     }
@@ -330,11 +371,12 @@
       const panel = document.getElementById('panel');
       panel.innerHTML = '<div class="empty">Loading…</div>';
       try {
-        const r = await fetch(url);
+        const r = await apiFetch(url);
         if (!r.ok) throw new Error(await errorText(r));
         const data = await r.json();
         render(data);
       } catch (e) {
+        if (e instanceof AuthError) return askForKey(e.message, submit);
         panel.innerHTML = `<div class="empty">Error: ${escape(e.message)}</div>`;
       }
     }
