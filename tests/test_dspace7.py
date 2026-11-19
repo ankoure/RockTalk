@@ -36,6 +36,8 @@ class FakeResponse:
     def __init__(self, status_code, body):
         self.status_code = status_code
         self._body = body
+        self.headers = {}
+        self.content = json.dumps(body).encode()
 
     def json(self):
         return copy.deepcopy(self._body)
@@ -63,13 +65,15 @@ def resolve(monkeypatch, url, routes=None):
     routes = default_routes() if routes is None else routes
     calls = []
 
-    def get(u, timeout=None, headers=None):
-        calls.append(u)
-        entry = routes.get(u, (404, None))
-        status, body = entry if isinstance(entry, tuple) else (200, entry)
-        return FakeResponse(status, body)
+    class FakeSession:
+        def get(self, u, timeout=None, headers=None):
+            calls.append(u)
+            entry = routes.get(u, (404, None))
+            status, body = entry if isinstance(entry, tuple) else (200, entry)
+            return FakeResponse(status, body)
 
-    monkeypatch.setattr(dspace7.requests, "get", get)
+    fake = FakeSession()
+    monkeypatch.setattr(dspace7, "session", lambda: fake)
     return list(DSpace7Resolver().resolve(url)), calls
 
 

@@ -12,10 +12,13 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 import pytest
+import requests
 
-from rocktalk.resolvers import azlibrary, dspace7
+from rocktalk.resolvers import azlibrary, dspace7, http
 from rocktalk.resolvers.azlibrary import AZLibraryItemUnavailable, AZLibraryResolver
 from rocktalk.resolvers.dspace7 import DSpace7Resolver, DSpaceItemUnavailable, parse_target
+from rocktalk.settings import USER_AGENT
+from rocktalk.triage import Unresolvable, classify_exception
 
 FIXTURES = Path(__file__).parent / "fixtures"
 AZ_API = "https://repository.arizona.edu/server/api"
@@ -32,6 +35,8 @@ class FakeResponse:
     def __init__(self, status_code, body):
         self.status_code = status_code
         self._body = body
+        self.headers = {}
+        self.content = body if isinstance(body, bytes) else json.dumps(body).encode()
 
     def json(self):
         return self._body
@@ -41,22 +46,86 @@ class FakeResponse:
             raise RuntimeError(f"HTTP {self.status_code}")
 
 
-def install(monkeypatch, module, routes):
-    """routes: {url (with ?query): body} where body is a fixture path,
-    inline data, or a (status, body) tuple. Unknown URLs return 404."""
-    calls = []
+class FakeSession:
+    def __init__(self, routes):
+        self.routes = routes
+        self.calls = []
 
-    def get(url, params=None, timeout=None, allow_redirects=True, headers=None):
+    def get(self, url, params=None, timeout=None, allow_redirects=True, headers=None):
         key = f"{url}?{urlencode(params)}" if params else url
-        calls.append(key)
-        entry = routes.get(key, (404, None))
+        self.calls.append(key)
+        entry = self.routes.get(key, (404, None))
         status, body = entry if isinstance(entry, tuple) else (200, entry)
         if isinstance(body, str):
             body = load(body)
         return FakeResponse(status, body)
 
-    monkeypatch.setattr(module.requests, "get", get)
-    return calls
+
+def install(monkeypatch, module, routes):
+    """Point `module.session()` at a fake that serves `routes`.
+
+    routes: {url (with ?query): body} where body is a fixture path,
+    inline data, raw bytes, or a (status, body) tuple. Unknown URLs
+    return 404. Returns the list of requested URLs.
+    """
+    fake = FakeSession(routes)
+    monkeypatch.setattr(module, "session", lambda: fake)
+    return fake.calls
+
+
+# Apache's plain 403 page, as repository.arizona.edu serves it to the
+# python-requests User-Agent (#113).
+APACHE_403 = (
+    b"<!DOCTYPE HTML PUBLIC \"-//IETF//DTD HTML 2.0//EN\">\n<html><head>\n"
+    b"<title>403 Forbidden</title>\n</head><body>\n<h1>Forbidden</h1>\n"
+    b"<p>You don't have permission to access this resource.</p>\n</body></html>\n"
+)
+
+
+class RecordingAdapter(requests.adapters.BaseAdapter):
+    """Transport adapter that serves `routes` and keeps every request sent,
+    so a test can check the headers that would go over the wire."""
+
+    def __init__(self, routes):
+        super().__init__()
+        self.routes = routes
+        self.sent = []
+
+    def send(self, request, **kwargs):
+        self.sent.append(request)
+        entry = self.routes.get(request.url, (404, None))
+        status, body = entry if isinstance(entry, tuple) else (200, entry)
+        if isinstance(body, str):
+            body = load(body)
+        resp = requests.Response()
+        resp.status_code = status
+        resp.url = request.url
+        resp.request = request
+        if isinstance(body, bytes):
+            resp._content = body
+            resp.headers["Content-Type"] = "text/html"
+        else:
+            resp._content = json.dumps(body).encode()
+            resp.headers["Content-Type"] = "application/json"
+        return resp
+
+    def close(self):
+        pass
+
+
+@pytest.fixture
+def real_session(monkeypatch):
+    """A fresh `http.session()` (crawler headers and all) whose HTTPS
+    traffic goes to a RecordingAdapter. Returns a function that installs
+    the routes and returns the adapter."""
+    monkeypatch.setattr(http, "_session", None)
+
+    def install_routes(routes):
+        adapter = RecordingAdapter(routes)
+        http.session().mount("https://", adapter)
+        return adapter
+
+    return install_routes
 
 
 BUNDLES_URL = f"{AZ_API}/core/items/{ITEM_UUID}/bundles?embed=bitstreams/accessStatus&size=100"
@@ -205,6 +274,55 @@ def test_dspace_no_kept_bundles_raises(monkeypatch):
         list(DSpace7Resolver().resolve("https://repository.arizona.edu/handle/10150/630944"))
 
 
+# --- #113: User-Agent and refusals ----------------------------------------
+
+
+def test_dspace_requests_carry_crawler_user_agent(real_session):
+    adapter = real_session(dspace_routes())
+    cands = list(DSpace7Resolver().resolve("http://hdl.handle.net/10150/630944"))
+    assert len(cands) == 10  # 6 ORIGINAL + 4 TEXT
+    assert len(adapter.sent) == 4  # pid/find, bundles, ORIGINAL and TEXT pages
+    for req in adapter.sent:
+        assert req.headers["User-Agent"] == USER_AGENT
+        assert not req.headers["User-Agent"].startswith("python-requests")
+        assert req.headers["Accept"] == "application/json"
+
+
+@pytest.mark.parametrize(
+    "route, what",
+    [
+        (f"{AZ_API}/pid/find?id=hdl:10150/630944", "handle 10150/630944: item lookup"),
+        (BUNDLES_URL, "list bundles"),
+    ],
+)
+def test_dspace_403_is_blocked_not_no_files(real_session, route, what):
+    real_session(dspace_routes(**{route: (403, APACHE_403)}))
+    url = "https://repository.arizona.edu/handle/10150/630944"
+    with pytest.raises(Unresolvable) as excinfo:
+        list(DSpace7Resolver().resolve(url))
+
+    outcome = classify_exception(excinfo.value, url)
+    assert outcome.status == "blocked"
+    assert outcome.http_status == 403
+    assert outcome.reason == f"{what}: HTTP 403 Forbidden"
+    assert outcome.evidence_url == route
+
+
+def test_dspace_401_is_login_required(monkeypatch):
+    install(monkeypatch, dspace7, {f"{AZ_API}/pid/find?id=hdl:10150/630944": (401, b"")})
+    with pytest.raises(Unresolvable) as excinfo:
+        list(DSpace7Resolver().resolve("https://repository.arizona.edu/handle/10150/630944"))
+    assert excinfo.value.outcome.status == "login_required"
+
+
+def test_dspace_404_is_still_no_files(monkeypatch):
+    install(monkeypatch, dspace7, {})
+    url = "https://repository.arizona.edu/handle/10150/999"
+    with pytest.raises(DSpaceItemUnavailable) as excinfo:
+        list(DSpace7Resolver().resolve(url))
+    assert classify_exception(excinfo.value, url).status == "no_files"
+
+
 # --- AZLibrary ----------------------------------------------------------
 
 AZLIB_ITEM = "https://library.azgs.arizona.edu/item/ADGM-1726675994158-938"
@@ -238,6 +356,12 @@ def test_azlibrary_yields_per_file_urls_gis_first(monkeypatch):
         ("Duncan-metadata.xml", "xml"),
     ]
     assert {c.resolver for c in cands} == {"azlibrary"}
+
+
+def test_azlibrary_requests_carry_crawler_user_agent(real_session):
+    adapter = real_session({AZLIB_META: "azlibrary/metadata_ADGM-1726675994158-938.json"})
+    assert list(AZLibraryResolver().resolve(AZLIB_ITEM))
+    assert [r.headers["User-Agent"] for r in adapter.sent] == [USER_AGENT]
 
 
 def test_azlibrary_unknown_collection_raises(monkeypatch):
