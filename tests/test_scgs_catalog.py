@@ -133,7 +133,8 @@ def test_every_record_finds_its_row(entries, row):
     entry, method, reason = match_seed(seed(row), entries)
     if row[4] is None:
         assert entry is None
-        assert "not in the catalog" in reason
+        assert reason.startswith("no_files: series number OFR-2")
+        assert reason.endswith("is newer than the catalog, whose highest OFR is OFR-266")
     else:
         assert reason is None
         assert (entry.product, method) == (row[4], "series_number")
@@ -154,7 +155,7 @@ def test_duplicate_catalog_number_is_ambiguous(entries):
     assert reason.startswith("ambiguous")
 
 
-def test_print_only_rows_get_a_reason_and_no_files(entries):
+def test_print_only_rows_get_a_status_and_no_files(entries):
     resolver = SCGSPublicationsCatalogResolver()
     result = resolver.match_entries(entries, [seed(r) for r in SEEDS])
 
@@ -164,10 +165,36 @@ def test_print_only_rows_get_a_reason_and_no_files(entries):
     # not at all), so nothing is matched and nothing is emitted.
     assert all(m.status == "unmatched" and m.reason for m in result.matches)
     assert result.candidates == []
+    # Each reason leads with the #9 status triage_status.py gives the record.
+    statuses = {m.reason.split(":", 1)[0] for m in result.matches}
+    assert statuses == {"paywalled", "no_files"}
+    assert sum(m.reason.startswith("paywalled:") for m in result.matches) == 30
     assert by_seed["42995"].reason == (
-        "print only: catalog row OFR-30 has no download (sold in print, $2.50)"
+        "paywalled: catalog row OFR-30 is sold in print only ($2.50), no download"
     )
-    assert by_seed["95424"].reason == "catalog row OFP-02-04 has no download link and no price"
+    assert by_seed["117524"].reason == (
+        "no_files: series number OFR-269 is newer than the catalog, whose highest OFR is OFR-266"
+    )
+
+
+def test_out_of_print_row_points_to_its_replacement(entries):
+    # OFP-02-04 has no price; its description says "Out-of-Print, please see
+    # OFR-150", the same ACE Basin compilation, sold in print for $30.
+    resolver = SCGSPublicationsCatalogResolver()
+    [m] = resolver.match_entries(entries, [seed(r) for r in SEEDS if r[0] == 95424]).matches
+    assert m.reason == (
+        "paywalled: catalog row OFP-02-04 is out of print; SCGS points to OFR-150, "
+        "sold in print only ($30.00), no download"
+    )
+
+
+def test_number_the_catalog_skips_still_needs_a_match(entries):
+    # The catalog lists OFR-247 and OFR-249 but no OFR-248: not "newer than
+    # the catalog", so the record is left for a person to look at.
+    s = SeedRecord("x", None, "Open-File Report OFR-248", None)
+    entry, _, reason = match_seed(s, entries)
+    assert entry is None
+    assert reason == "series number OFR-248 is not in the catalog"
 
 
 def test_row_with_a_pdf_is_matched_and_emitted(entries):
