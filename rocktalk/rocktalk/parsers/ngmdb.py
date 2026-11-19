@@ -2,6 +2,22 @@ from bs4 import BeautifulSoup
 import re
 
 
+# NGMDB-hosted GeMS databases appear as a "GIS data" button, not a link:
+#   <button class="gems-download-link" data-aid="2084" data-pid="115930">
+# The page's script opens a download form for it. Other pages (Maine's
+# digitalmaine.com) link the same download as gems_download.pl?id=<aid>&pid=<pid>.
+GEMS_DOWNLOAD_URL = "https://ngmdb.usgs.gov/ngm-bin/gems_download.pl?id={aid}&pid={pid}"
+
+
+def _gems_download_url(button):
+    if "gems-download-link" not in (button.get("class") or []):
+        return None
+    aid, pid = button.get("data-aid", "").strip(), button.get("data-pid", "").strip()
+    if not (aid.isdigit() and pid.isdigit()):
+        return None
+    return GEMS_DOWNLOAD_URL.format(aid=aid, pid=pid)
+
+
 def extract_ngmdb_metadata(html_content):
     soup = BeautifulSoup(html_content, "html.parser")
     record = {}
@@ -71,9 +87,15 @@ def extract_ngmdb_metadata(html_content):
     record["external_links"] = []
     link_section = soup.find("div", class_="links_data_section")
     if link_section:
-        links = link_section.find_all("a", href=True)
-        for link in links:
-            href = link["href"]
+        for link in link_section.find_all(["a", "button"]):
+            if link.name == "button":
+                gems = _gems_download_url(link)
+                if gems:
+                    record["external_links"].append({"label": link.get_text(strip=True), "url": gems})
+                continue
+            href = link.get("href")
+            if not href:
+                continue
             label = link.get_text(strip=True)
 
             if href.startswith("/Geolex"):
