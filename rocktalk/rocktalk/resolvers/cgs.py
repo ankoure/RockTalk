@@ -26,9 +26,14 @@ California. Each record is matched to one entry:
 
 Most preliminary maps link `filerequest.conservation.ca.gov/?q=<file>`,
 which mails the file to an email address entered in a form, so it can't
-be downloaded automatically. Such records are recorded as unmatched with
-a reason starting `email_required:` (and naming the file-request URLs),
-so they carry an explicit status for #9 instead of zero files.
+be downloaded automatically. Those files are still the matched entry's
+files: each becomes a `skipped` filereference whose reason starts with
+`login_required:`, so the record rolls up to that status (#9) and the
+file it is missing stays queryable.
+
+Two publications are on no catalog page, only in the file-request index:
+Map Sheet 70 (NGMDB links the CGS home page) and the superseded east half
+of the Oakdale 30' x 60' sheet. `FILE_REQUEST_ONLY` lists them by hand.
 
 `CGSDocumentResolver` handles the records that link a PGM PDF directly.
 CGS moved the 2024 PGMs from `…/regional-geologic-maps/preliminary-rgm/`
@@ -46,6 +51,9 @@ from urllib.parse import urlparse
 import requests
 
 from rocktalk.parsers.cgs import (
+    FILEREQUEST_HOST,
+    CgsEntry,
+    file_name,
     is_email_gated,
     normalize_name,
     parse_preliminary,
@@ -53,12 +61,7 @@ from rocktalk.parsers.cgs import (
     series_from_file,
 )
 from rocktalk.resolvers.base import FileCandidate, Resolver
-from rocktalk.resolvers.catalog import (
-    CatalogMatch,
-    CatalogResolver,
-    CatalogResult,
-    candidates_for,
-)
+from rocktalk.resolvers.catalog import CatalogMatch, CatalogResolver, CatalogResult
 from rocktalk.resolvers.direct_file import _extension_for
 
 log = logging.getLogger(__name__)
@@ -83,6 +86,22 @@ ENTRY_PATHS = frozenset({
     "/cgs/maps-data/rgm/preliminary",
     "/cgs/about/history",
 })
+
+# Publications listed on no catalog page, found by searching the CGS
+# file-request index (https://filerequest.conservation.ca.gov/?q=Daggett,
+# ?q=Oakdale) on 2026-11-19: (key, name, scale, year, [(role, file)], note).
+FILE_REQUEST_ONLY = (
+    # NGMDB 119868 links only https://www.conservation.ca.gov/cgs.
+    ("MS-70", "Daggett and Minneola", 24000, 2026,
+     [("map", "MS_70_Daggett-Minneola_24k_v1_Map.pdf"),
+      ("pamphlet", "MS_70_Daggett-Minneola_24k_v1_Pamphlet.pdf")],
+     None),
+    # NGMDB 111838. The preliminary page now lists only the full sheet.
+    ("PGM-21-04", "Oakdale east half", 100000, 2021,
+     [("map", "Preliminary-RGM-Oakdale-100k-east-v1-Map.pdf"),
+      ("pamphlet", "Preliminary-RGM-Oakdale-100k-east-v1-Pamphlet.pdf")],
+     "superseded by PGM-22-09, the full Oakdale 30' x 60' sheet, which is a direct download"),
+)
 
 # Two-part numbers are only used by the PGM series. NGMDB writes them as
 # "PGM-22-10", "Preliminary Geologic Map 22-05" or (once) "Regional
@@ -141,8 +160,29 @@ def _file_type(url):
     ext = _extension_for(url)
     if ext:
         return ext
-    name = urlparse(url).path.rsplit("/", 1)[-1]
+    name = file_name(url)  # the ?q= of a file request
     return name.rsplit(".", 1)[-1].lower() if "." in name else None
+
+
+def file_request_url(name):
+    return f"https://{FILEREQUEST_HOST}/?q={name}"
+
+
+def file_request_entries():
+    """Catalog entries for FILE_REQUEST_ONLY."""
+    return [
+        CgsEntry(key=key, name=name, scale=scale, series=key, year=year,
+                 files=[(role, file_request_url(f)) for role, f in files], note=note)
+        for key, name, scale, year, files, note in FILE_REQUEST_ONLY
+    ]
+
+
+def file_request_reason(entry, role, url):
+    """Skip reason for a file CGS only emails; leads with the #9 status."""
+    return (
+        f"login_required: {entry.key} ({entry.name}) {role} {file_name(url)!r} is a CGS "
+        f"file request: it is emailed to an address entered in a form, not served for download"
+    )
 
 
 def match_seed(seed, entries):
@@ -180,13 +220,6 @@ def match_seed(seed, entries):
     return None, None, reason
 
 
-def email_required_reason(entry, gated):
-    return (
-        f"email_required: {entry.key} ({entry.name}) is listed only as a CGS file "
-        "request, which emails the file instead of serving it: " + " ".join(gated)
-    )
-
-
 def _get(url):
     r = requests.get(url, timeout=_TIMEOUT, allow_redirects=True)
     r.raise_for_status()
@@ -195,14 +228,15 @@ def _get(url):
 
 @lru_cache(maxsize=1)
 def load_catalog():
-    """Fetch and parse the three CGS catalog pages (once per process)."""
+    """Fetch and parse the three CGS catalog pages (once per process), plus
+    the FILE_REQUEST_ONLY entries."""
     entries = []
     r = _get(PRELIMINARY_URL)
     entries += parse_preliminary(r.text, r.url)
     for url in (RGM_MAPS_URL, GMC_URL):
         r = _get(url)
         entries += parse_series_documents(r.text, r.url)
-    return tuple(entries)
+    return tuple(entries + file_request_entries())
 
 
 def _is_cgs(url):
@@ -229,23 +263,23 @@ class CGSCatalogResolver(CatalogResolver):
             if entry is None:
                 matches.append(CatalogMatch(seed.seed_page_id, None, reason=reason))
                 continue
-
-            direct = [u for _, u in entry.files if not is_email_gated(u)]
-            gated = [u for _, u in entry.files if is_email_gated(u)]
-            if not direct:
-                matches.append(CatalogMatch(
-                    seed.seed_page_id, None, reason=email_required_reason(entry, gated)
-                ))
-                continue
-
-            note = ("also listed as email-only file request(s): " + " ".join(gated)) if gated else None
-            matches.append(CatalogMatch(seed.seed_page_id, entry.key, method=method, reason=note))
+            matches.append(CatalogMatch(seed.seed_page_id, entry.key, method=method,
+                                        reason=entry.note))
             if entry.key not in emitted:
                 emitted.add(entry.key)
-                candidates += candidates_for(
-                    entry.key, [(_file_type(u), u) for u in direct], self.name
-                )
+                candidates += self.candidates_for_entry(entry)
         return CatalogResult(matches=matches, candidates=candidates)
+
+    def candidates_for_entry(self, entry):
+        """Every file of an entry; email-only ones are recorded as skipped."""
+        out = []
+        for role, url in entry.files:
+            c = FileCandidate(url=url, file_type=_file_type(url), resolver=self.name,
+                              catalog_key=entry.key)
+            if is_email_gated(url):
+                c.status, c.reason = "skipped", file_request_reason(entry, role, url)
+            out.append(c)
+        return out
 
 
 class CGSDocumentResolver(Resolver):
