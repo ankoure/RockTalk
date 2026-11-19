@@ -274,6 +274,9 @@ def test_renormalize_map_units_leaves_pdf_rows():
          "description_source": "pdf_ocr", "src_row": None},
         {"id": "l1", "unit_code_raw": "TRPsg", "unit_code_norm": "TrPsg", "unit_code_fold": "trpsg",
          "description_source": "llm_extracted", "src_row": None},
+        # csd_units resolves a Word units document's label the same way (#29).
+        {"id": "d1", "unit_code_raw": "Qes 2", "unit_code_norm": "Qes2", "unit_code_fold": "qes2",
+         "description_source": "doc_text", "src_row": None},
         {"id": "a1", "unit_code_raw": "Q₁", "unit_code_norm": "Q₁", "unit_code_fold": None,
          "description_source": "attribute", "src_row": None},
     ]

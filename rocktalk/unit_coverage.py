@@ -116,8 +116,9 @@ def compute_coverage(feature_codes: list[dict], units: list[dict]) -> dict:
 # Rows whose unit_code_norm is the feature code the extractor resolved the
 # printed label to, not a normalisation of unit_code_raw: 'IP m1' printed
 # (GeologicAge glyph) is PPm1, 'Tg' is the GIS's QTg, 'TRPsg' is TrPsg.
-# They are normalised when written (extract_pdf_dmu), so --refresh leaves them.
-RESOLVED_SOURCES = ("pdf_text", "pdf_ocr", "llm_extracted")
+# They are normalised when written (extract_pdf_dmu; csd_units for the Word
+# units documents it stores as doc_text), so --refresh leaves them.
+RESOLVED_SOURCES = ("pdf_text", "doc_text", "pdf_ocr", "llm_extracted")
 
 
 def renormalize_map_units(conn, dataset_id) -> dict:
@@ -126,8 +127,9 @@ def renormalize_map_units(conn, dataset_id) -> dict:
     Rows that collide on (dataset, norm, source) after renormalising (e.g.
     'Qal' and 'Qal?' from the same DMU) keep one row, preferring the
     unqueried code, then source order; the others are deleted. Re-ingesting
-    the dataset restores them under the same rule. PDF and LLM rows
-    (``RESOLVED_SOURCES``) are left alone: their raw label isn't their code.
+    the dataset restores them under the same rule. PDF, Word-document and
+    LLM rows (``RESOLVED_SOURCES``) are left alone: their raw label isn't
+    their code.
     """
     from sqlalchemy import text
     rows = conn.execute(text("""
