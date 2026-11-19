@@ -110,6 +110,8 @@ _INLINE_CODE_RE = re.compile(rf"^(?P<code>\S{{1,10}}){_SEP}(?P<rest>.*)$", re.S)
 _CODE_THEN_NAME_RE = re.compile(
     r"^(?P<code>\S{1,10})(?:\s{2,}(?P<rest>[A-Z].*)|\s(?P<caps>[A-Z]{3,}\b.*))$", re.S)
 
+# A box-labelled head that ends its name with a full stop.
+_DOT_HEAD_RE = re.compile(r"^(?P<name>[A-Z][^.;:]{1,80}?)\.\s+(?P<rest>\S.*)$", re.S)
 _BOX_PREFIX_RE = re.compile(r"^[|\[(]?\s*(?P<code>[A-Za-z][A-Za-z0-9]{0,6})\s*[|\])]?\s+(?P<rest>[A-Z].*)$")
 _STOP = {"of", "and", "in", "the", "to", "&", "or", "on", "with", "near", "at"}
 _GENERIC = {"formation", "member", "group", "unit", "units", "deposit", "deposits",
@@ -240,6 +242,12 @@ class Entry:
         if _inline_code(m):
             code, text = m["code"], m["rest"] if m["rest"] is not None else m["caps"]
         m = _HEAD_RE.match(text[:600])
+        if self.after_anchor is not None and code is None:
+            # "Stream Terrace Deposit. Silt, sand, ..." (Vermont GS): a
+            # title-case name closed by a full stop, before any separator.
+            d = _DOT_HEAD_RE.match(text)
+            if d and _title_like(d["name"]) and (not m or len(m["name"]) > len(d["name"])):
+                return None, _clean(d["name"]), _clean(d["rest"])
         if self.after_anchor is not None and len(self.rows) > 1 and code is None:
             # Box-labelled head with no separator ("Alluvium (Holocene)"
             # followed by paragraphs): if no separator shows up within the
@@ -387,12 +395,21 @@ def _below(a: Anchor, r: Row) -> bool:
             and abs(a.bbox[0] - r.x0) <= 4 * s)
 
 
-def _baseline_anchor(r: Row, anchors: list[Anchor]) -> Anchor | None:
-    """Code label left of the row on the same baseline (pamphlet DMU)."""
+def _baseline_anchor(r: Row, anchors: list[Anchor], taken: set[int] = frozenset()) -> Anchor | None:
+    """Code label left of the row on the same baseline (pamphlet DMU), or a
+    legend box label centred on the row: Vermont GS sheets set a bold box
+    label a few points below the head line, beside 'Alluvium.' Labels in
+    ``taken`` already opened an entry and are skipped."""
     for a in anchors:
+        if id(a) in taken:
+            continue
         s = max(a.size, r.size)
-        if a.page == r.page and a.bbox[2] <= r.x0 + 1 and r.x0 - a.bbox[2] <= 6 * s \
-                and abs(a.bbox[3] - r.y1) < 0.3 * s and abs(a.bbox[1] - r.y0) < 0.5 * s:
+        if a.page != r.page or not (a.bbox[2] <= r.x0 + 1 and r.x0 - a.bbox[2] <= 6 * s):
+            continue
+        if abs(a.bbox[3] - r.y1) < 0.3 * s and abs(a.bbox[1] - r.y0) < 0.5 * s:
+            return a
+        acy = (a.bbox[1] + a.bbox[3]) / 2
+        if a.size > r.size and r.y0 <= acy <= r.y1 + 0.5 * r.size:
             return a
     return None
 
@@ -485,6 +502,7 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
     pending_anchor: Anchor | None = None
     last_heading_by_col: list[Row] = []
     prev: Row | None = None
+    opened: set[int] = set()    # anchors that already opened an entry
 
     def age_for(row: Row) -> str | None:
         # Nearest age heading above in the same column (group headings such
@@ -530,9 +548,10 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
                          and r.page == current.rows[-1].page
                          and -0.5 * r.size <= r.y0 - current.rows[-1].y1 < 3 * r.size
                          and left - 2 * r.size <= r.x0 <= left + 5 * r.size)
-        beside = prefixed.get(id(r)) or _baseline_anchor(r, anchors)
+        beside = prefixed.get(id(r)) or _baseline_anchor(r, anchors, opened)
 
         if beside is not None:
+            opened.add(id(beside))
             # "al  ALLUVIUM⎯..." / "jca  LANDSLIDE DEPOSITS, ...": the code
             # shares the head's baseline, so this row starts an entry even if
             # the name runs over several rows before its separator.
