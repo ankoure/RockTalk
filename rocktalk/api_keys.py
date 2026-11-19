@@ -6,7 +6,7 @@ The API wants a key in the X-API-Key header on every data endpoint
 after that. A revoked key stops working within a minute, because the API
 caches each key check for 60 s.
 
-Run with the admin CONNECTION_STRING; the deployed API's ngmdb_api role is
+Run with the admin CONNECTION_STRING; the deployed API's rocktalk_api role is
 read-only.
 
     uv run python rocktalk/api_keys.py create "laptop"
