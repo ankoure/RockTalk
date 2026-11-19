@@ -1,0 +1,7 @@
+MapUnit,MapUnitName,MapUnitDesc,MapUnitAge,MapUnitAgeMin,MapUnitAgeMax,MapUnitAgeDisplay,source_pub,SHAPE_Area
+Qal,Alluvium,,2,Holocene,Pleistocene,2,,28110591.0
+Qal,Alluvium,,2,Holocene,Pleistocene,2,,156416.0
+Qaf,Alluvial fan deposit,,2,Holocene,Pleistocene,2,,54002.7
+Kmk,Kevin Member of Marias River Formation,,14,Late Cretaceous,Late Cretaceous,Cretaceous,,8490.3
+*Mab,Alaska Bench Formation,,31,Pennsylvanian,Mississippian,Pennsylvanian,,775939.5
+p_gg,Granite gneiss,,56,Precambrian,Precambrian,56,,3276515.3
