@@ -176,6 +176,29 @@ def test_usgs_arcinfo_fixture_codes_only():
     assert all(u["name"] is None for u in units)
 
 
+def test_usgs_qga_fixture_names_from_legend_labels():
+    units = read_dmu.units_from_attributes(
+        _csv("usgs_qga_geopoly.csv"), ds.FAMILY_BY_NAME["usgs_qga"], "geopoly")
+    by = {u["unit_code_norm"]: u for u in units}
+    assert list(by) == ["tl", "f", "lc", "ls", "lsa"]
+    assert by["tl"]["name"] == "Loamy till" and by["tl"]["age_text"] == "LATE WISCONSIN"
+    assert by["tl"]["source_locator"]["polygons"] == 2
+    assert by["f"]["name"] is None
+    # The legend label is a name, not a description (that's in the text-only PDF).
+    assert all(u["description"] is None for u in units)
+
+
+@pytest.mark.parametrize("layer, family", [
+    ("geopoly", "usgs_qga"), ("geo_netpoly", "usgs_qga"), ("geo_net_poly", "usgs_qga"),
+    ("geopolys", "usgs_qga"), ("geonetpoly", "usgs_qga"), ("geo_netp", "usgs_qga"),
+])
+def test_usgs_qga_layer_names(tmp_path, layer, family):
+    d = tmp_path / "pub"
+    d.mkdir()
+    _layer_from_fixture("usgs_qga_geopoly.csv", d / f"{layer}.shp", None)
+    assert ing.ingest_local([d]).selection.family.name == family
+
+
 def test_fgs_statewide_fixture_has_no_description():
     units = read_dmu.units_from_attributes(
         _csv("fgs_Stratigraphic_Geology.csv"), ds.FAMILY_BY_NAME["fgs"], "arcgis_layer")
@@ -228,6 +251,7 @@ def _layer_from_fixture(csv_name: str, dest: Path, layer: str | None) -> Path:
     ("mbmg_MapUnitPolys.csv", "MapUnitPolys.shp", None, "mbmg", 4),
     ("lgs_Ball_Surface_Geology.csv", "Ball Surface Geology.shp", None, "lgs", 5),
     ("usgs_arcinfo_cudd_polygons.csv", "cudd_polygons.shp", None, "usgs_arcinfo", 4),
+    ("usgs_qga_geopoly.csv", "geopoly.shp", None, "usgs_qga", 5),
 ])
 def test_ingest_attribute_family_produces_attribute_units(
         tmp_path, csv_name, container, layer, family, n_units):

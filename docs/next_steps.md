@@ -18,6 +18,7 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 - [ ] `cd rocktalk && uv run python run_spiders.py` to refill `page`, `link`, `metadata`
 - [ ] `uv run python rocktalk/match_mdeq_catalog.py` to link the 4 MDEQ records that only point at the shared Open-File Reports listing (OF-320–323) to their own publication posts (#37). Run before `resolve_links.py`.
 - [ ] `uv run python rocktalk/match_fgs_catalog.py` to link the 69 Florida Geological Survey records (67 share a floridadep.gov login wall) to their files on `publicfiles.dep.state.fl.us` by series number, plus the MS146 ArcGIS layer (#25). Run before `resolve_links.py`.
+- [ ] `uv run python rocktalk/match_usgs_pubs.py` to link the 15 USGS records that have no NGMDB link to their Pubs Warehouse record, by series number with a title check (#14). Run it before `resolve_links.py`. The USGS runbook, including `resolve_links.py --rerun-resolver usgs_pubs` and the `--publisher` worker runs, is in `docs/sources/usgs_pubs.md`.
 - [ ] `uv run python rocktalk/resolve_links.py` to turn outbound links into `filereference` rows (`status='pending'`). The spider no longer writes `filereference` itself, so this is required.
 - [ ] `uv run python rocktalk/download_worker.py` to pull archives into S3 (`filereference.status='downloaded'`)
 

@@ -59,6 +59,11 @@ Usage::
 
     # From the database: sibling PDFs of a dataset via the dataset_file view
     python rocktalk/extract_pdf_dmu.py --dataset-id <uuid>
+
+    # Every ingested dataset whose unit codes are under 90% described and
+    # that has no PDF rows yet, optionally for one publisher (#14)
+    python rocktalk/extract_pdf_dmu.py --needs-descriptions \\
+        --publisher "U.S. Geological Survey" [--min-rate 0.9] [--limit N]
 """
 
 from __future__ import annotations
@@ -1402,6 +1407,68 @@ def run_dataset(dataset_id: str, *, review_csv: Path, allow_ocr: bool = True) ->
             "queued_for_review": queued, **report}
 
 
+NEEDS_DESCRIPTIONS_SQL = """
+    SELECT d.id, i.ngmdb_id
+      FROM dataset d
+      JOIN page s ON s.id = d.source_page_id
+      LEFT JOIN ngmdb_item i
+             ON s.url = 'https://ngmdb.usgs.gov/Prodesc/proddesc_' || i.ngmdb_id || '.htm'
+     WHERE d.status = 'ingested'
+       AND COALESCE(d.unit_column, '') <> ''
+       AND (CAST(:publisher AS TEXT) IS NULL OR i.publisher = CAST(:publisher AS TEXT))
+       AND EXISTS (SELECT 1 FROM feature_unit_codes f WHERE f.dataset_id = d.id)
+       AND NOT EXISTS (SELECT 1 FROM map_unit m
+                        WHERE m.dataset_id = d.id
+                          AND m.description_source IN ('pdf_text', 'pdf_ocr'))
+     ORDER BY i.ngmdb_id
+"""
+
+DESCRIPTION_RATE_SQL = """
+    SELECT count(DISTINCT unit_code_norm) FILTER (WHERE has_description)::float
+           / NULLIF(count(DISTINCT unit_code_norm), 0)
+      FROM feature_unit_match
+     WHERE dataset_id = :id
+"""
+
+
+def datasets_needing_descriptions(publisher: str | None = None,
+                                  min_rate: float = 0.9) -> list[tuple[str, int | None, float]]:
+    """(dataset_id, ngmdb_id, description_rate) for ingested datasets with
+    unit codes, no PDF-extracted rows yet, and fewer than ``min_rate`` of
+    their codes described (#7's metric)."""
+    from dotenv import load_dotenv
+    from sqlalchemy import create_engine, text
+    load_dotenv()
+    connection = os.getenv("CONNECTION_STRING")
+    if not connection:
+        raise SystemExit("CONNECTION_STRING env var is required")
+    out = []
+    with create_engine(connection).connect() as conn:
+        for did, ngmdb_id in conn.execute(text(NEEDS_DESCRIPTIONS_SQL), {"publisher": publisher}):
+            rate = conn.execute(text(DESCRIPTION_RATE_SQL), {"id": did}).scalar() or 0.0
+            if rate < min_rate:
+                out.append((str(did), ngmdb_id, rate))
+    return out
+
+
+def run_needs_descriptions(args) -> int:
+    todo = datasets_needing_descriptions(args.publisher, args.min_rate)
+    if args.limit:
+        todo = todo[: args.limit]
+    log.info("%d dataset(s) under %.0f%% described", len(todo), 100 * args.min_rate)
+    for did, ngmdb_id, rate in todo:
+        try:
+            res = run_dataset(did, review_csv=args.review_csv, allow_ocr=not args.no_ocr)
+        except Exception as e:  # one dataset must not stop the batch
+            log.warning("dataset %s (ngmdb %s) failed: %s", did, ngmdb_id, e)
+            res = {"dataset_id": did, "status": "failed", "reason": str(e)[:300]}
+        summary = {k: res.get(k) for k in ("status", "reason", "written", "matched",
+                                           "description_source") if res.get(k) is not None}
+        print(json.dumps({"dataset_id": did, "ngmdb_id": ngmdb_id,
+                          "description_rate_before": round(rate, 3), **summary}), flush=True)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s")
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -1417,8 +1484,17 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-ocr", action="store_true")
     ap.add_argument("--out", help="write rows + report as JSON here (default: stdout)")
     ap.add_argument("--review-csv", type=Path, default=DEFAULT_REVIEW_CSV)
+    ap.add_argument("--needs-descriptions", action="store_true",
+                    help="run every ingested dataset whose unit codes are under --min-rate "
+                         "described and that has no PDF rows yet")
+    ap.add_argument("--publisher", help="with --needs-descriptions: only this ngmdb_item.publisher")
+    ap.add_argument("--min-rate", type=float, default=0.9,
+                    help="with --needs-descriptions: description rate to reach (default 0.9)")
+    ap.add_argument("--limit", type=int, help="with --needs-descriptions: at most N datasets")
     args = ap.parse_args(argv)
 
+    if args.needs_descriptions:
+        return run_needs_descriptions(args)
     if args.dataset_id:
         print(json.dumps(run_dataset(args.dataset_id, review_csv=args.review_csv,
                                      allow_ocr=not args.no_ocr), indent=2, default=str))
