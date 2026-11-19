@@ -1,0 +1,38 @@
+# AWS side of the RockTalk API deployment (docs/deploy.md): the EC2 box behind
+# Caddy, its Elastic IP and DNS record, the ECR repository the deploy-api
+# workflow pushes to, the instance and GitHub deploy roles, and the Parameter
+# Store entries the box builds its .env from.
+#
+#   terraform -chdir=terraform init
+#   terraform -chdir=terraform apply -var aws_profile=admin
+
+terraform {
+  required_version = ">= 1.10"
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 6.0"
+    }
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.6"
+    }
+  }
+  # State is local (terraform.tfstate, gitignored), as in the rail-archiver
+  # repo. It holds the API's generated database password, so keep it private.
+}
+
+provider "aws" {
+  region = var.region
+  # Creating the IAM roles needs more than PowerUserAccess; use the admin profile.
+  profile = var.aws_profile
+
+  default_tags {
+    tags = {
+      project   = "rocktalk"
+      managedby = "terraform"
+    }
+  }
+}
+
+data "aws_caller_identity" "current" {}
