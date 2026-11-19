@@ -1,11 +1,11 @@
 # Prompt: file GitHub issues to chase down every NGMDB surficial dataset
 
 > Paste everything below the line into a Claude Code session at the repo root.
-> The numbers below come from crawl run `724b9aa2-6c20-439c-b3cb-663d036c78c8` (2026-11-17, completed). `ngmdb/output.json` is an older April scrape and is superseded by it.
+> The numbers below come from crawl run `724b9aa2-6c20-439c-b3cb-663d036c78c8` (2026-11-17, completed). `rocktalk/output.json` is an older April scrape and is superseded by it.
 
 ---
 
-You are going to triage the datasets found by the latest NGMDB crawl and file a set of GitHub issues in `ankoure/USGS_NGMDB_Scrape_and_Parse`. The issues will drive the work of getting every dataset into a form where I can **run text queries over the geologic unit descriptions** and **merge datasets onto one common schema**.
+You are going to triage the datasets found by the latest NGMDB crawl and file a set of GitHub issues in `ankoure/RockTalk`. The issues will drive the work of getting every dataset into a form where I can **run text queries over the geologic unit descriptions** and **merge datasets onto one common schema**.
 
 You are filing issues, not implementing anything. Do not change code and do not commit.
 
@@ -26,13 +26,13 @@ Use **USGS GeMS** as the reference target. Its `DescriptionOfMapUnits` (DMU) tab
 ## Read these first
 
 - `docs/bbox_report_app_plan.md`, `docs/next_steps.md`
-- `ngmdb/schema.sql` (tables `ngmdb_item`, `page`, `link`, `metadata`, `filereference`, `dataset`)
-- `ngmdb/ngmdb/spiders/usgs_spider.py`, `ngmdb/ngmdb/parsers/ngmdb.py`, `ngmdb/ngmdb/pipelines.py` (`NgmdbDbPipeline`)
-- `ngmdb/resolve_links.py` and `ngmdb/ngmdb/resolvers/*`. Existing resolvers: `arcgis_rest`, `sciencebase`, `azgs`, `direct_file` (it already emits `.pdf`), `generic_html`, plus `handle` redirect-following. **There is no DOI following.**
-- `ngmdb/download_worker.py`. It currently skips service-level ArcGIS URLs ("layer enumeration not implemented").
-- `ngmdb/backfill_datasets.py`. It builds `dataset` rows by pivoting the `metadata` table, and requires a title.
-- `ngmdb/ingest_features.py`. v1 handles single-layer vector formats only; rasters are skipped and PDFs aren't touched.
-- `ngmdb/tag_unit_columns.py`. It guesses the unit column from `mapunit, unit_code, ptype, symbol, unit, unitname`.
+- `rocktalk/schema.sql` (tables `ngmdb_item`, `page`, `link`, `metadata`, `filereference`, `dataset`)
+- `rocktalk/rocktalk/spiders/usgs_spider.py`, `rocktalk/rocktalk/parsers/ngmdb.py`, `rocktalk/rocktalk/pipelines.py` (`NgmdbDbPipeline`)
+- `rocktalk/resolve_links.py` and `rocktalk/rocktalk/resolvers/*`. Existing resolvers: `arcgis_rest`, `sciencebase`, `azgs`, `direct_file` (it already emits `.pdf`), `generic_html`, plus `handle` redirect-following. **There is no DOI following.**
+- `rocktalk/download_worker.py`. It currently skips service-level ArcGIS URLs ("layer enumeration not implemented").
+- `rocktalk/backfill_datasets.py`. It builds `dataset` rows by pivoting the `metadata` table, and requires a title.
+- `rocktalk/ingest_features.py`. v1 handles single-layer vector formats only; rasters are skipped and PDFs aren't touched.
+- `rocktalk/tag_unit_columns.py`. It guesses the unit column from `mapunit, unit_code, ptype, symbol, unit, unitname`.
 
 ## The current state of the data (re-derive all of this)
 
@@ -148,7 +148,7 @@ These cut across sources. Each one needs: problem, proposed approach, the files 
    - Label it `bug` as well as `foundation`.
    - Include the root cause above and a fix sketch: find the `<strong>` whose text equals the label, then take the parent's text minus the label.
    - Also suggest having `backfill_datasets.py` fall back to `ngmdb_item` for title, publisher, series and scale.
-   - Re-parse note: the crawl ran with `HTTPCACHE_ENABLED` and `HTTPCACHE_EXPIRATION_SECS = 86400`, so a re-run within 24 hours of the crawl reads from `ngmdb/.scrapy/httpcache` without touching the network.
+   - Re-parse note: the crawl ran with `HTTPCACHE_ENABLED` and `HTTPCACHE_EXPIRATION_SECS = 86400`, so a re-run within 24 hours of the crawl reads from `rocktalk/.scrapy/httpcache` without touching the network.
    - **Check first:** if `SELECT count(*) FROM metadata` is non-zero, this has been fixed; skip the issue and say so.
 1. **Canonical unit-description schema and crosswalk registry.**
    - Propose a `map_unit` table aligned to the GeMS DMU, with these columns:
@@ -301,7 +301,7 @@ Include file sizes from HEAD requests.>
 <A–F> (<confirmed | hypothesis>): <one-line reason>
 
 ## Work
-- [ ] Resolver: <new `XResolver` in `ngmdb/ngmdb/resolvers/x.py` | extend `<existing>` | none needed>
+- [ ] Resolver: <new `XResolver` in `rocktalk/rocktalk/resolvers/x.py` | extend `<existing>` | none needed>
 - [ ] Download: <special handling, if any>
 - [ ] Geometry ingest: <format notes>
 - [ ] Descriptions: <where they live> → via #<foundational issue>

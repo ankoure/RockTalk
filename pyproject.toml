@@ -1,7 +1,7 @@
 [project]
-name = "usgs-ngmdb-scrape-and-parse"
+name = "rocktalk"
 version = "0.1.0"
-description = "Crawl USGS NGMDB fact pages, download linked GIS data, and serve bbox reports"
+description = "RockTalk: crawl USGS NGMDB fact pages, download linked GIS data, and serve bbox reports"
 requires-python = ">=3.12"
 dependencies = [
     # Scraper / pipeline
@@ -34,7 +34,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    # Notebooks (get_NGMDB_Publications.ipynb, ngmdb/ArizonaTest.ipynb)
+    # Notebooks (get_NGMDB_Publications.ipynb, rocktalk/ArizonaTest.ipynb)
     "ipykernel",
     "pandas",
     "pytest>=9.2.0",
@@ -43,8 +43,8 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-# Scripts import the Scrapy project as `ngmdb.*` from inside ngmdb/.
-pythonpath = ["ngmdb"]
+# Scripts import the Scrapy project as `rocktalk.*` from inside rocktalk/.
+pythonpath = ["rocktalk"]
 testpaths = ["tests"]
 
 [tool.uv]

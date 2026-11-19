@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from ngmdb.resolvers import nps_datastore
-from ngmdb.resolvers.nps_datastore import (
+from rocktalk.resolvers import nps_datastore
+from rocktalk.resolvers.nps_datastore import (
     NpsDataStoreResolver,
     NpsReferenceUnavailable,
     reference_id,

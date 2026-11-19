@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from ngmdb.parsers.mgs import parse_quadrangle_catalog, split_quads
-from ngmdb.resolvers.catalog import SeedRecord
-from ngmdb.resolvers.mgs import (
+from rocktalk.parsers.mgs import parse_quadrangle_catalog, split_quads
+from rocktalk.resolvers.catalog import SeedRecord
+from rocktalk.resolvers.mgs import (
     MGSQuadrangleCatalogResolver,
     match_seed,
     series_version_code,

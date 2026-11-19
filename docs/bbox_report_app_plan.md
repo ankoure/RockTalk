@@ -56,7 +56,7 @@ Two data stores, clear division of labor:
 
 ## Schema additions (Postgres)
 
-New migration file `ngmdb/migrations/002_dataset_catalog.sql`:
+New migration file `rocktalk/migrations/002_dataset_catalog.sql`:
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS btree_gist;
@@ -104,7 +104,7 @@ more than fast enough at ~2,305 rows.
 
 ## Ingester (new worker)
 
-`ngmdb/ingest_features.py` — one dataset per pass, re-runnable.
+`rocktalk/ingest_features.py` — one dataset per pass, re-runnable.
 
 1. Claim a `dataset` row with `status='pending'`.
 2. Look up the source FileReference(s) in S3 (from
@@ -148,7 +148,7 @@ When `unit_column` is set, the API can project that column as
 `unit_label` in query results and the report becomes legible
 ("Qal") instead of a raw attribute blob.
 
-## API service (`ngmdb/api/`)
+## API service (`rocktalk/api/`)
 
 Minimal FastAPI:
 

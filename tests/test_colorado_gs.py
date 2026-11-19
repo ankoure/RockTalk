@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from ngmdb.resolvers import colorado_gs as cgs
-from ngmdb.resolvers.colorado_gs import CgsPublicationUnavailable, CgsResolver, extract_downloads
+from rocktalk.resolvers import colorado_gs as cgs
+from rocktalk.resolvers.colorado_gs import CgsPublicationUnavailable, CgsResolver, extract_downloads
 
 FIXTURES = Path(__file__).parent / "fixtures" / "colorado_gs"
 BASE = "https://coloradogeologicalsurvey.org/publications"

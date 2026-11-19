@@ -35,7 +35,7 @@
 
 ## Iowa access
 
-`iro.uiowa.edu` (Ex Libris Esploro) answers **HTTP 403, `text/plain`, on every path, API included**, to the project's User-Agent (`ngmdb-research-crawler/0.1 …`). A generic client UA gets 200 on the same URLs. robots.txt only names specific AI and SEO bots; for `*` it sets `crawl-delay: 5` and disallows nothing. The block looks like a User-Agent filter at the host, not a robots policy.
+`iro.uiowa.edu` (Ex Libris Esploro) answers **HTTP 403, `text/plain`, on every path, API included**, to the project's User-Agent (`rocktalk-research-crawler/0.1 …`). A generic client UA gets 200 on the same URLs. robots.txt only names specific AI and SEO bots; for `*` it sets `crawl-delay: 5` and disallows nothing. The block looks like a User-Agent filter at the host, not a robots policy.
 
 The resolver uses the shared session (our UA), so these 19 records are recorded as `blocked` (HTTP 403). Changing that means changing our User-Agent, or asking UIowa Libraries to allow it. That's a project decision, so it isn't made here. The API shape was checked once by hand (fixture `tests/fixtures/esploro/iro_asset_9984438814902771.json`). The asset has one 34 MB map PDF; whether other assets carry GIS files is unknown.
 

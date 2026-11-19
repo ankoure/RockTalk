@@ -8,7 +8,7 @@
 .pytest_cache
 .ruff_cache
 .impeccable
-ngmdb/.scrapy
+rocktalk/.scrapy
 review
 data
 *.ipynb

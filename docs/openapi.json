@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "NGMDB bbox report",
+    "title": "RockTalk",
     "description": "Geologic map data from the USGS National Geologic Map Database and state\ngeological surveys: the map polygons in a bounding box, and full-text search\nover map unit descriptions.\n\nCoordinates are EPSG:4326 longitude/latitude in degrees, and geometries are\nGeoJSON. Every endpoint except `/healthz` needs an API key in the\n`X-API-Key` header.\n",
     "version": "0.1.0"
   },
@@ -1388,7 +1388,7 @@
     "securitySchemes": {
       "APIKeyHeader": {
         "type": "apiKey",
-        "description": "A key from `ngmdb/api_keys.py create`",
+        "description": "A key from `rocktalk/api_keys.py create`",
         "in": "header",
         "name": "X-API-Key"
       }

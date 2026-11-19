@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from ngmdb.resolvers import usgs_pubs
-from ngmdb.resolvers.base import FileCandidate
-from ngmdb.resolvers.usgs_pubs import (
+from rocktalk.resolvers import usgs_pubs
+from rocktalk.resolvers.base import FileCandidate
+from rocktalk.resolvers.usgs_pubs import (
     UsgsPubsNoFiles,
     UsgsPubsResolver,
     candidate_index_ids,

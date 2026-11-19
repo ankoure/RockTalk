@@ -13,9 +13,9 @@ from urllib.parse import urlencode
 
 import pytest
 
-from ngmdb.resolvers import azlibrary, dspace7
-from ngmdb.resolvers.azlibrary import AZLibraryItemUnavailable, AZLibraryResolver
-from ngmdb.resolvers.dspace7 import DSpace7Resolver, DSpaceItemUnavailable, parse_target
+from rocktalk.resolvers import azlibrary, dspace7
+from rocktalk.resolvers.azlibrary import AZLibraryItemUnavailable, AZLibraryResolver
+from rocktalk.resolvers.dspace7 import DSpace7Resolver, DSpaceItemUnavailable, parse_target
 
 FIXTURES = Path(__file__).parent / "fixtures"
 AZ_API = "https://repository.arizona.edu/server/api"

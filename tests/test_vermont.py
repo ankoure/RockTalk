@@ -12,8 +12,8 @@ from pathlib import Path
 import pytest
 
 from catalog_match import vermont as cat
-from ngmdb.resolvers import vermont
-from ngmdb.resolvers.vermont import NeedsCatalogMatch, VermontResolver
+from rocktalk.resolvers import vermont
+from rocktalk.resolvers.vermont import NeedsCatalogMatch, VermontResolver
 
 FIXTURES = Path(__file__).parent / "fixtures" / "vermont"
 OFR = "https://dec.vermont.gov/geological-survey/publications-gis/open-file-reports"

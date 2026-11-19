@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from ngmdb.parsers.igs import extract_igs_product
-from ngmdb.resolvers.igs import IdahoResolver, NoFreeDownloads
+from rocktalk.parsers.igs import extract_igs_product
+from rocktalk.resolvers.igs import IdahoResolver, NoFreeDownloads
 
 FIXTURES = Path(__file__).parent / "fixtures"
 BASE = "https://www.idahogeology.org"

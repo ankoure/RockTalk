@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from ngmdb.resolvers import nmbgmr
-from ngmdb.resolvers.nmbgmr import (
+from rocktalk.resolvers import nmbgmr
+from rocktalk.resolvers.nmbgmr import (
     NmbgmrNoDownloads,
     NmbgmrResolver,
     extract_downloads,

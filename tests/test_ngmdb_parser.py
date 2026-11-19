@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from ngmdb.parsers.ngmdb import extract_ngmdb_metadata
+from rocktalk.parsers.ngmdb import extract_ngmdb_metadata
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

@@ -15,9 +15,9 @@ import pytest
 import requests
 
 import download_worker
-from ngmdb import arcgis_export
-from ngmdb.resolvers import arcgis_item
-from ngmdb.resolvers.arcgis_item import (
+from rocktalk import arcgis_export
+from rocktalk.resolvers import arcgis_item
+from rocktalk.resolvers.arcgis_item import (
     ArcGISItemError,
     ArcGISItemResolver,
     candidates_for_item,
@@ -27,9 +27,9 @@ from ngmdb.resolvers.arcgis_item import (
     referenced_item_ids,
     slugify,
 )
-from ngmdb.resolvers.arcgis_rest import ArcGISRestResolver
-from ngmdb.resolvers.base import FollowUrl
-from ngmdb.triage import Unresolvable
+from rocktalk.resolvers.arcgis_rest import ArcGISRestResolver
+from rocktalk.resolvers.base import FollowUrl
+from rocktalk.triage import Unresolvable
 
 FIXTURES = Path(__file__).parent / "fixtures" / "arcgis"
 ITEMS = "https://www.arcgis.com/sharing/rest/content/items"

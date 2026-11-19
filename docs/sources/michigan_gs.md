@@ -10,7 +10,7 @@
 - Both TouchNet store URLs returned **HTTP 500** to GET and HEAD.
 - `wmich.edu/geologysurvey` redirects to the `mgs.wmich.edu` homepage. `generic_html` would have attached its outreach flyer PDF to St. Joseph County.
 
-Curated links are in `ngmdb/curated_links/michigan_gs.csv`, with evidence for each row. Apply them with `add_curated_links.py` before running `resolve_links.py`.
+Curated links are in `rocktalk/curated_links/michigan_gs.csv`, with evidence for each row. Apply them with `add_curated_links.py` before running `resolve_links.py`.
 
 ## Per-record outcome
 | NGMDB id | Record | Series | Files / status |

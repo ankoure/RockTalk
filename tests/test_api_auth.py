@@ -1,6 +1,6 @@
-"""API-key auth (ngmdb/api/auth.py).
+"""API-key auth (rocktalk/api/auth.py).
 
-main.py can't be imported here (it needs a DB and S3 at import, and `ngmdb`
+main.py can't be imported here (it needs a DB and S3 at import, and `rocktalk`
 resolves to the Scrapy package on the test path), so these tests wire
 require_api_key into a small app the same way main.py does: data routes on a
 router that depends on it, the key store in app.state.api_keys.
@@ -66,8 +66,8 @@ def test_known_key_is_cached():
 def test_unknown_key_is_cached_too():
     table = FakeTable({})
     keys = ApiKeys(table, clock=FakeClock())
-    assert keys.name_for("ngm_nope") is None
-    assert keys.name_for("ngm_nope") is None
+    assert keys.name_for("rt_nope") is None
+    assert keys.name_for("rt_nope") is None
     assert table.lookups == 1
 
 
@@ -87,7 +87,7 @@ def test_cache_is_bounded():
     table = FakeTable({})
     keys = ApiKeys(table, max_entries=3, clock=FakeClock())
     for i in range(10):
-        keys.name_for(f"ngm_bad{i}")
+        keys.name_for(f"rt_bad{i}")
     assert len(keys._cache) <= 3
 
 
@@ -122,7 +122,7 @@ def test_missing_key_is_401(client):
 
 
 def test_wrong_key_is_401(client):
-    r = client.get("/data", headers={API_KEY_HEADER: "ngm_wrong"})
+    r = client.get("/data", headers={API_KEY_HEADER: "rt_wrong"})
     assert r.status_code == 401
     assert r.json()["detail"] == "invalid or revoked API key"
 

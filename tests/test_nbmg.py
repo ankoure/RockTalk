@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from ngmdb.resolvers import nbmg
-from ngmdb.resolvers.nbmg import (
+from rocktalk.resolvers import nbmg
+from rocktalk.resolvers.nbmg import (
     NbmgPaywalled,
     NbmgResolver,
     parse_product_code,
