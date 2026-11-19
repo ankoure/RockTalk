@@ -361,3 +361,13 @@ def test_archive_refs_and_member_locator():
     assert X.write_map_units(conn, "ds", "fr", [row], member="PDFs/VG2017-6_Map.pdf") == 1
     loc = json.loads(conn.params[-1]["loc"])
     assert (loc["filereference_id"], loc["member"], loc["page"]) == ("fr", "PDFs/VG2017-6_Map.pdf", 1)
+
+
+def test_codes_from_attrs_matches_the_unit_column_case_insensitively():
+    # Londonderry: tagged 'LithCode', stored 'LITHCODE'. A miss here ran
+    # the extractor without a code list and accepted unverified codes.
+    attrs = [{"LITHCODE": "Qt", "DESCRIPTIO": "Till"}, {"LITHCODE": " Qtt "},
+             {"LITHCODE": ""}, {"OTHER": "x"}]
+    codes = X.codes_from_attrs(attrs, "LithCode")
+    assert sorted(codes.raw) == ["Qt", "Qtt"]
+    assert X.codes_from_attrs([{"OTHER": "x"}], "LithCode") is None
