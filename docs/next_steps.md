@@ -73,7 +73,7 @@ All 69 FGS records have downloaded files via `match_fgs_catalog.py`. Only Map Se
   ```
 - [ ] `download_worker.py`, then `ingest_features.py`. Expect schema family `fgs`, 37 features and 37 `attribute` units. Those units carry the code, name, age and the LITHOLOGY rock list (as `geomaterial`), and no description.
 - [ ] `uv run python rocktalk/extract_fgs_ofr80.py` (use `--dry-run` first). It writes 37 `pdf_text` rows from Open-File Report 80, the map's companion text. Then run `harmonize_units.py run`.
-- [ ] Coverage counts these descriptions only after migration 018 (#41) lets described rows win `map_unit_best`. Until then the undescribed `attribute` rows rank first. With 018 applied, a local dry run gives 37/37 codes described.
+- [ ] Coverage counts these descriptions only where `map_unit_best` puts described rows first (migration 018, #41). Otherwise the undescribed `attribute` rows rank first. The live DB already has that ordering: on 2026-11-19, 37/37 codes were matched and described.
 
 ### Known risks in the ingester that will surface here
 
