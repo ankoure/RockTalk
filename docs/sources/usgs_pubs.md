@@ -143,7 +143,7 @@ Other things the run did:
 - the PDF step wrote 2,215 `pdf_text` rows for 76 datasets; low-confidence rows went to the main checkout's `review/pdf_dmu_queue.csv`.
 
 The record targets are met: every record has a file or a status, and 91% have a file. The description target (≥ 90%) is not met. 87 datasets are still under 90% described:
-- **39 got nothing from the PDF step.** It ran with `--no-ocr`, and the older sheets are scans. Next: `uv run --with ocrmypdf python rocktalk/extract_pdf_dmu.py --needs-descriptions --publisher "U.S. Geological Survey"`. Tesseract is installed; `--with` puts the ocrmypdf CLI on PATH. Expect hours: up to 13 sheets per dataset, some over 200 MB.
+- **39 got nothing from the PDF step.** It ran with `--no-ocr`, and the older sheets are scans. Next: `uv run --group ocr python rocktalk/extract_pdf_dmu.py --needs-descriptions --publisher "U.S. Geological Survey" --shard K/N`, one worker per K. Tesseract is installed; the `ocr` group puts the ocrmypdf CLI on PATH. Expect hours: up to 13 sheets per dataset, some over 200 MB.
 - **48 are partly described.** Their codes join, but the extractor didn't anchor every entry. These go to review.
 - **21 ingested datasets still have no unit column.** 3 are ambiguous (`UNIT` vs `SYMBOL`); the rest use column names no rule knows yet (`GEO`, `LABEL`, `PTYPE24K`, `UNIT_ABBREV`, `Map_Units`). That's for the #114 tagger, not this PR.
 
@@ -162,6 +162,6 @@ psql "$CONNECTION_STRING" -c "UPDATE dataset SET status='pending', attempts=0
   WHERE publisher='U.S. Geological Survey' AND status IN ('skipped','failed')"
 uv run python rocktalk/ingest_features.py --publisher "U.S. Geological Survey"
 # unit columns: the #114 tagger (its auto pass was applied to USGS datasets only)
-uv run python rocktalk/extract_pdf_dmu.py --needs-descriptions --publisher "U.S. Geological Survey" \
-    [--no-ocr]   # needs ocrmypdf otherwise
+uv run --group ocr python rocktalk/extract_pdf_dmu.py --needs-descriptions \
+    --publisher "U.S. Geological Survey" [--shard K/N] [--no-ocr]
 ```
