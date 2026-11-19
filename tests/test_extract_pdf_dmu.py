@@ -239,6 +239,210 @@ def test_rank_sibling_docs():
 
 
 # --------------------------------------------------------------------------
+# NBMG pamphlets (#35): two columns, bold "code name (age)" heads
+# --------------------------------------------------------------------------
+
+def _bold_head(page, x, y, code, name, body, size=10):
+    """`code` and `name` in bold on one baseline, then regular body lines."""
+    page.insert_text((x, y), code, fontsize=size, fontname="hebo")
+    page.insert_text((x + 32, y), name, fontsize=size, fontname="hebo")
+    for i, ln in enumerate(body, 1):
+        page.insert_text((x, y + i * size * 1.15), ln, fontsize=size, fontname="helv")
+
+
+def _nbmg_pamphlet(tmp_path) -> Path:
+    doc = pymupdf.open()
+    p1 = doc.new_page(width=612, height=792)
+    # Left column: introduction (citing Tapf), then the DMU heading near the foot.
+    for i in range(5):
+        p1.insert_text((58, 80 + i * 12), "Regional setting of the quadrangle and earlier mapping.",
+                       fontsize=10, fontname="helv")
+    p1.insert_text((58, 150), "Basalt lava flows (Tapf) cap the range.", fontsize=10, fontname="helv")
+    p1.insert_text((58, 585), "DESCRIPTION OF MAP UNITS", fontsize=12, fontname="hebo")
+    _bold_head(p1, 58, 620, "Qy", "Youngest alluvium (upper Holocene)",
+               [LOREM[:55], LOREM[55:]])
+    # Right column: above the heading on the page, but after it in reading order.
+    # A bold head wrapping under its code (hanging indent).
+    _bold_head(p1, 315, 60, "Qls", "Landslide and debris-flow", [])
+    p1.insert_text((315, 71.5), "deposits (Holocene)", fontsize=10, fontname="hebo")
+    p1.insert_text((315, 83), "Coarse unconsolidated debris shed from steep slopes.",
+                   fontsize=10, fontname="helv")
+    # Bold head and regular description on one line.
+    p1.insert_text((315, 120), "Qc", fontsize=10, fontname="hebo")
+    p1.insert_text((347, 120), "Colluvium (Holocene)", fontsize=10, fontname="hebo")
+    w = pymupdf.get_text_length("Colluvium (Holocene)", fontname="hebo", fontsize=10)
+    p1.insert_text((347 + w + 3, 120), "Poorly sorted silt, sand,", fontsize=10, fontname="helv")
+    p1.insert_text((315, 131.5), "and gravel mantling the steep slopes below cliffs.",
+                   fontsize=10, fontname="helv")
+    # Prose that starts with a code-like word, in regular weight: not a head.
+    p1.insert_text((315, 170), "Ely", fontsize=10, fontname="helv")
+    p1.insert_text((340, 170), "Limestone is commonly fractured and locally veined",
+                   fontsize=10, fontname="helv")
+    p1.insert_text((315, 181.5), "by white calcite because it is close to the fault.",
+                   fontsize=10, fontname="helv")
+    # A word-like code ("Tapf" fails the prefix-code test) on one line with its
+    # name: accepted because the text cites it in parentheses.
+    p1.insert_text((315, 220), "Tapf Lava flows (Miocene)", fontsize=10, fontname="hebo")
+    p1.insert_text((315, 231.5), "Dark gray olivine basalt flows and flow breccia.",
+                   fontsize=10, fontname="helv")
+    _bold_head(p1, 315, 270, "Tb", "Basalt (Miocene)",
+               ["Black vesicular basalt in thin flows on the mesa rims."])
+    p2 = doc.new_page(width=612, height=792)
+    p2.insert_text((58, 80), "REFERENCES", fontsize=12, fontname="hebo")
+    _bold_head(p2, 58, 120, "Qz", "Not a unit (Holocene)", [LOREM[:55]])
+    out = tmp_path / "pamphlet.pdf"
+    doc.save(out)
+    return out
+
+
+def test_nbmg_pamphlet_bold_heads(tmp_path):
+    rows, _ = X.extract_file(_nbmg_pamphlet(tmp_path), None, allow_ocr=False)
+    got = {r.unit_code_norm: r for r in rows}
+    # Qls/Qc/Tapf/Tb sit above the heading on its page but follow it in
+    # reading order; Ely is prose; Qz is after REFERENCES.
+    assert [r.unit_code_norm for r in rows] == ["Qy", "Qls", "Qc", "Tapf", "Tb"]
+    assert got["Qy"].name == "Youngest alluvium (upper Holocene)"
+    assert got["Qy"].age_text == "upper Holocene"
+    assert got["Qy"].description.startswith("Unconsolidated to loosely")
+    assert got["Qls"].name == "Landslide and debris-flow deposits (Holocene)"
+    assert got["Qls"].description.startswith("Coarse unconsolidated")
+    assert got["Qc"].name == "Colluvium (Holocene)"
+    assert got["Qc"].description.startswith("Poorly sorted silt, sand, and gravel")
+    assert got["Tapf"].name == "Lava flows (Miocene)"
+    assert all(r.page == 1 and len(r.bbox) == 4 for r in rows)
+
+
+def test_report_without_dmu_heading_gives_nothing_in_archetype_c(tmp_path):
+    # NBMG Bulletin 92: a 145-page report with no DMU section. Without a code
+    # list its index and references must not become units.
+    doc = pymupdf.open()
+    p1 = doc.new_page(width=612, height=792)
+    for i, (code, name) in enumerate([("Qy", "Youngest alluvium (Holocene)"),
+                                      ("Qc", "Colluvium (Holocene)"),
+                                      ("Tb", "Basalt (Miocene)")]):
+        _bold_head(p1, 58, 100 + i * 60, code, name, [LOREM[:55], LOREM[55:]])
+    doc.new_page(width=612, height=792).insert_text((58, 80), "Index of mines", fontsize=10)
+    path = tmp_path / "report.pdf"
+    doc.save(path)
+    assert X.extract_file(path, None, allow_ocr=False)[0] == []
+    codes = X.CodeSet({"Qy": None, "Qc": None, "Tb": None})
+    assert {r.unit_code_norm for r in X.extract_file(path, codes, allow_ocr=False)[0]} == \
+        {"Qy", "Qc", "Tb"}
+
+
+def test_geoage_private_use_and_control_codes():
+    # PUA offset of the keyboard "_" (NBMG M184) and NBMG's subset codes.
+    for text in ("mu", "mu", "\x1fmu"):
+        assert X._span_text({"text": text, "font": "FGDCGeoAge"}, X.GEOAGE_GLYPHS) == "Cmu"
+    assert X._span_text({"text": "\x1ee", "font": "FGDCGeoAge"}, X.GEOAGE_GLYPHS) == "IPe"
+    assert X._span_text({"text": "", "font": "FGDCGeoAge"}, X.GEOAGE_GLYPHS) == "TR"
+
+
+@pytest.mark.parametrize("name,age", [
+    ("Youngest alluvium (upper Holocene)", "upper Holocene"),
+    ("Metaconglomerate and metaquartzite (Neoproterozoic?)", "Neoproterozoic?"),
+    ("Kaibab Limestone (Permian)", "Permian"),
+    ("Older conglomerate (unit 2)", None),
+    ("Alluvium", None),
+])
+def test_age_from_name(name, age):
+    assert X.age_from_name(name) == age
+
+
+def test_cited_codes():
+    rows = [X.Row(0, 0, t, (0, 0, 100, 10), 10, False, False) for t in (
+        "basalt lava flows", "(Tapf) and the tuff (units Tac and Taci); Ely Limestone (IPe),",
+        "see (fig. 3) and (Holocene) and (Smith, 1990) and (McCoy)")]
+    assert X.cited_codes(rows) == {"Tapf", "Tac", "Taci", "IPe"}
+
+
+@pytest.mark.parametrize("text,code", [
+    ("Qal", "Qal"), ("and", None), ("the", None), ("METHODS", None), ("McCoy", None),
+    ("Qbl Lake", None), ("Qc r", "Qcr"),
+])
+def test_is_code_like_archetype_c(text, code):
+    assert X._is_code_like(text, None) == code
+
+
+def test_needs_ocr_majority_of_pages(tmp_path):
+    def pdf(words_per_page):
+        doc = pymupdf.open()
+        for n in words_per_page:
+            page = doc.new_page()
+            for i in range(0, n, 10):
+                page.insert_text((50, 50 + i), " ".join(["word"] * min(10, n - i)), fontsize=8)
+        out = tmp_path / f"{'_'.join(map(str, words_per_page))}.pdf"
+        doc.save(out)
+        return out
+    # A pamphlet with a figure page keeps its text layer.
+    assert not X.needs_ocr(pdf([300, 20, 300]))
+    assert X.needs_ocr(pdf([0, 0, 300]))
+    assert X.needs_ocr(pdf([0]))
+
+
+def test_ocr_dpi_caps_pixels():
+    assert X._ocr_dpi(612, 792) == X.OCR_DPI
+    dpi = X._ocr_dpi(4176, 3010)            # NBMG M77 plate, 58 x 42 in.
+    assert dpi < X.OCR_DPI and (4176 / 72 * dpi) * (3010 / 72 * dpi) <= X.OCR_MAX_PIXELS
+
+
+@pytest.mark.skipif(not __import__("shutil").which("tesseract"), reason="tesseract not installed")
+def test_tesseract_fallback_without_ocrmypdf(tmp_path, monkeypatch):
+    src = pymupdf.open()
+    page = src.new_page(width=612, height=200)
+    page.insert_text((40, 100), "Qal Alluvium and gravel", fontsize=28)
+    scan = pymupdf.open()
+    scan.new_page(width=612, height=200).insert_image(
+        pymupdf.Rect(0, 0, 612, 200), pixmap=page.get_pixmap(dpi=200))
+    path = tmp_path / "scan.pdf"
+    scan.save(path)
+    assert X.needs_ocr(path)
+    real_which = X.shutil.which
+    monkeypatch.setattr(X.shutil, "which", lambda n: None if n == "ocrmypdf" else real_which(n))
+    out = X.ocr_to_pdf(path, tmp_path)
+    with pymupdf.open(out) as doc:
+        # Points, not pixels (Tesseract rounds to whole pixels).
+        assert doc[0].rect.width == pytest.approx(612, abs=1)
+        assert doc[0].rect.height == pytest.approx(200, abs=1)
+        words = [w[4] for w in doc[0].get_text("words")]
+    assert "Alluvium" in words
+
+
+def test_archive_docs_and_ranking():
+    zip_ref = {"id": 7, "url": "https://data.nbmg.unr.edu/public/freedownloads/m/m188.zip",
+               "storage_key": "k/m188.zip", "file_type": "zip", "anchor_text": "Publication"}
+    docs = X.archive_docs(zip_ref, ["m188_plate.pdf", "m188_text.pdf", "readme.txt",
+                                    "gis_unz/inner.pdf", "figs/"])
+    assert [d["member"] for d in docs] == ["m188_plate.pdf", "m188_text.pdf"]
+    ranked = X.rank_sibling_docs(docs + [
+        {"id": 8, "url": "https://x/sheet.pdf", "storage_key": "k/sheet.pdf", "anchor_text": "Map"}])
+    assert [d.get("member") or d["id"] for d in ranked] == ["m188_plate.pdf", "m188_text.pdf", 8]
+    # The zip itself is not a document.
+    assert X.rank_sibling_docs([zip_ref]) == []
+
+
+def test_zip_name_falls_back_to_unique_file_name(tmp_path):
+    import zipfile
+    path = tmp_path / "a.zip"
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("top/m188_text.pdf", b"%PDF")
+    with zipfile.ZipFile(path) as zf:
+        assert X._zip_name(zf, "top/m188_text.pdf") == "top/m188_text.pdf"
+        assert X._zip_name(zf, "m188_text.pdf") == "top/m188_text.pdf"
+        with pytest.raises(KeyError):
+            X._zip_name(zf, "other.pdf")
+
+
+def test_source_locator_names_zip_member():
+    r = X.UnitRow("Qy", "Qy", "Youngest alluvium", "Holocene", "Silt.", 9, [1, 2, 3, 4],
+                  0.72, "baseline", False)
+    assert X.source_locator("abc", r, "m188_text.pdf") == {
+        "filereference_id": "abc", "member": "m188_text.pdf", "page": 9, "bbox": [1, 2, 3, 4],
+        "match_method": "baseline", "verified": False}
+    assert "member" not in X.source_locator("abc", r)
+
+
+# --------------------------------------------------------------------------
 # Acceptance checks against the issue's test PDFs (opt-in)
 # --------------------------------------------------------------------------
 
