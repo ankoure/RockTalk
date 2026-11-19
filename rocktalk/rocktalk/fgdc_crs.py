@@ -285,15 +285,11 @@ def fgdc_crs(text):
     return crs_from_fgdc_params(text)
 
 
-def find_metadata_crs(root, roots=()):
-    """Scan directories (or a file's directory) for FGDC metadata naming a CRS.
-
-    `roots` adds more places to look (metadata files downloaded on their
-    own, next to the archive). Returns ``(CRS, file name)`` when every file
-    that states a CRS agrees, else ``(None, None)``.
-    """
+def metadata_crs_candidates(*roots):
+    """{wkt: (CRS, [file names])} for every FGDC metadata file under `roots`
+    (directories, or a file's directory) that states a CRS."""
     found = {}
-    for r in (root, *roots):
+    for r in roots:
         r = Path(r)
         base = r if r.is_dir() else r.parent
         for path in sorted(base.rglob("*")):
@@ -308,7 +304,36 @@ def find_metadata_crs(root, roots=()):
                 continue
             crs = fgdc_crs(text)
             if crs is not None:
-                found.setdefault(crs.to_wkt(), (crs, path.name))
+                found.setdefault(crs.to_wkt(), (crs, []))[1].append(path.name)
+    return found
+
+
+def pick_metadata_crs(found, layer_name=None):
+    """(CRS, file name) from metadata_crs_candidates(): the one CRS they
+    all state, or, when they disagree, the one CRS whose metadata file is
+    named after the layer (lakemead_interpmeta.txt for lakemead_interp).
+    (None, None) otherwise."""
     if len(found) == 1:
-        return next(iter(found.values()))
+        crs, names = next(iter(found.values()))
+        return crs, names[0]
+    stem = re.sub(r"[^a-z0-9]", "", (layer_name or "").lower())
+    if len(stem) >= 4:
+        named = [(crs, n) for crs, names in found.values() for n in names
+                 if re.sub(r"[^a-z0-9]", "", n.lower()).startswith(stem)]
+        if len({c.to_wkt() for c, _ in named}) == 1:
+            return named[0]
     return None, None
+
+
+def find_metadata_crs(root, roots=(), layer_name=None):
+    """Scan directories (or a file's directory) for FGDC metadata naming a CRS.
+
+    The metadata inside `root` (the archive) decides when it states a CRS;
+    `roots` (metadata files the publication lists on their own) are only
+    read when it doesn't. Returns ``(CRS, file name)``, or ``(None, None)``
+    when nothing states a CRS or the files disagree (see pick_metadata_crs).
+    """
+    found = metadata_crs_candidates(root)
+    if not found and roots:
+        found = metadata_crs_candidates(*roots)
+    return pick_metadata_crs(found, layer_name)
