@@ -362,6 +362,24 @@ FAMILIES: tuple[Family, ...] = (
             "geomaterial": ("Composition", "Compositio", "Genesis"),
         },
     ),
+    # Illinois SGS Geologic Map Data Model (GMDM, 2009): an Access personal
+    # geodatabase (<pub>.mdb) with Geo_Unit_Py polygons and the map legend as
+    # Geo_Unit_Legend_Tb. GUMatDesc is the lithology, GUInterp the
+    # interpretation; both are part of the sheet's unit description (#23).
+    Family(
+        name="isgs_gmdm",
+        requires=(named("geo_unit_py"), named("geo_unit_legend_tb")),
+        polygon=named("geo_unit_py"),
+        unit_table=named("geo_unit_legend_tb"),
+        description_source="lookup_table",
+        columns={
+            "unit_code": "GUAbbrev",
+            "name": "GUName",
+            "age_text": "GUAge",
+            "description": ("GUMatDesc", "GUInterp"),
+        },
+        unit_column="GUAbbrev",
+    ),
     # Montana BMG "legacy" bundles (#26): <quad>_legacy.gdb plus a Shapefile/
     # export, MapUnitPolys carrying unit text as attributes. The shapefile
     # cuts the gdb's names to 10 characters (MapUnitName -> MapUnitNam,
