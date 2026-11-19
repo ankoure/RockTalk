@@ -26,11 +26,11 @@ Montezuma, which says "Digital ZIP download" but has no button) raise
 
 from urllib.parse import urljoin, urlparse
 
-import requests
 from bs4 import BeautifulSoup
 
 from rocktalk.resolvers.base import FileCandidate, Resolver
 from rocktalk.resolvers.direct_file import _extension_for
+from rocktalk.resolvers.http import session
 
 
 _TIMEOUT = (10, 60)
@@ -92,7 +92,7 @@ class CgsResolver(Resolver):
         return is_publication_page(url) or is_cgs_doi(url)
 
     def resolve(self, url: str):
-        r = requests.get(url, timeout=_TIMEOUT, stream=True, allow_redirects=True)
+        r = session().get(url, timeout=_TIMEOUT, stream=True, allow_redirects=True)
         r.raise_for_status()
         final = r.url
         body = r.raw.read(_MAX_BYTES, decode_content=True)

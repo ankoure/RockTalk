@@ -1,0 +1,6 @@
+OBJECTID,GEOLOGICUNITNAME,GEOLOGICUNITCODE,LITHOLOGY,GEOLOGICHISTORY
+1,Anastasia Formation,Qa,"Limestone, coquina, sand",PLEISTOCENE
+2,Alluvium,Qal,"Sand, clay, organics",PLEISTOCENE/HOLOCENE
+10,Avon Park Formation,Tap,"Limestone, dolostone",EOCENE
+18,"Hawthorn Group, Coosawhatchie Frm, Charlton Member",Thcc,"Clay, sand, limestone",MIOCENE
+28,Shelly sediments of Plio-Pleistocene age,TQsu,"Shells, sand, clay",PLIOCENE/PLEISTOCENE
