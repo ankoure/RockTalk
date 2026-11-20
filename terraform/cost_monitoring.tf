@@ -138,3 +138,45 @@ resource "aws_ce_anomaly_subscription" "project" {
 
   depends_on = [aws_sns_topic_policy.cost_alerts]
 }
+
+# S3 data transfer to the internet, per day. Pipeline scripts run on a
+# workstation, outside AWS, so every object they read from the bucket is
+# internet egress at $0.09/GB. Re-reads without a cache made it 4.5 GB on
+# 2026-11-17, 174 GB on 11-18 and 552 GB on 11-19, unseen because the
+# bucket wasn't tagged yet. This counts our tagged bucket only; it fires a few
+# hours after the fact (Budgets refresh several times a day), so it is a
+# backstop for whatever the workstation's own limits miss, not a brake.
+resource "aws_budgets_budget" "s3_egress_daily" {
+  name         = "${local.project}-s3-egress-daily"
+  budget_type  = "USAGE"
+  limit_amount = var.s3_egress_daily_alert_gb
+  limit_unit   = "GB"
+  time_unit    = "DAILY"
+
+  cost_filter {
+    name   = "Service"
+    values = ["Amazon Simple Storage Service"]
+  }
+
+  cost_filter {
+    # us-east-1's S3-to-internet usage type has no region prefix.
+    name   = "UsageType"
+    values = ["DataTransfer-Out-Bytes"]
+  }
+
+  cost_filter {
+    name   = "TagKeyValue"
+    values = [format("user:project$%s", local.project)]
+  }
+
+  # Daily budgets have no forecast; alert on what was actually transferred.
+  notification {
+    comparison_operator       = "GREATER_THAN"
+    threshold                 = 100
+    threshold_type            = "PERCENTAGE"
+    notification_type         = "ACTUAL"
+    subscriber_sns_topic_arns = [aws_sns_topic.cost_alerts.arn]
+  }
+
+  depends_on = [aws_sns_topic_policy.cost_alerts]
+}
