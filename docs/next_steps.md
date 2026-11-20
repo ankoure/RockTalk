@@ -82,6 +82,7 @@ All 69 FGS records have downloaded files via `match_fgs_catalog.py`. Only Map Se
 - [ ] `uv run python rocktalk/tag_unit_columns.py --dry-run --csv outcomes.csv` (auto / ambiguous / rejected / none counts, per publisher; writes nothing)
 - [ ] `uv run python rocktalk/tag_unit_columns.py` (auto pass)
 - [ ] `uv run python rocktalk/tag_unit_columns.py --review` for ambiguous and rejected rows
+- [ ] Re-run the tagger after `extract_pdf_dmu.py` (#6) and other description extractors. When a dataset has `map_unit` rows, the tagger picks the column whose codes they document, whatever its name (#114). So new PDF rows can settle datasets that were ambiguous or had no candidate column
 - [ ] Spot-check: pick 5 datasets, confirm `unit_column` value is actually the map unit label
 - [ ] Kansas GS (#32): once the DASC historical county geology datasets are ingested and tagged (`Areal_Geol`/`Areal_Geog`), run `uv run python rocktalk/kgs_legend.py --all`. It reads the KGS sheet legends into `map_unit`. Run order and results: `docs/sources/kansas_gs.md`
 
