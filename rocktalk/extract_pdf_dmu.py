@@ -2263,6 +2263,14 @@ def _table_header(r: Row, rows: list[Row]) -> bool:
     return len(cells) >= 2
 
 
+# Dot leaders: a table-of-contents line ("DESCRIPTION OF MAP UNITS.......61"),
+# not the heading. UGS M-242's contents line opens a "section" over the whole
+# report, which holds more paragraphs than the DMU itself. A contents line
+# still ends a section: a map sheet's DMU, then the pamphlet's contents
+# ("References cited .....", USGS I-2627).
+_TOC_LEADER_RE = re.compile(r"\.{4,}|(?:\.\s){4,}|…{2,}")
+
+
 def _end_heading(r: Row, rows: list[Row]) -> bool:
     """A References heading: capitalised and short, not a line of prose that
     starts with the word ("references cited therein", UGS M-254), nor a
@@ -2290,7 +2298,8 @@ def _gate_to_dmu(entries: list[Entry], rows: list[Row], npages: int,
     if npages <= 1:
         return entries
     starts = [i for i, r in enumerate(rows) if DMU_HEADING_RE.match(r.text.strip())
-              and r.text.strip().upper().startswith("DESCRIPTION")]
+              and r.text.strip().upper().startswith("DESCRIPTION")
+              and not _TOC_LEADER_RE.search(r.text)]
     if not starts:
         return [] if required and npages > MAX_PAGES_C_WITHOUT_DMU_HEADING else entries
     order = {id(r): i for i, r in enumerate(rows)}
