@@ -125,3 +125,33 @@ variable "s3_egress_daily_alert_gb" {
   default     = "25"
   description = "Alert when the data bucket sends more than this many GB to the internet in one UTC day (cost_monitoring.tf). 25 GB is about $2.25."
 }
+
+variable "batch_instance_type" {
+  type        = string
+  default     = "m7g.4xlarge"
+  description = "The batch runner (batch_runner.tf): 16 vCPU and 64 GB for parallel ingest shards and tile builds (tippecanoe peaked at 19.5 GB). About $0.65 an hour, only while a job runs."
+}
+
+variable "batch_root_volume_gb" {
+  type        = number
+  default     = 100
+  description = "The batch runner's disk: its S3 cache (40 GB), expanded archives and tile scratch. $8 a month, stopped or not."
+}
+
+variable "batch_idle_minutes" {
+  type        = number
+  default     = 20
+  description = "The batch runner powers itself off after this long without a job."
+}
+
+variable "uv_version" {
+  type        = string
+  default     = "0.13.1"
+  description = "uv release the batch runner installs; the one uv.lock is written by (as in the Dockerfile)."
+}
+
+variable "extra_batch_env" {
+  type        = map(string)
+  default     = {}
+  description = "More settings for batch jobs' .env, e.g. { MAX_DOWNLOAD_BYTES = \"8000000000\" }."
+}

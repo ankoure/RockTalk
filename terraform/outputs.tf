@@ -31,3 +31,13 @@ output "cost_alerts_topic_arn" {
   value       = aws_sns_topic.cost_alerts.arn
   description = "SNS topic the cost budget and anomaly alerts publish to. `aws sns publish` a test message to check the email arrives."
 }
+
+output "batch_instance_id" {
+  value       = aws_instance.batch.id
+  description = "The batch runner (rocktalk/batch_run.py finds it by tag). Shell: aws ssm start-session --target <this>"
+}
+
+output "batch_public_ip" {
+  value       = aws_eip.batch.public_ip
+  description = "The batch runner's Elastic IP. Allow it (/32) in the Crunchy Bridge firewall, as for the API box."
+}

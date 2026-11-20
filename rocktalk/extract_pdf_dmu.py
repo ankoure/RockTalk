@@ -4024,6 +4024,35 @@ def archive_refs(refs: list[dict]) -> list[dict]:
     return [r for r in refs if _ref_ext(r) == ".zip"]
 
 
+def is_pdf_member(entry) -> bool:
+    """Whether a zip member (an s3_cache.ZipEntry) is a PDF worth reading."""
+    if entry.filename.endswith("/") or not entry.filename.lower().endswith(".pdf"):
+        return False
+    if entry.file_size > MAX_MEMBER_BYTES:
+        log.info("skipping zip member %s: %d bytes", entry.filename, entry.file_size)
+        return False
+    return True
+
+
+def zip_pdfs(s3, bucket: str, ref: dict, out: Path):
+    """(member name, local path) of the PDFs in a dataset's zip, read out of it
+    with Range requests (s3_cache.zip_members), not by downloading the whole
+    archive: a GIS zip can be gigabytes of rasters around one pamphlet. A zip
+    that can't be read ends the iteration with a warning; the rest of the
+    dataset's files are still tried."""
+    members = s3_cache.zip_members(s3, bucket, ref["storage_key"], out, select=is_pdf_member,
+                                   name=lambda e: f"member_{e.index}.pdf")
+    while True:
+        try:
+            entry, path = next(members)
+        except StopIteration:
+            return
+        except Exception as e:
+            log.warning("ref %s: cannot read zip: %s", ref["id"], e)
+            return
+        yield entry.filename, path
+
+
 def pdf_members(zip_path: Path, out_dir: Path) -> list[tuple[str, Path]]:
     """Extract the PDF members of a zip as (member name, local path).
 
@@ -4289,16 +4318,9 @@ def run_dataset(dataset_id: str, *, review_csv: Path, allow_ocr: bool = True, ll
                                                work / f"doc_{i}{_ref_ext(ref)}")
                 yield ref, local, None
             for i, ref in enumerate(archives):
-                local = s3_cache.download_file(s3, bucket, ref["storage_key"],
-                                               work / f"archive_{i}.zip")
                 out = work / f"archive_{i}"
                 out.mkdir()
-                try:
-                    members = pdf_members(local, out)
-                except Exception as e:
-                    log.warning("ref %s: cannot read zip: %s", ref["id"], e)
-                    continue
-                for member, path in members:
+                for member, path in zip_pdfs(s3, bucket, ref, out):
                     yield ref, path, member
 
         tried, best, ocr_skipped = [], None, False
