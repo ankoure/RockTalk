@@ -527,7 +527,9 @@ def assign_codes(entries: list[Entry], codes: CodeSet) -> None:
     """Match entries to feature codes one to one, best pairs first. A pair
     scores by the box label's OCR distance to the code, or by the name's
     abbreviation (a weaker signal), relative to the code's allowance;
-    scores above 1 never match."""
+    scores above 1 never match. A code printed again in the text (read at
+    300 dpi) counts for more than the box label: Mount Ellen's ``Pld`` and
+    ``Pid`` boxes both OCR as ``Pid``, the text says which is which."""
     cands = []
     for i, e in enumerate(entries):
         labels = [l for l in (_LABEL_JUNK_RE.sub("", x) for x in e.labels) if l]
@@ -535,6 +537,8 @@ def assign_codes(entries: list[Entry], codes: CodeSet) -> None:
         for norm in codes.by_norm:
             allow = _allowance(norm)
             r_ocr = min((ocr_distance(l, norm) / allow for l in labels), default=9.0)
+            if e.text_code:
+                r_ocr = min(r_ocr, ocr_distance(e.text_code, norm) / allow - 0.15)
             r_abbr = min((ocr_distance(a, norm.lower()) / allow for a in abbrevs),
                          default=9.0) + 0.3
             score, how = (r_ocr, "box_label") if r_ocr <= r_abbr else (r_abbr, "name_abbrev")
@@ -572,6 +576,7 @@ class Entry:
     description: str | None = None
     age: str | None = None
     group: bool = False            # description is the group paragraph's
+    text_code: str | None = None   # the code printed again before the name
     code: str | None = None
     how: str = ""
     score: float = 9.0
@@ -584,7 +589,8 @@ class Entry:
 
 
 def _join(lines: list[Line]) -> str:
-    """Paragraph text with end-of-line hyphenation undone."""
+    """Paragraph text with end-of-line hyphenation undone (and Tesseract's
+    usual ``lce`` for ``Ice``)."""
     text = ""
     for ln in lines:
         t = ln.text.strip()
@@ -592,6 +598,7 @@ def _join(lines: list[Line]) -> str:
             text = text[:-1] + t
         else:
             text = f"{text} {t}" if text else t
+    text = re.sub(r"\blce\b", "Ice", text)
     return re.sub(r"\s+", " ", text).strip()
 
 
@@ -621,11 +628,32 @@ def _content_words(text: str | None) -> set[str]:
     return {w.rstrip("s") for w in words if w not in _NAME_STOP}
 
 
-def build_entries(col: list[Box], labels: list[list[str]], lines: list[Line]) -> list[Entry]:
+def _strip_code(text: str, labels: list[str],
+                codes: CodeSet | None) -> tuple[str, str | None]:
+    """Split off the unit code the 2018-2022 sheets repeat before the name
+    ("af Artificial Fill: ...", "Hat Alluvial Terrace Deposits. ..."): a
+    first word that reads as the box label or as a feature code, before a
+    capitalised word. Returns (text, code as printed or None)."""
+    m = re.match(r"^(\S{1,8})\s+(?=[A-Z])", text)
+    if not m:
+        return text, None
+    tok = _LABEL_JUNK_RE.sub("", m.group(1))
+    if not tok:
+        return text, None
+    reads = [l for l in (_LABEL_JUNK_RE.sub("", x) for x in labels) if l]
+    known = list(codes.by_norm) if codes is not None else []
+    if any(ocr_distance(tok, c) <= _allowance(c) for c in reads + known):
+        return text[m.end():], tok
+    return text, None
+
+
+def build_entries(col: list[Box], labels: list[list[str]], lines: list[Line],
+                  codes: CodeSet | None = None) -> list[Entry]:
     """One entry per box: the text-column lines from the box's top down to
     the next box (stopping at a paragraph gap). Other lines between boxes
     are headings (an age for the boxes below) or group paragraphs (a
-    description for the name-only boxes below)."""
+    description for the name-only boxes below). Two boxes beside one
+    paragraph (Barre East ``Plf`` and ``Plfv``) both take all of it."""
     if not lines:
         return [Entry(b, l) for b, l in zip(col, labels)]
     lh = statistics.median(l.h for l in lines)
@@ -645,6 +673,14 @@ def build_entries(col: list[Box], labels: list[list[str]], lines: list[Line]) ->
             e.lines.append(ln)
             owned.add(i)
             prev = ln
+    # A box whose text starts mid-sentence continues the paragraph of the
+    # box above: both get the whole paragraph.
+    for k in range(1, len(entries)):
+        e, above = entries[k], entries[k - 1]
+        if e.lines and above.lines and e.lines[0].text[:1].islower() \
+                and e.lines[0].y0 - above.lines[-1].y1 <= 1.0 * lh:
+            whole = above.lines + e.lines
+            above.lines, e.lines = whole, list(whole)
     # Paragraphs no box owns, in reading order.
     free = [ln for i, ln in enumerate(lines) if i not in owned]
     paras: list[list[Line]] = []
@@ -668,7 +704,8 @@ def build_entries(col: list[Box], labels: list[list[str]], lines: list[Line]) ->
         e.age = age
         if not e.lines:
             continue
-        e.name, e.description = split_name(_join(e.lines))
+        text, e.text_code = _strip_code(_join(e.lines), e.labels, codes)
+        e.name, e.description = split_name(text)
         if e.name and not e.age:
             e.age = _age_of(e.name)
         if e.description:
@@ -688,11 +725,35 @@ SHEET_MIN_PT = 1000          # map sheets; letter-size report pages are skipped
 PROBE_LABELS = 6             # labels read before giving up on a column
 
 
+GUTTER_PT = 14              # blank strip that ends a text column, points
+
+
 def _region_right(page: pymupdf.Page, col: list[Box], cols: list[list[Box]]) -> float:
-    """Right edge of a column's text: the next column to the right, or the
-    page edge."""
+    """Right edge of a column's text: the first blank strip GUTTER_PT wide
+    over the column's whole height (a map-symbol column often stands to
+    the right, and Tesseract would run its lines into the units'), else
+    the next box column, else the page edge."""
     right = [c[0].x0 for c in cols if c[0].x0 > col[0].x1 + 20]
-    return min(right) - 2 if right else page.rect.x1
+    edge = min(right) - 2 if right else page.rect.x1
+    dpi = 36
+    band = pymupdf.Rect(col[0].x1 + 2, col[0].y0, edge, col[-1].y1)
+    if band.width <= 0 or band.height <= 0:
+        return edge
+    mn = render(page, band, dpi).astype(np.int16).min(2)
+    used = (mn <= paper_level(mn) - 40).any(0)
+    gutter = max(1, round(GUTTER_PT * dpi / 72))
+    seen = np.flatnonzero(used)
+    if not seen.size:
+        return edge
+    # Skip the gap between the boxes and their text, then look for the
+    # first blank strip after some text.
+    start = int(seen[0]) + round(60 * dpi / 72)
+    run = 0
+    for x in range(start, used.size):
+        run = 0 if used[x] else run + 1
+        if run >= gutter:
+            return band.x0 + (x - run + 1) * 72 / dpi + 2
+    return edge
 
 
 def read_page(page: pymupdf.Page, pno: int, codes: CodeSet | None) -> list[Entry]:
@@ -717,7 +778,7 @@ def read_page(page: pymupdf.Page, pno: int, codes: CodeSet | None) -> list[Entry
                             _region_right(page, col, cols),
                             min(col[-1].y1 + 12 * h, page.rect.y1))
         lines = ocr_lines(page, rect, col)
-        entries = build_entries(col, labels, lines)
+        entries = build_entries(col, labels, lines, codes)
         if codes is not None:
             assign_codes(entries, codes)
         out += entries
