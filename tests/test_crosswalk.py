@@ -348,6 +348,29 @@ def test_vt_surficial_short_descriptions_are_names():
     assert units[0]["source_locator"]["column"] == "LithCode"
 
 
+def test_vt_surficial_mixed_names_and_descriptions():
+    # Woodstock's Descriptio mixes names ('alluvium', 'rock') with short
+    # descriptions ('kame: gravel, sand & boulders'); Calais has a 45-letter
+    # name and no descriptions at all. Only 'name: text' values describe.
+    df = pd.DataFrame({
+        "Lithcode": ["AL", "K", "R", "Plwd", "Pm", "Qls", "Qldcv"],
+        "Descriptio": ["alluvium", "kame: gravel, sand & boulders", "rock",
+                       "lake deposits, delta of glacial Lake Winooski",
+                       "Moraine. Ridge composed of glacial till.",
+                       "LAKE SAND - WELL SORTED LAMINATED FINE TO MEDIUM SAND",
+                       "LAKE COVEVILLE FAN DELTA @ 470 FT"],
+    })
+    units = read_dmu.units_from_attributes(df, ds.FAMILY_BY_NAME["vt_surficial"], "Contacts")
+    got = {u["unit_code_norm"]: (u["name"], u["description"]) for u in units}
+    assert got["AL"] == ("alluvium", None)
+    assert got["R"] == ("rock", None)
+    assert got["Plwd"] == ("lake deposits, delta of glacial Lake Winooski", None)
+    assert got["Qldcv"] == ("LAKE COVEVILLE FAN DELTA @ 470 FT", None)
+    assert got["K"] == (None, "kame: gravel, sand & boulders")
+    assert got["Pm"] == (None, "Moraine. Ridge composed of glacial till.")
+    assert got["Qls"][1].startswith("LAKE SAND - WELL SORTED")
+
+
 def test_vt_surficial_unitcode_fixture():
     units = read_dmu.units_from_attributes(
         _csv("vt_surficial_Weathersfield_Contacts_Polygon.csv"),
