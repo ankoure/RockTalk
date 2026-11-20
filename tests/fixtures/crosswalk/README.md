@@ -7,6 +7,7 @@ canonical `map_unit` columns.
 | file | family | source | provenance |
 |---|---|---|---|
 | `gems_DescriptionOfMapUnits.csv` | gems | DMU table | **extracted**: AKDGGS PIR 2002-1C (`eagle_a1_surficial_geology_fed_gems.gdb`), first 5 rows by HierarchyKey, subset of columns |
+| `ak_gems_description_of_map_units.csv` | ak_gems | DMU table | **extracted**: AKDGGS PIR 2025-5 Rooftop Ridge (`pir2025_005_rooftop_ridge_ak_gems_db.zip` / `rooftop_ridge_ak_gems.gdb`), first 5 rows by hierarchy_key, subset of columns |
 | `ncgmp09_DescriptionOfMapUnits.csv` | ncgmp09 | DMU table | **extracted**: AZGS DGM-21 v3 `OroValley_ncgmp09.gdb`, first 5 rows by HierarchyKey (GeneralLithology is blank throughout the source) |
 | `nps_gri_dinounit.csv` | nps_gri | `<park>unit` table | hand-written from the GRI column names seen in triage (NPS DINO 2302704) |
 | `ugs_GeoUnitsAttributes.csv` | ugs | lookup CSV | hand-written from the UGS M-127DR column names; first description is >254 chars on purpose |

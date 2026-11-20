@@ -31,7 +31,7 @@ def _csv(name: str) -> pd.DataFrame:
 def test_every_family_has_a_crosswalk_and_fixture():
     assert {f.name for f in ds.FAMILIES} >= {
         "gems", "ncgmp09", "usgs_arcinfo", "nps_gri", "ugs", "mbmg", "lgs", "sdgs",
-        "dogami_legacy", "fgs", "cgs_geo_poly",
+        "dogami_legacy", "fgs", "cgs_geo_poly", "ak_gems",
     }
     for fam in ds.FAMILIES:
         cols = fam.columns or fam.attribute_columns
@@ -70,6 +70,21 @@ def test_gems_akdggs_dmu_fixture():
     assert qa["name"] == "ALLUVIUM OF MODERN STREAM CHANNELS"
     assert qa["hierarchy_key"] == "01-01-01"
     assert qa["description"] and qa["age_text"] and qa["geomaterial"]
+
+
+def test_ak_gems_rooftop_ridge_dmu_fixture():
+    rows = read_dmu.map_rows(_csv("ak_gems_description_of_map_units.csv"),
+                             ds.FAMILY_BY_NAME["ak_gems"])
+    assert [r["unit_code_norm"] for r in rows] == [None, "Qal", "Qg", None, "Ksbls"]
+    assert rows[0]["name"] == "Surficial deposits"
+    assert rows[0]["paragraph_style"] == "dmu, header"
+    ks = rows[4]
+    assert ks["name"] == "Sentinel Hill Member"
+    assert ks["age_text"] == "Santonian-Campanian"       # age_label, not age_oldest
+    assert ks["hierarchy_key"] == "02-01"
+    assert ks["geomaterial"] == "Clastic sedimentary rock"
+    assert ks["geomaterial_confidence"] == "high"
+    assert len(ks["description"]) > 1000
 
 
 def test_ncgmp09_azgs_dgm21_fixture():
