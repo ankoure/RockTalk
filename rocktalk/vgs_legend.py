@@ -70,6 +70,7 @@ from pathlib import Path
 import numpy as np
 import pymupdf
 
+import s3_cache
 from extract_pdf_dmu import (
     AGE_RE,
     DEFAULT_REVIEW_CSV,
@@ -1058,13 +1059,11 @@ def _sheet_pdfs(conn, s3, bucket, dataset_id: str, work: Path):
 
     docs = [r for r in rank_sibling_docs(refs) if (r.get("storage_key") or "").lower().endswith(".pdf")]
     for i, ref in enumerate(docs):
-        local = work / f"doc_{i}.pdf"
-        s3.download_file(bucket, ref["storage_key"], str(local))
+        local = s3_cache.download_file(s3, bucket, ref["storage_key"], work / f"doc_{i}.pdf")
         if fresh(local):
             yield ref["id"], None, local
     for i, ref in enumerate(archive_refs(refs)):
-        local = work / f"archive_{i}.zip"
-        s3.download_file(bucket, ref["storage_key"], str(local))
+        local = s3_cache.download_file(s3, bucket, ref["storage_key"], work / f"archive_{i}.zip")
         out = work / f"archive_{i}"
         out.mkdir()
         try:
@@ -1194,4 +1193,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    with s3_cache.exit_on_cap():
+        sys.exit(main())

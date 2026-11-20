@@ -86,6 +86,7 @@ import detect_schema
 import e00_polygons
 import feature_parquet
 import read_dmu
+import s3_cache
 import sidecars
 import unit_codes
 from detect_schema import Layer, Selection, UnsupportedFormat
@@ -397,10 +398,11 @@ def _write_unit_rows(conn, dataset_id, res: "IngestResult") -> None:
 # ---------------------------------------------------------------------------
 
 def _download_from_s3(s3, bucket, key, dest_dir: Path) -> Path:
+    """The object as ``dest_dir/<its name>``: a link into the shared S3 cache
+    (s3_cache.py), downloaded only if no worktree has it cached yet. Raises
+    s3_cache.EgressCapExceeded past the day's egress cap."""
     dest_dir.mkdir(parents=True, exist_ok=True)
-    local = dest_dir / Path(key).name
-    s3.download_file(bucket, key, str(local))
-    return local
+    return s3_cache.download_file(s3, bucket, key, dest_dir / Path(key).name)
 
 
 def _member_target(name: str, out: Path) -> Path | None:
@@ -1373,7 +1375,11 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
         # queries skip most row groups (#101).
         feature_parquet.write_feature_parquet(res.features, parquet_local)
         s3_key = f"features/dataset_id={dataset_id}/part.parquet"
-        s3.upload_file(str(parquet_local), bucket, s3_key)
+        with open(parquet_local, "rb") as f:
+            put = s3.put_object(Bucket=bucket, Key=s3_key, Body=f)
+        # The ETag of exactly these bytes, so the next tile build or coverage
+        # refresh reads them from the cache instead of downloading them back.
+        s3_cache.put_file(bucket, s3_key, parquet_local, etag=put.get("ETag"))
         log.info("uploaded s3://%s/%s (%d features, %d units)",
                  bucket, s3_key, feature_count, len(res.units))
 
@@ -1394,6 +1400,14 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
             _write_unit_rows(conn, dataset_id, res)
         return True
 
+    except s3_cache.EgressCapExceeded:
+        # Not a failure of the dataset: give back the attempt its claim took,
+        # and stop the run (it is a BaseException, so the handlers below
+        # never see it).
+        with engine.begin() as conn:
+            conn.execute(text("UPDATE dataset SET attempts = GREATEST(attempts - 1, 0) "
+                              "WHERE id = :id"), {"id": dataset_id})
+        raise
     except (MissingCRS, UnsupportedFormat, IngestTimeout) as e:
         # Deterministic: retrying won't help.
         log.warning("failed dataset=%s: %s", dataset_id, e)
@@ -1570,13 +1584,17 @@ def main():
     engine = create_engine(connection)
 
     processed = 0
-    if args.reingest:
-        processed = _reingest(engine, s3, bucket, args)
-    while not args.reingest and process_one(
-            engine, s3, bucket, with_contacts=args.with_contacts,
-            shard=args.shard, timeout=args.timeout, publisher=args.publisher,
-            dataset_ids=args.dataset_id, ngmdb_ids=args.ngmdb_id):
-        processed += 1
+    try:
+        if args.reingest:
+            processed = _reingest(engine, s3, bucket, args)
+        while not args.reingest and process_one(
+                engine, s3, bucket, with_contacts=args.with_contacts,
+                shard=args.shard, timeout=args.timeout, publisher=args.publisher,
+                dataset_ids=args.dataset_id, ngmdb_ids=args.ngmdb_id):
+            processed += 1
+    except s3_cache.EgressCapExceeded as e:
+        log.info("stopped after %d datasets", processed)
+        raise SystemExit(str(e)) from None
     log.info("done. processed=%d shard=%s", processed,
              "/".join(map(str, args.shard)) if args.shard else None)
 

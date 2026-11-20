@@ -15,8 +15,10 @@ pages are open, and they serve no data.
 | Map tiles | `tiles/features.pmtiles` in the same bucket, built by `rocktalk/build_tiles.py` on a workstation (see [Map tiles](#map-tiles)) |
 | Cost alerts | `terraform/cost_monitoring.tf`: a monthly budget and anomaly detection on spend tagged `project=rocktalk`, emailed through SNS; `rocktalk/cost_report.py` to look (see [Costs](#costs)) |
 
-Everything is in the same region, so reading the parquets costs nothing in
-data transfer and never crosses the internet. There's no SSH: shell access
+The box, Postgres and the bucket are all in us-east-1, so the API's reads
+cost nothing in data transfer and never cross the internet. Scripts on a
+workstation are another matter: everything they read from the bucket is
+internet egress (see [S3 egress](#s3-egress)). There's no SSH: shell access
 is through SSM sessions.
 
 ## How a deploy works
@@ -157,11 +159,12 @@ needs tippecanoe, a few CPU cores and tens of GB of scratch disk), not on the
 box. Runtime and size are in `docs/next_steps.md`.
 
 ```sh
-uv run python rocktalk/build_tiles.py --cache-dir ~/.cache/rocktalk-parquet --upload
+uv run python rocktalk/build_tiles.py --upload
 ```
 
-`--cache-dir` keeps the downloaded parquets between builds, so a rebuild
-fetches only the datasets whose parquet ETag changed.
+The parquets come through the shared S3 cache (see [S3 egress](#s3-egress)),
+so a rebuild downloads only the datasets whose parquet changed, and none that
+`ingest_features.py` wrote from the same machine.
 
 The bucket stays private. `GET /tiles/features.pmtiles` answers the HTTP
 range requests MapLibre's pmtiles protocol makes, one S3 range read each,
@@ -248,13 +251,47 @@ Expected AWS spend, at us-east-1 on-demand prices:
 | S3, about 200 GB of downloads, parquets and tiles | about $4.50, plus requests |
 | ECR, up to 20 images | under $1 |
 | Data out to the internet (map tiles, reports) | $0.09/GB beyond the 100 GB a month the whole account gets free |
-| **Total** | **about $36** |
+| S3 data out to a workstation (scripts reading the bucket; see [S3 egress](#s3-egress)) | $0.09/GB; capped at 25 GB, about $2.25, a day. 726 GB (about $65) on 2026-11-18/19, before the cap |
+| **Total** | **about $36**, plus workstation egress |
 
 Outside AWS, and not in the budget:
 
 - **Postgres** is a fixed-price Crunchy Bridge plan, billed by Crunchy Data. Check its dashboard.
 - **LLM passes** (`harmonize_units.py`, `extract_pdf_dmu.py --llm`) run on the Claude Code login with `--llm-backend claude-code`, so the plan's flat price and usage limits apply. Each run reports what its calls would cost on the API (`llm_api_equivalent_usd` from `harmonize_units.py`, `llm_usd` from `extract_pdf_dmu.py`), and `extract_pdf_dmu.py --llm-max-usd` (default $5) stops a run at that amount.
 - **GitHub Actions:** the repo is private, so deploy builds (about 7 minutes each under QEMU) use the account's included minutes. GitHub's default $0 spending limit stops builds, not bills, when the minutes run out. If that limit has been raised, the builds are billed.
+
+## S3 egress
+
+Every object a script on a workstation reads from the bucket is internet
+egress, billed at $0.09/GB. The bucket holds about 200 GB, but nothing used
+to cache: each run, worktree, retry and dataset sharing an archive downloaded
+it again, which came to 726 GB on 2026-11-18 and 11-19, about $65.
+`rocktalk/s3_cache.py` is now the read path for every script:
+
+- **One cache for every worktree**, `~/.cache/rocktalk-s3` (`ROCKTALK_S3_CACHE`). Each object is downloaded once, and a script gets a hard link to it in its own temp folder. Raw downloads are named by their sha256, so a cached one needs no request at all. Parquets and tiles change, so they are revalidated with a conditional GET on their ETag: a request, but no bytes, when they haven't changed. `ingest_features.py` and `download_worker.py` put what they upload into the cache as well.
+- **A size cap** of 40 GB (`ROCKTALK_S3_CACHE_GB`) and a free-disk floor of 20 GB (`ROCKTALK_S3_MIN_FREE_GB`). The least recently used files go first; parquets and tiles are never evicted.
+- **A daily egress cap**: 25 GB per UTC day, for all worktrees together (`ROCKTALK_S3_DAILY_GB`). Every byte pulled from S3 is charged to a ledger in the cache folder before it is read; cache hits cost nothing. A download past the cap stops the script with a message saying so. To go past it, set `ROCKTALK_ALLOW_EGRESS=1` on the command line of that one run, never in `.env`. The ledger records it.
+
+```sh
+uv run python rocktalk/s3_cache.py stats    # egress per day, today's by worktree and script, the cache's size
+uv run python rocktalk/s3_cache.py prune    # evict down to 90% of the cap now
+```
+
+Corpus-wide passes read far more than the cap: a full re-ingest,
+`extract_pdf_dmu.py --all`, `unit_coverage.py --refresh` over everything,
+`fgdc_edom_report.py --corpus`. Run them where S3 reads are free, on an
+instance in us-east-1, with `ROCKTALK_IN_AWS=1` (no ledger, no cap; the cache
+still applies). AWS alerts as well when the bucket sends more than 25 GB to
+the internet in a day (see [Costs](#costs)), which also catches branches
+that predate the cache.
+
+The first time, adopt `build_tiles.py`'s old parquet folder by hard link, so
+the cache needn't download those 5.7 GB again:
+
+```sh
+uv run python rocktalk/s3_cache.py import-parquet-cache ~/.cache/rocktalk-parquet
+rm -r ~/.cache/rocktalk-parquet    # the cache keeps its own links
+```
 
 ## Measured
 
@@ -302,4 +339,4 @@ QEMU build.
 - **Per-key usage.** The access log doesn't record which key made a request, and keys have no quotas.
 - **Rate limiting.** Stock Caddy has none (it needs the `caddy-ratelimit` plugin and a custom build), so the bbox cap is the only guard on load.
 - **Faster builds.** The arm64 image builds under QEMU on an x86 runner, as rail-archiver's does; an arm64 runner would be faster.
-- **Tile builds are manual.** Nothing rebuilds `features.pmtiles` after an ingest batch or a harmonize run; run `rocktalk/build_tiles.py --cache-dir ~/.cache/rocktalk-parquet --upload` by hand.
+- **Tile builds are manual.** Nothing rebuilds `features.pmtiles` after an ingest batch or a harmonize run; run `rocktalk/build_tiles.py --upload` by hand.

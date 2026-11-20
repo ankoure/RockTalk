@@ -46,6 +46,7 @@ from dotenv import load_dotenv
 from sqlalchemy import bindparam, create_engine, text
 
 import feature_parquet
+import s3_cache
 from duckdb_s3 import configure_s3
 
 
@@ -108,11 +109,9 @@ def process(s3, bucket: str, dataset_id: str, key: str, workdir: Path, dry_run: 
     o = Outcome(dataset_id, key, "failed")
     src, dst = workdir / f"{dataset_id}.in.parquet", workdir / f"{dataset_id}.out.parquet"
     try:
-        r = s3.get_object(Bucket=bucket, Key=key)
-        etag = r["ETag"]
-        with open(src, "wb") as f:
-            for chunk in r["Body"].iter_chunks(8 * 1024 * 1024):
-                f.write(chunk)
+        # Through the shared cache: a --dry-run, or a second pass, doesn't
+        # download every parquet again.
+        etag = s3_cache.fetch(s3, bucket, key, src).etag
         o.bytes_before = src.stat().st_size
         if feature_parquet.is_sorted_layout(pq.ParquetFile(src).metadata):
             o.status = "already_sorted"
@@ -124,13 +123,14 @@ def process(s3, bucket: str, dataset_id: str, key: str, workdir: Path, dry_run: 
             return o
         try:
             with open(dst, "rb") as f:
-                s3.put_object(Bucket=bucket, Key=key, Body=f, IfMatch=etag)
+                put = s3.put_object(Bucket=bucket, Key=key, Body=f, IfMatch=etag)
         except ClientError as e:
             code = e.response.get("Error", {}).get("Code")
             if code in ("PreconditionFailed", "ConditionalRequestConflict", "412"):
                 o.status = "changed"
                 return o
             raise
+        s3_cache.put_file(bucket, key, dst, etag=put.get("ETag"))
         o.status = "sorted"
     except Exception as e:
         o.error = f"{type(e).__name__}: {e}"
@@ -197,4 +197,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    with s3_cache.exit_on_cap():
+        raise SystemExit(main())
