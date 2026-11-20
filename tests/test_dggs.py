@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from rocktalk.resolvers import dggs, http
+from rocktalk.triage import classify_exception
 from rocktalk.resolvers.dggs import (
     DataProduct,
     DggsNoFiles,
@@ -91,6 +92,9 @@ def test_matches(url, ok):
         ("ri2024_006_casadepaga_surf_gems_db_pkg_shp.zip", dggs._GEMS_SHP),
         ("pir2002_001c_eagle_a1_surficial_geo_ak_gems.zip", dggs._GEMS_AK),
         ("ri2024_006_casadepaga_surf_gems_db_pkg_ak_gems.zip", dggs._GEMS_AK),
+        # Federal package published empty: AK GeMS first.
+        ("pir2025_005_rooftop_ridge_ak_gems_db.zip", dggs._GEMS_AK_FIRST),
+        ("pir2025_005_rooftop_ridge_gems_db.zip", dggs._GEMS_FED),
         ("ri2002_002_bigdelta_a4_geology.zip", None),
     ],
 )
@@ -134,12 +138,15 @@ def test_select_non_gems_vector():
     assert note is None
 
 
-def test_select_reports_why_nothing_chosen():
-    chosen, note = select_data(
-        [DataProduct("https://x/webpubs/data/a_points.zip", "LAS files")]
-    )
+@pytest.mark.parametrize(
+    "fmt, status",
+    [("LAS files", "out_of_scope"), ("Georeferenced raster files", "raster_only")],
+)
+def test_select_reports_why_nothing_chosen(fmt, status):
+    chosen, skip = select_data([DataProduct("https://x/webpubs/data/a_points.zip", fmt)])
     assert chosen == []
-    assert "LAS files" in note
+    assert skip[0] == status
+    assert fmt in skip[1]
 
 
 @pytest.mark.parametrize(
@@ -196,6 +203,14 @@ def test_select_reports_why_nothing_chosen():
             ],
         ),
         (
+            # PIR 2025-5: the federal gdb and geopackage are empty, so the
+            # AK GeMS gdb is taken.
+            "https://doi.org/10.14509/31722",
+            "https://dggs.alaska.gov/pubs/id/31722",
+            31722,
+            ["pir2025_005_rooftop_ridge_ak_gems_db.zip", "pir2025_005_sh001.pdf"],
+        ),
+        (
             # Bathymetry/sonar RDF: only rasters, LAS, hypack -> report PDF only.
             "https://dggs.alaska.gov/pubs/id/30954",
             "https://dggs.alaska.gov/pubs/id/30954",
@@ -238,11 +253,23 @@ def test_resolve_follows_larger_work(monkeypatch):
     assert names(urls) == ["rdf2019_010.pdf"]
 
 
-def test_resolve_data_catalog_raises(monkeypatch):
+def test_resolve_data_catalog_is_out_of_scope(monkeypatch):
     # DDS 21: dozens of tsunami-model shapefiles and no report PDF.
     url = PUB.format(30953)
-    with pytest.raises(DggsNoFiles, match="data catalog"):
+    with pytest.raises(DggsNoFiles, match="data catalog") as exc:
         resolve(monkeypatch, url, {url: (url, 30953)})
+    assert exc.value.status == "out_of_scope"
+    outcome = classify_exception(exc.value, url)
+    assert (outcome.status, outcome.evidence_url) == ("out_of_scope", url)
+
+
+def test_resolve_empty_publication_page_is_no_files(monkeypatch):
+    # MP 180 (2026): the "Publication Products" section is empty.
+    url = PUB.format(32144)
+    with pytest.raises(DggsNoFiles, match="no data files or report PDFs") as exc:
+        resolve(monkeypatch, url, {url: (url, 32144)})
+    assert exc.value.status == "no_files"
+    assert classify_exception(exc.value, url).status == "no_files"
 
 
 def test_resolve_http_error(monkeypatch):
