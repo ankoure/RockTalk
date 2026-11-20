@@ -382,6 +382,27 @@ def test_vt_surficial_polygon_names(name, hit):
     assert bool(fam.polygon.match(ds.normalize_name(name))) is hit
 
 
+def test_vt_surficial_prefers_the_archives_own_layer_over_a_nested_release():
+    # CalaisTownHydroGeo.zip packs Proctor_Quad_Surficial.zip, which the
+    # ingester expands to Proctor_Quad_Surficial_unz/. Its plain-named
+    # SurficialGeologicMapUnits must not beat the town's own polygons.
+    def lay(path):
+        p = Path(path)
+        return ds.Layer(path=p, layer=None, name=p.stem, geom_type="Polygon",
+                        fields=("Lithcode", "Descriptio"), feature_count=500)
+    group = ds.Group(kind="loose", path=Path("calais"), layers=[
+        lay("calais/CalaisTownHydroGeo/CalaisContactPolygons.shp"),
+        lay("calais/Proctor_Quad_Surficial_unz/Proctor_Quad_Surficial/"
+            "SurficialGeologicMap/SurficialGeologicMapUnits.shp"),
+    ])
+    sel = ds.select([group])
+    assert sel.family.name == "vt_surficial"
+    assert sel.polygon.name == "CalaisContactPolygons"
+    # Without the town's layer, the nested release is still read.
+    group.layers = group.layers[1:]
+    assert ds.select([group]).polygon.name == "SurficialGeologicMapUnits"
+
+
 def test_usgs_qga_fixture_names_from_legend_labels():
     units = read_dmu.units_from_attributes(
         _csv("usgs_qga_geopoly.csv"), ds.FAMILY_BY_NAME["usgs_qga"], "geopoly")
