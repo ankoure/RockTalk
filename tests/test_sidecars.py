@@ -746,6 +746,97 @@ def test_big_pdf_is_not_read_as_a_sidecar(tmp_path, monkeypatch):
     assert not ing.ingest_local([d]).sidecars  # a map sheet's size: left to #6
 
 
+# ---------------------------------------------------------------------------
+# Alaska DGGS (#17): codesets, unit tables typeset as PDF tables
+# ---------------------------------------------------------------------------
+
+DGGS_FIXTURES = Path(__file__).parent / "fixtures" / "dggs"
+ENG_GEO_CODES = ["A1", "A2", "A3", "A4", "A5", "A6", "F", "C", "E1", "E2",
+                 "G1", "G2", "G3", "L1", "L2", "P", "B"]
+
+
+def test_pdf_tables_rotated_codeset_page():
+    # PIR 2008-3B: one landscape page (/Rotate 90) under a '/* CODESET */'
+    # banner row. Table.extract() interleaves its lines' characters.
+    [(name, df)] = sidecars.pdf_tables(DGGS_FIXTURES / "PIR2008-3B_codeset.pdf")
+    assert name == "page 1 table 1"
+    assert list(df.columns)[:3] == ["Map Unit", "Component Geologic Units*", "Surface drainage"]
+    assert df["Map Unit"].tolist() == ENG_GEO_CODES
+    a1 = df.iloc[0]
+    assert a1["Component Geologic Units*"] == "Qa, Qaa"
+    assert a1["Surface drainage"].startswith(
+        "Well drained near steep stream banks and where water table is deep")
+
+
+def test_pdf_tables_join_a_table_continued_under_a_repeated_header():
+    # PIR 2009-6B: five portrait pages, the header repeated on each.
+    [(name, df)] = sidecars.pdf_tables(DGGS_FIXTURES / "PIR2009-6B_codeset.pdf")
+    assert len(df) == 16 and df["Map Unit"].iloc[[0, -1]].tolist() == ["A1", "B"]
+    # 'fine-' at a line end and 'grained' on the next line.
+    assert "fine-grained" in " ".join(df["Seasonal frost susceptibility"])
+
+
+def test_pdf_tables_page_limit(monkeypatch):
+    monkeypatch.setattr(sidecars, "MAX_PDF_TABLE_PAGES", 4)
+    assert sidecars.pdf_tables(DGGS_FIXTURES / "PIR2009-6B_codeset.pdf") == []
+
+
+def test_pdf_codeset_is_a_lookup_sidecar(tmp_path):
+    # PIR 2008-3B's EngGeol.shp: an integer id and the unit; the FGDC
+    # metadata only names the codeset (Codeset_Domain).
+    d = tmp_path / "pir2008_003b"
+    (d / "metadata").mkdir(parents=True)
+    _shp(d / "EngGeol.shp", "unit", ENG_GEO_CODES, code=list(range(1, 18)))
+    shutil.copy(DGGS_FIXTURES / "PIR2008-3B_codeset.pdf", d / "metadata")
+    res = ing.ingest_local([d])
+    [sc] = res.sidecars
+    assert (sc.description_source, sc.kind, sc.path, sc.unit_column, sc.coverage) == \
+        ("lookup_table", "table", "metadata/PIR2008-3B_codeset.pdf", "unit", 1.0)
+    assert res.unit_column == "unit"
+    a1 = next(u for u in sc.units if u["unit_code_norm"] == "A1")
+    # A property table: every column, labelled; none dropped.
+    assert a1["description"].startswith(
+        "Component Geologic Units: Qa, Qaa; Surface drainage: Well drained near steep")
+    for label in ("Seasonal frost susceptibility:", "Permafrost and thaw stability:",
+                  "Slope stability:", "Suitability for construction:",
+                  "Potential engineering considerations:"):
+        assert label in a1["description"]
+    assert a1["name"] is None
+    assert a1["source_locator"] == {"path": "metadata/PIR2008-3B_codeset.pdf",
+                                    "table": "page 1 table 1", "row": 0}
+    assert a1["extraction_confidence"] == 0.8
+
+
+def _table_pdf(path: Path, rows: list[list[str]]) -> Path:
+    """One page with a ruled table of ``rows`` (the first is the header)."""
+    import pymupdf
+    doc = pymupdf.open()
+    page = doc.new_page()
+    widths = [60, 120, 300]
+    for i, row in enumerate(rows):
+        x = 40
+        for w, text in zip(widths, row):
+            rect = pymupdf.Rect(x, 60 + 30 * i, x + w, 90 + 30 * i)
+            page.draw_rect(rect, color=(0, 0, 0), width=0.8)
+            page.insert_text((rect.x0 + 4, rect.y0 + 18), text, fontsize=9)
+            x += w
+    doc.save(path)
+    return path
+
+
+def test_pdf_table_with_a_description_column_reads_like_a_lookup_table(tmp_path):
+    d = tmp_path / "pub"
+    d.mkdir()
+    _shp(d / "polys.shp", "UNIT", ["Qal", "Tb"])
+    _table_pdf(d / "units.pdf", [["Unit", "Name", "Description"],
+                                 ["Qal", "Alluvium", "Sand and gravel in stream channels."],
+                                 ["Tb", "Basalt", "Dark gray vesicular flows."]])
+    [sc] = ing.ingest_local([d]).sidecars
+    assert (sc.kind, sc.coverage) == ("table", 1.0)
+    tb = next(u for u in sc.units if u["unit_code_norm"] == "Tb")
+    assert (tb["name"], tb["description"]) == ("Basalt", "Dark gray vesicular flows.")
+
+
 def test_overlay_labels_are_described_by_their_base_unit(tmp_path):
     # Keedysville UNIT_LABEL: 'Q on Ce' (Quaternary veneer on Ce), 'water Ca'.
     # On norms alone the lookup table covers 2 of 6 codes and is dropped.
