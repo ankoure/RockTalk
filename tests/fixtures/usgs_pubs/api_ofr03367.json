@@ -1,0 +1,157 @@
+{
+    "id": 53089,
+    "text": "ofr03367 - 2003 - Surficial geologic map of parts of the Misheguk Mountain and Baird Mountains quadrangles, Noatak National Preserve, Alaska",
+    "interactions": [],
+    "lastModifiedDate": "2014-03-20T08:31:40",
+    "indexId": "ofr03367",
+    "displayToPublicDate": "2003-10-01T00:00:00",
+    "publicationYear": "2003",
+    "noYear": false,
+    "publicationType": {
+        "id": 18,
+        "text": "Report"
+    },
+    "publicationSubtype": {
+        "id": 5,
+        "text": "USGS Numbered Series"
+    },
+    "seriesTitle": {
+        "id": 330,
+        "text": "Open-File Report",
+        "code": "OFR",
+        "onlineIssn": "2331-1258",
+        "printIssn": "0196-1497",
+        "active": true,
+        "publicationSubtype": {
+            "id": 5
+        }
+    },
+    "seriesNumber": "2003-367",
+    "title": "Surficial geologic map of parts of the Misheguk Mountain and Baird Mountains quadrangles, Noatak National Preserve, Alaska",
+    "docAbstract": "The map area, which comprises part of the Noatak National Preserve, includes approximately the southern two-thirds of the Misheguk Mountain quadrangle and the northern one-third of the Baird Mountains quadrangle. It is centered on a belt of west-trending lowlands along the Noatak River which separates the De Long Mountains to the north from the Baird Mountains to the south (Burch, 1990, p. 196-201). The map area extends between the drainage divides which bound the Noatak drainage system to the north and south, separating that network from streams that flow north into the Arctic Ocean and south into the Kobuk River. An additional small segment in the southwest corner of the map area covers the upper drainage basin of Eli River, which flows west and then south to intersect the Noatak River about 50 km upvalley from Kotzebue Sound.",
+    "language": "English",
+    "publisher": "U.S. Geological Survey",
+    "doi": "10.3133/ofr03367",
+    "usgsCitation": "Hamilton, T.D., 2003, Surficial geologic map of parts of the Misheguk Mountain and Baird Mountains quadrangles, Noatak National Preserve, Alaska: U.S. Geological Survey Open-File Report 2003-367, Pamphlet: 12 p.; Map: 40.0 x 28.0 inches; Readme; Metadata; Map: PostScript file, https://doi.org/10.3133/ofr03367.",
+    "productDescription": "Pamphlet: 12 p.; Map: 40.0 x 28.0 inches; Readme; Metadata; Map: PostScript file",
+    "numberOfPages": "12",
+    "additionalOnlineFiles": "Y",
+    "costCenters": [
+        {
+            "id": 114,
+            "text": "Alaska Science Center",
+            "active": true,
+            "usgs": true
+        }
+    ],
+    "links": [
+        {
+            "id": 110448,
+            "rank": 700,
+            "type": {
+                "id": 15,
+                "text": "Index Page"
+            },
+            "url": "https://ngmdb.usgs.gov/Prodesc/proddesc_59090.htm",
+            "linkFileType": {
+                "id": 5,
+                "text": "html"
+            },
+            "description": "59090"
+        },
+        {
+            "id": 180792,
+            "rank": 0,
+            "type": {
+                "id": 24,
+                "text": "Thumbnail"
+            },
+            "url": "https://pubs.usgs.gov/thumbnails/ofr03367.gif"
+        },
+        {
+            "id": 5286,
+            "rank": 100,
+            "type": {
+                "id": 15,
+                "text": "Index Page"
+            },
+            "url": "https://pubs.usgs.gov/of/2003/0367/",
+            "linkFileType": {
+                "id": 5,
+                "text": "html"
+            }
+        },
+        {
+            "id": 284290,
+            "type": {
+                "id": 20,
+                "text": "Read Me"
+            },
+            "url": "https://pubs.usgs.gov/of/2003/0367/readme.txt"
+        },
+        {
+            "id": 284291,
+            "type": {
+                "id": 16,
+                "text": "Metadata"
+            },
+            "url": "https://pubs.usgs.gov/of/2003/0367/noatak_meta.txt"
+        },
+        {
+            "id": 284292,
+            "type": {
+                "id": 17,
+                "text": "Plate"
+            },
+            "url": "https://pubs.usgs.gov/of/2003/0367/pdf/noatakmap.pdf"
+        },
+        {
+            "id": 284293,
+            "type": {
+                "id": 11,
+                "text": "Document"
+            },
+            "url": "https://pubs.usgs.gov/of/2003/0367/pdf/noatakpamph.pdf"
+        },
+        {
+            "id": 284294,
+            "type": {
+                "id": 7,
+                "text": "Companion Files"
+            },
+            "url": "https://pubs.usgs.gov/of/2003/0367/noatakmap.eps"
+        }
+    ],
+    "scale": "250000",
+    "projection": "Universal Transverse Mercator",
+    "datum": "National Geodetic Vertical Datum of 1929",
+    "country": "United States",
+    "state": "Alaska",
+    "otherGeospatial": "Baird Mountains;De Long Mountains;Misheguk Mountain;Noatak National Preserve;Noatak River",
+    "geographicExtents": "{ \"type\": \"FeatureCollection\", \"features\": [ { \"type\": \"Feature\", \"properties\": {}, \"geometry\": { \"type\": \"Polygon\", \"coordinates\": [ [ [ -162.0,67.566667 ], [ -162.0,68.666667 ], [ -159.0,68.666667 ], [ -159.0,67.566667 ], [ -162.0,67.566667 ] ] ] } } ] }",
+    "noUsgsAuthors": false,
+    "publicationStatus": "PW",
+    "scienceBaseUri": "4f4e4ae3e4b07f02db68909d",
+    "contributors": {
+        "authors": [
+            {
+                "text": "Hamilton, Thomas D.",
+                "contributorId": 91474,
+                "corporation": false,
+                "usgs": true,
+                "family": "Hamilton",
+                "given": "Thomas",
+                "email": "",
+                "middleInitial": "D.",
+                "affiliations": [],
+                "preferred": false,
+                "id": 246605,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 1
+            }
+        ]
+    }
+}

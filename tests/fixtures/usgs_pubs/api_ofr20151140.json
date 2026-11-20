@@ -1,0 +1,785 @@
+{
+    "id": 70155871,
+    "text": "ofr20151140 - 2015 - California State Waters Map Series \u2014 Offshore of Bodega Head, California",
+    "interactions": [],
+    "lastModifiedDate": "2022-04-18T21:15:55.206454",
+    "indexId": "ofr20151140",
+    "displayToPublicDate": "2015-08-06T14:00:00",
+    "publicationYear": "2015",
+    "noYear": false,
+    "publicationType": {
+        "id": 18,
+        "text": "Report"
+    },
+    "publicationSubtype": {
+        "id": 5,
+        "text": "USGS Numbered Series"
+    },
+    "seriesTitle": {
+        "id": 330,
+        "text": "Open-File Report",
+        "code": "OFR",
+        "onlineIssn": "2331-1258",
+        "printIssn": "0196-1497",
+        "active": true,
+        "publicationSubtype": {
+            "id": 5
+        }
+    },
+    "seriesNumber": "2015-1140",
+    "title": "California State Waters Map Series \u2014 Offshore of Bodega Head, California",
+    "docAbstract": "<h1>Introduction</h1>\n<p>In 2007, the California Ocean Protection Council initiated the California Seafloor Mapping Program (CSMP), designed to create a comprehensive seafloor map of high-resolution bathymetry, marine benthic habitats, and geology within the 3-nautical-mile limit of California&rsquo;s State Waters. The CSMP approach is to create highly detailed seafloor maps through collection, integration, interpretation, and visualization of swath sonar data, acoustic backscatter, seafloor video, seafloor photography, high-resolution seismic-reflection profiles, and bottom-sediment sampling data. The map products display seafloor morphology and character, identify potential marine benthic habitats, and illustrate both the surficial seafloor geology and shallow subsurface geology.&nbsp;</p>\n<p>The Offshore of Bodega Head map area is located in northern California, about 70 km north of San Francisco and about 80 km south of Point Arena. The onshore part of the map area is largely undeveloped, used primarily for recreation, farms and ranches, and a few wineries. The small town of Bodega Bay, located on the east side of Bodega Harbor, is the largest cultural center. Bodega Harbor is an important commercial fishing base and, in season, an active sport fishing and recreation harbor. Much of the coastline from Bodega Head north to about 6 km north of the Russian River is part of Sonoma Coast State Park. The Offshore of Bodega Head map area includes two California Marine Protected Areas, the Bodega Head State Marine Reserve and the northern part of the Bodega Head State Marine Conservation Area. Additionally, the inland parts of two large estuaries in the map area, Estero Americano and Estero de San Antonio, have been designated as State Marine Recreational Management Areas.</p>\n<p>The map area is cut by the northwest-striking San Andreas Fault, the right-lateral transform boundary between the North American and Pacific plates. This fault juxtaposes rocks of the Jurassic and Cretaceous Franciscan Complex on the northeast with Cretaceous granitic rocks on the southwest, and it has an estimated slip rate of about 17 to 25 mm/yr in this area. The devastating great 1906 California earthquake (M7.8) is thought to have nucleated on the San Andreas Fault offshore of San Francisco, about 80 km south of Bodega Head, with the rupture extending northward through the Offshore of Bodega Head map area and an additional 220 km to the south flank of Cape Mendocino.</p>\n<p>North of the mouth of Salmon Creek, the coast and shoreline are rugged and scenic, characterized by flights of uplifted marine terraces, rocky promontories, nearshore sea stacks, kelp-rich coves, and both pocket beaches and longer beach strands, the latter of which include Wrights Beach and Portuguese Beach. The coast has lower relief between the mouth of Salmon Creek and Mussel Point, where South Salmon Creek Beach is backed by a large (about 4 km<sup>2</sup>) complex of coastal sand dunes. The enormous volume of sand on the beach and in the dune field is derived by southward littoral drift from the Russian River, Salmon Creek, and smaller coastal watersheds. The sediment is trapped by protruding bedrock at Mussel Point, which represents the south end of the Russian River littoral cell.&nbsp;</p>\n<p>Bodega Head is underlain by Cretaceous granitic rocks, and its shoreline is variously characterized by relatively low-lying terraces, steep and high bluffs, and a few pocket beaches. East of Bodega Head, Doran Beach (part of Doran Regional Park) is a 1.7-km-long sand spit that forms the north boundary of Bodega Bay and the south boundary of Bodega Harbor. The coast south of Doran Beach on the east flank of Bodega Bay is composed of rocky bluffs, hummocky marine terraces, and a few small pocket beaches. The bluffs are underlain by sheared rocks of the Franciscan Complex and are highly susceptible to landslides. This section of coast includes two prominent watersheds, Estero Americano and Estero de San Antonio, which drain westward into Bodega Bay.</p>\n<p>The offshore part of the Offshore of Bodega Head map area is characterized by an extensive, rugged and rocky shelf underlain by Cretaceous granitic rocks. This rocky terrain, centered offshore of Bodega Head, extends northwestward for about 15 km, from the south edge of the map area (where it forms the west boundary of Bodega Bay) to the northern-central part of the map area offshore of the mouth of Salmon Creek. This rocky seafloor reaches water depths of 40 to 80 m and is overlain by young sediment.&nbsp;</p>\n<p>Circulation over the shelf and seafloor in the map area (and in the broader central California region) is dominated by the southward-flowing California Current, the eastern boundary current of the North Pacific Gyre. Associated upwelling brings cool, nutrient-rich waters to the surface, resulting in high biological productivity. Persistent northwest winds are sometimes weak or absent during the fall and winter, causing the California Current to move farther offshore so that the shelf is affected by the Davidson Current, a weaker northward-flowing countercurrent. As a result, net flow over the continental shelf is commonly southeastward during the spring and summer and northwestward during the fall and winter.&nbsp;</p>\n<p>Throughout the year, this part of the northern California coast is exposed to four wave climate regimes: the north Pacific swell, the southern swell, northwest wind waves, and local wind waves. The north Pacific swell dominates in winter months (typically November through March). During summer months, the largest waves come from the southern swell, generated by storms in the south Pacific and offshore of Central America. Northwest wind waves affect the coast throughout the year, whereas local wind waves are most common from October to April.</p>\n<p>Potential marine benthic habitats in the Offshore of Bodega Head map area include unconsolidated continental-shelf sediments, mixed continental-shelf substrate, and hard continental-shelf substrate. Rocky-shelf outcrops and rubble are considered to be promising potential habitats for rockfish and lingcod, both of which are recreationally and commercially important species.</p>",
+    "language": "English",
+    "publisher": "U.S. Geological Survey",
+    "publisherLocation": "Reston, VA",
+    "doi": "10.3133/ofr20151140",
+    "usgsCitation": "Johnson, S.Y., Dartnell, P., Golden, N.E., Hartwell, S.R., Erdey, M.D., Greene, H.G., Cochrane, G.R., Kvitek, R.G., Manson, M.W., Endris, C.A., Dieter, B.E., Watt, J.T., Krigsman, L.M., Sliter, R.W., Lowe, E.N., and Chin, J.L. (S.Y. Johnson and S.A. Cochran, eds.), 2015, California State Waters Map Series\u2014Offshore of Bodega Head, California: U.S. Geological Survey Open-File Report 2015\u20131140, pamphlet 39 p., 10 sheets, scale 1:24,000, https://dx.doi.org/10.3133/ofr20151140.",
+    "productDescription": "Report: iv, 39 p.; 10 Plates: 46.0 x 36.0 inches or smaller; Metadata; Data Catalog",
+    "numberOfPages": "43",
+    "onlineOnly": "Y",
+    "additionalOnlineFiles": "Y",
+    "ipdsId": "IP-055943",
+    "costCenters": [
+        {
+            "id": 520,
+            "text": "Pacific Coastal and Marine Science Center",
+            "active": true,
+            "usgs": true
+        }
+    ],
+    "links": [
+        {
+            "id": 399007,
+            "rank": 20,
+            "type": {
+                "id": 36,
+                "text": "NGMDB Index Page"
+            },
+            "url": "https://ngmdb.usgs.gov/Prodesc/proddesc_102290.htm"
+        },
+        {
+            "id": 306403,
+            "rank": 19,
+            "type": {
+                "id": 24,
+                "text": "Thumbnail"
+            },
+            "url": "https://pubs.usgs.gov/of/2015/1140/coverthb.jpg"
+        },
+        {
+            "id": 306402,
+            "rank": 18,
+            "type": {
+                "id": 22,
+                "text": "Related Work"
+            },
+            "url": "https://pubs.usgs.gov/of/2015/1114/",
+            "text": "Open-File Report 2015\u20131114",
+            "description": "Open-File Report 2015\u20131114",
+            "linkHelpText": "<em>California State Waters Map Series\u2014Offshore of Point Reyes and Vicinity, California</em>, by Janet T. Watt and others."
+        },
+        {
+            "id": 306401,
+            "rank": 17,
+            "type": {
+                "id": 22,
+                "text": "Related Work"
+            },
+            "url": "https://pubs.usgs.gov/of/2015/1098/",
+            "text": "Open-File Report 2015\u20131098",
+            "description": "Open-File Report 2015\u20131098",
+            "linkHelpText": "<em>California State Waters Map Series\u2014Offshore of Salt Point, California</em>, by Samuel Y. Johnson and others."
+        },
+        {
+            "id": 306400,
+            "rank": 16,
+            "type": {
+                "id": 22,
+                "text": "Related Work"
+            },
+            "url": "https://pubs.usgs.gov/of/2015/1088/",
+            "text": "Open-File Report 2015\u20131088",
+            "description": "Open-File Report 2015\u20131088",
+            "linkHelpText": "<em>California State Waters Map Series\u2014Offshore of Tomales Point, California</em>, by Samuel Y. Johnson and others."
+        },
+        {
+            "id": 306399,
+            "rank": 15,
+            "type": {
+                "id": 22,
+                "text": "Related Work"
+            },
+            "url": "https://pubs.usgs.gov/of/2015/1041/",
+            "text": "Open-File Report 2015\u20131041",
+            "description": "Open-File Report 2015\u20131041",
+            "linkHelpText": "<em>California State Waters Map Series\u2014Drakes Bay and Vicinity, California</em>, by Janet T. Watt and others."
+        },
+        {
+            "id": 306416,
+            "rank": 14,
+            "type": {
+                "id": 22,
+                "text": "Related Work"
+            },
+            "url": "https://pubs.usgs.gov/ds/781/",
+            "text": "Data Series 781",
+            "description": "Data Series 781",
+            "linkHelpText": "California State Waters Map Series Data Catalog"
+        },
+        {
+            "id": 306398,
+            "rank": 13,
+            "type": {
+                "id": 16,
+                "text": "Metadata"
+            },
+            "url": "https://pubs.usgs.gov/of/2015/1140/ofr20151140_metadata.html",
+            "text": "Metadata",
+            "linkFileType": {
+                "id": 5,
+                "text": "html"
+            }
+        },
+        {
+            "id": 306397,
+            "rank": 12,
+            "type": {
+                "id": 28,
+                "text": "Dataset"
+            },
+            "url": "https://pubs.usgs.gov/ds/781/OffshoreBodegaHead/data_catalog_OffshoreBodegaHead.html",
+            "text": "Data Catalog",
+            "linkFileType": {
+                "id": 5,
+                "text": "html"
+            },
+            "linkHelpText": "The GIS data layers for this map are accessible from \u201cData Catalog\u2014Offshore of Bodega Head, California,\u201d which is part of California State Waters Map Series Data Catalog (Data Series 781). Each GIS data file is listed with a brief description, a small image, and links to the metadata files and the downloadable data files."
+        },
+        {
+            "id": 306396,
+            "rank": 11,
+            "type": {
+                "id": 26,
+                "text": "Sheet"
+            },
+            "url": "https://pubs.usgs.gov/of/2015/1140/ofr20151140_sheet10.pdf",
+            "text": "Sheet 10",
+            "linkFileType": {
+                "id": 1,
+                "text": "pdf"
+            },
+            "description": "Sheet 10",
+            "linkHelpText": "Offshore and Onshore Geology and Geomorphology, Offshore of Bodega Head Map Area, California By Samuel Y. Johnson, Stephen R. Hartwell, and Michael W. Manson"
+        },
+        {
+            "id": 306395,
+            "rank": 10,
+            "type": {
+                "id": 26,
+                "text": "Sheet"
+            },
+            "url": "https://pubs.usgs.gov/of/2015/1140/ofr20151140_sheet9.pdf",
+            "text": "Sheet 9",
+            "linkFileType": {
+                "id": 1,
+                "text": "pdf"
+            },
+            "description": "Sheet 9",
+            "linkHelpText": "Local (Offshore of Bodega Head Map Area) and Regional (Offshore from Salt Point to Drakes Bay) Shallow-Subsurface Geology and Structure, California By Samuel Y. Johnson, Stephen R. Hartwell, Janet T. Watt, and Ray W. Sliter"
+        },
+        {
+            "id": 306394,
+            "rank": 9,
+            "type": {
+                "id": 26,
+                "text": "Sheet"
+            },
+            "url": "https://pubs.usgs.gov/of/2015/1140/ofr20151140_sheet8.pdf",
+            "text": "Sheet 8",
+            "linkFileType": {
+                "id": 1,
+                "text": "pdf"
+            },
+            "description": "Sheet 8",
+            "linkHelpText": "Seismic-Reflection Profiles, Offshore of Bodega Head Map Area, California by Samuel Y. Johnson, Ray W. Sliter, Stephen R. Hartwell, and John L. Chin"
+        },
+        {
+            "id": 306389,
+            "rank": 4,
+            "type": {
+                "id": 26,
+                "text": "Sheet"
+            },
+            "url": "https://pubs.usgs.gov/of/2015/1140/ofr20151140_sheet3.pdf",
+            "text": "Sheet 3",
+            "linkFileType": {
+                "id": 1,
+                "text": "pdf"
+            },
+            "description": "Sheet 3",
+            "linkHelpText": "Acoustic Backscatter, Offshore of Bodega Head Map Area, California By Peter Dartnell, Mercedes D. Erdey, and Rikk G. Kvitek"
+        },
+        {
+            "id": 306388,
+            "rank": 3,
+            "type": {
+                "id": 26,
+                "text": "Sheet"
+            },
+            "url": "https://pubs.usgs.gov/of/2015/1140/ofr20151140_sheet2.pdf",
+            "text": "Sheet 2",
+            "linkFileType": {
+                "id": 1,
+                "text": "pdf"
+            },
+            "description": "Sheet 2",
+            "linkHelpText": "Shaded-Relief Bathymetry, Offshore of Bodega Head Map Area, California By Peter Dartnell and Rikk G. Kvitek"
+        },
+        {
+            "id": 306387,
+            "rank": 2,
+            "type": {
+                "id": 26,
+                "text": "Sheet"
+            },
+            "url": "https://pubs.usgs.gov/of/2015/1140/ofr20151140_sheet1.pdf",
+            "text": "Sheet 1",
+            "linkFileType": {
+                "id": 1,
+                "text": "pdf"
+            },
+            "description": "Sheet 1",
+            "linkHelpText": "Colored Shaded-Relief Bathymetry, Offshore of Bodega Head Map Area, California By Peter Dartnell and Rikk G. Kvitek"
+        },
+        {
+            "id": 306386,
+            "rank": 1,
+            "type": {
+                "id": 11,
+                "text": "Document"
+            },
+            "url": "https://pubs.usgs.gov/of/2015/1140/ofr20151140_pamphlet.pdf",
+            "text": "Pamphlet",
+            "linkFileType": {
+                "id": 1,
+                "text": "pdf"
+            },
+            "description": "OFR 2015-1140 Pamphlet"
+        },
+        {
+            "id": 306393,
+            "rank": 8,
+            "type": {
+                "id": 26,
+                "text": "Sheet"
+            },
+            "url": "https://pubs.usgs.gov/of/2015/1140/ofr20151140_sheet7.pdf",
+            "text": "Sheet 7",
+            "linkFileType": {
+                "id": 1,
+                "text": "pdf"
+            },
+            "description": "Sheet 7",
+            "linkHelpText": "Potential Marine Benthic Habitats, Offshore of Bodega Head Map Area, California By Bryan E. Dieter, H. Gary Greene, Charles A. Endris, and Erik N . Lowe"
+        },
+        {
+            "id": 306392,
+            "rank": 7,
+            "type": {
+                "id": 26,
+                "text": "Sheet"
+            },
+            "url": "https://pubs.usgs.gov/of/2015/1140/ofr20151140_sheet6.pdf",
+            "text": "Sheet 6",
+            "linkFileType": {
+                "id": 1,
+                "text": "pdf"
+            },
+            "description": "Sheet 6",
+            "linkHelpText": "Ground-Truth Studies, Offshore of Bodega Head Map Area, California By Nadine E. Golden, Guy R. Cochrane, and Lisa M. Krigsman"
+        },
+        {
+            "id": 306391,
+            "rank": 6,
+            "type": {
+                "id": 26,
+                "text": "Sheet"
+            },
+            "url": "https://pubs.usgs.gov/of/2015/1140/ofr20151140_sheet5.pdf",
+            "text": "Sheet 5",
+            "linkFileType": {
+                "id": 1,
+                "text": "pdf"
+            },
+            "description": "Sheet 5",
+            "linkHelpText": "Seafloor Character, Offshore of Bodega Head Map Area, California By Mercedes D. Erdey and Guy R. Cochrane"
+        },
+        {
+            "id": 306390,
+            "rank": 5,
+            "type": {
+                "id": 26,
+                "text": "Sheet"
+            },
+            "url": "https://pubs.usgs.gov/of/2015/1140/ofr20151140_sheet4.pdf",
+            "text": "Sheet 4",
+            "linkFileType": {
+                "id": 1,
+                "text": "pdf"
+            },
+            "description": "Sheet 4",
+            "linkHelpText": "Data Integration and Visualization, Offshore of Bodega Head Map Area, California By Peter Dartnell"
+        }
+    ],
+    "country": "United States",
+    "state": "California",
+    "otherGeospatial": "Bodega Bay",
+    "geographicExtents": "{\n  \"type\": \"FeatureCollection\",\n  \"features\": [\n    {\n      \"type\": \"Feature\",\n      \"properties\": {},\n      \"geometry\": {\n        \"type\": \"Polygon\",\n        \"coordinates\": [\n          [\n            [\n              -123.1719,\n              38.2611\n            ],\n            [\n              -123.1719,\n              38.4122\n            ],\n            [\n              -122.9703,\n              38.4122\n            ],\n            [\n              -122.9703,\n              38.2611\n            ],\n            [\n              -123.1719,\n              38.2611\n            ]\n          ]\n        ]\n      }\n    }\n  ]\n}",
+    "contact": "<p><a href=\"http://walrus.wr.usgs.gov/infobank/programs/html/staff2html/staff.html\" target=\"_blank\" data-mce-href=\"http://walrus.wr.usgs.gov/infobank/programs/html/staff2html/staff.html\">Contact Information</a><br> Pacific Coastal &amp; Marine Science Center<br> U.S. Geological Survey<br> Pacific Science Center<br>2885 Mission St.<br>Santa Cruz, CA 95060<br><a href=\"http://walrus.wr.usgs.gov/\" target=\"_blank\" data-mce-href=\"http://walrus.wr.usgs.gov/\">http://walrus.wr.usgs.gov/</a></p>",
+    "tableOfContents": "<ul>\n<li>Chapter 1. Introduction</li>\n<li>Chapter 2. Bathymetry and Backscatter-Intensity Maps of the Offshore of Bodega Head Map Area</li>\n<li>Chapter 3. Data Integration and Visualization for the Offshore of Bodega Head Map Area</li>\n<li>Chapter 4. Seafloor-Character Map of the Offshore of Bodega Head Map Area</li>\n<li>Chapter 5. Ground-Truth Studies for the Offshore of Bodega Head Map Area&nbsp;</li>\n<li>Chapter 6. Potential Marine Benthic Habitats of the Offshore of Bodega Head Map Area</li>\n<li>Chapter 7. Subsurface Geology and Structure of the Offshore of Bodega Head Map Area and the Salt Point to Drakes Bay Region&nbsp;</li>\n<li>Chapter 8. Geologic and Geomorphic Map of the Offshore of Bodega Head Map Area</li>\n</ul>",
+    "publishingServiceCenter": {
+        "id": 14,
+        "text": "Menlo Park PSC"
+    },
+    "publishedDate": "2015-08-06",
+    "noUsgsAuthors": false,
+    "publicationDate": "2015-08-06",
+    "publicationStatus": "PW",
+    "scienceBaseUri": "5662c742e4b06a3ea36c67af",
+    "contributors": {
+        "editors": [
+            {
+                "text": "Johnson, Samuel Y. 0000-0001-7972-9977 sjohnson@usgs.gov",
+                "orcid": "https://orcid.org/0000-0001-7972-9977",
+                "contributorId": 2607,
+                "corporation": false,
+                "usgs": true,
+                "family": "Johnson",
+                "given": "Samuel",
+                "email": "sjohnson@usgs.gov",
+                "middleInitial": "Y.",
+                "affiliations": [
+                    {
+                        "id": 520,
+                        "text": "Pacific Coastal and Marine Science Center",
+                        "active": true,
+                        "usgs": true
+                    }
+                ],
+                "preferred": true,
+                "id": 567232,
+                "contributorType": {
+                    "id": 2,
+                    "text": "Editors"
+                },
+                "rank": 1
+            },
+            {
+                "text": "Cochran, Susan A. 0000-0002-2442-8787 scochran@usgs.gov",
+                "orcid": "https://orcid.org/0000-0002-2442-8787",
+                "contributorId": 2062,
+                "corporation": false,
+                "usgs": true,
+                "family": "Cochran",
+                "given": "Susan A.",
+                "email": "scochran@usgs.gov",
+                "affiliations": [
+                    {
+                        "id": 520,
+                        "text": "Pacific Coastal and Marine Science Center",
+                        "active": true,
+                        "usgs": true
+                    }
+                ],
+                "preferred": false,
+                "id": 567233,
+                "contributorType": {
+                    "id": 2,
+                    "text": "Editors"
+                },
+                "rank": 2
+            }
+        ],
+        "authors": [
+            {
+                "text": "Johnson, Samuel Y. 0000-0001-7972-9977 sjohnson@usgs.gov",
+                "orcid": "https://orcid.org/0000-0001-7972-9977",
+                "contributorId": 2607,
+                "corporation": false,
+                "usgs": true,
+                "family": "Johnson",
+                "given": "Samuel",
+                "email": "sjohnson@usgs.gov",
+                "middleInitial": "Y.",
+                "affiliations": [
+                    {
+                        "id": 520,
+                        "text": "Pacific Coastal and Marine Science Center",
+                        "active": true,
+                        "usgs": true
+                    }
+                ],
+                "preferred": true,
+                "id": 566636,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 1
+            },
+            {
+                "text": "Dartnell, Peter 0000-0002-9554-729X pdartnell@usgs.gov",
+                "orcid": "https://orcid.org/0000-0002-9554-729X",
+                "contributorId": 2688,
+                "corporation": false,
+                "usgs": true,
+                "family": "Dartnell",
+                "given": "Peter",
+                "email": "pdartnell@usgs.gov",
+                "affiliations": [
+                    {
+                        "id": 520,
+                        "text": "Pacific Coastal and Marine Science Center",
+                        "active": true,
+                        "usgs": true
+                    }
+                ],
+                "preferred": true,
+                "id": 566637,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 2
+            },
+            {
+                "text": "Golden, Nadine E.",
+                "contributorId": 58356,
+                "corporation": false,
+                "usgs": true,
+                "family": "Golden",
+                "given": "Nadine E.",
+                "affiliations": [],
+                "preferred": false,
+                "id": 566638,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 3
+            },
+            {
+                "text": "Hartwell, Stephen R. 0000-0002-3522-7526 shartwell@usgs.gov",
+                "orcid": "https://orcid.org/0000-0002-3522-7526",
+                "contributorId": 4995,
+                "corporation": false,
+                "usgs": true,
+                "family": "Hartwell",
+                "given": "Stephen",
+                "email": "shartwell@usgs.gov",
+                "middleInitial": "R.",
+                "affiliations": [
+                    {
+                        "id": 520,
+                        "text": "Pacific Coastal and Marine Science Center",
+                        "active": true,
+                        "usgs": true
+                    }
+                ],
+                "preferred": false,
+                "id": 566639,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 4
+            },
+            {
+                "text": "Erdey, Mercedes D. merdey@usgs.gov",
+                "contributorId": 5411,
+                "corporation": false,
+                "usgs": true,
+                "family": "Erdey",
+                "given": "Mercedes",
+                "email": "merdey@usgs.gov",
+                "middleInitial": "D.",
+                "affiliations": [
+                    {
+                        "id": 520,
+                        "text": "Pacific Coastal and Marine Science Center",
+                        "active": true,
+                        "usgs": true
+                    }
+                ],
+                "preferred": true,
+                "id": 566640,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 5
+            },
+            {
+                "text": "Greene, H. Gary",
+                "contributorId": 38958,
+                "corporation": false,
+                "usgs": true,
+                "family": "Greene",
+                "given": "H. Gary",
+                "affiliations": [
+                    {
+                        "id": 520,
+                        "text": "Pacific Coastal and Marine Science Center",
+                        "active": true,
+                        "usgs": true
+                    }
+                ],
+                "preferred": false,
+                "id": 566641,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 6
+            },
+            {
+                "text": "Cochrane, Guy R. 0000-0002-8094-4583 gcochrane@usgs.gov",
+                "orcid": "https://orcid.org/0000-0002-8094-4583",
+                "contributorId": 2870,
+                "corporation": false,
+                "usgs": true,
+                "family": "Cochrane",
+                "given": "Guy",
+                "email": "gcochrane@usgs.gov",
+                "middleInitial": "R.",
+                "affiliations": [
+                    {
+                        "id": 520,
+                        "text": "Pacific Coastal and Marine Science Center",
+                        "active": true,
+                        "usgs": true
+                    },
+                    {
+                        "id": 186,
+                        "text": "Coastal and Marine Geology Program",
+                        "active": true,
+                        "usgs": true
+                    }
+                ],
+                "preferred": true,
+                "id": 566642,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 7
+            },
+            {
+                "text": "Kvitek, Rikk G.",
+                "contributorId": 107804,
+                "corporation": false,
+                "usgs": true,
+                "family": "Kvitek",
+                "given": "Rikk",
+                "email": "",
+                "middleInitial": "G.",
+                "affiliations": [
+                    {
+                        "id": 520,
+                        "text": "Pacific Coastal and Marine Science Center",
+                        "active": true,
+                        "usgs": true
+                    }
+                ],
+                "preferred": false,
+                "id": 566643,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 8
+            },
+            {
+                "text": "Manson, Michael W.",
+                "contributorId": 48503,
+                "corporation": false,
+                "usgs": true,
+                "family": "Manson",
+                "given": "Michael W.",
+                "affiliations": [
+                    {
+                        "id": 520,
+                        "text": "Pacific Coastal and Marine Science Center",
+                        "active": true,
+                        "usgs": true
+                    }
+                ],
+                "preferred": false,
+                "id": 566644,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 9
+            },
+            {
+                "text": "Endris, Charles A.",
+                "contributorId": 87824,
+                "corporation": false,
+                "usgs": true,
+                "family": "Endris",
+                "given": "Charles",
+                "email": "",
+                "middleInitial": "A.",
+                "affiliations": [
+                    {
+                        "id": 520,
+                        "text": "Pacific Coastal and Marine Science Center",
+                        "active": true,
+                        "usgs": true
+                    }
+                ],
+                "preferred": false,
+                "id": 566645,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 10
+            },
+            {
+                "text": "Dieter, Bryan E.",
+                "contributorId": 108043,
+                "corporation": false,
+                "usgs": true,
+                "family": "Dieter",
+                "given": "Bryan",
+                "email": "",
+                "middleInitial": "E.",
+                "affiliations": [],
+                "preferred": false,
+                "id": 566646,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 11
+            },
+            {
+                "text": "Watt, Janet 0000-0002-4759-3814 jwatt@usgs.gov",
+                "orcid": "https://orcid.org/0000-0002-4759-3814",
+                "contributorId": 146222,
+                "corporation": false,
+                "usgs": true,
+                "family": "Watt",
+                "given": "Janet",
+                "email": "jwatt@usgs.gov",
+                "affiliations": [
+                    {
+                        "id": 520,
+                        "text": "Pacific Coastal and Marine Science Center",
+                        "active": true,
+                        "usgs": true
+                    }
+                ],
+                "preferred": true,
+                "id": 566647,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 12
+            },
+            {
+                "text": "Krigsman, Lisa M.",
+                "contributorId": 43642,
+                "corporation": false,
+                "usgs": true,
+                "family": "Krigsman",
+                "given": "Lisa M.",
+                "affiliations": [
+                    {
+                        "id": 520,
+                        "text": "Pacific Coastal and Marine Science Center",
+                        "active": true,
+                        "usgs": true
+                    }
+                ],
+                "preferred": false,
+                "id": 566648,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 13
+            },
+            {
+                "text": "Sliter, Ray W. 0000-0003-0337-3454 rsliter@usgs.gov",
+                "orcid": "https://orcid.org/0000-0003-0337-3454",
+                "contributorId": 1992,
+                "corporation": false,
+                "usgs": true,
+                "family": "Sliter",
+                "given": "Ray",
+                "email": "rsliter@usgs.gov",
+                "middleInitial": "W.",
+                "affiliations": [
+                    {
+                        "id": 520,
+                        "text": "Pacific Coastal and Marine Science Center",
+                        "active": true,
+                        "usgs": true
+                    }
+                ],
+                "preferred": true,
+                "id": 566649,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 14
+            },
+            {
+                "text": "Lowe, Erik N. eriklowe@usgs.gov",
+                "contributorId": 5288,
+                "corporation": false,
+                "usgs": true,
+                "family": "Lowe",
+                "given": "Erik",
+                "email": "eriklowe@usgs.gov",
+                "middleInitial": "N.",
+                "affiliations": [
+                    {
+                        "id": 520,
+                        "text": "Pacific Coastal and Marine Science Center",
+                        "active": true,
+                        "usgs": true
+                    }
+                ],
+                "preferred": false,
+                "id": 566650,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 15
+            },
+            {
+                "text": "Chin, John L.",
+                "contributorId": 98291,
+                "corporation": false,
+                "usgs": true,
+                "family": "Chin",
+                "given": "John L.",
+                "affiliations": [],
+                "preferred": false,
+                "id": 566651,
+                "contributorType": {
+                    "id": 1,
+                    "text": "Authors"
+                },
+                "rank": 16
+            }
+        ]
+    }
+}
