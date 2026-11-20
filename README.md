@@ -128,15 +128,16 @@ uv run python rocktalk/triage_status.py rollup
 uv run python rocktalk/triage_status.py report
 uv run python rocktalk/unit_coverage.py
 
-uv run python rocktalk/build_tiles.py --cache-dir ~/.cache/rocktalk-parquet --upload
+uv run python rocktalk/build_tiles.py --upload
 ```
 
 `build_tiles.py` rebuilds the map's tiles from every ingested dataset and,
 with `--upload`, replaces `s3://$BUCKET_NAME/tiles/features.pmtiles`, which
 the API serves to the `/map` page. Nothing runs it automatically: run it
 after an ingest batch or a `harmonize_units.py` run (the map's colours come
-from the harmonised units). `--cache-dir` keeps the downloaded parquets
-between builds and fetches only those whose ETag changed. A full build needs
+from the harmonised units). Parquets come through the shared S3 cache
+(`rocktalk/s3_cache.py`), so a rebuild downloads only those whose ETag
+changed. A full build needs
 tippecanoe, a few CPU cores and tens of GB of scratch disk, so run it on a
 workstation. To try a small area without touching the served tiles, build to
 a local file and point the API at it:

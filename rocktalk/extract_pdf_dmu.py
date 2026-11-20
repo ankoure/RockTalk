@@ -130,6 +130,7 @@ from pathlib import Path
 
 import pymupdf
 
+import s3_cache
 from unit_codes import (AGES_FONT_MAP, AGES_FONT_RE, GEOAGE_FONT_MAP, GEOLOGIC_AGE_FONT_MAP,
                         GEOLOGIC_AGE_FONT_RE, STRATAGEM_AGE_FONT_MAP, STRATAGEM_FONT_RE,
                         expand_glyphs, fold_unit_code, normalize_unit_code)
@@ -4140,8 +4141,8 @@ def _codes_from_dataset(conn, s3, bucket, dataset_id, workdir: Path) -> CodeSet 
                        {"id": dataset_id}).mappings().first()
     names: dict[str, str | None] = {}
     if row and row["s3_feature_key"] and row["unit_column"]:
-        local = workdir / "features.parquet"
-        s3.download_file(bucket, row["s3_feature_key"], str(local))
+        local = s3_cache.download_file(s3, bucket, row["s3_feature_key"],
+                                       workdir / "features.parquet")
         attrs = pd.read_parquet(local, columns=["attrs"])["attrs"].map(json.loads)
         local.unlink()
         found = codes_from_attrs(attrs, row["unit_column"],
@@ -4284,12 +4285,12 @@ def run_dataset(dataset_id: str, *, review_csv: Path, allow_ocr: bool = True, ll
             """(ref, local path, archive member or None): siblings, then the
             PDFs inside the dataset's zips."""
             for i, ref in enumerate(docs):
-                local = work / f"doc_{i}{_ref_ext(ref)}"
-                s3.download_file(bucket, ref["storage_key"], str(local))
+                local = s3_cache.download_file(s3, bucket, ref["storage_key"],
+                                               work / f"doc_{i}{_ref_ext(ref)}")
                 yield ref, local, None
             for i, ref in enumerate(archives):
-                local = work / f"archive_{i}.zip"
-                s3.download_file(bucket, ref["storage_key"], str(local))
+                local = s3_cache.download_file(s3, bucket, ref["storage_key"],
+                                               work / f"archive_{i}.zip")
                 out = work / f"archive_{i}"
                 out.mkdir()
                 try:
@@ -4763,4 +4764,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    with s3_cache.exit_on_cap():
+        sys.exit(main())

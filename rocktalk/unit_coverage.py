@@ -31,6 +31,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import s3_cache
 from unit_codes import fold_unit_code, normalize_unit_code, parse_unit_code
 
 from api.queries import COVERAGE_SQL  # shared with GET /coverage
@@ -176,8 +177,7 @@ def refresh_feature_codes(conn, s3, bucket, dataset_id, s3_key, unit_column, wor
     """Rewrite feature_unit_codes for one dataset from its parquet."""
     import pandas as pd
     from ingest_features import _write_feature_unit_codes, feature_unit_codes
-    local = workdir / f"{dataset_id}.parquet"
-    s3.download_file(bucket, s3_key, str(local))
+    local = s3_cache.download_file(s3, bucket, s3_key, workdir / f"{dataset_id}.parquet")
     try:
         attrs = pd.read_parquet(local, columns=["attrs"])["attrs"]
     finally:
@@ -285,4 +285,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    main()
+    with s3_cache.exit_on_cap():
+        main()
