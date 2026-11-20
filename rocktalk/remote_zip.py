@@ -57,12 +57,20 @@ class RangeFile(io.RawIOBase):
 
     def __init__(self, url: str, sess: requests.Session | None = None,
                  block: int = BLOCK):
-        self.session = sess or _session()
+        self._session = sess
         self.block = block
         self.requests = 0
         self._pos = 0
         self._cache: dict[int, bytes] = {}
         self.url, self.size = self._probe(url)
+
+    @property
+    def session(self) -> requests.Session:
+        """Made on first use, so a subclass that reads elsewhere (s3_cache's
+        S3RangeFile) never builds the crawler's session."""
+        if self._session is None:
+            self._session = _session()
+        return self._session
 
     def _probe(self, url: str) -> tuple[str, int]:
         self.requests += 1

@@ -38,6 +38,10 @@ class Body:
             self.read_bytes += len(chunk)
             yield chunk
 
+    def read(self):
+        out = b"".join(self.iter_chunks(None))
+        return out
+
     def close(self):
         self.closed = True
 
@@ -73,8 +77,10 @@ class FakeS3:
         if kw.get("IfMatch") not in (None, etag):
             raise ClientError({"Error": {"Code": "PreconditionFailed"},
                                "ResponseMetadata": {"HTTPStatusCode": 412}}, "GetObject")
-        start = int(kw["Range"].removeprefix("bytes=").split("-")[0]) if "Range" in kw else 0
-        data = self.objects[Key][start:]
+        data = self.objects[Key]
+        if "Range" in kw:
+            start, _, end = kw["Range"].removeprefix("bytes=").partition("-")
+            data = data[int(start):int(end) + 1] if end else data[int(start):]
         break_at = None
         if self.breaks > 0:
             self.breaks -= 1
@@ -84,8 +90,24 @@ class FakeS3:
         return {"Body": body, "ContentLength": len(data), "ETag": etag}
 
 
+    def head_object(self, Bucket, Key):
+        self.calls.append({"Key": Key, "head": True})
+        return {"ContentLength": len(self.objects[Key]), "ETag": self.etag(Key)}
+
+    def get_paginator(self, name):
+        assert name == "list_objects_v2"
+        fake = self
+
+        class Paginator:
+            def paginate(self, Bucket, Prefix):
+                keys = sorted(k for k in fake.objects if k.startswith(Prefix))
+                yield {"Contents": [{"Key": k, "ETag": fake.etag(k), "Size": len(fake.objects[k])}
+                                    for k in keys]}
+        return Paginator()
+
+
 def gets(s3):
-    return [c for c in s3.calls]
+    return [c for c in s3.calls if not c.get("head")]
 
 
 def ledger_rows():
@@ -507,3 +529,113 @@ def test_human():
     assert s3_cache.human(242539) == "243 kB"
     assert s3_cache.human(25e9) == "25 GB"
     assert s3_cache.human(12) == "12 B"
+
+
+# ---------------------------------------------------------------- zip members
+
+def _gis_zip(path: Path) -> bytes:
+    """A GIS-style zip: a pamphlet PDF, 12 MB of incompressible raster, a
+    plate PDF, and a folder entry."""
+    import zipfile
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("Pamphlet.PDF", b"%PDF-1.4 pamphlet " * 500, zipfile.ZIP_DEFLATED)
+        zf.writestr("data/", b"")
+        zf.writestr("data/raster.tif", os.urandom(12_000_000), zipfile.ZIP_STORED)
+        zf.writestr("data/plate.pdf", b"%PDF-1.4 plate " * 300, zipfile.ZIP_DEFLATED)
+    return path.read_bytes()
+
+
+def _is_pdf(e):
+    return e.filename.lower().endswith(".pdf")
+
+
+def test_zip_members_reads_only_the_selected_members(tmp_path):
+    import extract_pdf_dmu
+    data = _gis_zip(tmp_path / "gis.zip")
+    key = raw_key(data, "gis.zip")
+    s3 = FakeS3({key: data})
+    got = list(s3_cache.zip_members(s3, BUCKET, key, tmp_path / "out", select=_is_pdf))
+    (tmp_path / "local").mkdir()
+    want = extract_pdf_dmu.pdf_members(tmp_path / "gis.zip", tmp_path / "local")
+    assert [(e.filename, p.name) for e, p in got] == [(m, p.name) for m, p in want]
+    for (_, mine), (_, theirs) in zip(got, want):
+        assert mine.read_bytes() == theirs.read_bytes()
+    assert s3_cache.used_today() < len(data) / 2          # not the 12 MB raster
+    assert all(c.get("Range") for c in gets(s3))          # never the whole object
+    # Again, into another temp dir: the index and the members are cached.
+    n = len(s3.calls)
+    again = list(s3_cache.zip_members(s3, BUCKET, key, tmp_path / "out2", select=_is_pdf))
+    assert len(s3.calls) == n
+    assert [p.read_bytes() for _, p in again] == [p.read_bytes() for _, p in got]
+    assert [e.filename for e in s3_cache.zip_entries(s3, BUCKET, key)] == [
+        "Pamphlet.PDF", "data/", "data/raster.tif", "data/plate.pdf"]
+
+
+def test_zip_members_uses_a_cached_whole_zip(tmp_path):
+    data = _gis_zip(tmp_path / "gis.zip")
+    key = raw_key(data, "gis.zip")
+    s3 = FakeS3({key: data})
+    s3_cache.fetch(s3, BUCKET, key)                        # an ingest cached it whole
+    n = len(s3.calls)
+    got = list(s3_cache.zip_members(s3, BUCKET, key, tmp_path / "out", select=_is_pdf,
+                                    name=lambda e: f"m{e.index}.pdf"))
+    assert len(s3.calls) == n
+    assert [p.name for _, p in got] == ["m0.pdf", "m3.pdf"]
+
+
+def test_zip_members_is_lazy(tmp_path):
+    data = _gis_zip(tmp_path / "gis.zip")
+    key = raw_key(data, "gis.zip")
+    s3 = FakeS3({key: data})
+    it = s3_cache.zip_members(s3, BUCKET, key, tmp_path / "out", select=_is_pdf)
+    first, _ = next(it)
+    it.close()                                             # a DMU found in the first PDF
+    assert first.filename == "Pamphlet.PDF"
+    assert not (tmp_path / "out" / "member_3.pdf").exists()
+
+
+def test_zip_member_cap(tmp_path, monkeypatch):
+    data = _gis_zip(tmp_path / "gis.zip")
+    key = raw_key(data, "gis.zip")
+    monkeypatch.setenv("ROCKTALK_S3_DAILY_GB", str(1000 / s3_cache.GB))
+    with pytest.raises(EgressCapExceeded):
+        list(s3_cache.zip_members(FakeS3({key: data}), BUCKET, key, tmp_path / "o", select=_is_pdf))
+
+
+def test_zip_pdfs_skips_a_bad_zip(tmp_path, caplog):
+    import extract_pdf_dmu
+    data = b"not a zip at all" * 100
+    key = raw_key(data, "broken.zip")
+    ref = {"id": "r1", "storage_key": key}
+    out = tmp_path / "o"
+    out.mkdir()
+    assert list(extract_pdf_dmu.zip_pdfs(FakeS3({key: data}), BUCKET, ref, out)) == []
+    assert "cannot read zip" in caplog.text
+
+
+def test_zip_pdfs_names_members_like_pdf_members(tmp_path):
+    import extract_pdf_dmu
+    data = _gis_zip(tmp_path / "gis.zip")
+    key = raw_key(data, "gis.zip")
+    out = tmp_path / "o"
+    out.mkdir()
+    got = list(extract_pdf_dmu.zip_pdfs(FakeS3({key: data}), BUCKET, {"id": "r", "storage_key": key}, out))
+    assert [(m, p.name) for m, p in got] == [("Pamphlet.PDF", "member_0.pdf"),
+                                             ("data/plate.pdf", "member_3.pdf")]
+
+
+# ----------------------------------------------------------------------- sync
+
+def test_sync_downloads_only_what_changed():
+    s3 = FakeS3({"features/dataset_id=a/part.parquet": b"a1",
+                 "features/dataset_id=b/part.parquet": b"b1",
+                 "rocktalk/x/" + "0" * 64 + "/skip.zip": b"not under the prefix"})
+    assert s3_cache.sync(s3, BUCKET, ["features/"]) == {"unchanged": 0, "fetched": 2, "bytes": 4}
+    n = len(s3.calls)
+    assert s3_cache.sync(s3, BUCKET, ["features/"])["unchanged"] == 2
+    assert len(s3.calls) == n                               # the listing was enough
+    s3.objects["features/dataset_id=b/part.parquet"] = b"b2, re-ingested"
+    assert s3_cache.sync(s3, BUCKET, ["features/"]) == {"unchanged": 1, "fetched": 1, "bytes": 15}
+    root = s3_cache.cache_root()
+    assert s3_cache.object_path(root, BUCKET, "features/dataset_id=b/part.parquet").read_bytes() \
+        == b"b2, re-ingested"
