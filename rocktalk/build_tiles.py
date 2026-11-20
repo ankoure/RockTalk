@@ -325,7 +325,7 @@ COPY (
              'classification': {_lit(d.classification)}, 'geomaterial_key': s.gm,
              'age_min_ma': s.amin, 'age_max_ma': s.amax,
              'minzoom': {d.minzoom}}} AS properties,
-           ST_AsGeoJSON(f.geom) AS geometry
+           ST_AsGeoJSON(ST_Force2D(f.geom)) AS geometry  -- tippecanoe drops Z, with a warning
       FROM (SELECT {code} AS code, geom FROM read_parquet({src})
              WHERE geom IS NOT NULL AND NOT ST_IsEmpty(geom)
                AND ST_GeometryType(geom)::VARCHAR IN ({types})) f
