@@ -184,9 +184,42 @@ Datasets that failed or were skipped in the live run, looked at again:
 | `119326` SIM 3519, `114652` OF 2023-1014 | only metadata and CSVs | GeMS releases behind the NGMDB Turnstile form |
 | `97173` OF 2012-1161 | no polygon layer | sediment-thickness points; correct |
 
+Applied live on 2026-11-20, scoped to these 12 datasets. Steps:
+1. `resolve_links.py --rerun-resolver usgs_pubs --url-regex` over the 6 pages.
+2. The 17 ScienceBase files reset to `pending`.
+3. `download_worker.py --ngmdb-id …`.
+4. `ingest_features.py --reingest --dataset-id …`.
+5. OF 98-38 tagged `FMATN` and SIM 3344 tagged `LABEL` (tagger auto pass, `--dataset`).
+6. `extract_pdf_dmu.py --dataset-id` for OF 98-38.
+7. `harmonize_units.py run --dataset-id` for each of the 12.
+
+| NGMDB | Unit column | Codes | Joined | Described |
+|---|---|---|---|---|
+| `86688` DS 424 (GMNA) | `UNIT_ABBRE` (`usgs_gmna`) | 881 | 881 | 0 (870 with harmonised ages) |
+| `34894` OF 98-38 | `FMATN` | 105 | 103 | 103 (`legends.pdf`) |
+| `111593` | `MapUnit` | 50 | 50 | 49 |
+| `103401` SIM 3334 | `CLASS` | 148 | 147 | 147 |
+| `103400` SIM 3344 | `LABEL` | 14 | 12 | 12 |
+| `110666` SIM 3443 | `MapUnit` (GeMS) | 118 | 118 | 111 |
+| `102261` / `102290` / `103728` State Waters | `MapUnitAbb` / `Type` / `MapUnitAbb` | 10 / 9 / 9 | all | all |
+| `59090` OF 03-367 | `CLASS` | 130 | 130 | 130 |
+| `115708` OF 2023-1076, `118426` SIM 3533 | `MapUnit` (GeMS) | 22, 21 | all | all |
+
+USGS as a whole:
+
+| | Before | After |
+|---|---|---|
+| Datasets ingested / failed / skipped | 201 / 5 / 52 | 212 / 2 / 44 |
+| Datasets with unit codes | 195 | 206 |
+| ≥ 90% of codes joined | 128 | 138 |
+| ≥ 90% of codes described | 104 (53%) | 113 (55%) |
+
+The 2 left failed are `22975` and `114769`, whose CRS is refused on purpose.
+
 Resolution changes:
 - **Data catalog links in the API.** A record's "Dataset" link to a USGS data catalog page (`data_catalog_*.html`) is scraped like an index page. When a guessed indexId's record has no Pubs Index Page link, it still counts if the record's own files are in the guessed directory.
 - **Archives named in a readme.** When nothing listed is GIS, bare archive names (`.zip`, `.tar.gz`, `.e00`, `.mdb`, ...) in up to 3 readmes are tried next to the readme with a HEAD, 6 probes at most.
+- **Directory links of file types.** SIM 3443 has no Index Page link. Its GIS is under the API's "Database" link, `sim/3443/database`, a directory listing. A link of any kept type to a series directory is now scraped like an index page, as a "Document" link already was.
 
 ## Runbook (USGS only; other sources' queues are left alone)
 
