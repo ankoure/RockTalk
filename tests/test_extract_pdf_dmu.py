@@ -1152,6 +1152,200 @@ def test_box_legend_ties_keep_the_text_layout(tmp_path):
     assert {r.unit_code_norm for r in rows} == {"Qal", "Qt1", "Kb", "Jgs"}
 
 
+# Oklahoma GS OGQ sheets (#24): box labels set as glyph outlines, all-caps
+# run-in heads with the dash as a text block of its own, the Pennsylvanian
+# glyph typed 'P' in the GIS, and numbered informal units inside an entry.
+
+needs_tesseract = pytest.mark.skipif(not X.shutil.which("tesseract"),
+                                     reason="tesseract not installed")
+
+
+def _outlined_label(code, sub=None, size=12):
+    """A one-label PDF whose text is glyph outlines (SVG text-as-path)."""
+    src = pymupdf.open()
+    page = src.new_page(width=60, height=24)
+    page.insert_text((6, 17), code, fontsize=size, fontname="helv")
+    if sub:
+        w = pymupdf.get_text_length(code, fontname="helv", fontsize=size)
+        page.insert_text((6 + w, 19), sub, fontsize=size * 0.55, fontname="helv")
+    svg = page.get_svg_image(text_as_path=True)
+    return pymupdf.open("pdf", pymupdf.open("svg", svg.encode()).convert_to_pdf())
+
+
+def _ogq_legend(page):
+    """OGQ-54 Edmond: [outlined box] NAME (Age)–Description, the dash drawn
+    as a separate text block."""
+    entries = [
+        ("Qal", None, "ALLUVIUM", "Holocene", "Clay, silt, sand, and gravel in channels and on flood",
+         "plains of modern streams and rivers"),
+        ("Qtg", "4", "TERRACE DEPOSITS", "Holocene", "Clay, silt, sand, and gravel on terraces",
+         "immediately above and adjacent to modern flood plains"),
+        ("Qtg", "1", "REMNANTS OF TERRACE DEPOSITS", "Pleistocene", "Concentrations of distally",
+         "derived sediment, mostly subrounded quartz and quartzite cobbles"),
+        ("Pgr", None, "GARBER FORMATION", "Permian", "Sandstone, fine-grained to medium-fine-",
+         "grained, appears to be very fine grained near base"),
+    ]
+    page.insert_text((180, 40), "DESCRIPTION OF UNITS", fontsize=10, fontname="hebo")
+    for i, (code, sub, name, age, first, second) in enumerate(entries):
+        y = 60 + 45 * i
+        rect = pymupdf.Rect(100, y, 148, y + 24)
+        page.draw_rect(rect, color=(0, 0, 0), fill=(1, 1, 0.7), width=0.5)
+        page.show_pdf_page(rect, _outlined_label(code, sub))
+        head = f"{name} ({age})"
+        page.insert_text((156, y + 9), head, fontsize=9, fontname="helv")
+        w = pymupdf.get_text_length(head, fontname="helv", fontsize=9)
+        page.insert_text((156 + w + 6, y + 9), first, fontsize=9, fontname="helv")
+        page.insert_text((156 + w + 1, y + 9), "–", fontsize=9, fontname="helv")
+        page.insert_text((156, y + 20), second, fontsize=9, fontname="helv")
+
+
+@needs_tesseract
+def test_box_legend_reads_glyph_outline_labels(tmp_path):
+    path = _sheet(tmp_path, _ogq_legend)
+    with pymupdf.open(path) as doc:
+        assert not [w for w in doc[0].get_text("words") if w[0] < 150]   # labels are paths
+    codes = X.CodeSet({c: None for c in ("Qal", "Qtg1", "Qtg4", "Pgr", "Water")})
+    rows, rep = X.extract_file(path, codes)
+    assert rep["layout"] == "box_legend"
+    got = {r.unit_code_norm: r for r in rows}
+    assert set(got) == {"Qal", "Qtg4", "Qtg1", "Pgr"}
+    assert rep["missing"] == ["Water"]
+    # The subscripts tell the two terrace units apart.
+    assert got["Qtg4"].name == "TERRACE DEPOSITS"
+    assert got["Qtg1"].name == "REMNANTS OF TERRACE DEPOSITS"
+    assert got["Qtg1"].age_text == "Pleistocene"
+    assert got["Qal"].description == ("Clay, silt, sand, and gravel in channels and on flood "
+                                      "plains of modern streams and rivers")
+    assert all(r.match_method.startswith("box/ocr_") and r.verified for r in rows)
+    assert all(r.extraction_confidence <= 0.95 * X.GLYPH_OCR_FACTOR for r in rows)
+    # No code list: an OCR reading is never taken as a code of its own.
+    rows, _ = X.extract_file(path, None)
+    assert not [r for r in rows if r.match_method.startswith("box")]
+    # Nor without OCR.
+    rows, _ = X.extract_file(path, codes, allow_ocr=False)
+    assert not [r for r in rows if r.match_method.startswith("box")]
+
+
+def test_resolve_reading_takes_one_ocr_error_only_when_unique():
+    codes = X.CodeSet({c: None for c in ("Pgr", "Qtg1", "Qtg4", "Pdc")})
+    assert X.resolve_reading(codes, ("Por", "Pgr")) == ("Pgr", "ocr_exact", 1.0)
+    assert X.resolve_reading(codes, ("Por",)) == ("Pgr", "ocr_edit1", 0.75)
+    assert X.resolve_reading(codes, ("Pde",))[0] == "Pdc"
+    assert X.resolve_reading(codes, ("Qtg",))[0] is None        # Qtg1 or Qtg4
+    assert X.resolve_reading(codes, ("Xyz",))[0] is None
+
+
+def test_edit1():
+    assert X._edit1("Por", "Pgr") and X._edit1("Qtg", "Qtg4") and X._edit1("Qtg4", "Qtg")
+    assert not X._edit1("Qtg1", "Qtg1") and not X._edit1("Pcv", "Pcv12") and not X._edit1("ab", "ba")
+
+
+def test_pennsylvanian_glyph_typed_as_plain_p():
+    codes = X.CodeSet({"Pnb": None, "Pgr": None, "Qal": None})
+    assert codes.resolve("IPnb", None) == ("Pnb", "penn_p", 0.85)
+    assert codes.resolve("Pgr", None) == ("Pgr", "exact", 1.0)
+    assert codes.resolve("IPgx", None)[0] is None
+
+
+@pytest.mark.parametrize("text,head", [
+    ("ALLUVIUM (Holocene)–Clay, silt, sand", ("ALLUVIUM", "Holocene", "Clay, silt, sand")),
+    ("ALLUVIUM (Holocene) Clay, silt, sand", ("ALLUVIUM", "Holocene", "Clay, silt, sand")),
+    ("ALLUVIUM Clay, silt", ("ALLUVIUM", None, "Clay, silt")),
+    ("TERRACE GRAVEL—Unconsolidated gravel", ("TERRACE GRAVEL", None, "Unconsolidated gravel")),
+    ("NELLIE BLY FORMATION (Pennsylvanian, Missourian) - In the Sperry Quad",
+     ("NELLIE BLY FORMATION", "Pennsylvanian, Missourian", "In the Sperry Quad")),
+    ("REMNANTS OF TERRACE DEPOSITS (Holocene and Pleistocene(?)) Concentrations of",
+     ("REMNANTS OF TERRACE DEPOSITS", "Holocene and Pleistocene(?)", "Concentrations of")),
+    ("WHITEHORSE GROUP, Undifferentiated—Reddish-brown sandstone",
+     ("WHITEHORSE GROUP, Undifferentiated", None, "Reddish-brown sandstone")),
+    ("McKENZIE HILL FORMATION—Medium gray", ("McKENZIE HILL FORMATION", None, "Medium gray")),
+    ("Cahokia Formation Silt and clay", None),          # not all caps
+    ("QAL (N5) gray sand", None),                       # a Munsell colour, not an age
+    ("USGS 1:24,000 topographic base", None),
+])
+def test_caps_head(text, head):
+    assert X._caps_head(text) == head
+
+
+@pytest.mark.parametrize("name,heading", [
+    ("PLEISTOCENE", True), ("HOLOCENE PLEISTOCENE", True), ("MIOCENE - PLIOCENE", True),
+    ("GUADALUPIAN LEONARDIAN", True), ("U. PERMIAN", True), ("PLEISTOCENE?", True),
+    ("CORRELATION OF MAP UNITS", True),
+    ("ALLUVIUM", False), ("Pennsylvanian bedrock", False), ("Cahokia Formation", False),
+    ("CANADIAN RIVER ALLUVIUM", False),
+])
+def test_heading_name(name, heading):
+    assert X._heading_name(name) is heading
+
+
+def _numbered_units_legend(page):
+    """OGQ-76: a formation entry describing informal units 'Unit 2 (IPcv2):'
+    in indented paragraphs; the GIS maps the units, not the formation."""
+    _box(page, 100, 100, "Qal", w=48, h=24)
+    _text(page, 156, 108, ["ALLUVIUM (Holocene)–Clay, silt, sand, and gravel in channels",
+                           "and on flood plains of modern streams."], size=9)
+    _box(page, 100, 150, "IPcv", w=48, h=24)
+    _text(page, 156, 158, ["COFFEYVILLE FORMATION (Pennsylvanian)–Mapped as two informal",
+                           "units, described in descending order:"], size=9)
+    _text(page, 174, 158 + 2 * 11.25, ["Unit 2 (IPcv2): A grayish orange, fine-grained"], size=9)
+    _text(page, 156, 158 + 3 * 11.25, ["sandstone; thin wavy-bedded and ripple-marked."], size=9)
+    _text(page, 174, 158 + 4 * 11.25, ["Unit 1 (IPcv1): Primarily a shale dominated unit,"], size=9)
+    _text(page, 156, 158 + 5 * 11.25, ["well-laminated and phosphatic near the base."], size=9)
+    _box(page, 100, 250, "IPsm", w=48, h=24)
+    _text(page, 156, 258, ["SEMINOLE FORMATION (Pennsylvanian)–Grayish orange sandstones",
+                           "and clayshales, moderately indurated."], size=9)
+
+
+def test_box_legend_numbered_units(tmp_path):
+    codes = X.CodeSet({c: None for c in ("Qal", "Pcv1", "Pcv2", "Psm")})
+    rows, rep = X.extract_file(_sheet(tmp_path, _numbered_units_legend), codes, allow_ocr=False)
+    assert rep["layout"] == "box_legend"
+    got = {r.unit_code_norm: r for r in rows}
+    assert set(got) == {"Qal", "Pcv1", "Pcv2", "Psm"}
+    assert got["Pcv2"].name == "COFFEYVILLE FORMATION, Unit 2"
+    # The indented first line of each unit's paragraph is kept.
+    assert got["Pcv2"].description == ("A grayish orange, fine-grained sandstone; thin "
+                                       "wavy-bedded and ripple-marked.")
+    assert got["Pcv1"].description.startswith("Primarily a shale dominated unit")
+    assert got["Pcv1"].match_method == "box/numbered_unit"
+    assert got["Psm"].match_method == "box/penn_p"
+    assert got["Psm"].name == "SEMINOLE FORMATION"
+    assert got["Psm"].age_text == "Pennsylvanian"
+
+
+def _unit(code, desc, verified=True):
+    return X.UnitRow(code, code, None, None, desc, 1, [0, 0, 1, 1], 0.9, "box", verified)
+
+
+def test_text_pass_contradicting_the_boxes():
+    box = [_unit("Qal", "Clay, silt and sand, with minor gravel, in channels of modern streams"),
+           _unit("Qao", "Clay, silt, sand, and gravel situated adjacent, and just above, flood plains"),
+           _unit("Pog", "The section exposed in the Sperry Quad is represented by the Altamont")]
+    agree = [_unit("Qal", "Clay, silt and sand, with minor gravel, in channels of modern streams")]
+    assert not X._contradicted(box, agree)
+    # OGQ-62: the text pass gave IPog the description next to the Qao box.
+    mispaired = agree + [_unit("Pog", "Clay, silt, sand, and gravel situated adjacent, and just "
+                                     "above, flood plains")]
+    assert X._contradicted(box, mispaired)
+    # Text-pass units the boxes lack are kept, unless their text is a box unit's.
+    extra = [_unit("Pcb", "Medium dark gray (N4) at base, becoming pale yellowish brown"),
+             _unit("Pnw", "The section exposed in the Sperry Quad is represented by the Altamont"),
+             _unit("Psm", "Grayish orange sandstones", verified=False)]
+    assert [r.unit_code_norm for r in X._text_only_units(box, extra)] == ["Pcb"]
+
+
+def test_box_rects_splits_a_path_of_several_rectangles(tmp_path):
+    def draw(page):
+        shape = page.new_shape()
+        shape.draw_rect(pymupdf.Rect(100, 100, 148, 124))
+        shape.draw_rect(pymupdf.Rect(100, 300, 148, 324))
+        shape.draw_rect(pymupdf.Rect(100, 300, 148, 900))     # too tall to be a box
+        shape.finish(color=(0, 0, 0), width=0.5)
+        shape.commit()
+    with pymupdf.open(_sheet(tmp_path, draw)) as doc:
+        assert X._box_rects(doc[0]) == [(100.0, 100.0, 148.0, 124.0), (100.0, 300.0, 148.0, 324.0)]
+
+
 def test_stratagem_age_glyphs():
     assert X._span_text({"text": "&cm", "font": "StratagemAge"}, X.GEOAGE_GLYPHS) == "IPcm"
     assert X._span_text({"text": "|", "font": "StratagemAge"}, X.GEOAGE_GLYPHS) == "Pz"

@@ -50,6 +50,9 @@ Pipeline, per document:
    Xgwda - Dark greenish-gray ...``) is split out, and a group head with no
    text of its own (``... Formation, undifferentiated``) takes its indented
    members' descriptions (SDGS sheets, #34).
+6. Legend-box columns (#23) are read too, and win when they describe more
+   units, or as many when the text pass gave a unit another's text. Box
+   labels drawn as glyph outlines (OGS, #24) are OCR'd in B mode only.
 
 Documents that bookmark every unit skip all of that: in the NPS GRI map
 document (#41) each ``CODE - Name (Age)`` outline entry gives the code, name
@@ -895,6 +898,12 @@ def _is_heading(row: Row, body_size: float | None = None) -> bool:
     return bool(letters) and (letters.isupper() or row.all_bold or larger)
 
 
+def _vertical(row: Row) -> bool:
+    """Text set on its side: a correlation chart's age bracket ("LATE
+    CAMBRIAN" up the side of OGQ-63's chart), never a DMU heading."""
+    return len(row.text.strip()) >= 3 and (row.y1 - row.y0) > 2 * (row.x1 - row.x0)
+
+
 def _is_age_heading(row: Row) -> bool:
     """Age headings set like ordinary text: "Holocene", "Holocene/Pleistocene",
     "Quaternary Period - Pleistocene Epoch". Not unit names: an age inside
@@ -1113,6 +1122,8 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
         for h in reversed(last_heading_by_col):
             # Match on space-stripped text too: kerning splits "CRETACEOU S".
             if not (AGE_RE.search(h.text) or _AGE_COMPACT_RE.search(re.sub(r"\s", "", h.text))):
+                continue
+            if _vertical(h):
                 continue
             same_col = h.page == row.page and h.x0 < row.x1 and row.x0 < h.x1 and h.y0 < row.y0
             if same_col or h.page < row.page:
@@ -1374,8 +1385,8 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
     # Map-sheet legends put the age heading over the box column, left of the
     # text ("Holocene" over "Qp  Peat and Muck. ..."): take the nearest age
     # heading above that starts at most a box column to the left.
-    age_heads = [h for h in headings if AGE_RE.search(h.text)
-                 or _AGE_COMPACT_RE.search(re.sub(r"\s", "", h.text))]
+    age_heads = [h for h in headings if not _vertical(h) and (
+        AGE_RE.search(h.text) or _AGE_COMPACT_RE.search(re.sub(r"\s", "", h.text)))]
     for e in entries:
         if e.age_text is not None:
             continue
@@ -1461,6 +1472,11 @@ class CodeSet:
         aliased = self.by_alias.get(_age_alias(code), [])
         if len(aliased) == 1:
             return aliased[0], "age_alias", 0.85
+        # The Pennsylvanian glyph typed as a plain 'P': OGS sheets print
+        # 'IPnb' (Nellie Bly Formation), their GIS tables code it 'Pnb'.
+        penn = _PENN_PREFIX_RE.sub("P", code)
+        if penn != code and penn in self.by_norm:
+            return penn, "penn_p", 0.85
         fam = self.family.get(code, [])
         if fam:
             want = _name_tokens(entry_name, drop_generic=False)
@@ -1761,10 +1777,13 @@ def extract_units(doc: pymupdf.Document, codes: CodeSet | None = None, *,
         for r in out:
             r.extraction_confidence = round(r.extraction_confidence * 0.85, 2)
 
-    # Legend-box columns (#23). They win only when they describe more of the
-    # sheet's units than the text layout pass does; on a tie the text result
-    # stands (and only then may the LLM add to it). Name-only box units
-    # borrow descriptions from the text pass.
+    # Legend-box columns (#23). They win when they describe more of the
+    # sheet's units than the text layout pass does, or as many when the text
+    # pass gives some unit another unit's description (it paired a label
+    # with the wrong entry: OGQ-62's IPog took Qao's text); otherwise the
+    # text result stands (and only then may the LLM add to it). Name-only
+    # box units borrow descriptions from the text pass, and in archetype B
+    # the text pass's units the boxes don't have are kept.
     box_rows, boxes = extract_box_legend(doc, rows, codes, source=source, allow_ocr=allow_ocr,
                                          glyph_map=glyph_map)
     if box_rows:
@@ -1775,10 +1794,14 @@ def extract_units(doc: pymupdf.Document, codes: CodeSet | None = None, *,
             for tier in (entries, keyed, [e for e in rest if e not in keyed])
         ], order=gated)
         labels = {normalize_code(b.label) for b in boxes}
-        if _legend_score(box_rows, labels, codes) > _legend_score(out, labels, codes):
+        box_score, text_score = _legend_score(box_rows, labels, codes), _legend_score(out, labels, codes)
+        if box_score > text_score or (box_score and box_score == text_score
+                                      and _contradicted(box_rows, out)):
             if source == "pdf_ocr":
                 for r in box_rows:
                     r.extraction_confidence = round(r.extraction_confidence * 0.85, 2)
+            if codes is not None:
+                box_rows = box_rows + _text_only_units(box_rows, out)
             report = _report(box_rows, [], set(), codes)
             report["legend_labels_without_entry"] = sorted(
                 labels - {normalize_code(r.unit_code_raw or "") for r in box_rows})
@@ -2486,6 +2509,12 @@ def extract_outline_units(doc: pymupdf.Document, codes: CodeSet | None = None, *
 # The box is the anchor: a filled rectangle of legend-box size with a code
 # label inside, lined up with at least two others. Map-face labels sit on
 # map polygons, never in such a column, so they can't anchor a unit.
+#
+# Oklahoma GS OGQ sheets (#24) set [box] ALL-CAPS NAME (Age)–text, and on
+# many of them the label is glyph outlines, not text: in archetype B those
+# labels are rendered alone and OCR'd, subscripts separately (Qtg4 vs Qtg1),
+# and resolved against the feature codes. A formation's entry may describe
+# numbered informal units the GIS maps ("Unit 4 (IPcv4): ..." -> Pcv4).
 
 BOX_W = (14.0, 110.0)      # legend box width range, points
 BOX_H = (8.0, 70.0)
@@ -2501,6 +2530,9 @@ class LegendBox:
     rect: tuple[float, float, float, float]
     label: str                      # as printed, age glyphs mapped
     label_rows: list[Row]
+    # A label drawn as glyph outlines, not text: the OCR readings of it,
+    # most trusted first (see _read_glyph_label). Empty for a text label.
+    readings: tuple[str, ...] = ()
 
     @property
     def x0(self): return self.rect[0]
@@ -2529,16 +2561,179 @@ def _box_rects(page: pymupdf.Page) -> list[tuple[float, float, float, float]]:
     for g in page.get_cdrawings():
         if g.get("fill") is None and "s" not in (g.get("type") or ""):
             continue
-        x0, y0, x1, y1 = g["rect"]
-        w, h = x1 - x0, y1 - y0
-        if not (BOX_W[0] <= w <= BOX_W[1] and BOX_H[0] <= h <= BOX_H[1] and 0.7 <= w / h <= 5):
-            continue
         kinds = [it[0] for it in g["items"]]
+        if len(kinds) > 1 and set(kinds) == {"re"}:
+            # Several rectangles in one path: each is a box (OGQ-62 strokes
+            # the outline of its 'IPcb' line-symbol box with another one).
+            rects = [it[1] for it in g["items"]]
         # A rectangle, a quad, or a closed path of 3-5 straight segments.
         # Map polygons have many more vertices.
-        if kinds in (["re"], ["qu"]) or (3 <= len(kinds) <= 5 and set(kinds) == {"l"}):
-            out.add((round(x0, 1), round(y0, 1), round(x1, 1), round(y1, 1)))
+        elif kinds in (["re"], ["qu"]) or (3 <= len(kinds) <= 5 and set(kinds) == {"l"}):
+            rects = [g["rect"]]
+        else:
+            continue
+        for x0, y0, x1, y1 in rects:
+            w, h = x1 - x0, y1 - y0
+            if BOX_W[0] <= w <= BOX_W[1] and BOX_H[0] <= h <= BOX_H[1] and 0.7 <= w / h <= 5:
+                out.add((round(x0, 1), round(y0, 1), round(x1, 1), round(y1, 1)))
     return sorted(out)
+
+
+# Box labels set as glyph outlines (OGS OGQ sheets: "Qal" is three filled
+# paths, no text). Each glyph is its own path in the label's ink; the box
+# fill and its pattern (dots of a dune-sand box) are larger, lighter or
+# much smaller.
+GLYPH_MIN_H = 2.0              # points; pattern dots are under a point
+GLYPH_MAX_LUMINANCE = 0.4      # label ink is dark
+GLYPH_OCR_SCALE = 12           # render zoom: a 9 pt cap height is ~110 px
+GLYPH_SUB_SCALE = 30           # subscripts: at 20x, word mode reads '1' as '4'
+GLYPH_OCR_FACTOR = 0.9         # an OCR'd label vs a text one; one OCR error: review
+_CODE_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+
+
+def _label_paths(rect, drawings: list[dict]) -> list[dict]:
+    """Filled glyph outlines inside a legend box (``page.get_cdrawings()``)."""
+    x0, y0, x1, y1 = rect
+    out = []
+    for g in drawings:
+        fill = g.get("fill")
+        if fill is None or len(fill) != 3:
+            continue
+        gx0, gy0, gx1, gy1 = g["rect"]
+        if gx0 < x0 - 0.5 or gy0 < y0 - 0.5 or gx1 > x1 + 0.5 or gy1 > y1 + 0.5:
+            continue
+        h, w = gy1 - gy0, gx1 - gx0
+        if h < GLYPH_MIN_H or h > 0.8 * (y1 - y0) or w > 0.8 * (x1 - x0):
+            continue
+        if 0.299 * fill[0] + 0.587 * fill[1] + 0.114 * fill[2] > GLYPH_MAX_LUMINANCE:
+            continue
+        out.append(g)
+    return out
+
+
+def _render_paths(paths: list[dict], scale: float, pad: float = 4.0) -> bytes:
+    """The glyph outlines alone, black on white, as a PNG: the box colour and
+    pattern never reach Tesseract."""
+    x0 = min(g["rect"][0] for g in paths) - pad
+    y0 = min(g["rect"][1] for g in paths) - pad
+    x1 = max(g["rect"][2] for g in paths) + pad
+    y1 = max(g["rect"][3] for g in paths) + pad
+    doc = pymupdf.open()
+    page = doc.new_page(width=x1 - x0, height=y1 - y0)
+    sh = page.new_shape()
+
+    def pt(p):
+        return pymupdf.Point(p[0] - x0, p[1] - y0)
+
+    for g in paths:
+        for it in g["items"]:
+            kind = it[0]
+            if kind == "l":
+                sh.draw_line(pt(it[1]), pt(it[2]))
+            elif kind == "c":
+                sh.draw_bezier(pt(it[1]), pt(it[2]), pt(it[3]), pt(it[4]))
+            elif kind == "re":
+                r = it[1]
+                sh.draw_rect(pymupdf.Rect(r[0] - x0, r[1] - y0, r[2] - x0, r[3] - y0))
+            elif kind == "qu":
+                sh.draw_quad(pymupdf.Quad(*[pt(p) for p in it[1]]))
+        sh.finish(fill=(0, 0, 0), color=None, even_odd=bool(g.get("even_odd")),
+                  closePath=bool(g.get("closePath")))
+    sh.commit()
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), colorspace=pymupdf.csGRAY)
+    return pix.tobytes("png")
+
+
+def _tesseract(png: bytes, psm: int, whitelist: str | None = None) -> str:
+    """One line of text from a PNG; '' when Tesseract isn't installed."""
+    exe = shutil.which("tesseract")
+    if exe is None:
+        return ""
+    cmd = [exe, "stdin", "stdout", "--psm", str(psm)]
+    if whitelist:
+        cmd += ["-c", f"tessedit_char_whitelist={whitelist}"]
+    try:
+        res = subprocess.run(cmd, input=png, capture_output=True, timeout=60)
+    except (OSError, subprocess.SubprocessError) as e:
+        log.warning("tesseract failed on a box label: %s", e)
+        return ""
+    return re.sub(r"\s+", "", res.stdout.decode("utf-8", "replace"))
+
+
+def _read_glyph_label(paths: list[dict]) -> tuple[str, ...]:
+    """OCR readings of a label drawn as glyph outlines, most trusted first.
+
+    Tesseract drops subscripts ('Qtg₄' reads 'Qtg'), so glyphs well under
+    the label's height in its lower half are read on their own, as digits,
+    and appended. The line is read twice (as a line with a code-character
+    whitelist, and as a word): each misreads letters the other gets right
+    ('Por' / 'Pgr', 'Pde' / 'Pdc'), and the code list decides.
+    """
+    heights = [g["rect"][3] - g["rect"][1] for g in paths]
+    tall = max(heights)
+    band = [g for g, h in zip(paths, heights) if h > 0.6 * tall]
+    mid = (min(g["rect"][1] for g in band) + max(g["rect"][3] for g in band)) / 2
+    sub = sorted((g for g, h in zip(paths, heights) if h < 0.55 * tall and g["rect"][1] > mid),
+                 key=lambda g: g["rect"][0])
+    main = [g for g in paths if g not in sub]
+    if not main:
+        return ()
+    png = _render_paths(main, GLYPH_OCR_SCALE)
+    lines = [_tesseract(png, 7, _CODE_CHARS), _tesseract(png, 8)]
+    digits = ""
+    if sub:
+        # Word mode reads every subscript the OGQ sheets have (1-4); line
+        # mode often returns nothing for a '4', but never a wrong digit.
+        sub_png = _render_paths(sub, GLYPH_SUB_SCALE, pad=6.0)
+        digits = _tesseract(sub_png, 8, "0123456789")
+        check = _tesseract(sub_png, 7, "0123456789")
+        if not digits or (check and check != digits):
+            return ()               # an unreadable subscript: Qtg1 or Qtg4?
+    out = []
+    for t in lines:
+        t = re.sub(r"[^A-Za-z0-9]", "", t)
+        if t and t + digits not in out:
+            out.append(t + digits)
+    return tuple(out)
+
+
+def _edit1(a: str, b: str) -> bool:
+    """One substitution, insertion or deletion apart."""
+    if abs(len(a) - len(b)) > 1 or a == b:
+        return False
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b)) == 1
+    short, long_ = (a, b) if len(a) < len(b) else (b, a)
+    return any(long_[:i] + long_[i + 1:] == short for i in range(len(long_)))
+
+
+def resolve_reading(codes: "CodeSet", readings: tuple[str, ...]) -> tuple[str | None, str, float]:
+    """Feature code for an OCR'd box label: the first reading that resolves,
+    else the one feature code a single OCR error away from a reading."""
+    for r in readings:
+        resolved, method, conf = codes.resolve(normalize_code(r), None)
+        if resolved:
+            return resolved, f"ocr_{method}", conf
+    for r in readings:
+        n = normalize_code(r)
+        hits = {c for c in codes.by_norm if _edit1(n, c)}
+        if len(hits) == 1:
+            return hits.pop(), "ocr_edit1", 0.75
+    return None, "unresolved", 0.0
+
+
+def _glyph_box(pno: int, rect, paths: list[dict], readings: tuple[str, ...]) -> LegendBox:
+    """A legend box whose label is glyph outlines. A stand-in label row (the
+    glyphs' bbox, font size from their height) keeps the column logic's
+    size and label bookkeeping working."""
+    gx0 = min(g["rect"][0] for g in paths)
+    gy0 = min(g["rect"][1] for g in paths)
+    gx1 = max(g["rect"][2] for g in paths)
+    gy1 = max(g["rect"][3] for g in paths)
+    tall = max(g["rect"][3] - g["rect"][1] for g in paths)
+    label = readings[0] if readings else ""
+    row = Row(pno, -1, label, (gx0, gy0, gx1, gy1), round(tall / 0.72, 1), False, False, "", True)
+    return LegendBox(pno, rect, label, [row], readings)
 
 
 def _contains(outer, inner, tol: float = 1.0) -> bool:
@@ -2554,8 +2749,12 @@ def _box_label(text: str) -> str | None:
     return compact
 
 
-def find_legend_columns(doc: pymupdf.Document, rows: list[Row]) -> list[list[LegendBox]]:
-    """Columns of code-labelled legend boxes, each sorted top to bottom."""
+def find_legend_columns(doc: pymupdf.Document, rows: list[Row],
+                        glyph_labels: bool = False) -> list[list[LegendBox]]:
+    """Columns of code-labelled legend boxes, each sorted top to bottom.
+
+    With ``glyph_labels``, a box with no text inside whose label is drawn
+    as glyph outlines is read by OCR (:func:`_read_glyph_label`)."""
     by_page: dict[int, list[Row]] = defaultdict(list)
     for r in rows:
         by_page[r.page].append(r)
@@ -2564,6 +2763,8 @@ def find_legend_columns(doc: pymupdf.Document, rows: list[Row]) -> list[list[Leg
         if not by_page[pno]:
             continue
         boxes = []
+        drawings = None
+        read: dict[tuple, tuple[str, ...]] = {}     # a box drawn as fill + outline: OCR once
         for rect in _box_rects(page):
             x0, y0, x1, y1 = rect
             inside = sorted((r for r in by_page[pno]
@@ -2572,6 +2773,17 @@ def find_legend_columns(doc: pymupdf.Document, rows: list[Row]) -> list[list[Leg
             label = _box_label(" ".join(r.text for r in inside)) if inside else None
             if label:
                 boxes.append(LegendBox(pno, rect, label, inside))
+            elif not inside and glyph_labels:
+                if drawings is None:
+                    drawings = page.get_cdrawings()
+                paths = _label_paths(rect, drawings)
+                if not paths:
+                    continue
+                key = tuple(sorted(g.get("seqno", id(g)) for g in paths))
+                if key not in read:
+                    read[key] = _read_glyph_label(paths)
+                if any(_box_label(t) for t in read[key]):
+                    boxes.append(_glyph_box(pno, rect, paths, read[key]))
         # A frame around other boxes (Elburn-SG draws one behind 'gp' and
         # 'c'), or a doubled outline around one label: keep the innermost.
         boxes.sort(key=lambda b: (b.rect[2] - b.rect[0]) * (b.rect[3] - b.rect[1]))
@@ -2658,6 +2870,53 @@ def _legend_age_heading(r: Row) -> bool:
     letters = re.sub(r"[^A-Za-z]", "", t)
     return bool(letters) and sum(ch.isupper() for ch in letters) >= 0.7 * len(letters) \
         and bool(_AGE_COMPACT_RE.search(letters))
+
+
+# An all-caps run-in name, then the age in brackets and/or a dash, then the
+# description (OGS OGQ sheets): "ALLUVIUM (Holocene)–Clay, silt, ...",
+# "NELLIE BLY FORMATION (Pennsylvanian, Missourian) - In the Sperry Quad",
+# "TERRACE GRAVEL—Unconsolidated gravel". The dash is often a text block of
+# its own, missing from the line. The name's last word may not run into a
+# capitalised word ("ALLUVIUM Clay": 'C' is not part of the name).
+_CAPS_HEAD_RE = re.compile(
+    r"^(?P<name>(?:Mc)?[A-Z][A-Z0-9'’.&/-]*(?:,?\s+(?:Mc)?[A-Z][A-Z0-9'’.&/-]*)*"
+    r"(?:,\s+[Uu]ndifferentiated|,\s+[Uu]ndivided)?)(?![A-Za-z0-9])"
+    r"(?:\s*\((?P<age>(?:[^()]|\([^()]*\)){3,80})\))?"   # "(Holocene and Pleistocene(?))"
+    r"\s*(?P<sep>[-–—⎯]+|:)?\s*"
+    r"(?P<rest>\S.*)$", re.S)
+
+
+def _caps_head(text: str) -> tuple[str, str | None, str] | None:
+    """(name, age, rest) of an all-caps run-in head, or None."""
+    m = _CAPS_HEAD_RE.match(text.strip())
+    if not m:
+        return None
+    name, age, rest = m["name"].strip(" ,"), m["age"], m["rest"]
+    if len(re.sub(r"[^A-Z]", "", name)) < 4 or not re.search(r"[a-z]", rest[:40]):
+        return None
+    if not (age or m["sep"] or re.match(r"[A-Z][a-z]", rest)):
+        return None
+    if age and not AGE_RE.search(age):
+        return None             # "(N5)": a Munsell colour, not an age
+    return name, age, rest
+
+
+# North American stages and series names used as age headings on
+# correlation charts, beside the AGE_RE periods and epochs.
+_STAGE_RE = re.compile(
+    r"\b(WOLFCAMPIAN|LEONARDIAN|GUADALUPIAN|OCHOAN|VIRGILIAN|MISSOURIAN|DESMOINESIAN|"
+    r"ATOKAN|MORROWAN|CHESTERIAN|MERAMECIAN|OSAGEAN|KINDERHOOKIAN|CINCINNATIAN|"
+    r"MOHAWKIAN|CHAZYAN|CANADIAN|CROIXAN|GULFIAN|COMANCHEAN)\b", re.I)
+_AGE_FILLER_RE = re.compile(
+    r"\b(UPPER|LOWER|MIDDLE|LATE|EARLY|AND|TO|OR|SERIES|SYSTEM|STAGE)\b|\b[ULM]\.|[-–—?,/()\s]", re.I)
+
+
+def _heading_name(name: str) -> bool:
+    """A DMU or correlation heading, or a run of ages, not a unit name."""
+    if DMU_HEADING_RE.match(name):
+        return True
+    rest = _STAGE_RE.sub(" ", AGE_RE.sub(" ", name))
+    return bool(rest != name and not _AGE_FILLER_RE.sub("", rest))
 
 
 # Contact labels set between legend boxes; never a unit name.
@@ -2823,7 +3082,12 @@ def _column_units(col: list[LegendBox], rows: list[Row]) -> list[dict]:
               pno + 1, cx0, cx1, len(col), lx0 and round(lx0), rx0 and round(rx0), below_mode)
 
     def in_col(r: Row, x0: float | None, left: bool) -> bool:
-        if x0 is None or abs(r.x0 - x0) > 1.5 * max(size, r.size):
+        if x0 is None:
+            return False
+        d, s = r.x0 - x0, max(size, r.size)
+        # A paragraph's first line may be indented ("Unit 4 (IPcv4): ..."
+        # sits 18 pt in on OGQ-76).
+        if abs(d) > 1.5 * s and not (0 < d <= 3 * s and re.search(r"[A-Za-z]{3}", r.text)):
             return False
         return r.x1 <= cx0 + 1 if left else r.x0 >= cx1 - 1
 
@@ -2865,11 +3129,20 @@ def _column_units(col: list[LegendBox], rows: list[Row]) -> list[dict]:
         if which == "left":
             x1 = min(x1, cx0 + 1)
         taken = {id(r) for r in col_rows}
+        # A piece set inside another row's span on its line is a glyph that
+        # row leaves a gap for (an 'IP' age symbol, a dash): appended after
+        # the row, it would land mid-sentence.
+        inner = {id(o) for o in side for t in side if t is not o and t.x0 < o.x0 and o.x1 <= t.x1
+                 and _same_line(o, t)}
         for parts in assigned.values():
             for r in list(parts[which]):
+                # Pieces may abut ("TERRACE GRAVEL" + "—Unconsolidated ...",
+                # OGS), or overlap a little where a glyph sits in a gap of the
+                # next piece ("unit 2 IP" + "( cv ): consists ...").
                 for o in side:
-                    if id(o) not in taken and r.x1 < o.x0 <= x1 and o.x1 <= x1 + 2 * size \
-                            and _same_line(o, r):
+                    if id(o) not in taken and id(o) not in inner \
+                            and max(r.x0, r.x1 - 2 * size) < o.x0 <= x1 and o.x1 > r.x1 \
+                            and o.x1 <= x1 + 2 * size and _same_line(o, r):
                         parts[which].append(o)
                         taken.add(id(o))
     # A paragraph gap of more than ~3 lines ends a column's text (the
@@ -2898,7 +3171,8 @@ def _column_units(col: list[LegendBox], rows: list[Row]) -> list[dict]:
     for i, b in enumerate(col):
         left_rows, right_rows = assigned[i]["left"], assigned[i]["right"]
         below_rows = assigned[i]["below"]
-        name = None
+        name = head_age = None
+        head_name = False
         right_lines = [r.text for r in right_rows]
         if name_rows[i]:
             name = _legend_name(name_rows[i])
@@ -2910,10 +3184,14 @@ def _column_units(col: list[LegendBox], rows: list[Row]) -> list[dict]:
             m = re.match(rf"^(?P<name>[A-Z][^()\[\]]{{2,120}}?)\s*[(\[]\s*{re.escape(b.label)}"
                          rf"\s*[)\]l|1I](?P<rest>.*)$", first, re.S)
             run_in = _run_in_name(right_rows)
+            caps = _caps_head(first)
             if m:                                   # "Grayslake Peat (gp) Intertongues ..."
                 name, right_lines = m["name"], [m["rest"]]
             elif run_in and len(run_in[0].split()) <= 15:
                 name, right_lines = run_in
+            elif caps:                              # "ALLUVIUM (Holocene)–Clay, silt, ..."
+                name, head_age, rest = caps
+                right_lines, head_name = [rest], True
             elif not left_rows and len(first.split()) <= 12 and not first.endswith("."):
                 name, right_lines = first, []       # name only; any text is below
         left_text = _join_lines(r.text for r in left_rows)
@@ -2929,16 +3207,20 @@ def _column_units(col: list[LegendBox], rows: list[Row]) -> list[dict]:
             if not name and desc and len(desc.split()) <= 12:
                 name = desc
             desc = None
-        if name and len(name) <= 8 and _box_label(name):
+        if name and len(name) <= 8 and _box_label(name) and not head_name:
             name = None                     # another box's code, not a name
-        if name and _YEARS_RE.search(name):
-            name = None                     # a heading fragment ("HUDSON 14,600 yrs BP")
+        if name and (_YEARS_RE.search(name) or _heading_name(name)):
+            # A heading fragment ("HUDSON 14,600 yrs BP"), or the age beside
+            # a correlation-chart box ("PLEISTOCENE", "LEONARDIAN"), which
+            # would otherwise lend its "name" to the described copy.
+            name = None
         mine = left_rows + right_rows + below_rows + name_rows[i] + inline_name.get(i, [])
         xs = [b.x0, b.x1] + [v for r in mine for v in (r.x0, r.x1)]
         ys = [b.y0, b.y1] + [v for r in mine for v in (r.y0, r.y1)]
-        age = next((t for y, t in reversed(ages) if y < starts[i]), None)
+        age = head_age or next((t for y, t in reversed(ages) if y < starts[i]), None)
         out.append({
-            "label": b.label, "name": _clean(name) if name else None, "description": desc,
+            "label": b.label, "readings": b.readings,
+            "name": _clean(name) if name else None, "description": desc,
             "age_text": age, "page": pno + 1,
             "bbox": [round(min(xs), 1), round(min(ys), 1), round(max(xs), 1), round(max(ys), 1)],
         })
@@ -3004,7 +3286,9 @@ def extract_box_legend(doc: pymupdf.Document, rows: list[Row],
     must resolve against the feature codes (or the unit name must). A column
     with no legend text in the text layer is OCR'd region-only.
     """
-    columns = find_legend_columns(doc, rows)
+    # Glyph-outline labels are read by OCR, and only against a code list:
+    # an OCR'd label is never a code of its own (archetype C).
+    columns = find_legend_columns(doc, rows, glyph_labels=allow_ocr and codes is not None)
     boxes = [b for c in columns for b in c]
     out: list[UnitRow] = []
     for col in columns:
@@ -3020,12 +3304,25 @@ def extract_box_legend(doc: pymupdf.Document, rows: list[Row],
             if not (u["name"] or u["description"]):
                 continue
             norm = normalize_code(u["label"])
+            if codes is not None and u["description"]:
+                for n, code, text, mconf in _numbered_units(norm, u["description"], codes):
+                    conf = 0.95 * mconf * NUMBERED_UNIT_FACTOR
+                    if col_source != source:
+                        conf *= 0.85
+                    out.append(UnitRow(f"{u['label']}{n}", code,
+                                       f"{u['name']}, Unit {n}" if u["name"] else f"Unit {n}",
+                                       u["age_text"], text, u["page"], u["bbox"], round(conf, 2),
+                                       "box/numbered_unit", True, col_source))
             how = "box"
             if codes is None:
                 conf = 0.85 if (u["name"] and u["description"]) else 0.8 if u["description"] else 0.75
                 verified = False
             else:
-                resolved, method, mconf = codes.resolve(norm, u["name"])
+                if u["readings"]:
+                    resolved, method, mconf = resolve_reading(codes, u["readings"])
+                    mconf *= GLYPH_OCR_FACTOR
+                else:
+                    resolved, method, mconf = codes.resolve(norm, u["name"])
                 if not resolved:
                     resolved, method, mconf = codes.by_name(u["name"], set()), "name", 0.75
                 if not resolved:
@@ -3037,6 +3334,66 @@ def extract_box_legend(doc: pymupdf.Document, rows: list[Row],
             out.append(UnitRow(u["label"], norm, u["name"], u["age_text"], u["description"] or "",
                                u["page"], u["bbox"], round(conf, 2), how, verified, col_source))
     return _merge_duplicates(out), boxes
+
+
+def _desc_words(text: str | None) -> list[str]:
+    return re.findall(r"[a-z0-9]+", (text or "").lower())
+
+
+def _same_text(a: str | None, b: str | None, n: int = 8) -> bool:
+    """One description starts the other, or is inside it (the box pass may
+    keep a head or a later paragraph the text pass cut)."""
+    wa, wb = _desc_words(a), _desc_words(b)
+    if not wa or not wb:
+        return False
+    ka, kb = " ".join(wa[:n]), " ".join(wb[:n])
+    return ka in " ".join(wb) or kb in " ".join(wa)
+
+
+def _contradicted(box_rows: list[UnitRow], text_rows: list[UnitRow]) -> bool:
+    """The text pass describes a unit with text the box pass gives another
+    unit: one of the two passes mispaired, and it is the text pass that
+    pairs by proximity alone."""
+    box = {r.unit_code_norm: r for r in box_rows if r.description}
+    for t in text_rows:
+        if not t.description or not t.verified:
+            continue
+        mine = box.get(t.unit_code_norm)
+        if mine is not None and _same_text(mine.description, t.description):
+            continue
+        if any(_same_text(b.description, t.description) for c, b in box.items()
+               if c != t.unit_code_norm):
+            return True
+    return False
+
+
+def _text_only_units(box_rows: list[UnitRow], text_rows: list[UnitRow]) -> list[UnitRow]:
+    """Text-pass units (archetype B) for codes no legend box gives (a unit
+    drawn as a line symbol, IPcb on OGQ-62), unless their text is a box
+    unit's own."""
+    have = {r.unit_code_norm for r in box_rows}
+    return [t for t in text_rows if t.verified and t.description and t.unit_code_norm not in have
+            and not any(_same_text(b.description, t.description) for b in box_rows)]
+
+
+# "Unit 4 (IPcv4): A grayish orange ..." inside a formation's entry: an
+# informal unit mapped with a code of its own, the formation's plus the
+# number (OGQ-76's Coffeyville: Pcv1-Pcv4). The bracketed label is often
+# glyph pieces ("( cv )"), so the number is what is read.
+_NUMBERED_UNIT_RE = re.compile(r"\b[Uu]nit\s+(\d{1,2})\s*(?:IP\s*)?(?:\([^()]{0,16}\))?\s*:\s*")
+NUMBERED_UNIT_FACTOR = 0.9
+
+
+def _numbered_units(label_norm: str, desc: str, codes: "CodeSet") -> list[tuple[str, str, str, float]]:
+    """(number, feature code, description, confidence) of each numbered unit
+    in an entry; nothing unless at least two resolve."""
+    parts = _NUMBERED_UNIT_RE.split(desc)
+    out = []
+    for n, text in zip(parts[1::2], parts[2::2]):
+        code, _, conf = codes.resolve(label_norm + n, None)
+        if code and len(text.split()) >= 3:
+            out.append((n, code, text.strip(), conf))
+    return out if len(out) >= 2 else []
 
 
 def _merge_duplicates(rows: list[UnitRow]) -> list[UnitRow]:
