@@ -262,3 +262,17 @@ def test_submit_refuses_a_checkout_without_the_job_scripts(checkout, monkeypatch
                               no_follow=True)
     with pytest.raises(SystemExit, match="predates the batch runner"):
         batch_run.submit(args)
+
+
+def test_follow_gives_up_when_the_job_never_reports(capsys):
+    job = "20261120T150405Z-utah-ab12"
+    with pytest.raises(SystemExit, match="batch_run.py journal 20261120T150405Z-utah-ab12"):
+        batch_run.follow(FakeS3({}), "b", job, poll=0, status_timeout=0)
+
+
+def test_journal_command():
+    cmd = batch_run.journal_command("20261120T150405Z-utah-ab12", 50)
+    assert "journalctl -u rocktalk-job-20261120T150405Z-utah-ab12 --no-pager -n 50" in cmd
+    assert "tail -n 50 /srv/rocktalk/jobs/20261120T150405Z-utah-ab12/log.txt" in cmd
+    with pytest.raises(SystemExit):
+        batch_run.journal_command("x; reboot")

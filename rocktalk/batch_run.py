@@ -25,7 +25,9 @@ job's review/ outputs back to review/batch/<id>/.
     uv run python rocktalk/batch_run.py logs <id> -f
     uv run python rocktalk/batch_run.py list
     uv run python rocktalk/batch_run.py fetch <id>
+    uv run python rocktalk/batch_run.py journal <id>   # its systemd journal, if its log never reached S3
     uv run python rocktalk/batch_run.py stop       # rather than wait for the idle timer
+    uv run python rocktalk/batch_run.py submit --name check -- python rocktalk/batch_run.py check
 
 LLM passes that use ``--llm-backend claude-code`` can't run on the runner.
 Run the rules-only pass there, fetch its run log, and run the LLM over what's
@@ -41,6 +43,7 @@ import logging
 import os
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -192,13 +195,14 @@ def ensure_running(ec2, ssm, instance: dict, *, poll: float = 5.0, timeout: floa
         time.sleep(poll)
 
 
-def run_start(ssm, instance_id: str, script: str, *, poll: float = 2.0) -> str:
-    """Send the start script and wait for it: it ends as soon as the job's
-    systemd unit has started."""
+def run_on_runner(ssm, instance_id: str, script: str, *, comment: str,
+                  poll: float = 2.0) -> dict:
+    """Run a shell script on the runner as root through SSM and wait for it;
+    the command invocation (Status, StandardOutputContent, ...)."""
     from botocore.exceptions import ClientError
     cid = ssm.send_command(InstanceIds=[instance_id], DocumentName="AWS-RunShellScript",
                            Parameters={"commands": [script], "executionTimeout": ["1800"]},
-                           Comment="rocktalk batch job")["Command"]["CommandId"]
+                           Comment=comment)["Command"]["CommandId"]
     while True:
         time.sleep(poll)
         try:
@@ -207,12 +211,30 @@ def run_start(ssm, instance_id: str, script: str, *, poll: float = 2.0) -> str:
             if e.response.get("Error", {}).get("Code") == "InvocationDoesNotExist":
                 continue
             raise
-        if inv["Status"] in ("Pending", "InProgress", "Delayed"):
-            continue
-        if inv["Status"] != "Success":
-            raise SystemExit(f"starting the job failed ({inv['Status']}):\n"
-                             f"{inv.get('StandardErrorContent', '')[-3000:]}")
-        return inv.get("StandardOutputContent", "")
+        if inv["Status"] not in ("Pending", "InProgress", "Delayed"):
+            return inv
+
+
+def run_start(ssm, instance_id: str, script: str, *, poll: float = 2.0) -> str:
+    """Send the start script and wait for it: it ends as soon as the job's
+    systemd unit has started."""
+    inv = run_on_runner(ssm, instance_id, script, comment="rocktalk batch job", poll=poll)
+    if inv["Status"] != "Success":
+        raise SystemExit(f"starting the job failed ({inv['Status']}):\n"
+                         f"{inv.get('StandardErrorContent', '')[-3000:]}")
+    return inv.get("StandardOutputContent", "")
+
+
+def journal_command(job: str, lines: int = 80) -> str:
+    """What `journal` runs on the runner: the job unit's journal, and the
+    end of its log as written on the box (for when uploads to S3 failed)."""
+    check_job_id(job)
+    lines = int(lines)
+    return "\n".join([
+        f"journalctl -u rocktalk-job-{job} --no-pager -n {lines} || true",
+        f"echo '== /srv/rocktalk/jobs/{job}/log.txt'",
+        f"tail -n {lines} /srv/rocktalk/jobs/{job}/log.txt || true",
+    ])
 
 
 # ------------------------------------------------------------- job files
@@ -245,12 +267,20 @@ def job_status(s3, bucket: str, job: str) -> dict | None:
     return json.loads(body)
 
 
-def follow(s3, bucket: str, job: str, *, poll: float = 10.0, out=None) -> int | None:
-    """Print the job's log as it grows, until it's done; its exit code."""
+def follow(s3, bucket: str, job: str, *, poll: float = 10.0, out=None,
+           status_timeout: float = 900.0) -> int | None:
+    """Print the job's log as it grows, until it's done; its exit code. A job
+    writes its status.json first thing, so none after ``status_timeout``
+    seconds means it can't reach S3: stop, and point at its journal."""
     out = out or sys.stdout
     key, offset = f"{JOB_PREFIX}{job}/log.txt", 0
+    started = time.monotonic()
     while True:
         status = job_status(s3, bucket, job)
+        if status is None and time.monotonic() - started > status_timeout:
+            raise SystemExit(f"job {job} hasn't written s3://{bucket}/{JOB_PREFIX}{job}/status.json "
+                             f"in {status_timeout / 60:.0f} minutes; see what happened with "
+                             f"`uv run python rocktalk/batch_run.py journal {job}`")
         data = read_from(s3, bucket, key, offset)
         if data:
             out.write(data.decode(errors="replace"))
@@ -287,6 +317,55 @@ def fetch_outputs(s3, bucket: str, job: str, root: Path) -> Path:
     finally:
         tgz.unlink(missing_ok=True)
     return dest
+
+
+# ------------------------------------------------------------------- check
+
+def check() -> int:
+    """Run as a job (submit -- python rocktalk/batch_run.py check): report the
+    runner's environment, tools, database and S3 reads; exit 1 if any fails."""
+    from dotenv import load_dotenv
+    load_dotenv()
+    failed = []
+
+    def report(name: str, ok: bool, detail: str) -> None:
+        print(f"{'ok  ' if ok else 'FAIL'}  {name}: {detail}", flush=True)
+        if not ok:
+            failed.append(name)
+
+    report("ROCKTALK_IN_AWS", os.getenv("ROCKTALK_IN_AWS") == "1",
+           f"{os.getenv('ROCKTALK_IN_AWS')!r} (S3 reads here aren't charged to an egress cap)")
+    for tool, flag in (("tippecanoe", "--version"), ("tesseract", "--version"),
+                       ("ogr2ogr", "--version"), ("ocrmypdf", "--version"), ("aws", "--version")):
+        exe = shutil.which(tool)
+        if not exe:
+            report(tool, False, "not on PATH")
+            continue
+        res = subprocess.run([exe, flag], capture_output=True, text=True, timeout=60)
+        first = (res.stdout or res.stderr).strip().splitlines()[:1]
+        report(tool, res.returncode == 0, first[0] if first else f"exit {res.returncode}")
+    key = None
+    try:
+        from sqlalchemy import create_engine, text
+        with create_engine(os.environ["CONNECTION_STRING"]).connect() as c:
+            n = c.execute(text("SELECT count(*) FROM dataset WHERE status = 'ingested'")).scalar()
+            key = c.execute(text("SELECT s3_feature_key FROM dataset WHERE s3_feature_key IS NOT NULL "
+                                 "ORDER BY feature_count LIMIT 1")).scalar()
+        report("database", True, f"{n} ingested datasets")
+    except Exception as e:
+        report("database", False, f"{type(e).__name__}: {e}"[:300])
+    if key:
+        try:
+            import boto3
+            import s3_cache
+            s3 = boto3.Session(region_name=os.getenv("AWS_REGION") or "us-east-1").client("s3")
+            f = s3_cache.fetch(s3, os.environ["BUCKET_NAME"], key)
+            report("S3 through the cache", True, f"{key} ({s3_cache.human(f.size)}, "
+                   f"{'hit' if f.hit else 'downloaded'}); ledger today: {s3_cache.used_today()} bytes")
+        except BaseException as e:   # EgressCapExceeded too: it would mean no ROCKTALK_IN_AWS
+            report("S3 through the cache", False, f"{type(e).__name__}: {e}"[:300])
+    print("all good" if not failed else f"failed: {', '.join(failed)}", flush=True)
+    return 1 if failed else 0
 
 
 # --------------------------------------------------------------------- CLI
@@ -339,13 +418,14 @@ def submit(args) -> int:
              doc["git_head"][:9], " + local changes" if doc["dirty"] else "")
     instance = find_runner(ec2)
     ensure_running(ec2, ssm, instance)
-    print(run_start(ssm, instance["InstanceId"], start_command(job, bucket, region, args.max_hours)).strip())
+    print(run_start(ssm, instance["InstanceId"], start_command(job, bucket, region, args.max_hours)).strip(),
+          flush=True)
     if args.no_follow:
         print(f"follow it with: uv run python rocktalk/batch_run.py logs {job} -f")
         return 0
     code = follow(s3, bucket, job)
     print(f"job {job} finished with exit code {code}; "
-          f"its review/ outputs: uv run python rocktalk/batch_run.py fetch {job}")
+          f"its review/ outputs: uv run python rocktalk/batch_run.py fetch {job}", flush=True)
     return int(code or 0)
 
 
@@ -365,11 +445,17 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("list", help="the latest jobs and how they ended")
     p = sub.add_parser("fetch", help="download a job's review/ outputs into review/batch/<id>/")
     p.add_argument("job")
+    p = sub.add_parser("journal", help="a job's systemd journal and on-box log, through SSM "
+                                       "(when its log never reached S3)")
+    p.add_argument("job")
     sub.add_parser("stop", help="stop the runner now")
+    sub.add_parser("check", help="run as a job: check the runner's tools, database and S3 reads")
     args = ap.parse_args(argv)
 
     if args.cmd == "submit":
         return submit(args)
+    if args.cmd == "check":
+        return check()
     sess, bucket, _ = _session()
     s3 = sess.client("s3")
     if args.cmd == "logs":
@@ -390,6 +476,15 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "fetch":
         root = repo_root(Path.cwd())
         print(f"into {fetch_outputs(s3, bucket, args.job, root)}")
+    elif args.cmd == "journal":
+        job = check_job_id(args.job)
+        inst = find_runner(sess.client("ec2"))
+        if inst["State"]["Name"] != "running":
+            raise SystemExit(f"the runner is {inst['State']['Name']}; its S3 log: "
+                             f"uv run python rocktalk/batch_run.py logs {job}")
+        inv = run_on_runner(sess.client("ssm"), inst["InstanceId"], journal_command(job),
+                            comment="rocktalk batch journal")
+        sys.stdout.write(inv.get("StandardOutputContent", "") + inv.get("StandardErrorContent", ""))
     elif args.cmd == "stop":
         inst = find_runner(sess.client("ec2"))
         sess.client("ec2").stop_instances(InstanceIds=[inst["InstanceId"]])
