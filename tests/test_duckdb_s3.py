@@ -81,6 +81,8 @@ def tag_env(tmp_path, monkeypatch):
                        " publisher TEXT, status TEXT, unit_column TEXT)"))
         c.execute(text("INSERT INTO dataset VALUES ('a', 'features/a.parquet', 'A', 'P', 'ingested', NULL),"
                        " ('b', 'features/b.parquet', 'B', 'P', 'ingested', NULL)"))
+        c.execute(text("CREATE TABLE map_unit (dataset_id TEXT, unit_code_norm TEXT, unit_code_fold TEXT,"
+                       " description_source TEXT)"))
     monkeypatch.setenv("CONNECTION_STRING", url)
     monkeypatch.setenv("BUCKET_NAME", "bucket")
     monkeypatch.setattr("sys.argv", ["tag_unit_columns.py"])

@@ -190,6 +190,53 @@ def test_ncgmp09_detected_and_lithology_mapped(tmp_path):
     assert next(u for u in res.units if u["unit_code_norm"] == "Qal")["geomaterial"] == "Unconsolidated"
 
 
+def test_ak_gems_snake_case_gdb(tmp_path):
+    # Alaska DGGS AK GeMS (#17): snake_case tables and columns.
+    dmu = _dmu().rename(columns={
+        "MapUnit": "map_unit", "Name": "name", "Age": "age_label",
+        "Description": "description", "GeoMaterial": "geo_material",
+        "ParagraphStyle": "paragraph_style"})
+    dmu["product_id"] = "{A}"
+    polys = _polys(2, map_unit=["Qal", "Qc"], product_id=["{A}", "{A}"])
+    _gdb(tmp_path / "rooftop_ridge_ak_gems.gdb", {
+        "map_unit_polys": polys,
+        "description_of_map_units": dmu,
+        "geo_material_dict": pd.DataFrame({"geo_material": ["Alluvial sediment"]}),
+        "glossary": pd.DataFrame({"term": ["contact"], "definition": ["x"]}),
+    })
+    res = ing.ingest_local([tmp_path / "rooftop_ridge_ak_gems.gdb"])
+    assert res.selection.family.name == "ak_gems"
+    assert res.unit_column == "map_unit"
+    assert len(res.units) == 3
+    qal = next(u for u in res.units if u["unit_code_norm"] == "Qal")
+    assert (qal["age_text"], qal["geomaterial"]) == ("Holocene", "Alluvial sediment")
+    assert len(qal["description"]) > 254
+    assert qal["source_locator"]["table"] == "description_of_map_units"
+    assert ing.local_coverage(res)["description_rate"] == 1.0
+
+
+def test_ak_gems_multi_map_compilation_is_not_joined(tmp_path):
+    # DDS 24: one DMU for many maps, keyed on (product_id, map_unit). Qal
+    # means different units in maps A and B, so no code join (#157).
+    dmu = pd.DataFrame([
+        {"map_unit": "Qal", "name": "Floodplain alluvium", "description": "Gravel.",
+         "product_id": "{A}"},
+        {"map_unit": "Qal", "name": "Swale and slough deposits", "description": "Silt.",
+         "product_id": "{B}"},
+    ])
+    _gdb(tmp_path / "ak_gems_mm_db.gdb", {
+        "map_unit_polys": _polys(2, map_unit=["Qal", "Qal"], product_id=["{A}", "{B}"]),
+        "description_of_map_units": dmu,
+        "symbol_info": pd.DataFrame({"symbol": ["Qal"], "symbol_description": ["x" * 50]}),
+    })
+    res = ing.ingest_local([tmp_path / "ak_gems_mm_db.gdb"])
+    assert res.selection.family.name == "ak_gems"
+    assert len(res.features) == 2                       # geometry is kept
+    assert (res.units, res.sidecars, res.unit_column) == ([], [], "")
+    assert "compilation of 2 maps" in res.note and "#157" in res.note
+    assert ing.local_coverage(res) is None
+
+
 def test_gdb_preferred_over_shapefile_export(tmp_path):
     root = tmp_path / "pub"
     root.mkdir()
@@ -390,6 +437,11 @@ def test_fallback_picks_one_hinted_polygon_layer(tmp_path):
     ("StGeorge_quads", True),
     # unit symbols used as shapefile names (one file per unit)
     ("Xs", False), ("Tic", False), ("Qds", False),
+    # correlation charts and legends drawn in map coordinates (OF 97-97
+    # alq_corr.e00: "Correlation table for the units", with PTYPE codes)
+    ("alq_corr_PAL", True), ("ccq_corr", True), ("Correlation_Polys", True),
+    ("map_legend", True), ("Explanation_poly", True),
+    ("Corridor_Geology", False), ("Corralitos_MapUnitPolys", False),
 ])
 def test_reference_names(name, expected):
     assert ds.is_reference_name(name) is expected
@@ -844,6 +896,25 @@ def test_pgeo_without_driver_or_ogr2ogr_is_unsupported(tmp_path, monkeypatch):
     monkeypatch.setattr("shutil.which", lambda _: None)
     with pytest.raises(ds.UnsupportedFormat, match="PGeo"):
         ds.inventory(tmp_path)
+
+
+def test_standalone_pgeo_file_is_inventoried(tmp_path, monkeypatch):
+    """A .mdb downloaded on its own (OF 2009-1149 RoanokeRapidsNC.mdb) is the
+    root itself, not a file inside an expanded archive."""
+    mdb = tmp_path / "RoanokeRapidsNC.mdb"
+    mdb.write_bytes(b"\x00" * 64)
+    seen = []
+
+    def fake_open(path, workdir):
+        seen.append(path)
+        return ds.Group("pgeo", path, [])
+    monkeypatch.setattr(ds, "_open_pgeo", fake_open)
+    groups = ds.inventory(mdb, tmp_path / "work")
+    assert seen == [mdb] and [g.kind for g in groups] == ["pgeo"]
+
+    monkeypatch.setattr(ds, "_open_pgeo", lambda p, w: None)
+    with pytest.raises(ds.UnsupportedFormat, match="RoanokeRapidsNC.mdb"):
+        ds.inventory(mdb)
 
 
 # ---------------------------------------------------------------------------

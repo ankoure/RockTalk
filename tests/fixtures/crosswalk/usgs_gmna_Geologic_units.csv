@@ -1,0 +1,7 @@
+UNIT_ABBRE,ROCKTYPE,LITHOLOGY,MIN_AGE,MAX_AGE,UNIT_UNCER,AGE_UNCERT,AGE_RELATE,UNIT_NOTE
+uKvm*,Volcanic,mafic rocks,Upper Cretaceous,Upper Cretaceous,,,,
+Q,Sedimentary,,Quaternary,Quaternary,,,,
+Wg,Plutonic,undivided granitic rocks,Late Archean,Late Archean,,,,
+VWn,Metamorphic and undivided crystalline,undivided gneissic rocks,Late Archean,Middle Archean,,,And,
+lK,Sedimentary,,Lower Cretaceous,Lower Cretaceous,,,,Includes 1uK in Sverdrup Basin in Canadian Arctic Islands
+uKvm*,Volcanic,mafic rocks,Upper Cretaceous,Upper Cretaceous,,,,

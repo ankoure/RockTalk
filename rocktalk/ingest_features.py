@@ -10,6 +10,8 @@ detect_schema.py then detects the schema family (GeMS, NCGMP09, NPS GRI,
 UGS, ...) and picks exactly one map-unit polygon layer (never "all layers";
 basemap, cross-section, CMU and T_1_* topology layers, reference layers such
 as PLS grids and well points, and point or line layers are never chosen).
+A map shipped as one package per plate (NMBGMR GM-36, #133) gets one such
+layer per plate; the plates' polygons, DMUs and sidecars are merged.
 That layer is reprojected to EPSG:4326 and written as one GeoParquet per
 dataset, Hilbert-sorted with a bbox covering column (feature_parquet.py). The family's description / lookup table (GeMS
 DescriptionOfMapUnits, GRI <park>unit) is read by read_dmu.py into map_unit
@@ -52,6 +54,7 @@ does not mark a row as taken, so unsharded workers can process the same row.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import html
 import json
 import logging
@@ -196,12 +199,14 @@ def _unit_source(u: dict, family, default: str | None = None) -> str:
 
 
 def _write_map_units(conn, dataset_id, ref_id, family, units, *,
-                     description_source=None, schema_family=None):
+                     description_source=None, schema_family=None, plate_refs=None):
     """Replace this dataset's map_unit rows from the description source(s)
     the units came from (the family's table source, or 'attribute').
 
     Sidecar descriptions pass their own ``description_source`` and
-    ``schema_family`` (``family`` may then be None).
+    ``schema_family`` (``family`` may then be None). A unit tagged with a
+    ``plate`` (#133) came from file reference ``plate_refs[plate]``, not
+    ``ref_id``.
     """
     fam_name = schema_family if schema_family is not None else (family.name if family else None)
     for src in dict.fromkeys(_unit_source(u, family, description_source) for u in units):
@@ -242,7 +247,8 @@ def _write_map_units(conn, dataset_id, ref_id, family, units, *,
                 "geomaterial_confidence")},
             "dataset_id": dataset_id,
             "description_source": src,
-            "source_filereference_id": ref_id,
+            "source_filereference_id": (plate_refs[u["plate"]]
+                                        if plate_refs and "plate" in u else ref_id),
             "source_locator": json.dumps(u["source_locator"]),
             "extraction_confidence": u.get("extraction_confidence", 1.0),
             "schema_family": fam_name,
@@ -358,6 +364,8 @@ def _write_unit_rows(conn, dataset_id, res: "IngestResult") -> None:
     """
     fam = res.selection.family
     ref_id = res.origin["id"]
+    plate_refs = ([p.group.origin["id"] for p in res.selection.all_plates]
+                  if res.selection.plates else None)
     conn.execute(text("""
         DELETE FROM map_unit
          WHERE dataset_id = :did AND description_source = ANY(CAST(:src AS text[]))
@@ -372,11 +380,11 @@ def _write_unit_rows(conn, dataset_id, res: "IngestResult") -> None:
     """), {"u": res.unit_column, "id": dataset_id,
            "fields": [f.lower() for f in res.selection.polygon.fields]})
     if fam and res.units:
-        _write_map_units(conn, dataset_id, ref_id, fam, res.units)
+        _write_map_units(conn, dataset_id, ref_id, fam, res.units, plate_refs=plate_refs)
     for sc in res.sidecars or []:
         _write_map_units(conn, dataset_id, ref_id, fam, sc.units,
                          description_source=sc.description_source,
-                         schema_family=fam.name if fam else None)
+                         schema_family=fam.name if fam else None, plate_refs=plate_refs)
     unit_col = conn.execute(text("SELECT unit_column FROM dataset WHERE id = :id"),
                             {"id": dataset_id}).scalar()
     polys = res.features[res.features["source_layer"].isin(res.selection.polygon_layer_names)]
@@ -826,11 +834,99 @@ def read_unit_layers(sel: Selection, root: Path, metadata_dirs: tuple[Path, ...]
         gdf = gdf.drop(columns=[c for c in gdf.columns if c.lower() == col.lower()])
         gdf.insert(0, col, code)
         frames.append(_to_feature_frame(gdf, layer.name).to_crs(4326))
+        parts.append(gdf)
+    return _union(parts, crs), crs, frames
+
+
+def _union(parts: list[gpd.GeoDataFrame], crs) -> gpd.GeoDataFrame:
+    """Layers read separately as one frame in ``crs``. Attribute columns
+    that only some of them have are left empty for the rest."""
+    out = []
+    for gdf in parts:
         if gdf.geometry.name != "geometry":
             gdf = gdf.rename_geometry("geometry")
-        parts.append(gdf.to_crs(crs))
-    union = gpd.GeoDataFrame(pd.concat(parts, ignore_index=True), geometry="geometry", crs=crs)
-    return union, crs, frames
+        out.append(gdf if gdf.crs == crs else gdf.to_crs(crs))
+    return gpd.GeoDataFrame(pd.concat(out, ignore_index=True), geometry="geometry", crs=crs)
+
+
+def _read_plate(sel: Selection, root: Path, metadata_dirs: tuple[Path, ...] = (),
+                sibling_roots: tuple[Path, ...] = ()) -> tuple[gpd.GeoDataFrame, CRS, list]:
+    """One plate's map-unit polygons in their own CRS, that CRS, and its
+    EPSG:4326 feature frames: the polygons, then the contacts if selected."""
+    if sel.unit_layers:
+        gdf, crs, frames = read_unit_layers(sel, root, metadata_dirs, sibling_roots)
+    else:
+        gdf, crs = read_layer(sel.polygon, root, metadata_dirs, sibling_roots)
+        frames = [_to_feature_frame(gdf, sel.polygon.name).to_crs(4326)]
+    if sel.contacts is not None:
+        try:
+            cgdf, _ = read_layer(sel.contacts, root, metadata_dirs, sibling_roots)
+            frames.append(_to_feature_frame(cgdf, sel.contacts.name).to_crs(4326))
+        except MissingCRS as e:
+            log.warning("dropping contacts layer: %s", e)
+    return gdf, crs, frames
+
+
+def _plate_units(sel: Selection, gdf: gpd.GeoDataFrame, root: Path) -> list[dict]:
+    """One plate's map_unit dicts: its family's unit table, else the unit
+    text on its polygons."""
+    fam = sel.family
+    if fam and sel.unit_table is not None:
+        return read_dmu.read_units(sel.unit_table, fam, root)
+    if fam and fam.attribute_columns:
+        try:
+            container = str(sel.polygon.path.relative_to(root))
+        except ValueError:
+            container = sel.polygon.path.name
+        return read_dmu.units_from_attributes(
+            pd.DataFrame(gdf.drop(columns=gdf.geometry.name)), fam,
+            sel.polygon.name, container)
+    return []
+
+
+def _description_length(u: dict) -> int:
+    return len((u.get("description") or "").strip())
+
+
+def merge_plate_units(units: list[dict]) -> list[dict]:
+    """The units of a map's plates as one list (#133).
+
+    ``units`` hold each plate's rows in plate order, each tagged with its
+    ``plate`` index. Adjacent plates' DMUs share codes (NMBGMR ships the
+    whole publication's DMU with each plate), and map_unit keeps one row
+    per (dataset, code, description source). A code on several plates
+    keeps the row with the longest description, the earlier plate's on a
+    tie. A heading an earlier plate already has is dropped. Duplicates
+    within one plate are kept for _write_map_units, which keeps the first.
+    """
+    out: list[dict] = []
+    at: dict[tuple, int] = {}
+    heading_plate: dict[tuple, int] = {}
+    for u in units:
+        plate = u["plate"]
+        code = u.get("unit_code_norm")
+        if code is None:
+            key = (u.get("name"), u.get("paragraph_style"), u.get("description"))
+            if heading_plate.setdefault(key, plate) == plate:
+                out.append(u)
+            continue
+        key = (code, u.get("description_source"))
+        i = at.get(key)
+        if i is None:
+            at[key] = len(out)
+            out.append(u)
+            continue
+        kept = out[i]
+        if kept["plate"] == plate:
+            out.append(u)
+        elif _description_length(u) > _description_length(kept):
+            log.info("unit %s: plate %d's description is longer than plate %d's; keeping it",
+                     code, plate, kept["plate"])
+            out[i] = u
+        elif (u.get("description") or "").strip() != (kept.get("description") or "").strip():
+            log.info("unit %s: plate %d's description differs from plate %d's; keeping "
+                     "plate %d's (longer or first)", code, plate, kept["plate"], kept["plate"])
+    return out
 
 
 def _to_feature_frame(gdf: gpd.GeoDataFrame, source_layer: str) -> gpd.GeoDataFrame:
@@ -857,6 +953,7 @@ class IngestResult:
     origin: object                  # FileReference row (or None for --local)
     root: Path
     sidecars: list = None           # sidecars.SidecarUnits found in `root`
+    note: str | None = None         # why an ingested dataset has no units
 
 
 def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
@@ -913,34 +1010,36 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
              fam.name if fam else None, sel.group.path.name, sel.polygon_label(),
              sel.unit_table.label() if sel.unit_table else None)
 
-    siblings = tuple(r for _, r in sources if r != root)
-    if sel.unit_layers:
-        gdf, crs, frames = read_unit_layers(sel, root, metadata_dirs, siblings)
-    else:
-        gdf, crs = read_layer(sel.polygon, root, metadata_dirs, siblings)
-        frames = [_to_feature_frame(gdf, sel.polygon.name).to_crs(4326)]
-    if sel.contacts is not None:
-        try:
-            cgdf, _ = read_layer(sel.contacts, root, metadata_dirs, siblings)
-            frames.append(_to_feature_frame(cgdf, sel.contacts.name).to_crs(4326))
-        except MissingCRS as e:
-            log.warning("dropping contacts layer: %s", e)
-    features = gpd.GeoDataFrame(pd.concat(frames, ignore_index=True),
+    # Each plate of the map (#133; usually just the one) is read from its
+    # own archive root; ``gdf`` is their polygons in the first one's CRS.
+    plate_roots = tuple(roots[id(p.group)] for p in sel.all_plates)
+    plates = [_read_plate(p, r, metadata_dirs, tuple(s for _, s in sources if s != r))
+              for p, r in zip(sel.all_plates, plate_roots)]
+    gdf, crs, _ = plates[0]
+    if sel.plates:
+        gdf = _union([g for g, _, _ in plates], crs)
+    features = gpd.GeoDataFrame(pd.concat([f for _, _, fs in plates for f in fs],
+                                          ignore_index=True),
                                 geometry="geom", crs="EPSG:4326")
     if features.empty:
         raise NoVectorSource(f"{sel.polygon_label()} has no non-empty geometries")
 
-    units: list[dict] = []
-    if fam and sel.unit_table is not None:
-        units = read_dmu.read_units(sel.unit_table, fam, root)
-    elif fam and fam.attribute_columns:
-        try:
-            container = str(sel.polygon.path.relative_to(root))
-        except ValueError:
-            container = sel.polygon.path.name
-        units = read_dmu.units_from_attributes(
-            pd.DataFrame(gdf.drop(columns=gdf.geometry.name)), fam,
-            sel.polygon.name, container)
+    maps = compilation_maps(sel)
+    if len(maps) > 1:
+        # Codes mean different units in different maps (#157): neither the
+        # family's table nor a sidecar is joined, and '' (reviewed, none)
+        # keeps tag_unit_columns.py and later re-ingests from joining them.
+        note = (f"compilation of {len(maps)} maps ({sel.unit_table.label()}."
+                f"{fam.map_scope}): unit codes repeat across maps, not joined (#157)")
+        log.warning("%s", note)
+        return IngestResult(features=features, selection=sel, units=[],
+                            source_crs=_crs_label(crs), unit_column="",
+                            origin=sel.group.origin, root=root, sidecars=[], note=note)
+
+    per_plate = [_plate_units(p, g, r)
+                 for p, r, (g, _, _) in zip(sel.all_plates, plate_roots, plates)]
+    units = (merge_plate_units([{**u, "plate": k} for k, us in enumerate(per_plate) for u in us])
+             if sel.plates else per_plate[0])
 
     unit_column = None
     if fam and fam.unit_column:
@@ -949,13 +1048,13 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
         unit_column = detect_schema.UNIT_LAYER_COLUMN
     unit_column = dmu_unit_column(gdf, unit_column, units)
 
-    found = find_sidecars(gdf, sel, units, unit_column, root)
+    found = find_sidecars(gdf, sel, units, unit_column, plate_roots)
     if unit_column is not None and fam and sel.unit_table is not None \
             and not _unit_codes(units):
         # The family's DMU is empty (Maryland GS's 2013 western Maryland gdb):
         # its unit column is only a guess, so a sidecar that describes
         # another column better decides it.
-        alt = find_sidecars(gdf, sel, units, None, root)
+        alt = find_sidecars(gdf, sel, units, None, plate_roots)
         if alt and _best_coverage(alt) > _best_coverage(found):
             col = max(alt, key=lambda s: s.coverage).unit_column
             log.info("empty %s; %s describes %s better than %s; using it",
@@ -968,6 +1067,23 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
     return IngestResult(features=features, selection=sel, units=units,
                         source_crs=_crs_label(crs), unit_column=unit_column,
                         origin=sel.group.origin, root=root, sidecars=found)
+
+
+def compilation_maps(sel: Selection) -> set[str]:
+    """The source maps a family unit table spans (``Family.map_scope``);
+    empty when the family has no map scope or the table lacks the column."""
+    fam = sel.family
+    if not (fam and fam.map_scope and sel.unit_table is not None):
+        return set()
+    try:
+        df = read_dmu.read_table(sel.unit_table)
+    except Exception as e:
+        log.warning("cannot read %s for %s: %s", sel.unit_table.label(), fam.map_scope, e)
+        return set()
+    col = next((c for c in df.columns if str(c).lower() == fam.map_scope.lower()), None)
+    if col is None:
+        return set()
+    return {str(v).strip() for v in df[col].dropna() if str(v).strip()}
 
 
 # A fresh interpreter per child: forking a worker that holds a DB connection
@@ -1039,7 +1155,9 @@ def ingest_sources_budgeted(sources: list[tuple[object, Path]], workdir: Path,
                                timeout, workdir)
     except IngestTimeout as e:
         raise IngestTimeout(f"{e} reading {', '.join(map(_origin_name, origins))}") from None
-    res.origin = res.selection.group.origin = origins[res.origin]
+    res.origin = origins[res.origin]
+    for plate in res.selection.all_plates:
+        plate.group.origin = origins[plate.group.origin]
     return res
 
 
@@ -1083,7 +1201,7 @@ def dmu_unit_column(gdf, unit_column: str | None, units: list[dict]) -> str | No
 
 
 def find_sidecars(gdf, sel: Selection, units: list[dict], unit_column: str | None,
-                  root: Path) -> list:
+                  roots: tuple[Path, ...]) -> list:
     """Sidecar descriptions for the sources the family didn't already fill.
 
     A GeMS DMU or family lookup table wins over a sidecar of the same
@@ -1093,32 +1211,55 @@ def find_sidecars(gdf, sel: Selection, units: list[dict], unit_column: str | Non
     When nothing filled the units, the other non-spatial tables of the
     polygon layer's own container (a gdb's ``AccidentMcHenryDMU``) are
     candidates too.
+
+    ``roots`` holds each plate's archive root, in ``sel.all_plates`` order.
+    With several plates (#133), each root is searched once, later ones for
+    the unit column the first sidecar found describes. One description
+    source's sidecars from several roots become one, their units merged
+    as the plates' DMUs are (:func:`merge_plate_units`) and tagged with
+    their ``plate``.
     """
     fam = sel.family
     taken = set()
     if fam and units:
         taken.add(fam.description_source if sel.unit_table is not None else "attribute")
     wanted = tuple(s for s in ("lookup_table", "fgdc_metadata") if s not in taken)
-    if not wanted or not root.is_dir():
+    if not wanted:
         return []
-    exclude = []
-    if sel.unit_table is not None:
-        exclude.append(sel.unit_table.path)
-    for layer in [sel.polygon] + [l for _, l in sel.unit_layers]:
-        p = layer.path
-        if p.is_file():
-            exclude += [p.with_suffix(ext) for ext in (".dbf", ".DBF")]
-    tables = ()
-    if not units and sel.group.kind != "loose":  # loose tables are files, scanned anyway
-        tables = tuple(layer for layer in sel.group.layers
-                       if layer.is_table and layer is not sel.unit_table)
-    try:
-        return sidecars.find_sidecar_units(root, gdf, unit_column=unit_column,
-                                           exclude=tuple(exclude), sources=wanted,
-                                           tables=tables)
-    except Exception as e:  # never fail an ingest over an optional sidecar
-        log.warning("sidecar search failed in %s: %s", root, e)
-        return []
+    found: list = []
+    for k, root in enumerate(roots):
+        if root in roots[:k] or not root.is_dir():
+            continue
+        on_root = [p for p, r in zip(sel.all_plates, roots) if r == root]
+        exclude = [p.unit_table.path for p in on_root if p.unit_table is not None]
+        for layer in [x for p in on_root for x in (p.polygon, *(u for _, u in p.unit_layers))]:
+            if layer.path.is_file():
+                exclude += [layer.path.with_suffix(ext) for ext in (".dbf", ".DBF")]
+        tables = ()
+        if not units:  # loose tables are files, scanned anyway
+            tables = tuple(layer for p in on_root if p.group.kind != "loose"
+                           for layer in p.group.layers
+                           if layer.is_table and layer is not p.unit_table)
+        try:
+            res = sidecars.find_sidecar_units(root, gdf, unit_column=unit_column,
+                                              exclude=tuple(exclude), sources=wanted,
+                                              tables=tables)
+        except Exception as e:  # never fail an ingest over an optional sidecar
+            log.warning("sidecar search failed in %s: %s", root, e)
+            continue
+        if not sel.plates:
+            return res
+        unit_column = unit_column or (res[0].unit_column if res else None)
+        found += [dataclasses.replace(sc, units=[{**u, "plate": k} for u in sc.units])
+                  for sc in res]
+    by_source: dict[str, list] = {}
+    for sc in found:
+        by_source.setdefault(sc.description_source, []).append(sc)
+    return [scs[0] if len(scs) == 1 else dataclasses.replace(
+                scs[0], path=" + ".join(sc.path for sc in scs),
+                coverage=max(sc.coverage for sc in scs),
+                units=merge_plate_units([u for sc in scs for u in sc.units]))
+            for scs in by_source.values()]
 
 
 # ---------------------------------------------------------------------------
@@ -1248,7 +1389,7 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
                 s3_feature_key=s3_key,
                 schema_family=fam.name if fam else None,
                 ingested_at=datetime.now(timezone.utc),
-                last_error=None,
+                last_error=res.note,
             )
             _write_unit_rows(conn, dataset_id, res)
         return True
@@ -1298,6 +1439,11 @@ def _print_local(res: IngestResult) -> None:
         "schema_family": sel.family.name if sel.family else None,
         "container": f"{sel.group.kind}:{sel.group.path.name}",
         "polygon_layer": sel.polygon_label(),
+        # Every plate of the map (#133), the first one included.
+        "plates": [{"container": f"{p.group.kind}:{p.group.path.name}",
+                    "origin": p.group.origin, "polygon_layer": p.polygon.label(),
+                    "features": p.polygon.feature_count}
+                   for p in sel.all_plates] if sel.plates else None,
         "unit_table": sel.unit_table.label() if sel.unit_table else None,
         "unit_column": res.unit_column,
         "source_crs": res.source_crs,
@@ -1314,6 +1460,7 @@ def _print_local(res: IngestResult) -> None:
                                        default=0),
         } for sc in res.sidecars or []],
         "coverage": local_coverage(res),
+        "note": res.note,
     }, indent=2))
 
 

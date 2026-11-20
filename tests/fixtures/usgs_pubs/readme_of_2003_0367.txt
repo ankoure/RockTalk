@@ -1,0 +1,28 @@
+readme.txt
+
+Information for files comprising OF-367 Surficial geologic map of parts of the Misheguk Mountain and Baird Mountains quadrangles, Noatak National Preserve, Alaska
+
+noatakmap.pdf            PDF of geologic map sheet
+noatakmap.eps            EPS file of the geologic map sheet
+
+The EPS file has a compatibility with Adobe Illustrator version 10.0 and higher.  Fonts are embedded, there 
+are no thumbnails or previews.
+
+noatakpamph.pdf	         PDF of geologic pamplet
+noatak_meta.txt                     Text file containing metadata for the GIS coverages
+of367.tar.gz                           Tarred and compressed file containing the following files:
+    noatakgeol.e00                  ARC/INFO version 7.2.1 export file of the geology network coverage
+    noatak_pnt.e00                 ARC/INFO version 7.2.1 export file of the point coverage
+    noatak_meta.txt                 Text file containing metadata for the GIS coverages
+
+To import the .e00 files after extracting them use the "import" command within ARC/INFO.
+
+Details about the structure and contents of the GIS coverages can be found in noatak_meta.txt.
+
+
+Questions concerning these files should be directed to:
+Keith Labay
+4200 University Drive
+Anchorage AK, 99508-4667
+Phone: (907) 786-7410
+E-mail: klabay@usgs.gov
