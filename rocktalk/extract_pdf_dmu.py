@@ -45,11 +45,18 @@ Pipeline, per document:
    fallback (``Gypsum Spring Formation`` -> ``Jgs``) and code families
    (``tlx`` + ``End moraine`` -> ``tlx(e)``). In C mode codes are kept but
    marked unverified, and a label must line up with another paired label
-   (a legend column), which keeps map-face labels out.
+   (a legend column), which keeps map-face labels out. B mode also reads
+   age symbols drawn in a text font (``C-dh`` -> ``Cdh``, ``PlMowc`` ->
+   ``IPMowc``) and labels naming several units, which share the entry's
+   text: lists (``Qae, Qaeo``), ranges (``Qat2-7``, ``Qat2 to Qat12``) and
+   stacked box labels read as one word (``QlgpQlgbp``) (UGS, #16).
 5. B mode: a sub-unit described inside its parent's entry (``... graywacke.
    Xgwda - Dark greenish-gray ...``) is split out, and a group head with no
    text of its own (``... Formation, undifferentiated``) takes its indented
-   members' descriptions (SDGS sheets, #34).
+   members' descriptions (SDGS sheets, #34). Parenthesised members the
+   document doesn't describe (``Qms(Jn)``) take their parent's text
+   (``Qms``), and where the box column and the text layout each read units
+   the other misses, the result has both (#16).
 
 Documents that bookmark every unit skip all of that: in the NPS GRI map
 document (#41) each ``CODE - Name (Age)`` outline entry gives the code, name
@@ -193,6 +200,8 @@ _CODE_THEN_NAME_RE = re.compile(
 # A box-labelled head that ends its name with a full stop.
 _DOT_HEAD_RE = re.compile(r"^(?P<name>[A-Z][^.;:]{1,80}?)\.\s+(?P<rest>\S.*)$", re.S)
 _BOX_PREFIX_RE = re.compile(rf"^[|\[(]?\s*(?P<code>{_CODE_CORE})\s*[|\])]?\s+(?P<rest>[A-Z].*)$")
+_MULTI_PREFIX_RE = re.compile(
+    rf"^(?P<code>{_CODE_CORE}(?:\s*(?:,|&|\band\b|\bto\b|[-–])\s*{_CODE_CORE}){{1,5}})\s+(?P<rest>[A-Z].*)$")
 _STOP = {"of", "and", "in", "the", "to", "&", "or", "on", "with", "near", "at"}
 _GENERIC = {"formation", "member", "group", "unit", "units", "deposit", "deposits",
             "beds", "bed", "of", "and", "in", "the", "to", "&"}
@@ -780,10 +789,14 @@ def page_word_counts(doc: pymupdf.Document) -> list[int]:
 # --------------------------------------------------------------------------
 
 def _is_code_like(text: str, codes: "CodeSet | None") -> str | None:
+    if codes is not None and len(text.split()) <= 6 and codes.expand(text):
+        return re.sub(r"\s+", "", text)     # "Qae, Qaeo", "Qat2-Qat5": several units
     if len(text.split()) > 2 or len(text) > 12:
         return None
     code = normalize_code(text)
     if not CODE_RE.fullmatch(code):
+        if codes is not None and _text_glyph_variants(code) and codes.resolve_any(code):
+            return code                     # "C-dh": the Cambrian bar read as a hyphen
         return None
     if codes is not None:
         return code if codes.resolve_any(code) else None
@@ -1023,8 +1036,11 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
         if beside and not all(_is_code_like(o.text, codes) for o in beside):
             text_ids.add(id(r))
             continue
+        # Sharing its baseline, not just touching it: a subscripted label
+        # ("Qat2-Qat5", UGS) reaches a point into the head row below.
         same_block = [o for o in by_block[(r.page, r.block)] if o is not r
-                      and min(o.y1, r.y1) - max(o.y0, r.y0) > 0]
+                      and min(o.y1, r.y1) - max(o.y0, r.y0)
+                      > 0.3 * min(o.y1 - o.y0, r.y1 - r.y0)]
         a = Anchor(r.page, r.text.strip(), code, r.bbox, r.size, standalone=not same_block)
         anchors.append(a)
         anchor_of[id(r)] = a
@@ -1040,18 +1056,29 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
         if id(r) not in text_ids:
             continue
         m = _BOX_PREFIX_RE.match(r.text.strip())
+        if codes is not None and (not m or not codes.resolve_any(normalize_code(m["code"]))):
+            # "Jn, Jnl  Navajo Sandstone ...", "Qat2 to Qat12   Alluvial
+            # river terrace deposits ...": a head naming several units (UGS).
+            multi = _MULTI_PREFIX_RE.match(r.text.strip())
+            if multi and codes.expand(multi["code"]):
+                m = multi
         if not m:
             continue
         head = _HEAD_RE.match(m["rest"])
         name_part = head["name"] if head else m["rest"]
         code = normalize_code(m["code"])
         if codes is not None:
-            if not codes.resolve_any(code):
+            if m.re is _MULTI_PREFIX_RE:
+                # "Navajo Sandstone; limestone beds in Navajo Sandstone": one
+                # name per unit.
+                if not _name_like(name_part.replace(";", ",")):
+                    continue
+            elif not codes.resolve_any(code):
                 continue
             # A bold head that is an exact feature code followed by a
             # sentence ("Qap1a Deposits have abundant bar and swale
             # topography.") is a sub-unit entry, not a name.
-            if not _name_like(name_part) and not (r.bold and code in codes.by_norm):
+            elif not _name_like(name_part) and not (r.bold and code in codes.by_norm):
                 continue
         elif not _name_like(name_part) or not (_plausible_prefix_code(code) or code in cited):
             continue
@@ -1401,6 +1428,38 @@ def _age_alias(code: str) -> str:
     return _PENN_PREFIX_RE.sub("PP", code)
 
 
+# Age symbols drawn from two characters of a plain text font (UGS sheets set
+# in Helvetica/Arial). The Cambrian bar is a hyphen laid over the C, read
+# before or after it ('C-dh', 'O-Cn', 'OC-n', 'pC-b' for Cdh, OCn, pCb). The
+# Pennsylvanian IP is a P with an l over it ('PlMowc', 'lPMu', 'PlPw' for
+# IPMowc, IPMu, PIPw).
+_CAMBRIAN_BAR_RE = re.compile(r"-(?=C)|(?<=C)-")
+_PENN_PL_RE = re.compile(r"^(P?)(?:Pl|lP)(?=[A-Za-z0-9])")
+
+
+def _text_glyph_variants(code: str) -> list[str]:
+    out = []
+    v = _CAMBRIAN_BAR_RE.sub("", code)
+    if v != code:
+        out.append(v)
+    w = _PENN_PL_RE.sub(r"\1IP", v)
+    if w != v:
+        out.append(w)
+    return out
+
+
+# A unit with its source rock or variant in parentheses: UGS 'Qms(Jn)'
+# (landslide deposits of Navajo Sandstone), 'QTmb(IPobc)', 'Qms(Jn,TRcu)'.
+_MEMBER_RE = re.compile(r"^(?P<parent>[A-Za-z][A-Za-z0-9]*)\((?P<suffix>[A-Za-z0-9,]{1,16})\)$")
+
+# A label naming several units (#16): a list ("Qae, Qaeo"; "Qlay," over
+# "Qlao" in one box), or a numbered range ("Qat2-7", "Qat2-Qat5").
+_LIST_SEP_RE = re.compile(r"\s*(?:[,;&]|\band\b)\s*")
+_RANGE_RE = re.compile(
+    r"^(?P<stem>[A-Za-z][A-Za-z0-9]*?)(?P<a>\d{1,2})[-–](?:(?P=stem))?(?P<b>\d{1,2})$")
+MULTI_LABEL_MAX = 40
+
+
 _TAIL_RE = re.compile(r"^(?P<prefix>[A-Z]+)(?P<tail>[a-z][a-z0-9]*)$")
 
 
@@ -1425,6 +1484,9 @@ class CodeSet:
         self.by_alias: dict[str, list[str]] = defaultdict(list)
         self.by_tail: dict[str, list[tuple[str, str]]] = defaultdict(list)
         self.family: dict[str, list[str]] = defaultdict(list)
+        # Wider than ``family``: any parenthesised suffix ('Qms(TRcu)',
+        # 'Qms(Jn,TRcu)'), for members that take their parent's text.
+        self.members: dict[str, list[str]] = defaultdict(list)
         self.alias: dict[str, str] = {}
         for c in names:
             n = normalize_code(c)
@@ -1436,6 +1498,9 @@ class CodeSet:
             m = re.match(r"^(.+?)\([A-Za-z0-9]{1,3}\)$", n)
             if m:
                 self.family[m[1]].append(n)
+            m = _MEMBER_RE.match(n)
+            if m:
+                self.members[m["parent"]].append(n)
             if glyphs:
                 e = normalize_code(expand_glyphs(c, glyphs))
                 if e and e != n and e not in self.by_norm:
@@ -1445,6 +1510,14 @@ class CodeSet:
 
     def name(self, norm: str) -> str | None:
         return self.raw.get(self.by_norm.get(norm, norm))
+
+    def fill_names(self, reference: dict[str, tuple[str | None, str | None]]) -> None:
+        """Unit names from the dataset's own unit table for codes the GIS
+        layer gives no name (UGS Kanab 30x60: its UnitDescriptions.pdf heads
+        are names only, "Alluvium - Mostly sand ..."), for the name fallback."""
+        for norm, raw in self.by_norm.items():
+            if not self.raw.get(raw) and (reference.get(norm) or (None,))[0]:
+                self.raw[raw] = reference[norm][0]
 
     def resolve_any(self, code: str) -> bool:
         return bool(self.resolve(code, None)[0] or self.family.get(code))
@@ -1471,7 +1544,96 @@ class CodeSet:
         tail = self._by_tail(code)
         if tail:
             return tail, "tail", 0.7
+        for v in _text_glyph_variants(code):
+            hit, method, conf = self.resolve(v, entry_name)
+            if hit:
+                return hit, "text_glyph", min(conf, 0.95)
         return None, "unresolved", 0.0
+
+    def _exact(self, code: str) -> str | None:
+        """Feature code for ``code`` as printed, or with its age glyphs read
+        as text: no case folding, families or tails."""
+        for c in (code, *_text_glyph_variants(code)):
+            if c in self.by_norm:
+                return c
+            if c in self.alias:
+                return self.alias[c]
+        return None
+
+    def _range(self, code: str) -> list[str]:
+        m = _RANGE_RE.match(code)
+        if not m or not (0 < int(m["b"]) - int(m["a"]) <= 15):
+            return []
+        hits = [h for i in range(int(m["a"]), int(m["b"]) + 1)
+                if (h := self._exact(f"{m['stem']}{i}"))]
+        return hits if len(hits) >= 2 else []
+
+    def _concat(self, code: str) -> list[str]:
+        """Stacked box labels read as one word ('QlgpQlgbp', 'O-Cn2O-Cn'):
+        the one split, at capitals, into 2-4 feature codes."""
+        for v in (code, *_text_glyph_variants(code)):
+            cuts = [i for i in range(1, len(v)) if v[i].isupper() and v[i - 1] != "/"]
+            found: list[list[str]] = []
+
+            def walk(start: int, acc: list[str]) -> None:
+                if len(found) > 1 or len(acc) > 4:
+                    return
+                for end in [c for c in cuts if c > start] + [len(v)]:
+                    hit = self._exact(v[start:end])
+                    if hit is None:
+                        continue
+                    if end == len(v):
+                        if len(acc) >= 1:
+                            found.append(acc + [hit])
+                    else:
+                        walk(end, acc + [hit])
+            walk(0, [])
+            if len(found) == 1:
+                return found[0]
+        return []
+
+    def expand(self, label: str) -> list[tuple[str, str, float]]:
+        """(code, method, confidence) for each unit a multi-unit label names:
+        a list ("Qae, Qaeo"), a numbered range ("Qat2-7", "Qat2-Qat5"),
+        stacked box labels read as one word ("QlgpQlgbp"), or a parent whose
+        GIS codes all carry a suffix ("Qms" for Qms(Jn), Qms(TRcu)). Every
+        part must resolve, except list items that read as siblings of a
+        resolved one; [] otherwise, and for a label naming a single code."""
+        if len(label) > MULTI_LABEL_MAX:
+            return []
+        label = re.sub(r"\s+to\s+", "-", label.strip())         # "Qat2 to Qat12"
+        parts = [p for p in _LIST_SEP_RE.split(label) if p]
+        out: list[tuple[str, str, float]] = []
+        unresolved: list[str] = []
+        for part in parts:
+            norm = normalize_code(part)
+            if not norm:
+                return []
+            hit, method, conf = self.resolve(norm, None)
+            if hit and method != "tail":
+                out.append((hit, "list", conf))
+            elif (sub := self.members.get(norm)) and norm not in self.by_norm:
+                # "Qms" when the GIS maps only Qms(Jn), Qms(TRcu), ...
+                out += [(c, "family", 0.8) for c in sub]
+            elif sub := self._range(norm):
+                out += [(c, "range", 0.9) for c in sub]
+            elif sub := self._concat(norm):
+                out += [(c, "stacked", 0.85) for c in sub]
+            else:
+                unresolved.append(norm)
+        if unresolved:
+            # A booklet shared by several quadrangles lists units this map
+            # lacks ("Qa, Qa1, Qa2, Qa3" without Qa3; "Kmj, Kmju, Kmjl" with
+            # only Kmjl, UGS M-258-260): skip those, if they read as siblings
+            # (same age and first letter) of a listed unit.
+            if len(parts) < 2 or not out or not all(
+                    CODE_RE.fullmatch(u) and any(u[:2] == c[:2] for c, _, _ in out)
+                    for u in unresolved):
+                return []
+        seen: set[str] = set()
+        out = [o for o in out if not (o[0] in seen or seen.add(o[0]))]
+        multi = len(out) >= 2 or (out and (len(parts) >= 2 or out[0][1] == "family"))
+        return out if multi else []
 
     def _by_tail(self, code: str) -> str | None:
         """The one feature code with the same lower-case tail whose age
@@ -1691,6 +1853,17 @@ def extract_units(doc: pymupdf.Document, codes: CodeSet | None = None, *,
         return UnitRow(raw, resolved, name, age, desc, e.page + 1, e.bbox,
                        round(conf * mconf, 2), f"{how}/{method}", True, source)
 
+    def unit_rows(raw, how, conf, e, name, desc) -> list[UnitRow]:
+        """unit_row, or one row per unit of a multi-unit label ("Qae, Qaeo",
+        "Qat2-Qat5"): the units share the entry's text."""
+        row = unit_row(raw, how, conf, e, name, desc)
+        if row is not None or codes is None:
+            return [row] if row is not None else []
+        age = age_from_name(name) or e.age_text
+        return [UnitRow(raw, c, name, age, desc, e.page + 1, e.bbox, round(conf * m, 2),
+                        f"{how}/{method}", True, source)
+                for c, method, m in codes.expand(raw)]
+
     out: list[UnitRow] = []
     taken: dict[str, UnitRow] = {}
 
@@ -1725,21 +1898,20 @@ def extract_units(doc: pymupdf.Document, codes: CodeSet | None = None, *,
             if own is not a:        # the head's box is a sub-unit's: it shares the text
                 boxes = [b for b in boxes if b is not own] + [a]
             cands.append((own.raw, how, 0.9))
-        row = None
+        found: list[UnitRow] = []
         for raw, how, conf in cands:
-            row = unit_row(raw, how, conf, e, name, desc)
-            if row is not None:
+            found = unit_rows(raw, how, conf, e, name, desc)
+            if found:
                 break
-        if row is None:
+        if not found:
             leftovers.append((e, name, desc))
-        else:
+        for row in found:
             if id(e) in groups:
                 row.match_method += "/group"
             add(row)
         # A shared box is weaker evidence: below the review threshold in C.
         for a in boxes:
-            extra = unit_row(a.raw, "shared", 0.8, e, name, desc)
-            if extra is not None:
+            for extra in unit_rows(a.raw, "shared", 0.8, e, name, desc):
                 add(extra)
 
     # Archetype B: name-only fallback for codes still missing.
@@ -1774,17 +1946,30 @@ def extract_units(doc: pymupdf.Document, codes: CodeSet | None = None, *,
             [(e, parsed[id(e)][1], parsed[id(e)][2]) for e in tier]
             for tier in (entries, keyed, [e for e in rest if e not in keyed])
         ], order=gated)
-        labels = {normalize_code(b.label) for b in boxes}
-        if _legend_score(box_rows, labels, codes) > _legend_score(out, labels, codes):
-            if source == "pdf_ocr":
-                for r in box_rows:
-                    r.extraction_confidence = round(r.extraction_confidence * 0.85, 2)
+        labels = {normalize_code(p) for b in boxes for p in b.label.split(",")}
+        box_wins = _legend_score(box_rows, labels, codes) > _legend_score(out, labels, codes)
+        if source == "pdf_ocr":
+            for r in box_rows:
+                r.extraction_confidence = round(r.extraction_confidence * 0.85, 2)
+        if codes is not None:
+            # Archetype B: both passes are checked against the feature codes,
+            # so the winner also takes the other's described units it lacks
+            # (UGS M-222 Tule Valley: the box column reads Pp, Qlf and Tsr,
+            # the text pass the Cambrian units).
+            if box_wins:
+                box_rows = _merge_passes(box_rows, out)
+            else:
+                out = _merge_passes(out, box_rows)
+        if box_wins:
+            if codes is not None:
+                box_rows = _inherit_members(box_rows, codes)
             report = _report(box_rows, [], set(), codes)
-            report["legend_labels_without_entry"] = sorted(
-                labels - {normalize_code(r.unit_code_raw or "") for r in box_rows})
+            report["legend_labels_without_entry"] = _labels_without_entry(labels, box_rows, codes)
             report["layout"] = "box_legend"
             return box_rows, report
 
+    if codes is not None:
+        out = _inherit_members(out, codes)
     report = _report(out, anchors, used, codes)
     report["layout"] = "text"
     if llm is not None:
@@ -2043,6 +2228,26 @@ def _group_heads(entries: list[Entry], parsed: dict, min_words: int,
 MAX_PAGES_C_WITHOUT_DMU_HEADING = 4
 
 
+def _table_header(r: Row, rows: list[Row]) -> bool:
+    """A column header of a table: two or more other short cells on its
+    baseline ("Time interval", "Location", "References" over the incision
+    rates in UGS OFR-443's DMU). A section heading shares its baseline with
+    prose at most (the other column of a two-column pamphlet)."""
+    h = r.y1 - r.y0
+    cells = [o for o in rows if o is not r and o.page == r.page
+             and min(o.y1, r.y1) - max(o.y0, r.y0) > 0.5 * h and len(o.text.split()) <= 4]
+    return len(cells) >= 2
+
+
+def _end_heading(r: Row, rows: list[Row]) -> bool:
+    """A References heading: capitalised and short, not a line of prose that
+    starts with the word ("references cited therein", UGS M-254), nor a
+    table's column header."""
+    t = r.text.strip()
+    return (bool(END_HEADING_RE.match(t)) and t[0].isupper() and len(t.split()) <= 4
+            and not _table_header(r, rows))
+
+
 def _gate_to_dmu(entries: list[Entry], rows: list[Row], npages: int,
                  required: bool = False) -> list[Entry]:
     """Pamphlets: keep entries between the DMU heading and the references.
@@ -2065,7 +2270,7 @@ def _gate_to_dmu(entries: list[Entry], rows: list[Row], npages: int,
     if not starts:
         return [] if required and npages > MAX_PAGES_C_WITHOUT_DMU_HEADING else entries
     order = {id(r): i for i, r in enumerate(rows)}
-    ends = [i for i, r in enumerate(rows) if END_HEADING_RE.match(r.text.strip())]
+    ends = [i for i, r in enumerate(rows) if _end_heading(r, rows)]
 
     def section(start: int) -> list[Entry]:
         end = next((i for i in ends if i > start), len(rows))
@@ -2548,10 +2753,16 @@ def _contains(outer, inner, tol: float = 1.0) -> bool:
 
 def _box_label(text: str) -> str | None:
     compact = re.sub(r"\s+", "", text)
-    if len(text.split()) > 3 or not BOX_CODE_RE.fullmatch(compact) \
-            or compact.count("(") != compact.count(")"):
+    if compact.count("(") != compact.count(")"):
         return None
-    return compact
+    if len(text.split()) <= 3 and BOX_CODE_RE.fullmatch(compact):
+        return compact
+    # Several codes stacked in one box, comma-separated ("Qlay," over
+    # "Qlao", UGS sheets): kept as a list, split when the box is read.
+    parts = compact.rstrip(",").split(",")
+    if 2 <= len(parts) <= 4 and all(BOX_CODE_RE.fullmatch(p) for p in parts):
+        return ",".join(parts)
+    return None
 
 
 def find_legend_columns(doc: pymupdf.Document, rows: list[Row]) -> list[list[LegendBox]]:
@@ -3019,24 +3230,83 @@ def extract_box_legend(doc: pymupdf.Document, rows: list[Row],
         for u in units:
             if not (u["name"] or u["description"]):
                 continue
-            norm = normalize_code(u["label"])
-            how = "box"
+            hits: list[tuple[str, str, float, bool]] = []      # (code, how, conf, verified)
             if codes is None:
                 conf = 0.85 if (u["name"] and u["description"]) else 0.8 if u["description"] else 0.75
-                verified = False
+                hits = [(normalize_code(p), "box", conf, False)
+                        for p in u["label"].split(",") if normalize_code(p)]
             else:
-                resolved, method, mconf = codes.resolve(norm, u["name"])
-                if not resolved:
-                    resolved, method, mconf = codes.by_name(u["name"], set()), "name", 0.75
-                if not resolved:
-                    continue
-                norm, how, verified = resolved, f"box/{method}", True
-                conf = 0.95 * mconf
-            if col_source != source:            # region OCR
-                conf *= 0.85
-            out.append(UnitRow(u["label"], norm, u["name"], u["age_text"], u["description"] or "",
-                               u["page"], u["bbox"], round(conf, 2), how, verified, col_source))
+                resolved, method, mconf = codes.resolve(normalize_code(u["label"]), u["name"])
+                if resolved:
+                    hits = [(resolved, f"box/{method}", 0.95 * mconf, True)]
+                else:
+                    # "Qat2-7", "Qlay,Qlao", "QlgpQlgbp": one box, several units.
+                    hits = [(c, f"box/{m}", 0.95 * mc, True)
+                            for c, m, mc in codes.expand(u["label"])]
+                if not hits and (byname := codes.by_name(u["name"], set())):
+                    hits = [(byname, "box/name", 0.95 * 0.75, True)]
+            for norm, how, conf, verified in hits:
+                if col_source != source:            # region OCR
+                    conf *= 0.85
+                out.append(UnitRow(u["label"], norm, u["name"], u["age_text"],
+                                   u["description"] or "", u["page"], u["bbox"],
+                                   round(conf, 2), how, verified, col_source))
     return _merge_duplicates(out), boxes
+
+
+def _labels_without_entry(labels: set[str], rows: list[UnitRow],
+                          codes: CodeSet | None) -> list[str]:
+    """Box labels none of whose units got a row: by code (B), so a box read
+    as 'C-dh' whose unit came from the text pass as 'Cdh' is not listed."""
+    if codes is None:
+        return sorted(labels - {normalize_code(p) for r in rows
+                                for p in (r.unit_code_raw or "").split(",")})
+    found = {r.unit_code_norm for r in rows}
+    out = []
+    for label in labels:
+        hit = codes.resolve(label, None)[0]
+        units = [hit] if hit else [c for c, _, _ in codes.expand(label)]
+        if not units or not set(units) & found:
+            out.append(label)
+    return sorted(out)
+
+
+def _inherit_members(rows: list[UnitRow], codes: CodeSet) -> list[UnitRow]:
+    """Rows for parenthesised members ('Qms(Jn)') with no text of their own,
+    from their parent's described row ('Qms'): the document describes the
+    landslide deposits once, the GIS splits them by source rock (#16)."""
+    have = {r.unit_code_norm for r in rows if r.description}
+    best: dict[str, UnitRow] = {}
+    for r in rows:
+        c = r.unit_code_norm
+        if r.verified and r.description and (c not in best or r.extraction_confidence
+                                             > best[c].extraction_confidence):
+            best[c] = r
+    add = []
+    for parent, members in codes.members.items():
+        p = best.get(parent)
+        if p is None:
+            continue
+        for m in members:
+            if m not in have:
+                add.append(UnitRow(p.unit_code_raw, m, p.name, p.age_text, p.description,
+                                   p.page, p.bbox, round(p.extraction_confidence * 0.85, 2),
+                                   f"{p.match_method}/member", True, p.description_source))
+    return [r for r in rows if r.unit_code_norm not in {a.unit_code_norm for a in add}] + add
+
+
+def _merge_passes(win: list[UnitRow], other: list[UnitRow]) -> list[UnitRow]:
+    """``win`` plus the verified, described rows of ``other`` for codes
+    ``win`` leaves undescribed; a name-only row of ``win`` for such a code
+    gives way to the described one."""
+    described = {r.unit_code_norm for r in win if r.description}
+    add: dict[str, UnitRow] = {}
+    for r in other:
+        c = r.unit_code_norm
+        if (r.verified and r.description and c and c not in described
+                and (c not in add or r.extraction_confidence > add[c].extraction_confidence)):
+            add[c] = r
+    return [r for r in win if r.unit_code_norm not in add] + list(add.values())
 
 
 def _merge_duplicates(rows: list[UnitRow]) -> list[UnitRow]:
@@ -3578,6 +3848,8 @@ def run_dataset(dataset_id: str, *, review_csv: Path, allow_ocr: bool = True, ll
         with engine.connect() as conn:
             codes = _codes_from_dataset(conn, s3, bucket, dataset_id, work)
             reference = _reference_units(conn, dataset_id)
+        if codes is not None:
+            codes.fill_names(reference)
 
         def candidates():
             """(ref, local path, archive member or None): siblings, then the
