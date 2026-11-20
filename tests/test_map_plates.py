@@ -265,3 +265,34 @@ def test_arcinfo_extent_comes_from_its_arcs():
     west, south, east, north = ds._polygon_extent(sel)
     assert 32.37 < south < north < 32.51 and -107.13 < west < east < -106.99
     assert ds._polygon_extent(ds.Selection(_gems("g.gdb", pal), None, pal, None, None)) is None
+
+
+def test_a_far_away_map_is_not_a_plate(caplog):
+    # ISGS rome-sg.zip also bundles IGQPrairietownSG.zip, a quadrangle 2 degrees south.
+    rome = _gems("rome.gdb", _layer("MapUnitPolys", NORTH, n=50))
+    far = (X0, Y0 - 16 * QUAD, X0 + 12_000, Y0 - 15 * QUAD)
+    prairietown = _gems("prairietown.gdb", _layer("MapUnitPolys", far))
+    with caplog.at_level(logging.INFO, logger="detect_schema"):
+        sel = ds.select([rome, prairietown])
+    assert sel.group is rome and sel.plates == ()
+    assert any("far from the map's other plates" in r.getMessage() for r in caplog.records)
+
+
+def test_plates_link_up_through_neighbours_in_any_order():
+    # Four quads in a row. q3 is two quads away from q0 and is considered
+    # before the quads between them, but links up through them.
+    def quad(i, n):
+        b = (X0 + i * 12_000, Y0, X0 + (i + 1) * 12_000, Y0 + QUAD)
+        return _gems(f"q{i}.gdb", _layer("MapUnitPolys", b, n=n))
+    q0, q1, q2, q3 = quad(0, 50), quad(1, 10), quad(2, 30), quad(3, 40)
+    assert not ds._near(ds._polygon_extent(ds.select([q3])), ds._polygon_extent(ds.select([q0])))
+    sel = ds.select([q0, q1, q2, q3])
+    assert sel.group is q0
+    assert [p.group.path.name for p in sel.plates] == ["q3.gdb", "q2.gdb", "q1.gdb"]   # best first
+
+
+def test_bbox_gap():
+    assert ds.bbox_gap((0, 0, 1, 1), (1, 0, 2, 1)) == 0.0
+    assert ds.bbox_gap((0, 0, 1, 1), (0.5, 0.5, 2, 2)) == 0.0
+    assert ds.bbox_gap((0, 0, 1, 1), (3, 0, 4, 1)) == 2.0
+    assert ds.bbox_gap((0, 0, 1, 1), (2, 5, 3, 6)) == 4.0

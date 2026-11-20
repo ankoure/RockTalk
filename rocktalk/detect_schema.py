@@ -1318,6 +1318,24 @@ def bbox_overlap(a: tuple, b: tuple) -> float:
     return 1.0 if smaller <= 0 else w * h / smaller
 
 
+# A plate lies near the map's other plates: no farther from the nearest of
+# them than this many times the larger one's size (width or height). AZGS's
+# Agua Caliente, Baragan and Turtleback areas are half of that apart.
+# ISGS's rome-sg.zip also bundles IGQPrairietownSG.zip, another quadrangle
+# 15 times that away; it is not a plate of the Rome map.
+MAX_PLATE_GAP = 1.0
+
+
+def bbox_gap(a: tuple, b: tuple) -> float:
+    """How far apart two boxes are, along x or y, whichever is more (0 if they meet)."""
+    return max(0.0, a[0] - b[2], b[0] - a[2], a[1] - b[3], b[1] - a[3])
+
+
+def _near(a: tuple, b: tuple) -> bool:
+    size = max(a[2] - a[0], a[3] - a[1], b[2] - b[0], b[3] - b[1])
+    return bbox_gap(a, b) <= MAX_PLATE_GAP * size
+
+
 def _reads_alike(a: Family, b: Family) -> bool:
     """Whether a plate of family ``b`` can join a map of family ``a``: the
     same family, or two that name the polygon layer and the unit table alike
@@ -1342,11 +1360,13 @@ def _plates(first: Selection, others: list[Selection]) -> tuple[Selection, ...]:
     have ``first``'s unit column, and have an extent (EPSG:4326) that
     overlaps no plate already taken by more than :data:`MAX_PLATE_OVERLAP`.
     ``others`` is best first, so of several copies of a plate the best
-    one is taken.
+    one is taken. Last, the plates must link up with ``first`` through
+    neighbours no more than :data:`MAX_PLATE_GAP` apart.
 
     Family selections that are not taken are logged with their extents:
     copies of a plate at DEBUG, and the rest at INFO. A layer that doesn't
-    overlap the map but isn't taken is a plate this rule misses.
+    overlap the map but isn't taken is a plate this rule misses, or
+    another map shipped with this one.
     """
     if first.family is None:
         return ()
@@ -1357,12 +1377,15 @@ def _plates(first: Selection, others: list[Selection]) -> tuple[Selection, ...]:
             extents[id(s.polygon)] = _polygon_extent(s)
         return extents[id(s.polygon)]
 
+    def where(s: Selection) -> str:
+        return (f"{s.family.name} {s.group.path.name}:{s.polygon.label()} "
+                f"({s.polygon.feature_count} polygons, extent {_fmt_extent(extent(s))})")
+
     first_col = first.family.unit_column_in(first.polygon.fields)
     plates = [first]
     for s in others:
         if s.family is None or any(s.group is p.group for p in plates):
             continue
-        where = f"{s.family.name} {s.group.path.name}:{s.polygon.label()}"
         ext, problem, copy = extent(s), None, False
         if not _reads_alike(first.family, s.family):
             problem = f"not read like {first.family.name}"
@@ -1379,14 +1402,23 @@ def _plates(first: Selection, others: list[Selection]) -> tuple[Selection, ...]:
                 problem = (f"covers {bbox_overlap(ext, extent(hit)):.0%} of "
                            f"{hit.group.path.name}:{hit.polygon.label()}")
         if problem is None:
-            log.info("%s (%d polygons, extent %s) is another plate of the map; reading it too",
-                     where, s.polygon.feature_count, _fmt_extent(ext))
             plates.append(s)
         else:
-            (log.debug if copy else log.info)(
-                "passed over %s (%d polygons, extent %s): %s",
-                where, s.polygon.feature_count, _fmt_extent(ext), problem)
-    return tuple(plates[1:])
+            (log.debug if copy else log.info)("passed over %s: %s", where(s), problem)
+
+    linked, todo, rest = [first], [first], plates[1:]
+    while todo:
+        p = todo.pop()
+        near = [s for s in rest if _near(extent(s), extent(p))]
+        rest = [s for s in rest if not any(s is n for n in near)]
+        linked += near
+        todo += near
+    for s in rest:
+        log.info("passed over %s: far from the map's other plates", where(s))
+    taken = [s for s in plates[1:] if any(s is t for t in linked)]
+    for s in taken:
+        log.info("%s is another plate of the map; reading it too", where(s))
+    return tuple(taken)
 
 
 def select(groups: list[Group], with_contacts: bool = False) -> Selection | None:
