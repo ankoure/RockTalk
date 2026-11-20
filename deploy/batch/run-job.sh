@@ -42,20 +42,28 @@ finish() {  # exit code
 
 exec >> "$log" 2>&1
 echo "== job $job on $(hostname) at $started"
-status running null
+if ! status running null; then
+  # batch_run.py follows the job through S3; without it nobody would see the
+  # job's outcome. The journal has this line: batch_run.py journal JOB_ID.
+  echo "can't write to $prefix, so the job isn't run"
+  exit 5
+fi
 ( while sleep 30; do put "$log" log.txt; done ) &
 uploader=$!
 
-umask 077
-if ! {
-  aws ssm get-parameter --name /rocktalk-batch/settings --query Parameter.Value --output text
-  printf 'CONNECTION_STRING=%s\n' "$(aws ssm get-parameter --name /rocktalk-batch/connection-string \
-    --with-decryption --query Parameter.Value --output text)"
-} > "$src/.env"; then
-  echo "could not read /rocktalk-batch/* from Parameter Store (docs/deploy.md, \"Batch runner\")"
+# Both parameters, or no job: a .env without the settings would run with no
+# ROCKTALK_IN_AWS and no database.
+if ! settings=$(aws ssm get-parameter --name /rocktalk-batch/settings \
+                  --query Parameter.Value --output text) \
+   || ! conn=$(aws ssm get-parameter --name /rocktalk-batch/connection-string \
+                 --with-decryption --query Parameter.Value --output text) \
+   || [[ -z $settings || -z $conn ]]; then
+  echo "could not read /rocktalk-batch/settings and /rocktalk-batch/connection-string" \
+       "from Parameter Store (docs/deploy.md, \"Batch runner\")"
   finish 3
 fi
-umask 022
+(umask 077; printf '%s\nCONNECTION_STRING=%s\n' "$settings" "$conn" > "$src/.env")
+unset conn
 
 rm -rf "$src/review"
 ln -s /srv/rocktalk/state/review "$src/review"
