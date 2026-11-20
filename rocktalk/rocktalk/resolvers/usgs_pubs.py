@@ -23,12 +23,14 @@ For each we combine two sources, because neither is complete on its own:
 Many index pages list only PDFs and point at a "Downloads Directory"
 (`downloads/`, `contents/`: Apache listings), a data page
 (`html/catalog.html`) or, for the California State Waters series, a
-"Data Catalog" page under DS 781. When the API and the index pages give
-no GIS data, `crawl()` follows those sub-pages (breadth first, at most
-`MAX_SUBPAGES`, `MAX_SUBPAGE_DEPTH` deep). Files must stay inside the
-publication's directory, or the data catalog's own directory. When a
-directory offers the same archive as `X.zip` and `X.tar.gz`, only the zip
-is kept.
+"Data Catalog" page under DS 781 (some OFRs link theirs only as the API's
+"Dataset" link, which is scraped like an index page). When the API and the
+index pages give no GIS data, `crawl()` follows those sub-pages (breadth
+first, at most `MAX_SUBPAGES`, `MAX_SUBPAGE_DEPTH` deep). Files must stay
+inside the publication's directory, or the data catalog's own directory.
+When a directory offers the same archive as `X.zip` and `X.tar.gz`, only
+the zip is kept. Still no GIS: archives a readme names are tried next to
+it (`files_named_in_readmes()`).
 
 Series paths have no indexId in them, and the API can't be searched by URL,
 so `candidate_index_ids()` guesses (`of/1997/0097/` -> `ofr9797`). A guess
@@ -99,6 +101,7 @@ KEEP_LINK_TYPES = {
 }
 DATA_RELEASE_TYPE = "Data Release"
 INDEX_PAGE_TYPE = "Index Page"
+DATASET_TYPE = "Dataset"
 
 # Extensions (lowercase, longest first) we treat as downloadable files.
 # `.met` is FGDC metadata; the ingester reads a layer's CRS from it.
@@ -152,6 +155,16 @@ _SUPERSEDED_RE = re.compile(r"superseded\s+by", re.IGNORECASE)
 MAX_SUBPAGES = 12
 MAX_SUBPAGE_DEPTH = 2
 MAX_DATA_CATALOGS = 3
+
+# Old OFRs list their archives in a readme that the index page doesn't link
+# (OF 03-367: readme.txt names of367.tar.gz). Bare archive file names only.
+_README_RE = re.compile(r"(?:^|/)(?:00)?read_?me[^/]*\.txt$", re.IGNORECASE)
+_NAMED_ARCHIVE_RE = re.compile(
+    r"(?<![\w./-])([\w-][\w.-]*\.(?:tar\.gz|tar\.z|tgz|tar|zip|e00(?:\.gz)?|mdb))(?![\w.-])",
+    re.IGNORECASE)
+MAX_READMES = 3
+MAX_README_BYTES = 256 * 1024
+MAX_README_PROBES = 6
 
 
 class UsgsPubsNoFiles(Unobtainable):
@@ -406,6 +419,28 @@ def index_page_urls(record):
     return out
 
 
+def data_catalog_urls(record):
+    """A record's "Dataset" links to a USGS data catalog page. California
+    State Waters OFRs (2015-1135, -1140, -1211) link their DS 781 catalog
+    only there: their own directory is a bare listing of sheet PDFs."""
+    out = []
+    for link in record.get("links") or []:
+        url = (link.get("url") or "").strip()
+        if (url and _link_type(link) == DATASET_TYPE and _host(url).endswith("usgs.gov")
+                and _DATA_CATALOG_RE.search(urlparse(url).path) and url not in out):
+            out.append(url)
+    return out
+
+
+def _file_dirs(record):
+    """_loose() directories of a record's file links (its sheets, pamphlet,
+    metadata). A record with no Pubs Index Page link (California State
+    Waters OFRs) still owns the series directory its own files are in."""
+    return {_loose(u.rsplit("/", 1)[0] + "/") for u in
+            ((link.get("url") or "").strip() for link in record.get("links") or [])
+            if u and _host(u) in _PUBS_HOSTS and file_extension(u)}
+
+
 def _loose(url):
     """_norm() with series prefixes and zero padding dropped from each path
     segment, so `mf/2000/mf-2345` and `mf/2000/2345` compare equal."""
@@ -551,6 +586,24 @@ class UsgsPubsResolver(Resolver):
         finally:
             r.close()
 
+    def fetch_text(self, url):
+        """The first MAX_README_BYTES of a text file, or None."""
+        r = requests.get(url, timeout=_TIMEOUT, stream=True, allow_redirects=True)
+        try:
+            if r.status_code >= 400:
+                return None
+            return r.raw.read(MAX_README_BYTES, decode_content=True).decode("latin-1")
+        finally:
+            r.close()
+
+    def exists(self, url):
+        """Whether a file (not an HTML error page) is served at ``url``."""
+        try:
+            r = requests.head(url, allow_redirects=True, timeout=_TIMEOUT)
+        except requests.RequestException:
+            return False
+        return r.status_code == 200 and "html" not in (r.headers.get("Content-Type") or "").lower()
+
     def follow_doi(self, url):
         r = requests.head(url, allow_redirects=True, timeout=_TIMEOUT)
         if r.status_code >= 400:
@@ -646,19 +699,46 @@ class UsgsPubsResolver(Resolver):
     # -- resolve ---------------------------------------------------------
 
     def _record_for(self, url):
-        """Return (record or None, index page URLs to scrape)."""
+        """Return (record or None, index page URLs to scrape). A record's
+        data catalog pages are scraped too."""
         index_id = index_id_from_url(url)
         if index_id:
             record = self.fetch_record(index_id)
-            pages = index_page_urls(record) if record else []
+            pages = index_page_urls(record) + data_catalog_urls(record) if record else []
             return record, pages
 
         want = _loose(url)
         for guess in candidate_index_ids(url):
             record = self.fetch_record(guess)
-            if record and want in {_loose(u) for u in index_page_urls(record)}:
-                return record, [url]
+            if record and (want in {_loose(u) for u in index_page_urls(record)}
+                           or want in _file_dirs(record)):
+                return record, [url] + data_catalog_urls(record)
         return None, [url]
+
+    def files_named_in_readmes(self, urls):
+        """Archives a readme among ``urls`` names but nothing links, that
+        are there: each name is tried next to its readme, MAX_README_PROBES
+        at most. OF 03-367's readme.txt names of367.tar.gz (the coverages)."""
+        known = {_norm(u) for u in urls}
+        out, probes = [], 0
+        for readme in [u for u in urls if _README_RE.search(urlparse(u).path)][:MAX_READMES]:
+            try:
+                text = self.fetch_text(readme)
+            except requests.RequestException as e:
+                log.info("usgs_pubs: readme %s not read: %s", readme, e)
+                continue
+            for name in dict.fromkeys(m.group(1) for m in _NAMED_ARCHIVE_RE.finditer(text or "")):
+                cand = urljoin(readme, name)
+                if _norm(cand) in known or _SKIP_NAMES_RE.search(cand):
+                    continue
+                if probes >= MAX_README_PROBES:
+                    return out
+                probes += 1
+                known.add(_norm(cand))
+                if self.exists(cand):
+                    log.info("usgs_pubs: %s names %s, which no page links", readme, cand)
+                    out.append(cand)
+        return out
 
     def resolve(self, url: str):
         record, pages = self._record_for(url)
@@ -684,6 +764,10 @@ class UsgsPubsResolver(Resolver):
         crawl = self.crawl(pages, follow_subpages=not has_data)
         for u in crawl.files:
             add(u, "file")
+        listed = [u for u, kind in found if kind == "file"]
+        if not has_data and not any(is_data_file(u) for u in listed):
+            for u in self.files_named_in_readmes(listed):
+                add(u, "file")
 
         files = drop_tar_twins([u for u, kind in found if kind == "file"])
         n_files = 0
