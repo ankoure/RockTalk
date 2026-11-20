@@ -770,6 +770,8 @@ def read_page(page: pymupdf.Page, pno: int, codes: CodeSet | None) -> list[Entry
                      pno + 1, col[0].x0, len(col))
             continue
         accepted.append((col, labels))
+    if not accepted and codes is not None:
+        return read_code_led(page, pno, codes)
     cols = [c for c, _ in accepted]
     out = []
     for col, labels in accepted:
@@ -783,6 +785,82 @@ def read_page(page: pymupdf.Page, pno: int, codes: CodeSet | None) -> list[Entry
             assign_codes(entries, codes)
         out += entries
     return out
+
+
+# --------------------------------------------------------------------------
+# Code-led legends (Stowe VG2020-1, Richmond VG2019-1)
+# --------------------------------------------------------------------------
+#
+# Wright's 2019-2020 sheets set the units on a grey panel with unlabelled
+# colour patches; each entry starts with its code: "Hw Wetland Deposits:
+# Accumulations of ...". The panel defeats the box search (no white around
+# the patches), so these legends are read from the text alone: the panel
+# below the "Explanation of Map Units" heading is OCR'd, and an entry
+# starts at each line that opens with a feature code and a capitalised name.
+
+UNITS_HEADING_RE = re.compile(r"(EXPLANATION|DESCRIPTION)\s+OF\s+(THE\s+)?(MAP\s+)?UNITS", re.I)
+SYMBOLS_HEADING_RE = re.compile(
+    r"^(MAP\s+SYMBOLS|(EXPLANATION|DESCRIPTION)\s+OF\s+(MAP\s+)?SYMBOLS)\b", re.I)
+_CODE_LED_RE = re.compile(r"^(?P<code>\S{1,8})\s+(?P<rest>[A-Z].{3,})$")
+HEADING_DPI = 100
+
+
+def _units_panel(page: pymupdf.Page) -> pymupdf.Rect | None:
+    """The region under an "Explanation of Map Units" heading in the right
+    half of the page, down to the map-symbols heading."""
+    r = page.rect
+    half = pymupdf.Rect(r.x0 + 0.45 * r.width, r.y0, r.x1, r.y1)
+    lines = ocr_lines(page, half, [], dpi=HEADING_DPI)
+    head = next((l for l in lines if UNITS_HEADING_RE.search(l.text)), None)
+    if head is None:
+        return None
+    w = head.x1 - head.x0
+    x0 = max(r.x0, head.x0 - 0.6 * w)
+    stops = [l.y0 for l in lines if l.y0 > head.y1 and SYMBOLS_HEADING_RE.search(l.text)
+             and l.x0 < head.x1 and l.x1 > x0]
+    y1 = min(stops) if stops else min(r.y1, head.y1 + 0.6 * r.height)
+    return pymupdf.Rect(x0, head.y1, r.x1, y1)
+
+
+def read_code_led(page: pymupdf.Page, pno: int, codes: CodeSet) -> list[Entry]:
+    """Entries of a code-led legend (see above); [] if the page has none."""
+    rect = _units_panel(page)
+    if rect is None:
+        return []
+    lines = ocr_lines(page, rect, [])
+    if not lines:
+        return []
+    lh = statistics.median(l.h for l in lines)
+    entries: list[Entry] = []
+    cur: Entry | None = None
+    age = None
+    for ln in lines:
+        text = ln.text.strip()
+        m = _CODE_LED_RE.match(text)
+        tok = _LABEL_JUNK_RE.sub("", m["code"]) if m else ""
+        starts = bool(tok) and any(ocr_distance(tok, c) <= _allowance(c) for c in codes.by_norm)
+        if starts:
+            cur = Entry(Box(pno, ln.bbox), [], lines=[ln], age=age, text_code=tok)
+            entries.append(cur)
+            continue
+        if len(text) < 40 and _HEADING_RE.search(text):
+            age, cur = _age_of(text) or age, None
+            continue
+        if cur is not None and abs(ln.x0 - cur.lines[0].x0) < 3 * lh \
+                and 0 <= ln.y0 - cur.lines[-1].y1 <= 1.0 * lh:
+            cur.lines.append(ln)
+        else:
+            cur = None
+    for e in entries:
+        text = _join(e.lines)
+        text = text[len(text.split(" ", 1)[0]):].strip()       # the code
+        e.name, e.description = split_name(text)
+        e.age = e.age or (_age_of(e.name) if e.name else None)
+    # A name with no "Name: text" head isn't an entry ("Pt 12" on the map).
+    entries = [e for e in entries if e.description]
+    assign_codes(entries, codes)
+    log.info("page %d: code-led legend, %d entries", pno + 1, len(entries))
+    return entries
 
 
 def _any_resolves(labels: list[list[str]], codes: CodeSet) -> bool:
