@@ -11,7 +11,9 @@ follows, and picks:
   point/line layer or a reference layer such as a PLS grid; see select()),
   except where a publication ships one polygon layer per map unit, named
   for the unit (Oklahoma GS: Qal.shp, Pgr.shp; see unit_layers()): those
-  are read together as one,
+  are read together as one, and except where it ships each map plate as a
+  container of its own (NMBGMR GM-36: one .mpk per quadrangle; see
+  select()): each plate's layer is read, and the plates make one map,
 * optionally the ContactsAndFaults line layer, and
 * the unit description / lookup table, if the family has one.
 
@@ -34,12 +36,14 @@ import collections
 import csv
 import io
 import logging
+import math
 import re
 import warnings
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import pyogrio
+from pyproj import CRS, Transformer
 
 from unit_codes import GEOAGE_FONT_MAP, MBMG_ARCINFO_GLYPHS
 
@@ -593,6 +597,9 @@ class Layer:
     fields: tuple[str, ...] = ()
     feature_count: int = -1
     crs: str | None = None  # as read_info gives it; None: none stated (or not read)
+    # (minx, miny, maxx, maxy) in the layer's own CRS, when the driver
+    # knows it without a scan (gdb, shapefile); None otherwise.
+    bounds: tuple[float, float, float, float] | None = None
 
     @property
     def is_table(self) -> bool:
@@ -630,15 +637,24 @@ class Selection:
     # One layer per map unit (see unit_layers()): ``polygon`` then stands for
     # their union, and each (code, layer) is read with ``code`` as its unit.
     unit_layers: tuple[tuple[str, Layer], ...] = ()
+    # The map's other plates, each from a container of its own (see
+    # select()). This selection is the first plate.
+    plates: tuple[Selection, ...] = ()
+
+    @property
+    def all_plates(self) -> tuple[Selection, ...]:
+        return (self, *self.plates)
 
     @property
     def polygon_layer_names(self) -> set[str]:
         """``source_layer`` values of the map-unit features in the parquet."""
-        if self.unit_layers:
-            return {l.name for _, l in self.unit_layers}
-        return {self.polygon.name}
+        names = {l.name for _, l in self.unit_layers} or {self.polygon.name}
+        return names.union(*(p.polygon_layer_names for p in self.plates))
 
     def polygon_label(self) -> str:
+        if self.plates:
+            return " + ".join(f"{p.group.path.name}:{p.polygon.label()}"
+                              for p in self.all_plates)
         if self.unit_layers:
             return f"{UNIT_LAYERS_NAME} ({', '.join(l.label() for _, l in self.unit_layers)})"
         return self.polygon.label()
@@ -714,16 +730,28 @@ def _layer_info(path: Path, layer: str | None, name: str, geom_type,
     geom = _geom(geom_type)
     fields: tuple[str, ...] = ()
     count = -1
-    crs = None
+    crs = bounds = None
     try:
         info = pyogrio.read_info(path, layer=layer, force_feature_count=force_count)
         fields = tuple(str(f) for f in info["fields"])
         count = int(info["features"])
         crs = info.get("crs")
+        bounds = _bounds(info)
     except Exception as e:  # unreadable layer: keep it, it just can't win on counts
         log.debug("read_info failed for %s:%s: %s", path, layer, e)
     return Layer(path=path, layer=layer, name=name, geom_type=geom, fields=fields,
-                 feature_count=count, crs=crs)
+                 feature_count=count, crs=crs, bounds=bounds)
+
+
+def _bounds(info: dict) -> tuple[float, float, float, float] | None:
+    """read_info's total_bounds, when it gives real ones."""
+    b = info.get("total_bounds")
+    if b is None:
+        return None
+    b = tuple(float(v) for v in b)
+    if not all(math.isfinite(v) for v in b) or b[0] > b[2] or b[1] > b[3]:
+        return None  # an empty layer's (inf, inf, -inf, -inf), or none known
+    return b
 
 
 def _multi_layer_group(kind: str, path: Path) -> Group:
@@ -818,7 +846,7 @@ def _loose_group(root: Path, skip_dirs: list[Path]) -> Group | None:
                                 geom_type=_geom(geom_type),
                                 fields=tuple(str(f) for f in info["fields"]),
                                 feature_count=int(info["features"]),
-                                crs=info.get("crs")))
+                                crs=info.get("crs"), bounds=_bounds(info)))
         elif ext == ".csv":
             layers.append(Layer(path=p, layer=None, name=p.stem, geom_type=None,
                                 fields=_csv_header(p)))
@@ -1223,6 +1251,140 @@ def _contacts(g: Group, with_contacts: bool) -> Layer | None:
     return _best([l for l in g.layers if l.geom_type and not l.is_polygon], _CONTACTS)
 
 
+# ---------------------------------------------------------------------------
+# Map plates
+# ---------------------------------------------------------------------------
+#
+# Some publications ship each plate of a map as a package of its own, and
+# each package is a complete map: its own gdb, MapUnitPolys and DMU. NMBGMR
+# GM-36 is RoughandReadyHills_GM-36.mpk and SleepingLadyHills_GM-36.mpk,
+# two 7.5' quadrangles stacked north and south (#133). The plates are read
+# together as one map. A copy of a plate is not another plate: NMBGMR ships
+# one gdb as both .mpk and -gdb.zip, and each .mpk holds it twice (v10/ and
+# v105/). Copies cover the same ground, while plates sit side by side.
+
+# Plates may overlap by this share of the smaller one's extent. A 7.5'
+# quadrangle's bbox in UTM, taken back to degrees, reaches into its
+# neighbour's (3% for GM-44's two quads). A copy, a revision of the same
+# map or an inset of it overlaps all of it.
+MAX_PLATE_OVERLAP = 0.25
+
+
+def layer_extent(layer: Layer, scan: bool = True) -> tuple[float, float, float, float] | None:
+    """The layer's bbox in EPSG:4326, or None when its bounds or CRS are unknown.
+
+    Bounds the inventory didn't get cheaply are read with a scan when
+    ``scan`` is set. Don't scan an ArcInfo PAL layer: AVCE00 builds every
+    polygon to do it (#88). See :func:`_polygon_extent`.
+    """
+    b = layer.bounds
+    if b is None and scan:
+        try:
+            b = _bounds(pyogrio.read_info(layer.path, layer=layer.layer, force_total_bounds=True))
+        except Exception as e:
+            log.debug("no bounds for %s: %s", layer.label(), e)
+    if b is None or not layer.crs:
+        return None
+    try:
+        out = Transformer.from_crs(CRS.from_user_input(layer.crs), 4326, always_xy=True) \
+            .transform_bounds(*b, densify_pts=21)
+    except Exception as e:
+        log.debug("cannot take the bounds of %s to EPSG:4326: %s", layer.label(), e)
+        return None
+    return tuple(out) if all(math.isfinite(v) for v in out) else None
+
+
+def _polygon_extent(s: Selection) -> tuple[float, float, float, float] | None:
+    """The extent of a selection's polygon layer. An ArcInfo coverage's
+    polygons are bounded by its arcs, and AVCE00 reads ARC in seconds where
+    it takes hours to bound PAL (#88)."""
+    layer = s.polygon
+    if s.group.kind in ARCINFO_KINDS:
+        layer = next((l for l in s.group.layers if l.layer == "ARC"), None)
+    return layer_extent(layer) if layer is not None else None
+
+
+def bbox_overlap(a: tuple, b: tuple) -> float:
+    """Share of the smaller of two (minx, miny, maxx, maxy) boxes that both cover."""
+    w = min(a[2], b[2]) - max(a[0], b[0])
+    h = min(a[3], b[3]) - max(a[1], b[1])
+    if w <= 0 or h <= 0:
+        return 0.0
+    smaller = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
+    return 1.0 if smaller <= 0 else w * h / smaller
+
+
+def _reads_alike(a: Family, b: Family) -> bool:
+    """Whether a plate of family ``b`` can join a map of family ``a``: the
+    same family, or two that name the polygon layer and the unit table alike
+    (GeMS, NCGMP09, partial GeMS). NMBGMR's two copies of OFGM-278 are
+    detected as gems in the -gdb.zip and as gems_partial in the .mpk."""
+    return a.name == b.name or (
+        a.unit_table is not None and b.unit_table is not None
+        and a.polygon.pattern == b.polygon.pattern
+        and a.unit_table.pattern == b.unit_table.pattern
+        and a.description_source == b.description_source)
+
+
+def _fmt_extent(e) -> str:
+    return "unknown" if e is None else "(" + ", ".join(f"{v:.4f}" for v in e) + ")"
+
+
+def _plates(first: Selection, others: list[Selection]) -> tuple[Selection, ...]:
+    """The selections in ``others`` that are more plates of ``first``'s map.
+
+    Only a selection with a detected family is a plate. It must also come
+    from a container of its own, read like ``first`` (:func:`_reads_alike`),
+    have ``first``'s unit column, and have an extent (EPSG:4326) that
+    overlaps no plate already taken by more than :data:`MAX_PLATE_OVERLAP`.
+    ``others`` is best first, so of several copies of a plate the best
+    one is taken.
+
+    Family selections that are not taken are logged with their extents:
+    copies of a plate at DEBUG, and the rest at INFO. A layer that doesn't
+    overlap the map but isn't taken is a plate this rule misses.
+    """
+    if first.family is None:
+        return ()
+    extents: dict[int, tuple | None] = {}
+
+    def extent(s: Selection):
+        if id(s.polygon) not in extents:
+            extents[id(s.polygon)] = _polygon_extent(s)
+        return extents[id(s.polygon)]
+
+    first_col = first.family.unit_column_in(first.polygon.fields)
+    plates = [first]
+    for s in others:
+        if s.family is None or any(s.group is p.group for p in plates):
+            continue
+        where = f"{s.family.name} {s.group.path.name}:{s.polygon.label()}"
+        ext, problem, copy = extent(s), None, False
+        if not _reads_alike(first.family, s.family):
+            problem = f"not read like {first.family.name}"
+        elif first_col and (s.family.unit_column_in(s.polygon.fields) or "").lower() \
+                != first_col.lower():
+            problem = f"no {first_col} column"
+        elif ext is None or any(extent(p) is None for p in plates):
+            problem = "extent unknown"
+        else:
+            hit = next((p for p in plates if bbox_overlap(ext, extent(p)) > MAX_PLATE_OVERLAP),
+                       None)
+            if hit is not None:
+                copy = True
+                problem = (f"covers {bbox_overlap(ext, extent(hit)):.0%} of "
+                           f"{hit.group.path.name}:{hit.polygon.label()}")
+        if problem is None:
+            log.info("%s (%d polygons, extent %s) is another plate of the map; reading it too",
+                     where, s.polygon.feature_count, _fmt_extent(ext))
+            plates.append(s)
+        else:
+            (log.debug if copy else log.info)(
+                "passed over %s (%d polygons, extent %s): %s",
+                where, s.polygon.feature_count, _fmt_extent(ext), problem)
+    return tuple(plates[1:])
+
+
 def select(groups: list[Group], with_contacts: bool = False) -> Selection | None:
     """Pick the best group and, within it, one polygon layer (+ unit table).
 
@@ -1242,6 +1404,11 @@ def select(groups: list[Group], with_contacts: bool = False) -> Selection | None
     A group with one polygon layer per map unit (:func:`unit_layers`) is a
     candidate as a whole, with a geology name hint: the selection's
     ``unit_layers`` lists the layers to read.
+
+    When the best candidate has a family, other family candidates beside
+    it, rather than on top of it, are more plates of the same map
+    (:func:`_plates`). They are listed, best first, in the selection's
+    ``plates``.
     """
     top_hint = 4  # a family's own polygon pattern beats any name hint
     candidates: list[tuple[tuple, Selection]] = []
@@ -1282,4 +1449,8 @@ def select(groups: list[Group], with_contacts: bool = False) -> Selection | None
 
     if not candidates:
         return None
-    return max(candidates, key=lambda c: c[0])[1]
+    # Stable, so ties keep inventory order and the first is what max() picked.
+    candidates.sort(key=lambda c: c[0], reverse=True)
+    best = candidates[0][1]
+    plates = _plates(best, [s for _, s in candidates[1:]])
+    return replace(best, plates=plates) if plates else best
