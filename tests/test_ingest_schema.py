@@ -190,6 +190,31 @@ def test_ncgmp09_detected_and_lithology_mapped(tmp_path):
     assert next(u for u in res.units if u["unit_code_norm"] == "Qal")["geomaterial"] == "Unconsolidated"
 
 
+def test_ak_gems_snake_case_gdb(tmp_path):
+    # Alaska DGGS AK GeMS (#17): snake_case tables and columns.
+    dmu = _dmu().rename(columns={
+        "MapUnit": "map_unit", "Name": "name", "Age": "age_label",
+        "Description": "description", "GeoMaterial": "geo_material",
+        "ParagraphStyle": "paragraph_style"})
+    dmu["product_id"] = "{A}"
+    polys = _polys(2, map_unit=["Qal", "Qc"], product_id=["{A}", "{A}"])
+    _gdb(tmp_path / "rooftop_ridge_ak_gems.gdb", {
+        "map_unit_polys": polys,
+        "description_of_map_units": dmu,
+        "geo_material_dict": pd.DataFrame({"geo_material": ["Alluvial sediment"]}),
+        "glossary": pd.DataFrame({"term": ["contact"], "definition": ["x"]}),
+    })
+    res = ing.ingest_local([tmp_path / "rooftop_ridge_ak_gems.gdb"])
+    assert res.selection.family.name == "ak_gems"
+    assert res.unit_column == "map_unit"
+    assert len(res.units) == 3
+    qal = next(u for u in res.units if u["unit_code_norm"] == "Qal")
+    assert (qal["age_text"], qal["geomaterial"]) == ("Holocene", "Alluvial sediment")
+    assert len(qal["description"]) > 254
+    assert qal["source_locator"]["table"] == "description_of_map_units"
+    assert ing.local_coverage(res)["description_rate"] == 1.0
+
+
 def test_gdb_preferred_over_shapefile_export(tmp_path):
     root = tmp_path / "pub"
     root.mkdir()

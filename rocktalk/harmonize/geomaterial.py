@@ -41,7 +41,7 @@ VOCAB_DIR = Path(__file__).resolve().parent / "vocab"
 DICT_CSV = VOCAB_DIR / "geomaterial_dict.csv"
 CROSSWALK_CSV = VOCAB_DIR / "geomaterial_crosswalk.csv"
 
-GEMS_FAMILIES = {"gems", "gems_partial"}
+GEMS_FAMILIES = {"gems", "gems_partial", "ak_gems"}
 
 # Confidence by where the evidence came from.
 CONF_SOURCE_DEFAULT = 0.9
