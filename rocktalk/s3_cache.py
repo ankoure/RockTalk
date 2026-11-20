@@ -18,6 +18,10 @@ dataset that shared an archive downloaded it again, and on 2026-11-18/19
   costs a request, not its bytes.
 - One lock file per key: concurrent workers and worktrees wait for the first
   download instead of repeating it.
+- ``zip_members(s3, bucket, key, dest_dir, select)`` reads only the members
+  it is asked for (the PDFs of a GIS zip, say) with Range requests, from the
+  zip's central directory, instead of downloading the whole archive; members
+  are cached too.
 - Every byte pulled from S3 is charged to a ledger that all worktrees share
   (``ledger.sqlite`` in the cache folder) before it is read. Past
   ROCKTALK_S3_DAILY_GB in one UTC day, a download raises EgressCapExceeded
@@ -43,6 +47,7 @@ CLI:
     uv run python rocktalk/s3_cache.py stats [--days 7]
     uv run python rocktalk/s3_cache.py prune [--to-gb 30]
     uv run python rocktalk/s3_cache.py import-parquet-cache ~/.cache/rocktalk-parquet
+    uv run python rocktalk/s3_cache.py sync features/ tiles/   # a local mirror for the API
 """
 
 from __future__ import annotations
@@ -62,10 +67,14 @@ import sqlite3
 import sys
 import time
 import uuid
+import zipfile
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from botocore.exceptions import BotoCoreError, ClientError
+
+import remote_zip
 
 log = logging.getLogger("s3_cache")
 
@@ -302,10 +311,11 @@ def _cap_message(used: int, cap: int, need: int, bucket: str, key: str) -> str:
         f"S3 egress cap reached: this machine's scripts have pulled {human(used)} from S3 "
         f"today (UTC), and s3://{bucket}/{key} needs {human(need)} more, past the "
         f"{human(cap)} a day of ROCKTALK_S3_DAILY_GB. Reads from the bucket outside AWS "
-        "are internet egress at $0.09/GB. Run corpus-wide passes where S3 reads are free "
-        "(docs/deploy.md, \"S3 egress\"), or, if this read is worth it, run this one command "
-        "again with ROCKTALK_ALLOW_EGRESS=1. `uv run python rocktalk/s3_cache.py stats` "
-        "shows what used today's egress.")
+        "are internet egress at $0.09/GB. Run corpus-wide passes on the us-east-1 batch "
+        "runner, where S3 reads are free: `uv run python rocktalk/batch_run.py submit -- "
+        "<this command>` (docs/deploy.md, \"Batch runner\"). Or, if this read is worth it, "
+        "run this one command again with ROCKTALK_ALLOW_EGRESS=1. `uv run python "
+        "rocktalk/s3_cache.py stats` shows what used today's egress.")
 
 
 def _warn_if_override_in_dotenv() -> None:
@@ -637,6 +647,209 @@ def _put_file(bucket: str, key: str, src: str | os.PathLike, *, sha256: str | No
         return False
 
 
+# -------------------------------------------------------------- zip members
+
+@dataclass(frozen=True)
+class ZipEntry:
+    index: int           # position in the zip's central directory
+    filename: str        # untrusted: never used as a path
+    file_size: int
+    compress_size: int
+
+
+class S3RangeFile(remote_zip.RangeFile):
+    """remote_zip.RangeFile over an S3 object: seekable, read in cached blocks
+    with Range GETs, each charged to the egress ledger before it is sent, so
+    zipfile can read one member without the rest of the archive."""
+
+    def __init__(self, s3, bucket: str, key: str, *, size: int | None = None):
+        self.s3, self.bucket, self.key = s3, bucket, key
+        self.bytes_fetched = 0
+        self._size_hint = size
+        super().__init__(f"s3://{bucket}/{key}")
+
+    def _probe(self, url: str) -> tuple[str, int]:
+        if self._size_hint is not None:
+            return url, self._size_hint
+        self.requests += 1
+        return url, int(self.s3.head_object(Bucket=self.bucket, Key=self.key)["ContentLength"])
+
+    def _fetch(self, start: int, end: int) -> bytes:
+        self.requests += 1
+        charge(end - start, bucket=self.bucket, key=self.key, kind="range")
+        data = self.s3.get_object(Bucket=self.bucket, Key=self.key,
+                                  Range=f"bytes={start}-{end - 1}")["Body"].read()
+        self.bytes_fetched += len(data)
+        return data
+
+
+def _suffix(filename: str) -> str:
+    suffix = PurePosixPath(filename.replace("\\", "/")).suffix.lower()
+    return suffix if re.fullmatch(r"\.[a-z0-9]{1,8}", suffix) else ""
+
+
+def _entries(zf: zipfile.ZipFile) -> list[ZipEntry]:
+    return [ZipEntry(i, info.filename, info.file_size, info.compress_size)
+            for i, info in enumerate(zf.infolist())]
+
+
+def _member_dir(root: Path, bucket: str, key: str) -> Path:
+    return root / "members" / hashlib.sha256(f"{bucket}/{key}".encode()).hexdigest()
+
+
+def _zip_index(root: Path, s3, bucket: str, key: str) -> tuple[list[ZipEntry], int]:
+    """The members of a remote zip and its size: cached as
+    members/<h>/index.json, or read from its central directory with a few
+    Range requests."""
+    index = _member_dir(root, bucket, key) / "index.json"
+    with _locked(_aux(root, "locks", bucket, key, ".lock")):
+        try:
+            data = json.loads(index.read_text())
+            return [ZipEntry(**e) for e in data["entries"]], int(data["size"])
+        except (FileNotFoundError, ValueError, KeyError, TypeError):
+            pass
+        rf = S3RangeFile(s3, bucket, key)
+        with zipfile.ZipFile(rf) as zf:
+            entries = _entries(zf)
+        _write_meta(index, {"bucket": bucket, "key": key, "size": rf.size,
+                            "entries": [e.__dict__ for e in entries]})
+        log.info("read the member list of s3://%s/%s (%s, %d members) with %d requests",
+                 bucket, key, human(rf.size), len(entries), rf.requests)
+        return entries, rf.size
+
+
+def zip_entries(s3, bucket: str, key: str) -> list[ZipEntry]:
+    """The members of the zip at s3://bucket/key, without downloading it."""
+    root = cache_root()
+    obj = object_path(root, bucket, key) if root is not None else None
+    if obj is not None and is_immutable(key) and obj.is_file():
+        with zipfile.ZipFile(obj) as zf:
+            return _entries(zf)
+    if root is None or not is_immutable(key):
+        with zipfile.ZipFile(S3RangeFile(s3, bucket, key)) as zf:
+            return _entries(zf)
+    return _zip_index(root, s3, bucket, key)[0]
+
+
+def _member_name(e: ZipEntry) -> str:
+    return f"member_{e.index}{_suffix(e.filename)}"
+
+
+def zip_members(s3, bucket: str, key: str, dest_dir: str | os.PathLike,
+                select: Callable[[ZipEntry], bool],
+                name: Callable[[ZipEntry], str] | None = None) -> Iterator[tuple[ZipEntry, Path]]:
+    """The members of the zip at s3://bucket/key that ``select`` accepts, as
+    (entry, path) with each path in ``dest_dir`` under ``name(entry)`` (default
+    ``member_<index><suffix>``; member names are untrusted and never used as
+    paths). Lazy: a member is fetched when the iteration reaches it.
+
+    Reads only those members, with Range requests, unless the whole zip is
+    already cached; fetched members are cached under members/ and linked
+    into ``dest_dir`` like download_file's objects."""
+    dest_dir = Path(dest_dir)
+    name = name or _member_name
+    root = cache_root()
+    if root is not None and is_immutable(key) and object_path(root, bucket, key).is_file():
+        yield from _members_from_local(object_path(root, bucket, key), dest_dir, select, name,
+                                       bucket=bucket, key=key)
+        return
+    if root is None or not is_immutable(key):
+        # No member cache for these: read straight from S3, members only.
+        with zipfile.ZipFile(S3RangeFile(s3, bucket, key)) as zf:
+            for e, info in zip(_entries(zf), zf.infolist()):
+                if info.is_dir() or not select(e):
+                    continue
+                dest = dest_dir / name(e)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                with zf.open(info) as src, open(dest, "wb") as out:
+                    shutil.copyfileobj(src, out, CHUNK)
+                yield e, dest
+        return
+
+    entries, size = _zip_index(root, s3, bucket, key)
+    mdir = _member_dir(root, bucket, key)
+    zf = None
+    stored = False
+    try:
+        for e in entries:
+            if e.filename.endswith("/") or not select(e):
+                continue
+            cached = mdir / _member_name(e)
+            with _locked(_aux(root, "locks", bucket, f"{key}#member{e.index}", ".lock")):
+                if cached.is_file():
+                    os.utime(cached)
+                    _record_hit(e.compress_size, bucket=bucket, key=f"{key}#{e.filename}")
+                else:
+                    if zf is None:
+                        zf = zipfile.ZipFile(S3RangeFile(s3, bucket, key, size=size))
+                    info = zf.infolist()[e.index]
+                    if info.filename != e.filename:
+                        raise CorruptDownload(f"s3://{bucket}/{key}: member {e.index} is "
+                                              f"{info.filename!r}, not {e.filename!r}")
+                    tmp = root / "tmp"
+                    tmp.mkdir(parents=True, exist_ok=True)
+                    part = tmp / f"{uuid.uuid4().hex}.part"
+                    try:
+                        with zf.open(info) as src, open(part, "wb") as out:
+                            shutil.copyfileobj(src, out, CHUNK)   # zipfile checks the CRC
+                        os.chmod(part, 0o444)
+                        cached.parent.mkdir(parents=True, exist_ok=True)
+                        os.replace(part, cached)
+                    finally:
+                        part.unlink(missing_ok=True)
+                    stored = True
+                dest = dest_dir / name(e)
+                _link(cached, dest)
+            yield e, dest
+    finally:
+        if zf is not None:
+            zf.close()
+        if stored:
+            maybe_evict(root)
+
+
+def _members_from_local(path: Path, dest_dir: Path, select, name, *, bucket: str, key: str):
+    os.utime(path)
+    with zipfile.ZipFile(path) as zf:
+        for e, info in zip(_entries(zf), zf.infolist()):
+            if info.is_dir() or not select(e):
+                continue
+            dest = dest_dir / name(e)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            with zf.open(info) as src, open(dest, "wb") as out:
+                shutil.copyfileobj(src, out, CHUNK)
+            _record_hit(e.compress_size, bucket=bucket, key=f"{key}#{e.filename}")
+            yield e, dest
+
+
+# --------------------------------------------------------------------- sync
+
+def sync(s3, bucket: str, prefixes: list[str]) -> dict:
+    """Mirror these prefixes into the cache: one listing, then a download of
+    whatever isn't cached at its listed ETag. With features/ and tiles/
+    mirrored, a local API reads them from disk (FEATURES_BASE_URL, TILES_PATH)."""
+    root = cache_root()
+    if root is None:
+        raise SystemExit("ROCKTALK_S3_CACHE is off")
+    counts = {"unchanged": 0, "fetched": 0, "bytes": 0}
+    paginator = s3.get_paginator("list_objects_v2")
+    for prefix in prefixes:
+        for page in paginator.paginate(Bucket=bucket, Prefix=prefix):
+            for o in page.get("Contents", []):
+                key = o["Key"]
+                if key.endswith("/"):
+                    continue
+                obj = object_path(root, bucket, key)
+                meta = _read_meta(_aux(root, "meta", bucket, key, ".json"))
+                if obj.is_file() and (is_immutable(key) or (meta and meta["etag"] == o["ETag"])):
+                    counts["unchanged"] += 1
+                    continue
+                f = fetch(s3, bucket, key)
+                counts["fetched"] += 1
+                counts["bytes"] += 0 if f.hit else f.size
+    return counts
+
+
 # ----------------------------------------------------------------- eviction
 
 @dataclass
@@ -818,6 +1031,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--days", type=int, default=7)
     p = sub.add_parser("prune", help="evict least recently used entries")
     p.add_argument("--to-gb", type=float, help="target size (default 90%% of ROCKTALK_S3_CACHE_GB)")
+    p = sub.add_parser("sync", help="mirror prefixes (features/ tiles/) into the cache, "
+                                    "downloading only what changed")
+    p.add_argument("prefix", nargs="+")
     p = sub.add_parser("import-parquet-cache",
                        help="adopt build_tiles.py's old --cache-dir by hard link, without downloading")
     p.add_argument("dir", type=Path)
@@ -838,6 +1054,19 @@ def main(argv: list[str] | None = None) -> int:
         if r["shared"]:
             print(f"{r['shared'] / GB:.1f} GB is also linked from elsewhere (temp dirs of running or "
                   "killed workers, e.g. /tmp/ingest_*), so it can't be freed until those go")
+    elif args.cmd == "sync":
+        import boto3
+        bucket = os.getenv("BUCKET_NAME")
+        if not bucket:
+            raise SystemExit("BUCKET_NAME is required (from .env)")
+        profile = os.getenv("AWS_PROFILE") or None
+        s3 = (boto3.Session(profile_name=profile) if profile else boto3.Session()).client("s3")
+        with exit_on_cap():
+            c = sync(s3, bucket, args.prefix)
+        root = cache_root()
+        print(f"{c['unchanged']} unchanged, {c['fetched']} fetched ({human(c['bytes'])}). "
+              f"For a local API: FEATURES_BASE_URL={root / 'objects' / _segment(bucket)} "
+              f"TILES_PATH={object_path(root, bucket, 'tiles/features.pmtiles')}")
     elif args.cmd == "import-parquet-cache":
         bucket = os.getenv("BUCKET_NAME")
         if not bucket:
