@@ -390,6 +390,11 @@ def test_fallback_picks_one_hinted_polygon_layer(tmp_path):
     ("StGeorge_quads", True),
     # unit symbols used as shapefile names (one file per unit)
     ("Xs", False), ("Tic", False), ("Qds", False),
+    # correlation charts and legends drawn in map coordinates (OF 97-97
+    # alq_corr.e00: "Correlation table for the units", with PTYPE codes)
+    ("alq_corr_PAL", True), ("ccq_corr", True), ("Correlation_Polys", True),
+    ("map_legend", True), ("Explanation_poly", True),
+    ("Corridor_Geology", False), ("Corralitos_MapUnitPolys", False),
 ])
 def test_reference_names(name, expected):
     assert ds.is_reference_name(name) is expected
