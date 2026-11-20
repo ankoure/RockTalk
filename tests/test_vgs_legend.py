@@ -289,3 +289,46 @@ def test_region_right_stops_at_a_symbol_column(tmp_path):
         cols = V.box_columns(V.find_boxes(page, 0))
         right = V._region_right(page, cols[0], cols)
     assert 1440 <= right <= 1475
+
+
+# --- code-led legends (Stowe, Richmond) -------------------------------------
+
+def test_read_code_led_entries(monkeypatch):
+    """Lines as Tesseract gives them for Stowe's grey explanation panel."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=2592, height=3024)
+    calls = []
+
+    def fake_ocr(page, rect, skip, dpi=V.TEXT_DPI):
+        calls.append(dpi)
+        if dpi == V.HEADING_DPI:
+            return [L("EXPLANATION OF MAP UNITS", 1800, 300, 2200, 330),
+                    L("Map Symbols", 1700, 1400, 1850, 1420)]
+        return [
+            L("Holocene Deposits", 1700, 400, 1850, 412),
+            L("af Artificial Fill: Artificially-emplaced material along road", 1720, 420, 2400, 432),
+            L("beds and embankments.", 1720, 434, 1950, 446),
+            L("Hw Wetland Deposits: Accumulations of organic matter.", 1720, 460, 2300, 472),
+            L("Pleistocene Deposits", 1700, 500, 1880, 512),
+            L("Pldm1 Glacial Lake Mansfield 1 Delta: Well-sorted sand.", 1720, 520, 2300, 532),
+            L("Pt Glacial Till: Very dense to loose material.", 1720, 560, 2300, 572),
+            L("Pt 12", 1500, 600, 1540, 612),            # a map label: no "Name:" head
+        ]
+    monkeypatch.setattr(V, "ocr_lines", fake_ocr)
+    codes = CodeSet({c: None for c in ["af", "Hw", "Pldm1", "Pt", "Qg"]})
+    entries = V.read_code_led(page, 0, codes)
+    got = {e.code: (e.name, e.description, e.age) for e in entries}
+    assert got["af"] == ("Artificial Fill",
+                         "Artificially-emplaced material along road beds and embankments.",
+                         "Holocene")
+    assert got["Pldm1"][0] == "Glacial Lake Mansfield 1 Delta"
+    assert got["Pt"] == ("Glacial Till", "Very dense to loose material.", "Pleistocene")
+    assert set(got) == {"af", "Hw", "Pldm1", "Pt"}
+    assert calls == [V.HEADING_DPI, V.TEXT_DPI]
+
+
+def test_read_code_led_without_heading_reads_nothing(monkeypatch):
+    doc = pymupdf.open()
+    page = doc.new_page(width=2592, height=3024)
+    monkeypatch.setattr(V, "ocr_lines", lambda *a, **k: [L("Bedrock Geologic Map", 1800, 300, 2200, 330)])
+    assert V.read_code_led(page, 0, CodeSet({"Pt": None})) == []
