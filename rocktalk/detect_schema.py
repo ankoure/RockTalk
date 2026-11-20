@@ -94,7 +94,10 @@ _B, _E = r"(?:^|_|\d)", r"(?:_|\d|$)"
 
 # Reference layers shipped next to a geologic map that are never its map
 # units: PLS grids, well/borehole data (MN County Well Index, Quaternary
-# data index), cross sections, hyperlink hotspots, annotation and labels.
+# data index), cross sections, hyperlink hotspots, annotation and labels,
+# and the sheet's correlation chart, legend or explanation drawn in map
+# coordinates (OF 97-97's alq_corr.e00, "Correlation table for the units",
+# with the map's PTYPE codes on its boxes).
 # Matched against layer names and container (gdb, e00, ...) names.
 _REFERENCE = re.compile(
     rf"{_B}(?:"
@@ -102,6 +105,7 @@ _REFERENCE = re.compile(
     r"|cwi|qdi|wwpt"
     r"|xs(?=[_\d])|xsec\w*|xsln|x_sec|lixpy\w*|cross_?sections?"   # not 'Xs' (a unit symbol)
     r"|links?|anno\w*|labels?|index\w*|footprints?"
+    r"|corr|correlation|legends?|explan\w*"
     rf"){_E}"
 )
 
