@@ -1,0 +1,402 @@
+"""Run a pipeline command on the us-east-1 batch runner, where reading the bucket costs nothing.
+
+Scripts run on a workstation read the data bucket over the internet, at
+$0.09/GB, and rocktalk/s3_cache.py stops them at ROCKTALK_S3_DAILY_GB a day.
+Corpus-wide passes belong on the runner instead (terraform/batch_runner.tf):
+an instance in us-east-1, stopped while idle. Examples are a full re-ingest,
+extract_pdf_dmu.py --all, unit_coverage.py --refresh, and a tile build with
+nothing cached.
+
+``submit`` does four things:
+1. Ships this checkout's code to s3://$BUCKET_NAME/batch/jobs/<id>/: its
+   tracked files as they are on disk, plus untracked .py/.sql files under
+   rocktalk/ and tests/, never anything that looks like a secret.
+2. Starts the runner if it is stopped.
+3. Runs the command there under systemd (deploy/batch/run-job.sh), from the
+   same folder relative to the checkout as here, with a .env built from
+   Parameter Store.
+4. Follows the job's log.
+review/ on the runner persists from one job to the next. ``fetch`` brings a
+job's review/ outputs back to review/batch/<id>/.
+
+    uv run python rocktalk/batch_run.py submit -- python rocktalk/extract_pdf_dmu.py --all --no-ocr
+    cd rocktalk && uv run python batch_run.py submit --name reingest-utah -- \\
+        python ingest_features.py --reingest --publisher '%Utah%' --shard 0/4
+    uv run python rocktalk/batch_run.py logs <id> -f
+    uv run python rocktalk/batch_run.py list
+    uv run python rocktalk/batch_run.py fetch <id>
+    uv run python rocktalk/batch_run.py stop       # rather than wait for the idle timer
+
+LLM passes that use ``--llm-backend claude-code`` can't run on the runner.
+Run the rules-only pass there, fetch its run log, and run the LLM over what's
+left here. docs/deploy.md, "Batch runner", has the one-time setup.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import logging
+import os
+import re
+import secrets
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+from pathlib import Path
+
+log = logging.getLogger("batch_run")
+
+APPLICATION_TAG = "rocktalk-batch"          # terraform/batch_runner.tf
+JOB_PREFIX = "batch/jobs/"
+JOB_ID_RE = re.compile(r"^[0-9]{8}T[0-9]{6}Z-[a-z0-9-]{1,40}-[a-z0-9]{4}$")
+BUCKET_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
+REGION_RE = re.compile(r"^[a-z]{2}-[a-z]+-[0-9]$")
+# Untracked files that go along: new code not committed yet. A checkout also
+# holds untracked keyfiles and .env backups; nothing that looks like a secret
+# is ever shipped, tracked or not, unless git tracks it.
+UNTRACKED_DIRS = ("rocktalk/", "tests/")
+UNTRACKED_SUFFIXES = (".py", ".sql")
+UNTRACKED_MAX_BYTES = 1_000_000
+SECRET_RE = re.compile(r"(^|/)\.env|key|secret|credential|token|password|\.pem$|id_rsa", re.I)
+BOOTSTRAP_MARKER = "/var/lib/rocktalk/bootstrap-complete"
+JOB_SCRIPTS = ("deploy/batch/start-job.sh", "deploy/batch/run-job.sh")   # ship with each job
+
+
+# ------------------------------------------------------------------- jobs
+
+def slug(text: str) -> str:
+    s = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+    return s[:40].strip("-") or "job"
+
+
+def new_job_id(name: str, now: dt.datetime | None = None) -> str:
+    """<UTC time>-<slug of name>-<4 random characters>; it sorts by time."""
+    now = now or dt.datetime.now(dt.timezone.utc)
+    rand = "".join(secrets.choice("abcdefghijklmnopqrstuvwxyz0123456789") for _ in range(4))
+    return check_job_id(f"{now:%Y%m%dT%H%M%SZ}-{slug(name)}-{rand}")
+
+
+def check_job_id(job: str) -> str:
+    if not JOB_ID_RE.match(job):
+        raise SystemExit(f"not a job id: {job!r}")
+    return job
+
+
+def start_command(job: str, bucket: str, region: str, max_hours: int) -> str:
+    """The shell script sent through SSM (AWS-RunShellScript, as root, run
+    with sh): copy the job down, then hand over to start-job.sh. Every value
+    in it is checked against a strict pattern first."""
+    check_job_id(job)
+    if not BUCKET_RE.match(bucket):
+        raise SystemExit(f"not a bucket name: {bucket!r}")
+    if not REGION_RE.match(region):
+        raise SystemExit(f"not a region: {region!r}")
+    max_hours = int(max_hours)
+    if not 1 <= max_hours <= 999:
+        raise SystemExit("--max-hours must be 1 to 999")
+    src = f"s3://{bucket}/{JOB_PREFIX}{job}"
+    return "\n".join([
+        "set -eu",
+        f"for _ in $(seq 240); do [ -f {BOOTSTRAP_MARKER} ] && break; sleep 5; done",
+        f"[ -f {BOOTSTRAP_MARKER} ] || {{ echo \"the runner's first-boot setup hasn't finished\" >&2; exit 1; }}",
+        "touch /var/lib/rocktalk/last-active",
+        f"dir=/srv/rocktalk/jobs/{job}",
+        'mkdir -p "$dir/src"',
+        f'aws s3 cp --only-show-errors --region {region} {src}/code.tar.gz "$dir/code.tar.gz"',
+        f'aws s3 cp --only-show-errors --region {region} {src}/job.json "$dir/job.json"',
+        'tar -xzf "$dir/code.tar.gz" -C "$dir/src"',
+        f'exec bash "$dir/src/deploy/batch/start-job.sh" {job} {bucket} {region} {max_hours}',
+    ])
+
+
+# ------------------------------------------------------------------- code
+
+def repo_root(start: Path) -> Path:
+    out = subprocess.run(["git", "-C", str(start), "rev-parse", "--show-toplevel"],
+                         capture_output=True, text=True, check=True)
+    return Path(out.stdout.strip())
+
+
+def _git_ls(root: Path, *args: str) -> list[str]:
+    out = subprocess.run(["git", "-C", str(root), "ls-files", "-z", *args],
+                         capture_output=True, check=True).stdout
+    return [p for p in out.decode().split("\0") if p]
+
+
+def code_files(root: Path) -> tuple[list[str], list[str], list[str]]:
+    """What submit ships: (all files, the untracked ones among them, the
+    untracked ones refused as secret-looking or too big)."""
+    tracked = [p for p in _git_ls(root, "-c") if (root / p).is_file()]
+    extra, refused = [], []
+    for p in _git_ls(root, "-o", "--exclude-standard", "--", *UNTRACKED_DIRS):
+        if not p.endswith(UNTRACKED_SUFFIXES):
+            continue
+        if SECRET_RE.search(p) or (root / p).stat().st_size > UNTRACKED_MAX_BYTES:
+            refused.append(p)
+        else:
+            extra.append(p)
+    return sorted(set(tracked) | set(extra)), sorted(extra), sorted(refused)
+
+
+def make_tarball(root: Path, files: list[str], dest: Path) -> int:
+    with tarfile.open(dest, "w:gz") as tf:
+        for p in files:
+            tf.add(root / p, arcname=p, recursive=False)
+    return dest.stat().st_size
+
+
+def _git(root: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True).stdout.strip()
+
+
+# ----------------------------------------------------------------- the box
+
+def find_runner(ec2) -> dict:
+    resp = ec2.describe_instances(Filters=[
+        {"Name": "tag:Application", "Values": [APPLICATION_TAG]},
+        {"Name": "instance-state-name", "Values": ["pending", "running", "stopping", "stopped"]},
+    ])
+    found = [i for r in resp["Reservations"] for i in r["Instances"]]
+    if not found:
+        raise SystemExit(f"no instance tagged Application={APPLICATION_TAG}: apply "
+                         "terraform/batch_runner.tf first (docs/deploy.md, \"Batch runner\")")
+    if len(found) > 1:
+        raise SystemExit(f"{len(found)} instances are tagged Application={APPLICATION_TAG}; expected one")
+    return found[0]
+
+
+def ensure_running(ec2, ssm, instance: dict, *, poll: float = 5.0, timeout: float = 900) -> None:
+    """Start the runner if it is stopped (or stopping), and wait until SSM can
+    reach it."""
+    iid, state = instance["InstanceId"], instance["State"]["Name"]
+    if state == "stopping":
+        log.info("the runner is stopping; waiting to start it again")
+        ec2.get_waiter("instance_stopped").wait(InstanceIds=[iid])
+        state = "stopped"
+    if state == "stopped":
+        log.info("starting the runner %s", iid)
+        ec2.start_instances(InstanceIds=[iid])
+    ec2.get_waiter("instance_running").wait(InstanceIds=[iid])
+    deadline = time.monotonic() + timeout
+    while True:
+        info = ssm.describe_instance_information(
+            Filters=[{"Key": "InstanceIds", "Values": [iid]}])["InstanceInformationList"]
+        if info and info[0].get("PingStatus") == "Online":
+            return
+        if time.monotonic() > deadline:
+            raise SystemExit(f"the runner {iid} didn't come online in SSM within {timeout:.0f} s")
+        time.sleep(poll)
+
+
+def run_start(ssm, instance_id: str, script: str, *, poll: float = 2.0) -> str:
+    """Send the start script and wait for it: it ends as soon as the job's
+    systemd unit has started."""
+    from botocore.exceptions import ClientError
+    cid = ssm.send_command(InstanceIds=[instance_id], DocumentName="AWS-RunShellScript",
+                           Parameters={"commands": [script], "executionTimeout": ["1800"]},
+                           Comment="rocktalk batch job")["Command"]["CommandId"]
+    while True:
+        time.sleep(poll)
+        try:
+            inv = ssm.get_command_invocation(CommandId=cid, InstanceId=instance_id)
+        except ClientError as e:
+            if e.response.get("Error", {}).get("Code") == "InvocationDoesNotExist":
+                continue
+            raise
+        if inv["Status"] in ("Pending", "InProgress", "Delayed"):
+            continue
+        if inv["Status"] != "Success":
+            raise SystemExit(f"starting the job failed ({inv['Status']}):\n"
+                             f"{inv.get('StandardErrorContent', '')[-3000:]}")
+        return inv.get("StandardOutputContent", "")
+
+
+# ------------------------------------------------------------- job files
+
+def _missing(e) -> bool:
+    return e.response.get("Error", {}).get("Code") in ("NoSuchKey", "404", "InvalidRange", "416")
+
+
+def read_from(s3, bucket: str, key: str, offset: int) -> bytes:
+    """The object's bytes from ``offset`` on; b"" if it doesn't exist yet or
+    has nothing new. (Logs are a few kB, so these reads aren't charged to the
+    egress ledger.)"""
+    from botocore.exceptions import ClientError
+    try:
+        return s3.get_object(Bucket=bucket, Key=key, Range=f"bytes={offset}-")["Body"].read()
+    except ClientError as e:
+        if _missing(e):
+            return b""
+        raise
+
+
+def job_status(s3, bucket: str, job: str) -> dict | None:
+    from botocore.exceptions import ClientError
+    try:
+        body = s3.get_object(Bucket=bucket, Key=f"{JOB_PREFIX}{job}/status.json")["Body"].read()
+    except ClientError as e:
+        if _missing(e):
+            return None
+        raise
+    return json.loads(body)
+
+
+def follow(s3, bucket: str, job: str, *, poll: float = 10.0, out=None) -> int | None:
+    """Print the job's log as it grows, until it's done; its exit code."""
+    out = out or sys.stdout
+    key, offset = f"{JOB_PREFIX}{job}/log.txt", 0
+    while True:
+        status = job_status(s3, bucket, job)
+        data = read_from(s3, bucket, key, offset)
+        if data:
+            out.write(data.decode(errors="replace"))
+            out.flush()
+            offset += len(data)
+        if status and status.get("state") == "done":
+            return status.get("exit_code")
+        time.sleep(poll)
+
+
+def list_jobs(s3, bucket: str, limit: int = 20) -> list[tuple[str, dict | None]]:
+    jobs = []
+    for page in s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=JOB_PREFIX,
+                                                            Delimiter="/"):
+        jobs += [p["Prefix"][len(JOB_PREFIX):].rstrip("/") for p in page.get("CommonPrefixes", [])]
+    jobs = sorted((j for j in jobs if JOB_ID_RE.match(j)), reverse=True)[:limit]
+    return [(j, job_status(s3, bucket, j)) for j in jobs]
+
+
+def fetch_outputs(s3, bucket: str, job: str, root: Path) -> Path:
+    """The job's log, status and review/ outputs, into review/batch/<id>/."""
+    import s3_cache
+    dest = root / "review" / "batch" / check_job_id(job)
+    dest.mkdir(parents=True, exist_ok=True)
+    for name in ("log.txt", "status.json"):
+        data = read_from(s3, bucket, f"{JOB_PREFIX}{job}/{name}", 0)
+        if data:
+            (dest / name).write_bytes(data)
+    tgz = dest / "review.tar.gz"
+    s3_cache.download_file(s3, bucket, f"{JOB_PREFIX}{job}/review.tar.gz", tgz)
+    try:
+        with tarfile.open(tgz) as tf:
+            tf.extractall(dest, filter="data")   # no absolute paths, .. or outside links
+    finally:
+        tgz.unlink(missing_ok=True)
+    return dest
+
+
+# --------------------------------------------------------------------- CLI
+
+def _session():
+    import boto3
+    from dotenv import load_dotenv
+    load_dotenv()
+    profile = os.getenv("AWS_PROFILE") or None
+    region = os.getenv("AWS_REGION") or "us-east-1"
+    bucket = os.getenv("BUCKET_NAME")
+    if not bucket:
+        raise SystemExit("BUCKET_NAME is required (from .env)")
+    sess = boto3.Session(profile_name=profile, region_name=region)
+    return sess, bucket, region
+
+
+def submit(args) -> int:
+    root = repo_root(Path.cwd())
+    try:
+        cwd = Path.cwd().resolve().relative_to(root.resolve())
+    except ValueError:
+        cwd = Path(".")
+    files, extra, refused = code_files(root)
+    missing = [f for f in JOB_SCRIPTS if f not in files]
+    if missing:
+        raise SystemExit(f"this checkout has no {', '.join(missing)}: it predates the batch "
+                         "runner, so merge main into it first")
+    if refused:
+        log.warning("not shipped (untracked, and secret-looking or over 1 MB): %s", ", ".join(refused))
+    if extra:
+        log.info("shipping %d untracked files: %s", len(extra), ", ".join(extra))
+    command = args.command[1:] if args.command[:1] == ["--"] else args.command
+    if not command:
+        raise SystemExit("give the command after --, e.g. submit -- python rocktalk/unit_coverage.py")
+    sess, bucket, region = _session()
+    s3, ec2, ssm = sess.client("s3"), sess.client("ec2"), sess.client("ssm")
+    job = new_job_id(args.name or root.name)
+    with tempfile.TemporaryDirectory(prefix="batch_run_") as tmp:
+        tgz = Path(tmp) / "code.tar.gz"
+        size = make_tarball(root, files, tgz)
+        doc = {"argv": command, "cwd": cwd.as_posix(), "worktree": str(root),
+               "git_head": _git(root, "rev-parse", "HEAD"),
+               "dirty": bool(_git(root, "status", "--porcelain", "--untracked-files=no")),
+               "files": len(files), "submitted_at": dt.datetime.now(dt.timezone.utc).isoformat()}
+        s3.upload_file(str(tgz), bucket, f"{JOB_PREFIX}{job}/code.tar.gz")
+        s3.put_object(Bucket=bucket, Key=f"{JOB_PREFIX}{job}/job.json",
+                      Body=json.dumps(doc, indent=2).encode(), ContentType="application/json")
+    log.info("job %s: %d files (%.1f MB) from %s @ %s%s", job, len(files), size / 1e6, root,
+             doc["git_head"][:9], " + local changes" if doc["dirty"] else "")
+    instance = find_runner(ec2)
+    ensure_running(ec2, ssm, instance)
+    print(run_start(ssm, instance["InstanceId"], start_command(job, bucket, region, args.max_hours)).strip())
+    if args.no_follow:
+        print(f"follow it with: uv run python rocktalk/batch_run.py logs {job} -f")
+        return 0
+    code = follow(s3, bucket, job)
+    print(f"job {job} finished with exit code {code}; "
+          f"its review/ outputs: uv run python rocktalk/batch_run.py fetch {job}")
+    return int(code or 0)
+
+
+def main(argv: list[str] | None = None) -> int:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s")
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("submit", help="run a command on the runner")
+    p.add_argument("--name", help="a few words for the job id (default: the checkout's folder name)")
+    p.add_argument("--max-hours", type=int, default=24, help="stop the job after this long (default 24)")
+    p.add_argument("--no-follow", action="store_true", help="return once the job has started")
+    p.add_argument("command", nargs=argparse.REMAINDER, help="-- then the command, as you'd run it here")
+    p = sub.add_parser("logs", help="print a job's log")
+    p.add_argument("job")
+    p.add_argument("-f", "--follow", action="store_true")
+    p = sub.add_parser("status", help="the runner's state and the latest jobs")
+    sub.add_parser("list", help="the latest jobs and how they ended")
+    p = sub.add_parser("fetch", help="download a job's review/ outputs into review/batch/<id>/")
+    p.add_argument("job")
+    sub.add_parser("stop", help="stop the runner now")
+    args = ap.parse_args(argv)
+
+    if args.cmd == "submit":
+        return submit(args)
+    sess, bucket, _ = _session()
+    s3 = sess.client("s3")
+    if args.cmd == "logs":
+        job = check_job_id(args.job)
+        if args.follow:
+            code = follow(s3, bucket, job)
+            print(f"== exit code {code}")
+        else:
+            sys.stdout.write(read_from(s3, bucket, f"{JOB_PREFIX}{job}/log.txt", 0).decode(errors="replace"))
+    elif args.cmd in ("list", "status"):
+        if args.cmd == "status":
+            inst = find_runner(sess.client("ec2"))
+            print(f"runner {inst['InstanceId']} ({inst['InstanceType']}): {inst['State']['Name']}")
+        for job, st in list_jobs(s3, bucket, 10 if args.cmd == "status" else 20):
+            state = "?" if st is None else (f"exit {st.get('exit_code')}" if st.get("state") == "done"
+                                            else st.get("state"))
+            print(f"  {job}  {state}")
+    elif args.cmd == "fetch":
+        root = repo_root(Path.cwd())
+        print(f"into {fetch_outputs(s3, bucket, args.job, root)}")
+    elif args.cmd == "stop":
+        inst = find_runner(sess.client("ec2"))
+        sess.client("ec2").stop_instances(InstanceIds=[inst["InstanceId"]])
+        print(f"stopping {inst['InstanceId']}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    raise SystemExit(main())
