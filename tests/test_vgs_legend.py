@@ -242,3 +242,50 @@ def test_extract_sheet_skips_letter_size_pages(tmp_path):
     doc.save(p)
     rows, report = V.extract_sheet(p, CodeSet({"Ha": None}))
     assert rows == [] and report["entries"] == 0
+
+
+# --- 2018-2022 sheets: code repeated in the text, symbol column ------------
+
+@pytest.mark.parametrize("text, labels, codes, want", [
+    ("af Artificial Fill: material", ["af"], None, ("Artificial Fill: material", "af")),
+    ("Pld Glacial Lake Delta. Sand", ["Pid"], ["Pld", "Pid"],
+     ("Glacial Lake Delta. Sand", "Pld")),
+    ("Lake Sand. Well sorted", ["Qls"], ["Qls"], ("Lake Sand. Well sorted", None)),
+    ("Till. Very dense", ["Pt"], ["Pt"], ("Till. Very dense", None)),
+])
+def test_strip_code(text, labels, codes, want):
+    cs = CodeSet({c: None for c in codes}) if codes else None
+    assert V._strip_code(text, labels, cs) == want
+
+
+def test_code_printed_in_the_text_beats_the_box_label():
+    # Mount Ellen: both delta boxes OCR as "Pid"; the text names them.
+    codes = CodeSet({"Pld": None, "Pid": None})
+    a, b = _entry(["Pid"], "Glacial Lake Delta"), _entry(["Pid"], "Ice-Contact Delta")
+    a.text_code, b.text_code = "Pld", "Pid"
+    V.assign_codes([a, b], codes)
+    assert (a.code, b.code) == ("Pld", "Pid")
+
+
+def test_two_boxes_beside_one_paragraph_share_it():
+    # Barre East Plf and Plfv: the second box's text starts mid-sentence.
+    col = [V.Box(0, (100, 100, 150, 120)), V.Box(0, (100, 124, 150, 144))]
+    lines = [L("Lacustrine Deposits, Fine-grained. Clay and silt; where", 160, 101, 400, 111),
+             L("annual layers are present, mapped as Plfv.", 160, 113, 400, 123),
+             L("clear indications of varves.", 160, 125, 400, 135)]
+    a, b = V.build_entries(col, [["Plf"], ["Plfv"]], lines)
+    assert a.name == b.name == "Lacustrine Deposits, Fine-grained"
+    assert a.description == b.description and a.description.endswith("varves.")
+
+
+def test_region_right_stops_at_a_symbol_column(tmp_path):
+    p = tmp_path / "sheet.pdf"
+    _sheet(p)
+    with pymupdf.open(p) as doc:
+        page = doc[0]
+        # A map-symbol list to the right of the unit text (Barre East).
+        for k in range(12):
+            page.insert_text((1475, 120 + k * 25), "Field site", fontsize=9, fontname="helv")
+        cols = V.box_columns(V.find_boxes(page, 0))
+        right = V._region_right(page, cols[0], cols)
+    assert 1440 <= right <= 1475
