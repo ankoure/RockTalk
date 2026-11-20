@@ -56,6 +56,7 @@ from pathlib import Path
 
 import pymupdf
 
+import s3_cache
 from extract_pdf_dmu import UnitRow, _name_tokens, codes_from_gis, write_map_units
 from unit_codes import normalize_unit_code
 
@@ -331,8 +332,7 @@ def run_db(dataset_id: str | None, dry_run: bool) -> list[dict]:
                             "reason": "no attribute map_unit rows; run ingest_features.py"})
             continue
         with tempfile.TemporaryDirectory(prefix="ofr80_") as tmp:
-            local = Path(tmp) / "OFR80.pdf"
-            s3.download_file(bucket, ref["storage_key"], str(local))
+            local = s3_cache.download_file(s3, bucket, ref["storage_key"], Path(tmp) / "OFR80.pdf")
             rows, report = extract_file(local, layer)
         written = 0
         if not dry_run:
@@ -373,4 +373,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    with s3_cache.exit_on_cap():
+        sys.exit(main())

@@ -49,10 +49,11 @@ Run:
     uv run python rocktalk/build_tiles.py --upload                 # ... and replace the served tiles
     uv run python rocktalk/build_tiles.py --bbox -73.6,41.2,-69.9,42.9 --out ma.pmtiles
     uv run python rocktalk/build_tiles.py --publisher '%Utah%'
-    uv run python rocktalk/build_tiles.py --cache-dir ~/.cache/rocktalk-parquet  # reuse downloads
 
-Parquets are downloaded once into --cache-dir (by ETag), so a rebuild only
-fetches what changed. Serve a local build to the map with
+Parquets come through the shared S3 cache (s3_cache.py): each is downloaded
+once for every worktree and revalidated by ETag, so a rebuild only fetches
+what changed since, and ingest_features.py puts each parquet it writes into
+the cache too. Serve a local build to the map with
 ``TILES_PATH=<file> uv run uvicorn rocktalk.api.main:app``.
 """
 
@@ -83,6 +84,7 @@ from shapely.geometry import mapping
 from dotenv import load_dotenv
 from sqlalchemy import bindparam, create_engine, text
 
+import s3_cache
 import unit_codes
 from api.features import STRIP_CHARS, json_path
 from api.search import FeatureCode, code_units
@@ -376,21 +378,6 @@ SELECT DISTINCT floor((ST_XMin(geom) - {x0!r}) / {cell!r})::BIGINT,
 
 # --------------------------------------------------------------- the parquets
 
-def fetch(s3, bucket: str, d: Dataset, cache: Path) -> Path:
-    """The dataset's parquet in the cache, downloaded unless the cached copy
-    has the object's current ETag."""
-    path = cache / f"{d.id}.parquet"
-    tag_path = cache / f"{d.id}.etag"
-    etag = s3.head_object(Bucket=bucket, Key=d.s3_key)["ETag"]
-    if path.exists() and tag_path.exists() and tag_path.read_text() == etag:
-        return path
-    tmp = path.with_suffix(".part")
-    s3.download_file(bucket, d.s3_key, str(tmp))
-    tmp.replace(path)
-    tag_path.write_text(etag)
-    return path
-
-
 # ----------------------------------------------------------------- tippecanoe
 
 def zoom_filter(max_zoom: int) -> dict:
@@ -450,7 +437,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--allow-failures", action="store_true",
                     help="upload even if some datasets couldn't be read (they're left out)")
     ap.add_argument("--cache-dir", type=Path,
-                    help="keep downloaded parquets here between builds (default: a temp dir)")
+                    help="deprecated: parquets are cached in the shared S3 cache (s3_cache.py); "
+                         "this folder only gets links to them")
     ap.add_argument("--workdir", type=Path, help="GeoJSONSeq and tippecanoe temp files "
                     "(default: a temp dir, removed afterwards)")
     ap.add_argument("--keep", action="store_true", help="keep --workdir's files")
@@ -490,8 +478,8 @@ def main(argv: list[str] | None = None) -> int:
 
     def one(d: Dataset) -> Built:
         try:
-            path = fetch(s3, bucket, d, cache)
-        except Exception as e:
+            path = s3_cache.download_file(s3, bucket, d.s3_key, cache / f"{d.id}.parquet")
+        except Exception as e:  # not EgressCapExceeded, which ends the build
             return Built(d, error=f"download: {e}")
         return build_dataset(d, path, styles.get(d.id, {}), workdir / "geology" / f"{d.id}.geojsonl",
                              args.duckdb_memory)
@@ -562,4 +550,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    with s3_cache.exit_on_cap():
+        raise SystemExit(main())

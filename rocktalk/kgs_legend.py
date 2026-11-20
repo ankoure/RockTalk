@@ -63,6 +63,7 @@ from pathlib import Path
 
 import pymupdf
 
+import s3_cache
 from extract_pdf_dmu import (
     AGE_RE as _DMU_AGE_RE,
     DEFAULT_REVIEW_CSV,
@@ -1144,8 +1145,8 @@ def run(dataset_ids: list[str] | None, *, dry_run: bool, review_csv: Path) -> li
             with engine.connect() as conn:
                 codes = _codes_from_dataset(conn, s3, bucket, ds, work)
             for ref in refs:
-                local = work / Path(ref["storage_key"]).name
-                s3.download_file(bucket, ref["storage_key"], str(local))
+                local = s3_cache.download_file(s3, bucket, ref["storage_key"],
+                                               work / Path(ref["storage_key"]).name)
                 rows, report = extract_sheet(local, ref["url"], codes)
                 report.update(dataset_id=ds, filereference_id=str(ref["filereference_id"]),
                               gis_codes=codes is not None)
@@ -1208,4 +1209,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    with s3_cache.exit_on_cap():
+        sys.exit(main())
