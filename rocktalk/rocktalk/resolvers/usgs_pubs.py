@@ -397,8 +397,9 @@ def _is_external_usgs(url: str) -> bool:
 def index_page_urls(record):
     """Index Page links worth scraping.
 
-    Pubs-hosted Index Pages, Document links that are series directories
-    rather than files (OFR 2006-1199), and Index Pages on other USGS hosts
+    Pubs-hosted Index Pages, file-type links (Document, Database, ...) that
+    are series directories rather than files (OFR 2006-1199's index page,
+    SIM 3443's `database` directory), and Index Pages on other USGS hosts
     (science-center sites, often retired). Records sometimes list the NGMDB
     fact page as their Index Page; that's our own seed, so it's dropped.
     """
@@ -410,7 +411,7 @@ def index_page_urls(record):
             continue
         if ltype == INDEX_PAGE_TYPE and (_host(url) in _PUBS_HOSTS or _is_external_usgs(url)):
             pass
-        elif ltype == "Document" and is_series_page(url):
+        elif ltype in KEEP_LINK_TYPES and is_series_page(url):
             pass
         else:
             continue

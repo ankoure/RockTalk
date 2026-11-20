@@ -669,3 +669,14 @@ def test_readme_is_not_read_when_gis_is_linked(monkeypatch):
 ])
 def test_named_archive_pattern(text, names):
     assert [m.group(1) for m in usgs_pubs._NAMED_ARCHIVE_RE.finditer(text)] == names
+
+
+def test_database_link_to_a_directory_is_scraped():
+    # NGMDB 110666, SIM 3443: no Index Page link; the GIS is under the
+    # "Database" link, a directory (an Apache listing of zips).
+    record = {"indexId": "sim3443", "links": [
+        {"type": {"text": "Sheet"}, "url": "https://pubs.usgs.gov/sim/3443/sim3443_sheet1.pdf"},
+        {"type": {"text": "Database"}, "url": "https://pubs.usgs.gov/sim/3443/database"},
+        {"type": {"text": "Thumbnail"}, "url": "https://pubs.usgs.gov/sim/3443/covrthb.jpg"},
+    ]}
+    assert usgs_pubs.index_page_urls(record) == ["https://pubs.usgs.gov/sim/3443/database"]
