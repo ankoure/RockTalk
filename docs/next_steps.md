@@ -88,6 +88,7 @@ All 69 FGS records have downloaded files via `match_fgs_catalog.py`. Only Map Se
 - [ ] Re-run the tagger after `extract_pdf_dmu.py` (#6) and other description extractors. When a dataset has `map_unit` rows, the tagger picks the column whose codes they document, whatever its name (#114). So new PDF rows can settle datasets that were ambiguous or had no candidate column
 - [ ] Spot-check: pick 5 datasets, confirm `unit_column` value is actually the map unit label
 - [ ] Kansas GS (#32): once the DASC historical county geology datasets are ingested and tagged (`Areal_Geol`/`Areal_Geog`), run `uv run python rocktalk/kgs_legend.py --all`. It reads the KGS sheet legends into `map_unit`. Run order and results: `docs/sources/kansas_gs.md`
+- [ ] Vermont GS (#30): after the Vermont datasets are ingested, run `uv run python rocktalk/vgs_legend.py --all` (needs the `tesseract` binary). It reads the map-sheet legends (scans and kerning-split sheets) into `map_unit` for codes nothing else describes. Its rows are tagged `source_locator.extractor = 'vgs_legend'`; `extract_pdf_dmu.py` leaves tagged rows alone. Results: `docs/sources/vermont.md`
 
 ### Unit join coverage (#7)
 

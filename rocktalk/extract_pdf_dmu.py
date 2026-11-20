@@ -3659,7 +3659,9 @@ def _db_text(v):
 def write_map_units(conn, dataset_id, filereference_id, rows: list[UnitRow],
                     member: str | None = None) -> int:
     """Replace the dataset's PDF-extracted map_unit rows (#3) with ``rows``;
-    rows from other sources (GIS tables, LLM, manual) are left alone.
+    rows from other sources (GIS tables, LLM, manual) are left alone, and
+    so are PDF rows another extractor tagged as its own
+    (``source_locator.extractor``: vgs_legend, csd_units).
 
     ``member`` is the PDF's path inside the archive ``filereference_id``
     when it came from one; it goes into ``source_locator``.
@@ -3670,6 +3672,7 @@ def write_map_units(conn, dataset_id, filereference_id, rows: list[UnitRow],
     conn.execute(text("""
         DELETE FROM map_unit
          WHERE dataset_id = :did AND description_source = ANY(:srcs)
+           AND source_locator->>'extractor' IS NULL
     """), {"did": dataset_id, "srcs": list(PDF_SOURCES)})
     # One row per code (the upsert key): the most confident one, not the last.
     best: dict[str, UnitRow] = {}
@@ -3693,6 +3696,7 @@ def write_map_units(conn, dataset_id, filereference_id, rows: list[UnitRow],
                    source_locator = EXCLUDED.source_locator,
                    extraction_confidence = EXCLUDED.extraction_confidence,
                    updated_at = NOW()
+             WHERE map_unit.source_locator->>'extractor' IS NULL
         """), {k: _db_text(v) for k, v in {
             "dataset_id": dataset_id, "raw": r.unit_code_raw or r.unit_code_norm,
             "norm": r.unit_code_norm, "fold": fold_unit_code(r.unit_code_norm), "name": r.name, "age": r.age_text,
@@ -3973,12 +3977,14 @@ def run_pdf_only(args, llm=None) -> int:
 
 def prune_pdf_units(conn, dataset_id, rows: list[UnitRow]) -> int:
     """Drop this dataset's PDF-derived rows that the new extraction no longer
-    produces (a re-run after an extractor fix). Other sources are untouched."""
+    produces (a re-run after an extractor fix). Other sources, and rows
+    another extractor tagged as its own, are untouched."""
     from sqlalchemy import text
     keep = sorted({r.unit_code_norm for r in rows if r.unit_code_norm})
     return conn.execute(text("""
         DELETE FROM map_unit
          WHERE dataset_id = :did AND description_source IN ('pdf_text', 'pdf_ocr')
+           AND source_locator->>'extractor' IS NULL
            AND NOT (unit_code_norm = ANY(:keep))
     """), {"did": dataset_id, "keep": keep}).rowcount
 

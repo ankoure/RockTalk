@@ -1225,8 +1225,13 @@ def test_write_map_units_replaces_pdf_rows_and_keeps_best_per_code():
     n = X.write_map_units(conn, "ds-1", "fr-1", [
         unit("c", "weak copy", 0.5), unit("c", "Silt and clay", 0.85), unit("dg", "", 0.75)])
     assert n == 2
-    deletes = [p for sql, p in conn.calls if "DELETE FROM map_unit" in sql]
-    assert deletes == [{"did": "ds-1", "srcs": ["pdf_text", "pdf_ocr"]}]
+    deletes = [(sql, p) for sql, p in conn.calls if "DELETE FROM map_unit" in sql]
+    assert [p for _, p in deletes] == [{"did": "ds-1", "srcs": ["pdf_text", "pdf_ocr"]}]
+    # Rows another extractor tagged as its own (vgs_legend, csd_units) stay,
+    # and an upsert doesn't overwrite them.
+    assert "source_locator->>'extractor' IS NULL" in deletes[0][0]
+    assert all("WHERE map_unit.source_locator->>'extractor' IS NULL" in sql
+               for sql, _ in conn.calls if "INSERT INTO map_unit" in sql)
     inserts = {p["norm"]: p for sql, p in conn.calls if "INSERT INTO map_unit" in sql}
     assert inserts["c"]["descr"] == "Silt and clay"
     assert inserts["dg"]["descr"] is None
