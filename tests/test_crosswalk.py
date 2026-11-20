@@ -390,6 +390,33 @@ def test_usgs_qga_layer_names(tmp_path, layer, family):
     assert ing.ingest_local([d]).selection.family.name == family
 
 
+def test_usgs_gmna_symbols_with_lithology_and_age_range(tmp_path):
+    # USGS DS 424, Geologic Map of North America (#14): the shapefile cuts
+    # UNIT_ABBREV to UNIT_ABBRE. The legend is a raster, so no description.
+    d = tmp_path / "GMNA_SHAPES"
+    d.mkdir()
+    _layer_from_fixture("usgs_gmna_Geologic_units.csv", d / "Geologic_units.shp", None)
+    res = ing.ingest_local([d])
+    assert res.selection.family.name == "usgs_gmna"
+    assert res.unit_column == "UNIT_ABBRE"
+    by = {u["unit_code_raw"]: u for u in res.units}
+    assert set(by) == {"uKvm*", "Q", "Wg", "VWn", "lK"}
+    assert by["uKvm*"]["source_locator"]["polygons"] == 2
+    assert by["uKvm*"]["name"] == "mafic rocks"
+    assert by["uKvm*"]["geomaterial"] == "Volcanic; mafic rocks"
+    assert by["VWn"]["age_text"] == "Late Archean; Middle Archean"
+    assert by["Q"]["name"] is None
+    assert all(u["description"] is None for u in res.units)
+
+
+def test_usgs_gmna_needs_its_unit_column(tmp_path):
+    # Another publisher's Geologic_units layer is not GMNA.
+    assert not ds._has_polygon_columns(
+        ds.FAMILY_BY_NAME["usgs_gmna"],
+        ds.Layer(path=tmp_path / "x.shp", layer=None, name="Geologic_units",
+                 geom_type="Polygon", fields=("MapUnit",)))
+
+
 def test_fgs_statewide_fixture_has_no_description():
     units = read_dmu.units_from_attributes(
         _csv("fgs_Stratigraphic_Geology.csv"), ds.FAMILY_BY_NAME["fgs"], "arcgis_layer")
