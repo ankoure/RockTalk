@@ -110,18 +110,22 @@ COLUMN_TIERS: tuple[tuple[str, ...], ...] = (
         "unit_abbrev",                  # USGS Alaska quadrangles
         "mapunitlabel",                 # USGS GeMS-like park geodatabases
         "geounit",                      # USGS surficial deposits of the eastern US
+        "ulabel",                       # GSA Mojave e00 coverages
+        "qgeocode",                     # MGS statewide Quaternary map (MGSCODE is a number)
     ),
     # Generic columns that hold codes in most layers but not all.
     (
-        "unit", "label", "formation",
-        "maplabel", "map_label",        # MGS county atlases
+        "unit", "label",
+        "maplabel", "map_label",        # MGS county atlases (their 'Formation' holds names)
         "cadtext",                      # Colorado GS (CAD annotation text)
+        "formation",
         "descriptio", "descripton",     # Colorado GS / USGS: codes under a cut-off 'description'
     ),
     # Unit names, for layers with no code column.
     (
         "unitname", "geology", "mapunits",
         "aq_system",                    # Indiana DNR aquifer systems (named, never coded)
+        "aq_systems", "aq_sytems", "aquifer_sy",  # ... as some counties spell it
     ),
 )
 
@@ -295,15 +299,22 @@ def _documented_choice(stats: dict[str, ColumnStats], doc: DocCodes | None) -> C
     out (module doc, step 2); None to fall back to the candidate tiers."""
     if not doc:
         return None
-    hits = {}
+    counts, supported = {}, set()
     for k, s in stats.items():
         if _HOUSEKEEPING.match(k) or s.filled < MIN_FILLED_SHARE * s.rows:
             continue
         n = s.documented(doc)
-        if n >= MIN_DOC_MATCHES and n >= MIN_DOC_SHARE * s.codes:
-            hits[k] = n
-    if not hits:
+        if n >= MIN_DOC_MATCHES:
+            counts[k] = n
+            if n >= MIN_DOC_SHARE * s.codes:
+                supported.add(k)
+    if not supported:
         return None
+    # Once one key passes MIN_DOC_SHARE, a qualifying candidate column competes
+    # without it: MGS Redwood's MAPLABEL (9 of 19 documented) holds the same
+    # codes as MapLabel_1 (9 of 18) plus one undocumented code.
+    hits = {k: n for k, n in counts.items()
+            if k in supported or (k.lower() in CANDIDATES_CI and rejection(stats[k]) is None)}
     top = max(hits.values())
     # Equal matches: a candidate column beats a key that isn't one (PTYPE24K
     # over the font-encoded GEOFNT24K), then the tier order.

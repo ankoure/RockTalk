@@ -68,7 +68,8 @@ def test_tier_order():
                                  "SURFGEOL", "surf_geol", "Form_Symbo", "UGS_SYM",
                                  "MAP_UNIT_24K", "MAP_UNIT_100K", "MAP_UNIT_INT", "PTYPE24K",
                                  "UNIT_ABBREV", "MapUnitLabel", "GEOUNIT", "MapLabel",
-                                 "map_label", "CADTEXT", "DESCRIPTIO", "Descripton"])
+                                 "map_label", "CADTEXT", "DESCRIPTIO", "Descripton", "ULABEL",
+                                 "QGEOCODE", "AQ_SYSTEMS", "AQ_SYTEMS", "AQUIFER_SY"])
 def test_publisher_columns_are_candidates(col):
     assert t._match_candidates([col, "Shape_Area", "OBJECTID"]) == [col]
 
@@ -176,6 +177,13 @@ def test_new_publisher_columns_auto_tag():
     assert _choose(grid_code=_rep("4", "1", "3"), Form_Symbo=_rep("To", "Qe", "Qal")).column == "Form_Symbo"
 
 
+def test_map_label_beats_formation_names():
+    # MGS Aitkin / Wadena: Formation holds one-word names that pass as codes
+    ch = _choose(Formation=_rep("Aitkin", "Cromwell", "Independence"),
+                 MapLabel=_rep("als", "cmo", "ano", "ant"), Map_label=_rep("als", "cmo", "ano", "ant"))
+    assert (ch.outcome, ch.column) == ("auto", "MapLabel")
+
+
 def test_description_column_holding_text_is_rejected():
     ch = _choose(DESCRIPTIO=_rep("Alluvium and colluvium", "Glacial till, undivided"))
     assert ch.outcome == "rejected" and "not unit codes" in ch.reason
@@ -211,6 +219,20 @@ def test_documented_codes_settle_a_tie():
     assert t.choose_unit_column(stats).outcome == "ambiguous"
     ch = t.choose_unit_column(stats, _doc("tks", "tlx", "al", "caa"))
     assert (ch.outcome, ch.column) == ("auto", "UNIT")
+
+
+def test_documented_tie_keeps_a_candidate_under_the_share():
+    # MGS Redwood: MAPLABEL has one undocumented code more than MapLabel_1
+    ch = t.choose_unit_column(
+        _stats(MAPLABEL=_rep("Qa", "Qb", "Qc", "X1", "X2"), MapLabel_1=_rep("Qa", "Qb", "Qc", "X1")),
+        _doc("Qa", "Qb", "Qc"))
+    assert (ch.outcome, ch.column) == ("auto", "MAPLABEL")
+    # ... and wins with more documented codes than the key that passed the share
+    ch = t.choose_unit_column(
+        _stats(MAPLABEL=_rep("Qa", "Qb", "Qc", "Qd", "X1", "X2", "X3", "X4", "X5"),
+               OTHER=_rep("Qa", "Qb", "Qc", times=9)),
+        _doc("Qa", "Qb", "Qc", "Qd"))
+    assert ch.column == "MAPLABEL" and ch.candidates == ["MAPLABEL", "OTHER"]
 
 
 def test_documented_codes_match_folded():
