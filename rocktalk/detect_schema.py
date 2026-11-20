@@ -536,8 +536,11 @@ FAMILIES: tuple[Family, ...] = (
     # them (contacts, MonktonContacts, Contacts_Polygons, CabotContactPolys),
     # or SurficialUnits / SurficialGeologicMapUnits. Each release names the
     # unit column differently. Descriptions are cut at the DBF limit, and
-    # some releases put only a unit name there ('thin till'); the full text
-    # is in the report PDF.
+    # some releases put only a unit name there ('thin till', 'lake
+    # deposits, delta of glacial Lake Winooski'), some mix names and
+    # descriptions; a short value that isn't 'name: text' is read as a name
+    # (label_max_len). The full text is in the report PDF or the map
+    # sheet's legend (vgs_legend.py).
     Family(
         name="vt_surficial",
         requires=(_VT_POLY,),
@@ -550,7 +553,7 @@ FAMILIES: tuple[Family, ...] = (
             "age_text": "Age",
             "description": ("Descriptio", "Descrip", "UnitDesc", "Unit_Desc"),
         },
-        label_max_len=40,
+        label_max_len=60,
     ),
     # USGS Quaternary Geologic Atlas of the United States (I-1420), 4° x 6°
     # sheets (#14): geopoly / geo_netpoly / geo_net_poly (or the geo_net
@@ -1097,12 +1100,23 @@ def _matching(layers: list[Layer], pat: re.Pattern) -> list[Layer]:
     return [l for l in layers if pat.match(normalize_name(l.name))]
 
 
+def _nesting(l: Layer) -> int:
+    """How many nested archives deep the layer sits (the ingester expands
+    a nested ``foo.zip`` to ``foo_unz/``)."""
+    return sum(1 for part in l.path.parts if part.endswith("_unz"))
+
+
 def _rank_match(l: Layer, pat: re.Pattern) -> tuple:
-    """Prefer the plain name, then GM_ prefix, then non-auxiliary, then most features."""
+    """Prefer the archive's own layer over one from an archive nested in it,
+    then the plain name, then GM_ prefix, then non-auxiliary, then most
+    features. VGS's Calais zip (#30) packs the Proctor quad's release
+    inside it; its plain-named SurficialGeologicMapUnits must not beat the
+    town's own CalaisContactPolygons."""
     n = normalize_name(l.name)
     m = pat.match(n)
     exact = bool(m) and m.group("prefix") is None
-    return (exact, n.startswith("gm_"), not is_auxiliary_layer(l.name), l.feature_count)
+    return (-_nesting(l), exact, n.startswith("gm_"), not is_auxiliary_layer(l.name),
+            l.feature_count)
 
 
 def _best(layers: list[Layer], pat: re.Pattern) -> Layer | None:

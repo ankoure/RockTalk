@@ -348,6 +348,29 @@ def test_vt_surficial_short_descriptions_are_names():
     assert units[0]["source_locator"]["column"] == "LithCode"
 
 
+def test_vt_surficial_mixed_names_and_descriptions():
+    # Woodstock's Descriptio mixes names ('alluvium', 'rock') with short
+    # descriptions ('kame: gravel, sand & boulders'); Calais has a 45-letter
+    # name and no descriptions at all. Only 'name: text' values describe.
+    df = pd.DataFrame({
+        "Lithcode": ["AL", "K", "R", "Plwd", "Pm", "Qls", "Qldcv"],
+        "Descriptio": ["alluvium", "kame: gravel, sand & boulders", "rock",
+                       "lake deposits, delta of glacial Lake Winooski",
+                       "Moraine. Ridge composed of glacial till.",
+                       "LAKE SAND - WELL SORTED LAMINATED FINE TO MEDIUM SAND",
+                       "LAKE COVEVILLE FAN DELTA @ 470 FT"],
+    })
+    units = read_dmu.units_from_attributes(df, ds.FAMILY_BY_NAME["vt_surficial"], "Contacts")
+    got = {u["unit_code_norm"]: (u["name"], u["description"]) for u in units}
+    assert got["AL"] == ("alluvium", None)
+    assert got["R"] == ("rock", None)
+    assert got["Plwd"] == ("lake deposits, delta of glacial Lake Winooski", None)
+    assert got["Qldcv"] == ("LAKE COVEVILLE FAN DELTA @ 470 FT", None)
+    assert got["K"] == (None, "kame: gravel, sand & boulders")
+    assert got["Pm"] == (None, "Moraine. Ridge composed of glacial till.")
+    assert got["Qls"][1].startswith("LAKE SAND - WELL SORTED")
+
+
 def test_vt_surficial_unitcode_fixture():
     units = read_dmu.units_from_attributes(
         _csv("vt_surficial_Weathersfield_Contacts_Polygon.csv"),
@@ -380,6 +403,27 @@ def test_vt_surficial_unit_column_choice(fields, expected):
 def test_vt_surficial_polygon_names(name, hit):
     fam = ds.FAMILY_BY_NAME["vt_surficial"]
     assert bool(fam.polygon.match(ds.normalize_name(name))) is hit
+
+
+def test_vt_surficial_prefers_the_archives_own_layer_over_a_nested_release():
+    # CalaisTownHydroGeo.zip packs Proctor_Quad_Surficial.zip, which the
+    # ingester expands to Proctor_Quad_Surficial_unz/. Its plain-named
+    # SurficialGeologicMapUnits must not beat the town's own polygons.
+    def lay(path):
+        p = Path(path)
+        return ds.Layer(path=p, layer=None, name=p.stem, geom_type="Polygon",
+                        fields=("Lithcode", "Descriptio"), feature_count=500)
+    group = ds.Group(kind="loose", path=Path("calais"), layers=[
+        lay("calais/CalaisTownHydroGeo/CalaisContactPolygons.shp"),
+        lay("calais/Proctor_Quad_Surficial_unz/Proctor_Quad_Surficial/"
+            "SurficialGeologicMap/SurficialGeologicMapUnits.shp"),
+    ])
+    sel = ds.select([group])
+    assert sel.family.name == "vt_surficial"
+    assert sel.polygon.name == "CalaisContactPolygons"
+    # Without the town's layer, the nested release is still read.
+    group.layers = group.layers[1:]
+    assert ds.select([group]).polygon.name == "SurficialGeologicMapUnits"
 
 
 def test_usgs_qga_fixture_names_from_legend_labels():
