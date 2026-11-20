@@ -332,3 +332,20 @@ def test_read_code_led_without_heading_reads_nothing(monkeypatch):
     page = doc.new_page(width=2592, height=3024)
     monkeypatch.setattr(V, "ocr_lines", lambda *a, **k: [L("Bedrock Geologic Map", 1800, 300, 2200, 330)])
     assert V.read_code_led(page, 0, CodeSet({"Pt": None})) == []
+
+
+@pytest.mark.parametrize("raw, want", [("P|", "Pl"), ("|Qal|", "lQall"), ("[af]", "af"), ("Pldh.", "Pldh")])
+def test_clean_label(raw, want):
+    assert V._clean_label(raw) == want
+
+
+@pytest.mark.parametrize("name, group, ok", [
+    ("Silt", "Champlain Sea “Clay”: Gray silt (s) and clay (c). Usually massive.", True),
+    ("Medium coarse sand", "Fine sand occurring above the clay. These sands were derived.", True),
+    # Brandon: water after a marble outcrop unit whose text mentions water.
+    ("Water", "Rock Outcrop Marble. These include areas near water.", False),
+    # A word only in a later sentence doesn't make a group member.
+    ("Peat", "Till. Very dense diamict. Peat lenses occur.", False),
+])
+def test_inherits(name, group, ok):
+    assert V._inherits(name, group) is ok

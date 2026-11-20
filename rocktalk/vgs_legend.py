@@ -456,6 +456,12 @@ _CONFUSED = {frozenset(p) for p in [
 _LABEL_JUNK_RE = re.compile(r"[^A-Za-z0-9/-]")
 
 
+def _clean_label(text: str) -> str:
+    """A code as OCR'd, without the box's edge marks; ``|`` is an ``l``
+    (Brookfield's text prints ``Pl`` and Tesseract reads ``P|``)."""
+    return _LABEL_JUNK_RE.sub("", text.replace("|", "l"))
+
+
 def _sub_cost(a: str, b: str) -> float:
     if a == b:
         return 0.0
@@ -532,7 +538,7 @@ def assign_codes(entries: list[Entry], codes: CodeSet) -> None:
     ``Pid`` boxes both OCR as ``Pid``, the text says which is which."""
     cands = []
     for i, e in enumerate(entries):
-        labels = [l for l in (_LABEL_JUNK_RE.sub("", x) for x in e.labels) if l]
+        labels = [l for l in (_clean_label(x) for x in e.labels) if l]
         abbrevs = name_abbrevs(e.name, e.age)
         for norm in codes.by_norm:
             allow = _allowance(norm)
@@ -637,10 +643,10 @@ def _strip_code(text: str, labels: list[str],
     m = re.match(r"^(\S{1,8})\s+(?=[A-Z])", text)
     if not m:
         return text, None
-    tok = _LABEL_JUNK_RE.sub("", m.group(1))
+    tok = _clean_label(m.group(1))
     if not tok:
         return text, None
-    reads = [l for l in (_LABEL_JUNK_RE.sub("", x) for x in labels) if l]
+    reads = [l for l in (_clean_label(x) for x in labels) if l]
     known = list(codes.by_norm) if codes is not None else []
     if any(ocr_distance(tok, c) <= _allowance(c) for c in reads + known):
         return text[m.end():], tok
@@ -712,9 +718,25 @@ def build_entries(col: list[Box], labels: list[list[str]], lines: list[Line],
             # A described unit heads the name-only units after it
             # (Colchester s-c, then s and s-vfs).
             group = f"{e.name}: {e.description}" if e.name else e.description
-        elif group and _content_words(e.name) & _content_words(group):
+        elif group and _inherits(e.name, group):
             e.description, e.group = group, True
     return entries
+
+
+_NOT_A_GROUP_MEMBER_RE = re.compile(
+    r"^(water|water bodies|lakes?|lakes and streams|streams?|ponds?|quarry)$", re.I)
+
+
+def _inherits(name: str | None, group: str) -> bool:
+    """A name-only unit takes the group text when its name shares a word
+    with the group's head (its name and first sentence): "Silt" under
+    "Champlain Sea Clay: Gray silt and clay ...", "Medium coarse sand"
+    under "Fine sand ...". Water and quarries never do: a lake below a
+    rock unit (Brandon w after rmb) isn't one of it."""
+    if not name or _NOT_A_GROUP_MEMBER_RE.match(name.strip()):
+        return False
+    head = re.split(r"(?<=[a-z)])\.\s", group, maxsplit=1)[0]
+    return bool(_content_words(name) & _content_words(head))
 
 
 # --------------------------------------------------------------------------
@@ -837,7 +859,7 @@ def read_code_led(page: pymupdf.Page, pno: int, codes: CodeSet) -> list[Entry]:
     for ln in lines:
         text = ln.text.strip()
         m = _CODE_LED_RE.match(text)
-        tok = _LABEL_JUNK_RE.sub("", m["code"]) if m else ""
+        tok = _clean_label(m["code"]) if m else ""
         starts = bool(tok) and any(ocr_distance(tok, c) <= _allowance(c) for c in codes.by_norm)
         if starts:
             cur = Entry(Box(pno, ln.bbox), [], lines=[ln], age=age, text_code=tok)
@@ -867,7 +889,7 @@ def _any_resolves(labels: list[list[str]], codes: CodeSet) -> bool:
     """At least two boxes' labels read as feature codes."""
     hits = 0
     for reads in labels:
-        reads = [l for l in (_LABEL_JUNK_RE.sub("", x) for x in reads) if l]
+        reads = [l for l in (_clean_label(x) for x in reads) if l]
         if any(ocr_distance(l, c) <= _allowance(c) for l in reads for c in codes.by_norm):
             hits += 1
     return hits >= min(2, len(labels))
@@ -1146,7 +1168,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("path", nargs="?", help="local PDF")
     ap.add_argument("--codes", help="comma-separated feature codes (with a local PDF)")
-    ap.add_argument("--dataset-id", action="append", help="process this dataset (repeatable)")
+    ap.add_argument("--dataset-id", action="extend", nargs="+", metavar="UUID",
+                    help="process these datasets (repeatable)")
     ap.add_argument("--all", action="store_true", help="every ingested Vermont GS dataset")
     ap.add_argument("--dry-run", action="store_true", help="report rows instead of writing")
     ap.add_argument("--review-csv", type=Path, default=DEFAULT_REVIEW_CSV)
