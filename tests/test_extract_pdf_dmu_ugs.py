@@ -302,3 +302,55 @@ def test_fill_names_from_the_unit_table():
     assert codes.name("Jk") == "Kayenta"            # the GIS name stands
     assert codes.name("Qes") is None
     assert codes.by_name("Alluvium", set()) == "Qa"
+
+
+TWO_COLS = X.CodeSet({"Qaf3": None, "Qafo": None, "Qal1": None,
+                      "IPobp": None, "Mmc": None, "Mgb": None})
+
+
+def _fill(text, x0, x1, size=8):
+    """The longest word-prefix of ``text`` that fits between x0 and x1."""
+    words, out = text.split(), ""
+    for w in words:
+        t = f"{out} {w}".strip()
+        if x0 + pymupdf.get_text_length(t, fontname="helv", fontsize=size) > x1:
+            break
+        out = t
+    return out
+
+
+def _two_box_columns(page):
+    """M-208-style explanation: surficial boxes at the left margin with text
+    running up to the bedrock boxes, whose text is set right of them."""
+    for i, (code, text) in enumerate([("Qal1", "Stream deposits (Holocene)"),
+                                      ("Qaf3", "Level 3 alluvial-fan deposits (Upper Pleistocene)"),
+                                      ("Qafo", "Older alluvial-fan deposits (Upper Pleistocene)")]):
+        y = 100 + 70 * i
+        _box(page, 20, y, [code], w=28, h=14)
+        page.insert_text((55, y + 9), _fill(text + " - " + BODY, 55, 455), fontsize=8,
+                         fontname="helv")
+        for k in range(1, 4):
+            page.insert_text((65, y + 9 + 10 * k), _fill(BODY + " " + BODY, 65, 455), fontsize=8,
+                             fontname="helv")
+    for i, (code, text) in enumerate([("PlObp", "Butterfield Peaks Formation (Middle Pennsylvanian)"),
+                                      ("Mmc", "Manning Canyon Shale (Upper Mississippian)"),
+                                      ("Mgb", "Great Blue Limestone (Upper Mississippian)")]):
+        y = 100 + 70 * i
+        _box(page, 477, y, [code.replace("PlObp", "Plobp")], w=28, h=14)
+        page.insert_text((513, y + 9), text + " - Interbedded limestone and sandstone,",
+                         fontsize=8, fontname="helv")
+        for k in range(1, 4):
+            page.insert_text((523, y + 9 + 10 * k), "thin to thick bedded, cliff forming, fossiliferous",
+                             fontsize=8, fontname="helv")
+
+
+def test_box_column_leaves_the_left_columns_text_alone(tmp_path):
+    doc = pymupdf.open(_sheet(tmp_path, _two_box_columns))
+    rows = X.read_rows(doc, X.GEOAGE_GLYPHS)
+    box_rows, boxes = X.extract_box_legend(doc, rows, TWO_COLS, allow_ocr=False)
+    got = {r.unit_code_norm: f"{r.name or ''} {r.description}".strip() for r in box_rows}
+    assert got["IPobp"].startswith("Butterfield Peaks Formation")
+    assert got["Mmc"].startswith("Manning Canyon Shale")
+    assert got["Qaf3"].startswith("Level 3 alluvial-fan")
+    # The bedrock boxes don't take the surficial units' text on their left.
+    assert all("Moderately" not in got[c] for c in ("IPobp", "Mmc", "Mgb"))

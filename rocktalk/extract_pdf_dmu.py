@@ -3225,8 +3225,14 @@ def _legend_side_x0(col: list[LegendBox], starts: list[float], side_rows: list[R
     return best if support >= max(2, 0.4 * len(col)) else None
 
 
-def _column_units(col: list[LegendBox], rows: list[Row]) -> list[dict]:
-    """One dict per box: code, name, description, age, page and bbox."""
+def _column_units(col: list[LegendBox], rows: list[Row],
+                  others: list[list[LegendBox]] = ()) -> list[dict]:
+    """One dict per box: code, name, description, age, page and bbox.
+
+    ``others``: the page's other box columns. Text set between another
+    column's boxes and this column's is that column's (UGS M-208: the
+    surficial units' descriptions run up to the bedrock column's boxes), not
+    a left-hand text column of this one."""
     pno = col[0].page
     label_ids = {id(r) for b in col for r in b.label_rows}
     page_rows = [r for r in rows if r.page == pno and id(r) not in label_ids]
@@ -3288,6 +3294,14 @@ def _column_units(col: list[LegendBox], rows: list[Row]) -> list[dict]:
     below = [r for r in crossing if below_mode and r in prose]
     side = [r for r in page_rows if id(r) not in named and r not in crossing
             and id(r) not in inline_ids and (r.x1 <= cx0 + 1 or r.x0 >= cx1 - 1)]
+    left_cols = [o for o in others if o and o[0].page == pno and max(b.x1 for b in o) <= cx0]
+    if left_cols:
+        def theirs(r: Row) -> bool:
+            return r.x1 <= cx0 + 1 and any(
+                max(b.x1 for b in o) <= r.x0 + size
+                and min(b.y0 for b in o) - 3 * size <= r.cy <= max(b.y1 for b in o) + 30 * size
+                for o in left_cols)
+        side = [r for r in side if not theirs(r)]
     lx0 = _legend_side_x0(col, starts, side, size, left=True)
     rx0 = _legend_side_x0(col, starts, side, size, left=False)
     log.debug("box column p%d x=%.0f-%.0f (%d boxes): text columns left=%s right=%s below=%s",
@@ -3518,13 +3532,13 @@ def extract_box_legend(doc: pymupdf.Document, rows: list[Row],
     boxes = [b for c in columns for b in c]
     out: list[UnitRow] = []
     for col in columns:
-        units = _column_units(col, rows)
+        units = _column_units(col, rows, [c for c in columns if c is not col])
         col_source = source
         # Only the box labels are text (Elburn-SG): OCR the legend region.
         if allow_ocr and source == "pdf_text" and not any(u["description"] or u["name"] for u in units):
             ocr_rows = _ocr_legend_rows(doc, col, rows, {**GEOAGE_GLYPHS, **(glyph_map or {})})
             if ocr_rows:
-                units = _column_units(col, rows + ocr_rows)
+                units = _column_units(col, rows + ocr_rows, [c for c in columns if c is not col])
                 col_source = "pdf_ocr"
         for u in units:
             if not (u["name"] or u["description"]):
