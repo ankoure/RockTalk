@@ -302,10 +302,15 @@ def catalog(tmp_path, monkeypatch):
                        " ('a', 'features/a.parquet', 'A', 'UGS', 'ingested', NULL),"
                        " ('b', 'features/b.parquet', 'B', 'OGS', 'ingested', NULL),"
                        " ('c', 'features/c.parquet', 'C', 'USGS', 'ingested', NULL),"
-                       " ('d', 'features/d.parquet', 'D', 'USGS', 'ingested', NULL)"))
-        c.execute(text("CREATE TABLE map_unit (dataset_id TEXT, unit_code_norm TEXT, unit_code_fold TEXT)"))
-        c.execute(text("INSERT INTO map_unit VALUES ('d', 'Qa', 'qa'), ('d', 'Qao', 'qao'),"
-                       " ('d', 'Mj', 'mj'), ('c', 'Qx', 'qx')"))
+                       " ('d', 'features/d.parquet', 'D', 'USGS', 'ingested', NULL),"
+                       " ('e', 'features/e.parquet', 'E', 'MGS', 'ingested', NULL)"))
+        c.execute(text("CREATE TABLE map_unit (dataset_id TEXT, unit_code_norm TEXT, unit_code_fold TEXT,"
+                       " description_source TEXT)"))
+        c.execute(text("INSERT INTO map_unit VALUES ('d', 'Qa', 'qa', 'pdf_text'), ('d', 'Qao', 'qao', 'pdf_ocr'),"
+                       " ('d', 'Mj', 'mj', 'pdf_text'), ('c', 'Qx', 'qx', 'pdf_text'),"
+                       # an ingester lookup table describing another column: not evidence
+                       " ('e', 'silt', 'silt', 'lookup_table'), ('e', 'sand', 'sand', 'lookup_table'),"
+                       " ('e', 'gravel', 'gravel', 'lookup_table')"))
     monkeypatch.setenv("CONNECTION_STRING", url)
     monkeypatch.setenv("BUCKET_NAME", "bucket")
     monkeypatch.setattr(t, "configure_s3", lambda con, **kw: None)
@@ -314,6 +319,7 @@ def catalog(tmp_path, monkeypatch):
         "b": _stats(ID=[1, 2, 3]),
         "c": _stats(MapUnit=_rep("Qvo", "Qvy"), Symbol=_rep("Qvo", "Qvy", "Qva")),
         "d": _stats(GEOLOGY_=list(range(9)), NAME=_rep("Qa", "Qao", "Mj")),
+        "e": _stats(Textural_m=_rep("silt", "sand", "gravel"), MAPLABEL=_rep("Qc", "Qat", "Qt")),
     }
     monkeypatch.setattr(t, "_column_stats", lambda con, url: layers[url.split("/")[-1][0]])
     tagged = []
@@ -325,9 +331,9 @@ def catalog(tmp_path, monkeypatch):
 def test_auto_pass_tags_only_clear_winners(catalog, tmp_path, capsys):
     engine, tagged = catalog
     t.main(["--csv", str(tmp_path / "out.csv")])
-    assert tagged == [("a", "UNITSYMBOL"), ("d", "NAME")]
+    assert sorted(tagged) == [("a", "UNITSYMBOL"), ("d", "NAME"), ("e", "MAPLABEL")]
     out = capsys.readouterr().out
-    assert "datasets: 4" in out
+    assert "datasets: 5" in out
     rows = (tmp_path / "out.csv").read_text().splitlines()
     assert rows[0] == "dataset_id,publisher,title,outcome,column,candidates,reason"
     assert any(r.startswith("c,USGS,C,ambiguous,,MapUnit Symbol,") for r in rows)
@@ -337,7 +343,7 @@ def test_dry_run_writes_nothing(catalog, capsys):
     engine, tagged = catalog
     t.main(["--dry-run"])
     assert tagged == []
-    assert "  auto           2" in capsys.readouterr().out
+    assert "  auto           3" in capsys.readouterr().out
 
 
 def test_dataset_filter(catalog):

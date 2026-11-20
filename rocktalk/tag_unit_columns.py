@@ -18,11 +18,12 @@ Choosing a column (#114), see choose_unit_column():
    for most features, more than one value, and for code columns, mostly
    short codes ('Qal', 'TRc') rather than numbers (fill-pattern ids) or
    names. LABEL and FORMATION must also repeat across features.
-2. If the dataset already has unit descriptions (map_unit rows, e.g. from a
-   PDF description of map units, #6), the column whose codes they document
-   wins, whatever its name: it must hold at least MIN_DOC_MATCHES documented
-   codes, and they must be at least MIN_DOC_SHARE of its codes. This is how
-   the ingester already picks a column for sidecar descriptions.
+2. If the dataset already has unit descriptions found outside its GIS data
+   (DOC_SOURCES: a PDF or Word description of map units, #6), the column
+   whose codes they document wins, whatever its name: it must hold at least
+   MIN_DOC_MATCHES documented codes, and they must be at least MIN_DOC_SHARE
+   of its codes. This is how the ingester already picks a column for sidecar
+   descriptions.
 3. Otherwise the qualifying column in the best tier wins: the map-unit
    column, then symbol / code columns, then 'Unit' / label columns, then
    unit names.
@@ -146,6 +147,12 @@ MIN_FILLED_SHARE = 0.5
 MIN_CODE_SHARE = 0.5
 # Longest value still read as a unit code ('Qap1nc3', 'Qal/Tb').
 MAX_CODE_LEN = 12
+
+# map_unit sources that count as documented codes. The ingester's own rows
+# (attribute, gems_dmu, lookup_table, fgdc_metadata) are left out: it has
+# already chosen a column from them, and an MGS texture lookup table
+# describes Textural_m, not the map units.
+DOC_SOURCES = ("pdf_text", "pdf_ocr", "doc_text", "llm_extracted", "manual")
 
 # A column chosen by the dataset's unit descriptions must hold at least this
 # many documented codes, and they must be at least this share of its codes.
@@ -375,7 +382,7 @@ def _column_stats(con, url: str) -> dict[str, ColumnStats]:
 
 
 def _documented_codes(engine, dataset_ids) -> dict[str, DocCodes]:
-    """Each dataset's described unit codes (map_unit rows of any source)."""
+    """Each dataset's described unit codes (map_unit rows from DOC_SOURCES)."""
     if not dataset_ids:
         return {}
     from sqlalchemy import bindparam
@@ -383,11 +390,13 @@ def _documented_codes(engine, dataset_ids) -> dict[str, DocCodes]:
         SELECT CAST(dataset_id AS TEXT), unit_code_norm, unit_code_fold
           FROM map_unit
          WHERE CAST(dataset_id AS TEXT) IN :ids AND unit_code_norm IS NOT NULL
-    """).bindparams(bindparam("ids", expanding=True))
+           AND description_source IN :sources
+    """).bindparams(bindparam("ids", expanding=True), bindparam("sources", expanding=True))
     norms: dict[str, set] = {}
     folds: dict[str, set] = {}
     with engine.connect() as c:
-        for did, norm, fold in c.execute(q, {"ids": [str(i) for i in dataset_ids]}):
+        for did, norm, fold in c.execute(q, {"ids": [str(i) for i in dataset_ids],
+                                             "sources": list(DOC_SOURCES)}):
             norms.setdefault(did, set()).add(norm)
             folds.setdefault(did, set()).add(fold or norm.lower())
     return {d: DocCodes(frozenset(n), frozenset(folds[d])) for d, n in norms.items()}
