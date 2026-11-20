@@ -851,6 +851,25 @@ def test_pgeo_without_driver_or_ogr2ogr_is_unsupported(tmp_path, monkeypatch):
         ds.inventory(tmp_path)
 
 
+def test_standalone_pgeo_file_is_inventoried(tmp_path, monkeypatch):
+    """A .mdb downloaded on its own (OF 2009-1149 RoanokeRapidsNC.mdb) is the
+    root itself, not a file inside an expanded archive."""
+    mdb = tmp_path / "RoanokeRapidsNC.mdb"
+    mdb.write_bytes(b"\x00" * 64)
+    seen = []
+
+    def fake_open(path, workdir):
+        seen.append(path)
+        return ds.Group("pgeo", path, [])
+    monkeypatch.setattr(ds, "_open_pgeo", fake_open)
+    groups = ds.inventory(mdb, tmp_path / "work")
+    assert seen == [mdb] and [g.kind for g in groups] == ["pgeo"]
+
+    monkeypatch.setattr(ds, "_open_pgeo", lambda p, w: None)
+    with pytest.raises(ds.UnsupportedFormat, match="RoanokeRapidsNC.mdb"):
+        ds.inventory(mdb)
+
+
 # ---------------------------------------------------------------------------
 # DB writes
 # ---------------------------------------------------------------------------

@@ -96,9 +96,10 @@ Usage (OCR needs ``uv run --group ocr`` and the tesseract binary)::
     python rocktalk/extract_pdf_dmu.py --all --llm auto --llm-backend claude-code
 
     # Every ingested dataset whose unit codes are under 90% described and
-    # that has no PDF rows yet, optionally for one publisher (#14)
+    # that has no PDF rows yet, optionally for one publisher (#14); OCR takes
+    # minutes a sheet, so run disjoint --shard K/N workers in parallel
     python rocktalk/extract_pdf_dmu.py --needs-descriptions \\
-        --publisher "U.S. Geological Survey" [--min-rate 0.9] [--limit N]
+        --publisher "U.S. Geological Survey" [--min-rate 0.9] [--limit N] [--shard K/N]
 
     # Every dataset with no GIS to ingest but a downloaded document (its units
     # can only come from the PDFs), for one publisher (#23)
@@ -4192,7 +4193,8 @@ def datasets_needing_descriptions(publisher: str | None = None,
 
 
 def run_needs_descriptions(args, llm=None) -> int:
-    todo = datasets_needing_descriptions(args.publisher, args.min_rate)
+    todo = [t for t in datasets_needing_descriptions(args.publisher, args.min_rate)
+            if in_shard(t[0], args.shard)]
     if args.limit:
         todo = todo[: args.limit]
     log.info("%d dataset(s) under %.0f%% described", len(todo), 100 * args.min_rate)
@@ -4263,8 +4265,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="--all: leave out datasets that already have pdf_text / pdf_ocr / "
                         "doc_text / llm_extracted rows, so the run only fills gaps")
     g.add_argument("--shard", type=_parse_shard, metavar="K/N",
-                   help="--all: only datasets whose id hashes to K mod N, for parallel "
-                        "runs (give each its own --run-log)")
+                   help="--all / --needs-descriptions: only datasets whose id hashes to "
+                        "K mod N, for parallel runs (give each --all run its own --run-log)")
     g = ap.add_argument_group("LLM-assisted extraction")
     g.add_argument("--llm", choices=["off", "auto", "always"], default="off",
                    help="auto: only when the rules leave the document mostly unread "

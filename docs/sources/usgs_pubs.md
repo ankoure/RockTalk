@@ -25,6 +25,9 @@ Of the 258 datasets, 101 were ingested, 28 failed and 129 were skipped:
 | most | `pubs.usgs.gov/publication/<id>`, `doi.org/10.3133/<id>`, series index pages | The API's typed links are merged with the Index Page HTML (PR #67). |
 | 68 that had PDFs only | Index pages that list only PDFs | A "Downloads Directory" (`downloads/`, `contents/`; Apache listings, opened two levels deep), `html/catalog.html` / `html/data.html`, or a DS 781 "Data Catalog" page holds the GIS. These sub-pages are followed only when the API and the index pages have no GIS data, and 12 pages at most. |
 | 15 California State Waters SIMs/OFRs | Sheets and pamphlet PDFs | Each block's DS 781 data catalog (`ds/781/<Block>/data_catalog_<Block>.html`). Bathymetry, backscatter and the `.mxd.zip` are skipped; `Geology_<Block>.zip` is the map-unit layer. |
+| Later State Waters blocks (OFR 2015-1232, 2016-1024/1025/1072, …) | PDFs; a Data Release DOI | The DOI lands on `cmgds.marine.usgs.gov/data/csmp/<Block>/data_catalog_<Block>.html`, which has the same layout and is parsed the same way. |
+| 3 State Waters OFRs (2015-1135, -1140, -1211) | `of/2015/<n>/`, a bare listing of sheet PDFs | The record's "Dataset" link is the DS 781 data catalog; it is scraped like an index page. The record has no Pubs Index Page link, so the guessed indexId is confirmed by its sheets sitting in that directory. |
+| 1 (`59090`, OF 03-367) | An index page of PDFs and `readme.txt` | The readme names `of367.tar.gz`, which nothing links. With no GIS listed, archive names in a readme are tried next to it (HEAD). |
 | 1 (`80461`, OFR 2006-1199) | `of/2006/1199/index.html` | The API files the index page under "Document". A Document link to a series directory now counts as an Index Page. |
 | 1 (`18910`, DDS-38) | `pubs.usgs.gov/dds/dds38/` | "This report has been superseded by Data Series 656" → `FollowUrl(…/ds/656/, 'superseded')`. |
 | 15 of the 23 unlinked | none | `match_usgs_pubs.py` builds the indexId from `ngmdb_item.series` (`MF-2354` → `mf2354`, `I-1420(NG-14)` → `i1420(NG14)`, `OF-98-38` → `ofr9838`) and keeps it only if the titles name the same place. 12 of the 15 have GIS. |
@@ -101,16 +104,89 @@ Two failures aren't about CRS, and they remain:
 - `86688`: a ring that isn't closed;
 - `111593`: an unquoted newline in a CSV sidecar.
 
-PGeo `.mdb` (OFR 2009-1149 `RoanokeRapidsNC.mdb`, OFR 2011-1121) is read via the system `ogr2ogr` (`detect_schema._open_pgeo`). This needs GDAL with PGeo and the mdbtools ODBC driver; both are on the pipeline machine.
+PGeo `.mdb` (OFR 2009-1149 `RoanokeRapidsNC.mdb`, OFR 2011-1121) is read via the system `ogr2ogr` (`detect_schema._open_pgeo`). This needs GDAL with PGeo and the mdbtools ODBC driver; both are on the pipeline machine. A `.mdb` downloaded on its own (not inside an archive) is now inventoried too.
+
+### Schema family `usgs_qga` (Quaternary Geologic Atlas, I-1420)
+
+23 datasets are I-1420 4°×6° sheets. Each has a `geopoly` / `geo_netpoly` / `geo_net_poly` layer (or the `geo_net` coverage's PAL) carrying:
+- `GEOCODE`, the unit code;
+- `MAPUNITS` or `MAP_UNITS`, the legend label ("Loamy till", "CAROLINA BAY--Shallow, oval …");
+- `AGE`.
+
+The family sets `unit_column = GEOCODE` and writes one `attribute` map_unit per code, with the label as its name. The label isn't counted as a description: the descriptions are in each sheet's text-only PDF, which the PDF step reads (it can anchor on the names). One sheet (Winnipeg, NM-14) has its codes in `NAME`, not `GEOCODE`.
+
+### Schema family `usgs_gmna` (Geologic Map of North America, DS 424)
+
+`86688` has a `Geologic_units` layer with `UNIT_ABBREV` (`UNIT_ABBRE` in the shapefile): 881 symbols such as `uKvm` (Upper Cretaceous mafic volcanics), with `*` for uncertain units. A symbol stands for its age and lithology, which are the polygon attributes:
+- `LITHOLOGY` is the name;
+- `MIN_AGE` and `MAX_AGE` are the age;
+- `ROCKTYPE` and `LITHOLOGY` are the geomaterial.
+
+The explanation sheet (`gmna_Explanation.pdf`) and `ds424_map_units.pdf` are raster legends with no DMU text, so the rows have no description.
+
+Before the family existed, the sidecar search would have made `MIN_AGE` the unit column. The FGDC metadata enumerates `ROCKTYPE`, `LITHOLOGY`, `MIN_AGE`, `MIN_MAX_RELATE` and the uncertainty flags, but not `UNIT_ABBREV`, and the search picks the column a domain describes best. Now two rules apply (`sidecars.NON_UNIT_COLUMN_RE`, `CLASS_COLUMN_RE`):
+- Age ranges and qualifiers (`MIN_AGE`, `PERIOD`, `*_RELATE`, `*_UNCERT`) are never candidate unit columns.
+- An FGDC domain of a rock-type or lithology class never picks the unit column.
+
+No live dataset had one of these as its unit column.
 
 Known gaps:
-- **Oklahoma OFR 96-376 / 96-379 / 96-380:** the polygons are in `GEOLOGY.GZ`, gzipped DLG-3 (Digital Line Graph). GDAL has no reader for it.
-- **DS 656** (`96638`, and `18910` via "superseded"): `USGS_DS_656.gdb` stores its feature classes compressed (`.sdc`). GDAL's OpenFileGDB can't open them.
+- **Oklahoma OFR 96-376 / 96-379 / 96-380:** the polygons are in `GEOLOGY.GZ`, gzipped DLG-3 (Digital Line Graph). GDAL has no reader for it, and a parser for three 1:250k sheets wasn't written.
+- **DS 656** (`96638`, and `18910` via "superseded"): `USGS_DS_656.gdb` stores every feature class compressed (`.gdbtable.sdc`, ESRI's own format; GDAL 3.8 says "format is unhandled"). DS 656 is the only copy: DDS-38 now points to it, and its ScienceBase item has no files. Reading it needs ArcGIS's "Uncompress File Geodatabase Data".
+- **OF 2006-1260-G** (`94647`, Heath-Northfield): `GIS/shapes/` is a listing of loose shapefile parts (`.shp`, `.shx`, `.dbf`, `.prj`) with no zip. The pipeline downloads and expands each file on its own, so the parts never meet in one directory. This is the only dataset like it.
+- **OF 98-38** (`34894`, Puerto Rico): 16 of its 37 `.e00` files are compressed (`EXP  1`), and AVCE00 skips them with a warning. The geology (`central`, `east`, `west`) is uncompressed, but the legend (`leggeol`) and the colour and terrane lookup tables are among the compressed ones. The dataset takes `central.e00` (4,263 polygons, 106 `FMATN` codes).
 - **`114769`:** NGMDB's own conversion of OF-91-356B. The projection is only in prose ("Lambert Conformal Conic … standard parallels at 40°40' and 43°20'") with no datum, so it isn't guessed.
 
 ## Descriptions
 
 Legacy USGS databases carry a unit code (`PTYPE`, `MAP_UNIT`, …), and the description of map units (DMU) is in a pamphlet or text-only PDF (archetype B). `extract_pdf_dmu.py --needs-descriptions --publisher "U.S. Geological Survey"` runs #6's extractor over every ingested dataset that has unit codes, has no PDF rows yet, and has under 90% of its codes described.
+
+## Live run (2026-11-19)
+
+Run against the live DB with the runbook below, scoped to USGS with `--publisher`.
+
+| | Before | After |
+|---|---|---|
+| Records with a downloaded file | 219 / 258 (84.9%) | **235 / 258 (91.1%)** |
+| Records with no file but an explicit status | 39 (14 of them misclassified `unreachable`) | 23 (`blocked` 10, `dead_link` 9, `no_files` 4) |
+| Datasets ingested | 101 | **202** (failed 28 → 5) |
+| Datasets with unit codes | 83 | 180 |
+| Unit codes joined to a map_unit | 2,827 / 5,263 | 5,854 / 8,516 (69%) |
+| Unit codes with a description | 1,618 | 4,667 (55%) |
+| Datasets with ≥ 90% of codes joined | 45 | 115 (64%) |
+| Datasets with ≥ 90% of codes described | 33 | **93 (52%)** |
+
+Other things the run did:
+- resolved 2,285 candidate files and downloaded about 880 new ones;
+- skipped 112 base-map rasters;
+- the PDF step wrote 2,215 `pdf_text` rows for 76 datasets; low-confidence rows went to the main checkout's `review/pdf_dmu_queue.csv`.
+
+The record targets are met: every record has a file or a status, and 91% have a file. The description target (≥ 90%) is not met. 87 datasets are still under 90% described:
+- **39 got nothing from the PDF step.** It ran with `--no-ocr`, and the older sheets are scans. Next: `uv run --group ocr python rocktalk/extract_pdf_dmu.py --needs-descriptions --publisher "U.S. Geological Survey" --shard K/N`, one worker per K. Tesseract is installed; the `ocr` group puts the ocrmypdf CLI on PATH. Expect hours: up to 13 sheets per dataset, some over 200 MB.
+- **48 are partly described.** Their codes join, but the extractor didn't anchor every entry. These go to review.
+- **21 ingested datasets still have no unit column.** 3 are ambiguous (`UNIT` vs `SYMBOL`); the rest use column names no rule knows yet (`GEO`, `LABEL`, `PTYPE24K`, `UNIT_ABBREV`, `Map_Units`). That's for the #114 tagger, not this PR.
+
+## Follow-up (2026-11-20)
+
+Datasets that failed or were skipped in the live run, looked at again:
+
+| NGMDB | What it was | Now |
+|---|---|---|
+| `86688` DS 424 | failed: a polygon ring that isn't closed | main closes such rings (7057ad6); `usgs_gmna` family, 881 codes, all joined, no descriptions |
+| `34894` OF 98-38 | failed: "compressed E00" | ingests on main: the compressed side files are skipped. Unit column `FMATN`, which the tagger doesn't know |
+| `111593` | failed: newline in a CSV field | ingests on main: `MapUnitPolys` / `MapUnit`, 49 of 50 codes described |
+| `103401` SIM 3334 | ingested with `SOURCE` as its unit column (bibliography rows) | `CLASS`, 147 of 148 codes described by `taunits.csv` |
+| `103400` SIM 3344, `110666` SIM 3443 | PDFs only | today's resolver opens `Database_files/` and `database/`. These pages were resolved before PR #118, so they need resolving again |
+| `102261`, `102290`, `103728` (OFR 2015-1135, -1140, -1211) | PDFs only | **new:** the API's "Dataset" link is their DS 781 data catalog (see Resolution) |
+| `59090` OF 03-367 | PDFs and metadata | **new:** `of367.tar.gz`, named only in `readme.txt` |
+| `115708` OF 2023-1076, `118426` SIM 3533 | ScienceBase files `failed` | all 17 failures were HTTP 404 on 2026-11-17; the same URLs return 200 now. They need a retry |
+| `98075` OF 2012-1170 | `README.txt` names `shelbyGIS.zip` | the file is gone (404) |
+| `119326` SIM 3519, `114652` OF 2023-1014 | only metadata and CSVs | GeMS releases behind the NGMDB Turnstile form |
+| `97173` OF 2012-1161 | no polygon layer | sediment-thickness points; correct |
+
+Resolution changes:
+- **Data catalog links in the API.** A record's "Dataset" link to a USGS data catalog page (`data_catalog_*.html`) is scraped like an index page. When a guessed indexId's record has no Pubs Index Page link, it still counts if the record's own files are in the guessed directory.
+- **Archives named in a readme.** When nothing listed is GIS, bare archive names (`.zip`, `.tar.gz`, `.e00`, `.mdb`, ...) in up to 3 readmes are tried next to the readme with a HEAD, 6 probes at most.
 
 ## Runbook (USGS only; other sources' queues are left alone)
 
@@ -126,7 +202,7 @@ uv run python rocktalk/triage_status.py load-manual && uv run python rocktalk/tr
 psql "$CONNECTION_STRING" -c "UPDATE dataset SET status='pending', attempts=0
   WHERE publisher='U.S. Geological Survey' AND status IN ('skipped','failed')"
 uv run python rocktalk/ingest_features.py --publisher "U.S. Geological Survey"
-uv run python rocktalk/tag_unit_columns.py
-uv run python rocktalk/unit_coverage.py --refresh
-uv run python rocktalk/extract_pdf_dmu.py --needs-descriptions --publisher "U.S. Geological Survey"
+# unit columns: the #114 tagger (its auto pass was applied to USGS datasets only)
+uv run --group ocr python rocktalk/extract_pdf_dmu.py --needs-descriptions \
+    --publisher "U.S. Geological Survey" [--shard K/N] [--no-ocr]
 ```

@@ -603,3 +603,80 @@ def test_data_release_landing_on_usgs_data_catalog(monkeypatch):
     # Rasters and the ArcMap project are skipped; other blocks' files too.
     assert not any("Bathymetry" in u or "Backscatter" in u or ".mxd" in u for u in found)
     assert all(u.startswith(base) for u in found)
+
+
+def test_dataset_link_to_data_catalog_from_a_bare_listing(monkeypatch):
+    # NGMDB 102290, OFR 2015-1140 (Offshore of Bodega Head): the directory is
+    # an Apache listing of sheet PDFs, and the record has no Pubs Index Page
+    # link. Its own sheets confirm the guessed indexId, and the API's
+    # "Dataset" link is the DS 781 data catalog.
+    catalog = "https://pubs.usgs.gov/ds/781/OffshoreBodegaHead/data_catalog_OffshoreBodegaHead.html"
+    cands, calls = run(
+        monkeypatch,
+        "https://pubs.usgs.gov/of/2015/1140/",
+        {
+            API + "ofr20151140": "api_ofr20151140.json",
+            "https://pubs.usgs.gov/of/2015/1140/": "listing_of_2015_1140.html",
+            catalog: "page_ds_781_bodega_head_catalog.html",
+        },
+    )
+    found = urls(cands)
+    data = "https://pubs.usgs.gov/ds/781/OffshoreBodegaHead/data/"
+    assert data + "Geology_OffshoreBodegaHead.zip" in found
+    assert not any(n in u for u in found for n in ("Bathymetry", "Backscatter", ".mxd.zip"))
+    assert catalog in calls
+
+
+def test_archive_named_only_in_the_readme(monkeypatch):
+    # NGMDB 59090, OF 03-367: the index page links the PDFs, an EPS and
+    # readme.txt; the readme names of367.tar.gz (the .e00 coverages), which
+    # is on the server but linked nowhere. The .e00 names inside it are not.
+    base = "https://pubs.usgs.gov/of/2003/0367/"
+    get, _ = fake_web({
+        API + "ofr03367": "api_ofr03367.json",
+        base: "index_of_2003_0367.html",
+        base + "readme.txt": "readme_of_2003_0367.txt",
+    })
+    monkeypatch.setattr(usgs_pubs.requests, "get", get)
+    resolver = UsgsPubsResolver(sciencebase=FakeScienceBase())
+    probed = []
+    monkeypatch.setattr(resolver, "exists",
+                        lambda u: probed.append(u) or u == base + "of367.tar.gz")
+    found = urls(resolver.resolve("https://doi.org/10.3133/ofr03367"))
+    assert base + "of367.tar.gz" in found
+    assert base + "noatakgeol.e00" in probed and base + "noatakgeol.e00" not in found
+    assert len(probed) <= usgs_pubs.MAX_README_PROBES
+
+
+def test_readme_is_not_read_when_gis_is_linked(monkeypatch):
+    resolver = UsgsPubsResolver(sciencebase=FakeScienceBase())
+    monkeypatch.setattr(resolver, "fetch_text", lambda u: pytest.fail("readme read"))
+    monkeypatch.setattr(resolver, "fetch_record", lambda i: {"indexId": i, "links": [
+        {"type": {"text": "Read Me"}, "url": "https://pubs.usgs.gov/of/2003/0367/readme.txt"},
+        {"type": {"text": "Plate"}, "url": "https://pubs.usgs.gov/of/2003/0367/geo.zip"},
+    ]})
+    monkeypatch.setattr(resolver, "crawl", lambda pages, follow_subpages=True: usgs_pubs.CrawlResult())
+    assert "https://pubs.usgs.gov/of/2003/0367/geo.zip" in urls(
+        resolver.resolve("https://pubs.usgs.gov/publication/ofr03367"))
+
+
+@pytest.mark.parametrize("text, names", [
+    ("of367.tar.gz   Tarred and compressed file", ["of367.tar.gz"]),
+    ("The following ARC/INFO files are included in shelbyGIS.zip:", ["shelbyGIS.zip"]),
+    ("see https://pubs.usgs.gov/of/x/data.zip or ../up/one.zip", []),
+    ("geology.e00 and points.E00.gz; db.mdb", ["geology.e00", "points.E00.gz", "db.mdb"]),
+    ("noatakmap.pdf and noatakmap.eps", []),
+])
+def test_named_archive_pattern(text, names):
+    assert [m.group(1) for m in usgs_pubs._NAMED_ARCHIVE_RE.finditer(text)] == names
+
+
+def test_database_link_to_a_directory_is_scraped():
+    # NGMDB 110666, SIM 3443: no Index Page link; the GIS is under the
+    # "Database" link, a directory (an Apache listing of zips).
+    record = {"indexId": "sim3443", "links": [
+        {"type": {"text": "Sheet"}, "url": "https://pubs.usgs.gov/sim/3443/sim3443_sheet1.pdf"},
+        {"type": {"text": "Database"}, "url": "https://pubs.usgs.gov/sim/3443/database"},
+        {"type": {"text": "Thumbnail"}, "url": "https://pubs.usgs.gov/sim/3443/covrthb.jpg"},
+    ]}
+    assert usgs_pubs.index_page_urls(record) == ["https://pubs.usgs.gov/sim/3443/database"]
