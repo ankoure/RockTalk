@@ -2,26 +2,39 @@
 
 48 NGMDB records, 81 links. Probed 2026-11-17. Link lists come from `rocktalk/output.json`; titles come from the NGMDB fact pages.
 
-## Status on the live DB (2026-11-19)
+## Status on the live DB (2026-11-20)
 
 | Acceptance check | Result |
 |---|---|
 | Every record reaches a downloaded file or an explicit status | **48 / 48 downloaded** (145 files) |
 | Vector datasets ingested | 47; 118556 (VG2025-2B, a combined report whose GIS is VG2025-1 and -2) has no vector data |
-| Unit codes with a description (`unit_join_coverage`) | **361 / 687 (52.5%)**; 586 / 687 match a `map_unit` row. 20 of 47 datasets reach 90%. **Below the 90% target** |
-| Every `map_unit` row has `description_source` and `source_locator` | 880 / 880 |
+| Unit codes with a description (`unit_join_coverage`) | **586 / 686 (85.4%)**; 675 / 686 match a `map_unit` row. 29 of 47 datasets reach 90%. **Below the 90% target** (was 361 / 687, 52.5%, on 2026-11-19) |
+| Every `map_unit` row has `description_source` and `source_locator` | 1,143 / 1,143 |
 
-Coverage by where the descriptions come from:
+Described codes by the source of the row `map_unit_best` picks:
 
-| Source | Datasets | Coverage |
+| Source | Datasets | Codes |
 |---|---|---|
-| GeMS `DescriptionOfMapUnits` (Huntington, VG2023-1..5, VG2024-1, VG2025-1..3) | 10 | 152 / 152 |
-| Inline `attribute` (Bolton Mountain, Brandon, Dorset, Pico Peak, Randolph, Weathersfield, Woodstock) | 7 | 107 / 107 |
-| `pdf_text`, legend read cleanly (Cabot 15/15, Joes Pond ×2 9/10, Dover ×2 6/7, Roxbury 12/15, Barnet 10/12, Craftsbury 11/14, Calais 5/14) | 9 | 83 / 104 |
-| `pdf_text`, kerning-split sheets (Groton, East Corinth, BarreEast, Woodsville) and the VG2022-1..3 reports (Brookfield, Mount Ellen, Lincoln) | 7 | 19 / 100 |
-| None yet: scanned sheets (Burlington ×2, Colchester, Charlotte, Plainfield, Williston, Manchester, Richmond), reports with no legend the extractor reads (Wallingford, Rutland, Londonderry, Monkton, Jeffersonville), Stowe | 14 | 0 / 224 |
+| `pdf_ocr` from the sheet's legend, `vgs_legend.py` (below) | 23 | 216 |
+| GeMS `DescriptionOfMapUnits` (Huntington, VG2023-1..5, VG2024-1, VG2025-1..3) | 10 | 152 |
+| `pdf_text`, `extract_pdf_dmu.py` (Cabot, Joes Pond ×2, Dover ×2, Roxbury, Barnet, Craftsbury, Calais, Londonderry, Manchester, Wallingford, …) | 16 | 121 |
+| Inline `attribute` (Bolton Mountain, Brandon, Dorset, Pico Peak, Randolph, Weathersfield, Woodstock) | 7 | 85 |
+| `pdf_ocr`, `extract_pdf_dmu.py --all` full-page OCR | 5 | 12 |
 
-The kerning-split descriptions are the right text with stray spaces (`Silt, sa nd , a nd gra vel`). The remaining gap is #6 work: reading legends from OCR output, re-spacing kerned text, and the prose DMUs in the older reports. OCR itself works (ocrmypdf ≥ 17, no Ghostscript needed; the Burlington sheet takes 12 s), but the extractor matched only 1 of Burlington's 11 codes in the OCR'd legend, so these scans weren't run.
+Under 90%, and why:
+
+| Dataset | Described | What's missing |
+|---|---|---|
+| Monkton | 0 / 13 | The map legend names units without codes; the DMU is prose in the VG2016-2 report |
+| Jeffersonville | 0 / 12 | Plate 1's legend has names only; the OFR page's "Report" is the older VG01-2, not linked by the record |
+| Wallingford | 10 / 28 | Report prose DMU; 15 of the codes are bedrock lithologies (`Rgn-sc-qz`, `Ram-gn`, …) |
+| Woodstock | 6 / 12 | The zip's `VG06-5…Woodstock.pdf` holds the VG06-4 bedrock plates; no surficial legend in the files |
+| Rutland, Richmond, Stowe, Burlington ×2, Manchester, Craftsbury, Woodsville, Williston, Charlotte, Plainfield, Colchester, Dover ×2 | 74–92% each | Units the legend lists by name only (`f` Artificial fill, `rk`, `w`), and legend codes that differ from the GIS (Stowe's legend `Pldm1`/`Pldw` vs GIS `Pld`/`Pls`; Richmond `Hal`, `Pic`) |
+
+The 2026-11-20 changes:
+- `vgs_legend.py` reads the legends of the scanned and kerning-split sheets (below): 216 rows on 23 datasets.
+- Calais was ingested with the Proctor quad's polygons (a release packed inside its zip); re-ingested with its own (see the family notes).
+- Short `Descriptio` values that are unit names ("alluvium", "lake deposits, fine-grained") had been counted as descriptions on Calais (13), Woodstock (6), Brandon (10), Dorset (4) and Randolph (2); they're names now. The legend reader then filled most of those from the sheets.
 
 Four `pdf_text` rows were deleted by hand as wrong: Groton `Hw` ("Glacial Striation", a map symbol), Wallingford `K` (several entries run together) and `R` (contour text), and Londonderry `De` (a citation, written when the extractor missed the code list; fixed in `codes_from_attrs`).
 
@@ -104,8 +117,9 @@ The issue guessed "B, no map-unit polygon layer", based on Wallingford. The poly
   | `UNIT` | Wallingford (`MAJOR_UNIT` is coarser) |
   | `Label` | Rutland, Dover |
   | `VALUE_` | Colchester |
-- Text columns: `UnitName`, `Material` or `Type` give the name, `Age` the age, and `Descriptio`, `Descrip`, `UnitDesc` or `Unit_Desc` the description. Descriptions are cut at the DBF limit (200–254 characters). Several releases put only a unit name in `Descriptio` (Craftsbury `thin till`, Joes Pond `alluvium`, Londonderry, Plainfield, Burlington). When no description on the layer is longer than 40 characters, the values are read as names (`label_max_len`). `map_unit_best` ranks `attribute` above `pdf_text`, so a label stored as a description would hide the report's text.
-- Inline descriptions: Bolton Mountain, Brandon, Dorset, Pico Peak, Randolph, Weathersfield and Woodstock. The rest carry codes, or codes and names, only.
+- Text columns: `UnitName`, `Material` or `Type` give the name, `Age` the age, and `Descriptio`, `Descrip`, `UnitDesc` or `Unit_Desc` the description. Descriptions are cut at the DBF limit (200–254 characters). Several releases put only a unit name in `Descriptio` (Craftsbury `thin till`, Joes Pond `alluvium`, Londonderry, Plainfield, Burlington, Calais `lake deposits, delta of glacial Lake Winooski`), and some mix names and short descriptions in the one column (Woodstock `alluvium` next to `kame: gravel, sand & boulders`; Brandon `HOLOCENE ALLUVIAL FAN` next to full text). Each value of up to 60 characters is read as a name unless it reads `name: text`, `Name. Text` or `NAME - TEXT` (`label_max_len`, applied value by value since 2026-11-20). `map_unit_best` ranks `attribute` above `pdf_text`, so a label stored as a description would hide the report's or legend's text.
+- Inline descriptions: Bolton Mountain, Brandon, Dorset, Pico Peak, Randolph, Weathersfield and Woodstock (Brandon, Dorset, Randolph and Woodstock only for some units). The rest carry codes, or codes and names, only.
+- **Calais packs another release.** `CalaisTownHydroGeo.zip` contains `Proctor_Quad_Surficial.zip` (VG2019-4), which the ingester expands to `Proctor_Quad_Surficial_unz/`. Its plain-named `SurficialGeologicMapUnits` beat `CalaisContactPolygons` in the family's layer ranking, so Calais was ingested with Proctor's polygons and codes until 2026-11-20. The ranking now prefers the archive's own layer over one from a nested archive (`detect_schema._rank_match`), and Calais was re-ingested: 13 codes of its own (`Hal`, `Hst`, `Plwd`, `ar`, …).
 - BarreEast (`SurficialGeologicMap.shp`), Groton and Stowe (`<Place>_MapUnitPolys.shp`) have `MapUnit` only and no family; the existing fallback picks their layer and `tag_unit_columns` their `MapUnit`.
 - Other layers: isopach and potentiometric contours, recharge-potential and aquifer polygons, field stations, striae, cross-section lines, and **water-well layers** (`*WellsGSEdit*`, `Wells_*`). The well layers carry driller and owner names, and some carry a `mapunit`/`LITHCODE` per well.
 - **Each zip includes the report PDF** (e.g. `VG2006-1DeSimoneWallingfordSurficialGeology.pdf`, `VG12-1WrightSurficialGeologyPicoPeakQuad.pdf`). It's the same file NGMDB links separately, when it does.
@@ -118,12 +132,30 @@ The issue guessed "B, no map-unit polygon layer", based on Wallingford. The poly
 
 - **#4 ingest: layer choice.** The pre-#87 ingester took the alphabetically first `.shp`, and picked wells, bedrock or aquifer layers for Monkton, Stowe, Londonderry, Dorset, Manchester and Dover. Since #87 the fallback picks the right layer in every zip, and `vt_surficial` names it explicitly. In the GeMS zips the `gems` family ignores the `Topology` / `ValidateDatabase` gdbs (they have no DMU).
 - **#7 unit columns.** `vt_surficial` sets `unit_column` at ingest. The `MapUnit`-only layers outside the family (BarreEast, Groton, Stowe, and the 2021–2022 `*MapUnitPolys*.shp` sets) are left to `tag_unit_columns` (`MapUnit`).
-- **#6 descriptions.** Four sources, best first in `map_unit_best`:
+- **#6 descriptions.** Five sources, best first in `map_unit_best`:
   - GeMS `DescriptionOfMapUnits` in the 2019+ GeMS zips (Huntington, VG2023-1..5, VG2024-1, VG2025-1..3).
   - Inline `attribute` descriptions in 7 anrmaps zips (see the family above).
   - `pdf_text` from the map sheet or report. `extract_pdf_dmu.py` reads the VGS legend layout: a bold box label, larger than the text and a few points below the first line, beside `Name. Description` (VG10-3 Craftsbury, VG2017-6 Joes Pond, VG2021-3 Roxbury, VG2022-4 Barnet). `--dataset-id` also opens the PDFs inside the dataset's zips, which is the only copy for zip-only records.
-  - Not readable yet:
-    - Scanned sheets with no text layer: Burlington, Colchester, Charlotte, Plainfield, Randolph, Williston, Brandon, Dorset, Woodstock, Manchester, Richmond, and the VG2022-1..3 map sheets. They need OCR, and then legend parsing that copes with OCR output: on Burlington, OCR followed by `extract_pdf_dmu.py` matches 1 of 11 codes.
-    - Sheets whose text layer splits words at every kerning pair (`Alluvia l T erra c e Deposits`), with the box labels drawn as graphics: Groton, Woodsville, East Corinth, BarreEast.
+  - `pdf_ocr` from the map sheet's legend, read from the rendered page by `vgs_legend.py` (below): the scans and the kerning-split sheets that the text-layer extractor can't read.
+
 - **Download sizes.** The issue's "~30 MB" is low. Zips range from 1.2 MB (Randolph) to 233 MB (Lincoln). Richmond (184 MB), Brookfield (160 MB), Mount Ellen (165 MB), Jeffersonville (145 MB) and Bolton Mountain (143 MB) are all over 100 MB.
 - **#10.** The only Hub link NGMDB has (Pico Peak) duplicates a zip the record already links. The five Hub "GIS Data" links on the OFR page (`geodata.vermont.gov/documents/VTANR::…`, VG2022-1..5) weren't probed. `files_for_record` takes those quads' zips from the anrmaps index instead, so VGS doesn't wait on #10.
+
+### Legends read from the rendered sheet (`vgs_legend.py`)
+
+Two kinds of VGS sheet defeat `extract_pdf_dmu.py`:
+- **Scans** with no text layer (Burlington, Colchester, Charlotte, Williston, Plainfield, Rutland, Richmond, Stowe, the VG2022-1..3 map sheets). Full-page OCR reads the text but not the small codes on coloured boxes: on Burlington it matched 1 of 11 codes.
+- **Kerning-split vector sheets** whose text layer reads `Alluvia l T erra c e Deposits` and whose box labels are outlines: Groton, Woodsville, East Corinth, Barre East.
+
+`vgs_legend.py` reads both from the rendered page (any page 1000 pt or larger):
+1. **Boxes.** Runs of coloured or grey fill of legend-box size, stacked into rectangles, in a 50-dpi render; each checked at 100 dpi (a box's rows are solid, a blurred word's break between letters), with white space around it. Outlined boxes (hatched `rk`, white `t`) are added at the filled boxes' left edge and width. Boxes of one size sharing a left edge are a column.
+2. **Labels.** Each box is binarised so only dark, unsaturated pixels stay black (a code on purple reads like one on white; on a dark grey box only the text is darker still) and read four ways (24 and 28 px text, with and without thickened strokes). No one setting reads every scanned label.
+3. **Text.** The column beside the boxes is OCR'd at 300 dpi, up to the first blank strip over the column's height (Barre East and the VG2022 sheets set a map-symbol list to the right). Lines level with a box, down to the next box, are its entry; lines starting in the box column are group paragraphs (Colchester "Fine sand (fs) and very fine sand (vfs): …"); short age lines are headings.
+4. **Codes.** Labels are matched one to one to the feature codes by an OCR-aware edit distance (case slips, `i`/`f`, `e`/`c`, `o`/`c`, a lost hyphen are cheap; a one-letter code needs the letter). The unit name's initials are a second signal (Wright's `vfs-s-c` = "Very fine sand, silt and clay"; `Haf` = Holocene "Alluvial Fan Deposits"). The 2018–2022 sheets repeat the code before the name ("Pld Glacial Lake Delta"); read at 300 dpi it outranks the box label (Mount Ellen's `Pld` and `Pid` boxes both OCR as `Pid`).
+5. **Code-led legends.** Wright's 2019–2020 sheets (Stowe, Richmond) have unlabelled patches on a grey panel. When a page has no box column, the panel under "Explanation of Map Units" is OCR'd and an entry starts at each line that opens with a feature code and a capitalised name.
+
+Units listed by name only under a group paragraph, or under a described unit that heads a group (Colchester `s` and `s-vfs` under `s-c` "Champlain Sea Clay"), take that text as their description when the two share a word; `source_locator.group` marks them. Rows are `pdf_ocr`, with `source_locator` = `{"extractor": "vgs_legend", "filereference_id", "member", "page", "bbox", "match_method", "labels"}`. A run replaces only its own rows, and only for codes nothing else describes; a `pdf_text` row whose text is kerning-split is replaced. `extract_pdf_dmu.py` leaves rows another extractor tagged alone, so a generic `--redo` doesn't wipe these.
+
+**Validation.** On the 14 datasets whose codes another source describes (the 10 GeMS sets, and Bolton Mountain, Pico Peak, Weathersfield and Cabot with inline descriptions), `--dry-run` read 186 described legend units. All 186 name the same unit as the GeMS or attribute row for their code. The text of 7 differs: the GeMS `DescriptionOfMapUnits` of 7 of the 2022+ releases (Newport Center, Sutton, Middlesex, Mount Worcester, Warren, Waterbury, Montpelier 1:100k) gives `Haf` "Alluvial Fan Deposits" the alluvial-terrace text ("Silt, sand, and gravel deposited on terraces above the modern floodplains …"); the map sheets have the fan text ("Boulder, cobble, and pebble gravel, pebbly sand, and diamict …"). A review of the first live pass found two wrong rows (Brookfield `Pt` given the `Pl` entry, Brandon `w` given the marble outcrop text), both fixed before the second.
+
+Not read: legends that name units without codes or descriptions (Jeffersonville plate 1, Monkton's map), and prose DMUs in reports (Wallingford, Monkton, Manchester, Jeffersonville's VG01-2). Woodstock's zip holds the VG06-4 bedrock plates under the surficial report's name.
