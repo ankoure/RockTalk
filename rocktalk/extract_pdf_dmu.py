@@ -1778,9 +1778,10 @@ def extract_units(doc: pymupdf.Document, codes: CodeSet | None = None, *,
             r.extraction_confidence = round(r.extraction_confidence * 0.85, 2)
 
     # Legend-box columns (#23). They win when they describe more of the
-    # sheet's units than the text layout pass does, or as many when the text
-    # pass gives some unit another unit's description (it paired a label
-    # with the wrong entry: OGQ-62's IPog took Qao's text); otherwise the
+    # sheet's units than the text layout pass does, or (archetype B, where
+    # the feature codes check the labels) as many when the text pass gives
+    # some unit another unit's description (it paired a label with the
+    # wrong entry: OGQ-62's IPog took Qao's text); otherwise the
     # text result stands (and only then may the LLM add to it). Name-only
     # box units borrow descriptions from the text pass, and in archetype B
     # the text pass's units the boxes don't have are kept.
@@ -1795,7 +1796,7 @@ def extract_units(doc: pymupdf.Document, codes: CodeSet | None = None, *,
         ], order=gated)
         labels = {normalize_code(b.label) for b in boxes}
         box_score, text_score = _legend_score(box_rows, labels, codes), _legend_score(out, labels, codes)
-        if box_score > text_score or (box_score and box_score == text_score
+        if box_score > text_score or (codes is not None and box_score and box_score == text_score
                                       and _contradicted(box_rows, out)):
             if source == "pdf_ocr":
                 for r in box_rows:
@@ -3081,13 +3082,27 @@ def _column_units(col: list[LegendBox], rows: list[Row]) -> list[dict]:
     log.debug("box column p%d x=%.0f-%.0f (%d boxes): text columns left=%s right=%s below=%s",
               pno + 1, cx0, cx1, len(col), lx0 and round(lx0), rx0 and round(rx0), below_mode)
 
+    def indent(r: Row) -> float:
+        return r.x0 - rx0 if rx0 is not None else 0.0
+
+    # Right of the boxes, a paragraph's first line may be indented ("Unit 4
+    # (IPcv4): ..." sits 18 pt in on OGQ-76). Only where indented lines are
+    # few: in a hanging-indent column most lines are, the heads are the
+    # outdented ones, and a box centred on its head would take the line
+    # above it, the previous entry's last.
+    span = [r for r in side if r.x0 >= cx1 - 1 and _wordy(r)
+            and col[0].y0 - 2 * size <= r.cy <= col[-1].y1 + 30 * size]
+    flush = sum(1 for r in span if abs(indent(r)) <= 1.5 * max(size, r.size))
+    indented = sum(1 for r in span if 1.5 * max(size, r.size) < indent(r) <= 3 * max(size, r.size))
+    paragraph_indents = rx0 is not None and indented <= 0.25 * flush
+
     def in_col(r: Row, x0: float | None, left: bool) -> bool:
         if x0 is None:
             return False
         d, s = r.x0 - x0, max(size, r.size)
-        # A paragraph's first line may be indented ("Unit 4 (IPcv4): ..."
-        # sits 18 pt in on OGQ-76).
-        if abs(d) > 1.5 * s and not (0 < d <= 3 * s and re.search(r"[A-Za-z]{3}", r.text)):
+        indented = (not left and paragraph_indents and 0 < d <= 3 * s
+                    and re.search(r"[a-z]{3}", r.text) and not DMU_HEADING_RE.match(r.text.strip()))
+        if abs(d) > 1.5 * s and not indented:
             return False
         return r.x1 <= cx0 + 1 if left else r.x0 >= cx1 - 1
 
