@@ -1331,7 +1331,8 @@ def test_text_pass_contradicting_the_boxes():
     extra = [_unit("Pcb", "Medium dark gray (N4) at base, becoming pale yellowish brown"),
              _unit("Pnw", "The section exposed in the Sperry Quad is represented by the Altamont"),
              _unit("Psm", "Grayish orange sandstones", verified=False)]
-    assert [r.unit_code_norm for r in X._text_only_units(box, extra)] == ["Pcb"]
+    merged = X._merge_passes(box, X._not_box_text(box, extra))
+    assert [r.unit_code_norm for r in merged] == ["Qal", "Qao", "Pog", "Pcb"]
 
 
 def test_box_rects_splits_a_path_of_several_rectangles(tmp_path):
@@ -1424,6 +1425,18 @@ def test_write_map_units_replaces_pdf_rows_and_keeps_best_per_code():
     inserts = {p["norm"]: p for sql, p in conn.calls if "INSERT INTO map_unit" in sql}
     assert inserts["c"]["descr"] == "Silt and clay"
     assert inserts["dg"]["descr"] is None
+
+
+def test_write_map_units_drops_nul_bytes():
+    # A PDF text layer with NUL in it failed the insert (PostgreSQL text).
+    conn = _RecordingConn()
+    row = X.UnitRow("Qa\x00l", "Qal", "Allu\x00vium", "Hol\x00ocene", "Sand\x00 and gravel.", 1,
+                    [0, 0, 1, 1], 0.9, "box", False)
+    assert X.write_map_units(conn, "ds-1", "fr-1", [row]) == 1
+    ins = [p for sql, p in conn.calls if "INSERT INTO map_unit" in sql][0]
+    assert (ins["raw"], ins["name"], ins["age"], ins["descr"]) == (
+        "Qal", "Alluvium", "Holocene", "Sand and gravel.")
+    assert not any("\x00" in v for v in ins.values() if isinstance(v, str))
 
 
 # --------------------------------------------------------------------------
@@ -1901,6 +1914,21 @@ def test_shards_partition_ids_and_keep_them():
     # Dropping datasets (described since the last run) moves none between shards.
     assert {i for i in ids[::2] if X.in_shard(i, (1, 4))} == shards[1] & set(ids[::2])
     assert X.in_shard(ids[0], None)
+
+
+def test_needs_descriptions_takes_only_its_shard(monkeypatch, capsys):
+    import uuid
+    ids = [str(uuid.UUID(int=i * 7919 + 13)) for i in range(40)]
+    monkeypatch.setattr(X, "datasets_needing_descriptions",
+                        lambda publisher, rate: [(i, n, 0.1) for n, i in enumerate(ids)])
+    monkeypatch.setattr(X, "_connect", lambda: None)
+    seen = []
+    monkeypatch.setattr(X, "run_dataset", lambda did, **kw: seen.append(did) or {"status": "done"})
+    args = X.argparse.Namespace(publisher=None, min_rate=0.9, limit=None, shard=(2, 3),
+                                review_csv=None, no_ocr=True, max_docs=5, max_mb=200,
+                                dry_run=True)
+    assert X.run_needs_descriptions(args) == 0
+    assert seen and seen == [i for i in ids if X.in_shard(i, (2, 3))]
 
 
 @pytest.mark.parametrize("value, ok", [("0/4", (0, 4)), ("3/4", (3, 4)), ("4/4", None),

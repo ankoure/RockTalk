@@ -27,7 +27,9 @@ A text PDF's units are ``lookup_table`` rows, like a plain-text DMU's: the
 file is a stand-alone DMU the publisher shipped next to the GIS data, so it
 outranks FGDC enumerated domains (often just the unit name). ``pdf_text``
 stays reserved for extract_pdf_dmu.py's reading of map sheets and pamphlets
-(#6), whose rows the ingester never replaces.
+(#6), whose rows the ingester never replaces. A small PDF's ruled tables
+(:func:`pdf_tables`, e.g. Alaska DGGS's ``metadata/<pub>_codeset.pdf``) are
+scored like any other lookup table.
 
 Archive contents are untrusted data: everything here only reads them.
 """
@@ -70,6 +72,20 @@ MAX_INT_DISTINCT_SHARE = 0.5
 # (UGS M-127DR 'water', MD BENED 'Water').
 NON_UNIT_CODES = {"water", "h2o", "w", "ice", "lake", "open water", "nodata", "no data",
                   "unmapped", "none", "0"}
+# Attributes of a map unit that are never its key: its age range and
+# qualifiers on it. With no unit column known, a sidecar can match their few
+# values ('Quaternary', 'Thru', 'Y') better than the real codes. USGS DS 424
+# (Geologic Map of North America) got MIN_AGE as its unit column from its
+# FGDC age domain, next to 922 undescribed UNIT_ABBRE codes. Plain AGE is
+# left alone; shapefiles truncate names to 10 characters (AGE_UNCERT).
+NON_UNIT_COLUMN_RE = re.compile(
+    r"(?i)^(?:(?:min|max)(?:imum)?_?age|age_?(?:min|max)|(?:young|old)(?:est)?_?age"
+    r"|era|eon|period|epoch"
+    r"|\w*_(?:relate|relation|uncer|uncert|uncertainty|confidence))$")
+# Classifications every unit of a map shares with others. An FGDC domain of
+# one (DS 424's ROCKTYPE, LITHOLOGY) is a vocabulary, not a list of units, so
+# it never chooses the unit column. A family or the tagger can still pick one.
+CLASS_COLUMN_RE = re.compile(r"(?i)^(?:rock_?type|rock_?class|lithology|lith_?class)$")
 
 
 # ---------------------------------------------------------------------------
@@ -171,12 +187,16 @@ def feature_code_sets(df: pd.DataFrame, unit_column: str | None = None) -> dict[
     column whose values look like codes (few, short, distinct) is a candidate,
     and so is every integer column whose values repeat (USGS DS 425's
     UNIT_CODE: 11, 12, 321, ...). Integer codes are compared as strings.
-    Float columns (Shape_Area) are measurements, not codes.
+    Float columns (Shape_Area) are measurements, not codes, and age ranges
+    and qualifiers (MIN_AGE, AGE_UNCERT; :data:`NON_UNIT_COLUMN_RE`) are
+    attributes of a unit.
     """
     geom = df.geometry.name if isinstance(df, gpd.GeoDataFrame) else None
     cols = [c for c in df.columns if c != geom]
     if unit_column:
         cols = [c for c in cols if c.lower() == unit_column.lower()]
+    else:
+        cols = [c for c in cols if not NON_UNIT_COLUMN_RE.match(str(c))]
     out: dict[str, set[str]] = {}
     for c in cols:
         s = df[c]
@@ -679,6 +699,132 @@ def parse_pdf_units(lines: list[PdfLine], codes: set[str]) -> dict[str, PdfUnit]
 
 
 # ---------------------------------------------------------------------------
+# PDF tables: a unit table typeset as a PDF
+# ---------------------------------------------------------------------------
+
+# Table detection reads every page's drawings; a unit table is a page or a
+# few (Alaska DGGS PIR 2009-6B's codeset: 5 pages, one table continued).
+MAX_PDF_TABLE_PAGES = 10
+# find_tables() takes a second or more per page, even on a text-only page.
+# A ruled table is drawn with lines, so a page with fewer drawn line or
+# rectangle segments than this is not searched.
+MIN_TABLE_RULES = 4
+
+
+def _cell_text(words: list) -> str:
+    """Words in reading order; a line-end hyphen joins the next word
+    ('fine-' / 'grained' -> 'fine-grained')."""
+    text = ""
+    for w in words:
+        t = w[1]
+        text = text + t if text.endswith("-") and t[:1].islower() \
+            else (text + " " + t if text else t)
+    return text
+
+
+def pdf_tables(path: Path) -> list[tuple[str, pd.DataFrame]]:
+    """(table name, string DataFrame under its header row) for the ruled
+    tables of a small PDF with a text layer.
+
+    A table continued on the next pages under a repeated header is joined
+    into one. Cell text is read from the page's words rather than from
+    ``Table.extract()``, which interleaves the characters of tightly spaced
+    lines (Alaska DGGS PIR 2008-3B's codeset, a landscape ``/Rotate 90``
+    page). Empty for big, scanned or unreadable PDFs.
+    """
+    try:
+        import pymupdf
+        with pymupdf.open(path) as doc:
+            if doc.page_count > MAX_PDF_TABLE_PAGES:
+                return []
+            out: list[tuple[str, pd.DataFrame]] = []
+            for pno, page in enumerate(doc, 1):
+                rules = sum(1 for d in page.get_drawings() for item in d["items"]
+                            if item[0] in ("l", "re"))
+                if rules < MIN_TABLE_RULES:
+                    continue
+                tables = page.find_tables().tables
+                if not tables:
+                    continue
+                # Table cells are in the rotated page's coordinates, words
+                # in the unrotated page's.
+                rot = page.rotation_matrix
+                words = []
+                for w in page.get_text("words"):
+                    r = pymupdf.Rect(w[:4]) * rot
+                    words.append(((r.tl + r.br) * 0.5, w[4], tuple(w[5:8])))
+                for t in tables:
+                    grid = []
+                    for row in t.rows:
+                        cells = []
+                        for cell in row.cells:
+                            if cell is None:
+                                cells.append("")
+                                continue
+                            box = pymupdf.Rect(cell)
+                            inside = sorted((w for w in words if box.contains(w[0])),
+                                            key=lambda w: w[2])
+                            cells.append(_cell_text(inside))
+                        grid.append(cells)
+                    df = _sheet_table(pd.DataFrame(grid))
+                    if df.empty:
+                        continue
+                    if out and list(out[-1][1].columns) == list(df.columns):
+                        name, prev = out[-1]
+                        out[-1] = (name, pd.concat([prev, df], ignore_index=True))
+                    else:
+                        out.append((f"page {pno} table {len(out) + 1}", df))
+            return out
+    except Exception as e:  # untrusted file; a broken PDF is just not a sidecar
+        log.debug("unreadable PDF tables %s: %s", path, e)
+        return []
+
+
+_DESCRIPTION_HINT = dict(_HEADER_HINTS)["description"]
+# A property table has at least this many text columns besides the code.
+MIN_PROPERTY_COLUMNS = 3
+
+
+def _pdf_table_units(df: pd.DataFrame, key_col: str, rel: str, table: str) -> list[dict]:
+    """Units of a table read from a PDF.
+
+    A table with a description column reads like any lookup table. A
+    property table has none: one row per unit and a column per property
+    (Alaska DGGS's engineering-geologic codesets: component geologic units,
+    surface drainage, frost susceptibility, permafrost, slope stability,
+    ...). Its description is then every other column as 'Header: value',
+    so no property is dropped and each keeps its label.
+    """
+    mapping = _crosswalk_columns(df, key_col)
+    hinted = any(_DESCRIPTION_HINT.search(_header_key(c)) for c in df.columns)
+    used = {key_col} | {c for canon, cols in mapping.items() if canon != "description"
+                        for c in cols}
+    props = [c for c in df.columns if c not in used]
+    if hinted or len(props) < MIN_PROPERTY_COLUMNS:
+        units = _table_units(df, key_col, rel, table)
+    else:
+        units = []
+        for i, rec in enumerate(df.to_dict(orient="records")):
+            code = read_dmu._clean(rec.get(key_col))
+            if code is None:
+                continue
+            parts = []
+            for c in props:
+                v = read_dmu._clean(rec.get(c))
+                if v:
+                    label = str(c).strip().rstrip("*").strip()
+                    parts.append(v if label.startswith("Unnamed: ") else f"{label}: {v}")
+            fields = {canon: "; ".join(v for v in (read_dmu._clean(rec.get(c)) for c in cols) if v)
+                      or None
+                      for canon, cols in mapping.items() if canon != "description"}
+            units.append(_unit(code, **fields, description="; ".join(parts) or None,
+                               locator={"path": rel, "table": table, "row": i}))
+    for u in units:
+        u["extraction_confidence"] = 0.8  # layout-read, like PDF text
+    return units
+
+
+# ---------------------------------------------------------------------------
 # FGDC metadata
 # ---------------------------------------------------------------------------
 
@@ -782,6 +928,8 @@ def _fgdc_units(domains, code_sets, rel, unit_column):
     for label, pairs in domains.items():
         if not pairs:
             continue
+        if not unit_column and (NON_UNIT_COLUMN_RE.match(label) or CLASS_COLUMN_RE.match(label)):
+            continue  # an attribute's vocabulary, not the map's units
         vals = {normalize_unit_code(v) for v, _ in pairs} - {None}
         sets = code_sets
         if unit_column:  # the domain of the polygon's unit column, by label
@@ -910,6 +1058,13 @@ def find_sidecar_units(root: Path, features: pd.DataFrame, *, unit_column: str |
         elif m.kind == "pdf" and "lookup_table" in sources and m.size <= MAX_PDF_BYTES:
             for res in _pdf_sidecars(pdf_lines(path), code_sets, rel, min_coverage):
                 offer(res)
+            for table, df in pdf_tables(path):
+                hit = parse_table(df, code_sets)
+                if not hit:
+                    continue
+                key_col, pcol, cov = hit
+                offer(SidecarUnits("lookup_table", rel, "table", pcol, cov,
+                                   _pdf_table_units(df, key_col, rel, table)))
         elif m.kind == "xml-fgdc" and "fgdc_metadata" in sources:
             domains = parse_fgdc_domains(_read_text(path))
             offer(_fgdc_units(domains, code_sets, rel, unit_column))
