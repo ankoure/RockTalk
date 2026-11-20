@@ -3320,6 +3320,18 @@ def _column_units(col: list[LegendBox], rows: list[Row],
     flush = sum(1 for r in span if abs(indent(r)) <= 1.5 * max(size, r.size))
     indented = sum(1 for r in span if 1.5 * max(size, r.size) < indent(r) <= 3 * max(size, r.size))
     paragraph_indents = rx0 is not None and indented <= 0.25 * flush
+    # A hanging-indent column (UGS M-180 Dutch John: "NAME (AGE) - text" at
+    # the column's edge, its other lines 36 pt in). The indented lines are
+    # read, but each belongs to the flush head above it, never to the box it
+    # happens to sit beside: a box centred on its head would take the
+    # previous entry's last line.
+    hung_n = sum(1 for r in span if 1.5 * max(size, r.size) < indent(r) <= 6 * max(size, r.size))
+    hanging = rx0 is not None and flush > 0 and hung_n > 0.25 * flush
+
+    def _hung(r: Row) -> bool:
+        d, s = indent(r), max(size, r.size)
+        return (hanging and 1.5 * s < d <= 6 * s and bool(re.search(r"[a-z]{3}", r.text))
+                and not DMU_HEADING_RE.match(r.text.strip()))
 
     def in_col(r: Row, x0: float | None, left: bool) -> bool:
         if x0 is None:
@@ -3327,7 +3339,7 @@ def _column_units(col: list[LegendBox], rows: list[Row],
         d, s = r.x0 - x0, max(size, r.size)
         indented = (not left and paragraph_indents and 0 < d <= 3 * s
                     and re.search(r"[a-z]{3}", r.text) and not DMU_HEADING_RE.match(r.text.strip()))
-        if abs(d) > 1.5 * s and not indented:
+        if abs(d) > 1.5 * s and not indented and not (not left and _hung(r)):
             return False
         return r.x1 <= cx0 + 1 if left else r.x0 >= cx1 - 1
 
@@ -3348,10 +3360,18 @@ def _column_units(col: list[LegendBox], rows: list[Row],
 
     assigned: dict[int, dict[str, list[Row]]] = defaultdict(
         lambda: {"left": [], "right": [], "below": []})
+    heads = sorted((r for r in side if rx0 is not None and r.x0 >= cx1 - 1
+                    and abs(indent(r)) <= 1.5 * max(size, r.size)), key=lambda r: r.y0)
+
+    def head_owner(r: Row) -> int | None:
+        """Owner of a hung line: that of the nearest flush head above it."""
+        above = [h for h in heads if h.y0 < r.y0 and r.y0 - h.y0 <= 40 * max(size, r.size)]
+        return owner(max(above, key=lambda h: h.y0)) if above else None
+
     for r in side:
         for which, x0 in (("left", lx0), ("right", rx0)):
             if in_col(r, x0, which == "left"):
-                i = owner(r)
+                i = head_owner(r) if which == "right" and _hung(r) else owner(r)
                 if i is not None:
                     assigned[i][which].append(r)
     for r in below:
@@ -4206,12 +4226,16 @@ def _connect():
     return create_engine(connection), s3, bucket
 
 
-def _score(report: dict, rows: list[UnitRow]) -> int:
-    """How much of the DMU a document gave: codes matched (B), or units found
-    with a description (C). A map sheet's box legend can name as many units
+def _score(report: dict, rows: list[UnitRow]) -> tuple[int, int]:
+    """How much of the DMU a document gave: units found with a description,
+    then (B) codes matched. A map sheet's box legend can name as many units
     as the pamphlet describes (NBMG OF 2013-06: 31 each, 9 described on the
-    plate), and the description is what is wanted."""
-    return report.get("matched", sum(1 for r in rows if r.unit_code_norm and r.description))
+    plate), and the description is what is wanted; in B a name-only box row
+    matches a code without describing it (UGS M-180: 37 rows, 36 described,
+    against the booklet's 37 described)."""
+    described = len({r.unit_code_norm for r in rows
+                     if r.unit_code_norm and r.description and (r.verified or "matched" not in report)})
+    return described, report.get("matched", 0)
 
 
 def run_dataset(dataset_id: str, *, review_csv: Path, allow_ocr: bool = True, llm=None,
