@@ -215,6 +215,28 @@ def test_ak_gems_snake_case_gdb(tmp_path):
     assert ing.local_coverage(res)["description_rate"] == 1.0
 
 
+def test_ak_gems_multi_map_compilation_is_not_joined(tmp_path):
+    # DDS 24: one DMU for many maps, keyed on (product_id, map_unit). Qal
+    # means different units in maps A and B, so no code join (#157).
+    dmu = pd.DataFrame([
+        {"map_unit": "Qal", "name": "Floodplain alluvium", "description": "Gravel.",
+         "product_id": "{A}"},
+        {"map_unit": "Qal", "name": "Swale and slough deposits", "description": "Silt.",
+         "product_id": "{B}"},
+    ])
+    _gdb(tmp_path / "ak_gems_mm_db.gdb", {
+        "map_unit_polys": _polys(2, map_unit=["Qal", "Qal"], product_id=["{A}", "{B}"]),
+        "description_of_map_units": dmu,
+        "symbol_info": pd.DataFrame({"symbol": ["Qal"], "symbol_description": ["x" * 50]}),
+    })
+    res = ing.ingest_local([tmp_path / "ak_gems_mm_db.gdb"])
+    assert res.selection.family.name == "ak_gems"
+    assert len(res.features) == 2                       # geometry is kept
+    assert (res.units, res.sidecars, res.unit_column) == ([], [], "")
+    assert "compilation of 2 maps" in res.note and "#157" in res.note
+    assert ing.local_coverage(res) is None
+
+
 def test_gdb_preferred_over_shapefile_export(tmp_path):
     root = tmp_path / "pub"
     root.mkdir()
