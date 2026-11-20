@@ -31,7 +31,7 @@ def _csv(name: str) -> pd.DataFrame:
 def test_every_family_has_a_crosswalk_and_fixture():
     assert {f.name for f in ds.FAMILIES} >= {
         "gems", "ncgmp09", "usgs_arcinfo", "nps_gri", "ugs", "mbmg", "lgs", "sdgs",
-        "dogami_legacy", "fgs", "cgs_geo_poly",
+        "dogami_legacy", "fgs", "cgs_geo_poly", "ak_gems",
     }
     for fam in ds.FAMILIES:
         cols = fam.columns or fam.attribute_columns
@@ -70,6 +70,21 @@ def test_gems_akdggs_dmu_fixture():
     assert qa["name"] == "ALLUVIUM OF MODERN STREAM CHANNELS"
     assert qa["hierarchy_key"] == "01-01-01"
     assert qa["description"] and qa["age_text"] and qa["geomaterial"]
+
+
+def test_ak_gems_rooftop_ridge_dmu_fixture():
+    rows = read_dmu.map_rows(_csv("ak_gems_description_of_map_units.csv"),
+                             ds.FAMILY_BY_NAME["ak_gems"])
+    assert [r["unit_code_norm"] for r in rows] == [None, "Qal", "Qg", None, "Ksbls"]
+    assert rows[0]["name"] == "Surficial deposits"
+    assert rows[0]["paragraph_style"] == "dmu, header"
+    ks = rows[4]
+    assert ks["name"] == "Sentinel Hill Member"
+    assert ks["age_text"] == "Santonian-Campanian"       # age_label, not age_oldest
+    assert ks["hierarchy_key"] == "02-01"
+    assert ks["geomaterial"] == "Clastic sedimentary rock"
+    assert ks["geomaterial_confidence"] == "high"
+    assert len(ks["description"]) > 1000
 
 
 def test_ncgmp09_azgs_dgm21_fixture():
@@ -388,6 +403,33 @@ def test_usgs_qga_layer_names(tmp_path, layer, family):
     d.mkdir()
     _layer_from_fixture("usgs_qga_geopoly.csv", d / f"{layer}.shp", None)
     assert ing.ingest_local([d]).selection.family.name == family
+
+
+def test_usgs_gmna_symbols_with_lithology_and_age_range(tmp_path):
+    # USGS DS 424, Geologic Map of North America (#14): the shapefile cuts
+    # UNIT_ABBREV to UNIT_ABBRE. The legend is a raster, so no description.
+    d = tmp_path / "GMNA_SHAPES"
+    d.mkdir()
+    _layer_from_fixture("usgs_gmna_Geologic_units.csv", d / "Geologic_units.shp", None)
+    res = ing.ingest_local([d])
+    assert res.selection.family.name == "usgs_gmna"
+    assert res.unit_column == "UNIT_ABBRE"
+    by = {u["unit_code_raw"]: u for u in res.units}
+    assert set(by) == {"uKvm*", "Q", "Wg", "VWn", "lK"}
+    assert by["uKvm*"]["source_locator"]["polygons"] == 2
+    assert by["uKvm*"]["name"] == "mafic rocks"
+    assert by["uKvm*"]["geomaterial"] == "Volcanic; mafic rocks"
+    assert by["VWn"]["age_text"] == "Late Archean; Middle Archean"
+    assert by["Q"]["name"] is None
+    assert all(u["description"] is None for u in res.units)
+
+
+def test_usgs_gmna_needs_its_unit_column(tmp_path):
+    # Another publisher's Geologic_units layer is not GMNA.
+    assert not ds._has_polygon_columns(
+        ds.FAMILY_BY_NAME["usgs_gmna"],
+        ds.Layer(path=tmp_path / "x.shp", layer=None, name="Geologic_units",
+                 geom_type="Polygon", fields=("MapUnit",)))
 
 
 def test_fgs_statewide_fixture_has_no_description():
