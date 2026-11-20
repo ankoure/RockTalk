@@ -354,3 +354,38 @@ def test_box_column_leaves_the_left_columns_text_alone(tmp_path):
     assert got["Qaf3"].startswith("Level 3 alluvial-fan")
     # The bedrock boxes don't take the surficial units' text on their left.
     assert all("Moderately" not in got[c] for c in ("IPobp", "Mmc", "Mgb"))
+
+
+def _hanging_indent(page):
+    """M-180-style column: a box, then "NAME (AGE) - text" at the box's
+    right edge with the entry's other lines indented 36 pt."""
+    for i, (code, head) in enumerate([("Tu", "UINTA FORMATION (EOCENE) - Light-gray mudstone and"),
+                                      ("Tg", "GREEN RIVER FORMATION (EOCENE) - Soft to moderately"),
+                                      ("Kf", "FRONTIER SANDSTONE (UPPER CRETACEOUS) - Upper part")]):
+        y = 100 + 60 * i
+        _box(page, 862, y, [code], w=36, h=24)
+        page.insert_text((902, y + 8), head, fontsize=8, fontname="helv")
+        for k, line in enumerate(["resistant, light-brown sandstone with interbeds of gray",
+                                  "shale; forms ledges and slopes; 40-120 m thick."], 1):
+            page.insert_text((938, y + 8 + 12 * k), line, fontsize=8, fontname="helv")
+
+
+def test_box_column_hanging_indent(tmp_path):
+    doc = pymupdf.open(_sheet(tmp_path, _hanging_indent))
+    rows = X.read_rows(doc, X.GEOAGE_GLYPHS)
+    box_rows, _ = X.extract_box_legend(doc, rows, X.CodeSet({"Tu": None, "Tg": None, "Kf": None}),
+                                       allow_ocr=False)
+    got = {r.unit_code_norm: r.description for r in box_rows}
+    assert set(got) == {"Tu", "Tg", "Kf"}
+    assert all(d.endswith("40-120 m thick.") for d in got.values()), got
+
+
+def test_score_prefers_the_document_that_describes_more():
+    def row(code, desc):
+        return X.UnitRow(code, code, None, None, desc, 1, [0, 0, 1, 1], 0.95, "box/exact", True)
+    sheet = [row(c, "Sandstone.") for c in "ABCDE"] + [row("F", "")]       # 6 rows, 5 described
+    booklet = [row(c, "Sandstone.") for c in "ABCDEF"]                     # 6 rows, 6 described
+    assert X._score({"matched": 6}, booklet) > X._score({"matched": 6}, sheet)
+    # Archetype C (no "matched" in the report): units with a description.
+    assert X._score({}, [X.UnitRow("Qa", "Qa", None, None, "Sand.", 1, [0, 0, 1, 1], 0.8,
+                                   "box", False)]) == (1, 0)
