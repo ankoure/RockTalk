@@ -21,7 +21,9 @@ Most mapped publications from about 2010 on ship the same GeMS database
 three or four times: `*_ak_gems*` (AK-extended), the federal GeMS gdb
 (`*_fed_gems*`, `*_gems_db*`, or just `*_gems.zip`), `*_gems_shp*` /
 `*_gems_shapefile*`, and sometimes `*_gems_geopackage`. We keep one,
-preferring federal GeMS gdb > geopackage > shapefile > AK GeMS.
+preferring federal GeMS gdb > geopackage > shapefile > AK GeMS. A few
+publications' federal packages were published empty; for those
+(`_AK_GEMS_ONLY`) the AK GeMS gdb is the one with the map.
 
 Pages without GeMS keep their vector data (format Shapefile, Vector data
 or Database files). We skip rasters, LAS point clouds, images, hypack and
@@ -32,7 +34,12 @@ shapefiles), not a map, so we take its PDFs only.
 
 If a page has no usable data but points elsewhere (superseded, or part of
 a larger work), we follow that link once. A page that yields nothing at
-all raises `DggsNoFiles` with a reason.
+all raises `DggsNoFiles`, an `Unobtainable` with a #9 status:
+
+- `no_files`: the page lists no products at all (MP 180 was announced in
+  2026 with an empty "Publication Products" section);
+- `out_of_scope`: only a data catalog or non-map data (LAS, tabular);
+- `raster_only`: only raster images.
 """
 
 import re
@@ -41,7 +48,7 @@ from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup
 
-from rocktalk.resolvers.base import FileCandidate, Resolver
+from rocktalk.resolvers.base import FileCandidate, Resolver, Unobtainable
 from rocktalk.resolvers.direct_file import _extension_for
 from rocktalk.resolvers.http import session
 
@@ -57,11 +64,22 @@ _VECTOR_FORMATS = {"shapefile", "vector data", "database files"}
 _SUPPLEMENT_RE = re.compile(r"_e\d+_|appendix", re.IGNORECASE)
 _PDF_PATH_RE = re.compile(r"^/webpubs/dggs/[^/]+/(text|oversized)/[^/]+\.pdf$", re.IGNORECASE)
 
-# GeMS variant ranks; lower wins.
-_GEMS_FED, _GEMS_GPKG, _GEMS_SHP, _GEMS_AK = range(4)
+# GeMS variant ranks; lower wins. _GEMS_AK_FIRST is the AK GeMS package
+# of a publication in _AK_GEMS_ONLY.
+_GEMS_AK_FIRST, _GEMS_FED, _GEMS_GPKG, _GEMS_SHP, _GEMS_AK = range(-1, 4)
+
+# Publications (data zip name prefixes) whose federal GeMS packages are
+# empty. PIR 2025-5 (Rooftop Ridge): MapUnitPolys, ContactsAndFaults and
+# DescriptionOfMapUnits of `pir2025_005_rooftop_ridge_gems_db.zip` have no
+# rows and the geopackage has no map-unit layer at all, while
+# `..._ak_gems_db.zip` holds the map (28 polygons, 11 DMU rows; checked
+# 2026-11-20). For these the AK GeMS package wins.
+_AK_GEMS_ONLY = ("pir2025_005_",)
+
+_RASTER_FORMAT_RE = re.compile(r"raster|image", re.IGNORECASE)
 
 
-class DggsNoFiles(Exception):
+class DggsNoFiles(Unobtainable):
     """The publication page lists nothing we can download."""
 
 
@@ -135,7 +153,7 @@ def gems_variant(name):
     if "gems" not in name:
         return None
     if re.search(r"(^|_)ak_gems", name):
-        return _GEMS_AK
+        return _GEMS_AK_FIRST if name.startswith(_AK_GEMS_ONLY) else _GEMS_AK
     if "shp" in name or "shapefile" in name:
         return _GEMS_SHP
     if "geopackage" in name or "gpkg" in name:
@@ -144,7 +162,11 @@ def gems_variant(name):
 
 
 def select_data(products):
-    """Pick the data zips worth downloading. Returns (chosen, note)."""
+    """Pick the data zips worth downloading.
+
+    Returns (chosen, skip): when nothing is chosen from a non-empty list,
+    skip is a (#9 status, reason) pair saying why; otherwise None.
+    """
     products = [p for p in products if not _SUPPLEMENT_RE.search(_basename(p.url))]
 
     ranked = [(gems_variant(_basename(p.url)), p) for p in products]
@@ -156,16 +178,18 @@ def select_data(products):
 
     vector = [p for p in products if p.format.strip().lower() in _VECTOR_FORMATS]
     if len(vector) > _MAX_DATA_FILES:
-        return [], f"{len(vector)} vector data files (data catalog, not a map)"
+        return [], ("out_of_scope", f"{len(vector)} vector data files (data catalog, not a map)")
     if not vector and products:
         formats = sorted({p.format or "?" for p in products})
-        return [], f"only non-vector data ({', '.join(formats)})"
+        status = "raster_only" if all(_RASTER_FORMAT_RE.search(f) for f in formats) \
+            else "out_of_scope"
+        return [], (status, f"only non-vector data ({', '.join(formats)})")
     return vector, None
 
 
 def _candidates(page):
-    data, note = select_data(page.data)
-    return [p.url for p in data] + page.pdfs, note
+    data, skip = select_data(page.data)
+    return [p.url for p in data] + page.pdfs, skip
 
 
 class DggsResolver(Resolver):
@@ -187,18 +211,20 @@ class DggsResolver(Resolver):
 
     def resolve(self, url: str):
         page = self._fetch(url)
-        urls, note = _candidates(page)
+        urls, skip = _candidates(page)
         has_data = any(u not in page.pdfs for u in urls)
 
         if not has_data and page.see_also and page.see_also != page.url:
             other = self._fetch(page.see_also)
-            other_urls, other_note = _candidates(other)
+            other_urls, other_skip = _candidates(other)
             urls += [u for u in other_urls if u not in urls]
-            note = note or (f"{page.see_also_reason} {other.url}: {other_note}" if other_note else None)
+            if not skip and other_skip:
+                skip = (other_skip[0], f"{page.see_also_reason} {other.url}: {other_skip[1]}")
 
         if not urls:
-            reason = note or "no data files or report PDFs on the publication page"
-            raise DggsNoFiles(f"{reason} ({page.url})")
+            status, reason = skip or (
+                "no_files", "no data files or report PDFs on the publication page")
+            raise DggsNoFiles(status, f"{reason} ({page.url})", page.url)
 
         for u in urls:
             yield FileCandidate(url=u, file_type=_extension_for(u), resolver=self.name)

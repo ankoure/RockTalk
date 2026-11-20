@@ -250,6 +250,12 @@ class Family:
     # must match. For ArcInfo, whose layers are always ARC/LAB/PAL, the file
     # name is what says which coverage holds the map units.
     container: re.Pattern | None = None
+    # Column of the unit table (and the polygons) naming the source map in a
+    # multi-map compilation (AK GeMS ``product_id``). A unit table spanning
+    # several maps reuses codes with different meanings across them, and
+    # map units join on (dataset, code) alone, so such a container is
+    # ingested without units (#157).
+    map_scope: str | None = None
 
     @property
     def unit_columns(self) -> tuple[str, ...]:
@@ -264,6 +270,11 @@ class Family:
 
 _MUP = named("mapunitpolys")
 _DMU = named("descriptionofmapunits")
+# Alaska DGGS's AK GeMS (#17): GeMS with snake_case table and column names
+# (map_unit_polys.map_unit, description_of_map_units.age_label, ...) plus
+# DGGS fields (product_id, distribution_policy, symbol_info).
+_AK_MUP = named("map_unit_polys")
+_AK_DMU = named("description_of_map_units")
 # UGS map-unit polygons; a date or datum suffix ('_20160607', '_NAD27'), but
 # not '_labels' / '_leaders' / '_overlays1' (annotation and overprints).
 _UGS_UNITS = named(r"geologicunits?(?:_(?:nad\d\d|\d{8}))?|geounits|glacialunits|geology_?polys?")
@@ -318,6 +329,32 @@ FAMILIES: tuple[Family, ...] = (
         description_source="gems_dmu",
         columns=_GEMS_DMU_COLUMNS,
         unit_column="MapUnit",
+    ),
+    # AK GeMS. DGGS publishes it next to the federal GeMS package, which
+    # the resolver prefers; it is ingested when it is the only package with
+    # the map (PIR 2025-5). The DMU has no plain Age column: age_label is
+    # the age text ('Albian[?]-Cenomanian'); age_oldest / age_youngest are
+    # its two ends. DDS 24, the AK GeMS multi-map repository, keys its DMU
+    # on (product_id, map_unit): see map_scope.
+    Family(
+        name="ak_gems",
+        requires=(_AK_MUP, _AK_DMU),
+        polygon=_AK_MUP,
+        unit_table=_AK_DMU,
+        description_source="gems_dmu",
+        columns={
+            "unit_code": "map_unit",
+            "name": "name",
+            "full_name": "full_name",
+            "age_text": "age_label",
+            "description": "description",
+            "hierarchy_key": "hierarchy_key",
+            "geomaterial": "geo_material",
+            "geomaterial_confidence": "geo_material_confidence",
+            "paragraph_style": "paragraph_style",
+        },
+        unit_column="map_unit",
+        map_scope="product_id",
     ),
     # NPS Geologic Resources Inventory: <park>glg polygons + <park>unit table.
     Family(

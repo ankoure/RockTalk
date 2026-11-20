@@ -953,6 +953,7 @@ class IngestResult:
     origin: object                  # FileReference row (or None for --local)
     root: Path
     sidecars: list = None           # sidecars.SidecarUnits found in `root`
+    note: str | None = None         # why an ingested dataset has no units
 
 
 def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
@@ -1023,6 +1024,18 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
     if features.empty:
         raise NoVectorSource(f"{sel.polygon_label()} has no non-empty geometries")
 
+    maps = compilation_maps(sel)
+    if len(maps) > 1:
+        # Codes mean different units in different maps (#157): neither the
+        # family's table nor a sidecar is joined, and '' (reviewed, none)
+        # keeps tag_unit_columns.py and later re-ingests from joining them.
+        note = (f"compilation of {len(maps)} maps ({sel.unit_table.label()}."
+                f"{fam.map_scope}): unit codes repeat across maps, not joined (#157)")
+        log.warning("%s", note)
+        return IngestResult(features=features, selection=sel, units=[],
+                            source_crs=_crs_label(crs), unit_column="",
+                            origin=sel.group.origin, root=root, sidecars=[], note=note)
+
     per_plate = [_plate_units(p, g, r)
                  for p, r, (g, _, _) in zip(sel.all_plates, plate_roots, plates)]
     units = (merge_plate_units([{**u, "plate": k} for k, us in enumerate(per_plate) for u in us])
@@ -1054,6 +1067,23 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
     return IngestResult(features=features, selection=sel, units=units,
                         source_crs=_crs_label(crs), unit_column=unit_column,
                         origin=sel.group.origin, root=root, sidecars=found)
+
+
+def compilation_maps(sel: Selection) -> set[str]:
+    """The source maps a family unit table spans (``Family.map_scope``);
+    empty when the family has no map scope or the table lacks the column."""
+    fam = sel.family
+    if not (fam and fam.map_scope and sel.unit_table is not None):
+        return set()
+    try:
+        df = read_dmu.read_table(sel.unit_table)
+    except Exception as e:
+        log.warning("cannot read %s for %s: %s", sel.unit_table.label(), fam.map_scope, e)
+        return set()
+    col = next((c for c in df.columns if str(c).lower() == fam.map_scope.lower()), None)
+    if col is None:
+        return set()
+    return {str(v).strip() for v in df[col].dropna() if str(v).strip()}
 
 
 # A fresh interpreter per child: forking a worker that holds a DB connection
@@ -1359,7 +1389,7 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
                 s3_feature_key=s3_key,
                 schema_family=fam.name if fam else None,
                 ingested_at=datetime.now(timezone.utc),
-                last_error=None,
+                last_error=res.note,
             )
             _write_unit_rows(conn, dataset_id, res)
         return True
@@ -1430,6 +1460,7 @@ def _print_local(res: IngestResult) -> None:
                                        default=0),
         } for sc in res.sidecars or []],
         "coverage": local_coverage(res),
+        "note": res.note,
     }, indent=2))
 
 
