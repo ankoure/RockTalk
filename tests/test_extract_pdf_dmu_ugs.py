@@ -302,3 +302,121 @@ def test_fill_names_from_the_unit_table():
     assert codes.name("Jk") == "Kayenta"            # the GIS name stands
     assert codes.name("Qes") is None
     assert codes.by_name("Alluvium", set()) == "Qa"
+
+
+TWO_COLS = X.CodeSet({"Qaf3": None, "Qafo": None, "Qal1": None,
+                      "IPobp": None, "Mmc": None, "Mgb": None})
+
+
+def _fill(text, x0, x1, size=8):
+    """The longest word-prefix of ``text`` that fits between x0 and x1."""
+    words, out = text.split(), ""
+    for w in words:
+        t = f"{out} {w}".strip()
+        if x0 + pymupdf.get_text_length(t, fontname="helv", fontsize=size) > x1:
+            break
+        out = t
+    return out
+
+
+def _two_box_columns(page):
+    """M-208-style explanation: surficial boxes at the left margin with text
+    running up to the bedrock boxes, whose text is set right of them."""
+    for i, (code, text) in enumerate([("Qal1", "Stream deposits (Holocene)"),
+                                      ("Qaf3", "Level 3 alluvial-fan deposits (Upper Pleistocene)"),
+                                      ("Qafo", "Older alluvial-fan deposits (Upper Pleistocene)")]):
+        y = 100 + 70 * i
+        _box(page, 20, y, [code], w=28, h=14)
+        page.insert_text((55, y + 9), _fill(text + " - " + BODY, 55, 455), fontsize=8,
+                         fontname="helv")
+        for k in range(1, 4):
+            page.insert_text((65, y + 9 + 10 * k), _fill(BODY + " " + BODY, 65, 455), fontsize=8,
+                             fontname="helv")
+    for i, (code, text) in enumerate([("PlObp", "Butterfield Peaks Formation (Middle Pennsylvanian)"),
+                                      ("Mmc", "Manning Canyon Shale (Upper Mississippian)"),
+                                      ("Mgb", "Great Blue Limestone (Upper Mississippian)")]):
+        y = 100 + 70 * i
+        _box(page, 477, y, [code.replace("PlObp", "Plobp")], w=28, h=14)
+        page.insert_text((513, y + 9), text + " - Interbedded limestone and sandstone,",
+                         fontsize=8, fontname="helv")
+        for k in range(1, 4):
+            page.insert_text((523, y + 9 + 10 * k), "thin to thick bedded, cliff forming, fossiliferous",
+                             fontsize=8, fontname="helv")
+
+
+def test_box_column_leaves_the_left_columns_text_alone(tmp_path):
+    doc = pymupdf.open(_sheet(tmp_path, _two_box_columns))
+    rows = X.read_rows(doc, X.GEOAGE_GLYPHS)
+    box_rows, boxes = X.extract_box_legend(doc, rows, TWO_COLS, allow_ocr=False)
+    got = {r.unit_code_norm: f"{r.name or ''} {r.description}".strip() for r in box_rows}
+    assert got["IPobp"].startswith("Butterfield Peaks Formation")
+    assert got["Mmc"].startswith("Manning Canyon Shale")
+    assert got["Qaf3"].startswith("Level 3 alluvial-fan")
+    # The bedrock boxes don't take the surficial units' text on their left.
+    assert all("Moderately" not in got[c] for c in ("IPobp", "Mmc", "Mgb"))
+
+
+def _hanging_indent(page):
+    """M-180-style column: a box, then "NAME (AGE) - text" at the box's
+    right edge with the entry's other lines indented 36 pt."""
+    for i, (code, head) in enumerate([("Tu", "UINTA FORMATION (EOCENE) - Light-gray mudstone and"),
+                                      ("Tg", "GREEN RIVER FORMATION (EOCENE) - Soft to moderately"),
+                                      ("Kf", "FRONTIER SANDSTONE (UPPER CRETACEOUS) - Upper part")]):
+        y = 100 + 60 * i
+        _box(page, 862, y, [code], w=36, h=24)
+        page.insert_text((902, y + 8), head, fontsize=8, fontname="helv")
+        for k, line in enumerate(["resistant, light-brown sandstone with interbeds of gray",
+                                  "shale; forms ledges and slopes; 40-120 m thick."], 1):
+            page.insert_text((938, y + 8 + 12 * k), line, fontsize=8, fontname="helv")
+
+
+def test_box_column_hanging_indent(tmp_path):
+    doc = pymupdf.open(_sheet(tmp_path, _hanging_indent))
+    rows = X.read_rows(doc, X.GEOAGE_GLYPHS)
+    box_rows, _ = X.extract_box_legend(doc, rows, X.CodeSet({"Tu": None, "Tg": None, "Kf": None}),
+                                       allow_ocr=False)
+    got = {r.unit_code_norm: r.description for r in box_rows}
+    assert set(got) == {"Tu", "Tg", "Kf"}
+    assert all(d.endswith("40-120 m thick.") for d in got.values()), got
+
+
+def test_score_prefers_the_document_that_describes_more():
+    def row(code, desc):
+        return X.UnitRow(code, code, None, None, desc, 1, [0, 0, 1, 1], 0.95, "box/exact", True)
+    sheet = [row(c, "Sandstone.") for c in "ABCDE"] + [row("F", "")]       # 6 rows, 5 described
+    booklet = [row(c, "Sandstone.") for c in "ABCDEF"]                     # 6 rows, 6 described
+    assert X._score({"matched": 6}, booklet) > X._score({"matched": 6}, sheet)
+    # Archetype C (no "matched" in the report): units with a description.
+    assert X._score({}, [X.UnitRow("Qa", "Qa", None, None, "Sand.", 1, [0, 0, 1, 1], 0.8,
+                                   "box", False)]) == (1, 0)
+
+
+def test_contents_line_does_not_open_the_dmu(tmp_path):
+    """M-242-style booklet: the contents lists "DESCRIPTION OF MAP UNITS"
+    with dot leaders before the report's long prose; the real DMU heading
+    comes after the References and runs to the end."""
+    doc = pymupdf.open()
+    toc = doc.new_page(width=612, height=792)
+    toc.insert_text((72, 80), "CONTENTS", fontsize=12, fontname="hebo")
+    toc.insert_text((72, 110), "DESCRIPTION OF MAP UNITS" + "." * 40 + "4", fontsize=10)
+    toc.insert_text((72, 125), "STRATIGRAPHY" + "." * 50 + "2", fontsize=10)
+    report = doc.new_page(width=612, height=792)
+    for i in range(14):        # prose paragraphs that segment into many "entries"
+        y = 80 + 48 * i
+        report.insert_text((72, y), f"Basin {i} history - The basin subsided during the Miocene as",
+                           fontsize=10, fontname="helv")
+        report.insert_text((72, y + 12), "faults on its margins grew and coarse fans prograded into it.",
+                           fontsize=10, fontname="helv")
+    report.insert_text((72, 760), "REFERENCES", fontsize=12, fontname="hebo")
+    dmu = doc.new_page(width=612, height=792)
+    dmu.insert_text((72, 60), "DESCRIPTION OF MAP UNITS", fontsize=12, fontname="hebo")
+    for i, (code, name) in enumerate([("Qafy", "Younger fan alluvium (Holocene)"),
+                                      ("Jk", "Kayenta Formation (Lower Jurassic)")]):
+        y = 100 + 50 * i
+        dmu.insert_text((36, y), code, fontsize=10, fontname="helv")
+        _bold_head(dmu, 72, y, name + " - ", BODY[:30])
+        dmu.insert_text((72, y + 12), BODY[30:], fontsize=10, fontname="helv")
+    out = tmp_path / "booklet.pdf"
+    doc.save(out)
+    rows, rep = X.extract_file(out, X.CodeSet({"Qafy": None, "Jk": None}), allow_ocr=False)
+    assert {r.unit_code_norm for r in rows if r.description} == {"Qafy", "Jk"}
