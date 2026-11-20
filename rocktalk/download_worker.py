@@ -50,6 +50,7 @@ from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
 import remote_zip
+import s3_cache
 from rocktalk.arcgis_export import (
     NotALayerUrl,
     export_layer_geojson,
@@ -403,6 +404,7 @@ def _handle_arcgis(engine, s3, bucket, row_id, url, page_id, attempts):
             storage_key = f"rocktalk/{page_id}/{checksum}/arcgis_layer.geojson"
             _upload(s3, bucket, storage_key, tmp.name)
             log.info("uploaded s3://%s/%s (%d features, %d bytes)", bucket, storage_key, n, size)
+        s3_cache.put_file(bucket, storage_key, tmp.name, sha256=checksum)
 
         with engine.begin() as conn:
             _mark_downloaded(
@@ -449,6 +451,8 @@ def process_one(engine, s3, bucket, publisher=None, url_regex=None, ngmdb_ids=No
                 storage_key = f"rocktalk/{page_id}/{checksum}/{basename}"
                 _upload(s3, bucket, storage_key, path)
                 log.info("uploaded s3://%s/%s (%d bytes)", bucket, storage_key, size)
+            # The ingest that follows reads it from the cache, not back from S3.
+            s3_cache.put_file(bucket, storage_key, path, sha256=checksum)
             with engine.begin() as conn:
                 _mark_downloaded(
                     conn, row_id,

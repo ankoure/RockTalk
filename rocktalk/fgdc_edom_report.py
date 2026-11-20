@@ -32,6 +32,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import detect_schema
+import s3_cache
 import sidecars
 
 
@@ -183,4 +184,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    with s3_cache.exit_on_cap():
+        main()

@@ -78,6 +78,7 @@ from xml.etree import ElementTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import s3_cache  # noqa: E402
 from unit_codes import fold_unit_code, normalize_unit_code, parse_unit_code  # noqa: E402
 
 log = logging.getLogger("csd_units")
@@ -1227,8 +1228,7 @@ def load_datasets(conn, dataset_ids: list[str] | None = None) -> list[dict]:
 
 def feature_codes(s3, bucket: str, s3_key: str, unit_column: str, workdir: Path) -> list[str]:
     import pandas as pd
-    local = workdir / "features.parquet"
-    s3.download_file(bucket, s3_key, str(local))
+    local = s3_cache.download_file(s3, bucket, s3_key, workdir / "features.parquet")
     attrs = pd.read_parquet(local, columns=["attrs"])["attrs"]
     out: dict[str, None] = {}
     for a in attrs:
@@ -1329,7 +1329,7 @@ def run_dataset(engine, s3, bucket: str, d: dict, *, dry_run: bool, allow_ocr: b
                     continue
                 local = (cache or work) / Path(f["storage_key"]).name
                 if not local.exists():
-                    s3.download_file(bucket, f["storage_key"], str(local))
+                    s3_cache.download_file(s3, bucket, f["storage_key"], local)
                 ocr_able = local.suffix.lower() in IMAGE_EXTS | {".pdf"}
                 if not ocr_pass and needs_ocr(local):
                     tried.append({"file": name, "status": "needs_ocr"})
@@ -1420,4 +1420,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    with s3_cache.exit_on_cap():
+        sys.exit(main())
