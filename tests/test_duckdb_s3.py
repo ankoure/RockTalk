@@ -1,5 +1,5 @@
-"""DuckDB S3 credentials from AWS_PROFILE (#91): duckdb_s3.configure_s3 and
-tag_unit_columns' exit status when every parquet read fails."""
+"""DuckDB S3 credentials from AWS_PROFILE (#91): duckdb_s3.configure_s3 (the
+API's), and tag_unit_columns' exit status when every parquet read fails."""
 
 from types import SimpleNamespace
 
@@ -86,7 +86,8 @@ def tag_env(tmp_path, monkeypatch):
     monkeypatch.setenv("CONNECTION_STRING", url)
     monkeypatch.setenv("BUCKET_NAME", "bucket")
     monkeypatch.setattr("sys.argv", ["tag_unit_columns.py"])
-    monkeypatch.setattr(tag_unit_columns, "configure_s3", lambda con, **kw: None)
+    # No S3: the parquet's "local copy" is its key; _column_stats is faked too.
+    monkeypatch.setattr(tag_unit_columns, "_local_parquet", lambda bucket, key, workdir: key)
 
 
 def test_tag_exits_nonzero_when_every_read_fails(tag_env, monkeypatch):
