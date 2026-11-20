@@ -389,3 +389,34 @@ def test_score_prefers_the_document_that_describes_more():
     # Archetype C (no "matched" in the report): units with a description.
     assert X._score({}, [X.UnitRow("Qa", "Qa", None, None, "Sand.", 1, [0, 0, 1, 1], 0.8,
                                    "box", False)]) == (1, 0)
+
+
+def test_contents_line_does_not_open_the_dmu(tmp_path):
+    """M-242-style booklet: the contents lists "DESCRIPTION OF MAP UNITS"
+    with dot leaders before the report's long prose; the real DMU heading
+    comes after the References and runs to the end."""
+    doc = pymupdf.open()
+    toc = doc.new_page(width=612, height=792)
+    toc.insert_text((72, 80), "CONTENTS", fontsize=12, fontname="hebo")
+    toc.insert_text((72, 110), "DESCRIPTION OF MAP UNITS" + "." * 40 + "4", fontsize=10)
+    toc.insert_text((72, 125), "STRATIGRAPHY" + "." * 50 + "2", fontsize=10)
+    report = doc.new_page(width=612, height=792)
+    for i in range(14):        # prose paragraphs that segment into many "entries"
+        y = 80 + 48 * i
+        report.insert_text((72, y), f"Basin {i} history - The basin subsided during the Miocene as",
+                           fontsize=10, fontname="helv")
+        report.insert_text((72, y + 12), "faults on its margins grew and coarse fans prograded into it.",
+                           fontsize=10, fontname="helv")
+    report.insert_text((72, 760), "REFERENCES", fontsize=12, fontname="hebo")
+    dmu = doc.new_page(width=612, height=792)
+    dmu.insert_text((72, 60), "DESCRIPTION OF MAP UNITS", fontsize=12, fontname="hebo")
+    for i, (code, name) in enumerate([("Qafy", "Younger fan alluvium (Holocene)"),
+                                      ("Jk", "Kayenta Formation (Lower Jurassic)")]):
+        y = 100 + 50 * i
+        dmu.insert_text((36, y), code, fontsize=10, fontname="helv")
+        _bold_head(dmu, 72, y, name + " - ", BODY[:30])
+        dmu.insert_text((72, y + 12), BODY[30:], fontsize=10, fontname="helv")
+    out = tmp_path / "booklet.pdf"
+    doc.save(out)
+    rows, rep = X.extract_file(out, X.CodeSet({"Qafy": None, "Jk": None}), allow_ocr=False)
+    assert {r.unit_code_norm for r in rows if r.description} == {"Qafy", "Jk"}
