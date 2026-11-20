@@ -18,9 +18,16 @@ Choosing a column (#114), see choose_unit_column():
    for most features, more than one value, and for code columns, mostly
    short codes ('Qal', 'TRc') rather than numbers (fill-pattern ids) or
    names. LABEL and FORMATION must also repeat across features.
-2. The qualifying column in the best tier wins: the map-unit column, then
-   symbol / code columns, then 'Unit' / label columns, then unit names.
-3. It is tagged only if no other qualifying column has more distinct codes;
+2. If the dataset already has unit descriptions found outside its GIS data
+   (DOC_SOURCES: a PDF or Word description of map units, #6), the column
+   whose codes they document wins, whatever its name: it must hold at least
+   MIN_DOC_MATCHES documented codes, and they must be at least MIN_DOC_SHARE
+   of its codes. This is how the ingester already picks a column for sidecar
+   descriptions.
+3. Otherwise the qualifying column in the best tier wins: the map-unit
+   column, then symbol / code columns, then 'Unit' / label columns, then
+   unit names.
+4. It is tagged only if no other qualifying column has more distinct codes;
    otherwise the dataset is left for --review.
 
 Pass 1 (auto): tag every dataset with a clear winner.
@@ -97,13 +104,29 @@ COLUMN_TIERS: tuple[tuple[str, ...], ...] = (
         "areal_geol", "areal_geog",     # KGS/DASC historical county geology
         # Nebraska CSD quadrangle shapefiles
         "surfgeol", "surf_geol", "surf_geo", "surfunit", "geolunit", "map_units",
+        "form_symbo",                   # SDGS shapefiles (Formation_Symbol cut to 10)
+        "ugs_sym",                      # UGS geologic-hazard maps
+        "map_unit_24k", "map_unit_100k", "map_unit_int",  # Washington DNR surface geology
+        "ptype24k",                     # USGS Arizona/New Mexico 24k quads
+        "unit_abbrev",                  # USGS Alaska quadrangles
+        "mapunitlabel",                 # USGS GeMS-like park geodatabases
+        "geounit",                      # USGS surficial deposits of the eastern US
+        "ulabel",                       # GSA Mojave e00 coverages
+        "qgeocode",                     # MGS statewide Quaternary map (MGSCODE is a number)
     ),
     # Generic columns that hold codes in most layers but not all.
-    ("unit", "label", "formation"),
+    (
+        "unit", "label",
+        "maplabel", "map_label",        # MGS county atlases (their 'Formation' holds names)
+        "cadtext",                      # Colorado GS (CAD annotation text)
+        "formation",
+        "descriptio", "descripton",     # Colorado GS / USGS: codes under a cut-off 'description'
+    ),
     # Unit names, for layers with no code column.
     (
         "unitname", "geology", "mapunits",
         "aq_system",                    # Indiana DNR aquifer systems (named, never coded)
+        "aq_systems", "aq_sytems", "aquifer_sy",  # ... as some counties spell it
     ),
 )
 
@@ -112,8 +135,9 @@ COLUMN_RANK: dict[str, tuple[int, int]] = {
 }
 
 # LABEL is also a cartographic label and FORMATION a formation name, so they
-# count only when their values are codes that repeat across features.
-LOOSE_COLUMNS = frozenset({"label", "formation"})
+# count only when their values are codes that repeat across features. The
+# same goes for the other generic names in the 'Unit' tier.
+LOOSE_COLUMNS = frozenset(COLUMN_TIERS[UNIT_TIER]) - {"unit"}
 
 CANDIDATES_CI = frozenset(COLUMN_RANK)
 
@@ -123,6 +147,17 @@ MIN_FILLED_SHARE = 0.5
 MIN_CODE_SHARE = 0.5
 # Longest value still read as a unit code ('Qap1nc3', 'Qal/Tb').
 MAX_CODE_LEN = 12
+
+# map_unit sources that count as documented codes. The ingester's own rows
+# (attribute, gems_dmu, lookup_table, fgdc_metadata) are left out: it has
+# already chosen a column from them, and an MGS texture lookup table
+# describes Textural_m, not the map units.
+DOC_SOURCES = ("pdf_text", "pdf_ocr", "doc_text", "llm_extracted", "manual")
+
+# A column chosen by the dataset's unit descriptions must hold at least this
+# many documented codes, and they must be at least this share of its codes.
+MIN_DOC_MATCHES = 3
+MIN_DOC_SHARE = 0.5
 
 # Features read per dataset to choose a column; tagging reads them all.
 SAMPLE_ROWS = 20_000
@@ -174,6 +209,32 @@ class ColumnStats:
 
     def samples(self, n: int = 5) -> list[str]:
         return [v for v, _ in self.counts.most_common(n)]
+
+    def documented(self, doc: "DocCodes | None") -> int:
+        """Distinct code values that ``doc`` describes, matched the way
+        unit_join_coverage matches them: exact normalised code, then folded.
+        Numbers don't count: '1'..'6' match too many columns by chance."""
+        if not doc:
+            return 0
+        n = 0
+        for v in self.counts:
+            if not looks_like_code(v):
+                continue
+            u = parse_unit_code(v)
+            if u is not None and (u.norm in doc.norms or u.fold in doc.folds):
+                n += 1
+        return n
+
+
+@dataclass(frozen=True)
+class DocCodes:
+    """The unit codes a dataset's map_unit rows describe."""
+
+    norms: frozenset[str]
+    folds: frozenset[str]
+
+    def __bool__(self) -> bool:
+        return bool(self.norms)
 
 
 def _value(v) -> str | None:
@@ -240,8 +301,49 @@ def _match_candidates(keys) -> list[str]:
                   key=lambda k: COLUMN_RANK[k.lower()])
 
 
-def choose_unit_column(stats: dict[str, ColumnStats]) -> Choice:
-    """Pick the unit column from a dataset's column stats (see module doc)."""
+def _documented_choice(stats: dict[str, ColumnStats], doc: DocCodes | None) -> Choice | None:
+    """The column the dataset's unit descriptions document, if one stands
+    out (module doc, step 2); None to fall back to the candidate tiers."""
+    if not doc:
+        return None
+    counts, supported = {}, set()
+    for k, s in stats.items():
+        if _HOUSEKEEPING.match(k) or s.filled < MIN_FILLED_SHARE * s.rows:
+            continue
+        n = s.documented(doc)
+        if n >= MIN_DOC_MATCHES:
+            counts[k] = n
+            if n >= MIN_DOC_SHARE * s.codes:
+                supported.add(k)
+    if not supported:
+        return None
+    # Once one key passes MIN_DOC_SHARE, a qualifying candidate column competes
+    # without it: MGS Redwood's MAPLABEL (9 of 19 documented) holds the same
+    # codes as MapLabel_1 (9 of 18) plus one undocumented code.
+    hits = {k: n for k, n in counts.items()
+            if k in supported or (k.lower() in CANDIDATES_CI and rejection(stats[k]) is None)}
+    top = max(hits.values())
+    # Equal matches: a candidate column beats a key that isn't one (PTYPE24K
+    # over the font-encoded GEOFNT24K), then the tier order.
+    tied = sorted((k for k, n in hits.items() if n == top),
+                  key=lambda k: COLUMN_RANK.get(k.lower(), (len(COLUMN_TIERS), 0)))
+    ranked = sorted(hits, key=lambda k: -hits[k])
+    if len(tied) > 1 and tied[0].lower() not in CANDIDATES_CI:
+        return Choice("ambiguous", candidates=ranked,
+                      reason=f"{' and '.join(tied)} hold the same {top} documented codes")
+    best = tied[0]
+    return Choice("auto", best, ranked,
+                  f"{best}: {top} of its {stats[best].codes} codes have map_unit rows"
+                  + (f" ({', '.join(f'{k} {hits[k]}' for k in ranked if k != best)})"
+                     if len(ranked) > 1 else ""))
+
+
+def choose_unit_column(stats: dict[str, ColumnStats], doc: DocCodes | None = None) -> Choice:
+    """Pick the unit column from a dataset's column stats and the codes its
+    map_unit rows describe (see module doc)."""
+    documented = _documented_choice(stats, doc)
+    if documented is not None:
+        return documented
     cands = _match_candidates(stats)
     if not cands:
         return Choice("none", reason="no candidate column")
@@ -277,6 +379,27 @@ def _column_stats(con, url: str) -> dict[str, ColumnStats]:
         [url],
     ).fetchall()
     return column_stats(b for (b,) in rows)
+
+
+def _documented_codes(engine, dataset_ids) -> dict[str, DocCodes]:
+    """Each dataset's described unit codes (map_unit rows from DOC_SOURCES)."""
+    if not dataset_ids:
+        return {}
+    from sqlalchemy import bindparam
+    q = text("""
+        SELECT CAST(dataset_id AS TEXT), unit_code_norm, unit_code_fold
+          FROM map_unit
+         WHERE CAST(dataset_id AS TEXT) IN :ids AND unit_code_norm IS NOT NULL
+           AND description_source IN :sources
+    """).bindparams(bindparam("ids", expanding=True), bindparam("sources", expanding=True))
+    norms: dict[str, set] = {}
+    folds: dict[str, set] = {}
+    with engine.connect() as c:
+        for did, norm, fold in c.execute(q, {"ids": [str(i) for i in dataset_ids],
+                                             "sources": list(DOC_SOURCES)}):
+            norms.setdefault(did, set()).add(norm)
+            folds.setdefault(did, set()).add(fold or norm.lower())
+    return {d: DocCodes(frozenset(n), frozenset(folds[d])) for d, n in norms.items()}
 
 
 def _set_unit_column(engine, con, url, dataset_id, column):
@@ -351,14 +474,16 @@ def write_csv(path: str, results: list[tuple[dict, Choice]]) -> None:
 # ---------------------------------------------------------------------------
 
 def _review(engine, con, items) -> None:
-    for r, url, stats, choice in items:
+    for r, url, stats, choice, doc in items:
         print("\n---")
         print(f"dataset={r['id']}  publisher={r.get('publisher')!r}  title={r['title']!r}")
         print(f"  {choice.outcome}: {choice.reason}")
         for i, k in enumerate(choice.candidates):
             s = stats[k]
             print(f"  [{i}] {k}  filled={s.filled}/{s.rows} distinct={s.distinct} "
-                  f"codes={s.code_share:.0%}  samples={s.samples()}")
+                  f"codes={s.code_share:.0%}"
+                  + (f" documented={s.documented(doc)}/{len(doc.norms)}" if doc else "")
+                  + f"  samples={s.samples()}")
         print("  [s] skip  [n] none")
         pick = input("pick: ").strip().lower()
         if pick in ("s", ""):
@@ -412,6 +537,7 @@ def main(argv=None):
         rows = [dict(r) for r in c.execute(
             query, {"ids": args.dataset} if args.dataset else {}).mappings()]
     log.info("datasets with no unit column: %d", len(rows))
+    docs = _documented_codes(engine, [r["id"] for r in rows])
 
     def read(r):
         url = _s3_url(bucket, r["s3_feature_key"])
@@ -431,12 +557,13 @@ def main(argv=None):
             results.append((r, Choice("failed", reason="parquet read failed")))
             continue
         r["keys"] = list(stats)
-        choice = choose_unit_column(stats)
+        doc = docs.get(str(r["id"]))
+        choice = choose_unit_column(stats, doc)
         results.append((r, choice))
         if choice.outcome == "auto" and not args.dry_run:
             _set_unit_column(engine, con, url, r["id"], choice.column)
         elif choice.outcome in ("ambiguous", "rejected"):
-            left.append((r, url, stats, choice))
+            left.append((r, url, stats, choice, doc))
 
     failed = sum(1 for _, ch in results if ch.outcome == "failed")
     print(format_summary(results))
