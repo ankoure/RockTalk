@@ -3572,13 +3572,15 @@ def _desc_words(text: str | None) -> list[str]:
 
 
 def _same_text(a: str | None, b: str | None, n: int = 8) -> bool:
-    """One description starts the other, or is inside it (the box pass may
-    keep a head or a later paragraph the text pass cut)."""
+    """The two descriptions start alike: one's first words are near the
+    start of the other (one pass may keep a short head the other cut).
+    Not anywhere inside it: a box entry that ran on over a whole column
+    (UGS M-189) would match every unit."""
     wa, wb = _desc_words(a), _desc_words(b)
     if not wa or not wb:
         return False
     ka, kb = " ".join(wa[:n]), " ".join(wb[:n])
-    return ka in " ".join(wb) or kb in " ".join(wa)
+    return ka in " ".join(wb[:2 * n]) or kb in " ".join(wa[:2 * n])
 
 
 def _contradicted(box_rows: list[UnitRow], text_rows: list[UnitRow]) -> bool:
