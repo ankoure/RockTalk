@@ -1,0 +1,75 @@
+#!/bin/bash
+# Run one batch job (rocktalk/batch_run.py) on the runner, as user rocktalk,
+# in the systemd unit start-job.sh made:
+#
+# 1. Write .env (mode 600) from Parameter Store: /rocktalk-batch/settings and
+#    the connection string. There's no AWS_PROFILE: the instance role reads S3.
+# 2. Point review/ at the runner's shared state folder, so run logs carry over
+#    between jobs (extract_pdf_dmu.py --all resumes).
+# 3. uv sync, then run the job's argv from job.json, as an array, never
+#    through the shell.
+# 4. Keep log.txt, status.json and review.tar.gz (the review/ files the job
+#    wrote) in s3://BUCKET/batch/jobs/JOB_ID/, the log every 30 seconds.
+#
+#   run-job.sh JOB_ID BUCKET
+set -uo pipefail
+
+job=$1 bucket=$2
+dir=/srv/rocktalk/jobs/$job
+src=$dir/src
+log=$dir/log.txt
+prefix=s3://$bucket/batch/jobs/$job
+started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+touch "$dir/started"
+
+put() { aws s3 cp --only-show-errors "$1" "$prefix/$2"; }
+status() {  # state, exit code (or null)
+  printf '{"state": "%s", "exit_code": %s, "started_at": "%s", "finished_at": "%s"}\n' \
+    "$1" "$2" "$started" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$dir/status.json"
+  put "$dir/status.json" status.json
+}
+finish() {  # exit code
+  kill "$uploader" 2>/dev/null
+  rm -f "$src/.env"
+  (cd "$src" && find -L review -type f -newer "$dir/started" -print0 2>/dev/null \
+    | tar --null -czf "$dir/review.tar.gz" --files-from=- 2>/dev/null) \
+    && put "$dir/review.tar.gz" review.tar.gz
+  echo "== exit $1 at $(date -u +%H:%M:%SZ)" >> "$log"
+  put "$log" log.txt
+  status "done" "$1"
+  exit "$1"
+}
+
+exec >> "$log" 2>&1
+echo "== job $job on $(hostname) at $started"
+status running null
+( while sleep 30; do put "$log" log.txt; done ) &
+uploader=$!
+
+umask 077
+if ! {
+  aws ssm get-parameter --name /rocktalk-batch/settings --query Parameter.Value --output text
+  printf 'CONNECTION_STRING=%s\n' "$(aws ssm get-parameter --name /rocktalk-batch/connection-string \
+    --with-decryption --query Parameter.Value --output text)"
+} > "$src/.env"; then
+  echo "could not read /rocktalk-batch/* from Parameter Store (docs/deploy.md, \"Batch runner\")"
+  finish 3
+fi
+umask 022
+
+rm -rf "$src/review"
+ln -s /srv/rocktalk/state/review "$src/review"
+
+cd "$src" || finish 3
+uv sync --frozen --group ocr || finish 4
+
+mapfile -d '' argv < <(python3 -c '
+import json, sys
+job = json.load(open(sys.argv[1]))
+sys.stdout.write("\0".join(job["argv"]) + "\0")' "$dir/job.json")
+cwd=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("cwd") or ".")' "$dir/job.json")
+cd "$src/$cwd" || finish 3
+echo "== in $cwd: ${argv[*]}"
+
+uv run --frozen --group ocr --env-file "$src/.env" -- "${argv[@]}"
+finish $?
