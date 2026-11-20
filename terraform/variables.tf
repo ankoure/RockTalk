@@ -119,3 +119,9 @@ variable "cost_anomaly_threshold_usd" {
   default     = "5"
   description = "Smallest dollar impact of a cost anomaly that sends an alert: about four days of normal spend."
 }
+
+variable "s3_egress_daily_alert_gb" {
+  type        = string
+  default     = "25"
+  description = "Alert when the data bucket sends more than this many GB to the internet in one UTC day (cost_monitoring.tf). 25 GB is about $2.25."
+}

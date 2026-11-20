@@ -204,6 +204,7 @@ account's bill:
 
 - **Budget** `rocktalk-monthly`: $50 a month (`monthly_cost_budget_usd`). It alerts when actual spend passes 80% of that, and when AWS forecasts the month going over.
 - **Anomaly detection** `rocktalk-cost-anomaly`: it alerts when AWS sees unusual spend with an impact of $5 or more (`cost_anomaly_threshold_usd`), usually within a day.
+- **Budget** `rocktalk-s3-egress-daily`: it alerts when the data bucket sends more than 25 GB to the internet in one UTC day (`s3_egress_daily_alert_gb`, about $2.25). That traffic is mostly pipeline scripts on a workstation: every object they read from the bucket is internet egress at $0.09/GB. Re-reads without a cache made it 174 GB on 2026-11-18 and 552 GB on 11-19 (about $60), unseen because the bucket wasn't tagged yet. Budgets refresh a few times a day, so the alert comes hours after the fact.
 
 Both publish to the SNS topic `rocktalk-cost-alerts`, which emails
 `cost_alert_email`. Nothing is delivered until the confirmation email AWS
@@ -217,13 +218,16 @@ aws sns publish --profile admin --subject "RockTalk cost alert test" --message t
 To see the spend:
 
 ```sh
-uv run python rocktalk/cost_report.py              # the last 3 months
-uv run python rocktalk/cost_report.py --months 12
+uv run python rocktalk/cost_report.py              # the last 3 months, 14 days of egress
+uv run python rocktalk/cost_report.py --months 12 --egress-days 30
 ```
 
-It prints the tagged spend per month and this month's by service, the
-budget's state and its forecast for the month, and whether the data bucket
-is tagged. Each run makes one Cost Explorer call, which AWS bills at $0.01.
+It prints the tagged spend per month and this month's by service, S3 data
+transfer to the internet per day, the budget's state and its forecast for the
+month, and whether the data bucket is tagged. The egress table is split by
+the project tag instead of filtered on it, so an untagged bucket's egress
+still shows. Each run makes two Cost Explorer calls, which AWS bills at $0.01
+each; `--egress-days 0` skips the second.
 
 What the tag counts:
 
