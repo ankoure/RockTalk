@@ -1232,6 +1232,18 @@ def test_write_map_units_replaces_pdf_rows_and_keeps_best_per_code():
     assert inserts["dg"]["descr"] is None
 
 
+def test_write_map_units_drops_nul_bytes():
+    # A PDF text layer with NUL in it failed the insert (PostgreSQL text).
+    conn = _RecordingConn()
+    row = X.UnitRow("Qa\x00l", "Qal", "Allu\x00vium", "Hol\x00ocene", "Sand\x00 and gravel.", 1,
+                    [0, 0, 1, 1], 0.9, "box", False)
+    assert X.write_map_units(conn, "ds-1", "fr-1", [row]) == 1
+    ins = [p for sql, p in conn.calls if "INSERT INTO map_unit" in sql][0]
+    assert (ins["raw"], ins["name"], ins["age"], ins["descr"]) == (
+        "Qal", "Alluvium", "Holocene", "Sand and gravel.")
+    assert not any("\x00" in v for v in ins.values() if isinstance(v, str))
+
+
 # --------------------------------------------------------------------------
 # NBMG pamphlets (#35): two columns, bold "code name (age)" heads
 # --------------------------------------------------------------------------
