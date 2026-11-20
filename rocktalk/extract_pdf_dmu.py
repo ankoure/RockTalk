@@ -2263,6 +2263,14 @@ def _table_header(r: Row, rows: list[Row]) -> bool:
     return len(cells) >= 2
 
 
+# Dot leaders: a table-of-contents line ("DESCRIPTION OF MAP UNITS.......61"),
+# not the heading. UGS M-242's contents line opens a "section" over the whole
+# report, which holds more paragraphs than the DMU itself. A contents line
+# still ends a section: a map sheet's DMU, then the pamphlet's contents
+# ("References cited .....", USGS I-2627).
+_TOC_LEADER_RE = re.compile(r"\.{4,}|(?:\.\s){4,}|…{2,}")
+
+
 def _end_heading(r: Row, rows: list[Row]) -> bool:
     """A References heading: capitalised and short, not a line of prose that
     starts with the word ("references cited therein", UGS M-254), nor a
@@ -2290,7 +2298,8 @@ def _gate_to_dmu(entries: list[Entry], rows: list[Row], npages: int,
     if npages <= 1:
         return entries
     starts = [i for i, r in enumerate(rows) if DMU_HEADING_RE.match(r.text.strip())
-              and r.text.strip().upper().startswith("DESCRIPTION")]
+              and r.text.strip().upper().startswith("DESCRIPTION")
+              and not _TOC_LEADER_RE.search(r.text)]
     if not starts:
         return [] if required and npages > MAX_PAGES_C_WITHOUT_DMU_HEADING else entries
     order = {id(r): i for i, r in enumerate(rows)}
@@ -3225,8 +3234,14 @@ def _legend_side_x0(col: list[LegendBox], starts: list[float], side_rows: list[R
     return best if support >= max(2, 0.4 * len(col)) else None
 
 
-def _column_units(col: list[LegendBox], rows: list[Row]) -> list[dict]:
-    """One dict per box: code, name, description, age, page and bbox."""
+def _column_units(col: list[LegendBox], rows: list[Row],
+                  others: list[list[LegendBox]] = ()) -> list[dict]:
+    """One dict per box: code, name, description, age, page and bbox.
+
+    ``others``: the page's other box columns. Text set between another
+    column's boxes and this column's is that column's (UGS M-208: the
+    surficial units' descriptions run up to the bedrock column's boxes), not
+    a left-hand text column of this one."""
     pno = col[0].page
     label_ids = {id(r) for b in col for r in b.label_rows}
     page_rows = [r for r in rows if r.page == pno and id(r) not in label_ids]
@@ -3288,6 +3303,14 @@ def _column_units(col: list[LegendBox], rows: list[Row]) -> list[dict]:
     below = [r for r in crossing if below_mode and r in prose]
     side = [r for r in page_rows if id(r) not in named and r not in crossing
             and id(r) not in inline_ids and (r.x1 <= cx0 + 1 or r.x0 >= cx1 - 1)]
+    left_cols = [o for o in others if o and o[0].page == pno and max(b.x1 for b in o) <= cx0]
+    if left_cols:
+        def theirs(r: Row) -> bool:
+            return r.x1 <= cx0 + 1 and any(
+                max(b.x1 for b in o) <= r.x0 + size
+                and min(b.y0 for b in o) - 3 * size <= r.cy <= max(b.y1 for b in o) + 30 * size
+                for o in left_cols)
+        side = [r for r in side if not theirs(r)]
     lx0 = _legend_side_x0(col, starts, side, size, left=True)
     rx0 = _legend_side_x0(col, starts, side, size, left=False)
     log.debug("box column p%d x=%.0f-%.0f (%d boxes): text columns left=%s right=%s below=%s",
@@ -3306,6 +3329,18 @@ def _column_units(col: list[LegendBox], rows: list[Row]) -> list[dict]:
     flush = sum(1 for r in span if abs(indent(r)) <= 1.5 * max(size, r.size))
     indented = sum(1 for r in span if 1.5 * max(size, r.size) < indent(r) <= 3 * max(size, r.size))
     paragraph_indents = rx0 is not None and indented <= 0.25 * flush
+    # A hanging-indent column (UGS M-180 Dutch John: "NAME (AGE) - text" at
+    # the column's edge, its other lines 36 pt in). The indented lines are
+    # read, but each belongs to the flush head above it, never to the box it
+    # happens to sit beside: a box centred on its head would take the
+    # previous entry's last line.
+    hung_n = sum(1 for r in span if 1.5 * max(size, r.size) < indent(r) <= 6 * max(size, r.size))
+    hanging = rx0 is not None and flush > 0 and hung_n > 0.25 * flush
+
+    def _hung(r: Row) -> bool:
+        d, s = indent(r), max(size, r.size)
+        return (hanging and 1.5 * s < d <= 6 * s and bool(re.search(r"[a-z]{3}", r.text))
+                and not DMU_HEADING_RE.match(r.text.strip()))
 
     def in_col(r: Row, x0: float | None, left: bool) -> bool:
         if x0 is None:
@@ -3313,7 +3348,7 @@ def _column_units(col: list[LegendBox], rows: list[Row]) -> list[dict]:
         d, s = r.x0 - x0, max(size, r.size)
         indented = (not left and paragraph_indents and 0 < d <= 3 * s
                     and re.search(r"[a-z]{3}", r.text) and not DMU_HEADING_RE.match(r.text.strip()))
-        if abs(d) > 1.5 * s and not indented:
+        if abs(d) > 1.5 * s and not indented and not (not left and _hung(r)):
             return False
         return r.x1 <= cx0 + 1 if left else r.x0 >= cx1 - 1
 
@@ -3334,10 +3369,18 @@ def _column_units(col: list[LegendBox], rows: list[Row]) -> list[dict]:
 
     assigned: dict[int, dict[str, list[Row]]] = defaultdict(
         lambda: {"left": [], "right": [], "below": []})
+    heads = sorted((r for r in side if rx0 is not None and r.x0 >= cx1 - 1
+                    and abs(indent(r)) <= 1.5 * max(size, r.size)), key=lambda r: r.y0)
+
+    def head_owner(r: Row) -> int | None:
+        """Owner of a hung line: that of the nearest flush head above it."""
+        above = [h for h in heads if h.y0 < r.y0 and r.y0 - h.y0 <= 40 * max(size, r.size)]
+        return owner(max(above, key=lambda h: h.y0)) if above else None
+
     for r in side:
         for which, x0 in (("left", lx0), ("right", rx0)):
             if in_col(r, x0, which == "left"):
-                i = owner(r)
+                i = head_owner(r) if which == "right" and _hung(r) else owner(r)
                 if i is not None:
                     assigned[i][which].append(r)
     for r in below:
@@ -3518,13 +3561,13 @@ def extract_box_legend(doc: pymupdf.Document, rows: list[Row],
     boxes = [b for c in columns for b in c]
     out: list[UnitRow] = []
     for col in columns:
-        units = _column_units(col, rows)
+        units = _column_units(col, rows, [c for c in columns if c is not col])
         col_source = source
         # Only the box labels are text (Elburn-SG): OCR the legend region.
         if allow_ocr and source == "pdf_text" and not any(u["description"] or u["name"] for u in units):
             ocr_rows = _ocr_legend_rows(doc, col, rows, {**GEOAGE_GLYPHS, **(glyph_map or {})})
             if ocr_rows:
-                units = _column_units(col, rows + ocr_rows)
+                units = _column_units(col, rows + ocr_rows, [c for c in columns if c is not col])
                 col_source = "pdf_ocr"
         for u in units:
             if not (u["name"] or u["description"]):
@@ -4192,12 +4235,16 @@ def _connect():
     return create_engine(connection), s3, bucket
 
 
-def _score(report: dict, rows: list[UnitRow]) -> int:
-    """How much of the DMU a document gave: codes matched (B), or units found
-    with a description (C). A map sheet's box legend can name as many units
+def _score(report: dict, rows: list[UnitRow]) -> tuple[int, int]:
+    """How much of the DMU a document gave: units found with a description,
+    then (B) codes matched. A map sheet's box legend can name as many units
     as the pamphlet describes (NBMG OF 2013-06: 31 each, 9 described on the
-    plate), and the description is what is wanted."""
-    return report.get("matched", sum(1 for r in rows if r.unit_code_norm and r.description))
+    plate), and the description is what is wanted; in B a name-only box row
+    matches a code without describing it (UGS M-180: 37 rows, 36 described,
+    against the booklet's 37 described)."""
+    described = len({r.unit_code_norm for r in rows
+                     if r.unit_code_norm and r.description and (r.verified or "matched" not in report)})
+    return described, report.get("matched", 0)
 
 
 def run_dataset(dataset_id: str, *, review_csv: Path, allow_ocr: bool = True, llm=None,
