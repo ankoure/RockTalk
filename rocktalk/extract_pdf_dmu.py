@@ -3380,6 +3380,11 @@ def write_review_queue(rows: list[UnitRow], path: Path, *, context: dict) -> int
 PDF_SOURCES = ("pdf_text", "pdf_ocr")
 
 
+def _db_text(v):
+    """PostgreSQL text can't hold NUL, which some PDF text layers carry."""
+    return v.replace("\x00", "") if isinstance(v, str) else v
+
+
 def write_map_units(conn, dataset_id, filereference_id, rows: list[UnitRow],
                     member: str | None = None) -> int:
     """Replace the dataset's PDF-extracted map_unit rows (#3) with ``rows``;
@@ -3417,7 +3422,7 @@ def write_map_units(conn, dataset_id, filereference_id, rows: list[UnitRow],
                    source_locator = EXCLUDED.source_locator,
                    extraction_confidence = EXCLUDED.extraction_confidence,
                    updated_at = NOW()
-        """), {
+        """), {k: _db_text(v) for k, v in {
             "dataset_id": dataset_id, "raw": r.unit_code_raw or r.unit_code_norm,
             "norm": r.unit_code_norm, "fold": fold_unit_code(r.unit_code_norm), "name": r.name, "age": r.age_text,
             "descr": r.description or None, "src": r.description_source, "frid": filereference_id,
@@ -3426,7 +3431,7 @@ def write_map_units(conn, dataset_id, filereference_id, rows: list[UnitRow],
                                "page": r.page, "bbox": r.bbox, "match_method": r.match_method,
                                "verified": r.verified}),
             "conf": r.extraction_confidence,
-        })
+        }.items()})
         n += 1
     return n
 
