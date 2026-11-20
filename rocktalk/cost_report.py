@@ -1,16 +1,23 @@
-"""Report what RockTalk costs on AWS: spend per month and by service, the budget's state and forecast, and whether the data bucket is tagged.
+"""Report what RockTalk costs on AWS: spend per month and by service, S3 data transfer to the internet per day, the budget's state and forecast, and whether the data bucket is tagged.
 
 Spend is what Cost Explorer attributes to the tag project=rocktalk, which
 Terraform puts on everything it manages (terraform/cost_monitoring.tf;
 docs/deploy.md, "Costs"). Tag data lags about a day, and figures for the
 current month are estimates until AWS closes it.
 
-A run makes one Cost Explorer call, which AWS bills at $0.01 (more if the
-answer is paginated). The budget, whose forecast this shows, and the bucket
-check are free. AWS_PROFILE and BUCKET_NAME come from .env.
+The egress section counts S3's DataTransfer-Out-Bytes per day: every object a
+script on a workstation reads from the bucket, billed at $0.09/GB past the
+account's free 100 GB a month. It is split by the project tag rather than
+filtered on it, so egress from an untagged bucket (ours was untagged until
+2026-11-19, when 726 GB in two days went unseen) still shows.
+
+A run makes two Cost Explorer calls, which AWS bills at $0.01 each (more if an
+answer is paginated); --egress-days 0 skips the second. The budget, whose
+forecast this shows, and the bucket check are free. AWS_PROFILE and
+BUCKET_NAME come from .env.
 
     uv run python rocktalk/cost_report.py
-    uv run python rocktalk/cost_report.py --months 6
+    uv run python rocktalk/cost_report.py --months 6 --egress-days 30
 """
 
 from __future__ import annotations
@@ -27,6 +34,11 @@ DEFAULT_BUDGET = "rocktalk-monthly"
 # Services under half a cent in a month are left out of the breakdown (they
 # still count in the total): requests to Parameter Store, KMS and the like.
 SHOW_MIN_USD = 0.005
+S3_SERVICE = "Amazon Simple Storage Service"
+# S3 to the internet. In us-east-1 the usage type has no region prefix; other
+# regions' egress (e.g. USW2-DataTransfer-Out-Bytes) isn't ours.
+EGRESS_USAGE_TYPE = "DataTransfer-Out-Bytes"
+DEFAULT_EGRESS_DAYS = 14
 
 
 @dataclass
@@ -45,6 +57,20 @@ class Budget:
     forecast: float | None  # AWS leaves it out until it has enough history
 
 
+@dataclass
+class EgressDay:
+    """S3 data transfer to the internet on one UTC day, split by the project
+    tag: ours, untagged (a bucket that lost or never had the tag), and other
+    projects' buckets."""
+    day: dt.date
+    gb: float = 0.0
+    usd: float = 0.0
+    untagged_gb: float = 0.0
+    untagged_usd: float = 0.0
+    other_gb: float = 0.0
+    estimated: bool = False
+
+
 def month_window(today: dt.date, months: int) -> tuple[dt.date, dt.date]:
     """Cost Explorer's period for the last ``months`` calendar months up to
     ``today``: the first of the earliest month, and tomorrow (the end date is
@@ -60,6 +86,86 @@ def month_window(today: dt.date, months: int) -> tuple[dt.date, dt.date]:
 
 def tag_filter(tag_value: str) -> dict:
     return {"Tags": {"Key": TAG_KEY, "Values": [tag_value], "MatchOptions": ["EQUALS"]}}
+
+
+def egress_window(today: dt.date, days: int) -> tuple[dt.date, dt.date]:
+    """Cost Explorer's period for the last ``days`` UTC days, today included
+    (the end date is exclusive)."""
+    if days < 1:
+        raise ValueError("days must be at least 1")
+    return today - dt.timedelta(days=days - 1), today + dt.timedelta(days=1)
+
+
+def egress_request(start: dt.date, end: dt.date) -> dict:
+    """GetCostAndUsage arguments for S3's internet egress per day, grouped by
+    the project tag (not filtered on it, so untagged egress shows too)."""
+    return dict(
+        TimePeriod={"Start": start.isoformat(), "End": end.isoformat()},
+        Granularity="DAILY", Metrics=["UsageQuantity", "UnblendedCost"],
+        Filter={"And": [
+            {"Dimensions": {"Key": "SERVICE", "Values": [S3_SERVICE]}},
+            {"Dimensions": {"Key": "USAGE_TYPE", "Values": [EGRESS_USAGE_TYPE]}},
+        ]},
+        GroupBy=[{"Type": "TAG", "Key": TAG_KEY}])
+
+
+def summarize_egress(results_by_time: list[dict], tag_value: str) -> list[EgressDay]:
+    """One EgressDay per period of a DAILY ``egress_request`` answer. Group
+    keys look like ``project$rocktalk``; ``project$`` is untagged usage. Pages
+    that split a day are merged, as in summarize()."""
+    by_day: dict[dt.date, EgressDay] = {}
+    for r in results_by_time:
+        day = dt.date.fromisoformat(r["TimePeriod"]["Start"])
+        d = by_day.setdefault(day, EgressDay(day))
+        d.estimated = d.estimated or bool(r.get("Estimated"))
+        for g in r.get("Groups", []):
+            value = g["Keys"][0].partition("$")[2]
+            gb = float(g["Metrics"]["UsageQuantity"]["Amount"])
+            usd = float(g["Metrics"]["UnblendedCost"]["Amount"])
+            if value == tag_value:
+                d.gb += gb
+                d.usd += usd
+            elif value == "":
+                d.untagged_gb += gb
+                d.untagged_usd += usd
+            else:
+                d.other_gb += gb
+    return [by_day[k] for k in sorted(by_day)]
+
+
+def format_egress(days: list[EgressDay], tag_value: str) -> str:
+    """The per-day egress table. The untagged and other-projects columns only
+    appear when there is something in them."""
+    if not days:
+        return ""
+    show_untagged = any(d.untagged_gb >= 0.05 for d in days)
+    show_other = any(d.other_gb >= 0.05 for d in days)
+    head = f"  {'day':<10}  {TAG_KEY + '=' + tag_value:>20}"
+    if show_untagged:
+        head += f"  {'untagged':>20}"
+    if show_other:
+        head += f"  {'other projects':>14}"
+    lines = [f"S3 data transfer to the internet per day (usage type {EGRESS_USAGE_TYPE}; "
+             "the last day or two are incomplete):", head]
+    for d in days:
+        row = f"  {d.day.isoformat():<10}  {d.gb:>8.1f} GB {_usd(d.usd):>8}"
+        if show_untagged:
+            row += f"  {d.untagged_gb:>8.1f} GB {_usd(d.untagged_usd):>8}"
+        if show_other:
+            row += f"  {d.other_gb:>11.1f} GB"
+        if d.estimated:
+            row += "  (estimated)"
+        lines.append(row)
+    total = (f"  {'total':<10}  {sum(d.gb for d in days):>8.1f} GB "
+             f"{_usd(sum(d.usd for d in days)):>8}")
+    if show_untagged:
+        total += (f"  {sum(d.untagged_gb for d in days):>8.1f} GB "
+                  f"{_usd(sum(d.untagged_usd for d in days)):>8}")
+    lines.append(total)
+    if show_untagged:
+        lines.append("  Untagged egress comes from a bucket without the project tag; "
+                     "if the data bucket isn't tagged (see below), it is probably ours.")
+    return "\n".join(lines)
 
 
 def summarize(results_by_time: list[dict]) -> list[Month]:
@@ -114,7 +220,8 @@ def _usd(x: float) -> str:
 
 def format_report(months: list[Month], tag_value: str, *,
                   budget: Budget | None, budget_name: str,
-                  bucket: str | None, bucket_tags: list[dict] | None) -> str:
+                  bucket: str | None, bucket_tags: list[dict] | None,
+                  egress: list[EgressDay] | None = None) -> str:
     lines = [f"AWS spend tagged {TAG_KEY}={tag_value}, from Cost Explorer "
              "(tag data lags about a day)", ""]
     for i, m in enumerate(months):
@@ -136,6 +243,9 @@ def format_report(months: list[Month], tag_value: str, *,
         lines += ["", f"No spend tagged {TAG_KEY}={tag_value} in these months yet. "
                       "Cost Explorer shows a tag's spend about a day after the tag "
                       "is applied, and doesn't count spend from before it."]
+
+    if egress:
+        lines += ["", format_egress(egress, tag_value)]
 
     lines.append("")
     if budget is None:
@@ -176,9 +286,14 @@ def main(argv=None):
                     help=f"value of the {TAG_KEY!r} tag to report on (default %(default)s)")
     ap.add_argument("--budget-name", default=DEFAULT_BUDGET,
                     help="AWS budget to show (default %(default)s)")
+    ap.add_argument("--egress-days", type=int, default=DEFAULT_EGRESS_DAYS,
+                    help="days of S3 internet egress to show, today included "
+                         "(default %(default)s; 0 skips it and its $0.01 call)")
     args = ap.parse_args(argv)
     if args.months < 1:
         ap.error("--months must be at least 1")
+    if args.egress_days < 0:
+        ap.error("--egress-days can't be negative")
 
     profile = os.getenv("AWS_PROFILE") or None
     session = boto3.Session(profile_name=profile) if profile else boto3.Session()
@@ -187,17 +302,25 @@ def main(argv=None):
     today = dt.datetime.now(dt.timezone.utc).date()
     start, end = month_window(today, args.months)
     ce = session.client("ce", region_name="us-east-1")
-    request = dict(TimePeriod={"Start": start.isoformat(), "End": end.isoformat()},
-                   Granularity="MONTHLY", Metrics=["UnblendedCost"],
-                   Filter=tag_filter(args.tag_value),
-                   GroupBy=[{"Type": "DIMENSION", "Key": "SERVICE"}])
-    results = []
-    while True:
-        resp = ce.get_cost_and_usage(**request)
-        results += resp["ResultsByTime"]
-        if not resp.get("NextPageToken"):
-            break
-        request["NextPageToken"] = resp["NextPageToken"]
+
+    def all_results(request: dict) -> list[dict]:
+        results = []
+        while True:
+            resp = ce.get_cost_and_usage(**request)
+            results += resp["ResultsByTime"]
+            if not resp.get("NextPageToken"):
+                return results
+            request["NextPageToken"] = resp["NextPageToken"]
+
+    results = all_results(dict(
+        TimePeriod={"Start": start.isoformat(), "End": end.isoformat()},
+        Granularity="MONTHLY", Metrics=["UnblendedCost"],
+        Filter=tag_filter(args.tag_value),
+        GroupBy=[{"Type": "DIMENSION", "Key": "SERVICE"}]))
+    egress = None
+    if args.egress_days:
+        egress = summarize_egress(all_results(egress_request(*egress_window(today, args.egress_days))),
+                                  args.tag_value)
 
     budget = None
     try:
@@ -221,7 +344,7 @@ def main(argv=None):
 
     print(format_report(summarize(results), args.tag_value, budget=budget,
                         budget_name=args.budget_name, bucket=bucket,
-                        bucket_tags=bucket_tags))
+                        bucket_tags=bucket_tags, egress=egress))
 
 
 if __name__ == "__main__":
