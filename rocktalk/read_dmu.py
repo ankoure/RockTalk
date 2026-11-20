@@ -19,6 +19,7 @@ Descriptions are never truncated.
 from __future__ import annotations
 
 import math
+import re
 from collections import Counter
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -33,6 +34,11 @@ from unit_codes import fold_unit_code, normalize_unit_code
 # Placeholder values GeMS tools and ArcGIS exports use for "no value".
 _NULLS = {"", "<null>", "null", "none", "nan", "-"}
 
+
+
+# "Name: text", "Name; text", "Name. Text", "NAME - TEXT": a label followed
+# by at least two words of description.
+_NAME_THEN_TEXT = re.compile(r"(?:[:;]|\.\s|\s-\s)\s*\S+\s+\S+")
 
 def _clean(v):
     if v is None:
@@ -164,8 +170,11 @@ def units_from_attributes(df: pd.DataFrame, family: Family, layer_name: str,
 
     When the family names several possible unit columns, the first one
     the layer has is the unit code. With ``family.label_max_len``, a
-    description column whose values are all that short holds unit names,
-    so they become names.
+    description value that short is a unit name ("alluvium", "lake
+    deposits, fine-grained") and becomes the name, unless it reads as a
+    name then text ("kame: gravel, sand & boulders", "Moraine. Ridge
+    composed of glacial till.", "LAKE SAND - WELL SORTED ..."). Vermont
+    layers mix the two in one column (Woodstock, Calais).
     """
     if not family.attribute_columns:
         return []
@@ -177,11 +186,12 @@ def units_from_attributes(df: pd.DataFrame, family: Family, layer_name: str,
                              f"{family.unit_columns}; columns: {list(df.columns)}")
         columns["unit_code"] = unit_column
     per_poly = map_rows(df, family, columns)
-    if family.label_max_len and all(len(r["description"] or "") <= family.label_max_len
-                                    for r in per_poly):
+    if family.label_max_len:
         for r in per_poly:
-            r["name"] = r["name"] or r["description"]
-            r["description"] = None
+            d = r["description"]
+            if d and len(d) <= family.label_max_len and not _NAME_THEN_TEXT.search(d):
+                r["name"] = r["name"] or d
+                r["description"] = None
     by_code: dict[str, list[dict]] = {}
     for r in per_poly:
         if r["unit_code_norm"] is not None:
