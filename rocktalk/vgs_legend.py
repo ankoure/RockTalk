@@ -80,9 +80,9 @@ from extract_pdf_dmu import (
     _sibling_refs,
     archive_refs,
     normalize_code,
-    pdf_members,
     rank_sibling_docs,
     write_review_queue,
+    zip_pdfs,
 )
 from unit_codes import fold_unit_code
 
@@ -1063,17 +1063,9 @@ def _sheet_pdfs(conn, s3, bucket, dataset_id: str, work: Path):
         if fresh(local):
             yield ref["id"], None, local
     for i, ref in enumerate(archive_refs(refs)):
-        local = s3_cache.download_file(s3, bucket, ref["storage_key"], work / f"archive_{i}.zip")
         out = work / f"archive_{i}"
         out.mkdir()
-        try:
-            members = pdf_members(local, out)
-        except Exception as e:                    # a bad zip must not stop the rest
-            log.warning("ref %s: cannot read zip: %s", ref["id"], e)
-            continue
-        finally:
-            local.unlink(missing_ok=True)
-        for member, path in members:
+        for member, path in zip_pdfs(s3, bucket, ref, out):   # a bad zip doesn't stop the rest
             if fresh(path):
                 yield ref["id"], member, path
 

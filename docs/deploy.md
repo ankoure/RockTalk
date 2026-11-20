@@ -13,6 +13,7 @@ pages are open, and they serve no data.
 | Postgres | Crunchy Bridge, AWS us-east-1. The API connects as the read-only `rocktalk_api` role (`deploy/api_role.sql`); Terraform generates its password |
 | Feature parquets | The S3 bucket, us-east-1. The API reads it with the instance's IAM role |
 | Map tiles | `tiles/features.pmtiles` in the same bucket, built by `rocktalk/build_tiles.py` on a workstation (see [Map tiles](#map-tiles)) |
+| Batch runner | `terraform/batch_runner.tf`: an instance in us-east-1, stopped while idle, for corpus-wide pipeline passes; `rocktalk/batch_run.py` runs jobs on it (see [Batch runner](#batch-runner)) |
 | Cost alerts | `terraform/cost_monitoring.tf`: a monthly budget and anomaly detection on spend tagged `project=rocktalk`, emailed through SNS; `rocktalk/cost_report.py` to look (see [Costs](#costs)) |
 
 The box, Postgres and the bucket are all in us-east-1, so the API's reads
@@ -256,7 +257,8 @@ Expected AWS spend, at us-east-1 on-demand prices:
 | ECR, up to 20 images | under $1 |
 | Data out to the internet (map tiles, reports) | $0.09/GB beyond the 100 GB a month the whole account gets free |
 | S3 data out to a workstation (scripts reading the bucket; see [S3 egress](#s3-egress)) | $0.09/GB; capped at 25 GB, about $2.25, a day. 726 GB (about $65) on 2026-11-18/19, before the cap |
-| **Total** | **about $36**, plus workstation egress |
+| [Batch runner](#batch-runner), stopped while idle: 100 GB gp3 and an Elastic IP | $11.65, plus about $0.65 an hour while a job runs |
+| **Total** | **about $48**, plus runner hours and workstation egress |
 
 Outside AWS, and not in the budget:
 
@@ -273,6 +275,7 @@ it again, which came to 726 GB on 2026-11-18 and 11-19, about $65.
 `rocktalk/s3_cache.py` is now the read path for every script:
 
 - **One cache for every worktree**, `~/.cache/rocktalk-s3` (`ROCKTALK_S3_CACHE`). Each object is downloaded once, and a script gets a hard link to it in its own temp folder. Raw downloads are named by their sha256, so a cached one needs no request at all. Parquets and tiles change, so they are revalidated with a conditional GET on their ETag: a request, but no bytes, when they haven't changed. `ingest_features.py` and `download_worker.py` put what they upload into the cache as well.
+- **Only the PDFs out of a zip.** `extract_pdf_dmu.py` and `vgs_legend.py` look for pamphlets and plates inside a dataset's GIS zips. They now read just the PDF members, with Range requests from the zip's central directory, instead of downloading the whole archive. The 11-19 `--all` run downloaded 58 GB of whole zips this way, some of them 2–4 GB atlas DVDs. For USGS M-265DM, a 700 MB zip with 100 MB of PDFs, a run now costs 201 MB instead of 799 MB, and a second run costs nothing.
 - **A size cap** of 40 GB (`ROCKTALK_S3_CACHE_GB`) and a free-disk floor of 20 GB (`ROCKTALK_S3_MIN_FREE_GB`). The least recently used files go first; parquets and tiles are never evicted.
 - **A daily egress cap**: 25 GB per UTC day, for all worktrees together (`ROCKTALK_S3_DAILY_GB`). Every byte pulled from S3 is charged to a ledger in the cache folder before it is read; cache hits cost nothing. A download past the cap stops the script with a message saying so. To go past it, set `ROCKTALK_ALLOW_EGRESS=1` on the command line of that one run, never in `.env`. The ledger records it.
 
@@ -281,13 +284,23 @@ uv run python rocktalk/s3_cache.py stats    # egress per day, today's by worktre
 uv run python rocktalk/s3_cache.py prune    # evict down to 90% of the cap now
 ```
 
+An API run on a workstation reads parquets and tiles from S3 too. Mirror
+them into the cache first, and point the API at the mirror. `sync` lists the
+prefixes once and downloads only what changed:
+
+```sh
+uv run python rocktalk/s3_cache.py sync features/ tiles/   # prints the two settings below
+FEATURES_BASE_URL=~/.cache/rocktalk-s3/objects/$BUCKET_NAME \
+TILES_PATH=~/.cache/rocktalk-s3/objects/$BUCKET_NAME/tiles/features.pmtiles \
+  uv run uvicorn rocktalk.api.main:app
+```
+
 Corpus-wide passes read far more than the cap: a full re-ingest,
 `extract_pdf_dmu.py --all`, `unit_coverage.py --refresh` over everything,
-`fgdc_edom_report.py --corpus`. Run them where S3 reads are free, on an
-instance in us-east-1, with `ROCKTALK_IN_AWS=1` (no ledger, no cap; the cache
-still applies). AWS alerts as well when the bucket sends more than 25 GB to
-the internet in a day (see [Costs](#costs)), which also catches branches
-that predate the cache.
+`fgdc_edom_report.py --corpus`. Run them on the [batch runner](#batch-runner),
+in us-east-1, where S3 reads are free. AWS alerts as well when the bucket
+sends more than 25 GB to the internet in a day (see [Costs](#costs)), which
+also catches branches that predate the cache.
 
 The first time, adopt `build_tiles.py`'s old parquet folder by hard link, so
 the cache needn't download those 5.7 GB again:
@@ -296,6 +309,59 @@ the cache needn't download those 5.7 GB again:
 uv run python rocktalk/s3_cache.py import-parquet-cache ~/.cache/rocktalk-parquet
 rm -r ~/.cache/rocktalk-parquet    # the cache keeps its own links
 ```
+
+## Batch runner
+
+Corpus-wide passes run on an instance in us-east-1
+(`terraform/batch_runner.tf`), where reading the bucket costs nothing. It is
+stopped while idle. `rocktalk/batch_run.py` does the rest:
+
+1. Starts it.
+2. Ships the checkout's code through `s3://$BUCKET_NAME/batch/jobs/<id>/`.
+3. Runs the command under systemd as user `rocktalk`.
+4. Follows the log.
+
+The box powers itself off 20 minutes after its last job
+(`batch_idle_minutes`).
+
+```sh
+uv run python rocktalk/batch_run.py submit -- python rocktalk/extract_pdf_dmu.py --all --no-ocr
+cd rocktalk && uv run python batch_run.py submit --name utah -- \
+    python ingest_features.py --reingest --publisher '%Utah%' --shard 0/4
+uv run python rocktalk/batch_run.py list
+uv run python rocktalk/batch_run.py logs <id> -f
+uv run python rocktalk/batch_run.py fetch <id>    # its review/ outputs, into review/batch/<id>/
+uv run python rocktalk/batch_run.py stop          # now, rather than after the idle timer
+```
+
+- **What a job runs.**
+  - **The code:** the checkout's tracked files as they are on disk, uncommitted changes included. Untracked `.py` and `.sql` files under `rocktalk/` and `tests/` go along too. Nothing ignored is shipped, and no untracked file that looks like a secret.
+  - **Where:** the same folder relative to the checkout as on the workstation, after `uv sync --frozen --group ocr`.
+  - **Settings:** a `.env` built from Parameter Store. `/rocktalk-batch/settings` comes from Terraform (`BUCKET_NAME`, `ROCKTALK_IN_AWS=1`, the cache folder); `/rocktalk-batch/connection-string` is the database. S3 is read with the instance role.
+- **What stays.**
+  - `review/` is one folder on the runner that every job shares, so `extract_pdf_dmu.py --all` resumes from its run log. `fetch` brings a job's new `review/` files back.
+  - The S3 cache (40 GB) keeps archives from one job to the next.
+  - Job folders are deleted after 7 days.
+- **Scoping.** The runner works on the same live database as every session. Scope runs with `--publisher`, `--dataset-id` and `--shard` as you would locally.
+- **LLM passes** (`--llm-backend claude-code`) need the workstation's Claude Code login. Run the rules-only pass on the runner, `fetch` its run log, then run the LLM locally with `--llm auto --run-log review/batch/<id>/review/pdf_dmu_runs.jsonl`. Only the datasets that still need it are read, through the cache.
+- **Cost.** The `m7g.4xlarge` (16 vCPU, 64 GB) costs about $0.65 an hour while it runs. Stopped, the 100 GB disk and the Elastic IP cost about $11.65 a month. It carries the project tag, so it counts in the budget.
+
+One-time setup, from the main checkout's Terraform state. Creating the role
+needs the admin profile.
+
+1. Run `terraform -chdir=terraform apply -var aws_profile=admin`. It adds the instance, its role, security group and Elastic IP, and `/rocktalk-batch/settings`. The first boot takes a few minutes; it installs tesseract, tippecanoe, GDAL, the aws CLI, uv and Python 3.13.
+2. Allow `terraform -chdir=terraform output -raw batch_public_ip` (/32) in the Crunchy Bridge firewall, as for the API box.
+3. Store the pipeline's connection string (the one in `.env`) where only the runner reads it, without it appearing on a command line:
+
+   ```sh
+   (umask 077; sed -n 's/^CONNECTION_STRING=//p' .env | tr -d '\n' > /tmp/rocktalk-cs)
+   aws ssm put-parameter --profile admin --name /rocktalk-batch/connection-string \
+     --type SecureString --overwrite --value file:///tmp/rocktalk-cs
+   rm /tmp/rocktalk-cs
+   ```
+
+   Terraform doesn't manage this parameter. If it managed a SecureString, it would copy the value into the local state on every refresh.
+4. Check it: `uv run python rocktalk/batch_run.py submit -- python -c "import os; print(os.environ['ROCKTALK_IN_AWS'])"`.
 
 ## Measured
 
