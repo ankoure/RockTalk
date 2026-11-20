@@ -65,7 +65,10 @@ def test_tier_order():
 @pytest.mark.parametrize("col", ["GUAbbrev", "MBMG_CODE", "MGSCODE", "GCM_CODE", "FMT", "FMTNEW",
                                  "MAPUNITS", "GEOCODE", "PLABL", "LABL", "LABEL", "FORMATION",
                                  "unit_label", "GEO_UNIT", "GEOABB", "G_Sym", "MUAbbv",
-                                 "SURFGEOL", "surf_geol"])
+                                 "SURFGEOL", "surf_geol", "Form_Symbo", "UGS_SYM",
+                                 "MAP_UNIT_24K", "MAP_UNIT_100K", "MAP_UNIT_INT", "PTYPE24K",
+                                 "UNIT_ABBREV", "MapUnitLabel", "GEOUNIT", "MapLabel",
+                                 "map_label", "CADTEXT", "DESCRIPTIO", "Descripton"])
 def test_publisher_columns_are_candidates(col):
     assert t._match_candidates([col, "Shape_Area", "OBJECTID"]) == [col]
 
@@ -161,9 +164,87 @@ def test_rejected(cols, why):
     assert ch.outcome == "rejected" and why in ch.reason
 
 
+def test_new_publisher_columns_auto_tag():
+    # Washington DNR: MAP_UNIT_100K holds the codes, MAP_UNIT_100K_SYMBOL the names
+    ch = _choose(MAP_UNIT_100K=_rep("Qls", "Qa", "wtr"), MAP_UNIT_100K_LABEL=_rep("Qls", "Qa", "wtr"),
+                 MAP_UNIT_100K_SYMBOL=_rep("Quaternary alluvium", "Water", "Tertiary sedimentary rocks"))
+    assert (ch.outcome, ch.column) == ("auto", "MAP_UNIT_100K")
+    # Colorado GS: GEOL_CL2_ is a record number, DESCRIPTIO / CADTEXT hold the codes
+    assert _choose(GEOL_CL2_=list(range(9)), DESCRIPTIO=_rep("Qta", "Xmg", "PPm")).column == "DESCRIPTIO"
+    assert _choose(GEOL2CL_=list(range(9)), CADTEXT=_rep("Qls", "Kp", "Qg1")).column == "CADTEXT"
+    # SDGS shapefile: grid_code is a number
+    assert _choose(grid_code=_rep("4", "1", "3"), Form_Symbo=_rep("To", "Qe", "Qal")).column == "Form_Symbo"
+
+
+def test_description_column_holding_text_is_rejected():
+    ch = _choose(DESCRIPTIO=_rep("Alluvium and colluvium", "Glacial till, undivided"))
+    assert ch.outcome == "rejected" and "not unit codes" in ch.reason
+
+
 def test_no_candidate():
     ch = _choose(ID=[1, 2, 3], SHAPE_Area=[1.0, 2.0, 3.0])
     assert (ch.outcome, ch.candidates) == ("none", [])
+
+
+# ---------------------------------------------------------------------------
+# Documented codes (map_unit rows)
+# ---------------------------------------------------------------------------
+
+def _doc(*codes):
+    return t.DocCodes(frozenset(codes), frozenset(c.lower() for c in codes))
+
+
+def test_documented_column_wins_whatever_its_name():
+    # USGS Alligator Ridge: the codes are in NAME; the PDF DMU documents them
+    ch = t.choose_unit_column(
+        _stats(GEOLOGY__1=_rep("0", "231", "246"), TYPE=_rep("map unit", "breccia zones"),
+               NAME=_rep("Qa", "Qao", "Mj", "Tv")),
+        _doc("Qa", "Qao", "Mj", "Dg", "Ely"))
+    assert (ch.outcome, ch.column) == ("auto", "NAME")
+    assert ch.reason == "NAME: 3 of its 4 codes have map_unit rows"
+
+
+def test_documented_codes_settle_a_tie():
+    # USGS Glasgow: MAPUNIT holds names, UNIT the codes the PDF documents
+    stats = _stats(MAPUNIT=_rep("LOAMY TILL", "SHEETWASH ALLUVIUM", "BEDROCK"),
+                   UNIT=_rep("tks", "tlx", "al", "R"))
+    assert t.choose_unit_column(stats).outcome == "ambiguous"
+    ch = t.choose_unit_column(stats, _doc("tks", "tlx", "al", "caa"))
+    assert (ch.outcome, ch.column) == ("auto", "UNIT")
+
+
+def test_documented_codes_match_folded():
+    ch = t.choose_unit_column(_stats(GEO=_rep("QAL", "QTG", "AF")), _doc("Qal", "QTg", "af"))
+    assert ch.column == "GEO"
+
+
+def test_documented_tie_prefers_a_candidate_column():
+    # USGS Sanders: PTYPE24K and the font-encoded GEOFNT24K match the same codes
+    codes = _rep("Qa2", "Qg1", "Qa3")
+    ch = t.choose_unit_column(_stats(GEOFNT24K=codes, PTYPE24K=codes), _doc("Qa2", "Qg1", "Qa3"))
+    assert ch.column == "PTYPE24K"
+    tie = t.choose_unit_column(_stats(A_CODE=codes, B_CODE=codes), _doc("Qa2", "Qg1", "Qa3"))
+    assert tie.outcome == "ambiguous" and tie.candidates == ["A_CODE", "B_CODE"]
+
+
+@pytest.mark.parametrize("cols,doc", [
+    # too few documented codes
+    ({"GEO": _rep("Qa", "Ql", "x1", "x2")}, ("Qa", "Ql")),
+    # under half of the column's codes are documented
+    ({"GEO": _rep("Qa", "Ql", "Qt", "x1", "x2", "x3", "x4")}, ("Qa", "Ql", "Qt")),
+    # numbers never count: an FGDC domain 1..6 against a county number
+    ({"COUNTY": _rep("1", "2", "3", "4")}, ("1", "2", "3", "4")),
+    # sparse key
+    ({"NOTE": ["Qa", "Ql", "Qt"] + [None] * 10}, ("Qa", "Ql", "Qt")),
+])
+def test_weak_documented_matches_fall_back_to_tiers(cols, doc):
+    ch = t.choose_unit_column(_stats(**cols), _doc(*doc))
+    assert ch.outcome == "none"
+
+
+def test_documented_codes_none_matching_uses_tiers():
+    ch = t.choose_unit_column(_stats(UNITSYMBOL=_rep("Qmt", "Tb")), _doc("Allownulls", "Datatype"))
+    assert (ch.outcome, ch.column) == ("auto", "UNITSYMBOL")
 
 
 # ---------------------------------------------------------------------------
@@ -198,7 +279,11 @@ def catalog(tmp_path, monkeypatch):
         c.execute(text("INSERT INTO dataset VALUES"
                        " ('a', 'features/a.parquet', 'A', 'UGS', 'ingested', NULL),"
                        " ('b', 'features/b.parquet', 'B', 'OGS', 'ingested', NULL),"
-                       " ('c', 'features/c.parquet', 'C', 'USGS', 'ingested', NULL)"))
+                       " ('c', 'features/c.parquet', 'C', 'USGS', 'ingested', NULL),"
+                       " ('d', 'features/d.parquet', 'D', 'USGS', 'ingested', NULL)"))
+        c.execute(text("CREATE TABLE map_unit (dataset_id TEXT, unit_code_norm TEXT, unit_code_fold TEXT)"))
+        c.execute(text("INSERT INTO map_unit VALUES ('d', 'Qa', 'qa'), ('d', 'Qao', 'qao'),"
+                       " ('d', 'Mj', 'mj'), ('c', 'Qx', 'qx')"))
     monkeypatch.setenv("CONNECTION_STRING", url)
     monkeypatch.setenv("BUCKET_NAME", "bucket")
     monkeypatch.setattr(t, "configure_s3", lambda con, **kw: None)
@@ -206,6 +291,7 @@ def catalog(tmp_path, monkeypatch):
         "a": _stats(UNITNAME=_rep("Talus deposits", "Bishop Conglomerate"), UNITSYMBOL=_rep("Qmt", "Tb")),
         "b": _stats(ID=[1, 2, 3]),
         "c": _stats(MapUnit=_rep("Qvo", "Qvy"), Symbol=_rep("Qvo", "Qvy", "Qva")),
+        "d": _stats(GEOLOGY_=list(range(9)), NAME=_rep("Qa", "Qao", "Mj")),
     }
     monkeypatch.setattr(t, "_column_stats", lambda con, url: layers[url.split("/")[-1][0]])
     tagged = []
@@ -217,9 +303,9 @@ def catalog(tmp_path, monkeypatch):
 def test_auto_pass_tags_only_clear_winners(catalog, tmp_path, capsys):
     engine, tagged = catalog
     t.main(["--csv", str(tmp_path / "out.csv")])
-    assert tagged == [("a", "UNITSYMBOL")]
+    assert tagged == [("a", "UNITSYMBOL"), ("d", "NAME")]
     out = capsys.readouterr().out
-    assert "datasets: 3" in out
+    assert "datasets: 4" in out
     rows = (tmp_path / "out.csv").read_text().splitlines()
     assert rows[0] == "dataset_id,publisher,title,outcome,column,candidates,reason"
     assert any(r.startswith("c,USGS,C,ambiguous,,MapUnit Symbol,") for r in rows)
@@ -229,7 +315,7 @@ def test_dry_run_writes_nothing(catalog, capsys):
     engine, tagged = catalog
     t.main(["--dry-run"])
     assert tagged == []
-    assert "  auto           1" in capsys.readouterr().out
+    assert "  auto           2" in capsys.readouterr().out
 
 
 def test_dataset_filter(catalog):
