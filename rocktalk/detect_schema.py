@@ -1097,12 +1097,23 @@ def _matching(layers: list[Layer], pat: re.Pattern) -> list[Layer]:
     return [l for l in layers if pat.match(normalize_name(l.name))]
 
 
+def _nesting(l: Layer) -> int:
+    """How many nested archives deep the layer sits (the ingester expands
+    a nested ``foo.zip`` to ``foo_unz/``)."""
+    return sum(1 for part in l.path.parts if part.endswith("_unz"))
+
+
 def _rank_match(l: Layer, pat: re.Pattern) -> tuple:
-    """Prefer the plain name, then GM_ prefix, then non-auxiliary, then most features."""
+    """Prefer the archive's own layer over one from an archive nested in it,
+    then the plain name, then GM_ prefix, then non-auxiliary, then most
+    features. VGS's Calais zip (#30) packs the Proctor quad's release
+    inside it; its plain-named SurficialGeologicMapUnits must not beat the
+    town's own CalaisContactPolygons."""
     n = normalize_name(l.name)
     m = pat.match(n)
     exact = bool(m) and m.group("prefix") is None
-    return (exact, n.startswith("gm_"), not is_auxiliary_layer(l.name), l.feature_count)
+    return (-_nesting(l), exact, n.startswith("gm_"), not is_auxiliary_layer(l.name),
+            l.feature_count)
 
 
 def _best(layers: list[Layer], pat: re.Pattern) -> Layer | None:
