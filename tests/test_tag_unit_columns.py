@@ -313,7 +313,8 @@ def catalog(tmp_path, monkeypatch):
                        " ('e', 'gravel', 'gravel', 'lookup_table')"))
     monkeypatch.setenv("CONNECTION_STRING", url)
     monkeypatch.setenv("BUCKET_NAME", "bucket")
-    monkeypatch.setattr(t, "configure_s3", lambda con, **kw: None)
+    # No S3: each parquet's "local copy" is its key; _column_stats is faked below.
+    monkeypatch.setattr(t, "_local_parquet", lambda bucket, key, workdir: key)
     layers = {
         "a": _stats(UNITNAME=_rep("Talus deposits", "Bishop Conglomerate"), UNITSYMBOL=_rep("Qmt", "Tb")),
         "b": _stats(ID=[1, 2, 3]),

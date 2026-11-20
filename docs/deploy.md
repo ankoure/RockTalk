@@ -269,12 +269,24 @@ it again, which came to 726 GB on 2026-11-18 and 11-19, about $65.
 `rocktalk/s3_cache.py` is now the read path for every script:
 
 - **One cache for every worktree**, `~/.cache/rocktalk-s3` (`ROCKTALK_S3_CACHE`). Each object is downloaded once, and a script gets a hard link to it in its own temp folder. Raw downloads are named by their sha256, so a cached one needs no request at all. Parquets and tiles change, so they are revalidated with a conditional GET on their ETag: a request, but no bytes, when they haven't changed. `ingest_features.py` and `download_worker.py` put what they upload into the cache as well.
+- **Only the PDFs out of a zip.** `extract_pdf_dmu.py` and `vgs_legend.py` look for pamphlets and plates inside a dataset's GIS zips. They now read just the PDF members, with Range requests from the zip's central directory, instead of downloading the whole archive. The 11-19 `--all` run downloaded 58 GB of whole zips this way, some of them 2–4 GB atlas DVDs. For USGS M-265DM, a 700 MB zip with 100 MB of PDFs, a run now costs 201 MB instead of 799 MB, and a second run costs nothing.
 - **A size cap** of 40 GB (`ROCKTALK_S3_CACHE_GB`) and a free-disk floor of 20 GB (`ROCKTALK_S3_MIN_FREE_GB`). The least recently used files go first; parquets and tiles are never evicted.
 - **A daily egress cap**: 25 GB per UTC day, for all worktrees together (`ROCKTALK_S3_DAILY_GB`). Every byte pulled from S3 is charged to a ledger in the cache folder before it is read; cache hits cost nothing. A download past the cap stops the script with a message saying so. To go past it, set `ROCKTALK_ALLOW_EGRESS=1` on the command line of that one run, never in `.env`. The ledger records it.
 
 ```sh
 uv run python rocktalk/s3_cache.py stats    # egress per day, today's by worktree and script, the cache's size
 uv run python rocktalk/s3_cache.py prune    # evict down to 90% of the cap now
+```
+
+An API run on a workstation reads parquets and tiles from S3 too. Mirror
+them into the cache first, and point the API at the mirror. `sync` lists the
+prefixes once and downloads only what changed:
+
+```sh
+uv run python rocktalk/s3_cache.py sync features/ tiles/   # prints the two settings below
+FEATURES_BASE_URL=~/.cache/rocktalk-s3/objects/$BUCKET_NAME \
+TILES_PATH=~/.cache/rocktalk-s3/objects/$BUCKET_NAME/tiles/features.pmtiles \
+  uv run uvicorn rocktalk.api.main:app
 ```
 
 Corpus-wide passes read far more than the cap: a full re-ingest,

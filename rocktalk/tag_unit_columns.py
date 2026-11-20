@@ -44,21 +44,26 @@ Run:
 from __future__ import annotations
 
 import argparse
+import atexit
 import csv
 import json
 import logging
 import os
 import re
+import shutil
+import tempfile
+import threading
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import duckdb
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
 import detect_schema
-from duckdb_s3 import configure_s3
+import s3_cache
 from unit_codes import parse_unit_code
 
 
@@ -368,8 +373,21 @@ def choose_unit_column(stats: dict[str, ColumnStats], doc: DocCodes | None = Non
 # DB / S3
 # ---------------------------------------------------------------------------
 
-def _s3_url(bucket: str, key: str) -> str:
-    return f"s3://{bucket}/{key}"
+_s3 = None
+_s3_lock = threading.Lock()
+
+
+def _local_parquet(bucket: str, key: str, workdir: Path) -> str:
+    """The parquet as a local file, through the shared S3 cache: a repeat run
+    revalidates it with a 304 instead of reading it from S3 again."""
+    global _s3
+    with _s3_lock:
+        if _s3 is None:
+            import boto3
+            profile = os.getenv("AWS_PROFILE") or None
+            _s3 = (boto3.Session(profile_name=profile) if profile else boto3.Session()).client("s3")
+    dest = workdir / (key.replace("/", "_").replace("=", "-"))
+    return str(s3_cache.download_file(_s3, bucket, key, dest))
 
 
 def _column_stats(con, url: str) -> dict[str, ColumnStats]:
@@ -513,13 +531,13 @@ def main(argv=None):
 
     connection = os.getenv("CONNECTION_STRING")
     bucket = os.getenv("BUCKET_NAME")
-    region = os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION")
     if not (connection and bucket):
         raise SystemExit("CONNECTION_STRING and BUCKET_NAME env vars are required")
 
     engine = create_engine(connection)
-    con = duckdb.connect()
-    configure_s3(con, profile=os.getenv("AWS_PROFILE"), region=region)
+    con = duckdb.connect()   # reads local copies only (_local_parquet)
+    workdir = Path(tempfile.mkdtemp(prefix="tag_unit_columns_"))
+    atexit.register(shutil.rmtree, workdir, ignore_errors=True)
 
     where = "AND CAST(id AS TEXT) IN :ids" if args.dataset else ""
     query = text(f"""
@@ -540,8 +558,9 @@ def main(argv=None):
     docs = _documented_codes(engine, [r["id"] for r in rows])
 
     def read(r):
-        url = _s3_url(bucket, r["s3_feature_key"])
+        url = r["s3_feature_key"]
         try:
+            url = _local_parquet(bucket, r["s3_feature_key"], workdir)
             return r, url, _column_stats(con.cursor(), url)
         except Exception as e:
             log.warning("read failed for %s: %s", r["id"], e)
@@ -580,4 +599,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    main()
+    with s3_cache.exit_on_cap():
+        main()
