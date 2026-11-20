@@ -331,8 +331,13 @@ cd rocktalk && uv run python batch_run.py submit --name utah -- \
 uv run python rocktalk/batch_run.py list
 uv run python rocktalk/batch_run.py logs <id> -f
 uv run python rocktalk/batch_run.py fetch <id>    # its review/ outputs, into review/batch/<id>/
+uv run python rocktalk/batch_run.py journal <id>  # its systemd journal, if its log never reached S3
 uv run python rocktalk/batch_run.py stop          # now, rather than after the idle timer
 ```
+
+`submit` gives up following a job that hasn't written its `status.json` to
+S3 within 15 minutes. That happens when the box can't reach S3 or Parameter
+Store; `journal` reads the job's journal over SSM instead.
 
 - **What a job runs.**
   - **The code:** the checkout's tracked files as they are on disk, uncommitted changes included. Untracked `.py` and `.sql` files under `rocktalk/` and `tests/` go along too. Nothing ignored is shipped, and no untracked file that looks like a secret.
@@ -349,7 +354,7 @@ uv run python rocktalk/batch_run.py stop          # now, rather than after the i
 One-time setup, from the main checkout's Terraform state. Creating the role
 needs the admin profile.
 
-1. Run `terraform -chdir=terraform apply -var aws_profile=admin`. It adds the instance, its role, security group and Elastic IP, and `/rocktalk-batch/settings`. The first boot takes a few minutes; it installs tesseract, tippecanoe, GDAL, the aws CLI, uv and Python 3.13.
+1. Run `terraform -chdir=terraform apply -var aws_profile=admin`. It adds the instance, its role, security group and Elastic IP, and `/rocktalk-batch/settings`. The first boot takes about a minute; it installs tesseract, tippecanoe, GDAL, AWS CLI v2, uv and Python 3.13. The aws CLI comes from AWS's own package, not the snap, because snaps refuse users whose home is outside `/home`.
 2. Allow `terraform -chdir=terraform output -raw batch_public_ip` (/32) in the Crunchy Bridge firewall, as for the API box.
 3. Store the pipeline's connection string (the one in `.env`) where only the runner reads it, without it appearing on a command line:
 
@@ -361,7 +366,9 @@ needs the admin profile.
    ```
 
    Terraform doesn't manage this parameter. If it managed a SecureString, it would copy the value into the local state on every refresh.
-4. Check it: `uv run python rocktalk/batch_run.py submit -- python -c "import os; print(os.environ['ROCKTALK_IN_AWS'])"`.
+4. Check it: `uv run python rocktalk/batch_run.py submit --name check -- python rocktalk/batch_run.py check`. On the runner, `check` reports `ROCKTALK_IN_AWS`, the tools (tippecanoe, tesseract, ogr2ogr, ocrmypdf, aws), a database query, and an S3 read through the cache that charges nothing to the egress ledger. It exits 1 if any of them fails.
+
+Set up on 2026-11-20: instance `i-03662448ab0b6424f`, Elastic IP 54.87.154.3, allowed in the Crunchy Bridge firewall.
 
 ## Measured
 

@@ -18,12 +18,20 @@ for _ in 1 2 3 4 5; do
   sleep 10
 done
 # The workstation's toolchain (Ubuntu 24.04): tippecanoe for build_tiles.py,
-# tesseract for the OCR passes, ogr2ogr for .mdb conversion. The aws CLI
-# fetches jobs and stores their logs.
+# tesseract for the OCR passes, ogr2ogr for .mdb conversion.
 apt-get install -y --no-install-recommends -o Acquire::Retries=10 \
   ca-certificates curl gdal-bin python3 tesseract-ocr tesseract-ocr-eng tippecanoe unzip
-snap install aws-cli --classic
-ln -sf /snap/bin/aws /usr/local/bin/aws
+
+# The aws CLI fetches jobs and stores their logs. AWS's own package, not the
+# snap: snaps refuse users whose home is outside /home ("home directories
+# outside of /home needs configuration"), and jobs run as rocktalk, at
+# /srv/rocktalk.
+work=$(mktemp -d)
+curl -fsSL --retry 10 --retry-all-errors \
+  https://awscli.amazonaws.com/awscli-exe-linux-aarch64.zip -o "$work/awscliv2.zip"
+unzip -q "$work/awscliv2.zip" -d "$work"
+"$work/aws/install" --bin-dir /usr/local/bin --install-dir /usr/local/aws-cli
+aws --version
 
 # uv, the same version as the lockfile and the Dockerfile, from its release.
 curl -fsSL --retry 10 --retry-all-errors \
