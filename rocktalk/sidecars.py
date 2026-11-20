@@ -70,6 +70,20 @@ MAX_INT_DISTINCT_SHARE = 0.5
 # (UGS M-127DR 'water', MD BENED 'Water').
 NON_UNIT_CODES = {"water", "h2o", "w", "ice", "lake", "open water", "nodata", "no data",
                   "unmapped", "none", "0"}
+# Attributes of a map unit that are never its key: its age range and
+# qualifiers on it. With no unit column known, a sidecar can match their few
+# values ('Quaternary', 'Thru', 'Y') better than the real codes. USGS DS 424
+# (Geologic Map of North America) got MIN_AGE as its unit column from its
+# FGDC age domain, next to 922 undescribed UNIT_ABBRE codes. Plain AGE is
+# left alone; shapefiles truncate names to 10 characters (AGE_UNCERT).
+NON_UNIT_COLUMN_RE = re.compile(
+    r"(?i)^(?:(?:min|max)(?:imum)?_?age|age_?(?:min|max)|(?:young|old)(?:est)?_?age"
+    r"|era|eon|period|epoch"
+    r"|\w*_(?:relate|relation|uncer|uncert|uncertainty|confidence))$")
+# Classifications every unit of a map shares with others. An FGDC domain of
+# one (DS 424's ROCKTYPE, LITHOLOGY) is a vocabulary, not a list of units, so
+# it never chooses the unit column. A family or the tagger can still pick one.
+CLASS_COLUMN_RE = re.compile(r"(?i)^(?:rock_?type|rock_?class|lithology|lith_?class)$")
 
 
 # ---------------------------------------------------------------------------
@@ -171,12 +185,16 @@ def feature_code_sets(df: pd.DataFrame, unit_column: str | None = None) -> dict[
     column whose values look like codes (few, short, distinct) is a candidate,
     and so is every integer column whose values repeat (USGS DS 425's
     UNIT_CODE: 11, 12, 321, ...). Integer codes are compared as strings.
-    Float columns (Shape_Area) are measurements, not codes.
+    Float columns (Shape_Area) are measurements, not codes, and age ranges
+    and qualifiers (MIN_AGE, AGE_UNCERT; :data:`NON_UNIT_COLUMN_RE`) are
+    attributes of a unit.
     """
     geom = df.geometry.name if isinstance(df, gpd.GeoDataFrame) else None
     cols = [c for c in df.columns if c != geom]
     if unit_column:
         cols = [c for c in cols if c.lower() == unit_column.lower()]
+    else:
+        cols = [c for c in cols if not NON_UNIT_COLUMN_RE.match(str(c))]
     out: dict[str, set[str]] = {}
     for c in cols:
         s = df[c]
@@ -782,6 +800,8 @@ def _fgdc_units(domains, code_sets, rel, unit_column):
     for label, pairs in domains.items():
         if not pairs:
             continue
+        if not unit_column and (NON_UNIT_COLUMN_RE.match(label) or CLASS_COLUMN_RE.match(label)):
+            continue  # an attribute's vocabulary, not the map's units
         vals = {normalize_unit_code(v) for v, _ in pairs} - {None}
         sets = code_sets
         if unit_column:  # the domain of the polygon's unit column, by label

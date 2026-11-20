@@ -524,6 +524,25 @@ FAMILIES: tuple[Family, ...] = (
             "age_text": "AGE",
         },
     ),
+    # USGS DS 424, the Geologic Map of North America (#14): Geologic_units
+    # with UNIT_ABBREV (UNIT_ABBRE in the shapefile), 922 codes such as
+    # 'uKvm' (Upper Cretaceous mafic volcanics; '*' marks an uncertain unit).
+    # A symbol is its age and lithology, which are the polygon attributes.
+    # The explanation sheet is a raster legend with no DMU text, so the rows
+    # get the lithology as their name and no description.
+    Family(
+        name="usgs_gmna",
+        requires=(named(r"geologic_units"),),
+        polygon=named(r"geologic_units"),
+        polygon_columns=("UNIT_ABBREV", "UNIT_ABBRE"),
+        unit_column=("UNIT_ABBREV", "UNIT_ABBRE"),
+        attribute_columns={
+            "unit_code": "UNIT_ABBREV",
+            "name": "LITHOLOGY",
+            "age_text": ("MIN_AGE", "MAX_AGE"),
+            "geomaterial": ("ROCKTYPE", "LITHOLOGY"),
+        },
+    ),
     # Florida Geological Survey statewide geology (FGS_PUBLIC/MapServer/6,
     # the Map Series 146 layer). It arrives as an ArcGIS export named
     # arcgis_layer.geojson, so it is known by its columns, not its name.

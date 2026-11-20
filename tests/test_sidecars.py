@@ -565,8 +565,10 @@ def test_integer_code_columns_are_candidates():
         "Shape_Area": [1.5, 2.0, 3.0, 1.5, 2.0, 3.0],  # a measurement
         "MIN_AGE": ["Holocene", "late Pleistocene"] * 3,
     })
-    assert sidecars.feature_code_sets(df) == {
-        "UNIT_CODE": {"11", "12", "321"}, "MIN_AGE": {"Holocene", "late Pleistocene"}}
+    # MIN_AGE is an attribute of the units, never their key (DS 424, #14).
+    assert sidecars.feature_code_sets(df) == {"UNIT_CODE": {"11", "12", "321"}}
+    assert sidecars.feature_code_sets(df, "min_age") == {
+        "MIN_AGE": {"Holocene", "late Pleistocene"}}
     # A unit column the family names is used even when its values don't repeat.
     assert sidecars.feature_code_sets(df, "objectid") == {"OBJECTID": {str(i) for i in range(1, 7)}}
 
@@ -613,6 +615,54 @@ def test_integer_unit_codes_match_dmu_sheet_over_small_fgdc_domain(tmp_path):
     cov = ing.local_coverage(res)
     assert (cov["codes_in_features"], cov["codes_with_description"]) == (7, 6)
     assert cov["unmatched_codes"] == ["985"]
+
+
+GMNA_FGDC = """<?xml version="1.0"?>
+<metadata><idinfo/><eainfo><detailed>
+  <attr><attrlabl>UNIT_ABBREV</attrlabl></attr>
+  <attr><attrlabl>ROCKTYPE</attrlabl>
+    <attrdomv><edom><edomv>Sedimentary</edomv><edomvd>A rock resulting from the
+      consolidation of loose sediment.</edomvd></edom></attrdomv>
+    <attrdomv><edom><edomv>Volcanic</edomv><edomvd>An extrusive igneous rock.</edomvd></edom></attrdomv>
+  </attr>
+  <attr><attrlabl>MIN_AGE</attrlabl>
+    <attrdomv><edom><edomv>Quaternary</edomv><edomvd>The last period.</edomvd></edom></attrdomv>
+    <attrdomv><edom><edomv>Miocene</edomv><edomvd>An epoch of the Neogene.</edomvd></edom></attrdomv>
+    <attrdomv><edom><edomv>Cretaceous</edomv><edomvd>A period.</edomvd></edom></attrdomv>
+  </attr>
+  <attr><attrlabl>MIN_MAX_RELATE</attrlabl>
+    <attrdomv><edom><edomv>And</edomv><edomvd>Subunits of both ages.</edomvd></edom></attrdomv>
+    <attrdomv><edom><edomv>Thru</edomv><edomvd>Ages range from MIN_AGE to MAX_AGE.</edomvd></edom></attrdomv>
+  </attr>
+</detailed></eainfo></metadata>
+"""
+
+
+def test_fgdc_domain_of_an_age_or_class_attribute_never_picks_the_unit_column(tmp_path):
+    # USGS DS 424 (#14): the FGDC metadata enumerates ROCKTYPE, MIN_AGE and
+    # MIN_MAX_RELATE, and not the unit symbol. Each of them covers its own
+    # column fully, but none of them lists the map's units.
+    d = tmp_path / "pub"
+    d.mkdir()
+    n = 6
+    _shp(d / "geo_polys.shp", "SYMBOL", ["Q", "Tmv", "Ks", "Q", "Tmv", "Ks"],
+         ROCKTYPE=["Sedimentary", "Volcanic", "Sedimentary"] * 2,
+         MIN_AGE=["Quaternary", "Miocene", "Cretaceous"] * 2,
+         AGE_RELATE=["And", "Thru"] * (n // 2))
+    (d / "geo_polys.shp.xml").write_text(GMNA_FGDC)
+    res = ing.ingest_local([d])
+    assert res.sidecars == []
+    assert res.unit_column is None
+
+
+@pytest.mark.parametrize("name, hit", [
+    ("MIN_AGE", True), ("max_age", True), ("AgeMin", True), ("Age_Max", True),
+    ("YOUNGEST_AGE", True), ("PERIOD", True), ("AGE_UNCERT", True), ("UNIT_UNCER", True),
+    ("AGE_RELATE", True), ("map_confidence", True),
+    ("AGE", False), ("UNIT", False), ("relateid", False), ("PTYPE", False), ("LithCode", False),
+])
+def test_non_unit_column_names(name, hit):
+    assert bool(sidecars.NON_UNIT_COLUMN_RE.match(name)) is hit
 
 
 def test_list_valued_columns_are_skipped():
