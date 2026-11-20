@@ -154,14 +154,11 @@ resource "aws_budgets_budget" "s3_egress_daily" {
   time_unit    = "DAILY"
 
   cost_filter {
-    name   = "Service"
-    values = ["Amazon Simple Storage Service"]
-  }
-
-  cost_filter {
-    # us-east-1's S3-to-internet usage type has no region prefix.
-    name   = "UsageType"
-    values = ["DataTransfer-Out-Bytes"]
+    # Usage budgets can't filter on Service, and the usage type
+    # DataTransfer-Out-Bytes is shared with EC2 (the API box's responses),
+    # so filter on S3's own usage type group instead.
+    name   = "UsageTypeGroup"
+    values = ["S3: Data Transfer - Internet (Out)"]
   }
 
   cost_filter {
