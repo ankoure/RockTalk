@@ -250,6 +250,12 @@ class Family:
     # must match. For ArcInfo, whose layers are always ARC/LAB/PAL, the file
     # name is what says which coverage holds the map units.
     container: re.Pattern | None = None
+    # Column of the unit table (and the polygons) naming the source map in a
+    # multi-map compilation (AK GeMS ``product_id``). A unit table spanning
+    # several maps reuses codes with different meanings across them, and
+    # map units join on (dataset, code) alone, so such a container is
+    # ingested without units (#157).
+    map_scope: str | None = None
 
     @property
     def unit_columns(self) -> tuple[str, ...]:
@@ -326,9 +332,10 @@ FAMILIES: tuple[Family, ...] = (
     ),
     # AK GeMS. DGGS publishes it next to the federal GeMS package, which
     # the resolver prefers; it is ingested when it is the only package with
-    # the map (PIR 2025-5) and for the DDS 24 multi-map repository. The DMU
-    # has no plain Age column: age_label is the age text ('Albian[?]-
-    # Cenomanian'); age_oldest / age_youngest are its two ends.
+    # the map (PIR 2025-5). The DMU has no plain Age column: age_label is
+    # the age text ('Albian[?]-Cenomanian'); age_oldest / age_youngest are
+    # its two ends. DDS 24, the AK GeMS multi-map repository, keys its DMU
+    # on (product_id, map_unit): see map_scope.
     Family(
         name="ak_gems",
         requires=(_AK_MUP, _AK_DMU),
@@ -347,6 +354,7 @@ FAMILIES: tuple[Family, ...] = (
             "paragraph_style": "paragraph_style",
         },
         unit_column="map_unit",
+        map_scope="product_id",
     ),
     # NPS Geologic Resources Inventory: <park>glg polygons + <park>unit table.
     Family(
