@@ -185,6 +185,21 @@ def test_no_outline_for_maps_drawn_from_zoom_0(dataset_parquet, tmp_path):
     assert res.features == 4 and res.outline is None
 
 
+def test_build_dataset_writes_2d_coordinates(tmp_path):
+    """Some sources carry Z (all zeros), which tippecanoe drops with a warning."""
+    pytest.importorskip("duckdb")
+    z = shapely_wkt.loads("POLYGON Z((0 0 0, 1 0 0, 1 1 0, 0 0 0))")
+    gdf = gpd.GeoDataFrame({"source_layer": "x", "attrs": [json.dumps({"MapUnit": "Qal"})],
+                            "geom": [z]}, geometry="geom", crs="EPSG:4326")
+    path = tmp_path / "part.parquet"
+    feature_parquet.write_feature_parquet(gdf, path)
+    out = tmp_path / "d.geojsonl"
+    res = build_tiles.build_dataset(_dataset(), path, {}, out, "1GB")
+    assert res.error is None and res.features == 1
+    ring = json.loads(out.read_text())["geometry"]["coordinates"][0]
+    assert all(len(pt) == 2 for pt in ring)
+
+
 @pytest.mark.skipif(not shutil.which("tippecanoe"), reason="tippecanoe not installed")
 def test_tiles_keep_every_polygon(tmp_path):
     """tippecanoe 2.49 keeps one polygon per tile when features carry a
