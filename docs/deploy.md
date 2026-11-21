@@ -85,21 +85,46 @@ Before creating it, plan checks that public DNS really uses that zone's
 nameservers. Having a hosted zone isn't enough: `andrewkoure.com` has one, but
 Vercel serves its DNS.
 
-### 2. Database role
+### 2. Database roles
 
-From the main checkout, with the admin `CONNECTION_STRING`:
+Two login roles sit beside the Crunchy Bridge `postgres` superuser, which is
+kept for admin work: creating roles and extensions. Its connection string is
+in the Crunchy Bridge dashboard.
+
+**`rocktalk_api`**, for the API. From the main checkout, with the admin
+connection string in `$ADMIN_CONNECTION_STRING`:
 
 ```sh
-psql "$CONNECTION_STRING" -f deploy/api_role.sql
-psql "$CONNECTION_STRING" -v pw="$(terraform -chdir=terraform output -raw db_password)" <<'SQL'
+psql "$ADMIN_CONNECTION_STRING" -f deploy/api_role.sql
+psql "$ADMIN_CONNECTION_STRING" -v pw="$(terraform -chdir=terraform output -raw db_password)" <<'SQL'
 ALTER ROLE rocktalk_api PASSWORD :'pw';
 SQL
 ```
 
 The role is read-only (`default_transaction_read_only`, SELECT grants only).
 It cancels any query that runs past 30 s, and it can read tables that later
-migrations create, as long as you run the migrations as the same admin role.
+migrations create, whether `postgres` or `rocktalk_pipeline` runs them.
 The password goes to psql as a variable and is never printed.
+
+**`rocktalk_pipeline`**, for the scripts, batch runner jobs and agent
+sessions. It owns the `rocktalk` schema and everything in it, so it reads,
+writes and runs migrations there. It isn't a superuser: it can't create roles
+or extensions, change server settings, or alter anything outside `rocktalk`.
+`/rocktalk-batch/connection-string` holds its connection string, and
+`rocktalk/pull_env.py` copies it into the shared `.env`.
+
+```sh
+psql "$ADMIN_CONNECTION_STRING" -v ON_ERROR_STOP=1 -f deploy/pipeline_role.sql  # after api_role.sql
+psql "$ADMIN_CONNECTION_STRING" -c '\password rocktalk_pipeline'   # prompts; sends only a SCRAM hash
+```
+
+Then store the connection string (the admin one, with
+`rocktalk_pipeline:<password>` as the user) in
+`/rocktalk-batch/connection-string`, as in [Batch runner](#batch-runner)
+step 3, and run `uv run python rocktalk/pull_env.py pull`. Rotating the
+password is the same two steps. The SQL is safe to re-run. Each table's
+change of owner takes a brief exclusive lock, so run it while no job is
+writing.
 
 Apply `rocktalk/migrations/016_api_key.sql` too if the database predates it;
 fresh databases get the `api_key` table from `schema.sql`.
@@ -356,7 +381,7 @@ needs the admin profile.
 
 1. Run `terraform -chdir=terraform apply -var aws_profile=admin`. It adds the instance, its role, security group and Elastic IP, and `/rocktalk-batch/settings`. The first boot takes about a minute; it installs tesseract, tippecanoe, GDAL, AWS CLI v2, uv and Python 3.13. The aws CLI comes from AWS's own package, not the snap, because snaps refuse users whose home is outside `/home`.
 2. Allow `terraform -chdir=terraform output -raw batch_public_ip` (/32) in the Crunchy Bridge firewall, as for the API box.
-3. Store the pipeline's connection string (the one in `.env`) where only the runner reads it, without it appearing on a command line:
+3. Store the pipeline's connection string (`rocktalk_pipeline`'s; see [Database roles](#2-database-roles)) where the runner reads it, without it appearing on a command line:
 
    ```sh
    (umask 077; sed -n 's/^CONNECTION_STRING=//p' .env | tr -d '\n' > /tmp/rocktalk-cs)
