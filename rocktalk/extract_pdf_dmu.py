@@ -207,6 +207,10 @@ _DOT_HEAD_RE = re.compile(r"^(?P<name>[A-Z][^.;:]{1,80}?)\.\s+(?P<rest>\S.*)$", 
 _BOX_PREFIX_RE = re.compile(rf"^[|\[(]?\s*(?P<code>{_CODE_CORE})\s*[|\])]?\s+(?P<rest>[A-Z].*)$")
 _MULTI_PREFIX_RE = re.compile(
     rf"^(?P<code>{_CODE_CORE}(?:\s*(?:,|&|\band\b|\bto\b|[-–])\s*{_CODE_CORE}){{1,5}})\s+(?P<rest>[A-Z].*)$")
+# A head-row code whose subscript is set off by a space: "Qat 1 Alluvial
+# terrace deposit, youngest - Deposits ..." (MBMG 271, 506, 509). Only taken
+# when the joined code is a feature code: "Unit 1 Sand" is prose.
+_SPACED_DIGIT_PREFIX_RE = re.compile(r"^(?P<code>[A-Za-z][A-Za-z0-9]{0,6} \d{1,2})\s+(?P<rest>[A-Z].*)$")
 _STOP = {"of", "and", "in", "the", "to", "&", "or", "on", "with", "near", "at"}
 _GENERIC = {"formation", "member", "group", "unit", "units", "deposit", "deposits",
             "beds", "bed", "of", "and", "in", "the", "to", "&"}
@@ -240,6 +244,12 @@ def _title_like(name: str) -> bool:
     lower_content = [w for w in words if w[0].islower() and w.lower() not in _STOP]
     # Allow one lowercase word: "Terrace deposit 3", "Landslide deposit".
     return len(lower_content) <= 1 and words[0][0].isupper()
+
+
+def _caps_row(text: str) -> bool:
+    """A row set in capitals ("UNDIVIDED (CAMBRIAN)"), digits aside."""
+    letters = re.sub(r"[^A-Za-z]", "", text)
+    return len(letters) >= 3 and letters.isupper()
 
 
 def _name_like(text: str) -> bool:
@@ -412,8 +422,16 @@ class Entry:
             # first four rows, the first row is the name.
             first4 = " ".join(r.text.strip() for r in self.rows[:4])
             if not _HEAD_RE.match(first4) and _name_like(self.rows[0].text):
-                return None, _clean(self.rows[0].text), _clean(
-                    " ".join(r.text.strip() for r in self.rows[1:]))
+                # A caps name not yet closed by its age wraps onto caps rows:
+                # "SEDIMENTARY ROCKS OF THE RED LION, ... FORMATIONS," /
+                # "UNDIVIDED (CAMBRIAN)" (MBMG 483).
+                k = 1
+                while (k < min(3, len(self.rows) - 1) and _caps_row(self.rows[k - 1].text)
+                       and _caps_row(self.rows[k].text)
+                       and not self.rows[k - 1].text.rstrip().endswith(")")):
+                    k += 1
+                return None, _clean(" ".join(r.text.strip() for r in self.rows[:k])), _clean(
+                    " ".join(r.text.strip() for r in self.rows[k:]))
         if not m and code is None and len(self.rows) > 1 and _name_like(self.rows[0].text) \
                 and self.rows[0].size > 1.15 * max(r.size for r in self.rows[1:]):
             # A name line set larger than its text, no separator: "Artificial
@@ -793,10 +811,33 @@ def page_word_counts(doc: pymupdf.Document) -> list[int]:
 # Segmentation
 # --------------------------------------------------------------------------
 
+# A footnote mark on a legend label: "Tmva*", "Tcar**" (MBMG 529: a unit
+# brought in from an adjacent map; 537: an age from fossils).
+_FOOTNOTE_MARK_RE = re.compile(r"(?<=[A-Za-z0-9])\*{1,2}$")
+
+
+def _label_text(text: str, codes: "CodeSet | None" = None) -> str:
+    """A label's text without surrounding space or a footnote mark.
+
+    A caret left in a plain font (GeoAge-font carets are mapped by
+    read_rows) is read as Cambrian when only that reading is a feature
+    code: MBMG OF 593 types its ArcInfo convention ('^rl' Red Lion) where
+    its gdb has GeoAge '_rl', while OF 490 types '^td' for the Triassic.
+    """
+    t = _FOOTNOTE_MARK_RE.sub("", text.strip())
+    if codes is not None and t.startswith("^") and codes._exact(normalize_code(t)) is None \
+            and codes._exact(normalize_code("C" + t[1:])) is not None:
+        return "C" + t[1:]
+    return t
+
+
 def _is_code_like(text: str, codes: "CodeSet | None") -> str | None:
+    text = _label_text(text, codes)
     if codes is not None and len(text.split()) <= 6 and codes.expand(text):
         return re.sub(r"\s+", "", text)     # "Qae, Qaeo", "Qat2-Qat5": several units
-    if len(text.split()) > 2 or len(text) > 12:
+    # Kerning splits a code ("Qc r"; "P IP Ms" for PIPMs, MBMG 543). With a
+    # code list the joined code has to resolve, so three parts are safe.
+    if len(text.split()) > (3 if codes is not None else 2) or len(text) > 12:
         return None
     code = normalize_code(text)
     if not CODE_RE.fullmatch(code):
@@ -1052,7 +1093,8 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
         same_block = [o for o in by_block[(r.page, r.block)] if o is not r
                       and min(o.y1, r.y1) - max(o.y0, r.y0)
                       > 0.3 * min(o.y1 - o.y0, r.y1 - r.y0)]
-        a = Anchor(r.page, r.text.strip(), code, r.bbox, r.size, standalone=not same_block)
+        a = Anchor(r.page, _label_text(r.text, codes), code, r.bbox, r.size,
+                   standalone=not same_block)
         anchors.append(a)
         anchor_of[id(r)] = a
 
@@ -1073,6 +1115,9 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
             multi = _MULTI_PREFIX_RE.match(r.text.strip())
             if multi and codes.expand(multi["code"]):
                 m = multi
+            spaced = _SPACED_DIGIT_PREFIX_RE.match(r.text.strip())
+            if not m and spaced and codes._exact(normalize_code(spaced["code"])):
+                m = spaced
         if not m:
             continue
         head = _HEAD_RE.match(m["rest"])
@@ -1788,11 +1833,33 @@ def extract_units(doc: pymupdf.Document, codes: CodeSet | None = None, *,
         # and sandstone.").
         return coded(e) or (e.after_anchor is not None and e.bold_head() is not None)
 
+    def labelled(e: Entry) -> bool:
+        # A feature code on the head's baseline, and a name parsed off the
+        # text: "Js  Jurassic sedimentary rocks, undivided—Includes Morrison,
+        # Swift, Rierdon, and Sawtooth Formations." (MBMG 524, 543), or a caps
+        # name over "Quartz monzodiorite and granodiorite." (483). A
+        # composite's text can be a list of formation names, with hardly a
+        # lower-case word in it. The label has to resolve to one feature code
+        # as printed, by glyph or by case ('JTr s' for J@s).
+        a = e.after_anchor
+        return (codes is not None and a is not None and e.anchor_how == "baseline"
+                and parsed[id(e)][1] is not None
+                and codes.resolve(a.code, None)[1] in ("exact", "glyph", "casefold"))
+
     def described(e: Entry) -> bool:
         desc = parsed[id(e)][2]
+        if _bare_name(desc):
+            return False
         if strong(e):
-            return len(desc.split()) >= 3 and _prose_like(desc, min_lower=2)
-        return len(desc.split()) >= min_words and _prose_like(desc)
+            if len(desc.split()) >= 3 and _prose_like(desc, min_lower=2):
+                return True
+        elif len(desc.split()) >= min_words and _prose_like(desc):
+            return True
+        # A name-only head soaks up the group heading below it ("Rhyolite
+        # and/or dacite (early Tertiary or Late Cretaceous)" + "Cretaceous
+        # igneous rocks", MBMG 543): short text has to close like a sentence.
+        return (labelled(e) and len(desc.split()) >= 3 and _prose_like(desc, min_lower=1)
+                and bool(_CLOSED_TEXT_RE.search(desc)))
 
     content = [e for e in entries if described(e)]
 
@@ -2115,6 +2182,21 @@ def _prose_like(text: str, min_lower: int = 3) -> bool:
     lower = sum(bool(re.fullmatch(r"[a-z]{3,}[.,;:)]?", t)) for t in toks)
     ascii_words = sum(bool(re.fullmatch(r"[A-Za-z]{3,}[.,;:)]?", t)) for t in toks)
     return lower >= min_lower or (len(toks) >= 12 and ascii_words >= 0.5 * len(toks))
+
+
+# Short text that reads as a sentence: it closes, or lists a composite's
+# formations ("Includes Quadrant and Amsden Formations", MBMG 543).
+_CLOSED_TEXT_RE = re.compile(r"[.;)]\s*$|^Includes\b")
+
+
+def _bare_name(text: str) -> bool:
+    """A unit name and its age with no text: "Andesite and basalt (Oligocene
+    and Eocene)" (MBMG 543), where a name-only head reads as a nameless
+    entry. "Silt and clay deposited in glacial lakes (Pleistocene)" is text."""
+    t = _clean(text)
+    if not t.endswith(")") or age_from_name(t) is None or _SENTENCE_END_RE.search(t):
+        return False
+    return _title_like(t[:t.rfind("(")].strip(" ,"))
 
 
 def _unit_name_ok(name: str) -> bool:
