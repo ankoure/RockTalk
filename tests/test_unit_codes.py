@@ -57,6 +57,22 @@ def test_subscripts_and_unicode_age_letters(raw, norm):
     assert normalize_unit_code(raw) == norm
 
 
+@pytest.mark.parametrize("raw,norm", [
+    # Colorado GS OF-18-02 Milliken / OF-19-03 La Salle 'Formation' values
+    ("Qa<sub>2</sub>", "Qa2"), ("Qgt<SUB>1</SUB>", "Qgt1"), ("Qg< sub >1</sub >", "Qg1"),
+    ("Kp<sup>u</sup>", "Kpu"), ("<sub>2</sub>", "2"),
+    ("Qa<sub>1</sub>/Qa<sub>2</sub>", "Qa1/Qa2"),
+    ("<Qal>", "Qal"),                 # an enclosing bracket is still stripped
+])
+def test_html_sub_and_sup_tags_are_dropped(raw, norm):
+    assert normalize_unit_code(raw) == norm
+
+
+def test_html_tags_dropped_before_the_geoage_map():
+    # '<' is the GeoAge Proterozoic glyph; the tag must not become 'Ptsub>'.
+    assert normalize_unit_code("Qa<sub>2</sub>", font_map=GEOAGE_FONT_MAP) == "Qa2"
+
+
 def test_geoage_glyphs():
     # SDGS GQ24K-38: '^Ps' typed in FGDC GeoAge is the GIS code 'TRPs'.
     assert normalize_unit_code("^Ps", font_map=GEOAGE_FONT_MAP) == "TRPs"

@@ -1,0 +1,172 @@
+# Source: Colorado Geological Survey (issue #20)
+
+93 NGMDB records. NGMDB links them as:
+- WordPress publication pages, `coloradogeologicalsurvey.org/publications/<slug>/` (76 records);
+- CGS DOIs, `doi.org/10.58783/cgs.<series>.<suffix>`, which 302 to the same pages (8);
+- NGMDB's own GeMS download (`gems_download.pl`, 28 records, 2 of them with nothing else);
+- nothing (7).
+
+Probed 2026-11-21: the NGMDB catalog API and fact pages, all CGS publication pages in the sitemap, and all 93 downloads. Every number below comes from dry runs on those downloads:
+- `ingest_features.py --local`;
+- an offline replay of `tag_unit_columns.py` and `extract_pdf_dmu.py --no-ocr` (the same functions, fed from the local ingest).
+
+**None of this has been applied to the live DB yet.** See [Applying to the live DB](#applying-to-the-live-db).
+
+## Downloads
+
+`ColoradoPublicationResolver` (`rocktalk/rocktalk/resolvers/colorado_gs.py`) is a catalog resolver. It treats each publication page as a catalog of one entry, keyed by the page's slug.
+
+**Files.** The resolver follows the page's one download button, `a#download-publication`. The button points at one of:
+- `wp-content/uploads/<yyyy>/<mm>/`;
+- `wp-content/uploads/woocommerce_uploads/`;
+- `/Docs/Pubs/`.
+
+**No button.** Two pages say "Digital ZIP download" but show no button: OF-23-09 Montezuma and OF-25-08 La Plata Mountains. Their zips are in the WordPress media library. For such a page the resolver searches `/wp-json/wp/v2/media?search=<series>` and keeps only a `.zip` or `.pdf` whose name is exactly the series (`OF-23-09.zip`). A page with neither a button nor such a file raises `CgsPublicationUnavailable`, which becomes #9 `no_files`.
+
+**Checking each record against the page.** Every record that links a page is matched against it:
+1. by series number (NGMDB `Open-File Report 22-07` = page `OF-22-07 …`);
+2. else by the place in the title (`… of the Georgetown Quadrangle`);
+3. else it stays matched when there is nothing to compare.
+
+A record whose series and place both disagree gets an `unmatched` `catalog_match` row and none of the page's files. NGMDB's 84 page and DOI links reach 83 pages (one is a 404, below). Exactly one disagrees:
+- **`41277`**, OF-96-01 Cattle Creek (1996, superseded), links the OF-14-11 **Rules Hill** page. As a per-page resolver, `colorado_gs` gave it the Rules Hill zip, so the Rules Hill map would have been ingested a second time under the Cattle Creek record.
+- `76317` Georgetown has the wrong series in NGMDB (OF-01-03 is Pikeview; Georgetown is OF-01-05). It is matched by place.
+
+**Taking over old rows.** `colorado_gs` was a per-page resolver until this change, so the live DB may hold its files with no `catalog_key`. The `dataset_file` view gives such files to every record that links the page. `insert_file_reference` now sets `catalog_key` on a row that the same resolver inserted without one. `--rerun-resolver` also accepts catalog resolver names.
+
+### Curated links (`rocktalk/curated_links/colorado_gs.csv`)
+
+Each of these was matched by series and title on the CGS site:
+
+| NGMDB | Series | Why |
+|---|---|---|
+| 118690, 118906, 118907, 118908, 118905, 118074, 117627 | OF-22-07, 24-01, 24-02, 24-03, 24-06, 23-02, 23-01 | NGMDB lists no link |
+| 46593, 106265 | RS-37, OF-17-03 | NGMDB links only its own GeMS download (Turnstile: `blocked`) |
+| 115138 | OF-22-11 | NGMDB's `…mount-evans…` page is HTTP 404. The quadrangle was renamed Mount Blue Sky |
+| 41277 | OF-96-01 | its own page (`…cattle-creek…-2/`); the PDF only |
+
+### Outcome
+
+All 93 records reach a file: 92 zips and the OF-96-01 PDF. The 28 NGMDB GeMS links remain `skipped` (`blocked`) next to them.
+
+## Geometry
+
+| Layout | Records | Vintage | Polygon layer | Ingest |
+|---|---|---|---|---|
+| GeMS file gdb (`gems`) | 39 | RS 1999–2007, OF 2016–2026 | `MapUnitPolys` | family `gems` |
+| CGS legacy file gdb | 27 | OF 2001–2020 | `geology`, `GeoUnit(s)`, `GeologicUnits`, `<quad>_geology` | no family; unit column from the tagger |
+| CGS legacy personal gdb (ArcReader `.mdb`) | 14 | OF 2009–2015 | `geology`, `<quad>_geology` | converted with `ogr2ogr`; no family |
+| CGS legacy shapefiles | 11 | OF 2002–2013 | `geology_pcon`, `geo_poly`, `geol`, `geology` | no family; unit column from the tagger |
+| Shapefiles with no CRS | 1 | OF-01-05 Georgetown | `geology.shp` | fails: `missing CRS` (below) |
+| PDF only | 1 | OF-96-01 | none | skipped |
+
+Basemap gdbs (`*_Basemap/VECTOR_*.gdb`, `ArcReader/data/cw10`, `cw20` hillshades) are already dropped by `detect_schema.inventory`.
+
+Two ingest fixes came out of the dry runs:
+
+- **Personal geodatabases with one name.** The 2009–2015 ArcReader packages ship several `.mdb` files with the same name, e.g. `data/cw00/Elizabeth.mdb` (the geology) next to `cw10/` and `cw20/Elizabeth.mdb` (hillshades). `_open_pgeo` converted each one to `workdir/Elizabeth_pgeo.gpkg`, so the last conversion overwrote the geology after it had been inventoried. The ingest then failed with `Layer 'geology' could not be opened`. Each conversion now gets its own directory. Fixed: OF-09-03, 12-06, 12-08 and 12-09.
+- **Bedrock and surficial compilations.** OF-22-13D Delta, 22-14D Grand Junction and 22-16D Montrose each ship two GeMS gdbs of the same 30′×60′ area: `*_Bedrock.gdb` and `*_Surficial.gdb`. Between two GeMS groups, polygon count decided. Delta and Grand Junction got their surficial map, Montrose its bedrock map. `select` now prefers a family container named as surficial (`_surficial_container`), as the name hints already do for layers without a family. The bedrock half is not ingested, because a dataset holds one map. NGMDB links both halves as separate GeMS downloads.
+
+**Georgetown (`76317`).** `geology.shp` has no `.prj`, and nothing in the zip states a projection. Its coordinates run from x −5,366 to 5,366 m and y 0 to 13,881 m: a local plane centred on the quad's south edge, the size of a 7.5′ quad. The ingester never assumes a CRS, so this one fails. It could be placed by its quad corners (39°37′30″–39°45′N, 105°37′30″–105°45′W) if someone confirms the projection.
+
+## Descriptions
+
+| Layout | Datasets | Codes described | ≥90% |
+|---|---|---|---|
+| GeMS | 39 | 882 / 882 (100%) | 39 / 39 |
+| CGS legacy (tagger + PDF) | 52 | 1,262 / 1,626 (77.6%) | 23 / 50 (two are left for `--review`) |
+| **All vector datasets** | 91 | 2,144 / 2,508 (85.5%) | 62 / 89 |
+
+**GeMS.** Every GeMS gdb has a full `DescriptionOfMapUnits`, so all 39 are 100% matched and 100% described. Most also have FGDC metadata and a `*_namescheck.xlsx` that the sidecar search finds, but the DMU ranks first.
+
+**Legacy layouts.** These carry codes, but no descriptions, in the GIS. Unit column, as the tagger picks it (`COLUMN_TIERS` already names the CGS columns):
+
+| Vintage | Unit column |
+|---|---|
+| 2001–2003 | `DESCRIPTIO`, `CADTEXT`, `FMTNEW` |
+| 2009–2017 | `fmt` / `FMT` |
+| 2018–2019 | `Formation` / `Fmt` |
+
+The 2018–19 codes are typed with HTML subscripts (`Qa<sub>2</sub>`). `unit_codes.parse_unit_code` now drops `<sub>`/`<sup>` tags, which took those six datasets from 45–70% to 75–94%.
+
+Two datasets have two qualifying columns with nearly the same codes, so the tagger leaves them for `--review`:
+- OF-12-06 Leadville South: `FORMATION` 63 codes vs `MAP_LABEL` 62;
+- OF-11-04 Jones Hill: `Label` 41 vs `fmt` 40.
+
+The descriptions are in each zip's PDFs: Plate 1 (the map sheet's DMU), the 2001–03 booklets, "Authors Notes", or "Unit Descriptions". `extract_pdf_dmu.py` reads zip members.
+
+### Below 90%
+
+| NGMDB | Map | Described | Why |
+|---|---|---|---|
+| 78129 | OF-02-07 Breckenridge | 0% (73 codes) | the booklet is not read at all (#6) |
+| 101353, 101354, 101352 | OF-14-10 Center Mtn, 14-11 Rules Hill, 14-14 Cattle Creek | 45–50% | Plate 1 legend only partly read (#6). Cattle Creek also has glyph codes (`&e`) |
+| 111957 | OF-18-05 Antero Reservoir NE | 49% | glyph codes (`$a`, `$bb`); see below |
+| 104650 | OF-15-08 Lazear | 50% | `Unit Descriptions.pdf`: `Qag1a`…`Qag7` terrace subunits not read (#6) |
+| 76327, 76326, 76318, 76329, 76333, 76319 | 2002–03 booklets (Monument, Hermosa, Elsmere, Fort Garland SW, Taylor Ranch, Keystone) | 67–80% | numbered subunits (`Qp1`, `Qa3-4`), `unk`, `Breccia Zone` (#6, #7) |
+| 99079, 104651, 113990, 109146, 104649, 109142 | Antero Reservoir, North Delta, Mesa Lakes, Lands End, Paonia, Mack | 72–78% | glyph codes (Mesa Lakes `:g`, Lands End `$g`), `QaC_1` suffixes, Mancos members (#6) |
+| 99082, 99073, 99081, 111978, 109144 | Marmot Peak, Minturn, Elbert, Gowanda, Hartsel | 79–82% | Pennsylvanian glyphs (`P*m`, `P&m`, `&me`), `wate` (sic), `gp` |
+| 76328, 111952, 76316, 101037 | Cheyenne Mtn, Hells Kitchen, Pikeview, Rattlesnake Mesa | 85–89% | `Qg1l`/`Qg1u`, `:g`/`PeKoc`, `water` |
+
+`water` / `Water` / `w` / `H2O` / `Lake` / `Ice` are polygons but not units, and they count against small maps: 1 of 13 codes is 8%.
+
+**Age glyphs, for #6/#7.** CGS types age symbols as ASCII in two fonts. Rendered from the TTF shipped in the zips (`GIS_Data/font/aaaGeology.ttf`) and from the font subset embedded in OF-19-05 Plate 1:
+
+| Font | `$` | `&` | `:` | `^` | `#` | `!` | `@` | `~` | `` ` `` | `/` | `_` | `=` | `|` | `{` / `}` |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `aaaGeology` (GIS labels, map face) | Pε | IP | Ph | TR | Eo | Mi | Og | Po | Ps | Pg | C | pC | Pz | Cz / Mz |
+| `FGDCGeoAge` (DMU boxes, 2018–19 plates) | | | **Pε** | | | | | | | | | | | |
+
+The embedded `FGDCGeoAge` subset only draws `:`. CGS uses that Pε symbol for Paleogene units (Green River, Wasatch, Ohio Creek), and the GIS types it three ways:
+- `$` in an `aaaGeology` GIS (`$g`, Lands End);
+- `:` in a GIS typed for `FGDCGeoAge` (`:g`, Mesa Lakes);
+- spelt out as `Pe` (`PeKoc`, Hells Kitchen).
+
+The DMU boxes type `:`. `unit_codes.GEOAGE_FONT_MAP` reads `:` as `Ph` (Phanerozoic), which these plates contradict. Joining them would need:
+- a CGS `code_glyphs` map on the GIS side, which needs a schema family for these layouts (none today);
+- a per-font map on the PDF side.
+
+That would help eight datasets, seven of them below 90%. It is left for #6/#7 so the global GeoAge map is not changed on one publisher's evidence.
+
+### Provenance
+
+- GeMS rows: `description_source = 'gems_dmu'`, with `source_locator` set by `read_dmu` (as for every GeMS source).
+- PDF rows: `pdf_text`, with the zip member and page in `source_locator`.
+
+## Acceptance
+
+- **Records:** 93/93 reach a downloaded file once the curated links and the catalog resolver are applied (target ≥95%). 92 are zips; 41277 is a PDF-only publication.
+- **Vector datasets:** 62 of 89 with unit codes are ≥90% described. All 39 GeMS are. 23 of the 50 tagged legacy datasets are. Pooled, 85.5% of codes are described. **The target is not met for the legacy layouts.** The gap is PDF extraction (#6) and code normalisation (#7), detailed above. OCR was not tried, and `--llm auto` was not run.
+- **Provenance:** every row the pipeline writes for these datasets has `description_source` and `source_locator`.
+
+## Applying to the live DB
+
+Every step writes to the live DB. Scope each one to CGS rows.
+
+1. `uv run python rocktalk/add_curated_links.py` adds the 11 curated links.
+2. Re-resolve the CGS pages through the catalog resolver:
+   ```sh
+   uv run python rocktalk/resolve_links.py --rerun-resolver colorado_gs \
+       --url-regex 'coloradogeologicalsurvey\.org/publications/|doi\.org/10\.58783/'
+   ```
+   This writes a `catalog_match` row for every linking record (`41277` is `unmatched` on the Rules Hill page). It gives `colorado_gs` files their `catalog_key`, resolves Montezuma and La Plata Mountains through the media library, and resolves the new curated pages. Then check:
+   ```sql
+   SELECT count(*) FROM filereference WHERE resolver = 'colorado_gs' AND catalog_key IS NULL;  -- 0
+   SELECT status, method, count(*) FROM catalog_match WHERE resolver = 'colorado_gs' GROUP BY 1, 2;
+   ```
+3. Download: `uv run python rocktalk/download_worker.py --publisher 'Colorado Geological Survey'`, then `backfill_datasets.py`.
+4. Ingest. Process pending datasets with `ingest_features.py --publisher 'Colorado Geological Survey'`. Then re-ingest, with `--reingest --dataset-id …`, the CGS datasets that already have features:
+   - `41277`, which must lose the Rules Hill map;
+   - the four personal-gdb packages;
+   - the three compilations;
+   - the six `<sub>` datasets (their codes normalise differently now).
+
+   Simplest is to re-ingest every CGS dataset:
+   ```sql
+   SELECT d.id FROM dataset d JOIN ngmdb_item i
+       ON d.source_page_id = (SELECT id FROM page WHERE url = 'https://ngmdb.usgs.gov/Prodesc/proddesc_' || i.ngmdb_id || '.htm')
+    WHERE i.publisher = 'Colorado Geological Survey' AND d.source_layer IS NULL;
+   ```
+5. Run `tag_unit_columns.py`, then `--review` for Leadville South (`MAP_LABEL`) and Jones Hill (`fmt`).
+6. Run `extract_pdf_dmu.py --needs-descriptions --publisher 'Colorado Geological Survey'` (OCR is optional; the plates have text).
+7. Run `harmonize_units.py run --dataset-id <id>` for each dataset with new rows. Then `triage_status.py rollup --publisher 'Colorado Geological Survey'` and `unit_coverage.py`.
