@@ -1081,7 +1081,12 @@ def _open_pgeo(mdb: Path, workdir: Path) -> Group | None:
     if not ogr2ogr:
         log.warning("no PGeo driver and no ogr2ogr; cannot read %s", mdb.name)
         return None
-    out = Path(workdir) / (mdb.stem + "_pgeo.gpkg")
+    # A directory per conversion: CGS ArcReader packages ship several
+    # Elizabeth.mdb (data/cw00, cw10, cw20); one shared output name let the
+    # hillshade copy overwrite the geology copy after it was inventoried (#20).
+    import tempfile
+    Path(workdir).mkdir(parents=True, exist_ok=True)
+    out = Path(tempfile.mkdtemp(prefix="pgeo_", dir=workdir)) / (mdb.stem + "_pgeo.gpkg")
     # Argument list, no shell: archive member names are untrusted.
     res = subprocess.run([ogr2ogr, "-f", "GPKG", str(out), str(mdb)],
                          capture_output=True, text=True, timeout=600)
@@ -1501,10 +1506,23 @@ def _plates(first: Selection, others: list[Selection]) -> tuple[Selection, ...]:
     return tuple(taken)
 
 
+def _surficial_container(group: Group) -> int:
+    """1 if the group's container (or its folder) is named as surficial
+    geology. A 30' x 60' compilation can ship one GeMS gdb per map, over the
+    same area (CGS OF-22-13D: *_Delta_Bedrock.gdb, *_Delta_Surficial.gdb);
+    a dataset row holds one, and this corpus is surficial-first, as the name
+    hints are. Without this the polygon count decided, so Montrose's bedrock
+    map beat its surficial one while Delta's went the other way."""
+    return int(any(_SURFICIAL_HINT.search(_tokens(n))
+                   for n in (group.path.stem, group.path.parent.name) if n))
+
+
 def select(groups: list[Group], with_contacts: bool = False) -> Selection | None:
     """Pick the best group and, within it, one polygon layer (+ unit table).
 
-    Groups with a detected family beat groups without one. Among groups
+    Groups with a detected family beat groups without one. Between family
+    groups of the same family, one whose container is named surficial wins
+    (:func:`_surficial_container`). Among groups
     without a family, the layer's name hint (surficial geology > geology >
     generic polygon > none) beats the container rank, so loose
     ``surficial_geology.shp`` beats a gdb of reference layers. Then the
@@ -1544,11 +1562,12 @@ def select(groups: list[Group], with_contacts: bool = False) -> Selection | None
         if poly is None:
             continue
         fam_rank = len(FAMILIES) - FAMILIES.index(fam) if fam else 0
-        key = (fam_rank, hint, CONTAINER_RANK.get(g.kind, 0), poly.feature_count)
+        key = (fam_rank, hint, _surficial_container(g) if fam else 0,
+               CONTAINER_RANK.get(g.kind, 0), poly.feature_count)
         candidates.append((key, Selection(g, fam, poly, _contacts(g, with_contacts), table,
                                           unit_layers=tuple(members))))
 
-    for (fam_rank, hint, _, _), s in list(candidates):
+    for (fam_rank, hint, surf, _, _), s in list(candidates):
         fam = s.family
         if s.group.kind not in ARCINFO_KINDS or fam is None or fam.unit_table is not None:
             continue
@@ -1560,7 +1579,7 @@ def select(groups: list[Group], with_contacts: bool = False) -> Selection | None
                 continue
             log.info("%s:%s is a copy of %s:%s; reading the copy",
                      g.kind, copy.label(), s.group.path.name, s.polygon.label())
-            key = (fam_rank, hint, CONTAINER_RANK.get(g.kind, 0), copy.feature_count)
+            key = (fam_rank, hint, surf, CONTAINER_RANK.get(g.kind, 0), copy.feature_count)
             candidates.append((key, Selection(g, fam, copy, _contacts(g, with_contacts), None)))
 
     if not candidates:
