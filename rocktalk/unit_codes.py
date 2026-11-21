@@ -142,6 +142,12 @@ def expand_glyphs(code: str, glyphs: dict[str, str]) -> str:
 _CHAR_MAP: dict[str, str] = {
     "Ꞓ": "C",    # Ꞓ  C with bar (Cambrian; pꞒ = Precambrian)
     "ꞓ": "c",    # ꞓ
+    # Look-alikes typed for the Cambrian symbol in Word-made reports. Montana
+    # BMG uses the Cyrillic Ukrainian Ie ('Єh' Hasmark Formation, 'pЄgg' on
+    # OF 450, 480, 524, 537, 543, 579, 587) and, on OF 483 Philipsburg, the
+    # euro sign ('€s', '€sm'), where the GIS has '^h' (ArcInfo) or '_s' (GeoAge).
+    "Є": "C",    # U+0404 CYRILLIC CAPITAL LETTER UKRAINIAN IE
+    "€": "C",    # U+20AC EURO SIGN
     "Ʀ": "TR",   # Ʀ  (Triassic)
     # KGS DASC historical county geology shapefiles store the Pennsylvanian
     # symbol as byte 0x99 ("\x99dl" = IPdl); read as cp1252 it is "™".
