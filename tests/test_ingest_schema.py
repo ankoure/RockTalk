@@ -206,6 +206,7 @@ def test_ak_gems_snake_case_gdb(tmp_path):
     })
     res = ing.ingest_local([tmp_path / "rooftop_ridge_ak_gems.gdb"])
     assert res.selection.family.name == "ak_gems"
+    assert res.maps is None                      # one map: nothing to split (#157)
     assert res.unit_column == "map_unit"
     assert len(res.units) == 3
     qal = next(u for u in res.units if u["unit_code_norm"] == "Qal")
@@ -215,26 +216,95 @@ def test_ak_gems_snake_case_gdb(tmp_path):
     assert ing.local_coverage(res)["description_rate"] == 1.0
 
 
-def test_ak_gems_multi_map_compilation_is_not_joined(tmp_path):
-    # DDS 24: one DMU for many maps, keyed on (product_id, map_unit). Qal
-    # means different units in maps A and B, so no code join (#157).
+def _multi_map_gdb(path: Path, poly_product_ids=("{A}", "{B}", "{B}", None)) -> Path:
+    """DDS 24 in small (#157): one DMU for two maps, keyed on (product_id,
+    map_unit). Qal means a different unit in A than in B."""
     dmu = pd.DataFrame([
+        {"map_unit": None, "name": "SURFICIAL DEPOSITS", "description": None,
+         "product_id": "{a}"},     # case differs from product_info's: still map A
         {"map_unit": "Qal", "name": "Floodplain alluvium", "description": "Gravel.",
          "product_id": "{A}"},
         {"map_unit": "Qal", "name": "Swale and slough deposits", "description": "Silt.",
          "product_id": "{B}"},
+        {"map_unit": "Qc", "name": "Colluvium", "description": "Diamicton.",
+         "product_id": "{B}"},
     ])
-    _gdb(tmp_path / "ak_gems_mm_db.gdb", {
-        "map_unit_polys": _polys(2, map_unit=["Qal", "Qal"], product_id=["{A}", "{B}"]),
+    polys = {"map_unit": ["Qal", "Qal", "Qc", "Qal"]}
+    if poly_product_ids is not None:
+        polys["product_id"] = list(poly_product_ids)
+    _gdb(path, {
+        "map_unit_polys": _polys(4, **polys),
         "description_of_map_units": dmu,
+        # product_info has the maps' footprints: a polygon layer.
+        "product_info": _polys(2, product_id=["{A}", "{B}"],
+                               name=["Geologic map of A", "Surficial geology of B"],
+                               label=["A Quad", "B Surficial"],
+                               pub_date=["1972-01-01", None],
+                               map_scale_denominator=[63360, 25000],
+                               citation_link=["https://dggs.alaska.gov/pubs/id/10960",
+                                              "https://doi.org/10.14509/30676"]),
+        # Not keyed by map: never read as a sidecar of one.
         "symbol_info": pd.DataFrame({"symbol": ["Qal"], "symbol_description": ["x" * 50]}),
     })
-    res = ing.ingest_local([tmp_path / "ak_gems_mm_db.gdb"])
+    return path
+
+
+def test_ak_gems_multi_map_container_is_split_per_map(tmp_path):
+    res = ing.ingest_local([_multi_map_gdb(tmp_path / "ak_gems_mm_db.gdb")])
     assert res.selection.family.name == "ak_gems"
-    assert len(res.features) == 2                       # geometry is kept
+    assert res.selection.map_table.name == "product_info"
+    assert len(res.features) == 4
     assert (res.units, res.sidecars, res.unit_column) == ([], [], "")
-    assert "compilation of 2 maps" in res.note and "#157" in res.note
+    assert res.note == ("split into 2 maps by map_unit_polys.product_id (#157); "
+                        "1 features with no product_id not ingested")
     assert ing.local_coverage(res) is None
+
+    a, b = res.maps
+    assert (a.map_info.map_id, b.map_info.map_id) == ("{A}", "{B}")
+    assert (a.map_info.title, a.map_info.label, a.map_info.publication_date,
+            a.map_info.map_scale, a.map_info.citation) == (
+        "Geologic map of A", "A Quad", "1972", "1:63,360",
+        "https://dggs.alaska.gov/pubs/id/10960")
+    assert (b.map_info.publication_date, b.map_info.map_scale) == (None, "1:25,000")
+    assert a.map_info.source_layer == "product_id={A}"
+
+    # Each map has its own features and only its own DMU rows.
+    assert (len(a.features), len(b.features)) == (1, 2)
+    assert {json.loads(x)["product_id"] for x in b.features["attrs"]} == {"{B}"}
+    assert [(u["unit_code_norm"], u["name"]) for u in a.units] == [
+        (None, "SURFICIAL DEPOSITS"), ("Qal", "Floodplain alluvium")]
+    assert [(u["unit_code_norm"], u["name"]) for u in b.units] == [
+        ("Qal", "Swale and slough deposits"), ("Qc", "Colluvium")]
+    loc = b.units[0]["source_locator"]
+    assert (loc["table"], loc["row"], loc["product_id"]) == ("description_of_map_units", 2, "{B}")
+    for m in res.maps:
+        assert (m.unit_column, m.sidecars, m.maps, m.note) == ("map_unit", [], None, None)
+        assert ing.local_coverage(m)["description_rate"] == 1.0
+
+
+def test_budgeted_split_maps_get_their_file_reference_back(tmp_path):
+    # The child process sees list indices, not FileReference rows; each
+    # map's result must get its row back like the container's does.
+    root = tmp_path / "pkg"
+    root.mkdir()
+    _multi_map_gdb(root / "ak_gems_mm_db.gdb")
+    ref = {"id": "fr-1", "storage_key": "raw/x/dds24.zip"}
+    (tmp_path / "work").mkdir()
+    res = ing.ingest_sources_budgeted([(ref, root)], tmp_path / "work", timeout=120)
+    assert res.origin is ref or res.origin == ref
+    assert [m.origin for m in res.maps] == [ref, ref]
+    assert res.maps[0].selection.group.origin == ref
+
+
+def test_multi_map_container_without_map_column_on_polygons_is_not_joined(tmp_path):
+    # The DMU spans two maps, but the polygons don't say which map they
+    # belong to: no split, and no code join across maps.
+    res = ing.ingest_local([_multi_map_gdb(tmp_path / "ak_gems_mm_db.gdb",
+                                           poly_product_ids=None)])
+    assert res.maps is None and len(res.features) == 4
+    assert (res.units, res.sidecars, res.unit_column) == ([], [], "")
+    assert "compilation of 2 maps" in res.note and "names no product_id" in res.note
+    assert "#157" in res.note
 
 
 def test_gdb_preferred_over_shapefile_export(tmp_path):
@@ -997,6 +1067,9 @@ def _assert_cleared(conn):
     mu = next(p for s, p in conn.calls if "DELETE FROM map_unit" in s)
     assert mu["src"] == list(ing.INGESTER_SOURCES)
     assert any("DELETE FROM feature_unit_codes" in s for s in sql)
+    # ... and the rows of the maps an earlier run split it into (#157).
+    maps = next(p for s, p in conn.calls if "DELETE FROM dataset" in s)
+    assert maps == {"id": "ds-1", "keep": []}
 
 
 def test_reingest_ending_skipped_clears_the_old_layer():
@@ -1055,7 +1128,8 @@ def test_reingest_claims_from_any_status_and_drops_the_old_unit_column():
     assert ing.process_one(engine, None, "bucket", dataset_ids=["ds-1"], reingest=True)
     sql = [s for s, _ in engine.conn.calls]
     claim = next(s for s in sql if "FOR UPDATE SKIP LOCKED" in s)
-    assert "status IN ('pending', 'ingested', 'failed', 'skipped')" in claim
+    assert "status IN ('pending', 'ingested', 'failed', 'skipped', 'split')" in claim
+    assert "source_layer IS NULL" in claim        # never one map of a split container
     assert engine.conn.calls[0][1]["ids"] == ["ds-1"]
     reset = next(s for s in sql if "attempts = 0" in s)
     assert "unit_column = CASE WHEN unit_column = '' THEN '' END" in reset
@@ -1068,8 +1142,114 @@ def test_plain_claim_takes_only_pending_rows():
     engine = _ClaimEngine(None)
     assert not ing.process_one(engine, None, "bucket", dataset_ids=["ds-1"])
     assert "WHERE status = 'pending'" in engine.conn.calls[0][0]
+    assert "source_layer IS NULL" in engine.conn.calls[0][0]
     with pytest.raises(ValueError):
         ing.process_one(engine, None, "bucket", reingest=True)
+
+
+class _Rows(list):
+    def one(self):
+        assert len(self) == 1
+        return self[0]
+
+
+class _SplitConn(_RecordingConn):
+    """Answers the container's row, the NGMDB records' links, and the
+    unit_column read-back of each map's dataset row."""
+
+    def __init__(self, container, links):
+        super().__init__()
+        self.container, self.links = container, links
+
+    def execute(self, stmt, params=None):
+        super().execute(stmt, params)
+        rows = _Rows(self.links if "JOIN link" in str(stmt) else [self.container])
+        return type("R", (), {"mappings": lambda _s: rows, "scalar": lambda _s: "map_unit"})()
+
+
+class _SplitEngine(_ClaimEngine):
+    def __init__(self, conn):
+        self.conn = conn
+
+    connect = _ClaimEngine.begin
+
+
+class _FakeS3:
+    def __init__(self):
+        self.keys = []
+
+    def put_object(self, Bucket, Key, Body):
+        self.keys.append(Key)
+        return {"ETag": '"etag"'}
+
+
+def test_split_container_writes_a_dataset_per_map(tmp_path):
+    res = ing.ingest_local([_multi_map_gdb(tmp_path / "ak_gems_mm_db.gdb")])
+    for m in res.maps:
+        m.origin = {"id": "fr-1"}              # the FileReference row, in process_one
+    did = "6b0bd3c2-52bd-4a8a-9a4d-6a3c5d0f7e11"
+    conn = _SplitConn(
+        container={"source_page_id": "page-1",
+                   "source_url": "https://ngmdb.usgs.gov/Prodesc/proddesc_119219.htm",
+                   "title": "AK GeMS multi-map repository database", "authors": "Hendricks, M.D.",
+                   "publisher": "Alaska DGGS", "series": "Digital Data Series 24",
+                   "publication_date": "2025", "map_scale": None},
+        # Map B cites its DOI; NGMDB 12345 links the same publication's page.
+        links=[{"dataset_id": "d-1", "url": "https://dggs.alaska.gov/pubs/id/30676",
+                "source_url": "https://ngmdb.usgs.gov/Prodesc/proddesc_12345.htm"},
+               {"dataset_id": "d-2", "url": "https://dggs.alaska.gov/pubs/id/99",
+                "source_url": "https://ngmdb.usgs.gov/Prodesc/proddesc_99.htm"}])
+    s3 = _FakeS3()
+    ing._write_split(_SplitEngine(conn), s3, "bucket", did, res, tmp_path)
+
+    a = res.maps[0]
+    mid = ing.map_dataset_id(did, a.map_info)
+    key = f"features/dataset_id={mid}/part.parquet"
+    assert s3.keys == [key]                    # B is left to its own record
+    (upsert,) = [p for s, p in conn.calls if "INSERT INTO dataset" in s]
+    assert {k: upsert[k] for k in ("id", "source_page_id", "source_layer", "title",
+                                   "publication_date", "map_scale", "classification",
+                                   "publisher", "series", "s3_feature_key",
+                                   "feature_count", "schema_family")} == {
+        "id": mid, "source_page_id": "page-1", "source_layer": "product_id={A}",
+        "title": "Geologic map of A", "publication_date": "1972", "map_scale": "1:63,360",
+        "classification": "bedrock", "publisher": "Alaska DGGS",
+        "series": "Digital Data Series 24", "s3_feature_key": key, "feature_count": 1,
+        "schema_family": "ak_gems"}
+    units = [p for s, p in conn.calls if "INSERT INTO map_unit" in s]
+    assert {p["dataset_id"] for p in units} == {mid}
+    assert [p["name"] for p in units] == ["SURFICIAL DEPOSITS", "Floodplain alluvium"]
+    codes = [p for s, p in conn.calls if "INSERT INTO feature_unit_codes" in s]
+    assert [(p["dataset_id"], p["unit_code_raw"]) for p in codes] == [(mid, "Qal")]
+    # The container: its own rows cleared, other maps' rows dropped, 'split'.
+    drop = next(p for s, p in conn.calls if "DELETE FROM dataset" in s)
+    assert drop == {"id": did, "keep": [mid]}
+    mark = conn.calls[-1][1]
+    assert mark["status"] == "split" and mark["id"] == did
+    assert mark["last_error"] == (
+        "split into 2 maps by map_unit_polys.product_id (#157); 1 features with no "
+        "product_id not ingested; 1 of them left to their own NGMDB records: "
+        "B Surficial (NGMDB 12345)")
+
+
+def test_map_dataset_id_is_stable():
+    info = ing.MapInfo(scope="product_id", map_id="{A}")
+    did = "6b0bd3c2-52bd-4a8a-9a4d-6a3c5d0f7e11"
+    assert ing.map_dataset_id(did, info) == ing.map_dataset_id(did, info)
+    assert ing.map_dataset_id(did, info) != ing.map_dataset_id(
+        did, ing.MapInfo(scope="product_id", map_id="{B}"))
+
+
+@pytest.mark.parametrize("url, key", [
+    ("https://doi.org/10.14509/30676", "dggs:30676"),
+    ("http://dggs.alaska.gov/pubs/id/30676/", "dggs:30676"),
+    ("https://www.example.org/maps/12/", "example.org/maps/12"),
+    ("http://example.org/pub?id=3", "example.org/pub?id=3"),
+    ("", None),
+    (None, None),
+])
+def test_publication_key(url, key):
+    assert ing.publication_key(url) == key
 
 
 def test_reingest_writes_unit_codes_for_a_kept_unit_column():
