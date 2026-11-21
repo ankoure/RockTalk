@@ -1,13 +1,14 @@
 -- Read-only login role for the deployed API (docs/deploy.md). The API only
 -- reads (dataset, map_unit, map_unit_best, unit_join_coverage, and api_key to
--- check keys); the scripts keep using the admin role. Run once, then give the
--- role a password:
+-- check keys); the scripts use rocktalk_pipeline (deploy/pipeline_role.sql).
+-- Run once, then give the role a password:
 --
 --   psql "$CONNECTION_STRING" -f deploy/api_role.sql
 --   psql "$CONNECTION_STRING" -c '\password rocktalk_api'
 --
 -- Run it as the role that runs the migrations (on Crunchy Bridge, postgres):
 -- ALTER DEFAULT PRIVILEGES only covers tables that role creates later.
+-- deploy/pipeline_role.sql adds the same for tables rocktalk_pipeline creates.
 -- Safe to re-run.
 
 DO $$
