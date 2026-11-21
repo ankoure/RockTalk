@@ -1,0 +1,119 @@
+# Montana BMG (mbmg.mtech.edu): 60 records (#26)
+
+Publisher: Montana Bureau of Mines and Geology. Resolver: #77 (2026-11-17). Report-PDF descriptions: #139 (2026-11-19). Report label variants: 2026-11-21.
+
+## Summary
+
+**Archetype B.** NGMDB links MBMG catalog pages. The GIS has unit codes but no unit text: `MapUnitDesc` is empty in every `*_legacy.gdb`, and the ArcInfo `contacts` coverages have only `MBMG_CODE`. The descriptions are in the report PDF. Only the 21 GeMS bundles carry a DMU table.
+
+| Outcome | Records |
+|---|---|
+| Downloaded: vector package and/or report PDF | **58 / 60** |
+| `dead_link`: OF 581 (NGMDB 94169), superseded by MBMG 632/633; its zip is a soft 404 | 1 |
+| `no_files`: OF 469 (NGMDB 96534), "Superseded by MBMG 648" | 1 |
+| Vector datasets | 53: 21 `gems`, 13 `mbmg`, 19 `mbmg_arcinfo` |
+| Report or map PDF only (no GIS) | 5: OF-497, GM 72, GM 111, GM 112, GM 113 |
+
+Live on 2026-11-19, 1,566 of 1,861 feature codes were described (84.1%), and 33 of the 53 vector datasets were at ≥90%. The label fixes below add 78 codes in an offline run (see Results). If those carry over, the live figures become about 1,644 / 1,861 (88.3%) and 39 of 53.
+
+## Links and files
+
+- **Catalog pages:** `mbmgcat/public/ListCitation.asp?pub_id=<n>&`, plus one DOI under MBMG's prefix (`doi.org/10.59691/YCPK3112`, DM-2) that redirects to one. `MbmgResolver` reads the page's `FileDirector.asp?fn=<n>&` links. They have no extension, and each one 302s to the real file under `FileShare/`.
+- **Link roles**, from the link text: GIS Data Bundle > ArcInfo Digital Data > ArcGIS Map Package for the vector, and report / text / pamphlet for the documents. If there's no report, map sheets are taken instead. TIFF, KMZ, appendix and web-application links are skipped.
+- **MBMG quirks:**
+  - Soft 404s: HTTP 200 with an HTML body.
+  - `Missing.asp` redirects.
+  - The retired `ftp://sun2.mtech.edu/pub/geology/`, which is rewritten to `https://mbmg.mtech.edu/FileShare/geology/`.
+  - Connect timeouts on about 1 in 6 connections; the session retries them.
+
+## Schema families
+
+- `gems` (21, `*_DataBundle.zip`): GeMS DMU, already described.
+- `mbmg` (13, `MBMG4xx_<Quad>.zip`): `<quad>_legacy.gdb` + a `Shapefile/` copy truncated to 10-character column names. The gdb is read. Codes are typed in GeoAge (`*Ma` = IPMa, `_s` = Cs, `^` = TR).
+- `mbmg_arcinfo` (19, `<quad>_<scale>k.zip`): the `contacts` coverage/e00, keyed by `MBMG_CODE`. Codes use MBMG's own stand-ins: `&` Pennsylvanian, `^` **Cambrian**, `@` Triassic. `geol_regions` (mine, clinker and alteration overlays) is never the map-unit layer.
+
+## Descriptions
+
+`extract_pdf_dmu.py` reads the report's DMU (`pdf_text`). It matches the printed codes to the feature codes through the family's glyphs. MBMG reports print their labels in ways the GIS codes don't, and each variant below lost every unit printed that way:
+
+| Report prints | GIS code | Reports | Fix |
+|---|---|---|---|
+| `Єh`, `pЄgg`, `OЄs`: Cyrillic Ukrainian Ie (U+0404) for the Cambrian symbol | `^h` (ArcInfo), `_h` (gdb) | OF 450, 480, 524, 537, 543, 579, 587 | `unit_codes`: `Є` → C |
+| `€s`, `€sm`: the euro sign for the Cambrian symbol | `_s`, `_sm` | OF 483 | `unit_codes`: `€` → C |
+| `^rl`: a plain-font caret for the Cambrian (MBMG's ArcInfo convention) | `_rl` | OF 593 | Read as Cambrian when only that reading is a feature code. OF 490's `^td` stays Triassic |
+| `Tmva*`, `Tcar**`: footnote marks ("brought in from an adjacent quadrangle", "age from fossils") | `Tmva`, `Tcar` | OF 529, 537 | Marks stripped from labels |
+| `Qat 1 Alluvial terrace deposit, youngest - ...`: the subscript set off by a space | `Qat1` | OF 271, 506, 509 | Joined when the result is a feature code |
+| `P IP Ms`, `JTR s`: kerning splits a label into three parts | `P&Ms`, `J@s` | OF 524, 537, 543, 561 | Up to three parts when there is a code list |
+| `Js  Jurassic sedimentary rocks, undivided—Includes Morrison, Swift, Rierdon, and Sawtooth Formations.` | `Js` | OF 524, 537, 543, 561 | Short text under a head labelled by a feature code. It must close like a sentence or start "Includes". A group heading under a name-only head ("Cretaceous igneous rocks") is not text |
+| `SEDIMENTARY ROCKS OF ... FORMATIONS,` / `UNDIVIDED (CAMBRIAN)`: a caps name over two rows | | OF 483 | The name runs on to its age |
+
+Two more guards came out of reading every new row:
+- A name and its age with no text ("Andesite and basalt (Oligocene and Eocene)") is never a description.
+- A 7-word fragment cut at a page break (OF 537 `Tdc`) stays out.
+
+## Results (offline, 2026-11-21)
+
+The live DB was not reachable from the session. Instead, every file of the 32 non-GeMS vector datasets was fetched from mbmg.mtech.edu (407 MB, no S3 egress). Each dataset was run the way `run_dataset` runs it:
+- the ingester's `detect_schema` selection, with the family's unit column, gives the codes;
+- every report PDF and zip-member PDF is tried with `--no-ocr`;
+- the best document is kept by `_score`.
+
+The baseline is `main` at 862e2cc.
+
+| | Before | After |
+|---|---|---|
+| Codes described, 32 non-GeMS datasets | 1,033 / 1,344 (76.9%) | **1,111 / 1,344 (82.7%)** |
+| Non-GeMS datasets at ≥90% | 11 | **18** |
+| Codes lost | | 0 |
+
+The offline baseline is 16 codes below the live non-GeMS count (1,049). The live run picked documents and OCR its own way.
+
+**What is left: 233 codes.**
+- **143 are in no MBMG text at all.** Examples: the bedrock of basin maps (OF 505, 561), units brought in from adjacent quadrangles (OF 483, 529, 593), and water/`blank`/`sg`.
+- **3 are in the correlation chart only.**
+- **87 are printed in the DMU, but:**
+  - Most are name-only heads: OF 503 lists names only (18); there are 13 caps heads with no text on OF 537 and 10 on OF 543; and name-only composites on OF 511.
+  - OF 271 gives several codes one shared paragraph (`Qgo1`, `Qat4` and `Qaf5` under one text).
+  - OF 480 describes `Kco`, `Kf`, `Km` and `Ktf` only inside `Kcf`/`Kmfr`.
+  - OF 585 sets its age symbols in a `Helvgeo` font that extracts as spaces (`D   mr` for `D^mr`).
+
+Even if all 87 were read, the non-GeMS ceiling is 1,198 / 1,344 (89.1%). That makes the #26 target of ≥90% overall about 92% at best. An LLM pass (`--llm auto`) could add the shared paragraphs and the sub-units, but not text that doesn't exist.
+
+## Per dataset (non-GeMS vector, offline)
+
+| NGMDB id | Series | Family | Described before → after / codes | What is left |
+|---|---|---|---|---|
+| 96529 | OF 271 Deer Lodge 48k | arcinfo | 39 → 41 / 52 | Qat1-4, Qgo1-3 share paragraphs; Kb, Qal, Tmii not in the report |
+| 96533, 113045, 113046 | OF 441A/B/C Bitterroot | arcinfo | 21 → 21 / 21 (each) | |
+| 52113 | OF 450 Belt | mbmg | 75 → 75 / 81 | Ke, Ktcm, Qab, Qg, Tqmp not in the report; Tg chart only |
+| 59549 | OF 477 Terry | mbmg | 9 → 9 / 9 | |
+| 59551 | OF 480 Paradise Valley | arcinfo | 62 → 63 / 69 | Kco, Kf, Km, Ktf only inside Kcf/Kmfr; &Mqa name only; &Mpa printed PMpa |
+| 59552 | OF 481 W Gallatin | arcinfo | 16 → 16 / 20 | Mzs, Pzs, Ybe name only |
+| 59554 | OF 483 Philipsburg | mbmg | 66 → 72 / 94 | 21 codes not in the report |
+| 76983 | OF 485 Angela | mbmg | 15 → 15 / 16 | Qac not in the report |
+| 76984 | OF 486 Hysham | mbmg | 13 → 13 / 13 | |
+| 76987 | OF 490 Dubois | mbmg | 34 → 35 / 40 | Obg "See Skipp (1984)."; XAg name only; 3 not in the report |
+| 76992 | OF 498 Fort Peck Lake E | mbmg | 14 → 14 / 16 | W, af |
+| 76993 | OF 499 Fort Peck Lake W | mbmg | 12 → 12 / 13 | W |
+| 76997 | OF 503 Ringling East | arcinfo | 3 → 3 / 21 | DMU lists names only |
+| 76998 | OF 505 Jefferson Valley | arcinfo | 20 → 20 / 56 | 36 bedrock codes not in the report |
+| 76999 | OF 506 Upper Clark Fork | arcinfo | 46 → 52 / 55 | m (Mazama ash), sg, ^s |
+| 77000 | OF 509 Grant-Kohrs | arcinfo | 24 → 29 / 30 | sg |
+| 77001 | OF 511 Ringling | mbmg | 68 → 68 / 81 | 7 composites name only; 6 not in the report |
+| 77002 | OF 513 Melstone | mbmg | 18 → 18 / 19 | Qab not in the report |
+| 77003 | OF 514 Jordan | mbmg | 9 → 9 / 10 | QTgr not in the report |
+| 77010 | OF 524 Red Lodge | arcinfo | 24 → 26 / 28 | &Ma only inside PMpa; `blank` |
+| 77012 | OF 529 Ennis | mbmg | 89 → 97 / 122 | 18 not in the report; J^md, Kbel, Mm, ... name only |
+| 81637 | OF 537 Lower Jefferson | arcinfo | 28 → 50 / 67 | 13 caps heads name only; 4 not in the report |
+| 81642 | OF 543 Central Madison | arcinfo | 30 → 38 / 51 | 8 name only (Amt, Kdap, Kit, TKjb, TKrda, Tanb, Tba, Tr); Qaf, Qbls, Qd, Qmd, W not described. Tfet counts as described only through `member_mention`, with a sentence about Qls |
+| 81649 | OF 561 Radersburg | arcinfo | 21 → 23 / 32 | Bedrock in the chart or name only |
+| 94162 | OF 579 Iris Point | arcinfo | 13 → 16 / 16 | |
+| 94176 | OF 585 Silver Bow | arcinfo | 69 → 69 / 85 | `Helvgeo` age glyphs extract as spaces; ML, SG, W |
+| 94177 | OF 586 Townsend basin | arcinfo | 42 → 44 / 47 | Jme, Tca name only; W |
+| 94178 | OF 587 Black Mountain | arcinfo | 27 → 33 / 33 | |
+| 94499 | OF 593 Missoula East | mbmg | 55 → 59 / 76 | 15 not in the report; MDs, Ts, Crlh, Crhs, Cshf name only |
+| 95316 | OF 603 Austin | arcinfo | 29 → 29 / 29 | |
+
+## Running it
+
+See "Montana BMG (#26)" in `docs/next_steps.md` for the live steps. They re-extract only MBMG's datasets.

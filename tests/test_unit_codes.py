@@ -62,6 +62,8 @@ def test_prime_and_apostrophe_equal(raw):
 
 @pytest.mark.parametrize("raw,norm", [
     ("Q₁", "Q1"), ("Qt²", "Qt2"), ("pꞒ", "pC"), ("Ʀc", "TRc"),
+    # Cambrian look-alikes in Montana BMG reports (#26).
+    ("Єsh", "Csh"), ("pЄgg", "pCgg"), ("OЄs", "OCs"), ("€sm", "Csm"),
 ])
 def test_subscripts_and_unicode_age_letters(raw, norm):
     assert normalize_unit_code(raw) == norm
