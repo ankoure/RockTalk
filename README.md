@@ -101,6 +101,23 @@ the `set -a` line is only so `psql` sees `CONNECTION_STRING`. `schema.sql`
 already includes every migration. To upgrade an existing database, apply the
 files in `rocktalk/migrations/` that it doesn't have yet, in order.
 
+For the existing deployment, skip the copy. The settings are already in
+Parameter Store (the batch runner reads them there), and
+`rocktalk/pull_env.py` writes them to one shared file for every checkout and
+worktree:
+
+```sh
+uv run python rocktalk/pull_env.py --profile <aws-profile>  # ~/.config/rocktalk/env, mode 600; links .env to it
+uv run python rocktalk/pull_env.py hook   # once: `git worktree add` links each new worktree's .env
+uv run python rocktalk/pull_env.py link   # an existing worktree, with no AWS call
+```
+
+It takes `CONNECTION_STRING`, `BUCKET_NAME` and `AWS_REGION` from
+`/rocktalk-batch/*`, and nothing runner-only like `ROCKTALK_IN_AWS`. Lines
+you add to the shared file yourself are kept on the next pull. A checkout
+with its own `.env` file keeps it. The S3 cache is already shared:
+`~/.cache/rocktalk-s3` by default, with one egress ledger for every checkout.
+
 ## Running the pipeline
 
 Run the scripts from the repo root, except the spider, which needs
