@@ -203,6 +203,40 @@ def test_empty_coverage():
     assert c["codes_in_features"] == 0 and c["match_rate"] is None
 
 
+def test_described_part_beats_name_only_composite_row():
+    # UGS names-only datasets (#16): the GIS unit table lists the composite
+    # with a name and no description; the booklet describes its parts.
+    units = [_unit("Qlgb/Qafo", None), _unit("Qlgb"), _unit("Qafo")]
+    assert cov.match_code("Qlgb/Qafo", ("Qlgb", "Qafo"), {u["unit_code_norm"]: u for u in units},
+                          {}) == ("component", units[1])
+    feats = ing.feature_unit_codes(_attrs("Qlgb/Qafo", "Qlgb"), "MapUnit")
+    c = cov.compute_coverage(feats, units)
+    assert (c["codes_matched"], c["codes_with_description"], c["codes_matched_fallback"]) == \
+        (2, 2, 1)
+
+
+def test_described_composite_row_and_undescribed_parts():
+    best = {u["unit_code_norm"]: u for u in (_unit("Qa/Qb"), _unit("Qa", None), _unit("Qb"))}
+    # The composite's own described row keeps it.
+    assert cov.match_code("Qa/Qb", ("Qa", "Qb"), best, {}) == ("exact", best["Qa/Qb"])
+    # No row of its own: the first described part, not the first part.
+    assert cov.match_code("Qa+Qb", ("Qa", "Qb"), best, {}) == ("component", best["Qb"])
+    # Nothing described: the first match in method order, as before.
+    best["Qb"]["description"] = None
+    best["Qa/Qb"]["description"] = None
+    assert cov.match_code("Qa/Qb", ("Qa", "Qb"), best, {}) == ("exact", best["Qa/Qb"])
+    assert cov.match_code("Qa+Qb", ("Qa", "Qb"), best, {}) == ("component", best["Qa"])
+
+
+def test_fold_never_overrides_an_exact_match():
+    # An undescribed exact match isn't passed over for a described unit in
+    # another case: if the fold is unambiguous, the exact row is the only one.
+    units = [_unit("Tb", None), _unit("TB")]
+    best = {u["unit_code_norm"]: u for u in units}
+    by_fold = {"tb": units}
+    assert cov.match_code("Tb", (), best, by_fold) == ("exact", units[0])
+
+
 class _RecordingConn:
     def __init__(self, results=()):
         self.calls, self.results = [], list(results)

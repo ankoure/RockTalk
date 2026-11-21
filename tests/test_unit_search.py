@@ -207,6 +207,36 @@ def test_match_composite_exact_unit_wins():
     assert _raws(got) == {"Qal/Tb": ["Qal/Tb"]}
 
 
+def test_match_composite_name_only_row_yields_to_described_parts():
+    # UGS names-only datasets (#16): the GIS lists 'Qlgb/Qafo' with a name,
+    # the booklet describes Qlgb. The label belongs to its parts first, as if
+    # the composite row weren't there, and to the composite row too.
+    units = ["Qlgb", "Qafo", "Qlgb/Qafo"]
+    code = fc("Qlgb/Qafo", components=["Qlgb", "Qafo"])
+    got = match_feature_codes(units, [code], described={"Qlgb"})
+    assert _raws(got) == {"Qlgb": ["Qlgb/Qafo"], "Qafo": ["Qlgb/Qafo"],
+                          "Qlgb/Qafo": ["Qlgb/Qafo"]}
+    # Labelled by the described part, even when it isn't named first.
+    assert code_units(units, [code], described={"Qafo"}) == \
+        {"Qlgb/Qafo": ["Qafo", "Qlgb", "Qlgb/Qafo"]}
+    # A described composite row, or no described part: the row alone.
+    assert code_units(units, [code], described={"Qlgb/Qafo", "Qlgb"}) == \
+        {"Qlgb/Qafo": ["Qlgb/Qafo"]}
+    assert code_units(units, [code], described=set()) == {"Qlgb/Qafo": ["Qlgb/Qafo"]}
+
+
+def test_match_composite_without_row_labelled_by_described_part():
+    code = fc("Qal/Tb", components=["Qal", "Tb"])
+    assert code_units(["Qal", "Tb"], [code], described={"Tb"}) == {"Qal/Tb": ["Tb", "Qal"]}
+    assert code_units(["Qal", "Tb"], [code]) == {"Qal/Tb": ["Qal", "Tb"]}
+
+
+def test_match_described_never_moves_a_plain_code():
+    # Tb has an exact match; TB being described doesn't take it over.
+    got = code_units(["Tb", "TB"], [fc("Tb"), fc("tb")], described={"TB"})
+    assert got == {"Tb": ["Tb"]}
+
+
 def test_match_composite_parts_fold_and_dedupe():
     got = match_feature_codes(["Qal"], [fc("QAL+qal", components=["QAL", "qal"]),
                                         fc("Xx/Yy", components=["Xx", "Yy"])])
@@ -338,3 +368,17 @@ def test_group_code_units_and_fallback():
     assert units_of_code(by, "d2", "Tb", {"Tb"}) == ["Tb"]
     assert units_of_code(by, "d2", "Tx", {"Tb"}) == []
     assert units_of_code(by, "d2", None, {"Tb"}) == []
+
+
+def test_group_codes_read_described_from_unit_rows():
+    feature_rows = [{"dataset_id": "d1", "unit_code_raw": "Qlgb/Qafo",
+                     "unit_code_norm": "Qlgb/Qafo", "components": ["Qlgb", "Qafo"],
+                     "n_features": 5, "unit_column": "UnitSymbol"}]
+    unit_rows = [{"dataset_id": "d1", "unit_code_norm": "Qlgb/Qafo", "described": False},
+                 {"dataset_id": "d1", "unit_code_norm": "Qlgb", "described": True},
+                 {"dataset_id": "d1", "unit_code_norm": "Qafo", "described": False}]
+    by = group_code_units(feature_rows, unit_rows)
+    assert by == {"d1": {"Qlgb/Qafo": ["Qlgb", "Qafo", "Qlgb/Qafo"]}}
+    got = group_feature_codes(feature_rows, unit_rows)["d1"]
+    assert {u: [c.raw for c in cs] for u, cs in got.items()} == \
+        {"Qlgb": ["Qlgb/Qafo"], "Qafo": ["Qlgb/Qafo"], "Qlgb/Qafo": ["Qlgb/Qafo"]}
