@@ -76,7 +76,7 @@ def _candidates(norm: str, components, best: dict[str, dict],
 def match_code(norm: str, components, best: dict[str, dict],
                by_fold: dict[str, list[dict]]) -> tuple[str, dict] | tuple[None, None]:
     """Best map unit for one feature code: the first described match, else
-    the first match (migration 020). So a composite label whose own row only
+    the first match (migration 021). So a composite label whose own row only
     names it ('Qlgb/Qafo') takes a described part ('Qlgb')."""
     first = None
     for method, u in _candidates(norm, components, best, by_fold):

@@ -49,18 +49,18 @@ About half the maps describe their units in the GIS. The other half are names on
 - **Vector datasets with unit codes:** 104 of 132 at ≥90% described. Pooled, 6,643 of 7,401 codes are described (89.8%).
 - **Provenance:** all 13,573 Utah `map_unit` rows have `description_source`, `source_locator` and a file reference.
 
-## Composite codes (migration 020)
+## Composite codes (migration 021)
 
-206 Utah codes are composites like `Qlgb/Qafo`. The GIS's own unit table lists each one as a unit with a name and an age, and the booklet describes the parts (`Qlgb`, `Qafo`). Before 020, `feature_unit_match` took the exact, name-only composite row and never tried the described parts. SDGS Mt Coolidge (`Xqss - Inferred`, #34) is the same case.
+206 Utah codes are composites like `Qlgb/Qafo`. The GIS's own unit table lists each one as a unit with a name and an age, and the booklet describes the parts (`Qlgb`, `Qafo`). Before 021, `feature_unit_match` took the exact, name-only composite row and never tried the described parts. SDGS Mt Coolidge (`Xqss - Inferred`, #34) is the same case.
 
-Migration 020 orders a described match before an undescribed one, then by method. The API labels polygons by the same rule (`api/search.py`, `_unit_resolver`). For such a polygon, `GET /features/at` now gives the described part's row, not the composite's name-only row. The composite row keeps its polygons for `GET /units`.
+Migration 021 orders a described match before an undescribed one, then by method. The API labels polygons by the same rule (`api/search.py`, `_unit_resolver`). For such a polygon, `GET /features/at` now gives the described part's row, not the composite's name-only row. The composite row keeps its polygons for `GET /units`.
 
 The issue's estimate is that Utah goes to about 112 of 132 datasets at ≥90%, and about 95% of codes. It hasn't been measured on the live DB yet. To apply and measure:
 
 ```sh
-uv run python rocktalk/unit_coverage.py --format csv > coverage_before_020.csv
-psql "$CONNECTION_STRING" -f rocktalk/migrations/020_feature_unit_match_described.sql
-uv run python rocktalk/unit_coverage.py --format csv > coverage_after_020.csv
+uv run python rocktalk/unit_coverage.py --format csv > coverage_before_021.csv
+psql "$CONNECTION_STRING" -f rocktalk/migrations/021_feature_unit_match_described.sql
+uv run python rocktalk/unit_coverage.py --format csv > coverage_after_021.csv
 ```
 
 Only composite labels can change. A plain code with an exact match keeps it, and a composite whose own row is described keeps that row.

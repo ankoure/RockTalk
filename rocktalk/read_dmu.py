@@ -100,10 +100,13 @@ def _resolve(cols: dict[str, str], src: str) -> list[str]:
     return []
 
 
-def map_rows(df: pd.DataFrame, family: Family, columns: dict | None = None) -> list[dict]:
+def map_rows(df: pd.DataFrame, family: Family, columns: dict | None = None,
+             scope: str | None = None) -> list[dict]:
     """Map a source table onto canonical map_unit columns via the crosswalk.
 
-    ``columns`` defaults to the family's unit-table crosswalk.
+    ``columns`` defaults to the family's unit-table crosswalk. With
+    ``scope`` (``Family.map_scope``), each row also gets ``map_id``: its
+    value in that column (None when the table has no such column).
     """
     columns = family.columns if columns is None else columns
     cols = _column_lookup(df)
@@ -116,6 +119,7 @@ def map_rows(df: pd.DataFrame, family: Family, columns: dict | None = None) -> l
         canon: [c for s in (src if isinstance(src, tuple) else (src,)) for c in _resolve(cols, s)]
         for canon, src in columns.items()
     }
+    scope_col = cols.get(scope.lower()) if scope else None
 
     rows = []
     for rec in df.to_dict(orient="records"):
@@ -130,15 +134,20 @@ def map_rows(df: pd.DataFrame, family: Family, columns: dict | None = None) -> l
         out["unit_code_raw"] = out.pop("unit_code")
         out["unit_code_norm"] = normalize_unit_code(out["unit_code_raw"])
         out["unit_code_fold"] = fold_unit_code(out["unit_code_norm"])
+        if scope:
+            out["map_id"] = _clean(rec.get(scope_col)) if scope_col else None
         rows.append(out)
     return rows
 
 
 def read_units(layer: Layer, family: Family, locator_root: Path) -> list[dict]:
-    """Read ``layer`` and return map_unit dicts with a ``source_locator``."""
+    """Read ``layer`` and return map_unit dicts with a ``source_locator``.
+
+    A family with a ``map_scope`` gives each row its ``map_id``, and names
+    the map in the locator too (``{"product_id": ...}``)."""
     key = family.columns.get("unit_code")
     df = read_table(layer, key if isinstance(key, str) else None)
-    rows = map_rows(df, family)
+    rows = map_rows(df, family, scope=family.map_scope)
     try:
         container = str(layer.path.relative_to(locator_root))
     except ValueError:
@@ -146,6 +155,8 @@ def read_units(layer: Layer, family: Family, locator_root: Path) -> list[dict]:
     table = layer.layer or layer.path.stem
     for i, r in enumerate(rows):
         r["source_locator"] = {"table": table, "container": container, "row": i}
+        if r.get("map_id"):
+            r["source_locator"][family.map_scope] = r["map_id"]
     return rows
 
 

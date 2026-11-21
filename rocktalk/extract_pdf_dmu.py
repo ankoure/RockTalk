@@ -1435,6 +1435,10 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
 # GeologicAge 'R'), but GIS tables type it 'PP': SDGS codes the Minnelusa
 # Formation 'PPm' whether its sheet prints '*m', 'P*m' or '*Pm'.
 _PENN_PREFIX_RE = re.compile(r"^(?:P?IPP?|PP)(?=[a-z0-9])")
+# 'IP' before another period's letter: 'IPMsg' (Pennsylvanian-Mississippian).
+_PENN_BEFORE_AGE_RE = re.compile(r"^IP(?=[A-Z][a-z0-9])")
+# The Triassic glyph read as 'TR' (a T with a small R over it, OGS sheets).
+_TRIASSIC_PREFIX_RE = re.compile(r"^TR(?=[a-z0-9])")
 
 
 def _age_alias(code: str) -> str:
@@ -1520,6 +1524,7 @@ class CodeSet:
                     self.alias[e] = n
         for e, n in self.alias.items():
             self.by_fold[e.casefold()].append(n)
+        self._types_triassic = any(re.match(r"T[Rr]", n) for n in self.by_norm)
 
     def name(self, norm: str) -> str | None:
         return self.raw.get(self.by_norm.get(norm, norm))
@@ -1548,10 +1553,17 @@ class CodeSet:
         if len(aliased) == 1:
             return aliased[0], "age_alias", 0.85
         # The Pennsylvanian glyph typed as a plain 'P': OGS sheets print
-        # 'IPnb' (Nellie Bly Formation), their GIS tables code it 'Pnb'.
-        penn = _PENN_PREFIX_RE.sub("P", code)
-        if penn != code and penn in self.by_norm:
-            return penn, "penn_p", 0.85
+        # 'IPnb' (Nellie Bly Formation), their GIS tables code it 'Pnb'; and
+        # 'IPMsg' (Springer Group, Pennsylvanian-Mississippian) 'PMsg'.
+        for penn in (_PENN_PREFIX_RE.sub("P", code), _PENN_BEFORE_AGE_RE.sub("P", code)):
+            if penn != code and penn in self.by_norm:
+                return penn, "penn_p", 0.85
+        # The Triassic glyph typed as a plain 'T' (OGQ-36: 'TRtr' printed,
+        # 'Ttr' in the GIS). Only for a GIS that types no Triassic code
+        # itself; elsewhere a 'T' code is Tertiary.
+        tri = _TRIASSIC_PREFIX_RE.sub("T", code)
+        if tri != code and tri in self.by_norm and not self._types_triassic:
+            return tri, "triassic_t", 0.8
         fam = self.family.get(code, [])
         if fam:
             want = _name_tokens(entry_name, drop_generic=False)
@@ -1955,7 +1967,8 @@ def extract_units(doc: pymupdf.Document, codes: CodeSet | None = None, *,
     # sheet's units than the text layout pass does, or (archetype B, where
     # the feature codes check the labels) as many when the text pass gives
     # some unit another unit's description (it paired a label with the
-    # wrong entry: OGQ-62's IPog took Qao's text); otherwise the
+    # wrong entry: OGQ-62's IPog took Qao's text) or runs one entry into
+    # the next (OGQ-88, see _runs_on); otherwise the
     # text result stands (and only then may the LLM add to it). Name-only
     # box units borrow descriptions from the text pass, and in archetype B
     # the text pass's units the boxes don't have are kept.
@@ -1971,7 +1984,8 @@ def extract_units(doc: pymupdf.Document, codes: CodeSet | None = None, *,
         labels = {normalize_code(p) for b in boxes for p in b.label.split(",")}
         box_score, text_score = _legend_score(box_rows, labels, codes), _legend_score(out, labels, codes)
         box_wins = box_score > text_score or (codes is not None and box_score and box_score == text_score
-                                              and _contradicted(box_rows, out))
+                                              and (_contradicted(box_rows, out)
+                                                   or _runs_on(box_rows, out)))
         if source == "pdf_ocr":
             for r in box_rows:
                 r.extraction_confidence = round(r.extraction_confidence * 0.85, 2)
@@ -1987,14 +2001,15 @@ def extract_units(doc: pymupdf.Document, codes: CodeSet | None = None, *,
                 out = _merge_passes(out, box_rows)
         if box_wins:
             if codes is not None:
-                box_rows = _inherit_members(box_rows, codes)
+                box_rows = _with_members(_inherit_members(box_rows, codes), gated, codes, source,
+                                         rows)
             report = _report(box_rows, [], set(), codes)
             report["legend_labels_without_entry"] = _labels_without_entry(labels, box_rows, codes)
             report["layout"] = "box_legend"
             return box_rows, report
 
     if codes is not None:
-        out = _inherit_members(out, codes)
+        out = _with_members(_inherit_members(out, codes), gated, codes, source, rows)
     report = _report(out, anchors, used, codes)
     report["layout"] = "text"
     if llm is not None:
@@ -2749,6 +2764,8 @@ class LegendBox:
     # A label drawn as glyph outlines, not text: the OCR readings of it,
     # most trusted first (see _read_glyph_label). Empty for a text label.
     readings: tuple[str, ...] = ()
+    # A box with labelled insets: its label is the one outside them.
+    composite: bool = False
 
     @property
     def x0(self): return self.rect[0]
@@ -2938,7 +2955,8 @@ def resolve_reading(codes: "CodeSet", readings: tuple[str, ...]) -> tuple[str | 
     return None, "unresolved", 0.0
 
 
-def _glyph_box(pno: int, rect, paths: list[dict], readings: tuple[str, ...]) -> LegendBox:
+def _glyph_box(pno: int, rect, paths: list[dict], readings: tuple[str, ...],
+               composite: bool = False) -> LegendBox:
     """A legend box whose label is glyph outlines. A stand-in label row (the
     glyphs' bbox, font size from their height) keeps the column logic's
     size and label bookkeeping working."""
@@ -2949,7 +2967,7 @@ def _glyph_box(pno: int, rect, paths: list[dict], readings: tuple[str, ...]) -> 
     tall = max(g["rect"][3] - g["rect"][1] for g in paths)
     label = readings[0] if readings else ""
     row = Row(pno, -1, label, (gx0, gy0, gx1, gy1), round(tall / 0.72, 1), False, False, "", True)
-    return LegendBox(pno, rect, label, [row], readings)
+    return LegendBox(pno, rect, label, [row], readings, composite)
 
 
 def _contains(outer, inner, tol: float = 1.0) -> bool:
@@ -2957,8 +2975,28 @@ def _contains(outer, inner, tol: float = 1.0) -> bool:
             and inner[2] <= outer[2] + tol and inner[3] <= outer[3] + tol)
 
 
+def _area(rect) -> float:
+    return (rect[2] - rect[0]) * (rect[3] - rect[1])
+
+
+def _centred_in(rect, r: Row) -> bool:
+    """Row ``r`` is centred inside ``rect`` (a box label)."""
+    return rect[0] - 1 <= (r.x0 + r.x1) / 2 <= rect[2] + 1 and rect[1] - 1 <= r.cy <= rect[3] + 1
+
+
+# The Cambrian bar typed as an underscore laid over the C, a text piece of
+# its own (OGQ-63: '_' over 'Cgc'). A GeoAge-font '_' is the whole glyph and
+# was mapped to 'C' when the rows were read, so a '_' left here is a bar.
+_CAMBRIAN_UNDERBAR_RE = re.compile(r"_(?=C)|(?<=C)_")
+
+
 def _box_label(text: str) -> str | None:
-    compact = re.sub(r"\s+", "", text)
+    compact = _CAMBRIAN_UNDERBAR_RE.sub("", re.sub(r"\s+", "", text))
+    # A label printed twice, the copy offset a point or two (OGQ-56's 'af'
+    # and its shadow read 'afaf'), is one label.
+    half = len(compact) // 2
+    if half >= 2 and compact == compact[:half] * 2:
+        compact = compact[:half]
     if compact.count("(") != compact.count(")"):
         return None
     if len(text.split()) <= 3 and BOX_CODE_RE.fullmatch(compact):
@@ -2987,28 +3025,47 @@ def find_legend_columns(doc: pymupdf.Document, rows: list[Row],
         boxes = []
         drawings = None
         read: dict[tuple, tuple[str, ...]] = {}     # a box drawn as fill + outline: OCR once
-        for rect in _box_rects(page):
+        rects = _box_rects(page)
+        for rect in rects:
             x0, y0, x1, y1 = rect
-            inside = sorted((r for r in by_page[pno]
-                             if x0 - 1 <= (r.x0 + r.x1) / 2 <= x1 + 1 and y0 - 1 <= r.cy <= y1 + 1),
-                            key=lambda r: (r.y0, r.x0))
-            label = _box_label(" ".join(r.text for r in inside)) if inside else None
+            # Pieces of one baseline left to right: OGQ-70 sets 'IPog' as
+            # 'IP' and 'og', the second a hair higher ('ogIP' by y0 alone).
+            inside = _reading_order([r for r in by_page[pno] if _centred_in(rect, r)])
+            # A smaller box inside this one (OGQ-60's Blaine Formation box
+            # 'Pbl' holds a 'Pbe' inset, OGQ-77A's Marlow 'Pm' a 'Pv'): a unit
+            # mapped within the formation. The box's own label is the one
+            # outside its insets, in the largest type ('Pbv' is set small
+            # beside the inset).
+            insets = [o for o in rects if o != rect and _contains(rect, o)
+                      and _area(o) < 0.8 * _area(rect)]
+            own = [r for r in inside if not any(_centred_in(o, r) for o in insets)]
+            composite = bool(own) and len(own) < len(inside)
+            if composite:
+                big = max(r.size for r in own)
+                own = [r for r in own if r.size >= big - 0.5]
+            label = _box_label(" ".join(r.text for r in own)) if own else None
             if label:
-                boxes.append(LegendBox(pno, rect, label, inside))
+                boxes.append(LegendBox(pno, rect, label, own, composite=composite))
             elif not inside and glyph_labels:
                 if drawings is None:
                     drawings = page.get_cdrawings()
                 paths = _label_paths(rect, drawings)
+                mine = [g for g in paths if not any(_contains(o, g["rect"], 0.5) for o in insets)]
+                composite, paths = 0 < len(mine) < len(paths), mine
                 if not paths:
                     continue
                 key = tuple(sorted(g.get("seqno", id(g)) for g in paths))
                 if key not in read:
                     read[key] = _read_glyph_label(paths)
                 if any(_box_label(t) for t in read[key]):
-                    boxes.append(_glyph_box(pno, rect, paths, read[key]))
+                    boxes.append(_glyph_box(pno, rect, paths, read[key], composite))
+        # An inset is part of its composite box, not an entry of its own.
+        boxes = [b for b in boxes if not any(
+            c.composite and c is not b and _contains(c.rect, b.rect)
+            and _area(b.rect) < 0.8 * _area(c.rect) for c in boxes)]
         # A frame around other boxes (Elburn-SG draws one behind 'gp' and
         # 'c'), or a doubled outline around one label: keep the innermost.
-        boxes.sort(key=lambda b: (b.rect[2] - b.rect[0]) * (b.rect[3] - b.rect[1]))
+        boxes.sort(key=lambda b: _area(b.rect))
         boxes = [b for i, b in enumerate(boxes)
                  if not any(_contains(b.rect, o.rect) for o in boxes[:i])]
         # One box drawn as two fills (Bethalto-SG 'c': two halves with the
@@ -3099,10 +3156,13 @@ def _legend_age_heading(r: Row) -> bool:
 # "NELLIE BLY FORMATION (Pennsylvanian, Missourian) - In the Sperry Quad",
 # "TERRACE GRAVEL—Unconsolidated gravel". The dash is often a text block of
 # its own, missing from the line. The name's last word may not run into a
-# capitalised word ("ALLUVIUM Clay": 'C' is not part of the name).
+# capitalised word ("ALLUVIUM Clay": 'C' is not part of the name). Names
+# join units with '&' ("SYLVAN SHALE & VIOLA GROUP", "BROMIDE, TULIP CREEK,
+# & MCLISH FORMATIONS") and may be misspelt ("ARBUCKLE GROUP, undifferentated");
+# a kerning gap may split "Mc LISH" (OGQ-90).
 _CAPS_HEAD_RE = re.compile(
-    r"^(?P<name>(?:Mc)?[A-Z][A-Z0-9'’.&/-]*(?:,?\s+(?:Mc)?[A-Z][A-Z0-9'’.&/-]*)*"
-    r"(?:,\s+[Uu]ndifferentiated|,\s+[Uu]ndivided)?)(?![A-Za-z0-9])"
+    r"^(?P<name>(?:Mc ?)?[A-Z][A-Z0-9'’.&/-]*(?:,?\s+(?:&\s+)?(?:Mc ?)?[A-Z][A-Z0-9'’.&/-]*)*"
+    r"(?:,\s+[Uu]ndiff\w*|,\s+[Uu]ndivided)?)(?![A-Za-z0-9])"
     r"(?:\s*\((?P<age>(?:[^()]|\([^()]*\)){3,80})\))?"   # "(Holocene and Pleistocene(?))"
     r"\s*(?P<sep>[-–—⎯]+|:)?\s*"
     r"(?P<rest>\S.*)$", re.S)
@@ -3119,16 +3179,27 @@ def _caps_head(text: str) -> tuple[str, str | None, str] | None:
     if not (age or m["sep"] or re.match(r"[A-Z][a-z]", rest)):
         return None
     if age and not AGE_RE.search(age):
-        return None             # "(N5)": a Munsell colour, not an age
+        # A map label in the head before the dash ("... FORMATIONS
+        # UNDIFFERENTIATED (IPaw)—The West ...", OGQ-88) is not its age.
+        # Otherwise "(N5)": a Munsell colour, not an age.
+        if not (m["sep"] and BOX_CODE_RE.fullmatch(age.strip())):
+            return None
+        age = None
     return name, age, rest
 
 
 # North American stages and series names used as age headings on
-# correlation charts, beside the AGE_RE periods and epochs.
+# correlation charts, beside the AGE_RE periods and epochs; and the British
+# Ordovician and Cambrian series some charts use (OGQ-63, OGQ-88:
+# "Blackriverian", "Llandeilo-Ashgillian", "Dolgellian- Maentwrogian").
 _STAGE_RE = re.compile(
     r"\b(WOLFCAMPIAN|LEONARDIAN|GUADALUPIAN|OCHOAN|VIRGILIAN|MISSOURIAN|DESMOINESIAN|"
     r"ATOKAN|MORROWAN|CHESTERIAN|MERAMECIAN|OSAGEAN|KINDERHOOKIAN|CINCINNATIAN|"
-    r"MOHAWKIAN|CHAZYAN|CANADIAN|CROIXAN|GULFIAN|COMANCHEAN)\b", re.I)
+    r"MOHAWKIAN|CHAZYAN|CANADIAN|CROIXAN|GULFIAN|COMANCHEAN|"
+    r"BLACKRIVERI?AN|ROCKLANDIAN|KIRKFIELDIAN|SHERMANIAN|EDENIAN|MAYSVILLIAN|RICHMONDIAN|"
+    r"WHITEROCKIAN|IBEXIAN|TURINIAN|CHATFIELDIAN|"
+    r"TREMADOC(?:IAN)?|ARENIG(?:IAN)?|LLANVIRN(?:IAN)?|LLANDEILO(?:AN)?|CARADOC(?:IAN)?|"
+    r"ASHGILL(?:IAN)?|DOLGELLI(?:AN)?|MAENTWROG(?:IAN)?|FFESTINIOG(?:IAN)?)\b", re.I)
 _AGE_FILLER_RE = re.compile(
     r"\b(UPPER|LOWER|MIDDLE|LATE|EARLY|AND|TO|OR|SERIES|SYSTEM|STAGE)\b|\b[ULM]\.|[-–—?,/()\s]", re.I)
 
@@ -3395,7 +3466,11 @@ def _column_units(col: list[LegendBox], rows: list[Row],
         col_rows = [r for parts in assigned.values() for r in parts[which]]
         if not col_rows:
             continue
-        x1 = sorted(r.x1 for r in col_rows)[int(0.9 * (len(col_rows) - 1))]
+        # The column's right edge, from its full lines: where most entries
+        # are two lines, the short second lines ("flood plains", OGQ-78A)
+        # would put it inside the first lines' last pieces.
+        full = [r for r in col_rows if len(r.text.split()) >= 6] or col_rows
+        x1 = sorted(r.x1 for r in full)[int(0.9 * (len(full) - 1))]
         if which == "left":
             x1 = min(x1, cx0 + 1)
         taken = {id(r) for r in col_rows}
@@ -3415,13 +3490,28 @@ def _column_units(col: list[LegendBox], rows: list[Row],
                             and o.x1 <= x1 + 2 * size and _same_line(o, r):
                         parts[which].append(o)
                         taken.add(id(o))
+
+    def other_entry(r: Row) -> bool:
+        """A flush run-in head ("OOLOGAH FORMATION (Pennsylvanian) — A thin
+        ..."): an entry with no box of its own, a unit found only in the
+        subsurface (OGQ-85); or the References heading after the legend. A
+        part of the unit above ("VAN VACTER MEMBER—...") is not another entry."""
+        if _end_heading(r, page_rows):
+            return True
+        caps = _caps_head(r.text) if abs(indent(r)) <= 1.5 * max(size, r.size) else None
+        return caps is not None and not _PART_OF_UNIT_RE.search(caps[0])
+
     # A paragraph gap of more than ~3 lines ends a column's text (the
-    # last box has no next box to bound it).
+    # last box has no next box to bound it), and so does the head of an
+    # entry set without a box, right of the boxes.
     for parts in assigned.values():
         for which in ("left", "right", "below"):
             kept: list[Row] = []
             for r in _reading_order(parts[which]):
                 if kept and r.y0 - max(k.y1 for k in kept) > 3 * max(size, r.size):
+                    break
+                if kept and which == "right" and rx0 is not None and not _same_line(r, kept[0]) \
+                        and other_entry(r):
                     break
                 kept.append(r)
             parts[which] = kept
@@ -3444,8 +3534,13 @@ def _column_units(col: list[LegendBox], rows: list[Row],
         name = head_age = None
         head_name = False
         right_lines = [r.text for r in right_rows]
-        if name_rows[i]:
-            name = _legend_name(name_rows[i])
+        stacked = _legend_name(name_rows[i]) if name_rows[i] else None
+        if stacked and (_YEARS_RE.search(stacked) or _heading_name(stacked)):
+            # An age heading over the box, not its name: the entry's own
+            # head is (OGQ-63's Ctg sits under "Blackriverian").
+            stacked = None
+        if stacked:
+            name = stacked
         elif i in inline_name:
             name = _join_lines(r.text for r in _reading_order(inline_name[i]))
         elif right_rows:
@@ -3466,7 +3561,7 @@ def _column_units(col: list[LegendBox], rows: list[Row],
                 name, right_lines = first, []       # name only; any text is below
         left_text = _join_lines(r.text for r in left_rows)
         right_text = _join_lines(right_lines + [r.text for r in below_rows])
-        if name and not name_rows[i]:
+        if name and not stacked:
             # "Alluvium - Unconsolidated ..." / "Spearfish Formation - TRPs - Red ..."
             right_text = re.sub(r"^\s*[-–—⎯:]+\s*", "", right_text)
             right_text = re.sub(rf"^{re.escape(b.label)}\s*[-–—⎯:]+\s*", "", right_text)
@@ -3644,6 +3739,29 @@ def _contradicted(box_rows: list[UnitRow], text_rows: list[UnitRow]) -> bool:
     return False
 
 
+# Heads naming a part of the unit above them, not a unit of their own.
+_PART_OF_UNIT_RE = re.compile(r"\b(MEMBERS?|BEDS?|TONGUES?|LENTILS?|FACIES|PARTS?|ZONES?)\b", re.I)
+# A run-in all-caps head inside a description: "... 215 meters. STILLWATER
+# FORMATION—Predominantly ...", "SENORA FORMATION (Pennsylvanian) - Complex".
+_INNER_CAPS_HEAD_RE = re.compile(
+    r"(?:^|[.;]\s+)[A-Z][A-Z'’.&-]+(?:,?\s+&?\s*[A-Z][A-Z'’.&-]+)*,?"
+    r"(?:\s+[Uu]ndiff\w*)?\s*(?:\([^()]{1,60}\))?\s*(?:[—–⎯]|\s-\s)")
+
+
+def _runs_on(box_rows: list[UnitRow], text_rows: list[UnitRow]) -> bool:
+    """The text pass ran entries together: a unit's text there goes on into
+    another entry's head that its box text stops before. Boxes the GIS
+    doesn't map have no code to start an entry with (OGQ-88's Kan took the
+    Stillwater Formation, its Qal every Cretaceous unit)."""
+    box = {r.unit_code_norm: r.description for r in box_rows if r.description}
+    for t in text_rows:
+        b = box.get(t.unit_code_norm)
+        if b and t.description and _same_text(b, t.description) and \
+                len(_INNER_CAPS_HEAD_RE.findall(t.description)) > len(_INNER_CAPS_HEAD_RE.findall(b)):
+            return True
+    return False
+
+
 def _not_box_text(box_rows: list[UnitRow], text_rows: list[UnitRow]) -> list[UnitRow]:
     """Text-pass rows whose text is not a box unit's own: the text pass
     paired that text with a label by proximity, the box by its column."""
@@ -3710,6 +3828,190 @@ def _inherit_members(rows: list[UnitRow], codes: CodeSet) -> list[UnitRow]:
                                    p.page, p.bbox, round(p.extraction_confidence * 0.85, 2),
                                    f"{p.match_method}/member", True, p.description_source))
     return [r for r in rows if r.unit_code_norm not in {a.unit_code_norm for a in add}] + add
+
+
+# A member or informal unit described inside its formation's entry, its
+# code in brackets at the start of a sentence: a run-in head of its own,
+# "Chelsea Sandstone (IPsnc; c; c,t): Variable sandstone unit ..." (OGQ-64's
+# Senora Formation; 'c' and 'c,t' are its map-face labels), or prose, "The
+# Atoka Formation (IPat) consists of ..." (OGQ-88's IPaw, Atoka and
+# Wapanucka undifferentiated), "The Purcell Sandstone Member (Phyp) ...".
+_MEMBER_MENTION_RE = re.compile(
+    r"(?:^|(?<=[.;:]))\s*(?:The\s+)?"
+    r"(?P<name>[A-Z][A-Za-z'’.-]*(?:\s+[A-Za-z][A-Za-z'’.-]*){0,5}?)\s*"
+    r"\((?P<labels>[^()]{1,30})\)\s*(?P<colon>:)?\s*")
+# A run-in member head with no code ("Croweburg coal: Poorly exposed",
+# "Little Osage Shale : Similar to ..."): where the member before it ends.
+_RUN_IN_HEAD_RE = re.compile(r"(?:^|(?<=[.;]))\s*[A-Z][A-Za-z'’-]*(?:\s+[A-Za-z'’-]+){1,3}\s?:\s")
+# A sentence ends at '.' or ';' before a space, not inside '0.5-2”'.
+_SENTENCE_RE = re.compile(r".+?(?:[.;](?=\s|$)|$)", re.S)
+# A member a formation's text names with its code, anywhere in a sentence:
+# "Formation divided into the lower Elm Fork Member (Pbe) and the upper Van
+# Vacter Member (Pbv)" (OGQ-60's Blaine Formation). Its run-in caps head,
+# "ELM FORK MEMBER—Three beds of gypsum ...", then describes that code.
+_NAMED_MEMBER_RE = re.compile(
+    r"(?P<name>(?:[A-Z][A-Za-z'’-]+\s+){1,4}(?:Member|Bed|Tongue|Lentil))\s*"
+    r"\((?P<labels>[^()]{1,30})\)")
+# A member set as a head inside its formation's text, its code in brackets
+# before a dash: "Contains VERDEN SANDSTONE lentil (mapped as Pv)—Coarse-
+# grained, calcareous, fossiliferous sandstone" (OGQ-77A's Marlow Formation).
+_DASHED_MEMBER_RE = re.compile(
+    r"(?P<name>[A-Z][A-Z'’-]+(?:\s+[A-Z][A-Z'’-]+)*(?:\s+[a-z]+)?)\s*"
+    r"\((?:mapped\s+as\s+)?(?P<labels>[^()]{1,30})\)\s*[—–⎯]\s*")
+# How a bracketed label may match: never by family, tail or name.
+_MEMBER_METHODS = ("exact", "glyph", "casefold", "age_alias", "penn_p", "triassic_t", "text_glyph")
+MEMBER_HEAD_FACTOR = 0.9        # "Name (CODE): text", a head of its own
+MEMBER_SENTENCE_FACTOR = 0.75   # "The Name (CODE) is ...", a sentence in prose
+
+
+def _member_code(labels: str, codes: CodeSet) -> str | None:
+    """The one feature code among a bracket's labels ('IPsnc; c; c,t')."""
+    hits = set()
+    for label in re.split(r"[;,]\s*|\s+", labels.strip()):
+        norm = normalize_code(label)
+        if not norm or not CODE_RE.fullmatch(norm):
+            continue
+        hit, method, _ = codes.resolve(norm, None)
+        if hit and method in _MEMBER_METHODS:
+            hits.add(hit)
+    return hits.pop() if len(hits) == 1 else None
+
+
+def _member_text(text: str, m: re.Match, mentions: list[re.Match],
+                 coded: list[re.Match]) -> str:
+    """The text a bracketed mention describes (see _mentioned_members).
+    ``mentions``: every bracketed mention in ``text``; ``coded``: those
+    naming a feature code."""
+    if m["colon"]:
+        # A run-in head: its paragraph, up to the next member head.
+        later = [o.start() for o in mentions if o.start() > m.start()]
+        later += [h.start() for h in _RUN_IN_HEAD_RE.finditer(text, m.end())]
+        return _clean(text[m.end():min(later, default=len(text))])
+    later = [o.start() for o in coded if o.start() > m.start()]
+    sentences = [s.group() for s in _SENTENCE_RE.finditer(text, m.start(),
+                                                          min(later, default=len(text)))]
+    if not sentences:
+        return ""
+    keep = [sentences[0]]
+    if len(coded) > 1:
+        # Units described in turn ("The Atoka Formation (IPat) ... The
+        # Wapanucka Formation (IPw) ..."): the sentences up to the next one,
+        # but not one about another of them first ("The Atoka and Wapanucka
+        # Formations are mapped together ...").
+        mine = m["name"].split()[0].lower()
+        others = {o["name"].split()[0].lower() for o in coded if o is not m} - {mine}
+        for s in sentences[1:]:
+            words = [w.lower() for w in re.findall(r"[A-Za-z]+", s)]
+            first = next((w for w in words if w == mine or w in others), None)
+            if first is not None and first != mine:
+                break
+            keep.append(s)
+    return _clean("".join(keep))
+
+
+def _mentioned_members(texts: list[tuple], codes: CodeSet, described: set[str]) -> list[UnitRow]:
+    """Rows for feature codes the legend describes only inside another
+    unit's entry, their code in brackets.
+
+    ``texts``: (text, page, bbox, age, confidence, source) of the result's
+    described rows and of the document's entries. Three forms:
+
+    - ``_DASHED_MEMBER_RE``: a head inside the text, its sentence.
+    - ``_MEMBER_MENTION_RE``, at a sentence start. A run-in head takes its
+      paragraph, up to the next member head. A prose mention takes its
+      sentence; when the entry names several units in turn, each takes the
+      sentences up to the next.
+    - A run-in caps head named like a member a text names with its code
+      (``_NAMED_MEMBER_RE``): the head's paragraph.
+
+    Codes in ``described`` are skipped, and the first text that describes
+    a code wins.
+    """
+    out: dict[str, UnitRow] = {}
+
+    def add(code, raw, name, desc, age, page, bbox, conf, factor, how, source):
+        if code in described or code in out:
+            return
+        if len(desc.split()) < 3 or not _prose_like(desc, min_lower=2):
+            return
+        out[code] = UnitRow(raw.strip(), code, _clean(name), age, desc, page, bbox,
+                            round(conf * factor, 2), how, True, source)
+
+    named: dict[str, tuple[str, str]] = {}        # member name, folded -> (code, label)
+    for text, *_ in texts:
+        for m in _NAMED_MEMBER_RE.finditer(text or ""):
+            code = _member_code(m["labels"], codes)
+            if code is not None:
+                named.setdefault(_clean(m["name"]).casefold(), (code, m["labels"]))
+    for text, page, bbox, age, conf, source in texts:
+        text = text or ""
+        for m in _DASHED_MEMBER_RE.finditer(text):
+            code = _member_code(m["labels"], codes)
+            if code is not None:
+                sentence = _SENTENCE_RE.match(text, m.end())
+                add(code, m["labels"], m["name"], _clean(sentence.group()) if sentence else "",
+                    age, page, bbox, conf, MEMBER_HEAD_FACTOR, "member_head", source)
+        mentions = list(_MEMBER_MENTION_RE.finditer(text))
+        found = [(m, _member_code(m["labels"], codes)) for m in mentions]
+        coded = [m for m, code in found if code is not None]
+        for m, code in found:
+            if code is not None:
+                head = bool(m["colon"])
+                add(code, m["labels"], m["name"], _member_text(text, m, mentions, coded), age,
+                    page, bbox, conf, MEMBER_HEAD_FACTOR if head else MEMBER_SENTENCE_FACTOR,
+                    "member_head" if head else "member_mention", source)
+        if named:
+            heads = [0] + [h.start() for h in _INNER_CAPS_HEAD_RE.finditer(text) if h.start()]
+            for i, at in enumerate(heads):
+                para = text[at:heads[i + 1] if i + 1 < len(heads) else len(text)]
+                caps = _caps_head(re.sub(r"^[.;\s]+", "", para))
+                hit = named.get(_clean(caps[0]).casefold()) if caps else None
+                if hit is not None:
+                    add(hit[0], hit[1], caps[0], _clean(caps[2]), caps[1] or age, page, bbox,
+                        conf, MEMBER_HEAD_FACTOR, "member_named", source)
+    return list(out.values())
+
+
+def _member_name(e: "Entry", rows: list[Row]) -> str:
+    """The name of a member head set apart from its bracket or dash: OGQ-64's
+    underlined "Chelsea Sandstone" is a text block of its own, so the entry
+    reads "(IPsnc; c; c,t): Variable ..."; OGQ-44's "VAN VACTER MEMBER" and
+    "—Six beds of gypsum ..." are two blocks. The name is a short row
+    ending just left of the bracket on its baseline; '' when there is none."""
+    head = e.head
+    if not re.match(r"\s*(?:[(—–⎯]|-\s)", head.text):
+        return ""
+    for r in rows:
+        if (r is not head and r.page == head.page and _name_words(r.text) <= 6
+                and _same_line(r, head) and -1 <= head.x0 - r.x1 <= 2 * head.size):
+            return r.text.strip() + " "
+    return ""
+
+
+def _with_members(rows: list[UnitRow], entries: list["Entry"], codes: CodeSet,
+                  source: str, doc_rows: list[Row]) -> list[UnitRow]:
+    """``rows`` plus _mentioned_members from their descriptions and from the
+    document's entries; a name-only row, or one with its parent's text,
+    gives way to a member's text."""
+    entry_conf = 0.9 if source == "pdf_text" else round(0.9 * 0.85, 2)
+    texts = [(r.description, r.page, r.bbox, r.age_text, r.extraction_confidence,
+              r.description_source) for r in rows if r.verified and r.description]
+    texts += [(_member_name(e, doc_rows) + e.text, e.page + 1, e.bbox, e.age_text, entry_conf,
+               source) for e in entries]
+    # A row whose text names its own code as a member of the unit it
+    # describes ("Formation divided into the lower Elm Fork Member (Pbe) and
+    # the upper Van Vacter Member (Pbv)") has its parent's text: a label set
+    # inside the formation's box took it (OGQ-44's Pbv). The member's own
+    # head may replace it.
+    parents = {r.unit_code_norm for r in rows if r.description and any(
+        _member_code(m["labels"], codes) == r.unit_code_norm
+        for m in _NAMED_MEMBER_RE.finditer(r.description))}
+    found = _mentioned_members(texts, codes, {r.unit_code_norm for r in rows
+                                              if r.description} - parents)
+    if not found:
+        return rows
+    new = {r.unit_code_norm for r in found}
+    return [r for r in rows if r.unit_code_norm not in new] + found
 
 
 def _merge_passes(win: list[UnitRow], other: list[UnitRow]) -> list[UnitRow]:

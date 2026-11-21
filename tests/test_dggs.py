@@ -80,6 +80,27 @@ def test_matches(url, ok):
 
 
 @pytest.mark.parametrize(
+    "url, pub_id",
+    [
+        # DDS 24's product_info cites maps both ways (#157).
+        ("https://dggs.alaska.gov/pubs/id/10960", "10960"),
+        ("http://dggs.alaska.gov/pubs/id/30036/", "30036"),
+        ("https://doi.org/10.14509/30676", "30676"),
+        ("https://dx.doi.org/10.14509/29718", "29718"),
+        ("https://dggs.alaska.gov/pubs/pubs?reqtype=citation&ID=731", "731"),
+        ("https://www.dggs.alaska.gov/pubs/pubs?ID=731&reqtype=Citation", "731"),
+        ("https://dggs.alaska.gov/pubs/pubs?reqtype=browse&ID=731", None),
+        ("https://doi.org/10.3133/sim3340", None),
+        ("https://dggs.alaska.gov/webpubs/data/pr123_kasatochi_gems_db_pkg.zip", None),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_publication_id(url, pub_id):
+    assert dggs.publication_id(url) == pub_id
+
+
+@pytest.mark.parametrize(
     "name, rank",
     [
         ("pir2002_001c_eagle_a1_surficial_geo_fed_gems.zip", dggs._GEMS_FED),
