@@ -44,7 +44,7 @@ all raises `DggsNoFiles`, an `Unobtainable` with a #9 status:
 
 import re
 from dataclasses import dataclass, field
-from urllib.parse import urljoin, urlparse
+from urllib.parse import parse_qsl, urljoin, urlparse
 
 from bs4 import BeautifulSoup
 
@@ -100,6 +100,24 @@ class PublicationPage:
 
 def _basename(url):
     return urlparse(url).path.rsplit("/", 1)[-1].lower()
+
+
+def publication_id(url: str | None) -> str | None:
+    """The DGGS publication id in any of the three URL shapes above, else
+    None. DDS 24's product_info cites its maps both as /pubs/id/<id> and as
+    the DOI, so this is how its maps are matched to NGMDB records (#157)."""
+    parsed = urlparse((url or "").strip())
+    host, path = parsed.netloc.lower(), parsed.path.rstrip("/")
+    if host in _DGGS_HOSTS:
+        if m := re.fullmatch(r"/pubs/id/(\d+)", path):
+            return m.group(1)
+        if path == "/pubs/pubs":
+            q = {k.lower(): v for k, v in parse_qsl(parsed.query)}
+            if q.get("reqtype", "").lower() == "citation" and q.get("id", "").isdigit():
+                return q["id"]
+    elif host in _DOI_HOSTS and (m := re.fullmatch(re.escape(_DOI_PREFIX) + r"(\d+)", path)):
+        return m.group(1)
+    return None
 
 
 def parse_publication(html, base_url):

@@ -73,7 +73,7 @@ from rocktalk.resolvers.beg_store import BegStoreCatalogResolver, BegStoreResolv
 from rocktalk.resolvers.box import BoxSharedLinkResolver
 from rocktalk.resolvers.catalog import SeedRecord
 from rocktalk.resolvers.cgs import CGSCatalogResolver, CGSDocumentResolver
-from rocktalk.resolvers.colorado_gs import CgsResolver
+from rocktalk.resolvers.colorado_gs import ColoradoPublicationResolver
 from rocktalk.resolvers.dggs import DggsResolver
 from rocktalk.resolvers.direct_file import DirectFileResolver
 from rocktalk.resolvers.dogami import DogamiResolver
@@ -162,7 +162,6 @@ RESOLVERS = [
     MbmgResolver(),
     NebraskaCsdResolver(),
     DggsResolver(),
-    CgsResolver(),
     BegStoreResolver(),
     WsgsResolver(),
     UsgsPubsResolver(),
@@ -191,6 +190,8 @@ CATALOG_RESOLVERS = [
     GsaAlabamaCatalogResolver(),
     MnDnrCgaCatalogResolver(),
     VermontCatalogResolver(),
+    # Colorado GS (#20): one publication per page, checked against each record.
+    ColoradoPublicationResolver(),
 ]
 
 # A destination linked by this many records is a shared page:
@@ -413,7 +414,8 @@ def wanted_for_rerun(row: PageRow, rerun_resolver) -> bool:
         return True
     if row.has_rerun_files:
         return True
-    resolver = next((r for r in RESOLVERS if r.name == rerun_resolver), None)
+    resolver = next((r for r in (*RESOLVERS, *CATALOG_RESOLVERS) if r.name == rerun_resolver),
+                    None)
     return bool(resolver) and any(
         resolver.matches(u) for u in (row.resolved_url, row.url) if u
     )
@@ -425,6 +427,11 @@ def insert_file_reference(conn, page_id, candidate):
     Several landing pages can resolve to one file (MBMG OF-441 maps A/B/C
     share one zip). The URL stays unique, and page_filereference holds
     every page that produced it.
+
+    A catalog candidate for a URL the same resolver inserted before it was a
+    catalog resolver (colorado_gs, #20) takes over that row's catalog_key,
+    which the row lacked. Without a key the `dataset_file` view would still
+    give the file to every record linking the page, matched or not.
     """
     conn.execute(
         text("""
@@ -434,7 +441,11 @@ def insert_file_reference(conn, page_id, candidate):
             VALUES
                 (:id, :url, :page_id, :file_type, :resolver, :catalog_key,
                  :status, :reason)
-            ON CONFLICT (url) DO NOTHING
+            ON CONFLICT (url) DO UPDATE
+               SET catalog_key = EXCLUDED.catalog_key
+             WHERE filereference.catalog_key IS NULL
+               AND EXCLUDED.catalog_key IS NOT NULL
+               AND filereference.resolver = EXCLUDED.resolver
         """),
         {
             "id": str(uuid.uuid4()),
@@ -679,7 +690,8 @@ def main():
     parser.add_argument("--url-regex", metavar="REGEX",
                         help="only pages whose URL matches REGEX (case-insensitive)")
     args = parser.parse_args()
-    if args.rerun_resolver and args.rerun_resolver not in {r.name for r in RESOLVERS}:
+    if args.rerun_resolver and args.rerun_resolver not in {
+            r.name for r in (*RESOLVERS, *CATALOG_RESOLVERS)}:
         parser.error(f"unknown resolver {args.rerun_resolver!r}")
 
     connection = os.getenv("CONNECTION_STRING")

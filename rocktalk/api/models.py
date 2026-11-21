@@ -99,7 +99,9 @@ class ReportUnit(BaseModel):
     unit_id: UUIDStr | None = Field(
         description="The map unit the code belongs to, as a `/units` id. Null when no unit "
                     "in the dataset's description of map units has the code. A composite "
-                    "label (`Qal/Tb`) gives its first unit.")
+                    "label (`Qal/Tb`) gives its first described unit: its own, else the "
+                    "first of its parts that is described, else its own undescribed row, "
+                    "else its first part.")
     unit_code_norm: str | None = Field(description="That unit's normalised code")
     name: str | None = Field(description="That unit's name")
 
@@ -151,7 +153,8 @@ class FeatureHere(BaseModel):
     source_layer: str | None = Field(description="Layer the feature came from in the source data")
     unit_code: str | None = Field(description="`attrs[unit_column]`, as `/report` gives it")
     unit: FeatureUnit | None = Field(
-        description="The map unit the code belongs to; null when none has it")
+        description="The map unit the code belongs to; null when none has it. For a "
+                    "composite label, the unit `/report` gives as its `unit_id`")
     distance: float = Field(description="Degrees from the point to the feature: 0 inside it")
     attrs: Attrs
 

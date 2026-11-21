@@ -18,6 +18,15 @@ DescriptionOfMapUnits, GRI <park>unit) is read by read_dmu.py into map_unit
 rows; families without one (MBMG, UGS, ...) get theirs from the polygon
 attributes.
 
+A multi-map container (#157), whose family names each feature's and each
+unit's map (``Family.map_scope``: DDS 24, the AK GeMS multi-map repository,
+keys its DMU on (product_id, map_unit)), is split into one dataset row per
+map: same source page, ``source_layer`` '<map_scope>=<map id>', its own
+parquet, map_unit rows (its DMU rows only) and feature_unit_codes, and the
+title, date and scale from the family's map table. A map whose own
+publication is linked by another NGMDB record is left to that record. The
+container row itself ends with status 'split'.
+
 Descriptions the family doesn't provide are then looked for in sidecar
 files in the same archive (sidecars.py, #5): lookup tables (UGS's
 *_GeoUnitsAttributes.csv and kin), plain-text unit descriptions and FGDC
@@ -70,8 +79,9 @@ import uuid
 import warnings
 import zipfile
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path, PurePosixPath
+from urllib.parse import urlsplit
 
 import boto3
 import geopandas as gpd
@@ -89,8 +99,10 @@ import read_dmu
 import s3_cache
 import sidecars
 import unit_codes
+from backfill_datasets import classify
 from detect_schema import Layer, Selection, UnsupportedFormat
 from rocktalk.fgdc_crs import find_metadata_crs, metadata_crs_candidates, pick_metadata_crs
+from rocktalk.resolvers.dggs import publication_id
 
 
 load_dotenv()
@@ -327,9 +339,25 @@ def _write_feature_unit_codes(conn, dataset_id, unit_column, codes):
 INGESTER_SOURCES = ("attribute", "gems_dmu", "lookup_table", "fgdc_metadata")
 
 
-def _clear_ingest(conn, dataset_id) -> None:
-    """Drop what an earlier ingest wrote: the features key, bbox, counts and
-    the ingester's map_unit and feature_unit_codes rows.
+def _drop_maps(conn, dataset_id, keep=()) -> None:
+    """Delete the datasets of the maps an earlier run split ``dataset_id``
+    into (#157), except ``keep``. They are the rows with its source page and
+    a ``source_layer``; their map_unit and feature_unit_codes rows go with
+    them (ON DELETE CASCADE). Their parquets stay in S3, unreferenced, like
+    the ones _clear_ingest drops the key of."""
+    conn.execute(text("""
+        DELETE FROM dataset m
+         USING dataset c
+         WHERE c.id = :id AND c.source_layer IS NULL
+           AND m.source_page_id = c.source_page_id AND m.source_layer IS NOT NULL
+           AND m.id <> ALL(CAST(:keep AS uuid[]))
+    """), {"id": dataset_id, "keep": [str(k) for k in keep]})
+
+
+def _clear_ingest(conn, dataset_id, keep_maps=()) -> None:
+    """Drop what an earlier ingest wrote: the features key, bbox, counts,
+    the ingester's map_unit and feature_unit_codes rows, and the datasets of
+    the maps it split the dataset into (but ``keep_maps``).
 
     Called when a run ends skipped or finally failed. A re-ingest after a
     selection change (#87) can find no polygon layer left (an Indiana PLSS
@@ -352,6 +380,7 @@ def _clear_ingest(conn, dataset_id) -> None:
     """), {"did": dataset_id, "src": list(INGESTER_SOURCES)})
     conn.execute(text("DELETE FROM feature_unit_codes WHERE dataset_id = :did"),
                  {"did": dataset_id})
+    _drop_maps(conn, dataset_id, keep_maps)
 
 
 def _write_unit_rows(conn, dataset_id, res: "IngestResult") -> None:
@@ -946,6 +975,26 @@ def _to_feature_frame(gdf: gpd.GeoDataFrame, source_layer: str) -> gpd.GeoDataFr
 
 
 @dataclass
+class MapInfo:
+    """One map of a multi-map container (#157), from the family's map table."""
+    scope: str                      # Family.map_scope ('product_id')
+    map_id: str                     # its value for this map (see _map_key)
+    title: str | None = None
+    label: str | None = None
+    publication_date: str | None = None   # year, like dataset.publication_date
+    map_scale: str | None = None          # '1:63,360'
+    citation: str | None = None           # URL of the map's own publication
+
+    @property
+    def source_layer(self) -> str:
+        """The map's dataset.source_layer: unique among its page's rows."""
+        return f"{self.scope}={self.map_id}"
+
+    def name(self) -> str:
+        return self.label or self.title or self.map_id
+
+
+@dataclass
 class IngestResult:
     features: gpd.GeoDataFrame      # EPSG:4326
     selection: Selection
@@ -956,6 +1005,11 @@ class IngestResult:
     root: Path
     sidecars: list = None           # sidecars.SidecarUnits found in `root`
     note: str | None = None         # why an ingested dataset has no units
+    # A split multi-map container (#157): one result per map, each with its
+    # features, its own unit table rows and its ``map_info``. The container's
+    # own result keeps every feature and no units.
+    maps: list["IngestResult"] | None = None
+    map_info: MapInfo | None = None
 
 
 def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
@@ -1026,20 +1080,11 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
     if features.empty:
         raise NoVectorSource(f"{sel.polygon_label()} has no non-empty geometries")
 
-    maps = compilation_maps(sel)
-    if len(maps) > 1:
-        # Codes mean different units in different maps (#157): neither the
-        # family's table nor a sidecar is joined, and '' (reviewed, none)
-        # keeps tag_unit_columns.py and later re-ingests from joining them.
-        note = (f"compilation of {len(maps)} maps ({sel.unit_table.label()}."
-                f"{fam.map_scope}): unit codes repeat across maps, not joined (#157)")
-        log.warning("%s", note)
-        return IngestResult(features=features, selection=sel, units=[],
-                            source_crs=_crs_label(crs), unit_column="",
-                            origin=sel.group.origin, root=root, sidecars=[], note=note)
-
     per_plate = [_plate_units(p, g, r)
                  for p, r, (g, _, _) in zip(sel.all_plates, plate_roots, plates)]
+    if fam and fam.map_scope and not sel.plates \
+            and len({_map_key(u.get("map_id")) for u in per_plate[0]} - {None}) > 1:
+        return split_maps(sel, features, per_plate[0], _crs_label(crs), root)
     units = (merge_plate_units([{**u, "plate": k} for k, us in enumerate(per_plate) for u in us])
              if sel.plates else per_plate[0])
 
@@ -1071,21 +1116,141 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
                         origin=sel.group.origin, root=root, sidecars=found)
 
 
-def compilation_maps(sel: Selection) -> set[str]:
-    """The source maps a family unit table spans (``Family.map_scope``);
-    empty when the family has no map scope or the table lacks the column."""
-    fam = sel.family
-    if not (fam and fam.map_scope and sel.unit_table is not None):
-        return set()
+def _blank(v) -> bool:
+    return v is None or (pd.api.types.is_scalar(v) and pd.isna(v)) or not str(v).strip()
+
+
+def _map_key(v) -> str | None:
+    """A map id as matched across a container's tables: trimmed and
+    upper-cased (Esri GUIDs, '{5830E828-...}'); None when blank."""
+    return None if _blank(v) else str(v).strip().upper()
+
+
+def _text(v) -> str | None:
+    return None if _blank(v) else str(v).strip()
+
+
+def _year(v) -> str | None:
+    """'1972' from a date, timestamp or date text, like the years
+    dataset.publication_date holds."""
+    if _blank(v):
+        return None
+    if isinstance(v, (datetime, date)):
+        return str(v.year)
+    m = re.search(r"\b(1[6-9]\d\d|20\d\d)\b", str(v))
+    return m.group(1) if m else None
+
+
+def _scale(v) -> str | None:
+    """'1:63,360' from a scale denominator (63360) or scale text."""
+    if _blank(v):
+        return None
+    s = str(v).strip()
+    if re.search(r"1\s*:\s*\d", s):
+        return s
     try:
-        df = read_dmu.read_table(sel.unit_table)
+        n = float(s.replace(",", ""))
+    except ValueError:
+        return None
+    return f"1:{int(n):,}" if n >= 1 else None
+
+
+def _feature_map_ids(attrs, column: str) -> list[str | None]:
+    """Each feature's map id: its ``column`` value (matched
+    case-insensitively, as in feature_unit_codes) in the parquet's JSON."""
+    want = column.lower()
+    out = []
+    for a in attrs:
+        if isinstance(a, str):
+            try:
+                a = json.loads(a)
+            except ValueError:
+                a = None
+        key = next((k for k in a if k.lower() == want), None) if isinstance(a, dict) else None
+        out.append(_map_key(a[key]) if key is not None else None)
+    return out
+
+
+def read_map_table(sel: Selection) -> dict[str, MapInfo]:
+    """The container's maps by map id, from the family's map table
+    (``Family.map_table`` / ``map_columns``); empty if it has none."""
+    fam = sel.family
+    out: dict[str, MapInfo] = {}
+    if sel.map_table is None:
+        return out
+    try:
+        df = read_dmu.read_table(sel.map_table)
     except Exception as e:
-        log.warning("cannot read %s for %s: %s", sel.unit_table.label(), fam.map_scope, e)
-        return set()
-    col = next((c for c in df.columns if str(c).lower() == fam.map_scope.lower()), None)
-    if col is None:
-        return set()
-    return {str(v).strip() for v in df[col].dropna() if str(v).strip()}
+        log.warning("cannot read %s: %s", sel.map_table.label(), e)
+        return out
+    cols = {str(c).lower(): c for c in df.columns}
+    scope = cols.get(fam.map_scope.lower())
+    if scope is None:
+        log.warning("%s has no %s column", sel.map_table.label(), fam.map_scope)
+        return out
+
+    def get(rec, canon):
+        col = cols.get(fam.map_columns.get(canon, "").lower())
+        return rec.get(col) if col is not None else None
+
+    for rec in df.to_dict(orient="records"):
+        key = _map_key(rec.get(scope))
+        if key is None or key in out:
+            continue
+        out[key] = MapInfo(scope=fam.map_scope, map_id=key,
+                           title=_text(get(rec, "title")), label=_text(get(rec, "label")),
+                           publication_date=_year(get(rec, "publication_date")),
+                           map_scale=_scale(get(rec, "map_scale")),
+                           citation=_text(get(rec, "citation")))
+    return out
+
+
+def split_maps(sel: Selection, features: gpd.GeoDataFrame, units: list[dict],
+               source_crs: str, root: Path) -> IngestResult:
+    """The result for a multi-map container (#157): in ``maps``, one result
+    per map with the features whose ``map_scope`` value is that map's and
+    the unit table rows of that map only, so each code joins to its own
+    map's unit. Sidecars are not searched: they are not keyed by map.
+
+    Features that name no map are not ingested; the note counts them. If no
+    feature names one (the polygon layer lacks the column), the container
+    can't be split: it is ingested without units, and '' (reviewed, none)
+    keeps tag_unit_columns.py and later re-ingests from joining codes
+    across maps.
+    """
+    fam = sel.family
+    scope = fam.map_scope
+    base = dict(selection=sel, source_crs=source_crs, origin=sel.group.origin, root=root,
+                sidecars=[])
+    ids = pd.Series(_feature_map_ids(features["attrs"], scope), index=features.index,
+                    dtype=object)
+    if ids.isna().all():
+        n = len({_map_key(u.get("map_id")) for u in units} - {None})
+        note = (f"compilation of {n} maps ({sel.unit_table.label()}.{scope}), but "
+                f"{sel.polygon.label()} names no {scope}: unit codes repeat across maps, "
+                "not joined (#157)")
+        log.warning("%s", note)
+        return IngestResult(features=features, units=[], unit_column="", note=note, **base)
+
+    info = read_map_table(sel)
+    by_map: dict[str | None, list[dict]] = {}
+    for u in units:
+        by_map.setdefault(_map_key(u.get("map_id")), []).append(u)
+    unit_column = fam.unit_column_in(sel.polygon.fields)
+    maps = []
+    for key in sorted(set(ids.dropna())):
+        part = features[(ids == key).to_numpy()].reset_index(drop=True)
+        maps.append(IngestResult(features=part, units=by_map.get(key, []),
+                                 unit_column=unit_column,
+                                 map_info=info.get(key) or MapInfo(scope=scope, map_id=key),
+                                 **base))
+    unnamed = int(ids.isna().sum())
+    note = f"split into {len(maps)} maps by {sel.polygon.label()}.{scope} (#157)"
+    if unnamed:
+        note += f"; {unnamed} features with no {scope} not ingested"
+    log.info("%s", note)
+    return IngestResult(features=features, units=[], unit_column="", note=note, maps=maps,
+                        **base)
 
 
 # A fresh interpreter per child: forking a worker that holds a DB connection
@@ -1158,7 +1323,9 @@ def ingest_sources_budgeted(sources: list[tuple[object, Path]], workdir: Path,
     except IngestTimeout as e:
         raise IngestTimeout(f"{e} reading {', '.join(map(_origin_name, origins))}") from None
     res.origin = origins[res.origin]
-    for plate in res.selection.all_plates:
+    for m in res.maps or ():  # a split container's maps (#157)
+        m.origin = origins[m.origin]
+    for plate in res.selection.all_plates:  # shared with the maps' selection
         plate.group.origin = origins[plate.group.origin]
     return res
 
@@ -1268,6 +1435,165 @@ def find_sidecars(gdf, sel: Selection, units: list[dict], unit_column: str | Non
 # Queue worker
 # ---------------------------------------------------------------------------
 
+def _upload_features(s3, bucket, dataset_id, res: IngestResult, workdir: Path) -> str:
+    """Write the result's features as the dataset's GeoParquet, put it in S3
+    and return its key."""
+    local = workdir / f"part_{dataset_id}.parquet"
+    # Hilbert-sorted with a bbox covering column, so the API's bbox
+    # queries skip most row groups (#101).
+    feature_parquet.write_feature_parquet(res.features, local)
+    key = f"features/dataset_id={dataset_id}/part.parquet"
+    with open(local, "rb") as f:
+        put = s3.put_object(Bucket=bucket, Key=key, Body=f)
+    # The ETag of exactly these bytes, so the next tile build or coverage
+    # refresh reads them from the cache instead of downloading them back.
+    s3_cache.put_file(bucket, key, local, etag=put.get("ETag"))
+    log.info("uploaded s3://%s/%s (%d features, %d units)",
+             bucket, key, len(res.features), len(res.units))
+    return key
+
+
+def _feature_fields(res: IngestResult, s3_key: str) -> dict:
+    """The dataset columns an ingest sets from its features."""
+    minx, miny, maxx, maxy = res.features.total_bounds
+    return dict(bbox_minx=float(minx), bbox_miny=float(miny),
+                bbox_maxx=float(maxx), bbox_maxy=float(maxy),
+                feature_count=int(len(res.features)), source_crs=res.source_crs,
+                s3_feature_key=s3_key, ingested_at=datetime.now(timezone.utc))
+
+
+def publication_key(url: str | None) -> str | None:
+    """What two links to one publication have in common: the DGGS
+    publication id for any of the URL shapes NGMDB links DGGS pages by,
+    else the URL without its scheme, 'www.' and trailing slash."""
+    if pid := publication_id(url):
+        return f"dggs:{pid}"
+    parts = urlsplit((url or "").strip())
+    host = parts.netloc.lower().removeprefix("www.")
+    if not host:
+        return None
+    return host + parts.path.rstrip("/") + (f"?{parts.query}" if parts.query else "")
+
+
+# Every page an NGMDB record's seed page links to (its own rows only, not
+# another split container's maps), with the record's fact page.
+RECORD_LINKS_SQL = """
+SELECT d.id::text AS dataset_id, d.source_url, p.url
+  FROM dataset d
+  JOIN link l ON l.source_page_id = d.source_page_id
+  JOIN page p ON p.id = l.destination_page_id
+ WHERE d.source_layer IS NULL AND d.id <> :id
+"""
+
+
+def own_records(conn, dataset_id, maps: list[IngestResult]) -> dict[str, str]:
+    """The maps of a split container (by map id) that are NGMDB records of
+    their own: another record's seed page links the map's own publication
+    (``MapInfo.citation``). Each maps to that record ('NGMDB 12345')."""
+    want: dict[str, list[str]] = {}
+    for m in maps:
+        if key := publication_key(m.map_info.citation):
+            want.setdefault(key, []).append(m.map_info.map_id)
+    out: dict[str, str] = {}
+    if not want:
+        return out
+    for r in conn.execute(text(RECORD_LINKS_SQL), {"id": dataset_id}).mappings():
+        for map_id in want.get(publication_key(r["url"]), ()):
+            n = re.search(r"proddesc_(\d+)", r["source_url"] or "")
+            out.setdefault(map_id, f"NGMDB {n.group(1)}" if n else f"dataset {r['dataset_id']}")
+    return out
+
+
+def map_dataset_id(dataset_id, info: MapInfo) -> str:
+    """The id of a map's dataset row: derived from the container's id and the
+    map's id, so a re-ingest (or a retry after a failed upload) rewrites the
+    same row and the same parquet key."""
+    return str(uuid.uuid5(uuid.UUID(str(dataset_id)), info.source_layer))
+
+
+# A map's dataset row (#157): the container's page, record URL, authors,
+# publisher and series; the map's own title, year and scale where the map
+# table has them. unit_column is left to _write_unit_rows (it keeps one set
+# by hand), created_at to the first ingest.
+UPSERT_MAP_SQL = """
+INSERT INTO dataset (
+    id, source_page_id, source_url, source_layer, title, authors, publisher, series,
+    publication_date, map_scale, classification, status,
+    bbox_minx, bbox_miny, bbox_maxx, bbox_maxy, feature_count, source_crs,
+    schema_family, s3_feature_key, last_error, attempts, ingested_at
+) VALUES (
+    :id, :source_page_id, :source_url, :source_layer, :title, :authors, :publisher, :series,
+    :publication_date, :map_scale, :classification, 'ingested',
+    :bbox_minx, :bbox_miny, :bbox_maxx, :bbox_maxy, :feature_count, :source_crs,
+    :schema_family, :s3_feature_key, NULL, 0, :ingested_at
+)
+ON CONFLICT (id) DO UPDATE SET
+    source_layer = EXCLUDED.source_layer, title = EXCLUDED.title,
+    authors = EXCLUDED.authors, publisher = EXCLUDED.publisher, series = EXCLUDED.series,
+    publication_date = EXCLUDED.publication_date, map_scale = EXCLUDED.map_scale,
+    classification = EXCLUDED.classification, status = EXCLUDED.status,
+    bbox_minx = EXCLUDED.bbox_minx, bbox_miny = EXCLUDED.bbox_miny,
+    bbox_maxx = EXCLUDED.bbox_maxx, bbox_maxy = EXCLUDED.bbox_maxy,
+    feature_count = EXCLUDED.feature_count, source_crs = EXCLUDED.source_crs,
+    schema_family = EXCLUDED.schema_family, s3_feature_key = EXCLUDED.s3_feature_key,
+    last_error = NULL, attempts = 0, ingested_at = EXCLUDED.ingested_at, updated_at = NOW()
+"""
+
+
+def _write_split(engine, s3, bucket, dataset_id, res: IngestResult, workdir: Path) -> None:
+    """Write a split container (#157): a dataset row per map, with its
+    parquet, map_unit rows and feature_unit_codes, then the container row
+    as status 'split' with no features of its own.
+
+    Maps that are NGMDB records of their own (:func:`own_records`) are left
+    to them, so no map is ingested twice. The rows of maps an earlier run
+    wrote and this one doesn't are deleted. Rows are upserted, so a
+    re-ingest keeps each map's dataset id and its rows from other tools
+    (pdf_text, manual, ...), as for any re-ingested dataset.
+    """
+    with engine.connect() as conn:
+        parent = conn.execute(text("""
+            SELECT source_page_id, source_url, title, authors, publisher, series,
+                   publication_date, map_scale
+              FROM dataset WHERE id = :id
+        """), {"id": dataset_id}).mappings().one()
+        owned = own_records(conn, dataset_id, res.maps)
+    note = res.note
+    if owned:
+        note += (f"; {len(owned)} of them left to their own NGMDB records: "
+                 + ", ".join(f"{m.map_info.name()} ({owned[m.map_info.map_id]})"
+                             for m in res.maps if m.map_info.map_id in owned))
+
+    fam = res.selection.family
+    written = []
+    for m in res.maps:
+        if m.map_info.map_id in owned:
+            continue
+        mid = map_dataset_id(dataset_id, m.map_info)
+        written.append((mid, m, _upload_features(s3, bucket, mid, m, workdir)))
+
+    with engine.begin() as conn:
+        for mid, m, key in written:
+            info = m.map_info
+            title = info.title or info.label or f"{parent['title']}: {info.source_layer}"
+            conn.execute(text(UPSERT_MAP_SQL), {
+                "id": mid, "source_page_id": parent["source_page_id"],
+                "source_url": parent["source_url"], "source_layer": info.source_layer,
+                "title": title[:1024], "authors": parent["authors"],
+                "publisher": parent["publisher"], "series": parent["series"],
+                "publication_date": info.publication_date or parent["publication_date"],
+                "map_scale": info.map_scale or parent["map_scale"],
+                "classification": classify(title, parent["series"]),
+                "schema_family": fam.name, **_feature_fields(m, key),
+            })
+            _write_unit_rows(conn, mid, m)
+        _clear_ingest(conn, dataset_id, keep_maps=[mid for mid, _, _ in written])
+        _mark(conn, dataset_id, status="split", schema_family=fam.name,
+              source_crs=res.source_crs, ingested_at=datetime.now(timezone.utc),
+              last_error=note)
+    log.info("dataset=%s %s", dataset_id, note)
+
+
 def process_one(engine, s3, bucket, with_contacts: bool = False,
                 shard: tuple[int, int] | None = None,
                 timeout: float | None = DEFAULT_TIMEOUT_S,
@@ -1283,9 +1609,12 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
     # rows never sit in 'pending' where other sessions' unscoped workers would
     # take them with their own code. The claim restarts attempts and drops a
     # unit_column chosen for the old layer ('' = reviewed, none, is kept).
+    #
+    # The row of one map of a split container (source_layer set, #157) is
+    # never claimed: re-ingesting the container rewrites it.
     if reingest and not dataset_ids:
         raise ValueError("reingest needs dataset_ids")
-    status_sql = ("status IN ('pending', 'ingested', 'failed', 'skipped')" if reingest
+    status_sql = ("status IN ('pending', 'ingested', 'failed', 'skipped', 'split')" if reingest
                   else "status = 'pending'")
     shard_sql, params = "", {}
     if shard is not None:
@@ -1306,6 +1635,7 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
             SELECT id, source_page_id, attempts, status
               FROM dataset
              WHERE {status_sql}
+               AND source_layer IS NULL
                {shard_sql}
              ORDER BY created_at
              FOR UPDATE SKIP LOCKED
@@ -1367,37 +1697,17 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
             log.info("skipped %s: %s", dataset_id, e)
             return True
 
-        minx, miny, maxx, maxy = res.features.total_bounds
-        feature_count = len(res.features)
+        if res.maps is not None:
+            _write_split(engine, s3, bucket, dataset_id, res, workdir)
+            return True
 
-        parquet_local = workdir / "part.parquet"
-        # Hilbert-sorted with a bbox covering column, so the API's bbox
-        # queries skip most row groups (#101).
-        feature_parquet.write_feature_parquet(res.features, parquet_local)
-        s3_key = f"features/dataset_id={dataset_id}/part.parquet"
-        with open(parquet_local, "rb") as f:
-            put = s3.put_object(Bucket=bucket, Key=s3_key, Body=f)
-        # The ETag of exactly these bytes, so the next tile build or coverage
-        # refresh reads them from the cache instead of downloading them back.
-        s3_cache.put_file(bucket, s3_key, parquet_local, etag=put.get("ETag"))
-        log.info("uploaded s3://%s/%s (%d features, %d units)",
-                 bucket, s3_key, feature_count, len(res.units))
-
+        s3_key = _upload_features(s3, bucket, dataset_id, res, workdir)
         fam = res.selection.family
         with engine.begin() as conn:
-            _mark(
-                conn, dataset_id,
-                status="ingested",
-                bbox_minx=float(minx), bbox_miny=float(miny),
-                bbox_maxx=float(maxx), bbox_maxy=float(maxy),
-                feature_count=int(feature_count),
-                source_crs=res.source_crs,
-                s3_feature_key=s3_key,
-                schema_family=fam.name if fam else None,
-                ingested_at=datetime.now(timezone.utc),
-                last_error=res.note,
-            )
+            _mark(conn, dataset_id, status="ingested", **_feature_fields(res, s3_key),
+                  schema_family=fam.name if fam else None, last_error=res.note)
             _write_unit_rows(conn, dataset_id, res)
+            _drop_maps(conn, dataset_id)  # it was split by an earlier run
         return True
 
     except s3_cache.EgressCapExceeded:
@@ -1448,6 +1758,7 @@ def _print_local(res: IngestResult) -> None:
     sel = res.selection
     units = local_units(res)
     layers = res.features["source_layer"].value_counts().to_dict()
+    maps = [local_map(m) for m in res.maps] if res.maps is not None else None
     print(json.dumps({
         "origin": res.origin,
         "schema_family": sel.family.name if sel.family else None,
@@ -1475,7 +1786,21 @@ def _print_local(res: IngestResult) -> None:
         } for sc in res.sidecars or []],
         "coverage": local_coverage(res),
         "note": res.note,
+        # A split container (#157): each map as process_one would write it,
+        # but for the maps that are NGMDB records of their own (that check
+        # needs the database).
+        **({"maps_described_90": sum(1 for m in maps if (m["description_rate"] or 0) >= 0.9),
+            "maps": maps} if maps is not None else {}),
     }, indent=2))
+
+
+def local_map(m: IngestResult) -> dict:
+    """One map of a split container, for the --local report."""
+    cov = local_coverage(m) or {}
+    return {**dataclasses.asdict(m.map_info), "features": len(m.features),
+            "map_unit_rows": len(m.units),
+            **{k: cov.get(k) for k in ("codes_in_features", "codes_with_description",
+                                       "description_rate", "unmatched_codes")}}
 
 
 # map_unit_source_rank() (migration 011) for the sources an ingest writes.
@@ -1516,6 +1841,20 @@ def _parse_shard(value: str) -> tuple[int, int]:
     return k, n
 
 
+def _warn_if_map(engine, dataset_id) -> None:
+    """Say so when ``dataset_id`` is one map of a split container (#157),
+    which is never claimed on its own."""
+    with engine.connect() as conn:
+        container = conn.execute(text("""
+            SELECT c.id::text FROM dataset m
+              JOIN dataset c ON c.source_page_id = m.source_page_id AND c.source_layer IS NULL
+             WHERE m.id = CAST(:id AS uuid) AND m.source_layer IS NOT NULL
+        """), {"id": dataset_id}).scalar()
+    if container:
+        log.warning("dataset %s is one map of the split container %s (#157); "
+                    "re-ingest %s instead", dataset_id, container, container)
+
+
 def _reingest(engine, s3, bucket, args) -> int:
     """Re-ingest each --dataset-id once, claimed from its current status.
 
@@ -1528,7 +1867,8 @@ def _reingest(engine, s3, bucket, args) -> int:
             if not process_one(engine, s3, bucket, with_contacts=args.with_contacts,
                                shard=args.shard, timeout=args.timeout,
                                dataset_ids=[did], reingest=True):
-                break  # another shard's, or not a dataset
+                _warn_if_map(engine, did)
+                break  # another shard's, a map of a split container, or not a dataset
             processed += 1
             with engine.connect() as conn:
                 status = conn.execute(text("SELECT status FROM dataset WHERE id = :id"),
