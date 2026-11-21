@@ -40,7 +40,7 @@ PIR 2025-5 (Rooftop Ridge) is the exception (`_AK_GEMS_ONLY`). Its federal gdb h
 | Pre-GeMS shapefiles with FGDC enumerated domains | 12 | `fgdc_metadata`, plus `pdf_text` from the report where the extractor ran |
 | MP 29's federal GeMS gdb, which has no DMU table (no family matches) | 1 | None yet; see below |
 | Engineering-geologic shapefiles, PIR 2008-3B / 2009-6B | 2 | **`metadata/<pub>_codeset.pdf`**, a ruled table with a column per property. The FGDC only names it (`Codeset_Domain`). Read by the new PDF-table sidecar; each property becomes a `Header: value` part of the description: 17/17 and 16/17 (`lake`) |
-| RI 2000-1C, RI 2001-1B/1C | 3 | Prose codesets (`KJs: NAME (age) — text`), read by `extract_pdf_dmu.py`. `b`, `bc` and `Qd1` are not in them |
+| RI 2000-1C, RI 2001-1B/1C | 3 | Prose codesets (`KJs: NAME (age) — text`), read by `extract_pdf_dmu.py` and, since 2026-11-21, by the ingester's sidecar search. `b`, `bc`, `lake` and `glacier` are only in the FGDC `UNIT` domain; `Qd1` is in neither. See [the unit-column fix](#ri-2000-1c-and-ri-2001-1b1c-the-unit-column-2026-11-21) |
 | DDS 24, AK GeMS multi-map repository | 1 | **None, on purpose** (#157); see below |
 | DDS 23 landslide inventory; RI 2024-2 / 2024-8 hazard maps | 3 | Landslide deposits and hazard classes, not map units. `unit_column = ''` |
 | Raw Data Files (lidar, photogrammetry, bathymetry, field-station and sample data), tephra compilations, PDF-only records | 77 | Skipped: no polygon map-unit layer, or no GIS |
@@ -81,6 +81,71 @@ Below 90%:
 
 | NGMDB | Map | Described | Why |
 |---|---|---|---|
-| `53077` | MP 29, Lime Peak–Mt. Prindle (36 codes) | 0% | Neither GeMS variant has a DMU table, and the FGDC has no domains. The 116 MB report and the 13 plates are scans, and OCR extraction found no units (#6) |
-| — | RI 2001-1B, Geologic map of the Chulitna region | 17/21 | `Qd1` and `bc` are only on the scanned plate (#6); `glacier`/`lake` are not units |
+| `53077` | MP 29, Lime Peak–Mt. Prindle (36 codes) | 0% | Neither GeMS variant has a DMU table, and the FGDC has no domains. The DMU is a scanned box legend on plate 2-1B; see [MP 29](#mp-29-the-plate-2-1b-box-legend-2026-11-21) |
+| — | RI 2001-1B, Geologic map of the Chulitna region | 17/21 | Fixed in code, pending a re-ingest: 20/21 expected. See [the unit-column fix](#ri-2000-1c-and-ri-2001-1b1c-the-unit-column-2026-11-21) |
 | — | RI 2001-1C, Surficial-geologic map of the Chulitna region | 17/21 | same |
+
+## RI 2000-1C and RI 2001-1B/1C: the unit column (2026-11-21)
+
+The three maps' polygons (`chu_allsrfgeo_polygon`, `newsurfgeo2_polygon`) carry the unit four ways:
+- `UNIT`, the map unit;
+- `SUNIT`, the same values;
+- `JUSTBED`, `UNIT` with `b` and `bc` merged into `BX`;
+- `SURFBED`, a surficial/bedrock flag (`S`/`B`).
+
+The FGDC metadata documents them unevenly:
+- `UNIT` lists only `b`, `bc`, `lake` and `glacier` as enumerated values. Its `Codeset_Domain` points to `metadata/RI2001-1_codeset.pdf` (or `RI2000-1_codeset.pdf`) for the rest.
+- `SURFBED` lists both of its values.
+
+**The bug.** The sidecar PDF reader only knew bracketed codes (`[Qal]`), so the codeset was never a sidecar. `UNIT`'s domain covered 15% of its codes, below `MIN_COVERAGE`. The only qualifying sidecar was `SURFBED`'s domain, so every ingest made `SURFBED` the unit column, at a meaningless 2/2. PR #155 switched the three to `UNIT` by hand. The stored `fgdc_metadata` rows are still `SURFBED`'s `S` and `B`, and `b` only counts as described because it folds onto `B`. A `--reingest` clears the tag and would bring `SURFBED` back.
+
+**The fix** (`rocktalk/sidecars.py`):
+- `parse_codeset_units` reads the `CODE: Name (age) — description` paragraphs of DGGS codesets.
+- The unit column's own FGDC domain is kept however few codes it lists.
+- The column is the one its sidecars describe best between them. `JUSTBED` ties `UNIT` on the codeset alone (16 codes); `UNIT`'s domain adds `b`, `bc` and `glacier`.
+
+Local `ingest_features.py --local` on the DGGS archives:
+
+| Map | Before | After |
+|---|---|---|
+| RI 2000-1C (`ri2000_001c_sagb1-surficial.zip`) | `SURFBED`, 2/2 | `UNIT`, 27/27 |
+| RI 2001-1B (`ri2001_001b_chulitna_geology.zip`) | `SURFBED`, 2/2 | `UNIT`, 20/21 |
+| RI 2001-1C (`ri2001_001c_chulitna_surficial.zip`) | `SURFBED`, 2/2 | `UNIT`, 20/21 |
+
+`Qd1` (3 polygons, all `Qd1?`) is the one code left. Neither the codeset, the FGDC nor the 1B/1C reports describe it. It may be on the scanned sheet.
+
+**To apply on the live DB** (not run yet):
+1. Find the three dataset ids, e.g. `SELECT id, title FROM dataset WHERE publisher ILIKE '%Alaska Division%' AND (title ILIKE '%Chulitna%' OR title ILIKE '%Sagavanirktok B-1%')`. Check that each row is the surficial map.
+2. `ingest_features.py --reingest --dataset-id <ids>`. This replaces the `SURFBED` rows with the codeset's `lookup_table` rows and `UNIT`'s `fgdc_metadata` rows. It sets `unit_column = 'UNIT'` again, and keeps the `pdf_text` rows.
+3. `harmonize_units.py run --dataset-id <ids>`.
+4. `unit_coverage.py --dataset <id> --unmatched`. Expect 20/21 (only `Qd1`) for RI 2001-1B and 1C.
+5. `triage_status.py rollup --publisher '%Alaska Division%'`.
+
+## MP 29: the plate 2-1B box legend (2026-11-21)
+
+MP 29's units are described only on **plate 2-1B** (`webpubs/dggs/mp/oversized/mp029_sh002.pdf`, "Structural sections and rock unit descriptions"). It is a 150-dpi JPEG scan (5153×3414 px, no text layer). Five columns of coloured boxes each sit beside a `NAME- description` paragraph:
+- `Qu`, SLOPE COLLUVIUM, UNDIFFERENTIATED;
+- `€p€gr`, GREEN SHALE;
+- `p€fg`, GRAPHITIC SCHIST;
+- …
+
+Other sources don't help:
+- Plate 2-1A has only a correlation chart, and refers to 2-1B for descriptions.
+- The report chapters (`mp029.pdf`, 737 pages, Acrobat Paper Capture text) describe units in prose, mostly without codes.
+- Neither GeMS package has a DMU, and their layer files and `.mxd` carry no unit names.
+
+The legend has about 35 entries for the 36 GIS codes:
+- `pCsg1` and `pCsg2` share one `p€sg` box.
+- The `Ovc` box (CHERT) is hatched.
+- `CpCc` (CHLORITIC GRAYWACKE) and `CpCssg` sit packed between other boxes.
+
+Why the existing readers get nothing:
+- **`extract_pdf_dmu.py`:** full-page OCR reads the paragraphs well. The box labels come out garbled or missing, so no entry gets a code.
+- **`vgs_legend.py` (raster box legends):** it finds 15 of the boxes. Two changes raise that to 31 of 35:
+  - on a navy fill, let an open box run continue through rows that are mostly label;
+  - on a scanned page, use a wider paper margin, because the paper between stacked boxes reads 233–243 against a page level of 255.
+- **The labels are the blocker.** They are about 10 px tall, printed dark on dark navy, brown or orange fills. Tesseract reads 7–13 of the 31 found boxes' labels within the code matcher's allowance, depending on the binarisation. Assigning codes from that would give some units another unit's text, so the changes were not kept.
+
+What would close it:
+- **A reader that can see the labels.** For example, the `--llm` path with the box crops as images and the 36 codes, keeping the OCR paragraphs as the stored text. The text-only `--llm` path may match some entries by name and order; its inferred codes would land in the review queue.
+- **Or a checked code → entry key for this one sheet.** `description_source` allows `manual`, but nothing loads `map_unit` rows from a curated file yet.
