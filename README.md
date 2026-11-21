@@ -51,7 +51,9 @@ survey sites, ...), ending in a direct-file check, a content-type sniffer and
 a generic HTML scraper. The ingester (stage 7) expands zip, tar and 7-zip
 archives, recognises schema families (GeMS, NCGMP09, NPS GRI and several
 publisher-specific layouts) in `detect_schema.py`, and picks the geologic
-polygon layer.
+polygon layer. A database that holds many maps with one shared unit table
+(Alaska DGGS DDS 24) is split into one dataset per map, so each map's codes
+join only its own units.
 
 `unit_coverage.py` reports the project's acceptance metric: how many of a
 dataset's feature unit codes join to a `map_unit` row, and how many of those
@@ -100,6 +102,23 @@ psql "$CONNECTION_STRING" -f rocktalk/schema.sql
 the `set -a` line is only so `psql` sees `CONNECTION_STRING`. `schema.sql`
 already includes every migration. To upgrade an existing database, apply the
 files in `rocktalk/migrations/` that it doesn't have yet, in order.
+
+For the existing deployment, skip the copy. The settings are already in
+Parameter Store (the batch runner reads them there), and
+`rocktalk/pull_env.py` writes them to one shared file for every checkout and
+worktree:
+
+```sh
+uv run python rocktalk/pull_env.py --profile <aws-profile>  # ~/.config/rocktalk/env, mode 600; links .env to it
+uv run python rocktalk/pull_env.py hook   # once: `git worktree add` links each new worktree's .env
+uv run python rocktalk/pull_env.py link   # an existing worktree, with no AWS call
+```
+
+It takes `CONNECTION_STRING`, `BUCKET_NAME` and `AWS_REGION` from
+`/rocktalk-batch/*`, and nothing runner-only like `ROCKTALK_IN_AWS`. Lines
+you add to the shared file yourself are kept on the next pull. A checkout
+with its own `.env` file keeps it. The S3 cache is already shared:
+`~/.cache/rocktalk-s3` by default, with one egress ledger for every checkout.
 
 ## Running the pipeline
 

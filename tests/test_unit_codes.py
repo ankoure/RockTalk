@@ -45,6 +45,16 @@ def test_composite_norm_keeps_whole_label():
     assert normalize_unit_code("Qal/Tb") == "Qal/Tb"
 
 
+@pytest.mark.parametrize("raw,norm", [
+    ("Xbr\r\nXbr", "Xbr"),      # OGS OGQ-88: one label typed on two lines
+    ("Qal\nQal\n", "Qal"),
+    ("Qal\nTb", "Qal Tb"),       # two labels stay two
+    ("Xbr Xbr", "Xbr Xbr"),      # on one line: not a line-wrapped copy
+])
+def test_label_repeated_on_lines(raw, norm):
+    assert normalize_unit_code(raw) == norm
+
+
 @pytest.mark.parametrize("raw", ["b'", "b′", "b’", "bʹ", "b´"])
 def test_prime_and_apostrophe_equal(raw):
     assert normalize_unit_code(raw) == "b'"
@@ -55,6 +65,22 @@ def test_prime_and_apostrophe_equal(raw):
 ])
 def test_subscripts_and_unicode_age_letters(raw, norm):
     assert normalize_unit_code(raw) == norm
+
+
+@pytest.mark.parametrize("raw,norm", [
+    # Colorado GS OF-18-02 Milliken / OF-19-03 La Salle 'Formation' values
+    ("Qa<sub>2</sub>", "Qa2"), ("Qgt<SUB>1</SUB>", "Qgt1"), ("Qg< sub >1</sub >", "Qg1"),
+    ("Kp<sup>u</sup>", "Kpu"), ("<sub>2</sub>", "2"),
+    ("Qa<sub>1</sub>/Qa<sub>2</sub>", "Qa1/Qa2"),
+    ("<Qal>", "Qal"),                 # an enclosing bracket is still stripped
+])
+def test_html_sub_and_sup_tags_are_dropped(raw, norm):
+    assert normalize_unit_code(raw) == norm
+
+
+def test_html_tags_dropped_before_the_geoage_map():
+    # '<' is the GeoAge Proterozoic glyph; the tag must not become 'Ptsub>'.
+    assert normalize_unit_code("Qa<sub>2</sub>", font_map=GEOAGE_FONT_MAP) == "Qa2"
 
 
 def test_geoage_glyphs():

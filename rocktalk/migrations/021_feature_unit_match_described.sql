@@ -1,4 +1,4 @@
--- 020_feature_unit_match_described.sql
+-- 021_feature_unit_match_described.sql
 -- feature_unit_match prefers a described match over method order
 -- (issues #16, #34).
 --

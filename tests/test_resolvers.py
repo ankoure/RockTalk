@@ -387,8 +387,8 @@ SESSION_CALLS = {
     "cgs_get": lambda: cgs._get("https://www.conservation.ca.gov/cgs/rgm/preliminary"),
     "cgs_head": lambda: cgs.CGSDocumentResolver()._status(
         "https://www.conservation.ca.gov/cgs/Documents/Publications/PGM/PGM-08-01.zip"),
-    "colorado_gs": lambda: list(colorado_gs.CgsResolver().resolve(
-        "https://coloradogeologicalsurvey.org/publications/geologic-map-windsor-quadrangle-larimer-weld-colorado/")),
+    "colorado_gs": lambda: colorado_gs.fetch_publication(
+        "https://coloradogeologicalsurvey.org/publications/geologic-map-windsor-quadrangle-larimer-weld-colorado/"),
     "dggs": lambda: list(dggs.DggsResolver().resolve("https://dggs.alaska.gov/pubs/id/22081")),
     "fgs": lambda: fgs.FgsCatalog().listing("MS/"),
     "igs": lambda: list(igs.IdahoResolver().resolve("https://www.idahogeology.org/product/DWM-200")),
