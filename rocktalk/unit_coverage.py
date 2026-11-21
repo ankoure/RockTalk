@@ -53,23 +53,37 @@ def _has_description(u: dict) -> bool:
         not (u.get("paragraph_style") or "").lower().startswith("heading")
 
 
-def match_code(norm: str, components, best: dict[str, dict],
-               by_fold: dict[str, list[dict]]) -> tuple[str, dict] | tuple[None, None]:
-    """Best map unit for one feature code: exact, fold, component, component_fold.
-    Fold matches count only when exactly one unit has that folded code."""
+def _candidates(norm: str, components, best: dict[str, dict],
+                by_fold: dict[str, list[dict]]):
+    """(method, unit) for every map unit one feature code matches, in method
+    order: exact, fold, component, component_fold, a composite's parts in
+    label order. Fold matches count only when exactly one unit has that
+    folded code."""
     if norm in best:
-        return "exact", best[norm]
+        yield "exact", best[norm]
     hits = by_fold.get(fold_unit_code(norm), [])
     if len(hits) == 1:
-        return "fold", hits[0]
+        yield "fold", hits[0]
     for c in components:
         if c in best:
-            return "component", best[c]
+            yield "component", best[c]
     for c in components:
         hits = by_fold.get(c.lower(), [])
         if len(hits) == 1:
-            return "component_fold", hits[0]
-    return None, None
+            yield "component_fold", hits[0]
+
+
+def match_code(norm: str, components, best: dict[str, dict],
+               by_fold: dict[str, list[dict]]) -> tuple[str, dict] | tuple[None, None]:
+    """Best map unit for one feature code: the first described match, else
+    the first match (migration 020). So a composite label whose own row only
+    names it ('Qlgb/Qafo') takes a described part ('Qlgb')."""
+    first = None
+    for method, u in _candidates(norm, components, best, by_fold):
+        if _has_description(u):
+            return method, u
+        first = first or (method, u)
+    return first or (None, None)
 
 
 def compute_coverage(feature_codes: list[dict], units: list[dict]) -> dict:
