@@ -97,6 +97,8 @@ All 69 FGS records have downloaded files via `match_fgs_catalog.py`. Only Map Se
 - [ ] `uv run python rocktalk/unit_coverage.py --refresh` once: backfills `feature_unit_codes` for datasets ingested before 012 and renormalises existing `map_unit` codes (they were trim-only)
 - [ ] After #40 (a leading GeoAge period glyph is now mapped: `*a` → `IPa`, `_cu` → `Ccu`; overlay labels `Q on Ce` / `water CZl` list their parts): `uv run python rocktalk/unit_coverage.py --refresh` renormalises stored codes. 33 datasets have codes that start with a glyph. On the 2026-11-19 data, one dataset gains a match, none loses one, and no two codes collapse into one
 - [ ] To re-ingest only some datasets, set them to `status='pending', attempts=0` and run `ingest_features.py --dataset-id <uuid> ...`. Other pending rows are left for a later run. `docs/sources/maryland_gs.md` lists the 22 Maryland GS datasets to re-ingest after #40
+- [ ] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/020_dataset_split.sql` before running the #157 ingester (dataset status `split`, unique `(source_page_id, source_layer)` for map rows; fresh DBs get it from `schema.sql`). Then re-ingest DDS 24 and finish its maps: see `docs/sources/alaska_dggs.md`
+- [ ] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/021_feature_unit_match_described.sql` (`feature_unit_match` takes a described match over an undescribed one, then method order; fresh DBs get it from `schema.sql`). Only composite labels change: a composite whose own row only names it (UGS `Qlgb/Qafo` from the GIS unit table, SDGS `Xqss - Inferred`) now matches a described part. The issue #16 estimate: 206 Utah codes, Utah from 104 to about 112 of 132 datasets at ≥90%. The API labels polygons by the same rule from the same deploy (`GET /features/at` shows the part's row, `Qlgb`, for such a polygon). Until 021 is applied, coverage lags the API on these codes. Take `unit_coverage.py --format csv` before and after to see which datasets move
 - [ ] `uv run python rocktalk/unit_coverage.py --unmatched` (or `GET /coverage`, served with `ENABLE_COVERAGE_ENDPOINT=1`): per-dataset match and description rates. Every source issue reports this as its acceptance metric
 
 ### PDF descriptions for NPS GRI datasets (#41)
@@ -161,6 +163,15 @@ A dry run (local copies, read-only, `--no-ocr`, `map_unit_best` ordered as in mi
 - [ ] Single files: `uv run --group ocr python rocktalk/extract_pdf_dmu.py sheet.pdf --gis Jolly.gdb --layer Jolly_Geology --code-col Formation_Symbol --name-col Formation_Name --out units.json`.
 - Acceptance checks against the issue's test PDFs: `DMU_TEST_PDF_DIR=<dir> uv run pytest tests/test_extract_pdf_dmu.py` (layout in the test file).
 - [ ] After the run: `harmonize_units.py run` picks up the new rows, and `unit_coverage.py` shows the description rate going up.
+- [ ] Oklahoma GS OGQ sheets (#24, `docs/sources/oklahoma_gs.md`): re-run the extractor on the 68 non-GeMS OGS datasets. It reads members described inside a formation's entry, composite boxes, the `IPMsg`/`TRtr` spellings and Cambrian `_` bars, and it stops a box's text at subsurface-only entries and the References. A dry run first:
+  ```sh
+  ids=$(psql "$CONNECTION_STRING" -Atc "SELECT '--dataset-id=' || id FROM dataset WHERE publisher = 'Oklahoma Geological Survey' AND status = 'ingested' AND schema_family IS NULL")
+  uv run --group ocr python rocktalk/extract_pdf_dmu.py $ids --dry-run
+  uv run --group ocr python rocktalk/extract_pdf_dmu.py $ids
+  uv run python rocktalk/unit_coverage.py --refresh $(echo "$ids" | sed 's/--dataset-id=/--dataset /g')
+  ```
+  `--refresh` merges OGQ-88's `Xbr\r\nXbr` code into `Xbr`. Then `for i in $ids; do uv run python rocktalk/harmonize_units.py run --redo "$i"; done` (one `--dataset-id` per run; `--redo` because re-extracted rows keep their old harmonised values, and some descriptions changed unit: OGQ-44/59/60 `Pbv`, OGQ-58 `Qcs`, OGQ-77A `Pv`), and rebuild the tiles. Expect about 885 of 919 codes described across the 78 datasets (862 of 920 before). 30 of the misses are `Water`, which no OGQ legend describes.
+- [ ] Before re-running other publishers, compare this branch with `main` on the non-OGS PDFs the live `--all` run extracted, as was done for #24's first change (89bb834). The box-legend changes (composite boxes, the cut at boxless caps heads, label pieces read left to right, the column's right edge from its full lines) apply to every box legend.
 
 ### Lithology and age harmonisation (issue #12)
 

@@ -251,11 +251,17 @@ class Family:
     # name is what says which coverage holds the map units.
     container: re.Pattern | None = None
     # Column of the unit table (and the polygons) naming the source map in a
-    # multi-map compilation (AK GeMS ``product_id``). A unit table spanning
+    # multi-map container (AK GeMS ``product_id``). A unit table spanning
     # several maps reuses codes with different meanings across them, and
-    # map units join on (dataset, code) alone, so such a container is
-    # ingested without units (#157).
+    # map units join on (dataset, code) alone, so the ingester splits such a
+    # container into one dataset per map (#157).
     map_scope: str | None = None
+    # The container's table of its maps, one row per ``map_scope`` value
+    # (AK GeMS ``product_info``), and its crosswalk onto each map's dataset
+    # row: 'title', 'label', 'publication_date', 'map_scale' and 'citation'
+    # (the URL of the map's own publication).
+    map_table: re.Pattern | None = None
+    map_columns: dict = field(default_factory=dict)
 
     @property
     def unit_columns(self) -> tuple[str, ...]:
@@ -335,7 +341,8 @@ FAMILIES: tuple[Family, ...] = (
     # the map (PIR 2025-5). The DMU has no plain Age column: age_label is
     # the age text ('Albian[?]-Cenomanian'); age_oldest / age_youngest are
     # its two ends. DDS 24, the AK GeMS multi-map repository, keys its DMU
-    # on (product_id, map_unit): see map_scope.
+    # on (product_id, map_unit) and lists its maps in product_info: see
+    # map_scope.
     Family(
         name="ak_gems",
         requires=(_AK_MUP, _AK_DMU),
@@ -355,6 +362,14 @@ FAMILIES: tuple[Family, ...] = (
         },
         unit_column="map_unit",
         map_scope="product_id",
+        map_table=named("product_info"),
+        map_columns={
+            "title": "name",
+            "label": "label",
+            "publication_date": "pub_date",
+            "map_scale": "map_scale_denominator",
+            "citation": "citation_link",
+        },
     ),
     # NPS Geologic Resources Inventory: <park>glg polygons + <park>unit table.
     Family(
@@ -703,6 +718,8 @@ class Selection:
     # The map's other plates, each from a container of its own (see
     # select()). This selection is the first plate.
     plates: tuple[Selection, ...] = ()
+    # The family's table of the container's maps (``Family.map_table``).
+    map_table: Layer | None = None
 
     @property
     def all_plates(self) -> tuple[Selection, ...]:
@@ -1081,7 +1098,12 @@ def _open_pgeo(mdb: Path, workdir: Path) -> Group | None:
     if not ogr2ogr:
         log.warning("no PGeo driver and no ogr2ogr; cannot read %s", mdb.name)
         return None
-    out = Path(workdir) / (mdb.stem + "_pgeo.gpkg")
+    # A directory per conversion: CGS ArcReader packages ship several
+    # Elizabeth.mdb (data/cw00, cw10, cw20); one shared output name let the
+    # hillshade copy overwrite the geology copy after it was inventoried (#20).
+    import tempfile
+    Path(workdir).mkdir(parents=True, exist_ok=True)
+    out = Path(tempfile.mkdtemp(prefix="pgeo_", dir=workdir)) / (mdb.stem + "_pgeo.gpkg")
     # Argument list, no shell: archive member names are untrusted.
     res = subprocess.run([ogr2ogr, "-f", "GPKG", str(out), str(mdb)],
                          capture_output=True, text=True, timeout=600)
@@ -1501,10 +1523,23 @@ def _plates(first: Selection, others: list[Selection]) -> tuple[Selection, ...]:
     return tuple(taken)
 
 
+def _surficial_container(group: Group) -> int:
+    """1 if the group's container (or its folder) is named as surficial
+    geology. A 30' x 60' compilation can ship one GeMS gdb per map, over the
+    same area (CGS OF-22-13D: *_Delta_Bedrock.gdb, *_Delta_Surficial.gdb);
+    a dataset row holds one, and this corpus is surficial-first, as the name
+    hints are. Without this the polygon count decided, so Montrose's bedrock
+    map beat its surficial one while Delta's went the other way."""
+    return int(any(_SURFICIAL_HINT.search(_tokens(n))
+                   for n in (group.path.stem, group.path.parent.name) if n))
+
+
 def select(groups: list[Group], with_contacts: bool = False) -> Selection | None:
     """Pick the best group and, within it, one polygon layer (+ unit table).
 
-    Groups with a detected family beat groups without one. Among groups
+    Groups with a detected family beat groups without one. Between family
+    groups of the same family, one whose container is named surficial wins
+    (:func:`_surficial_container`). Among groups
     without a family, the layer's name hint (surficial geology > geology >
     generic polygon > none) beats the container rank, so loose
     ``surficial_geology.shp`` beats a gdb of reference layers. Then the
@@ -1531,10 +1566,13 @@ def select(groups: list[Group], with_contacts: bool = False) -> Selection | None
     for g in groups:
         fam = detect_family(g)
         members: list[tuple[str, Layer]] = []
+        maps = None
         if fam:
             poly = _best(_family_polygons(g), fam.polygon)
             table = _best([l for l in g.layers if l.is_table], fam.unit_table) \
                 if fam.unit_table is not None else None
+            # product_info has the maps' footprints: any layer, not just tables.
+            maps = _best(g.layers, fam.map_table) if fam.map_table is not None else None
             hint = top_hint
         elif members := unit_layers(g):
             hint, poly, table = 2, _unit_layers_polygon(g, members), None
@@ -1544,11 +1582,12 @@ def select(groups: list[Group], with_contacts: bool = False) -> Selection | None
         if poly is None:
             continue
         fam_rank = len(FAMILIES) - FAMILIES.index(fam) if fam else 0
-        key = (fam_rank, hint, CONTAINER_RANK.get(g.kind, 0), poly.feature_count)
+        key = (fam_rank, hint, _surficial_container(g) if fam else 0,
+               CONTAINER_RANK.get(g.kind, 0), poly.feature_count)
         candidates.append((key, Selection(g, fam, poly, _contacts(g, with_contacts), table,
-                                          unit_layers=tuple(members))))
+                                          unit_layers=tuple(members), map_table=maps)))
 
-    for (fam_rank, hint, _, _), s in list(candidates):
+    for (fam_rank, hint, surf, _, _), s in list(candidates):
         fam = s.family
         if s.group.kind not in ARCINFO_KINDS or fam is None or fam.unit_table is not None:
             continue
@@ -1560,7 +1599,7 @@ def select(groups: list[Group], with_contacts: bool = False) -> Selection | None
                 continue
             log.info("%s:%s is a copy of %s:%s; reading the copy",
                      g.kind, copy.label(), s.group.path.name, s.polygon.label())
-            key = (fam_rank, hint, CONTAINER_RANK.get(g.kind, 0), copy.feature_count)
+            key = (fam_rank, hint, surf, CONTAINER_RANK.get(g.kind, 0), copy.feature_count)
             candidates.append((key, Selection(g, fam, copy, _contacts(g, with_contacts), None)))
 
     if not candidates:

@@ -45,6 +45,16 @@ def test_composite_norm_keeps_whole_label():
     assert normalize_unit_code("Qal/Tb") == "Qal/Tb"
 
 
+@pytest.mark.parametrize("raw,norm", [
+    ("Xbr\r\nXbr", "Xbr"),      # OGS OGQ-88: one label typed on two lines
+    ("Qal\nQal\n", "Qal"),
+    ("Qal\nTb", "Qal Tb"),       # two labels stay two
+    ("Xbr Xbr", "Xbr Xbr"),      # on one line: not a line-wrapped copy
+])
+def test_label_repeated_on_lines(raw, norm):
+    assert normalize_unit_code(raw) == norm
+
+
 @pytest.mark.parametrize("raw", ["b'", "b′", "b’", "bʹ", "b´"])
 def test_prime_and_apostrophe_equal(raw):
     assert normalize_unit_code(raw) == "b'"
@@ -55,6 +65,22 @@ def test_prime_and_apostrophe_equal(raw):
 ])
 def test_subscripts_and_unicode_age_letters(raw, norm):
     assert normalize_unit_code(raw) == norm
+
+
+@pytest.mark.parametrize("raw,norm", [
+    # Colorado GS OF-18-02 Milliken / OF-19-03 La Salle 'Formation' values
+    ("Qa<sub>2</sub>", "Qa2"), ("Qgt<SUB>1</SUB>", "Qgt1"), ("Qg< sub >1</sub >", "Qg1"),
+    ("Kp<sup>u</sup>", "Kpu"), ("<sub>2</sub>", "2"),
+    ("Qa<sub>1</sub>/Qa<sub>2</sub>", "Qa1/Qa2"),
+    ("<Qal>", "Qal"),                 # an enclosing bracket is still stripped
+])
+def test_html_sub_and_sup_tags_are_dropped(raw, norm):
+    assert normalize_unit_code(raw) == norm
+
+
+def test_html_tags_dropped_before_the_geoage_map():
+    # '<' is the GeoAge Proterozoic glyph; the tag must not become 'Ptsub>'.
+    assert normalize_unit_code("Qa<sub>2</sub>", font_map=GEOAGE_FONT_MAP) == "Qa2"
 
 
 def test_geoage_glyphs():
@@ -201,6 +227,40 @@ def test_heading_paragraph_style_is_not_a_description():
 def test_empty_coverage():
     c = cov.compute_coverage([], [_unit("Qal")])
     assert c["codes_in_features"] == 0 and c["match_rate"] is None
+
+
+def test_described_part_beats_name_only_composite_row():
+    # UGS names-only datasets (#16): the GIS unit table lists the composite
+    # with a name and no description; the booklet describes its parts.
+    units = [_unit("Qlgb/Qafo", None), _unit("Qlgb"), _unit("Qafo")]
+    assert cov.match_code("Qlgb/Qafo", ("Qlgb", "Qafo"), {u["unit_code_norm"]: u for u in units},
+                          {}) == ("component", units[1])
+    feats = ing.feature_unit_codes(_attrs("Qlgb/Qafo", "Qlgb"), "MapUnit")
+    c = cov.compute_coverage(feats, units)
+    assert (c["codes_matched"], c["codes_with_description"], c["codes_matched_fallback"]) == \
+        (2, 2, 1)
+
+
+def test_described_composite_row_and_undescribed_parts():
+    best = {u["unit_code_norm"]: u for u in (_unit("Qa/Qb"), _unit("Qa", None), _unit("Qb"))}
+    # The composite's own described row keeps it.
+    assert cov.match_code("Qa/Qb", ("Qa", "Qb"), best, {}) == ("exact", best["Qa/Qb"])
+    # No row of its own: the first described part, not the first part.
+    assert cov.match_code("Qa+Qb", ("Qa", "Qb"), best, {}) == ("component", best["Qb"])
+    # Nothing described: the first match in method order, as before.
+    best["Qb"]["description"] = None
+    best["Qa/Qb"]["description"] = None
+    assert cov.match_code("Qa/Qb", ("Qa", "Qb"), best, {}) == ("exact", best["Qa/Qb"])
+    assert cov.match_code("Qa+Qb", ("Qa", "Qb"), best, {}) == ("component", best["Qa"])
+
+
+def test_fold_never_overrides_an_exact_match():
+    # An undescribed exact match isn't passed over for a described unit in
+    # another case: if the fold is unambiguous, the exact row is the only one.
+    units = [_unit("Tb", None), _unit("TB")]
+    best = {u["unit_code_norm"]: u for u in units}
+    by_fold = {"tb": units}
+    assert cov.match_code("Tb", (), best, by_fold) == ("exact", units[0])
 
 
 class _RecordingConn:
