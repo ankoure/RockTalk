@@ -295,31 +295,41 @@ SELECT dataset_id::text AS dataset_id, unit_code_raw, unit_code_norm,
   FROM feature_unit_codes
  WHERE dataset_id = ANY(CAST(:ids AS uuid[]))
 """
+# `described` is feature_unit_match's has_description test on the unit's best
+# row, with octet_length() for btrim() as in map_unit_best (migration 018):
+# the writers strip text, and octet_length() doesn't detoast it.
 UNIT_CODES_SQL = """
-SELECT DISTINCT dataset_id::text AS dataset_id, unit_code_norm
-  FROM map_unit
- WHERE dataset_id = ANY(CAST(:ids AS uuid[])) AND unit_code_norm IS NOT NULL
+SELECT dataset_id::text AS dataset_id, unit_code_norm,
+       (coalesce(octet_length(description), 0) > 0
+        AND coalesce(paragraph_style, '') NOT ILIKE 'heading%') AS described
+  FROM map_unit_best
+ WHERE dataset_id = ANY(CAST(:ids AS uuid[]))
 """
 
 
-def match_feature_codes(unit_norms: Iterable[str], codes: Iterable[FeatureCode]
-                        ) -> dict[str, list[FeatureCode]]:
+def match_feature_codes(unit_norms: Iterable[str], codes: Iterable[FeatureCode],
+                        described: Iterable[str] = ()) -> dict[str, list[FeatureCode]]:
     """Group one dataset's feature codes under the map unit each belongs to.
 
-    The rules are the ``feature_unit_match`` view's (migration 012), so a
-    unit's polygons are the ones the coverage metric counts as matched:
+    The rules are the ``feature_unit_match`` view's (migrations 012, 020), so
+    a unit's polygons are the ones the coverage metric counts as matched:
 
     1. the same ``unit_code_norm`` (so ``Qal?`` polygons are ``Qal``'s);
     2. else the same code in another case, if only one unit has it that way
        (``QAL`` -> ``Qal``, but ``tb`` is nobody's when ``Tb`` and ``TB``
        are both units);
-    3. else each part of a composite label, by rule 1 then rule 2.
+    3. else each part of a composite label, by rule 1 then rule 2;
+    4. a described unit (``described``: unit codes whose best row has a
+       description) goes before an undescribed one. So when a composite's
+       own row only names it (``Qlgb/Qafo``, from the GIS's unit table) and
+       one of its parts is described (``Qlgb``, from the booklet), the label
+       belongs to its parts first, as under rule 3, and to its own row last.
 
     One difference: the view counts a composite label once, against its
     first matching part. Here it belongs to every unit it names, since its
     polygons are partly each of them.
     """
-    units_for = _unit_resolver(unit_norms)
+    units_for = _unit_resolver(unit_norms, described)
     out: dict[str, list[FeatureCode]] = defaultdict(list)
     for fc in codes:
         for u in units_for(fc):
@@ -327,10 +337,12 @@ def match_feature_codes(unit_norms: Iterable[str], codes: Iterable[FeatureCode]
     return dict(out)
 
 
-def _unit_resolver(unit_norms: Iterable[str]):
+def _unit_resolver(unit_norms: Iterable[str], described: Iterable[str] = ()):
     """``match_feature_codes``'s rules as a function: FeatureCode -> the
-    units it belongs to, a composite label's in the order it names them."""
+    units it belongs to, described ones first, then a composite label's in
+    the order it names them. The first is the unit that labels the code."""
     norms = set(unit_norms)
+    described = set(described)
     by_fold: dict[str, list[str]] = defaultdict(list)
     for n in norms:
         by_fold[n.lower()].append(n)  # unit_codes.fold_unit_code is str.lower
@@ -343,16 +355,23 @@ def _unit_resolver(unit_norms: Iterable[str]):
 
     def units_for(fc: FeatureCode) -> list[str]:
         unit = unit_for(fc.norm)
-        return [unit] if unit else [u for u in dict.fromkeys(map(unit_for, fc.components)) if u]
+        if unit in described:
+            return [unit]
+        parts = sorted((u for u in dict.fromkeys(map(unit_for, fc.components)) if u),
+                       key=lambda u: u not in described)  # stable: label order otherwise
+        if unit is None:
+            return parts
+        return [*parts, unit] if parts and parts[0] in described else [unit]
 
     return units_for
 
 
-def code_units(unit_norms: Iterable[str], codes: Iterable[FeatureCode]) -> dict[str, list[str]]:
+def code_units(unit_norms: Iterable[str], codes: Iterable[FeatureCode],
+               described: Iterable[str] = ()) -> dict[str, list[str]]:
     """Raw feature code -> the units its polygons belong to
     (``match_feature_codes`` turned around), for labelling a polygon by its
-    code. A code that belongs to no unit is left out."""
-    units_for = _unit_resolver(unit_norms)
+    code: the first is the label. A code that belongs to no unit is left out."""
+    units_for = _unit_resolver(unit_norms, described)
     out: dict[str, list[str]] = {}
     for fc in codes:
         if units := units_for(fc):
@@ -366,13 +385,9 @@ def group_code_units(feature_rows: Iterable[Mapping], unit_rows: Iterable[Mappin
     {raw code: [unit_code_norm]}} (``code_units`` per dataset). A dataset
     with no feature codes recorded is left out; ``units_of_code`` falls back
     to the code itself for those."""
-    codes: dict[str, list[FeatureCode]] = defaultdict(list)
-    for r in feature_rows:
-        codes[r["dataset_id"]].append(_feature_code(r))
-    norms: dict[str, list[str]] = defaultdict(list)
-    for r in unit_rows:
-        norms[r["dataset_id"]].append(r["unit_code_norm"])
-    return {ds: code_units(norms[ds], fcs) for ds, fcs in codes.items()}
+    codes = _codes_by_dataset(feature_rows)
+    norms, described = _units_by_dataset(unit_rows)
+    return {ds: code_units(norms[ds], fcs, described[ds]) for ds, fcs in codes.items()}
 
 
 def units_of_code(by_dataset: Mapping[str, Mapping[str, list[str]]], dataset_id: str,
@@ -393,13 +408,29 @@ def group_feature_codes(feature_rows: Iterable[Mapping], unit_rows: Iterable[Map
     """``FEATURE_CODES_SQL`` and ``UNIT_CODES_SQL`` rows -> {dataset_id:
     {unit_code_norm: [FeatureCode]}}. A dataset with no feature codes
     recorded is left out, which callers read as "not known"."""
+    codes = _codes_by_dataset(feature_rows)
+    norms, described = _units_by_dataset(unit_rows)
+    return {ds: match_feature_codes(norms[ds], fcs, described[ds]) for ds, fcs in codes.items()}
+
+
+def _codes_by_dataset(feature_rows: Iterable[Mapping]) -> dict[str, list[FeatureCode]]:
     codes: dict[str, list[FeatureCode]] = defaultdict(list)
     for r in feature_rows:
         codes[r["dataset_id"]].append(_feature_code(r))
+    return codes
+
+
+def _units_by_dataset(unit_rows: Iterable[Mapping]
+                      ) -> tuple[dict[str, list[str]], dict[str, set[str]]]:
+    """``UNIT_CODES_SQL`` rows -> each dataset's unit codes, and those of
+    them that are described."""
     norms: dict[str, list[str]] = defaultdict(list)
+    described: dict[str, set[str]] = defaultdict(set)
     for r in unit_rows:
         norms[r["dataset_id"]].append(r["unit_code_norm"])
-    return {ds: match_feature_codes(norms[ds], fcs) for ds, fcs in codes.items()}
+        if r.get("described"):
+            described[r["dataset_id"]].add(r["unit_code_norm"])
+    return norms, described
 
 
 def _feature_code(r: Mapping) -> FeatureCode:
