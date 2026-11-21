@@ -383,7 +383,8 @@ SELECT DISTINCT ON (dataset_id, unit_code_norm) *
 -- ==========================
 -- feature_unit_codes Table / unit_join_coverage View
 -- Distinct normalised unit codes per dataset parquet and their join
--- coverage against map_unit_best (issue #7; see migration 012).
+-- coverage against map_unit_best (issue #7; see migration 012). A described
+-- match beats an undescribed one, then method order (migration 021).
 -- ==========================
 CREATE TABLE feature_unit_codes (
     dataset_id UUID NOT NULL REFERENCES Dataset(id) ON DELETE CASCADE,
@@ -409,18 +410,21 @@ SELECT f.dataset_id,
        m.map_unit_id,
        m.match_method,
        m.matched_code,
-       (m.map_unit_id IS NOT NULL
-        AND length(btrim(coalesce(m.description, ''))) > 0
-        AND coalesce(m.paragraph_style, '') NOT ILIKE 'heading%') AS has_description
+       coalesce(m.described, FALSE) AS has_description
   FROM feature_unit_codes f
   LEFT JOIN LATERAL (
       SELECT mu.id AS map_unit_id, mu.unit_code_norm AS matched_code,
-             mu.description, mu.paragraph_style, k.method AS match_method
+             k.method AS match_method,
+             (length(btrim(coalesce(mu.description, ''))) > 0
+              AND coalesce(mu.paragraph_style, '') NOT ILIKE 'heading%') AS described
         FROM (
-              SELECT 1 AS rank, 'exact' AS method, f.unit_code_norm AS key, FALSE AS folded
-              UNION ALL SELECT 2, 'fold', f.unit_code_fold, TRUE
-              UNION ALL SELECT 3, 'component', c, FALSE FROM unnest(f.components) c
-              UNION ALL SELECT 4, 'component_fold', lower(c), TRUE FROM unnest(f.components) c
+              SELECT 1 AS rank, 0::bigint AS part, 'exact' AS method,
+                     f.unit_code_norm AS key, FALSE AS folded
+              UNION ALL SELECT 2, 0, 'fold', f.unit_code_fold, TRUE
+              UNION ALL SELECT 3, p.n, 'component', p.c, FALSE
+                          FROM unnest(f.components) WITH ORDINALITY AS p(c, n)
+              UNION ALL SELECT 4, p.n, 'component_fold', lower(p.c), TRUE
+                          FROM unnest(f.components) WITH ORDINALITY AS p(c, n)
              ) k
         JOIN map_unit_best mu
           ON mu.dataset_id = f.dataset_id
@@ -429,7 +433,7 @@ SELECT f.dataset_id,
                   AND (SELECT count(*) FROM map_unit_best m2
                         WHERE m2.dataset_id = f.dataset_id
                           AND m2.unit_code_fold = k.key) = 1))
-       ORDER BY k.rank
+       ORDER BY described DESC, k.rank, k.part
        LIMIT 1
   ) m ON TRUE;
 
@@ -572,7 +576,7 @@ COMMENT ON VIEW dataset_file IS 'Dataset -> FileReference via seed page -> Link 
 COMMENT ON TABLE map_unit IS 'Map unit descriptions per dataset, one row per (unit, description source)';
 COMMENT ON VIEW map_unit_best IS 'Best map_unit row per (dataset, unit): described rows first, then by description_source priority';
 COMMENT ON TABLE feature_unit_codes IS 'Distinct unit codes per dataset feature parquet, normalised (issue #7)';
-COMMENT ON VIEW feature_unit_match IS 'Best map_unit_best match per feature unit code: exact, fold, component';
+COMMENT ON VIEW feature_unit_match IS 'Best map_unit_best match per feature unit code: a described match first, then exact, fold, component';
 COMMENT ON VIEW unit_join_coverage IS 'Per-dataset unit-code join coverage: the acceptance metric (issue #7)';
 COMMENT ON TABLE record_status IS 'Per-record triage status: auto roll-up or manual (issue #9)';
 COMMENT ON VIEW record_triage IS 'Every ngmdb_item with file counts and triage status';
