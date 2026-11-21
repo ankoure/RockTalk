@@ -147,8 +147,11 @@ CREATE INDEX idx_page_filereference_fr ON page_filereference(filereference_id);
 
 -- ==========================
 -- Dataset Table
--- Catalog of ingestable geospatial datasets (one row per Page at backfill,
--- optionally split per-layer by the ingester).
+-- Catalog of ingestable geospatial datasets: one row per seed Page at
+-- backfill (source_layer NULL). The ingester splits a multi-map container
+-- (#157, migrations/020_dataset_split.sql) into one row per map: same
+-- source_page_id, source_layer '<map_scope>=<map id>' ('product_id={...}'),
+-- while the container's own row gets status 'split' and no features.
 -- ==========================
 CREATE TABLE Dataset (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -179,7 +182,7 @@ CREATE TABLE Dataset (
     s3_feature_key VARCHAR(1024),
 
     status VARCHAR(32) NOT NULL DEFAULT 'pending'
-        CHECK (status IN ('pending','ingested','failed','skipped')),
+        CHECK (status IN ('pending','ingested','failed','skipped','split')),
     last_error TEXT,
     attempts INT NOT NULL DEFAULT 0,
 
@@ -190,6 +193,8 @@ CREATE TABLE Dataset (
 
 CREATE UNIQUE INDEX idx_dataset_source_page_backfill
     ON Dataset(source_page_id) WHERE source_layer IS NULL;
+CREATE UNIQUE INDEX idx_dataset_source_page_layer
+    ON Dataset(source_page_id, source_layer) WHERE source_layer IS NOT NULL;
 CREATE INDEX idx_dataset_bbox
     ON Dataset(bbox_minx, bbox_miny, bbox_maxx, bbox_maxy);
 CREATE INDEX idx_dataset_classification ON Dataset(classification);
