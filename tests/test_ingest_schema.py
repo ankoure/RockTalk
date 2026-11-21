@@ -667,6 +667,33 @@ def test_family_selection_ignores_name_hints():
     assert sel.family.name == "gems" and sel.polygon.name == "MapUnitPolys"
 
 
+def _gems_group(path, n):
+    return _group("gdb", path, _layer("MapUnitPolys", n=n),
+                  _layer("DescriptionOfMapUnits", None, 3), _layer("GeoMaterialDict", None, 1))
+
+
+@pytest.mark.parametrize("bedrock, surficial", [
+    # CGS OF-22-16D Montrose: the bedrock map has more polygons (999)
+    ("GIS_Data/OF_22_16D_Montrose_Bedrock_Database/OF_22_16D_Montrose_Bedrock.gdb",
+     "GIS_Data/OF_22_16D_Montrose_Surficial_Database/OF_22_16D_Montrose_Surficial.gdb"),
+    # CGS OF-22-13D Delta: the folder is misspelt, the gdb is not
+    ("GIS_Data/OF_22_13D_Delta_Bedrock_Database/OF_22_13D_Delta_Bedrock.gdb",
+     "GIS_Data/OF_22_13D_Delta_Surfical_Database/OF_22_13D_Delta_Surficial.gdb"),
+    # only the folder says which map it is
+    ("pub/Bedrock_Geology/quad.gdb", "pub/Surficial_Geology/quad.gdb"),
+])
+def test_surficial_gems_container_beats_bedrock_one(bedrock, surficial):
+    b, s = _gems_group(bedrock, 999), _gems_group(surficial, 400)
+    for order in ([b, s], [s, b]):
+        sel = ds.select(order)
+        assert sel.group is s and not sel.plates
+
+
+def test_unnamed_gems_containers_still_go_by_polygon_count():
+    small, big = _gems_group("pub/a.gdb", 10), _gems_group("pub/b.gdb", 20)
+    assert ds.select([small, big]).group is big
+
+
 def _sdgs_layer(name, n):
     layer = _layer(name, n=n)
     layer.fields = ("Formation_Name", "Formation_Symbol", "Shape_Length", "Shape_Area")
@@ -966,6 +993,39 @@ def test_pgeo_without_driver_or_ogr2ogr_is_unsupported(tmp_path, monkeypatch):
     monkeypatch.setattr("shutil.which", lambda _: None)
     with pytest.raises(ds.UnsupportedFormat, match="PGeo"):
         ds.inventory(tmp_path)
+
+
+def test_pgeo_copies_with_one_name_convert_to_separate_files(tmp_path, monkeypatch):
+    """CGS ArcReader packages (OF-09-03 Elizabeth) ship data/cw00/Elizabeth.mdb
+    (the geology) beside cw10/ and cw20/Elizabeth.mdb (a hillshade). Each must
+    keep its own GeoPackage, or the last conversion overwrites the others."""
+    import subprocess
+
+    import geopandas as gpd
+    from shapely.geometry import box
+
+    root = tmp_path / "GIS_Data" / "ArcReader" / "data"
+    for cw in ("cw00", "cw10", "cw20"):
+        (root / cw).mkdir(parents=True)
+        (root / cw / "Elizabeth.mdb").write_bytes(b"\x00" * 64)
+
+    def fake_ogr2ogr(args, **kwargs):
+        out, mdb = Path(args[3]), Path(args[4])
+        name = "geology" if mdb.parent.name == "cw00" else "elizabeth_hillshade315"
+        gpd.GeoDataFrame({"FMT": ["Qa"]}, geometry=[box(0, 0, 1, 1)], crs="EPSG:26913") \
+            .to_file(out, layer=name, driver="GPKG")
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(pyogrio, "list_drivers", lambda: {})
+    monkeypatch.setattr("shutil.which", lambda _: "/usr/bin/ogr2ogr")
+    monkeypatch.setattr(subprocess, "run", fake_ogr2ogr)
+    groups = ds.inventory(tmp_path, tmp_path / "work")
+
+    assert len({g.path for g in groups}) == 3
+    by_layer = {l.name: g for g in groups for l in g.layers}
+    geology = by_layer["geology"]
+    assert [l.name for l in geology.layers] == ["geology"]
+    assert pyogrio.list_layers(geology.path)[:, 0].tolist() == ["geology"]
 
 
 def test_standalone_pgeo_file_is_inventoried(tmp_path, monkeypatch):
