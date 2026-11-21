@@ -1241,10 +1241,36 @@ def test_edit1():
 
 
 def test_pennsylvanian_glyph_typed_as_plain_p():
-    codes = X.CodeSet({"Pnb": None, "Pgr": None, "Qal": None})
+    codes = X.CodeSet({"Pnb": None, "Pgr": None, "Qal": None, "PMsg": None})
     assert codes.resolve("IPnb", None) == ("Pnb", "penn_p", 0.85)
     assert codes.resolve("Pgr", None) == ("Pgr", "exact", 1.0)
     assert codes.resolve("IPgx", None)[0] is None
+    # Before another period's letter: the Springer Group, OGQ-86/88.
+    assert codes.resolve("IPMsg", None) == ("PMsg", "penn_p", 0.85)
+
+
+def test_triassic_glyph_typed_as_plain_t():
+    # OGQ-36 prints the Trujillo Formation 'TRtr'; its GIS codes it 'Ttr'.
+    codes = X.CodeSet({"Ttr": None, "Ttc": None, "Qal": None})
+    assert codes.resolve("TRtr", None) == ("Ttr", "triassic_t", 0.8)
+    # A GIS that types Triassic codes itself keeps 'T' for the Tertiary.
+    codes = X.CodeSet({"Ttr": None, "TRc": None})
+    assert codes.resolve("TRtr", None)[0] is None
+    assert codes.resolve("TRc", None) == ("TRc", "exact", 1.0)
+
+
+@pytest.mark.parametrize("text,label", [
+    ("af af", "af"),            # OGQ-56: a label and its shadow copy
+    ("afaf", "af"),
+    ("QlgpQlgbp", "QlgpQlgbp"),  # stacked labels, not a copy
+    ("_ Cgc", "Cgc"),           # OGQ-63: the Cambrian bar, an underscore over the C
+    ("C _gc", "Cgc"),           # the bar read after the C
+    ("Qal", "Qal"),
+    ("_", None),
+    ("a_b", None),
+])
+def test_box_label_underbar_and_shadow(text, label):
+    assert X._box_label(text) == label
 
 
 @pytest.mark.parametrize("text,head", [
@@ -1259,6 +1285,18 @@ def test_pennsylvanian_glyph_typed_as_plain_p():
     ("WHITEHORSE GROUP, Undifferentiated—Reddish-brown sandstone",
      ("WHITEHORSE GROUP, Undifferentiated", None, "Reddish-brown sandstone")),
     ("McKENZIE HILL FORMATION—Medium gray", ("McKENZIE HILL FORMATION", None, "Medium gray")),
+    # OGQ-88, 63, 90: '&' joins units, a misspelt 'undifferentiated', a map
+    # label before the dash, and a kerning gap in "Mc LISH".
+    ("SYLVAN SHALE & VIOLA GROUP—The Sylvan Shale is",
+     ("SYLVAN SHALE & VIOLA GROUP", None, "The Sylvan Shale is")),
+    ("BROMIDE, TULIP CREEK, & MCLISH FORMATIONS—The Bromide",
+     ("BROMIDE, TULIP CREEK, & MCLISH FORMATIONS", None, "The Bromide")),
+    ("ARBUCKLE GROUP, undifferentated—Occurring as isolated blocks",
+     ("ARBUCKLE GROUP, undifferentated", None, "Occurring as isolated blocks")),
+    ("WEST SPRING CREEK & KINDBLADE FORMATIONS UNDIFFERENTIATED (IPaw)—The West Spring",
+     ("WEST SPRING CREEK & KINDBLADE FORMATIONS UNDIFFERENTIATED", None, "The West Spring")),
+    ("Mc LISH FORMATION (Middle Ordovician, Llandeilian) - Similar to",
+     ("Mc LISH FORMATION", "Middle Ordovician, Llandeilian", "Similar to")),
     ("Cahokia Formation Silt and clay", None),          # not all caps
     ("QAL (N5) gray sand", None),                       # a Munsell colour, not an age
     ("USGS 1:24,000 topographic base", None),
@@ -1271,6 +1309,9 @@ def test_caps_head(text, head):
     ("PLEISTOCENE", True), ("HOLOCENE PLEISTOCENE", True), ("MIOCENE - PLIOCENE", True),
     ("GUADALUPIAN LEONARDIAN", True), ("U. PERMIAN", True), ("PLEISTOCENE?", True),
     ("CORRELATION OF MAP UNITS", True),
+    # Stage names over correlation-chart boxes (OGQ-63, OGQ-88).
+    ("Blackriverian", True), ("Llandeilo-Ashgillian", True), ("Dolgellian- Maentwrogian", True),
+    ("Arenigian", True),
     ("ALLUVIUM", False), ("Pennsylvanian bedrock", False), ("Cahokia Formation", False),
     ("CANADIAN RIVER ALLUVIUM", False),
 ])
@@ -1333,6 +1374,299 @@ def test_text_pass_contradicting_the_boxes():
              _unit("Psm", "Grayish orange sandstones", verified=False)]
     merged = X._merge_passes(box, X._not_box_text(box, extra))
     assert [r.unit_code_norm for r in merged] == ["Qal", "Qao", "Pog", "Pcb"]
+
+
+def _members(texts, codes, described=()):
+    got = X._mentioned_members([(t, 1, [0, 0, 1, 1], None, 0.9, "pdf_text") for t in texts],
+                               X.CodeSet({c: None for c in codes}), set(described))
+    return {r.unit_code_norm: r for r in got}
+
+
+def test_member_run_in_head_takes_its_paragraph():
+    # OGQ-64's Senora Formation: members in descending order, one with a code.
+    text = ("Croweburg coal: Poorly exposed in map area. "
+            "Chelsea Sandstone (IPsnc; c; c,t): Variable sandstone unit that can be loosely "
+            "segregated into two zones. Average thickness of the Chelsea Sandstone is 110 ft. "
+            "Tiawah Limestone (t; c,t): Similar to the Verdigris Limestone in texture. "
+            "Tebo coal: Rarely observed.")
+    got = _members([text], ("Psn", "Psnc", "Qal"))
+    assert set(got) == {"Psnc"}
+    assert got["Psnc"].name == "Chelsea Sandstone"
+    assert got["Psnc"].description == ("Variable sandstone unit that can be loosely segregated "
+                                       "into two zones. Average thickness of the Chelsea "
+                                       "Sandstone is 110 ft.")
+    assert got["Psnc"].match_method == "member_head"
+    assert got["Psnc"].extraction_confidence == round(0.9 * X.MEMBER_HEAD_FACTOR, 2)
+    # A code already described elsewhere keeps its own text.
+    assert _members([text], ("Psn", "Psnc"), described={"Psnc"}) == {}
+
+
+def test_members_described_in_turn():
+    # OGQ-88's IPaw (Atoka and Wapanucka Formations, undifferentiated).
+    text = ("The Atoka Formation (IPat) consists of sandstone and dark-colored, siderite-"
+            "bearing shale. The Wapanucka Formation (IPw) consists of a partly oolitic "
+            "limestone with interbedded shale and siliceous siltstone. The Atoka and Wapanucka "
+            "Formations are mapped together with the Mill Creek Syncline.")
+    got = _members([text], ("Paw", "Pat", "Pw"))
+    assert got["Pat"].description == ("The Atoka Formation (IPat) consists of sandstone and "
+                                      "dark-colored, siderite-bearing shale.")
+    # Not the closing sentence about both.
+    assert got["Pw"].description == ("The Wapanucka Formation (IPw) consists of a partly "
+                                     "oolitic limestone with interbedded shale and siliceous "
+                                     "siltstone.")
+    assert got["Pw"].name == "Wapanucka Formation"
+    assert got["Pw"].match_method == "member_mention"
+    # OGQ-88's Owk: each takes the sentences up to the next, a later one
+    # about itself included.
+    text = ("The West Spring Creek Formation (Ow) is a medium gray carbonate mudstone. The "
+            "base of the formation locally contains quartz sand. The Kindblade Formation (Ok) "
+            "is similar to the overlying West Spring Creek Formation. However, the Kindblade "
+            "Formation is usually more dolomitized than the West Spring Creek Formation.")
+    got = _members([text], ("Owk", "Ow", "Ok"))
+    assert got["Ow"].description.endswith("locally contains quartz sand.")
+    assert got["Ok"].description.endswith("than the West Spring Creek Formation.")
+
+
+def test_member_mentioned_once_takes_its_sentence():
+    # OGQ-81's Hennessey Formation: the last sentence is the formation's.
+    text = ("Overall, a reddish-brown, blocky shale. The Purcell Sandstone Member (Phyp) "
+            "consists of tan to light brown-colored, fine-grained sandstone and siltstone. "
+            "Total thickness of the Hennessey Formation varies from 55-98 meters.")
+    got = _members([text], ("Phy", "Phyp"))
+    assert got["Phyp"].description == ("The Purcell Sandstone Member (Phyp) consists of tan to "
+                                       "light brown-colored, fine-grained sandstone and "
+                                       "siltstone.")
+    # Brackets that hold no feature code are not members.
+    assert _members(["SENORA FORMATION (Pennsylvanian, Desmoinesian) - Complex sequence of "
+                     "shale. Thickness (ft) about 500."], ("Psn", "Psnc")) == {}
+
+
+def test_member_dashed_and_named_heads():
+    # OGQ-77A's Marlow Formation: a lentil set as a head inside the text.
+    got = _members(["Orange-brown sandstone and siltstone with two gypsum beds in upper part. "
+                    "Contains VERDEN SANDSTONE lentil (mapped as Pv)—Coarse-grained, "
+                    "calcareous, fossiliferous sandstone"], ("Pm", "Pv"))
+    assert got["Pv"].name == "VERDEN SANDSTONE lentil"
+    assert got["Pv"].description == "Coarse-grained, calcareous, fossiliferous sandstone"
+    # OGQ-60's Blaine Formation names its members; their caps heads describe them.
+    blaine = ("Nine thick beds of white, massive gypsum. Formation divided into the lower Elm "
+              "Fork Member (Pbe) and the upper Van Vacter Member (Pbv)")
+    got = _members([blaine,
+                    "VAN VACTER MEMBER—Six beds of gypsum, each typically 1-5 m thick.",
+                    "ELM FORK MEMBER—Three beds of gypsum, each typically 1.5-10 m thick.",
+                    "FLOWERPOT SHALE—Reddish-brown, silty shale."], ("Pbe", "Pbv", "Pfp"))
+    assert set(got) == {"Pbe", "Pbv"}
+    assert got["Pbv"].description == "Six beds of gypsum, each typically 1-5 m thick."
+    assert got["Pbv"].name == "VAN VACTER MEMBER"
+    assert got["Pbe"].match_method == "member_named"
+
+
+def test_with_members_replaces_a_parents_text():
+    # OGQ-44: the inset label 'Pbv' beside the Blaine head took the formation's text.
+    codes = X.CodeSet({c: None for c in ("Pbe", "Pbv", "Qal")})
+    blaine = _unit("Pbv", "Nine thick beds of white, massive gypsum. Formation divided into the "
+                          "lower Elm Fork Member (Pbe) and the upper Van Vacter Member (Pbv)")
+    qal = _unit("Qal", "Clay, silt, sand, and gravel in channels of modern streams")
+
+    class E:            # an entry: its text and where it is
+        def __init__(self, text):
+            self.text, self.page, self.bbox, self.age_text = text, 0, [0, 0, 1, 1], None
+            self.head = X.Row(0, 0, text, (100, 0, 400, 10), 9.0, False, False)
+    entries = [E("VAN VACTER MEMBER—Six beds of gypsum, each typically 1-5 m thick."),
+               E("ELM FORK MEMBER—Three beds of gypsum, each typically 1.5-10 m thick.")]
+    got = {r.unit_code_norm: r for r in X._with_members([blaine, qal], entries, codes,
+                                                        "pdf_text", [])}
+    assert got["Pbv"].description.startswith("Six beds of gypsum")
+    assert got["Pbe"].description.startswith("Three beds of gypsum")
+    assert got["Qal"] is qal
+
+
+def test_text_pass_running_on_past_the_boxes():
+    box = [_unit("Kan", "White to light brownish yellow, medium-grained, poorly indurated "
+                        "sandstone. Thickness ranges from 60 to 215 meters.")]
+    same = [_unit("Kan", box[0].description)]
+    assert not X._runs_on(box, same)
+    # OGQ-88: the text pass ran Kan into the next entry, whose box the GIS lacks.
+    run_on = [_unit("Kan", box[0].description + " STILLWATER FORMATION—Predominantly a "
+                    "reddish-brown concretionary mudstone.")]
+    assert X._runs_on(box, run_on)
+    assert X._runs_on(box, [_unit("Kan", box[0].description + " SENORA FORMATION "
+                                  "(Pennsylvanian, Desmoinesian) - Complex sequence.")])
+    # Capitals in prose are not a head.
+    assert not X._runs_on(box, [_unit("Kan", box[0].description + " See USGS map I-1234.")])
+
+
+def _composite_legend(page):
+    """OGQ-60: the Blaine Formation box 'Pbl' holds a patterned inset 'Pbe'
+    and a small 'Pbv' label; the GIS maps the two members, which have run-in
+    caps heads of their own below the formation's entry."""
+    _box(page, 100, 100, "Qal", w=48, h=24)
+    _text(page, 156, 108, ["ALLUVIUM (Holocene) - Clay, silt, sand, and gravel in channels",
+                           "and on flood plains of modern streams."], size=9)
+    page.draw_rect(pymupdf.Rect(100, 150, 148, 174), color=(0, 0, 0), fill=(0.6, 0.7, 0.8),
+                   width=0.5)
+    page.draw_rect(pymupdf.Rect(118, 162, 148, 174), color=(0, 0, 0), fill=(0.9, 0.9, 0.9),
+                   width=0.5)
+    page.insert_text((102, 166), "Pbl", fontsize=9, fontname="helv")
+    page.insert_text((124, 160), "Pbv", fontsize=7, fontname="helv")
+    page.insert_text((124, 171), "Pbe", fontsize=7, fontname="helv")
+    _text(page, 156, 158, ["BLAINE FORMATION - Nine thick beds of white, massive gypsum, each",
+                           "typically underlain by dolomite. Formation divided into the lower",
+                           "Elm Fork Member (Pbe) and the upper Van Vacter Member (Pbv)"], size=9)
+    # The members' paragraphs; their names are text blocks of their own,
+    # drawn last (below), as on the sheet.
+    members = (("VAN VACTER MEMBER", 206, ["- Six beds of gypsum, each typically 1-5 m",
+                                          "thick. Dolomite and shale beds are 3 cm to 1.2 m thick."]),
+               ("ELM FORK MEMBER", 243, ["- Three beds of gypsum, each typically 1.5-10 m",
+                                        "thick. Total thickness is 25-30 meters."]))
+    for name, y, lines in members:
+        w = pymupdf.get_text_length(name + " ", fontname="helv", fontsize=9)
+        _text(page, 156 + w, y, lines[:1], size=9)
+        _text(page, 156, y + 11.25, lines[1:], size=9)
+    _box(page, 100, 282, "Pfp", w=48, h=24)
+    _text(page, 156, 290, ["FLOWERPOT SHALE - Reddish-brown, silty shale with thin interbeds",
+                           "of greenish-gray shale and gypsum."], size=9)
+    for name, y, _ in members:
+        _text(page, 156, y, [name], size=9)
+
+
+def test_composite_box_and_its_members(tmp_path):
+    path = _sheet(tmp_path, _composite_legend)
+    with pymupdf.open(path) as doc:
+        rows = X.read_rows(doc, dict(X.GEOAGE_GLYPHS))
+        cols = X.find_legend_columns(doc, rows)
+    # The inset is part of the formation's box, labelled with its own code.
+    assert [b.label for c in cols for b in c] == ["Qal", "Pbl", "Pfp"]
+    codes = X.CodeSet({c: None for c in ("Qal", "Pbe", "Pbv", "Pfp")})
+    rows, rep = X.extract_file(path, codes, allow_ocr=False)
+    got = {r.unit_code_norm: r for r in rows}
+    assert set(got) == {"Qal", "Pbe", "Pbv", "Pfp"}
+    # Each member has its own head's text, not the formation's.
+    assert got["Pbv"].description.startswith("Six beds of gypsum")
+    assert got["Pbe"].description.startswith("Three beds of gypsum")
+    assert got["Pbe"].name == "ELM FORK MEMBER"
+    assert "Nine thick beds" not in " ".join(r.description for r in rows)
+
+
+def _split_label_legend(page):
+    """OGQ-70: 'IPog' set as two text blocks, 'og' a hair higher; OGQ-56:
+    'af' printed twice, the copy 1.5 pt to the right."""
+    _box(page, 100, 100, "Qal", w=48, h=24)
+    _text(page, 156, 108, ["ALLUVIUM (Holocene) - Clay, silt, sand, and gravel in channels",
+                           "and on flood plains of modern streams."], size=9)
+    page.draw_rect(pymupdf.Rect(100, 150, 148, 174), color=(0, 0, 0), fill=(0.5, 0.8, 1),
+                   width=0.5)
+    page.insert_text((113, 166), "IP", fontsize=9, fontname="helv")
+    w = pymupdf.get_text_length("IP", fontname="helv", fontsize=9)
+    page.insert_text((113 + w, 165.99), "og", fontsize=9, fontname="helv")
+    _text(page, 156, 158, ["OOLOGAH FORMATION (Pennsylvanian) - Limestone characterized by",
+                           "a medium gray, medium dark gray to bluish gray color."], size=9)
+    page.draw_rect(pymupdf.Rect(100, 200, 148, 224), color=(0, 0, 0), fill=(1, 0.8, 0.8),
+                   width=0.5)
+    page.insert_text((118, 216), "af", fontsize=9, fontname="helv")
+    page.insert_text((119.5, 216), "af", fontsize=9, fontname="helv")
+    _text(page, 156, 208, ["ARTIFICIAL FILL (Holocene) - Natural or artificial talus, slumps,",
+                           "and tailings around active and inactive mining operations."], size=9)
+
+
+def test_box_label_pieces_and_shadows(tmp_path):
+    path = _sheet(tmp_path, _split_label_legend)
+    with pymupdf.open(path) as doc:
+        rows = X.read_rows(doc, dict(X.GEOAGE_GLYPHS))
+        cols = X.find_legend_columns(doc, rows)
+    assert [b.label for c in cols for b in c] == ["Qal", "IPog", "af"]
+    codes = X.CodeSet({c: None for c in ("Qal", "Pog", "af")})
+    rows, rep = X.extract_file(path, codes, allow_ocr=False)
+    got = {r.unit_code_norm: r for r in rows}
+    assert got["Pog"].name == "OOLOGAH FORMATION"
+    assert got["af"].description.startswith("Natural or artificial talus")
+
+
+def _boxless_entries_legend(page):
+    """OGQ-85: units found only in the subsurface have entries but no boxes,
+    after the last box's; then the References."""
+    _box(page, 100, 100, "Qal", w=48, h=24)
+    _text(page, 156, 108, ["ALLUVIUM (Holocene) - Clay, silt, sand, and gravel in channels",
+                           "and on flood plains of modern streams."], size=9)
+    _box(page, 100, 150, "Qt", w=48, h=24)
+    _text(page, 156, 158, ["TERRACE DEPOSITS (Pleistocene) - Unconsolidated sand, silt, clay,",
+                           "and gravel above modern flood plains."], size=9)
+    _box(page, 100, 200, "IPnw", w=48, h=24)
+    _text(page, 156, 208, ["NOWATA FORMATION (Pennsylvanian) - Two informal units, a lower",
+                           "shale interval and an upper limestone and shale interval.",
+                           "OOLOGAH FORMATION (Pennsylvanian) - A thin- to medium-bedded",
+                           "carbonate mudstone; found only in the subsurface.",
+                           "LABETTE FORMATION (Pennsylvanian) - A laminated, very silty",
+                           "clayshale; found only in the subsurface."], size=9)
+    _text(page, 156, 290, ["REFERENCES CITED"], size=9)
+    _text(page, 156, 302, ["Oakes, M.C., 1952, Geology and mineral resources of Tulsa County."],
+          size=9)
+
+
+def test_box_text_stops_at_a_boxless_entry(tmp_path):
+    codes = X.CodeSet({c: None for c in ("Qal", "Qt", "Pnw")})
+    rows, rep = X.extract_file(_sheet(tmp_path, _boxless_entries_legend), codes, allow_ocr=False)
+    got = {r.unit_code_norm: r for r in rows}
+    assert got["Pnw"].description == ("Two informal units, a lower shale interval and an upper "
+                                      "limestone and shale interval.")
+
+
+def _member_heads_legend(page):
+    """A formation's entry with its members' caps heads, no boxes of their own."""
+    _box(page, 100, 100, "Qal", w=48, h=24)
+    _text(page, 156, 108, ["ALLUVIUM (Holocene) - Clay, silt, sand, and gravel in channels",
+                           "and on flood plains of modern streams."], size=9)
+    _box(page, 100, 150, "Qt", w=48, h=24)
+    _text(page, 156, 158, ["TERRACE DEPOSITS (Pleistocene) - Unconsolidated sand, silt, clay,",
+                           "and gravel above modern flood plains."], size=9)
+    _box(page, 100, 200, "Pbl", w=48, h=24)
+    _text(page, 156, 208, ["BLAINE FORMATION (Permian) - Gypsum, dolomite and shale, in",
+                           "two members.",
+                           "UPPER MEMBER (Permian) - Six beds of white, massive gypsum.",
+                           "LOWER MEMBER (Permian) - Three beds of gypsum and dolomite."], size=9)
+
+
+def test_box_text_keeps_its_members_heads(tmp_path):
+    codes = X.CodeSet({c: None for c in ("Qal", "Qt", "Pbl")})
+    with pymupdf.open(_sheet(tmp_path, _member_heads_legend)) as doc:
+        rows = X.read_rows(doc, dict(X.GEOAGE_GLYPHS))
+        box_rows, _ = X.extract_box_legend(doc, rows, codes, allow_ocr=False)
+    got = {r.unit_code_norm: r for r in box_rows}
+    assert got["Pbl"].description.endswith("LOWER MEMBER (Permian) - Three beds of gypsum "
+                                           "and dolomite.")
+
+
+def _two_line_entries_legend(page):
+    """OGQ-78A: 'NAME', ' - ' and the text are three blocks on the first line,
+    and most second lines are short."""
+    for i, (code, name, first, second) in enumerate([
+            ("Qa", "ALLUVIUM", "Unconsolidated sand, silt, clay, and gravel in stream channels",
+             "flood plains"),
+            ("Qt", "TERRACE DEPOSITS", "Unconsolidated sand, silt, clay, and volcanic ash above",
+             "flood plains"),
+            ("Kd", "DAKOTA GROUP", "Outliers of gray to brown, coarse-grained sandstone and",
+             "conglomerate"),
+            ("Kk", "KIOWA FORMATION", "Outliers of dark-gray shale with thin beds of",
+             "limestone")]):
+        y = 100 + 40 * i
+        _box(page, 100, y, code, w=48, h=24)
+        page.insert_text((156, y + 9), name, fontsize=9, fontname="helv")
+        w = pymupdf.get_text_length(name, fontname="helv", fontsize=9)
+        page.insert_text((156 + w, y + 9), " - ", fontsize=9, fontname="helv")
+        dw = pymupdf.get_text_length(" - ", fontname="helv", fontsize=9)
+        page.insert_text((156 + w + dw - 0.5, y + 9), first, fontsize=9, fontname="helv")
+        page.insert_text((156, y + 20), second, fontsize=9, fontname="helv")
+
+
+def test_box_text_keeps_a_first_line_wider_than_the_second_lines(tmp_path):
+    codes = X.CodeSet({c: None for c in ("Qa", "Qt", "Kd", "Kk")})
+    with pymupdf.open(_sheet(tmp_path, _two_line_entries_legend)) as doc:
+        rows = X.read_rows(doc, dict(X.GEOAGE_GLYPHS))
+        box_rows, _ = X.extract_box_legend(doc, rows, codes, allow_ocr=False)
+    got = {r.unit_code_norm: r for r in box_rows}
+    assert got["Qa"].name == "ALLUVIUM"
+    assert got["Qa"].description == ("Unconsolidated sand, silt, clay, and gravel in stream "
+                                     "channels flood plains")
 
 
 def test_box_rects_splits_a_path_of_several_rectangles(tmp_path):
