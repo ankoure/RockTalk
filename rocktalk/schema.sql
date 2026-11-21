@@ -147,8 +147,11 @@ CREATE INDEX idx_page_filereference_fr ON page_filereference(filereference_id);
 
 -- ==========================
 -- Dataset Table
--- Catalog of ingestable geospatial datasets (one row per Page at backfill,
--- optionally split per-layer by the ingester).
+-- Catalog of ingestable geospatial datasets: one row per seed Page at
+-- backfill (source_layer NULL). The ingester splits a multi-map container
+-- (#157, migrations/020_dataset_split.sql) into one row per map: same
+-- source_page_id, source_layer '<map_scope>=<map id>' ('product_id={...}'),
+-- while the container's own row gets status 'split' and no features.
 -- ==========================
 CREATE TABLE Dataset (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -179,7 +182,7 @@ CREATE TABLE Dataset (
     s3_feature_key VARCHAR(1024),
 
     status VARCHAR(32) NOT NULL DEFAULT 'pending'
-        CHECK (status IN ('pending','ingested','failed','skipped')),
+        CHECK (status IN ('pending','ingested','failed','skipped','split')),
     last_error TEXT,
     attempts INT NOT NULL DEFAULT 0,
 
@@ -190,6 +193,8 @@ CREATE TABLE Dataset (
 
 CREATE UNIQUE INDEX idx_dataset_source_page_backfill
     ON Dataset(source_page_id) WHERE source_layer IS NULL;
+CREATE UNIQUE INDEX idx_dataset_source_page_layer
+    ON Dataset(source_page_id, source_layer) WHERE source_layer IS NOT NULL;
 CREATE INDEX idx_dataset_bbox
     ON Dataset(bbox_minx, bbox_miny, bbox_maxx, bbox_maxy);
 CREATE INDEX idx_dataset_classification ON Dataset(classification);
@@ -378,7 +383,8 @@ SELECT DISTINCT ON (dataset_id, unit_code_norm) *
 -- ==========================
 -- feature_unit_codes Table / unit_join_coverage View
 -- Distinct normalised unit codes per dataset parquet and their join
--- coverage against map_unit_best (issue #7; see migration 012).
+-- coverage against map_unit_best (issue #7; see migration 012). A described
+-- match beats an undescribed one, then method order (migration 021).
 -- ==========================
 CREATE TABLE feature_unit_codes (
     dataset_id UUID NOT NULL REFERENCES Dataset(id) ON DELETE CASCADE,
@@ -404,18 +410,21 @@ SELECT f.dataset_id,
        m.map_unit_id,
        m.match_method,
        m.matched_code,
-       (m.map_unit_id IS NOT NULL
-        AND length(btrim(coalesce(m.description, ''))) > 0
-        AND coalesce(m.paragraph_style, '') NOT ILIKE 'heading%') AS has_description
+       coalesce(m.described, FALSE) AS has_description
   FROM feature_unit_codes f
   LEFT JOIN LATERAL (
       SELECT mu.id AS map_unit_id, mu.unit_code_norm AS matched_code,
-             mu.description, mu.paragraph_style, k.method AS match_method
+             k.method AS match_method,
+             (length(btrim(coalesce(mu.description, ''))) > 0
+              AND coalesce(mu.paragraph_style, '') NOT ILIKE 'heading%') AS described
         FROM (
-              SELECT 1 AS rank, 'exact' AS method, f.unit_code_norm AS key, FALSE AS folded
-              UNION ALL SELECT 2, 'fold', f.unit_code_fold, TRUE
-              UNION ALL SELECT 3, 'component', c, FALSE FROM unnest(f.components) c
-              UNION ALL SELECT 4, 'component_fold', lower(c), TRUE FROM unnest(f.components) c
+              SELECT 1 AS rank, 0::bigint AS part, 'exact' AS method,
+                     f.unit_code_norm AS key, FALSE AS folded
+              UNION ALL SELECT 2, 0, 'fold', f.unit_code_fold, TRUE
+              UNION ALL SELECT 3, p.n, 'component', p.c, FALSE
+                          FROM unnest(f.components) WITH ORDINALITY AS p(c, n)
+              UNION ALL SELECT 4, p.n, 'component_fold', lower(p.c), TRUE
+                          FROM unnest(f.components) WITH ORDINALITY AS p(c, n)
              ) k
         JOIN map_unit_best mu
           ON mu.dataset_id = f.dataset_id
@@ -424,7 +433,7 @@ SELECT f.dataset_id,
                   AND (SELECT count(*) FROM map_unit_best m2
                         WHERE m2.dataset_id = f.dataset_id
                           AND m2.unit_code_fold = k.key) = 1))
-       ORDER BY k.rank
+       ORDER BY described DESC, k.rank, k.part
        LIMIT 1
   ) m ON TRUE;
 
@@ -567,7 +576,7 @@ COMMENT ON VIEW dataset_file IS 'Dataset -> FileReference via seed page -> Link 
 COMMENT ON TABLE map_unit IS 'Map unit descriptions per dataset, one row per (unit, description source)';
 COMMENT ON VIEW map_unit_best IS 'Best map_unit row per (dataset, unit): described rows first, then by description_source priority';
 COMMENT ON TABLE feature_unit_codes IS 'Distinct unit codes per dataset feature parquet, normalised (issue #7)';
-COMMENT ON VIEW feature_unit_match IS 'Best map_unit_best match per feature unit code: exact, fold, component';
+COMMENT ON VIEW feature_unit_match IS 'Best map_unit_best match per feature unit code: a described match first, then exact, fold, component';
 COMMENT ON VIEW unit_join_coverage IS 'Per-dataset unit-code join coverage: the acceptance metric (issue #7)';
 COMMENT ON TABLE record_status IS 'Per-record triage status: auto roll-up or manual (issue #9)';
 COMMENT ON VIEW record_triage IS 'Every ngmdb_item with file counts and triage status';

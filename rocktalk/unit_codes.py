@@ -4,10 +4,13 @@ Features join to ``map_unit`` on ``(dataset_id, unit_code_norm)``. Codes come
 from attribute tables, DMU tables, lookup CSVs and PDF text, so they have to
 compare equal across all of them:
 
-- Unicode NFKC, trim, internal whitespace collapsed to one space.
+- Unicode NFKC, trim, internal whitespace collapsed to one space. A label
+  typed on several lines, the same on each (``'Xbr\\r\\nXbr'``), is one code.
 - Surrounding double quotes and brackets stripped (``"Qal"``, ``[Qal]``,
   ``(Qal)``). A trailing prime is kept: ``b'`` is a code.
-- Subscripts and superscripts to digits (``Q₁`` -> ``Q1``, via NFKC).
+- Subscripts and superscripts to digits (``Q₁`` -> ``Q1``, via NFKC), and
+  HTML ``<sub>``/``<sup>`` tags dropped (``Qa<sub>2</sub>`` -> ``Qa2``; Colorado GS
+  2018-19 attribute tables type subscripts that way).
 - Prime, apostrophe and the curly quotes all become ``'`` (``b′`` == ``b'``).
 - Unicode age letters (``Ꞓ`` Cambrian, ``Ʀ`` Triassic) to their ASCII
   prefixes (``pꞒ`` -> ``pC``).
@@ -160,6 +163,8 @@ _CHAR_TABLE = str.maketrans(_CHAR_MAP)
 _NULLS = {"", "<null>", "null", "none", "nan", "-", "?"}
 
 _BRACKETS = {"(": ")", "[": "]", "{": "}", "<": ">"}
+# HTML subscript / superscript markup typed into attribute values.
+_MARKUP_RE = re.compile(r"</?\s*su[bp]\s*>", re.I)
 _DQUOTES = "\"“”"
 # Composite separators: '/', '+', '&', ','. A dash ('Qa-Qc', 'Qa – Qc')
 # only splits when every part looks like a code of its own (letter first,
@@ -225,11 +230,16 @@ def parse_unit_code(raw, *, font_map: dict[str, str] | None = None) -> UnitCode 
     if isinstance(raw, bytes):
         raw = raw.decode("utf-8", errors="replace")
     raw_s = str(raw)
-    s = raw_s
+    # Before the font map: '<' is a GeoAge glyph (Proterozoic).
+    s = _MARKUP_RE.sub("", raw_s)
     if font_map:
         s = expand_glyphs(s, font_map)
     s = s.translate(_CHAR_TABLE)
     s = unicodedata.normalize("NFKC", s).translate(_CHAR_TABLE)
+    # One label typed on several lines is one code (OGS OGQ-88 'Xbr\r\nXbr').
+    lines = {ln.strip() for ln in re.split(r"[\r\n]+", s) if ln.strip()}
+    if len(lines) == 1 and re.search(r"\S\s*[\r\n]+\s*\S", s):
+        s = lines.pop()
     s = re.sub(r"\s+", " ", s).strip()
     if s.lower() in _NULLS:
         return None

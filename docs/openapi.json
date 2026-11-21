@@ -997,7 +997,7 @@
                 "type": "null"
               }
             ],
-            "description": "The map unit the code belongs to; null when none has it"
+            "description": "The map unit the code belongs to; null when none has it. For a composite label, the unit `/report` gives as its `unit_id`"
           },
           "distance": {
             "type": "number",
@@ -1664,7 +1664,7 @@
               }
             ],
             "title": "Unit Id",
-            "description": "The map unit the code belongs to, as a `/units` id. Null when no unit in the dataset's description of map units has the code. A composite label (`Qal/Tb`) gives its first unit."
+            "description": "The map unit the code belongs to, as a `/units` id. Null when no unit in the dataset's description of map units has the code. A composite label (`Qal/Tb`) gives its first described unit: its own, else the first of its parts that is described, else its own undescribed row, else its first part."
           },
           "unit_code_norm": {
             "anyOf": [
