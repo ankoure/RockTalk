@@ -311,7 +311,7 @@ def match_feature_codes(unit_norms: Iterable[str], codes: Iterable[FeatureCode],
                         described: Iterable[str] = ()) -> dict[str, list[FeatureCode]]:
     """Group one dataset's feature codes under the map unit each belongs to.
 
-    The rules are the ``feature_unit_match`` view's (migrations 012, 020), so
+    The rules are the ``feature_unit_match`` view's (migrations 012, 021), so
     a unit's polygons are the ones the coverage metric counts as matched:
 
     1. the same ``unit_code_norm`` (so ``Qal?`` polygons are ``Qal``'s);
