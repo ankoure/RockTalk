@@ -698,6 +698,90 @@ def parse_pdf_units(lines: list[PdfLine], codes: set[str]) -> dict[str, PdfUnit]
     return found
 
 
+# Alaska DGGS codesets (``metadata/<pub>_codeset.pdf``, which the FGDC
+# metadata names in a Codeset_Domain): a paragraph per unit, the code, a
+# colon, the name, an em dash and the description::
+#
+#     Qa: UNDIFFERENTIATED STREAM ALLUVIUM — Elongate deposits of ...
+#     Ts: Gravel and sand (Miocene? to Paleocene?) — Orange- to buff-...
+#     Qa: Stream Alluvium—Elongate deposits of moderately to well ...
+#
+# A long name wraps, and its dash can start the next line. Only the em dash
+# ends the name: en dashes join words ('ROCK–GLACIER DEPOSITS').
+_CODESET_LINE = re.compile(r"^(?P<code>[^\s:\[\]]{1,16}):\s+(?P<rest>\S.*)$")
+_PAGE_NUMBER = re.compile(r"^\d{1,3}$")
+_MAX_CODESET_NAME = 200
+
+
+def _join_wrapped(parts: list[str]) -> str:
+    """Lines of a paragraph as one string. A line that ends in a hyphen or
+    en dash ('clast-' / 'supported', 'pebble–' / 'cobble') joins the next
+    without a space and keeps the dash."""
+    out = ""
+    for t in parts:
+        out = out + t if out.endswith(("-", "–")) and t[:1].islower() \
+            else (out + " " + t if out else t)
+    return out
+
+
+def _codeset_head(head: str) -> tuple[str | None, str | None]:
+    """'Gravel and sand (Miocene? to Paleocene?)' -> ('Gravel and sand',
+    'Miocene? to Paleocene?'). A parenthesis that isn't an age (a citation)
+    stays in the name."""
+    age = None
+    for m in re.finditer(r"\(([^()]{2,80})\)", head):
+        if _AGE_WORDS.search(m.group(1)):
+            age = m.group(1).strip()
+            head = (head[:m.start()] + head[m.end():])
+            break
+    head = re.sub(r"\s+", " ", head).strip(" ,;")
+    return (head if 0 < len(head) <= _MAX_CODESET_NAME else None), age
+
+
+def parse_codeset_units(lines: list[PdfLine], codes: set[str]) -> dict[str, PdfUnit]:
+    """Units of a DGGS-style codeset: ``CODE: Name (age) — description``.
+
+    A unit starts at a line that opens with one of ``codes`` and a colon,
+    and runs to the next such line, a bold line or a short all-caps line
+    (group headings: 'KAHILTNA ASSEMBLAGE'). Lone page numbers are skipped.
+    A paragraph without an em dash is not a unit. When a code starts
+    several paragraphs, the longest description wins.
+    """
+    found: dict[str, PdfUnit] = {}
+    cur: dict | None = None
+
+    def flush():
+        if cur is None:
+            return
+        head, sep, desc = _join_wrapped(cur["text"]).partition("—")
+        desc = desc.strip()
+        if not sep or not desc:
+            return
+        name, age = _codeset_head(head)
+        prev = found.get(cur["code"])
+        if prev is None or len(desc) > len(prev.description):
+            found[cur["code"]] = PdfUnit(cur["code"], name, age, desc, cur["page"], cur["line"])
+
+    for n, ln in enumerate(lines, 1):
+        t = ln.text
+        if not t or _PAGE_NUMBER.match(t):
+            continue
+        m = _CODESET_LINE.match(t)
+        code = normalize_unit_code(m["code"]) if m else None
+        if code is not None and code in codes:
+            flush()
+            cur = {"code": code, "text": [m["rest"]], "page": ln.page, "line": n}
+            continue
+        if ln.bold or (t.upper() == t and re.search(r"[A-Z]{3}", t) and len(t) <= 60):
+            flush()
+            cur = None
+            continue
+        if cur is not None:
+            cur["text"].append(t)
+    flush()
+    return found
+
+
 # ---------------------------------------------------------------------------
 # PDF tables: a unit table typeset as a PDF
 # ---------------------------------------------------------------------------
@@ -940,11 +1024,39 @@ def _fgdc_units(domains, code_sets, rel, unit_column):
     if best is None:
         return None
     label, cov, pcol, pairs = best
+    return _fgdc_sidecar(rel, label, pairs, pcol, cov)
+
+
+def _fgdc_sidecar(rel, label, pairs, pcol, cov) -> SidecarUnits | None:
     units = [_unit(v, description=d, locator={"path": rel, "attribute": label, "row": i})
              for i, (v, d) in enumerate(pairs)]
     if not any(u["description"] for u in units):
         return None
     return SidecarUnits("fgdc_metadata", rel, "fgdc", pcol, cov, units)
+
+
+def _fgdc_domain_of(column: str, codes: set[str],
+                    files: list[tuple[str, dict]]) -> SidecarUnits | None:
+    """The FGDC enumerated domain of the attribute named ``column``, however
+    few of its codes it lists: once the unit column is known, its own domain
+    describes those codes even when the rest are in a codeset document.
+    Alaska DGGS's RI 2001-1C lists only ``b``, ``bc``, ``lake`` and
+    ``glacier`` under ``UNIT`` (the Quaternary units are in
+    ``RI2001-1_codeset.pdf``), so the domain covers 15% of the codes and is
+    never chosen on its own. The best-covering file wins."""
+    best, top = None, 0.0
+    for rel, domains in files:
+        label = next((k for k, v in domains.items() if k.lower() == column.lower() and v), None)
+        if label is None:
+            continue
+        pairs = domains[label]
+        described = {normalize_unit_code(v) for v, d in pairs if d} - {None}
+        cov = _coverage(described, codes)
+        if cov > top:
+            res = _fgdc_sidecar(rel, label, pairs, column, cov)
+            if res is not None:
+                best, top = res, cov
+    return best
 
 
 # ---------------------------------------------------------------------------
@@ -969,7 +1081,11 @@ def _pdf_sidecars(lines: list[PdfLine], code_sets: dict[str, set[str]], rel: str
                   min_coverage: float) -> list[SidecarUnits]:
     out = []
     for pcol, codes in code_sets.items():
-        found = parse_pdf_units(lines, _unit_codes_in(codes)) if lines else {}
+        found = {}
+        if lines:
+            wanted = _unit_codes_in(codes)
+            found = max(parse_pdf_units(lines, wanted), parse_codeset_units(lines, wanted),
+                        key=len)
         cov = _coverage(set(found), codes)
         if cov < min_coverage:
             continue
@@ -999,11 +1115,15 @@ def find_sidecar_units(root: Path, features: pd.DataFrame, *, unit_column: str |
     A sidecar counts when it covers at least ``min_coverage`` of a polygon
     column's codes.
 
-    Without ``unit_column``, the polygon column that the strongest sidecar
-    describes (most codes described, see :func:`_score`) becomes the unit
-    column. Sidecars of any other column are dropped. Returns at most one
+    Without ``unit_column``, the polygon column whose sidecars describe the
+    most of its codes between them becomes the unit column; a column needs
+    at least one sidecar over ``min_coverage``, and ties go to the strongest
+    single sidecar (see :func:`_score`). Sidecars of any other column are
+    dropped. Returns at most one
     result per description source in ``sources``: the best one for that
-    column.
+    column. The unit column's own FGDC domain (by attribute label) is kept
+    whatever its coverage (:func:`_fgdc_domain_of`), so codes it alone
+    describes ('bc', 'glacier') aren't lost when no other domain qualifies.
     """
     root = Path(root)
     code_sets = feature_code_sets(features, unit_column)
@@ -1011,6 +1131,7 @@ def find_sidecar_units(root: Path, features: pd.DataFrame, *, unit_column: str |
         return []
     excluded = {Path(p).resolve() for p in exclude}
     found: list[SidecarUnits] = []
+    fgdc_files: list[tuple[str, dict]] = []   # (member path, parsed domains)
 
     def offer(res: SidecarUnits | None):
         if res is None or res.coverage < min_coverage or not res.units:
@@ -1067,6 +1188,7 @@ def find_sidecar_units(root: Path, features: pd.DataFrame, *, unit_column: str |
                                    _pdf_table_units(df, key_col, rel, table)))
         elif m.kind == "xml-fgdc" and "fgdc_metadata" in sources:
             domains = parse_fgdc_domains(_read_text(path))
+            fgdc_files.append((rel, domains))
             offer(_fgdc_units(domains, code_sets, rel, unit_column))
 
     if "lookup_table" in sources:
@@ -1089,9 +1211,30 @@ def find_sidecar_units(root: Path, features: pd.DataFrame, *, unit_column: str |
             offer(SidecarUnits("lookup_table", rel, "table", pcol, cov,
                                _table_units(df, key_col, rel, layer.label())))
 
-    if not found:
+    own_fgdc: dict[str, SidecarUnits | None] = {}
+
+    def fgdc_of(col: str) -> SidecarUnits | None:
+        if col not in own_fgdc:
+            own_fgdc[col] = _fgdc_domain_of(col, code_sets[col], fgdc_files) \
+                if "fgdc_metadata" in sources and fgdc_files else None
+        return own_fgdc[col]
+
+    def together(col: str) -> int:
+        """Codes of ``col`` its sidecars describe between them, its own FGDC
+        domain included. DGGS RI 2001-1C's codeset describes 16 codes of
+        both UNIT and JUSTBED (a copy with b and bc merged into BX); UNIT's
+        domain adds b, bc and glacier, JUSTBED's only BX and glacier."""
+        docs = [r for r in found if r.unit_column == col] + [r for r in [fgdc_of(col)] if r]
+        got = {u["unit_code_norm"] for r in docs for u in r.units
+               if u["unit_code_norm"] and (u.get("description") or u.get("name"))}
+        return _n_described(got, code_sets[col])
+
+    if found:
+        column = max(found, key=lambda r: (together(r.unit_column), rank(r))).unit_column
+    elif unit_column and fgdc_files:
+        column = next(iter(code_sets))   # the given column, in the layer's spelling
+    else:
         return []
-    column = max(found, key=rank).unit_column
     best: dict[str, SidecarUnits] = {}
     for res in found:  # in manifest order: the first of equals wins
         if res.unit_column != column:
@@ -1101,6 +1244,8 @@ def find_sidecar_units(root: Path, features: pd.DataFrame, *, unit_column: str |
         cur = best.get(res.description_source)
         if cur is None or rank(res) > rank(cur):
             best[res.description_source] = res
+    if "fgdc_metadata" not in best and fgdc_of(column) is not None:
+        best["fgdc_metadata"] = fgdc_of(column)
 
     for res in best.values():
         log.info("sidecar %s: %s (%s) covers %.0f%% of %s codes, %d units",

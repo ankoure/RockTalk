@@ -807,6 +807,104 @@ def test_pdf_codeset_is_a_lookup_sidecar(tmp_path):
     assert a1["extraction_confidence"] == 0.8
 
 
+CHULITNA_SURFICIAL = ["Qa", "Qac", "Qaf", "Qao", "Qao?", "Qat", "Qc", "Qcf", "Qcl", "Qct", "Qd",
+                      "Qd1?", "Qfp", "Qh", "Qrg", "Qs", "Qt1", "Qt2", "glacier", "lake"]
+
+
+def _chulitna_fgdc(attrs: dict[str, list[tuple[str, str]]]) -> str:
+    """RI2001-1C.txt's chu_allsrfgeo_polygon entity: each attribute's
+    enumerated values, and a Codeset_Domain naming the codeset."""
+    out = ["Entity_and_Attribute_Information:", "  Detailed_Description:", "    Entity_Type:",
+           "      Entity_Type_Label: chu_allsrfgeo_polygon.shp"]
+    for label, pairs in attrs.items():
+        out += ["    Attribute:", f"      Attribute_Label: {label}"]
+        for v, d in pairs:
+            out += ["      Attribute_Domain_Values:", "        Enumerated_Domain:",
+                    f"          Enumerated_Domain_Value: {v}",
+                    f"          Enumerated_Domain_Value_Definition: {d}"]
+        if label != "SURFBED":
+            out += ["      Attribute_Domain_Values:", "        Codeset_Domain:",
+                    "          Codeset_Name: RI2001-1_codeset.pdf"]
+    return "\n".join(out) + "\n"
+
+
+UNIT_DOMAIN = [("b", "Undifferentiated bedrock"), ("bc", "Thinly covered bedrock"),
+               ("lake", "Lake"), ("glacier", "Glacier")]
+
+
+def test_parse_codeset_units_reads_dggs_codesets():
+    lines = sidecars.pdf_lines(DGGS_FIXTURES / "RI2001-1_codeset.pdf")
+    units = sidecars.parse_codeset_units(lines, {"Ts", "KJs", "Jac", "Qrg", "Qcf", "Qd", "Qh"})
+    assert set(units) == {"Ts", "KJs", "Jac", "Qrg", "Qcf", "Qd", "Qh"}
+    ts = units["Ts"]
+    assert (ts.name, ts.age) == ("Gravel and sand", "Miocene? to Paleocene?")
+    assert ts.description.startswith("Orange- to buff-colored, well-sorted, clast-supported, sandy")
+    # The name wraps, and its dash opens the next line.
+    assert units["KJs"].name == "Calcareous sandstone and argillite, with coquinoid limestone"
+    assert units["KJs"].age == "Upper Jurassic to Lower Cretaceous"
+    assert units["Jac"].description.startswith("Mostly argillite exhibiting")
+    # En dashes join words; only the em dash ends the name.
+    assert units["Qrg"].name == "ROCK–GLACIER DEPOSITS"
+    assert units["Qcf"].name == "COLLUVIAL–ALLUVIAL VALLEY FILL, FAN, AND APRON DEPOSITS"
+    # A unit stops at the next bold group heading ('MANMADE DEPOSITS').
+    assert units["Qd"].description.endswith("gradational with outwash.")
+    assert units["Qh"].page == 6
+
+
+def test_codeset_needs_the_em_dash():
+    lines = [sidecars.PdfLine("Qal: alluvium in stream valleys", False, 1),
+             sidecars.PdfLine("Tb: Basalt — Dark gray flows.", False, 1)]
+    assert set(sidecars.parse_codeset_units(lines, {"Qal", "Tb"})) == {"Tb"}
+
+
+def test_dggs_codeset_and_unit_domain_pick_unit_not_a_flag_column(tmp_path):
+    # RI 2001-1C: the polygons carry UNIT, SUNIT (the same), JUSTBED (UNIT
+    # with b and bc merged into BX) and SURFBED (S/B). SURFBED's domain
+    # covers its 2 codes; UNIT's lists only b, bc, lake and glacier, the rest
+    # being in the codeset. The codeset decides the column; UNIT's own domain
+    # (15% of its codes) still describes b and bc.
+    d = tmp_path / "ri2001_1c"
+    (d / "metadata").mkdir(parents=True)
+    bed = {"b": "BX", "bc": "BX"}
+    unit = CHULITNA_SURFICIAL + ["b", "bc"]
+    _shp(d / "chu_allsrfgeo_polygon.shp", "UNIT", unit, SUNIT=unit,
+         SURFBED=["B" if c in bed else "S" for c in unit],
+         JUSTBED=[bed.get(c, c) for c in unit])
+    shutil.copy(DGGS_FIXTURES / "RI2001-1_codeset.pdf", d / "metadata")
+    (d / "metadata" / "RI2001-1C.txt").write_text(_chulitna_fgdc({
+        "UNIT": UNIT_DOMAIN, "SUNIT": UNIT_DOMAIN,
+        "SURFBED": [("S", "Surficial deposit"), ("B", "Bedrock deposit")],
+        "JUSTBED": [("BX", "Undifferentiated bedrock and thinly covered bedrock"),
+                    ("lake", "Lake"), ("glacier", "Glacier")]}))
+    res = ing.ingest_local([d])
+    assert res.unit_column == "UNIT"
+    by_source = {sc.description_source: sc for sc in res.sidecars}
+    codeset, fgdc = by_source["lookup_table"], by_source["fgdc_metadata"]
+    assert (codeset.path, codeset.kind, len(codeset.units)) == \
+        ("metadata/RI2001-1_codeset.pdf", "pdf", 16)
+    assert (fgdc.path, fgdc.unit_column) == ("metadata/RI2001-1C.txt", "UNIT")
+    assert [u["unit_code_norm"] for u in fgdc.units] == ["b", "bc", "lake", "glacier"]
+    cov = ing.local_coverage(res)
+    assert (cov["codes_in_features"], cov["codes_with_description"]) == (21, 20)
+    assert cov["unmatched_codes"] == ["Qd1"]
+
+
+def test_partial_domain_of_a_given_unit_column_is_kept(tmp_path):
+    d = tmp_path / "pub"
+    d.mkdir()
+    gdf = gpd.GeoDataFrame({"UNIT": CHULITNA_SURFICIAL + ["b", "bc"]},
+                           geometry=[box(i, 0, i + 1, 1) for i in range(22)], crs=UTM)
+    (d / "meta.txt").write_text(_chulitna_fgdc({"UNIT": UNIT_DOMAIN}))
+    # Too few of the codes to choose a column ...
+    assert not sidecars.find_sidecar_units(d, gdf)
+    # ... but the domain of the known one describes what it lists.
+    [sc] = sidecars.find_sidecar_units(d, gdf, unit_column="unit")
+    assert (sc.description_source, sc.unit_column) == ("fgdc_metadata", "UNIT")
+    assert sc.coverage == pytest.approx(3 / 20)   # 'lake' isn't counted
+    assert {u["unit_code_norm"]: u["description"] for u in sc.units}["bc"] == \
+        "Thinly covered bedrock"
+
+
 def _table_pdf(path: Path, rows: list[list[str]]) -> Path:
     """One page with a ruled table of ``rows`` (the first is the header)."""
     import pymupdf
