@@ -45,6 +45,16 @@ def test_composite_norm_keeps_whole_label():
     assert normalize_unit_code("Qal/Tb") == "Qal/Tb"
 
 
+@pytest.mark.parametrize("raw,norm", [
+    ("Xbr\r\nXbr", "Xbr"),      # OGS OGQ-88: one label typed on two lines
+    ("Qal\nQal\n", "Qal"),
+    ("Qal\nTb", "Qal Tb"),       # two labels stay two
+    ("Xbr Xbr", "Xbr Xbr"),      # on one line: not a line-wrapped copy
+])
+def test_label_repeated_on_lines(raw, norm):
+    assert normalize_unit_code(raw) == norm
+
+
 @pytest.mark.parametrize("raw", ["b'", "b′", "b’", "bʹ", "b´"])
 def test_prime_and_apostrophe_equal(raw):
     assert normalize_unit_code(raw) == "b'"
