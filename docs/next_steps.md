@@ -160,6 +160,15 @@ A dry run (local copies, read-only, `--no-ocr`, `map_unit_best` ordered as in mi
 - [ ] Single files: `uv run --group ocr python rocktalk/extract_pdf_dmu.py sheet.pdf --gis Jolly.gdb --layer Jolly_Geology --code-col Formation_Symbol --name-col Formation_Name --out units.json`.
 - Acceptance checks against the issue's test PDFs: `DMU_TEST_PDF_DIR=<dir> uv run pytest tests/test_extract_pdf_dmu.py` (layout in the test file).
 - [ ] After the run: `harmonize_units.py run` picks up the new rows, and `unit_coverage.py` shows the description rate going up.
+- [ ] Oklahoma GS OGQ sheets (#24, `docs/sources/oklahoma_gs.md`): re-run the extractor on the 68 non-GeMS OGS datasets. It reads members described inside a formation's entry, composite boxes, the `IPMsg`/`TRtr` spellings and Cambrian `_` bars, and it stops a box's text at subsurface-only entries and the References. A dry run first:
+  ```sh
+  ids=$(psql "$CONNECTION_STRING" -Atc "SELECT '--dataset-id=' || id FROM dataset WHERE publisher = 'Oklahoma Geological Survey' AND status = 'ingested' AND schema_family IS NULL")
+  uv run --group ocr python rocktalk/extract_pdf_dmu.py $ids --dry-run
+  uv run --group ocr python rocktalk/extract_pdf_dmu.py $ids
+  uv run python rocktalk/unit_coverage.py --refresh $(echo "$ids" | sed 's/--dataset-id=/--dataset /g')
+  ```
+  `--refresh` merges OGQ-88's `Xbr\r\nXbr` code into `Xbr`. Then `for i in $ids; do uv run python rocktalk/harmonize_units.py run --redo "$i"; done` (one `--dataset-id` per run; `--redo` because re-extracted rows keep their old harmonised values, and some descriptions changed unit: OGQ-44/59/60 `Pbv`, OGQ-58 `Qcs`, OGQ-77A `Pv`), and rebuild the tiles. Expect about 885 of 919 codes described across the 78 datasets (862 of 920 before). 30 of the misses are `Water`, which no OGQ legend describes.
+- [ ] Before re-running other publishers, compare this branch with `main` on the non-OGS PDFs the live `--all` run extracted, as was done for #24's first change (89bb834). The box-legend changes (composite boxes, the cut at boxless caps heads, label pieces read left to right, the column's right edge from its full lines) apply to every box legend.
 
 ### Lithology and age harmonisation (issue #12)
 
