@@ -128,21 +128,21 @@ GRI gdbs name every unit in `<park>unit` (ingested as `lookup_table` rows) but d
 
 A dry run (local copies, read-only, `--no-ocr`, `map_unit_best` ordered as in migration 018) took the 53 vector datasets from 519 to 1,539 of 1,861 feature codes described (27.9% to 82.7%), and from 20 to 33 datasets at ≥90%. Of the rest, OF-503 Ringling East's DMU lists names only, OF-505 Jefferson Valley's report doesn't describe most of its units, and others print some units as a name with no text or share one paragraph between several codes.
 
-- [ ] Superseded pages (OF-460, OF-469) were `unreachable`; re-resolve them as `dead_link` / `no_files`:
+- [x] Superseded pages (OF-460, OF-469) were `unreachable`; re-resolve them as `dead_link` / `no_files`:
   ```sql
   UPDATE page SET resolve_status = NULL
    WHERE url IN ('http://www.mbmg.mtech.edu/mbmgcat/public/ListCitation.asp?pub_id=31187&',
                  'http://www.mbmg.mtech.edu/mbmgcat/public/ListCitation.asp?pub_id=11340&');
   ```
   then `resolve_links.py` (only pages with a NULL status are resolved) and `triage_status.py rollup`
-- [ ] Re-ingest the non-GeMS MBMG datasets so they pick up the new family, layer and unit column (the ingester also takes any other `pending` rows). NULL the unit column: a re-ingest keeps an old one the new layer still has:
+- [x] Re-ingest the non-GeMS MBMG datasets so they pick up the new family, layer and unit column (the ingester also takes any other `pending` rows). NULL the unit column: a re-ingest keeps an old one the new layer still has:
   ```sql
   UPDATE dataset SET status = 'pending', attempts = 0, unit_column = NULL
    WHERE publisher = 'Montana Bureau of Mines and Geology' AND status = 'ingested'
      AND schema_family IS DISTINCT FROM 'gems';
   ```
-- [ ] `018_map_unit_best_described.sql` must be applied (see the #41 section above). Without it the undescribed `attribute` rows outrank `pdf_text`, and none of this shows in coverage
-- [ ] Extract and harmonise. `--no-ocr` because most MBMG reports have a sparse cover or figure page, which today sends the whole report through `ocrmypdf --force-ocr`:
+- [x] `018_map_unit_best_described.sql` must be applied (see the #41 section above). Without it the undescribed `attribute` rows outrank `pdf_text`, and none of this shows in coverage
+- [x] Extract and harmonise. `--no-ocr` because most MBMG reports have a sparse cover or figure page, which today sends the whole report through `ocrmypdf --force-ocr`:
   ```sh
   for id in $(psql "$CONNECTION_STRING" -Atc "SELECT id FROM dataset
       WHERE publisher = 'Montana Bureau of Mines and Geology' AND status = 'ingested'"); do
@@ -150,7 +150,34 @@ A dry run (local copies, read-only, `--no-ocr`, `map_unit_best` ordered as in mi
     uv run python rocktalk/harmonize_units.py run --dataset-id "$id"
   done
   ```
-- [ ] `uv run python rocktalk/unit_coverage.py --unmatched`, then report on #26
+- [x] `uv run python rocktalk/unit_coverage.py --unmatched`, then report on #26. Done 2026-11-19: 1,566 of 1,861 codes described (84.1%), 33 of 53 datasets at ≥90%
+
+**Report label variants (2026-11-21).** MBMG reports print many codes differently from the GIS:
+- the Cambrian symbol as `Є` (Cyrillic) or `€`, or as a plain-font caret;
+- footnote marks (`Tmva*`);
+- spaced subscripts (`Qat 1`);
+- three-part kerning splits (`P IP Ms`);
+- composites whose only text is "Includes ... Formations."
+
+`extract_pdf_dmu.py` and the normaliser now read these; see `docs/sources/montana_bmg.md`. An offline run on the 32 non-GeMS datasets, with files fetched from mbmg.mtech.edu, took them from 1,033 to 1,111 of 1,344 codes described, and from 11 to 18 datasets at ≥90%. No code was lost. Of the 233 codes left, 143 appear in no MBMG text and most of the rest are name-only heads, so the non-GeMS ceiling is about 89%.
+
+- [ ] The normaliser now maps `Є` and `€` to `C`. A stored code containing either would keep its old norm until refreshed, so check:
+  ```sql
+  SELECT 'feature_unit_codes', count(*) FROM feature_unit_codes WHERE unit_code_raw ~ '[Є€]'
+  UNION ALL
+  SELECT 'map_unit', count(*) FROM map_unit WHERE unit_code_raw ~ '[Є€]' OR unit_code_norm ~ '[Є€]';
+  ```
+  If either count is non-zero, run `unit_coverage.py --refresh --dataset <id>` for those datasets.
+- [ ] Re-extract and harmonise the non-GeMS MBMG datasets. This reads about 140 MB of report PDFs through the S3 cache; the zips hold no PDFs:
+  ```sh
+  for id in $(psql "$CONNECTION_STRING" -Atc "SELECT id FROM dataset
+      WHERE publisher = 'Montana Bureau of Mines and Geology' AND status = 'ingested'
+        AND schema_family IS DISTINCT FROM 'gems'"); do
+    uv run python rocktalk/extract_pdf_dmu.py --dataset-id "$id" --no-ocr
+    uv run python rocktalk/harmonize_units.py run --dataset-id "$id"
+  done
+  ```
+- [ ] `uv run python rocktalk/unit_coverage.py --unmatched`, then report on #26. If the offline gain carries over, expect about 1,644 of 1,861 codes (88.3%) and 39 of 53 datasets at ≥90%
 
 ### Descriptions from PDFs and scans (#6)
 
