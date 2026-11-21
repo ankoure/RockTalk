@@ -503,10 +503,12 @@ def test_is_head_row(text, is_head):
 MBMG_PITCH = 27.6
 
 
-def _mbmg_entry(page, y, head, body_lines, code=None, dash="-- "):
+def _mbmg_entry(page, y, head, body_lines, code=None, dash="-- ", text_x=108):
     """One DMU entry. ``code`` alone in the left column, or (code=None) the
-    code typed at the start of the bold head, as MBMG does for most units."""
-    x = 108 if code else 72
+    code typed at the start of the bold head, as MBMG does for most units.
+    ``text_x``: the text column; a long label needs it further right to stay
+    a line of its own, as it is in the reports."""
+    x = text_x if code else 72
     if code:
         page.insert_text((72, y), code, fontsize=12, fontname="hebo")
     page.insert_text((x, y), head + " ", fontsize=12, fontname="hebo")
@@ -515,7 +517,7 @@ def _mbmg_entry(page, y, head, body_lines, code=None, dash="-- "):
     font = "helv" if dash.isascii() else "china-s"
     page.insert_text((x + w, y), dash + body_lines[0], fontsize=12, fontname=font)
     for i, ln in enumerate(body_lines[1:], 1):
-        page.insert_text((108, y + i * MBMG_PITCH), ln, fontsize=12, fontname="helv")
+        page.insert_text((text_x, y + i * MBMG_PITCH), ln, fontsize=12, fontname="helv")
     return y + (len(body_lines) + 0.5) * MBMG_PITCH
 
 
@@ -558,6 +560,123 @@ def test_mbmg_report_layout(tmp_path):
     assert got["Qat2"].description.startswith("Gravel underlying terraces about 40")
     assert (got["&Ma"].unit_code_raw, got["&Ma"].match_method) == ("IPMa", "baseline/glyph")
     assert got["&Ma"].description.endswith("about 150 ft thick.")
+
+
+def test_mbmg_report_label_variants(tmp_path):
+    # Labels MBMG reports print that differ from the GIS code (#26).
+    from unit_codes import MBMG_ARCINFO_GLYPHS
+    doc = pymupdf.open()
+    page = doc.new_page(width=612, height=792)
+    page.insert_text((200, 60), "DESCRIPTION OF MAP UNITS", fontsize=12, fontname="hebo")
+    y = 100
+    # OF 537: a footnote mark on the label ("*Map unit with age information
+    # from fossils").
+    y = _mbmg_entry(page, y, "Madison Valley Formation (Late Miocene)",
+                    ["Pinkish-tan, tan,", "and very light gray, unconsolidated to indurated,",
+                     "tuffaceous silt or siltstone and marlstone."], code="Tmva*", text_x=144)
+    # OF 509: the subscript set off by a space in a head-row code.
+    y = _mbmg_entry(page, y, "Qat 1 Alluvial terrace deposit, youngest",
+                    ["Deposits on irregularly shaped,", "unpaired terraces 3 to 6 ft above the",
+                     "modern floodplain."], dash="- ")
+    # OF 524, 543: a composite whose text lists its formations, under a
+    # kerning-split label: 'JTR s' is J@s, 'P IP Ms' is P&Ms.
+    y = _mbmg_entry(page, y, "Sedimentary rocks, undivided (Jurassic)",
+                    ["Includes Morrison", "Formation, Ellis Group, and Chugwater Formation."],
+                    code="JTR s", text_x=144)
+    y = _mbmg_entry(page, y, "Permian rocks, undivided",
+                    ["Includes Shedhorn,", "Quadrant, and Amsden Formations."],
+                    code="P IP Ms", text_x=144)
+    # A name with no text stays undescribed, and so does one whose next line
+    # is a group heading, bold like the name (OF 543: "Cretaceous igneous rocks").
+    y = _mbmg_entry(page, y, "Basalt (Oligocene?)", [""], code="Tba", dash="", text_x=144)
+    _mbmg_entry(page, y, "Rhyolite and/or dacite (early Tertiary)", [""],
+                code="TKrda", dash="", text_x=144)
+    page.insert_text((144, y + MBMG_PITCH), "Cretaceous igneous rocks", fontsize=12, fontname="hebo")
+    path = tmp_path / "MBMG537.pdf"
+    doc.save(path)
+    codes = X.CodeSet({c: None for c in ("Tmva", "Qat1", "J@s", "P&Ms", "Tba", "TKrda")},
+                      MBMG_ARCINFO_GLYPHS)
+    rows, rep = X.extract_file(path, codes, allow_ocr=False)
+    got = {r.unit_code_norm: r for r in rows if r.description}
+    assert set(got) == {"Tmva", "Qat1", "J@s", "P&Ms"}
+    assert got["Tmva"].unit_code_raw == "Tmva"
+    assert got["Tmva"].description.endswith("siltstone and marlstone.")
+    assert got["Qat1"].name == "Alluvial terrace deposit, youngest"
+    assert got["Qat1"].description.startswith("Deposits on irregularly shaped")
+    assert got["J@s"].description == "Includes Morrison Formation, Ellis Group, and Chugwater Formation."
+    assert got["P&Ms"].match_method == "baseline/glyph"
+    assert got["P&Ms"].description == "Includes Shedhorn, Quadrant, and Amsden Formations."
+
+
+def test_label_text():
+    from unit_codes import GEOAGE_FONT_MAP
+    assert X._label_text(" Tcar** ") == "Tcar"          # OF 537 footnote marks
+    assert X._label_text("Q*") == "Q"
+    # A plain-font caret is Cambrian only where that is the feature code:
+    # OF 593's '^rl' is the gdb's GeoAge '_rl'; OF 490's '^td' is Triassic.
+    of593 = X.CodeSet({"_rl": None, "_h": None}, GEOAGE_FONT_MAP)
+    assert X._label_text("^rl ", of593) == "Crl"
+    of490 = X.CodeSet({"^td": None, "_h": None}, GEOAGE_FONT_MAP)
+    assert X._label_text("^td", of490) == "^td"
+    assert X._label_text("^rl") == "^rl"                 # no code list: as printed
+
+
+def _labelled_entry(code, lines):
+    a = X.Anchor(0, code, code, (72, 0, 90, 10), 10, False)
+    rows = [X.Row(0, 0, t, (108, 12 * i, 560, 12 * i + 10), 10, False, False)
+            for i, t in enumerate(lines)]
+    return X.Entry(0, rows, after_anchor=a)
+
+
+def test_caps_name_wraps_to_its_age():
+    # MBMG 483: a caps name not yet closed by its age goes on to the next
+    # caps row; the description starts after it.
+    e = _labelled_entry("Csm", [
+        "MARBLE AND QUARTZITE OF THE METAMORPHOSED RED LION, HASMARK, SILVER HILL AND",
+        "FLATHEAD FORMATIONS (CAMBRIAN)",
+        "Includes marble, quartzite, gneiss, schist, and phyllite.",
+    ])
+    _, name, desc = e.split_head()
+    assert name.endswith("SILVER HILL AND FLATHEAD FORMATIONS (CAMBRIAN)")
+    assert desc == "Includes marble, quartzite, gneiss, schist, and phyllite."
+    # A name closed by its age keeps a caps description out of it.
+    e = _labelled_entry("Qal", ["ALLUVIUM (HOLOCENE)", "SAND, GRAVEL, AND SILT, POORLY SORTED",
+                                "ALONG ACTIVE CHANNELS."])
+    _, name, desc = e.split_head()
+    assert (name, desc) == ("ALLUVIUM (HOLOCENE)",
+                            "SAND, GRAVEL, AND SILT, POORLY SORTED ALONG ACTIVE CHANNELS.")
+
+
+@pytest.mark.parametrize("text,bare", [
+    ("Andesite and basalt (Oligocene and Eocene)", True),      # MBMG 543: a name, no text
+    ("Basalt (Oligocene?)", True),
+    ("Silt and clay deposited in glacial lakes (Pleistocene)", False),
+    ("Includes Quadrant and Amsden Formations.", False),
+    ("Gravel. Clasts as large as boulders (Holocene)", False),
+])
+def test_bare_name(text, bare):
+    assert X._bare_name(text) is bare
+
+
+def test_labelled_head_still_needs_prose():
+    # The labelled-head allowance takes one lower-case word, not none: map-face
+    # labels after a dash ("Spring Creek 620 Lone Mountain 937") are no text.
+    assert X._prose_like("Includes Quadrant and Amsden Formations", min_lower=1)
+    assert not X._prose_like("Spring Creek 620 Lone Mountain 937", min_lower=1)
+
+
+@pytest.mark.parametrize("printed,gis,family", [
+    # MBMG reports type the Cambrian symbol as a look-alike: the Cyrillic
+    # Ukrainian Ie (OF 579 'Єsh', the ArcInfo code '^sh') or the euro sign
+    # (OF 483 '€s', the gdb's GeoAge '_s').
+    ("Єsh", "^sh", "mbmg_arcinfo"),
+    ("OЄs", "O^s", "mbmg_arcinfo"),
+    ("€s", "_s", "mbmg"),
+])
+def test_cambrian_look_alikes_resolve(printed, gis, family):
+    codes = X.CodeSet({gis: None}, X.code_glyphs(family))
+    hit, method, _ = codes.resolve(X.normalize_code(printed), None)
+    assert hit == X.normalize_code(gis) and method in ("exact", "glyph")
 
 
 def test_table_of_contents_does_not_hide_the_dmu(tmp_path):
