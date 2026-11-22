@@ -13,7 +13,7 @@ pages are open, and they serve no data.
 | Postgres | Crunchy Bridge, AWS us-east-1, peered with the default VPC (see [Database network](#database-network)). The API connects as the read-only `rocktalk_api` role (`deploy/api_role.sql`); Terraform generates its password |
 | Feature parquets | The S3 bucket, us-east-1. The API reads it with the instance's IAM role |
 | Map tiles | `tiles/features.pmtiles` in the same bucket, built by `rocktalk/build_tiles.py` on a workstation (see [Map tiles](#map-tiles)) |
-| Batch runner | `terraform/batch_runner.tf`: an instance in us-east-1, stopped while idle, for corpus-wide pipeline passes; `rocktalk/batch_run.py` runs jobs on it (see [Batch runner](#batch-runner)) |
+| Batch runner | `terraform/batch_runner.tf`: a launch template for an instance in us-east-1, launched for corpus-wide pipeline passes and terminated once idle; `rocktalk/batch_run.py` runs jobs on it (see [Batch runner](#batch-runner)) |
 | Cost alerts | `terraform/cost_monitoring.tf`: a monthly budget and anomaly detection on spend tagged `project=rocktalk`, emailed through SNS; `rocktalk/cost_report.py` to look (see [Costs](#costs)) |
 
 The box, Postgres and the bucket are all in us-east-1. The API's bucket
@@ -363,8 +363,8 @@ Expected AWS spend, at us-east-1 on-demand prices:
 | ECR, up to 20 images | under $1 |
 | Data out to the internet (map tiles, reports) | $0.09/GB beyond the 100 GB a month the whole account gets free |
 | S3 data out to a workstation (scripts reading the bucket; see [S3 egress](#s3-egress)) | $0.09/GB; capped at 25 GB, about $2.25, a day. 726 GB (about $65) on 2026-11-18/19, before the cap |
-| [Batch runner](#batch-runner), stopped while idle: 100 GB gp3 and an Elastic IP | $11.65, plus about $0.65 an hour while a job runs |
-| **Total** | **about $48**, plus runner hours and workstation egress |
+| [Batch runner](#batch-runner) | $0 while idle; about $0.67 an hour while a box is up (instance, disk and public IPv4). Until 2026-11-22 a stopped instance with a 100 GB disk and an Elastic IP: $11.65 a month idle |
+| **Total** | **about $36**, plus runner hours and workstation egress |
 
 Outside AWS, and not in the budget:
 
@@ -418,51 +418,60 @@ rm -r ~/.cache/rocktalk-parquet    # the cache keeps its own links
 
 ## Batch runner
 
-Corpus-wide passes run on an instance in us-east-1
-(`terraform/batch_runner.tf`), where reading the bucket costs nothing. It is
-stopped while idle. `rocktalk/batch_run.py` does the rest:
+Corpus-wide passes run on an instance in us-east-1, where reading the bucket
+costs nothing. No instance stands by: `terraform/batch_runner.tf` keeps a
+launch template, and `rocktalk/batch_run.py` does the rest:
 
-1. Starts it.
+1. Launches a box from the template, unless one is already running.
 2. Ships the checkout's code through `s3://$BUCKET_NAME/batch/jobs/<id>/`.
 3. Runs the command under systemd as user `rocktalk`.
 4. Follows the log.
 
 The box powers itself off 20 minutes after its last job
-(`batch_idle_minutes`).
+(`batch_idle_minutes`), and powering off terminates it, disk and all. Jobs
+submitted within those 20 minutes reuse it; the next one after that waits a
+few minutes for a new box's first boot.
 
 ```sh
 uv run python rocktalk/batch_run.py submit -- python rocktalk/extract_pdf_dmu.py --all --no-ocr
 cd rocktalk && uv run python batch_run.py submit --name utah -- \
     python ingest_features.py --reingest --publisher '%Utah%' --shard 0/4
 uv run python rocktalk/batch_run.py list
+uv run python rocktalk/batch_run.py status        # the box, if one is up, and the latest jobs
 uv run python rocktalk/batch_run.py logs <id> -f
 uv run python rocktalk/batch_run.py fetch <id>    # its review/ outputs, into review/batch/<id>/
 uv run python rocktalk/batch_run.py journal <id>  # its systemd journal, if its log never reached S3
-uv run python rocktalk/batch_run.py stop          # now, rather than after the idle timer
+uv run python rocktalk/batch_run.py stop          # terminate the box now, not after the idle timer
 ```
 
 `submit` gives up following a job that hasn't written its `status.json` to
 S3 within 15 minutes. That happens when the box can't reach S3 or Parameter
-Store; `journal` reads the job's journal over SSM instead.
+Store; `journal` reads the job's journal over SSM instead, while the box is
+still up.
 
 - **What a job runs.**
   - **The code:** the checkout's tracked files as they are on disk, uncommitted changes included. Untracked `.py` and `.sql` files under `rocktalk/` and `tests/` go along too. Nothing ignored is shipped, and no untracked file that looks like a secret.
   - **Where:** the same folder relative to the checkout as on the workstation, after `uv sync --frozen --group ocr`.
-  - **Settings:** a `.env` built from Parameter Store. `/rocktalk-batch/settings` comes from Terraform (`BUCKET_NAME`, `ROCKTALK_IN_AWS=1`, the cache folder); `/rocktalk-batch/connection-string` is the database. S3 is read with the instance role.
+  - **Settings:** a `.env` built from Parameter Store. `/rocktalk-batch/settings` comes from Terraform (`BUCKET_NAME`, `ROCKTALK_IN_AWS=1`, the cache folder, `DB_HOST`); `/rocktalk-batch/connection-string` is the database. S3 is read with the instance role.
+- **The database, over the VPC peering.** Each box gets a new public address, used only for downloads (PyPI, apt), so the Crunchy Bridge firewall can't list it. The runner reaches Postgres privately instead, through the default VPC's peering with Crunchy Bridge, which the firewall allows as 172.31.0.0/16:
+  - `run-job.sh` puts `DB_HOST` in place of the connection string's host. That's Crunchy's internal name for the cluster, the public `p.` host with `i.` instead, which Terraform derives from `db_host`.
+  - `/rocktalk-batch/connection-string` itself keeps the public host, because `rocktalk/pull_env.py` writes every workstation's `.env` from it.
+  - A checkout from before this change has a `run-job.sh` that would connect to the public host from an address the firewall doesn't allow. `submit` refuses such a checkout; merge main into it.
 - **What stays.**
-  - `review/` is one folder on the runner that every job shares, so `extract_pdf_dmu.py --all` resumes from its run log. `fetch` brings a job's new `review/` files back.
-  - The S3 cache (40 GB) keeps archives from one job to the next.
-  - Job folders are deleted after 7 days.
+  - `review/` is one folder that every job shares, so `extract_pdf_dmu.py --all` resumes from its run log. Between boxes it lives in `s3://$BUCKET_NAME/batch/state/review/`. A box copies it down at boot, before any job starts, and back up after each job and as it shuts down. Nothing there is ever deleted. `fetch` brings a job's new `review/` files back.
+  - Nothing else outlives a box. The S3 cache (40 GB) keeps archives from one job to the next on the same box; a new box reads them again, which costs nothing in us-east-1.
+- **Every box is new.** Each one runs the current first-boot script (`terraform/batch_user_data.sh`) and Canonical's current Ubuntu 24.04 image, looked up at launch. An edit to either reaches the next box after `terraform apply`; no box needs fixing by hand.
 - **Scoping.** The runner works on the same live database as every session. Scope runs with `--publisher`, `--dataset-id` and `--shard` as you would locally.
+- **Two boxes.** Two submits at the same moment can each launch a box. Each runs its own job and terminates when idle. Later submits use the oldest running one. Both write `review/` to S3, and the later copy of a file wins.
 - **LLM passes** (`--llm-backend claude-code`) need the workstation's Claude Code login. Run the rules-only pass on the runner, `fetch` its run log, then run the LLM locally with `--llm auto --run-log review/batch/<id>/review/pdf_dmu_runs.jsonl`. Only the datasets that still need it are read, through the cache.
-- **Cost.** The `m7g.4xlarge` (16 vCPU, 64 GB) costs about $0.65 an hour while it runs. Stopped, the 100 GB disk and the Elastic IP cost about $11.65 a month. It carries the project tag, so it counts in the budget.
+- **Cost.** Nothing while idle: no instance, disk or address exists between batches. While a box is up, about $0.67 an hour: $0.65 for the `m7g.4xlarge` (16 vCPU, 64 GB), and about $0.01 for its 100 GB disk and $0.005 for its public IPv4 address, both of which go when the box does. Boxes, disks and network interfaces carry the project tag (the template's `tag_specifications`), so they count in the budget.
 
 One-time setup, from the main checkout's Terraform state. Creating the role
-needs the admin profile.
+and the launch policy needs the admin profile.
 
-1. Run `terraform -chdir=terraform apply -var aws_profile=admin`. It adds the instance, its role, security group and Elastic IP, and `/rocktalk-batch/settings`. The first boot takes about a minute; it installs tesseract, tippecanoe, GDAL, AWS CLI v2, uv and Python 3.13. The aws CLI comes from AWS's own package, not the snap, because snaps refuse users whose home is outside `/home`.
-2. Allow `terraform -chdir=terraform output -raw batch_public_ip` (/32) in the Crunchy Bridge firewall, as for the API box.
-3. Store the pipeline's connection string (`rocktalk_pipeline`'s; see [Database roles](#2-database-roles)) where the runner reads it, without it appearing on a command line:
+1. Add the IAM users who run `batch_run.py` to `batch_launch_users` in `terraform.tfvars`, e.g. `["KourePowerUser"]`. Launching passes the runner's role to EC2 (`iam:PassRole`), which PowerUserAccess doesn't allow; these users get the `rocktalk-batch-launch` policy for it.
+2. Run `terraform -chdir=terraform apply -var aws_profile=admin`. It adds the launch template, the runner's role and security group, the launch policy, and `/rocktalk-batch/settings`. A box's first boot takes a few minutes; it installs tesseract, tippecanoe, GDAL, AWS CLI v2, uv and Python 3.13. The aws CLI comes from AWS's own package, not the snap, because snaps refuse users whose home is outside `/home`.
+3. Store the pipeline's connection string (`rocktalk_pipeline`'s; see [Database roles](#2-database-roles)), with its public host, where the runner reads it, without it appearing on a command line:
 
    ```sh
    (umask 077; sed -n 's/^CONNECTION_STRING=//p' .env | tr -d '\n' > /tmp/rocktalk-cs)
@@ -472,9 +481,17 @@ needs the admin profile.
    ```
 
    Terraform doesn't manage this parameter. If it managed a SecureString, it would copy the value into the local state on every refresh.
-4. Check it: `uv run python rocktalk/batch_run.py submit --name check -- python rocktalk/batch_run.py check`. On the runner, `check` reports `ROCKTALK_IN_AWS`, the tools (tippecanoe, tesseract, ogr2ogr, ocrmypdf, aws), a database query, and an S3 read through the cache that charges nothing to the egress ledger. It exits 1 if any of them fails.
+4. Check it: `uv run python rocktalk/batch_run.py submit --name check -- python rocktalk/batch_run.py check`. On the runner, `check` reports `ROCKTALK_IN_AWS`, the tools (tippecanoe, tesseract, ogr2ogr, ocrmypdf, aws), a database query with the address it came from (`over the VPC peering` for a 172.31.x address), and an S3 read through the cache that charges nothing to the egress ledger. It exits 1 if any of them fails.
 
-Set up on 2026-11-20: instance `i-03662448ab0b6424f`, Elastic IP 54.87.154.3, allowed in the Crunchy Bridge firewall.
+History. The runner was set up on 2026-11-20 as a standing instance
+(`i-03662448ab0b6424f`), stopped while idle, with Elastic IP 54.87.154.3 in
+the Crunchy Bridge firewall. Stopped, it still billed $11.65 a month: $8 for
+its 100 GB disk and $3.65 for the address. Measured on 2026-11-22 (#195): in
+its first two days it had run for about an hour, for three test jobs. Its
+disk held 4.0 GB (the OS and tools about 3 GB, job folders 1.1 GB), its S3
+cache 80 KB, and `review/` nothing. The same day it reached Postgres over the
+peering from 172.31.42.13 through the `i.` host, with TLS. That made the
+address unnecessary, so the runner became a launch template.
 
 ## Measured
 
