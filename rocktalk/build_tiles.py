@@ -86,6 +86,7 @@ from sqlalchemy import bindparam, create_engine, text
 
 import s3_cache
 import unit_codes
+from api.catalog import scale_denominator
 from api.features import STRIP_CHARS, json_path
 from api.search import FeatureCode, code_units
 
@@ -114,23 +115,6 @@ POLYGON_TYPES = ("POLYGON", "MULTIPOLYGON")
 
 
 # --------------------------------------------------------------- scales, zooms
-
-def scale_denominator(map_scale: str | None, title: str | None = None) -> int | None:
-    """``1:24,000`` or ``24000`` -> 24000. Falls back to a scale in the
-    title ("Surface geology, 1:100,000--GIS data"). None if neither has one."""
-    for s in (map_scale, title):
-        m = re.search(r"1\s*:\s*(\d[\d,]*)", s or "")
-        if m:
-            n = int(m.group(1).replace(",", ""))
-            if 1_000 <= n <= 50_000_000:
-                return n
-    m = re.fullmatch(r"\s*(\d[\d,]*)\s*", map_scale or "")
-    if m:
-        n = int(m.group(1).replace(",", ""))
-        if 1_000 <= n <= 50_000_000:
-            return n
-    return None
-
 
 def minzoom_for_scale(denominator: int | None, max_zoom: int = MAX_ZOOM) -> int:
     """The first zoom a map at this scale is drawn at: ZOOMS_BEFORE_NATIVE
