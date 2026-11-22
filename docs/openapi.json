@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "RockTalk",
-    "description": "Geologic map data from the USGS National Geologic Map Database and state\ngeological surveys: what the maps in a bounding box hold, the features at a\npoint, and full-text search over map unit descriptions.\n\nCoordinates are EPSG:4326 longitude/latitude in degrees, and geometries are\nGeoJSON. Every endpoint except `/healthz` needs an API key in the\n`X-API-Key` header.\n\nThe polygons themselves are served as vector tiles: a PMTiles archive at\n`/tiles/features.pmtiles`, read with HTTP range requests (and the same API\nkey). Its `geology` layer has every polygon with `dataset_id`, `unit_code`,\n`classification`, `geomaterial_key` (GeMS GeoMaterial hierarchy key),\n`age_min_ma` and `age_max_ma`; its `datasets` layer has each map's outline.\n",
+    "description": "Geologic map data from the USGS National Geologic Map Database and state\ngeological surveys: what the maps in a bounding box hold, the features at a\npoint, and full-text search over map unit descriptions.\n\nCoordinates are EPSG:4326 longitude/latitude in degrees, and geometries are\nGeoJSON. Every endpoint except `/healthz` needs an API key in the\n`X-API-Key` header.\n\nThe polygons themselves are served as vector tiles: a PMTiles archive at\n`/tiles/features.pmtiles`, read with HTTP range requests (and the same API\nkey). Its `geology` layer has every polygon with `dataset_id`, `unit_code`,\n`classification`, `geomaterial_key` (GeMS GeoMaterial hierarchy key),\n`age_min_ma` and `age_max_ma`; its `datasets` layer has each map's outline.\nWhere the tiles need a login, call `POST /session/tiles` first: it sets the\nsigned cookies the range requests need.\n",
     "version": "0.1.0"
   },
   "paths": {
@@ -805,6 +805,46 @@
             }
           }
         }
+      }
+    },
+    "/session/tiles": {
+      "post": {
+        "tags": [
+          "tiles"
+        ],
+        "summary": "Cookies for the map tiles",
+        "description": "Where the map tiles need a login, CloudFront answers 403 to any tile\nrequest without three signed cookies: `CloudFront-Policy`,\n`CloudFront-Signature` and `CloudFront-Key-Pair-Id`. This sets them, for\npath `/tiles/` on this domain, so a browser sends them with the map's\nrange requests by itself. Other clients can send the `cookies` from the\nresponse in a `Cookie` header.\n\nThe cookies can't be revoked: they work until `expires_at`, a few hours\naway. Call again before then.\n\nA 204 means the tiles need no cookies here: they are public, or the API\nserves them with your key.",
+        "operationId": "tile_session",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TileSession"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "The tiles need no cookies here"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ]
       }
     },
     "/healthz": {
@@ -1702,6 +1742,37 @@
         "title": "ReportUnit",
         "description": "One unit code among a dataset's features in the bbox."
       },
+      "TileSession": {
+        "properties": {
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At",
+            "description": "When the cookies stop working. Ask for new ones before then"
+          },
+          "resource": {
+            "type": "string",
+            "title": "Resource",
+            "description": "The URLs they open, as a CloudFront policy resource: `*` matches anything"
+          },
+          "cookies": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Cookies",
+            "description": "The cookies, by name, for clients that send a `Cookie` header themselves"
+          }
+        },
+        "type": "object",
+        "required": [
+          "expires_at",
+          "resource",
+          "cookies"
+        ],
+        "title": "TileSession",
+        "description": "The signed cookies the response sets for the map tiles (#184)."
+      },
       "Unit": {
         "properties": {
           "id": {
@@ -2186,6 +2257,10 @@
     {
       "name": "coverage",
       "description": "How well feature unit codes join to map units (#7)"
+    },
+    {
+      "name": "tiles",
+      "description": "Access to the map's vector tiles"
     },
     {
       "name": "health"

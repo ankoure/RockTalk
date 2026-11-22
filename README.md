@@ -208,6 +208,7 @@ backend with `--llm-backend`:
 | `GET /coverage` | Unit-code join coverage per dataset. Served only with `ENABLE_COVERAGE_ENDPOINT=1` |
 | `GET /map` | MapLibre page: draw a box, see the report |
 | `GET /tiles/features.pmtiles` | The map's vector tiles, answered as HTTP range requests (built by `build_tiles.py`) |
+| `POST /session/tiles` | Where the tiles need a login, the signed CloudFront cookies that tile requests need (docs/deploy.md, "Tiles behind a login"); otherwise 204 |
 | `GET /healthz`, `/docs`, `/redoc`, `/openapi.json` | Health check and the OpenAPI spec |
 
 Data endpoints need a key in the `X-API-Key` header. To run the API locally:
