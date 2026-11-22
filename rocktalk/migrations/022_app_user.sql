@@ -4,8 +4,9 @@
 --
 -- The API checks a login token (rocktalk/api/auth.py) and, on the user's
 -- first request, gives them a row here, keyed by the token's issuer and
--- subject: the provider's own id for the user, which never changes. Plan
--- fields come with #189.
+-- subject: the provider's own id for the user, which never changes.
+-- Per-user limit overrides come with #189; there are no plans, since
+-- RockTalk is free and sponsor-funded (#181).
 --
 -- The API's rocktalk_api role is read-only by default (deploy/api_role.sql).
 -- It gets INSERT on app_user alone, and opens a read-write transaction to use it.
