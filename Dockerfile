@@ -18,9 +18,11 @@ ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
 RUN useradd --create-home --uid 1000 app
 WORKDIR /app
 
+# Only the API's dependencies (pyproject.toml's `api` group), not the
+# pipeline's: the venv is 186 MB instead of 1 GB.
 COPY pyproject.toml uv.lock .python-version ./
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-install-project
+    uv sync --frozen --only-group api
 
 # Install DuckDB's extensions now, into the app user's ~/.duckdb, so startup's
 # INSTALL statements are no-ops and the API needn't reach extensions.duckdb.org.
