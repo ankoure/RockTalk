@@ -13,6 +13,7 @@ pages are open, and they serve no data.
 | Postgres | Crunchy Bridge, AWS us-east-1. The API connects as the read-only `rocktalk_api` role (`deploy/api_role.sql`); Terraform generates its password |
 | Feature parquets | The S3 bucket, us-east-1. The API reads it with the instance's IAM role |
 | Map tiles | `tiles/features.pmtiles` in the same bucket, built by `rocktalk/build_tiles.py` on a workstation (see [Map tiles](#map-tiles)) |
+| Report jobs | The `worker` container beside the API runs `POST /reports` jobs and writes their results to `reports/` in the bucket (see [Report jobs](#report-jobs)) |
 | Batch runner | `terraform/batch_runner.tf`: an instance in us-east-1, stopped while idle, for corpus-wide pipeline passes; `rocktalk/batch_run.py` runs jobs on it (see [Batch runner](#batch-runner)) |
 | Cost alerts | `terraform/cost_monitoring.tf`: a monthly budget and anomaly detection on spend tagged `project=rocktalk`, emailed through SNS; `rocktalk/cost_report.py` to look (see [Costs](#costs)) |
 
@@ -43,7 +44,11 @@ The API reads the same `.env` as the scripts (`.env.example`), plus these:
 |---|---|---|
 | `DUCKDB_MEMORY_LIMIT` | 80% of RAM | Terraform sets `1GB` (`duckdb_memory_limit`) |
 | `REPORT_MAX_AREA_KM2` | `1000` | Largest bbox `/report?geometry=true` accepts. `0` turns the cap off |
-| `REPORT_SUMMARY_MAX_AREA_KM2` | `250000` | Largest bbox `/report` accepts without geometry (counts and unit codes only). `0` turns the cap off |
+| `REPORT_SYNC_MAX_FILES` | `75` | Most candidate parquets (datasets whose extent overlaps the box) `/report` answers inline for. Bigger boxes get a 400 that points to `POST /reports`. `0` turns the limit off. See [Report jobs](#report-jobs) |
+| `REPORT_REUSE_HOURS` | `24` | How long a done report's result is handed to an identical new one instead of running it again. `0` turns reuse off |
+| `REPORT_URL_EXPIRES_S` | `900` | Lifetime of a done report's presigned download link |
+| `REPORT_JOB_STALE_S` | `120` | A running job whose heartbeat is older than this is queued again, or failed after `REPORT_JOB_MAX_ATTEMPTS` (`2`) |
+| `WORKER_MEM_LIMIT` | `2g` | The worker container's memory cap (compose). Over it, Docker kills the worker, and its job is retried, then failed |
 | `TILES_KEY` | `tiles/features.pmtiles` | The PMTiles archive in the bucket that `/tiles/features.pmtiles` serves |
 | `TILES_PATH` | (unset) | Serve a local archive instead, for development |
 | `FEATURES_BASE_URL` | `s3://$BUCKET_NAME` | Read the feature parquets from elsewhere, e.g. a local directory laid out like the bucket, for development |
@@ -101,7 +106,9 @@ ALTER ROLE rocktalk_api PASSWORD :'pw';
 SQL
 ```
 
-The role is read-only (`default_transaction_read_only`, SELECT grants only).
+The role is read-only (`default_transaction_read_only`, SELECT grants), with
+one exception: it inserts and updates `report` rows for report jobs
+(migration 024), in transactions it opens with `SET TRANSACTION READ WRITE`.
 It cancels any query that runs past 30 s, and it can read tables that later
 migrations create, whether `postgres` or `rocktalk_pipeline` runs them.
 The password goes to psql as a variable and is never printed.
@@ -154,7 +161,7 @@ the API turns it down, and keeps it in that browser.
 ## Day to day
 
 - **Deploying:** merge to `main`. The workflow runs when something in the image or the deploy files changes (see its `paths`). To deploy by hand, run `gh workflow run deploy-api.yml`.
-- **Shell on the box:** `aws ssm start-session --target "$(terraform -chdir=terraform output -raw instance_id)"`. This needs the Session Manager plugin for the AWS CLI. For logs: `cd /opt/rocktalk && sudo docker compose logs -f api`.
+- **Shell on the box:** `aws ssm start-session --target "$(terraform -chdir=terraform output -raw instance_id)"`. This needs the Session Manager plugin for the AWS CLI. For logs: `cd /opt/rocktalk && sudo docker compose logs -f api` (or `worker`).
 - **Rolling back:** revert on `main`, or redeploy an older image from a session. ECR keeps the 20 newest:
   ```sh
   sudo bash /opt/rocktalk/deploy/deploy.sh us-east-1 /rocktalk-api <ecr_repository_url>:<short sha>
@@ -223,6 +230,82 @@ uv run python rocktalk/api_keys.py revoke rt_AbC123  # prefix from `list`, or th
 - The `/map` page keeps its key in the browser's localStorage. The "API key" button replaces the key, and saving an empty field forgets it.
 - Interactive docs are at `/docs`. Use "Authorize" there to send a key.
 - The OpenAPI spec is at `/openapi.json`. The repo keeps a copy in `docs/openapi.json` for client generation; regenerate it with `uv run python -m rocktalk.api.openapi` when an endpoint changes.
+
+## Report jobs
+
+`/report` answers inline only for boxes that at most `REPORT_SYNC_MAX_FILES`
+(75) datasets' parquets overlap. A bigger box gets a 400 that points to the
+job endpoints (#185), which take the same parameters as JSON:
+
+```sh
+curl -s -H "X-API-Key: $KEY" -H 'Content-Type: application/json' \
+  -d '{"minx": -114.05, "miny": 37.0, "maxx": -109.04, "maxy": 42.0}' \
+  https://rocktalk.gtfscast.com/reports                   # 202 {"id": ..., "status": "queued", ...}
+curl -s -H "X-API-Key: $KEY" https://rocktalk.gtfscast.com/reports/<id>    # poll until done or failed
+curl -s --compressed -o utah.json '<download_url>'        # presigned; no key
+```
+
+`GET /reports` lists the key's reports, newest first. A report belongs to the
+key that submitted it, and another key gets a 404 for it.
+
+- **The worker** is the `worker` service in `compose.yaml`: the API image
+  running `python -m rocktalk.api.worker`, with the API's `.env` and
+  database role. It runs one job at a time:
+  1. It claims the oldest queued `report` row with `FOR UPDATE SKIP LOCKED`.
+  2. It runs `/report`'s own code (`main.build_report`).
+  3. It writes the JSON, gzipped, to `s3://$BUCKET_NAME/reports/<id>/result.json.gz`.
+  4. It marks the row done or failed, with files read, features counted and
+     peak memory.
+
+  Logs: `sudo docker compose logs -f worker`.
+- **Identical reports:** resubmitting a report the same key has queued or
+  running returns that job. A done report, from any key, is reused for
+  `REPORT_REUSE_HOURS` (24): the new row points at the same file. Until
+  data releases exist (#192), that window is what stops a reused result
+  from going stale as the pipeline changes the data. A failed report runs
+  again.
+- **Crashes and deploys:** the worker updates its job's heartbeat every 30 s.
+  - A deploy's SIGTERM puts the running job back in the queue, without
+    counting the attempt.
+  - If the worker is killed (over `WORKER_MEM_LIMIT`, say), its job goes
+    quiet. After `REPORT_JOB_STALE_S` (120 s), the next sweep queues it
+    again. After two attempts, it fails, with an error that suggests memory.
+- **Results are kept.** There is no lifecycle rule on `reports/` (the bucket
+  had none on 2026-11-22). A report is something its owner downloads again,
+  and a summary is a few KB gzipped. Results with geometry are bigger: the
+  914 km² Boston box is 71 MB of JSON. They're capped at
+  `REPORT_MAX_AREA_KM2` like `/report`'s, because the worker builds the same
+  feature list in memory. Revisit with quotas (#189) and exports (#187).
+  The bucket isn't in Terraform, and `aws s3api
+  put-bucket-lifecycle-configuration` replaces a bucket's whole lifecycle
+  configuration, so add any rule there with care.
+- **Download links** are presigned with the instance role and last
+  `REPORT_URL_EXPIRES_S` (15 min), or less if the role's credentials expire
+  first. `GET /reports/{id}` signs a fresh one each time. The file is served
+  with `Content-Encoding: gzip`: browsers and HTTP libraries unpack it, and
+  `curl` needs `--compressed`.
+- **Permissions:** the instance role reads and writes `reports/*`
+  (`ReportResults` in `terraform/iam.tf`); `rocktalk_api` inserts and
+  updates `report` (migration 024).
+- **The threshold** comes from timing `/report` against the candidate count
+  with `rocktalk/bench_report.py` (numbers under [Measured](#measured)).
+  It's about 0.1 s per parquet on the box, so 75 keeps p90 under 10 s.
+  Re-run it after a big load, or when the API moves (#186, #193), and set
+  `REPORT_SYNC_MAX_FILES` through `extra_api_env`.
+- **The map page** still only calls `/report`, so for a box over the
+  threshold it shows the 400's message. Submitting jobs from the page would
+  need CORS on the bucket for the presigned download; that belongs with the
+  web app (#191).
+
+To turn it on for the first time:
+1. Apply `rocktalk/migrations/024_report.sql` as `rocktalk_pipeline`. It
+   also grants `rocktalk_api` its writes.
+2. Run `terraform -chdir=terraform apply -var aws_profile=admin`, which adds
+   `ReportResults` to the instance role.
+3. Deploy. `docker compose up --wait` now waits for the worker's health
+   check too.
+
+Until step 2 is done, jobs fail with an S3 AccessDenied error.
 
 ## Costs
 
@@ -423,6 +506,24 @@ Cold times are mostly S3 reads over the home link; on the box they're
 in-region. The deployed API (before #101) answered the Boston box in 2.8 s
 on the sorted files, against 6.0 s before, since its reads got smaller too.
 
+`/report` time against the number of candidate parquets (#185), measured on
+2026-11-22 against the deployed API with `rocktalk/bench_report.py` (55
+boxes from 0.05° to 5°, centred on ingested datasets, one request each, in
+order of size; 1,518 ingested datasets):
+
+| Candidate parquets | Boxes | Median | p90 | Max |
+|---|---|---|---|---|
+| 3–10 | 26 | 0.6 s | 1.0 s | 1.1 s |
+| 12–28 | 14 | 2.1 s | 3.4 s | 3.7 s |
+| 35–50 | 3 | 3.7 s | 5.0 s | 5.0 s |
+| 51–75 | 7 | 7.0 s | 8.6 s | 9.7 s |
+| 81–162 | 5 | 10.2 s | 11.7 s | 16.0 s |
+
+Time grows with the count, at about 0.1 s per parquet, while area alone
+says little: a 165,000 km² box over 162 parquets took 7.4 s, and one over
+143 took 16 s. That's why `/report` routes on the count
+(`REPORT_SYNC_MAX_FILES` = 75), not on area.
+
 `/units`'s query on its own, in Postgres, is what #11's acceptance (p95 under
 500 ms on the full corpus) is about. `uv run python
 rocktalk/bench_unit_search.py` times it on a fixed set of searches with
@@ -441,4 +542,5 @@ QEMU build.
 - **Per-key usage.** The access log doesn't record which key made a request, and keys have no quotas.
 - **Rate limiting.** Stock Caddy has none (it needs the `caddy-ratelimit` plugin and a custom build), so the bbox cap is the only guard on load.
 - **Faster builds.** The arm64 image builds under QEMU on an x86 runner, as rail-archiver's does; an arm64 runner would be faster.
+- **Report jobs from the map.** The `/map` page doesn't submit or list report jobs; a box over `REPORT_SYNC_MAX_FILES` maps shows `/report`'s 400 (see [Report jobs](#report-jobs)).
 - **Tile builds are manual.** Nothing rebuilds `features.pmtiles` after an ingest batch or a harmonize run; run `rocktalk/build_tiles.py --upload` by hand.

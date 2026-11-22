@@ -234,7 +234,7 @@ A dry run (local copies, read-only, `--no-ocr`, `map_unit_best` ordered as in mi
 - [ ] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/019_map_unit_doc_text.sql` (`doc_text` description source for Word units documents, #29; fresh DBs get it from `schema.sql`). Then run `csd_units.py --all` as in `docs/sources/nebraska_csd.md`.
 - [ ] `uv run python rocktalk/api_keys.py create "laptop"` for an API key (printed once). Every data endpoint wants it in the `X-API-Key` header
 - [ ] `uv run uvicorn rocktalk.api.main:app --reload` (from the repo root)
-- [ ] `curl -H "X-API-Key: $KEY" 'http://localhost:8000/report?minx=-111.95&miny=33.40&maxx=-111.85&maxy=33.49'` — expect non-empty datasets over Phoenix, with feature counts and unit codes but no geometry. Boxes over `REPORT_SUMMARY_MAX_AREA_KM2` (250,000 km²) get a 400; with `&geometry=true` the features come back too, and the cap is `REPORT_MAX_AREA_KM2` (1,000 km²)
+- [ ] `curl -H "X-API-Key: $KEY" 'http://localhost:8000/report?minx=-111.95&miny=33.40&maxx=-111.85&maxy=33.49'` — expect non-empty datasets over Phoenix, with feature counts and unit codes but no geometry. Boxes over more than `REPORT_SYNC_MAX_FILES` maps (75) get a 400 that points to `POST /reports` (#185); with `&geometry=true` the features come back too, and the cap is `REPORT_MAX_AREA_KM2` (1,000 km²)
 - [ ] Open `/map`, enter the key when it asks: geology draws from the tiles (below). Draw a bbox and confirm the datasets list renders and its maps stand out; click a polygon for its unit and attributes
 
 ### Map tiles and sorted parquets (#101)
@@ -289,4 +289,4 @@ Answers to #101's open questions:
 - **Thin test suite.** Only the link resolvers are covered (`uv run pytest`, offline). Add coverage for the rest once shapes stabilize.
 - **No CI.** Fine for now; revisit before more than one person is committing.
 - **No per-key usage tracking or quotas.** API keys (`rocktalk/api_keys.py`, `docs/deploy.md`) gate every data endpoint, but nothing records which key made a request.
-- **No rate limiting / caching on `/report`.** Without geometry it answers state-sized boxes with counts (25 KB over Massachusetts). With `geometry=true` it rejects boxes over `REPORT_MAX_AREA_KM2` (1,000 km² by default), but a box under that cap over dense data can still be 70 MB.
+- **No rate limiting / caching on `/report`.** Without geometry it answers boxes over up to 75 maps inline (`REPORT_SYNC_MAX_FILES`) and sends bigger ones to report jobs (`POST /reports`, #185), which reuse an identical report's result for 24 h. With `geometry=true` it rejects boxes over `REPORT_MAX_AREA_KM2` (1,000 km² by default), but a box under that cap over dense data can still be 70 MB.

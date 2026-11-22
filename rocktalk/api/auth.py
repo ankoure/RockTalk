@@ -6,6 +6,9 @@ lists and revokes them, and prints a new key once, when it creates it.
 A key is 32 random bytes, so a fast hash is enough to store it: unlike a
 password, there is nothing to guess.
 
+A request's :class:`Principal` (``request.state.principal``) says which key
+sent it; its key owns the report jobs it submits (rocktalk/api/reports.py).
+
 Every data endpoint depends on :func:`require_api_key`. ``main.py`` refuses
 to start if a route outside its public list lacks it
 (:func:`unprotected_routes`).
@@ -19,6 +22,7 @@ import hashlib
 import secrets
 import time
 from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
 from typing import Any
 
 from fastapi import HTTPException, Request, Security
@@ -33,7 +37,16 @@ KEY_PREFIX = "rt_"
 SHOWN_PREFIX_LEN = len(KEY_PREFIX) + 6
 CACHE_TTL_S = 60.0
 
-LOOKUP_SQL = "SELECT name FROM api_key WHERE key_hash = :key_hash AND revoked_at IS NULL"
+LOOKUP_SQL = ("SELECT id::text AS api_key_id, name AS api_key_name FROM api_key "
+              "WHERE key_hash = :key_hash AND revoked_at IS NULL")
+
+
+@dataclass(frozen=True)
+class Principal:
+    """Who a request is from: an active API key. (#188 adds users.)"""
+
+    api_key_id: str | None = None     # api_key.id
+    api_key_name: str | None = None
 
 
 def new_key() -> str:
@@ -45,29 +58,33 @@ def hash_key(key: str) -> str:
 
 
 class ApiKeys:
-    """Checks keys with ``lookup`` (key hash -> key name, or None), caching
+    """Checks keys with ``lookup`` (key hash -> Principal, or None), caching
     each answer for ``ttl`` seconds so most requests skip the database. A
     revoked key keeps working until its cached answer expires."""
 
-    def __init__(self, lookup: Callable[[str], str | None], ttl: float = CACHE_TTL_S,
+    def __init__(self, lookup: Callable[[str], Principal | None], ttl: float = CACHE_TTL_S,
                  max_entries: int = 10_000, clock: Callable[[], float] = time.monotonic):
         self._lookup = lookup
         self._ttl = ttl
         self._max_entries = max_entries
         self._clock = clock
-        self._cache: dict[str, tuple[str | None, float]] = {}
+        self._cache: dict[str, tuple[Principal | None, float]] = {}
 
-    def name_for(self, key: str) -> str | None:
+    def principal_for(self, key: str) -> Principal | None:
         key_hash = hash_key(key)
         now = self._clock()
         hit = self._cache.get(key_hash)
         if hit is not None and hit[1] > now:
             return hit[0]
-        name = self._lookup(key_hash)
+        principal = self._lookup(key_hash)
         if len(self._cache) >= self._max_entries:
             self._cache.clear()  # so a stream of bad keys can't grow it without bound
-        self._cache[key_hash] = (name, now + self._ttl)
-        return name
+        self._cache[key_hash] = (principal, now + self._ttl)
+        return principal
+
+    def name_for(self, key: str) -> str | None:
+        principal = self.principal_for(key)
+        return principal.api_key_name if principal else None
 
 
 api_key_header = APIKeyHeader(name=API_KEY_HEADER, auto_error=False,
@@ -76,14 +93,17 @@ api_key_header = APIKeyHeader(name=API_KEY_HEADER, auto_error=False,
 
 def require_api_key(request: Request, key: str | None = Security(api_key_header)) -> str:
     """FastAPI dependency: the key's name, or a 401. Checks the key with the
-    :class:`ApiKeys` in ``app.state.api_keys``."""
+    :class:`ApiKeys` in ``app.state.api_keys``, and leaves the key's
+    :class:`Principal` in ``request.state.principal`` and its name in
+    ``request.state.api_key_name``."""
     if not key:
         raise HTTPException(401, f"missing API key: send it in the {API_KEY_HEADER} header")
-    name = request.app.state.api_keys.name_for(key)
-    if name is None:
+    principal = request.app.state.api_keys.principal_for(key)
+    if principal is None:
         raise HTTPException(401, "invalid or revoked API key")
-    request.state.api_key_name = name
-    return name
+    request.state.principal = principal
+    request.state.api_key_name = principal.api_key_name
+    return principal.api_key_name
 
 
 def _api_routes(routes: Iterable) -> Iterator[tuple[str, Any]]:

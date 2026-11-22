@@ -202,7 +202,8 @@ backend with `--llm-backend`:
 
 | Endpoint | Returns |
 |---|---|
-| `GET /report?minx=&miny=&maxx=&maxy=` | Every dataset that intersects the bbox, with its features (unit label, attributes, geometry). Boxes larger than `REPORT_MAX_AREA_KM2` (1,000 km² by default) are rejected |
+| `GET /report?minx=&miny=&maxx=&maxy=` | Every dataset that intersects the bbox, with feature counts per unit code; `&geometry=true` adds the features themselves, for boxes up to `REPORT_MAX_AREA_KM2` (1,000 km²). Answered inline for boxes over at most `REPORT_SYNC_MAX_FILES` maps (75); bigger ones get a 400 that points to `POST /reports` |
+| `POST /reports`, `GET /reports/{id}`, `GET /reports` | Report jobs: the same report, run by the worker and downloaded from S3 through a presigned link (docs/deploy.md, "Report jobs") |
 | `GET /units?q=` | Full-text search over unit descriptions, filtered by bbox, GeoMaterial or source |
 | `GET /units/{id}/features` | One unit's polygons as GeoJSON |
 | `GET /coverage` | Unit-code join coverage per dataset. Served only with `ENABLE_COVERAGE_ENDPOINT=1` |
@@ -216,6 +217,7 @@ Data endpoints need a key in the `X-API-Key` header. To run the API locally:
 uv run python rocktalk/api_keys.py create "laptop"    # prints the key once
 uv run uvicorn rocktalk.api.main:app --reload
 curl -H "X-API-Key: $KEY" 'http://localhost:8000/report?minx=-111.95&miny=33.40&maxx=-111.85&maxy=33.49'
+uv run python -m rocktalk.api.worker    # runs POST /reports jobs; results go to s3://$BUCKET_NAME/reports/
 ```
 
 `api_keys.py list` and `api_keys.py revoke` manage existing keys. After

@@ -1,4 +1,4 @@
-# --- Instance role: SSM sessions/commands, parquets + tiles, ECR pulls, .env #
+# --- Instance role: SSM, parquets + tiles, report results, ECR pulls, .env -- #
 
 data "aws_iam_policy_document" "ec2_assume" {
   statement {
@@ -30,6 +30,14 @@ data "aws_iam_policy_document" "instance" {
       "arn:aws:s3:::${var.data_bucket}/features/*",
       "arn:aws:s3:::${var.data_bucket}/tiles/*",
     ]
+  }
+  statement {
+    sid = "ReportResults"
+    # The report worker writes results under reports/ (rocktalk/api/worker.py,
+    # #185), and the API signs download links for them: a presigned GET acts
+    # with the signer's permissions, so the role needs GetObject too.
+    actions   = ["s3:GetObject", "s3:PutObject"]
+    resources = ["arn:aws:s3:::${var.data_bucket}/reports/*"]
   }
   statement {
     sid       = "EcrSignIn"

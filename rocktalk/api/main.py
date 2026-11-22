@@ -5,14 +5,20 @@ rocktalk/build_tiles.py, #101); these endpoints answer questions about them.
 
 GET /report?minx=&miny=&maxx=&maxy=&classification=&geometry=
     -> { bbox, datasets: [ { id, title, ..., feature_count_in_bbox, units: [...] } ] }
-    Counts and unit codes, no geometry, unless geometry=true (then a much
-    smaller area cap applies).
+    Counts and unit codes, no geometry, unless geometry=true (then an area
+    cap applies). Answered inline only for boxes over at most
+    REPORT_SYNC_MAX_FILES candidate parquets; bigger ones get a 400 that
+    points to POST /reports.
 
-Flow:
+Flow (build_report):
   1. Postgres filter on Dataset.bbox_* → candidate dataset rows + s3 keys
   2. DuckDB over the union of candidate parquets, ST_Intersects with the bbox
      (the parquets' bbox covering column lets it skip most row groups)
   3. Regroup by dataset, name the unit codes from map_unit, return JSON
+
+POST /reports, GET /reports/{id}, GET /reports -> report jobs
+    (rocktalk/api/reports.py): the same report, run by the worker
+    (rocktalk/api/worker.py, a separate process) and downloaded from S3.
 
 GET /features/at?lon=&lat=&dataset_id=&tolerance=
     -> the features under a clicked point, with attrs and their map unit
@@ -41,12 +47,15 @@ the models in rocktalk/api/models.py. A copy is committed at docs/openapi.json;
 regenerate it with `uv run python -m rocktalk.api.openapi` after changing an
 endpoint (tests/test_openapi.py fails until you do).
 
-Postgres and DuckDB are set up when the app starts (lifespan), not at import,
-so the app and its spec load without a database or credentials.
+Postgres and DuckDB are set up when the app starts (lifespan, through
+connected(), which the report worker uses too), not at import, so the app
+and its spec load without a database or credentials.
 
 Deployment settings (env, see docs/deploy.md): DUCKDB_MEMORY_LIMIT,
-REPORT_MAX_AREA_KM2, REPORT_SUMMARY_MAX_AREA_KM2, ENABLE_COVERAGE_ENDPOINT,
-TILES_KEY, TILES_PATH; FEATURES_BASE_URL for development.
+REPORT_MAX_AREA_KM2, REPORT_SYNC_MAX_FILES, REPORT_REUSE_HOURS,
+REPORT_URL_EXPIRES_S, REPORT_JOB_STALE_S, REPORT_JOB_MAX_ATTEMPTS,
+ENABLE_COVERAGE_ENDPOINT, TILES_KEY, TILES_PATH; FEATURES_BASE_URL for
+development.
 """
 
 from __future__ import annotations
@@ -55,8 +64,9 @@ import json
 import os
 import uuid
 from collections import defaultdict
-from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -70,7 +80,7 @@ from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine, create_engine, text
 
-from rocktalk.api.auth import LOOKUP_SQL, ApiKeys, require_api_key, unprotected_routes
+from rocktalk.api.auth import LOOKUP_SQL, ApiKeys, Principal, require_api_key, unprotected_routes
 from rocktalk.api.features import (
     CoveringCache, FeatureFile, build_features_at_sql, build_report_counts_sql,
     build_report_features_sql, build_unit_extent_sql, nearest_per_file, query_feature_files,
@@ -80,6 +90,10 @@ from rocktalk.api.models import (
     UnitExtent, UnitFeatureCollection, UnitSearchResults,
 )
 from rocktalk.api.queries import CATALOG_SQL, CLASSIFICATION_CLAUSE, COVERAGE_SQL, DATASET_CLAUSE
+from rocktalk.api.reports import (
+    ReportLimits, ReportStore, S3Results, s3_client, sync_limit_message,
+)
+from rocktalk.api.reports import router as reports_router
 from rocktalk.api.search import (
     FEATURE_CODES_SQL, MAX_LIMIT, UNIT_CODES_SQL, UNIT_DETAIL_COLUMNS, UNIT_INFO_SQL,
     UNIT_LOOKUP_SQL, FeatureCode, UnitSearch, bbox_area_km2, build_features_sql,
@@ -111,12 +125,25 @@ AWS_REGION = os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION") or "us-e
 DUCKDB_MEMORY_LIMIT = os.getenv("DUCKDB_MEMORY_LIMIT") or None
 # /report?geometry=true returns every polygon in the bbox as GeoJSON with no
 # limit. A 914 km² box over Boston is 8,095 polygons and 71 MB, and the
-# process peaked at 1.6 GB. 0 = no cap.
+# process peaked at 1.6 GB. Report jobs with geometry get the same cap: the
+# worker builds the same list. 0 = no cap.
 REPORT_MAX_AREA_KM2 = float(os.getenv("REPORT_MAX_AREA_KM2") or 1000)
-# Without geometry /report returns counts per unit code (#101), so the box
-# can be state-sized; what it costs is reading the parquets' row groups in
-# the box (see docs/deploy.md). 0 = no cap.
-REPORT_SUMMARY_MAX_AREA_KM2 = float(os.getenv("REPORT_SUMMARY_MAX_AREA_KM2") or 250_000)
+# /report answers inline only when at most this many datasets' parquets could
+# hold features in the box. It counts them with its catalog query, before
+# DuckDB starts, and answers a bigger box with a 400 that points to POST
+# /reports. Time grows with the count, about 0.1 s a parquet on the box; 75
+# kept p90 under 10 s (docs/deploy.md, rocktalk/bench_report.py). 0 = no limit.
+REPORT_SYNC_MAX_FILES = int(os.getenv("REPORT_SYNC_MAX_FILES") or 75)
+# A done report is reused for an identical one submitted within this many
+# hours of it finishing (rocktalk/api/reports.py). 0 = never.
+REPORT_REUSE_HOURS = float(os.getenv("REPORT_REUSE_HOURS") or 24)
+# How long a done report's presigned download link lasts.
+REPORT_URL_EXPIRES_S = int(os.getenv("REPORT_URL_EXPIRES_S") or 900)
+# The worker updates a running job's heartbeat every 30 s. A job without one
+# for this long is queued again, or failed once it has been tried
+# REPORT_JOB_MAX_ATTEMPTS times.
+REPORT_JOB_STALE_S = float(os.getenv("REPORT_JOB_STALE_S") or 120)
+REPORT_JOB_MAX_ATTEMPTS = int(os.getenv("REPORT_JOB_MAX_ATTEMPTS") or 2)
 # /features/at reads at most this many datasets' parquets.
 FEATURES_AT_MAX_DATASETS = 50
 # Where the feature parquets are read from, for development against a local
@@ -136,7 +163,7 @@ def _duckdb_connect() -> duckdb.DuckDBPyConnection:
     return con
 
 
-# All three set by lifespan() when the app starts.
+# Set by connected(): when the app starts (lifespan), or in the report worker.
 engine: Engine
 # The map's PMTiles archive (rocktalk/api/tiles.py): S3Tiles or FileTiles.
 tiles: Any
@@ -147,19 +174,42 @@ tiles: Any
 duck: duckdb.DuckDBPyConnection
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+@contextmanager
+def connected(with_tiles: bool = True) -> Iterator[None]:
+    """Postgres, DuckDB and, for the API, the tiles archive, in this
+    module's globals. The report worker (rocktalk/api/worker.py) runs
+    build_report inside it too."""
     global engine, duck, tiles
     if not (CONNECTION and BUCKET):
         raise RuntimeError("CONNECTION_STRING and BUCKET_NAME env vars are required")
     engine = create_engine(CONNECTION)
     duck = _duckdb_connect()
-    tiles = tiles_from_env(_s3_client, BUCKET)
+    if with_tiles:
+        tiles = tiles_from_env(_s3_client, BUCKET)
     try:
         yield
     finally:
         duck.close()
         engine.dispose()
+
+
+def report_store() -> ReportStore:
+    return ReportStore(engine, reuse_max_age=timedelta(hours=REPORT_REUSE_HOURS),
+                       stale_after=timedelta(seconds=REPORT_JOB_STALE_S),
+                       max_attempts=REPORT_JOB_MAX_ATTEMPTS)
+
+
+def report_results() -> S3Results:
+    session = boto3.Session(profile_name=AWS_PROFILE) if AWS_PROFILE else boto3.Session()
+    return S3Results(s3_client(session, AWS_REGION), BUCKET, url_expires_s=REPORT_URL_EXPIRES_S)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    with connected():
+        app.state.reports = report_store()
+        app.state.report_results = report_results()
+        yield
 
 
 def _s3_client():
@@ -187,9 +237,10 @@ def _feature_url(key: str) -> str:
     return f"{FEATURES_BASE_URL or f's3://{BUCKET}'}/{key}"
 
 
-def _lookup_key(key_hash: str) -> str | None:
+def _lookup_key(key_hash: str) -> Principal | None:
     with engine.connect() as conn:
-        return conn.execute(text(LOOKUP_SQL), {"key_hash": key_hash}).scalar()
+        r = conn.execute(text(LOOKUP_SQL), {"key_hash": key_hash}).mappings().first()
+    return Principal(**r) if r else None
 
 
 DESCRIPTION = """\
@@ -201,6 +252,11 @@ Coordinates are EPSG:4326 longitude/latitude in degrees, and geometries are
 GeoJSON. Every endpoint except `/healthz` needs an API key in the
 `X-API-Key` header.
 
+`/report` answers small boxes inline. A box over more maps than that,
+or a report you want to keep, goes to `POST /reports`: poll
+`GET /reports/{id}` until it's done, then download the result from its
+`download_url`, a short-lived link that needs no key.
+
 The polygons themselves are served as vector tiles: a PMTiles archive at
 `/tiles/features.pmtiles`, read with HTTP range requests (and the same API
 key). Its `geology` layer has every polygon with `dataset_id`, `unit_code`,
@@ -210,6 +266,8 @@ key). Its `geology` layer has every polygon with `dataset_id`, `unit_code`,
 
 TAGS = [
     {"name": "report", "description": "Map features in a bounding box"},
+    {"name": "reports", "description": "Report jobs: submit a report, poll it, download "
+                                       "the result"},
     {"name": "features", "description": "The features at a point"},
     {"name": "units", "description": "Search map unit descriptions, and fetch a unit's polygons"},
     {"name": "coverage", "description": "How well feature unit codes join to map units (#7)"},
@@ -232,6 +290,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.state.api_keys = ApiKeys(_lookup_key)
+app.state.report_limits = ReportLimits(geometry_max_area_km2=REPORT_MAX_AREA_KM2)
 
 # Every data endpoint goes on `api`, which requires an API key. Only these
 # paths may go without one; startup fails if any other route does.
@@ -314,7 +373,9 @@ def _attrs(attrs) -> dict:
     "/report", response_model=Report, response_model_exclude_unset=True, tags=["report"],
     summary="What the maps in a bounding box hold",
     responses={400: {"model": Error, "description":
-                     "Invalid bounding box, or one larger than the server's area cap"}},
+                     "Invalid bounding box; one larger than the area cap for geometry; or "
+                     "one over more maps than the server answers inline, which "
+                     "`POST /reports` takes instead"}},
 )
 def report(
     minx: float = Query(..., description="West edge, -180 to 180"),
@@ -326,26 +387,42 @@ def report(
     geometry: bool = Query(
         False, description="Also return every feature in the box with its attributes and "
                            "GeoJSON geometry. Responses can then run to tens of megabytes, "
-                           "so a much smaller area cap applies (1,000 km² by default)."),
+                           "so an area cap applies (1,000 km² by default)."),
 ):
     """Each ingested dataset with features intersecting the box: how many,
     and which unit codes they carry, with the map unit each code belongs to.
 
     The map draws the polygons from the vector tiles, so by default no
-    geometry is returned and the box can be state-sized (250,000 km² by
-    default). Above the server's cap for the request, the answer is a 400.
+    geometry is returned. The time this takes grows with the number of maps
+    whose extent overlaps the box, so it is answered inline only up to the
+    server's limit (75 maps by default). Above it the answer is a 400:
+    submit the same parameters to `POST /reports` instead.
     """
     _validate_bbox(minx, miny, maxx, maxy)
-    area = bbox_area_km2(minx, miny, maxx, maxy)
-    cap = REPORT_MAX_AREA_KM2 if geometry else REPORT_SUMMARY_MAX_AREA_KM2
-    if cap > 0 and area > cap:
-        hint = " with geometry=true" if geometry else ""
-        raise HTTPException(400, f"bbox covers {area:,.0f} km²; /report{hint} accepts up to "
-                                 f"{cap:,.0f} km². Draw a smaller box.")
+    if geometry and REPORT_MAX_AREA_KM2 > 0:
+        area = bbox_area_km2(minx, miny, maxx, maxy)
+        if area > REPORT_MAX_AREA_KM2:
+            raise HTTPException(400, f"bbox covers {area:,.0f} km²; /report with geometry=true "
+                                     f"accepts up to {REPORT_MAX_AREA_KM2:,.0f} km². "
+                                     f"Draw a smaller box.")
     box = (minx, miny, maxx, maxy)
-    out: dict[str, Any] = {"bbox": list(box), "geometry": geometry, "datasets": []}
-
     catalog = _catalog(box, classification=classification)
+    if REPORT_SYNC_MAX_FILES > 0 and len(catalog) > REPORT_SYNC_MAX_FILES:
+        raise HTTPException(400, sync_limit_message(len(catalog), REPORT_SYNC_MAX_FILES))
+    return build_report(box, classification, geometry, catalog=catalog)
+
+
+def build_report(box: tuple[float, float, float, float], classification: str | None = None,
+                 geometry: bool = False, stats: dict | None = None,
+                 catalog: list | None = None) -> dict:
+    """GET /report's answer for a valid box, which report jobs give too.
+    ``catalog``: the box's _catalog rows, if already fetched. ``stats``, if
+    given, gets files_read and features_in_bbox."""
+    out: dict[str, Any] = {"bbox": list(box), "geometry": geometry, "datasets": []}
+    if catalog is None:
+        catalog = _catalog(box, classification=classification)
+    if stats is not None:
+        stats.update(files_read=len(catalog), features_in_bbox=0)
     if not catalog:
         return out
     by_url = {_feature_url(r["s3_feature_key"]): r for r in catalog}
@@ -354,6 +431,8 @@ def report(
     counts: dict[str, dict[str | None, int]] = defaultdict(dict)
     for url, code, n in _query_files(files, lambda fs: build_report_counts_sql(fs, box)):
         counts[url][code] = counts[url].get(code, 0) + n
+    if stats is not None:
+        stats["features_in_bbox"] = sum(sum(c.values()) for c in counts.values())
     features: dict[str, list[dict]] = defaultdict(list)
     if geometry:
         hit = [f for f in files if counts.get(f.url)]
@@ -713,6 +792,8 @@ def map_tiles(range_header: str | None = Header(None, alias="Range")):
                     headers=response_headers(chunk))
 
 
+# Report jobs (rocktalk/api/reports.py), behind the same API key.
+api.include_router(reports_router)
 app.include_router(api)
 
 

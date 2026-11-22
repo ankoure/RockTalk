@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, FastAPI, Request, Security
 from fastapi.testclient import TestClient
 
 from api.auth import (
-    API_KEY_HEADER, KEY_PREFIX, SHOWN_PREFIX_LEN, ApiKeys, hash_key, new_key,
+    API_KEY_HEADER, KEY_PREFIX, SHOWN_PREFIX_LEN, ApiKeys, Principal, hash_key, new_key,
     require_api_key, unprotected_routes,
 )
 
@@ -25,15 +25,16 @@ class FakeClock:
 
 
 class FakeTable:
-    """Stands in for the api_key table: hash -> name, counting lookups."""
+    """Stands in for the api_key table: hash -> Principal (id `id-<name>`),
+    counting lookups."""
 
     def __init__(self, keys: dict[str, str]):
-        self.names = {hash_key(k): name for k, name in keys.items()}
+        self.callers = {hash_key(k): Principal(f"id-{name}", name) for k, name in keys.items()}
         self.lookups = 0
 
     def __call__(self, key_hash):
         self.lookups += 1
-        return self.names.get(key_hash)
+        return self.callers.get(key_hash)
 
 
 GOOD = new_key()
@@ -58,7 +59,7 @@ def test_hash_key_is_sha256_hex():
 def test_known_key_is_cached():
     table, clock = FakeTable({GOOD: "laptop"}), FakeClock()
     keys = ApiKeys(table, ttl=60, clock=clock)
-    assert keys.name_for(GOOD) == "laptop"
+    assert keys.principal_for(GOOD) == Principal(api_key_id="id-laptop", api_key_name="laptop")
     assert keys.name_for(GOOD) == "laptop"
     assert table.lookups == 1
 
@@ -75,7 +76,7 @@ def test_revocation_takes_effect_after_ttl():
     table, clock = FakeTable({GOOD: "laptop"}), FakeClock()
     keys = ApiKeys(table, ttl=60, clock=clock)
     assert keys.name_for(GOOD) == "laptop"
-    table.names.clear()                       # revoked
+    table.callers.clear()                     # revoked
     clock.t += 59
     assert keys.name_for(GOOD) == "laptop"    # still cached
     clock.t += 2
@@ -100,7 +101,8 @@ def _app(keys: dict[str, str]) -> FastAPI:
 
     @api.get("/data")
     def data(request: Request):
-        return {"key_name": request.state.api_key_name}
+        return {"key_name": request.state.api_key_name,
+                "key_id": request.state.principal.api_key_id}
 
     @app.get("/healthz")
     def healthz():
@@ -130,7 +132,7 @@ def test_wrong_key_is_401(client):
 def test_good_key_passes_and_names_itself(client):
     r = client.get("/data", headers={API_KEY_HEADER: GOOD})
     assert r.status_code == 200
-    assert r.json() == {"key_name": "laptop"}
+    assert r.json() == {"key_name": "laptop", "key_id": "id-laptop"}
 
 
 def test_key_in_query_string_is_not_accepted(client):

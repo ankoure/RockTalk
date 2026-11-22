@@ -1,6 +1,6 @@
 # Deployment of the bbox report API (docs/deploy.md): the API, which wants an
 # API key on every data endpoint, behind Caddy, which gets the TLS certificate
-# for SITE_ADDRESS.
+# for SITE_ADDRESS; and the worker that runs report jobs (POST /reports).
 #
 #   docker compose up -d --build
 #
@@ -17,6 +17,26 @@ services:
     # If the API outgrows this it is killed and restarted, rather than
     # starving Caddy and the host. Keep DUCKDB_MEMORY_LIMIT well under it.
     mem_limit: ${API_MEM_LIMIT:-3g}
+
+  # Runs report jobs one at a time (rocktalk/api/worker.py): the API's image,
+  # settings and database role. It serves nothing, so its health check is
+  # that its loop is still turning, not the API's /healthz.
+  worker:
+    build: .
+    image: ${API_IMAGE:-rocktalk-api}
+    command: ["python", "-m", "rocktalk.api.worker"]
+    env_file: .env
+    restart: unless-stopped
+    # Over this the job is killed with the worker; the job is retried once,
+    # then fails (REPORT_JOB_MAX_ATTEMPTS). DUCKDB_MEMORY_LIMIT applies here too.
+    mem_limit: ${WORKER_MEM_LIMIT:-2g}
+    # SIGTERM puts a running job back in the queue before exiting.
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, sys, time; sys.exit(time.time() - os.path.getmtime('/tmp/report-worker.alive') > 120)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
 
   caddy:
     image: caddy:2.10
