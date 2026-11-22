@@ -94,13 +94,14 @@ def test_release_endpoint():
     op = SPEC["paths"]["/api/release"]["get"]
     assert op["security"] == [{"HTTPBearer": []}, {"APIKeyHeader": []}]
     props = SPEC["components"]["schemas"]["DataRelease"]["properties"]
-    assert {"id", "snapshot_at", "current_since", "datasets", "map_units", "features"} <= set(props)
+    assert {"id", "snapshot_at", "current_since", "datasets", "map_units", "features",
+            "tiles_url"} <= set(props)
 
 
 def test_tiles_left_out():
     """Binary range responses: documented in the description, not as an operation."""
-    assert "/tiles/features.pmtiles" not in SPEC["paths"]
-    assert "/tiles/features.pmtiles" in SPEC["info"]["description"]
+    assert not [p for p in SPEC["paths"] if p.startswith("/tiles")]
+    assert "/tiles/<release>/features.pmtiles" in SPEC["info"]["description"]
 
 
 def test_map_page_and_coverage_left_out():
@@ -204,7 +205,9 @@ def test_unit_extent_pass_through_unchanged():
 def test_data_release_pass_through_unchanged():
     payload = {"id": "20261122-153000", "snapshot_at": "2026-11-22T15:30:00Z",
                "current_since": "2026-11-22T16:10:04.512000Z", "datasets": 1518,
-               "map_units": 70210, "features": 3080000}
+               "map_units": 70210, "features": 3080000,
+               "tiles_url": "/tiles/20261122-153000/features.pmtiles"}
     assert _roundtrip(DataRelease, payload) == payload
-    live = {k: None for k in payload}   # before any release is published
+    # Before any release is published: the pipeline's own tiles.
+    live = {k: None for k in payload} | {"tiles_url": "/tiles/features.pmtiles"}
     assert _roundtrip(DataRelease, live) == live

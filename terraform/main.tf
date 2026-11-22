@@ -1,7 +1,8 @@
-# AWS side of the RockTalk API deployment (docs/deploy.md): the EC2 box behind
-# Caddy, its Elastic IP and DNS record, the ECR repository the deploy-api
-# workflow pushes to, the instance and GitHub deploy roles, and the Parameter
-# Store entries the box builds its .env from.
+# AWS side of the RockTalk API deployment (docs/deploy.md): the CloudFront
+# distribution the site is served through (cdn.tf), the EC2 box behind Caddy
+# that it forwards the API to, the box's Elastic IP and DNS records, the ECR
+# repository the deploy-api workflow pushes to, the instance and GitHub deploy
+# roles, and the Parameter Store entries the box builds its .env from.
 #
 #   terraform -chdir=terraform init
 #   terraform -chdir=terraform apply -var aws_profile=admin
@@ -43,9 +44,10 @@ provider "aws" {
   }
 }
 
-# Route 53 health-check metrics, and CloudFront's (#183), exist only in
-# us-east-1, so alarms on them, and the SNS topic they notify, are created
-# there whatever var.region says (monitoring.tf).
+# CloudFront's certificate, its WAF web ACL and its pricing plan live in
+# us-east-1 whatever var.region is (cdn.tf). So do Route 53 health-check
+# metrics and CloudFront's, so alarms on them, and the SNS topic they notify,
+# are created there too (monitoring.tf).
 provider "aws" {
   alias   = "us_east_1"
   region  = "us-east-1"

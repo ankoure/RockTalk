@@ -164,8 +164,8 @@ export interface paths {
          *     The cookies can't be revoked: they work until `expires_at`, a few hours
          *     away. Call again before then.
          *
-         *     A 204 means the tiles need no cookies here: they are public, or the API
-         *     serves them with your key.
+         *     A 204 means the tiles need no cookies here: they are public, which is
+         *     the default.
          */
         post: operations["tile_session"];
         delete?: never;
@@ -186,6 +186,9 @@ export interface paths {
          * @description Every data endpoint answers from one published snapshot of the data,
          *     a release, and says which in its `release` field. The pipeline's work
          *     reaches the API only when a new release is published.
+         *
+         *     The map's tiles for the release are at `tiles_url`. Each release has its
+         *     own, so a map should read this first, and again to pick up a new release.
          */
         get: operations["data_release"];
         put?: never;
@@ -336,6 +339,12 @@ export interface components {
              * @description Polygons and other features in the release
              */
             features: number | null;
+            /**
+             * Tiles Url
+             * @description The release's map tiles: a PMTiles archive on this site, read with HTTP range requests and no credentials. Its path never changes, so it can be cached for as long as the release is served.
+             * @example /tiles/20261122-153000/features.pmtiles
+             */
+            tiles_url: string;
         };
         /**
          * DatasetInfo
