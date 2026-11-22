@@ -8,7 +8,9 @@ because Postgres is down.
 ``GET /readyz`` runs the checks here and answers 503 if any fails. Route 53's
 health check watches it (terraform/monitoring.tf), so an email goes out in
 the cases customers notice: the box, Caddy or the API container down,
-Postgres unreachable or refusing the API's login, or S3 unreadable.
+Postgres unreachable or refusing the API's login, the credential lookups
+failing (auth.READINESS_PROBES: a grant, or a migration not applied), or S3
+unreadable.
 
 Route 53 probes every 30 s from several regions, so a result is reused for
 ``ttl`` seconds: however many checkers ask, Postgres and S3 see one probe per
@@ -30,10 +32,6 @@ from concurrent.futures import Future, ThreadPoolExecutor, wait
 
 
 log = logging.getLogger(__name__)
-
-# The table every authenticated request reads first (auth.LOOKUP_SQL), so the
-# check fails on the same login, search_path or grant problems requests would.
-POSTGRES_CHECK_SQL = "SELECT 1 FROM api_key LIMIT 1"
 
 
 class Readiness:

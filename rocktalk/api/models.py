@@ -95,8 +95,8 @@ class Ready(BaseModel):
 
     ok: bool = Field(description="True when every check passed")
     checks: dict[str, bool] = Field(
-        description="Each check and whether it passed: `postgres` (log in and read the "
-                    "API's tables) and `s3` (read the data bucket)")
+        description="Each check and whether it passed: `postgres` (log in and run the "
+                    "credential lookups every request needs) and `s3` (read the data bucket)")
 
 
 class DatasetInfo(BaseModel):
