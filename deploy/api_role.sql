@@ -1,6 +1,11 @@
--- Read-only login role for the deployed API (docs/deploy.md). The API only
--- reads (dataset, map_unit, map_unit_best, unit_join_coverage, and api_key to
--- check keys); the scripts use rocktalk_pipeline (deploy/pipeline_role.sql).
+-- Login role for the deployed API (docs/deploy.md). The API reads: the
+-- current data release's schema (dataset, map_unit, map_unit_best,
+-- feature_unit_codes; #192), which publish_release.py grants it as it
+-- publishes, and from rocktalk data_release, api_key to check keys, and
+-- unit_join_coverage for /coverage. It writes one thing: a user's app_user
+-- row on their first request with a login token (#188). The scripts use
+-- rocktalk_pipeline
+-- (deploy/pipeline_role.sql).
 -- Run once, then give the role a password:
 --
 --   psql "$CONNECTION_STRING" -f deploy/api_role.sql
@@ -30,3 +35,13 @@ ALTER ROLE rocktalk_api SET search_path = rocktalk, public;
 GRANT USAGE ON SCHEMA rocktalk TO rocktalk_api;
 GRANT SELECT ON ALL TABLES IN SCHEMA rocktalk TO rocktalk_api;
 ALTER DEFAULT PRIVILEGES IN SCHEMA rocktalk GRANT SELECT ON TABLES TO rocktalk_api;
+
+-- New users (migration 022). The API opens a READ WRITE transaction for the
+-- insert; everything else it runs stays read-only.
+DO $$
+BEGIN
+    IF to_regclass('rocktalk.app_user') IS NOT NULL THEN
+        GRANT INSERT ON rocktalk.app_user TO rocktalk_api;
+    END IF;
+END
+$$;

@@ -1,0 +1,37 @@
+# syntax=docker/dockerfile:1
+# The report worker: a Lambda container image (rocktalk/api/lambda_worker.py,
+# #186). Build from the repo root, for arm64 as deployed:
+#   docker build -f Dockerfile.worker --platform linux/arm64 -t rocktalk-report-worker .
+# DuckDB and its spatial, httpfs and aws extensions come to about 264 MB, over
+# Lambda's 250 MB limit for zip packages, hence an image. docs/deploy.md,
+# "Report worker", has how to run it locally.
+
+FROM public.ecr.aws/lambda/python:3.13
+
+# Only the worker's dependencies (pyproject.toml's `worker` group), installed
+# where Lambda's runtime looks: ${LAMBDA_TASK_ROOT}, /var/task. uv (the
+# release uv.lock is written by) is mounted for this step only.
+COPY pyproject.toml uv.lock .python-version /tmp/build/
+RUN --mount=type=cache,target=/root/.cache/uv \
+    --mount=from=ghcr.io/astral-sh/uv:0.13.1,source=/uv,target=/usr/local/bin/uv \
+    cd /tmp/build \
+    && uv export --frozen --only-group worker --no-emit-project -o requirements.txt \
+    && uv pip install --python /var/lang/bin/python3 --target "${LAMBDA_TASK_ROOT}" \
+        --compile-bytecode -r requirements.txt \
+    && rm -rf /tmp/build
+
+# The extensions, now, into a fixed directory the function reads them from:
+# attached to the VPC, it can't reach extensions.duckdb.org, and its
+# filesystem is read-only outside /tmp.
+ENV DUCKDB_EXTENSION_DIRECTORY=/opt/duckdb/extensions
+RUN python3 -c "import duckdb, os; \
+con = duckdb.connect(config={'extension_directory': os.environ['DUCKDB_EXTENSION_DIRECTORY']}); \
+[con.install_extension(e) for e in ('httpfs', 'spatial', 'aws')]" \
+    && chmod -R a+rX /opt/duckdb
+
+# The code it runs. `rocktalk` is a namespace package here, as in the API image.
+COPY rocktalk/duckdb_s3.py ${LAMBDA_TASK_ROOT}/rocktalk/duckdb_s3.py
+COPY rocktalk/api ${LAMBDA_TASK_ROOT}/rocktalk/api
+RUN python3 -m compileall -q "${LAMBDA_TASK_ROOT}/rocktalk"
+
+CMD ["rocktalk.api.lambda_worker.handler"]

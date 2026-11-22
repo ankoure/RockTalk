@@ -548,6 +548,21 @@ SELECT i.ngmdb_id,
   LEFT JOIN record_status rs USING (ngmdb_id);
 
 -- ==========================
+-- Users who log in through the identity provider (migration 022, #188). The
+-- API checks their login token and makes the row on their first request,
+-- keyed by the token's issuer and subject. deploy/api_role.sql lets the
+-- read-only API role insert here, and nowhere else.
+-- ==========================
+CREATE TABLE app_user (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    idp_issuer TEXT NOT NULL,           -- the token's iss: which user pool
+    idp_subject TEXT NOT NULL,          -- the token's sub: the provider's id for the user
+    email TEXT,                         -- from the provider, when the row is made
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    UNIQUE (idp_issuer, idp_subject)
+);
+
+-- ==========================
 -- API keys for the bbox report API (migration 016). Clients send a key in
 -- the X-API-Key header; only its SHA-256 hash is stored. rocktalk/api_keys.py
 -- creates, lists and revokes keys.
@@ -558,8 +573,94 @@ CREATE TABLE api_key (
     key_prefix VARCHAR(16) NOT NULL,    -- first characters, for listings
     key_hash CHAR(64) NOT NULL UNIQUE,  -- SHA-256 of the whole key, hex
     created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-    revoked_at TIMESTAMP
+    revoked_at TIMESTAMP,
+    -- The user who owns the key (migration 022); NULL for admin-made keys
+    user_id UUID REFERENCES app_user (id) ON DELETE CASCADE
 );
+CREATE INDEX api_key_user_id_idx ON api_key (user_id);
+
+-- ==========================
+-- data_release Table (migration 023, #192)
+-- Published snapshots the API serves: a release_<id> schema with copies of
+-- the tables it reads, parquets under keys nothing overwrites, and a tile
+-- archive (rocktalk/publish_release.py). The API reads the current one.
+-- Rows are never deleted: pruning marks them 'pruned'.
+-- ==========================
+CREATE TABLE data_release (
+    id VARCHAR(32) PRIMARY KEY,             -- UTC build start, YYYYMMDD-HHMMSS
+    schema_name VARCHAR(63) NOT NULL UNIQUE,
+    status VARCHAR(16) NOT NULL DEFAULT 'building'
+        CHECK (status IN ('building', 'ready', 'failed', 'pruned')),
+    is_current BOOLEAN NOT NULL DEFAULT FALSE,
+    tiles_key VARCHAR(1024),
+    snapshot_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    ready_at TIMESTAMPTZ,
+    current_since TIMESTAMPTZ,
+    retired_at TIMESTAMPTZ,
+    git_commit VARCHAR(40),
+    stats JSONB,
+    notes TEXT,
+    CHECK (NOT is_current OR status = 'ready')
+);
+CREATE UNIQUE INDEX idx_data_release_current ON data_release(is_current) WHERE is_current;
+-- metadata_terms / publisher_terms / dataset_terms Tables
+-- Each source's use constraints and attribution terms (#182, migration 025):
+-- what each metadata file says, what each publisher's website says
+-- (rocktalk/publisher_terms.csv), and one class per ingested dataset, the
+-- stricter of the two. Filled by source_terms.py.
+-- ==========================
+CREATE TABLE metadata_terms (
+    filereference_id UUID NOT NULL REFERENCES FileReference(id) ON DELETE CASCADE,
+    member_path VARCHAR(2048) NOT NULL,      -- archive_member.path of the metadata file
+    standard VARCHAR(16)
+        CHECK (standard IN ('fgdc', 'iso19115', 'arcgis')),  -- NULL: states no terms
+    use_constraints TEXT,
+    access_constraints TEXT,
+    distribution_liability TEXT,
+    data_credit TEXT,
+    read_error TEXT,                         -- set when the file wasn't read
+    read_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (filereference_id, member_path)
+);
+
+CREATE TABLE publisher_terms (
+    publisher VARCHAR(512) PRIMARY KEY,      -- dataset.publisher, exactly
+    terms_class VARCHAR(16) NOT NULL
+        CHECK (terms_class IN ('public_domain', 'attribution', 'restricted', 'unknown')),
+    terms_url VARCHAR(2048),                 -- where the terms were read
+    checked_on DATE,                         -- when
+    summary TEXT NOT NULL,                   -- what they say, quoted or paraphrased
+    -- For publishers with restricted datasets: ask for permission, keep the
+    -- source out of paid features, drop it, or 'permitted' (its terms allow
+    -- RockTalk's use, or the publisher granted it; decision_note says which).
+    -- 'pending' until decided.
+    decision VARCHAR(16) NOT NULL DEFAULT 'none'
+        CHECK (decision IN ('none', 'pending', 'ask_permission', 'permitted',
+                            'exclude_paid', 'drop')),
+    decision_note TEXT,
+    loaded_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE dataset_terms (
+    dataset_id UUID PRIMARY KEY REFERENCES Dataset(id) ON DELETE CASCADE,
+    terms_class VARCHAR(16) NOT NULL
+        CHECK (terms_class IN ('public_domain', 'attribution', 'restricted', 'unknown')),
+    metadata_class VARCHAR(16)               -- NULL: no metadata file states terms
+        CHECK (metadata_class IN ('public_domain', 'attribution', 'restricted')),
+    publisher_class VARCHAR(16)              -- NULL: publisher not in publisher_terms
+        CHECK (publisher_class IN ('public_domain', 'attribution', 'restricted', 'unknown')),
+    basis VARCHAR(16) NOT NULL
+        CHECK (basis IN ('metadata', 'publisher', 'both', 'none')),
+    evidence TEXT,                           -- the sentence that decided terms_class
+    filereference_id UUID,                   -- the metadata file it came from, if any
+    member_path VARCHAR(2048),
+    classified_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    FOREIGN KEY (filereference_id, member_path)
+        REFERENCES metadata_terms(filereference_id, member_path) ON DELETE SET NULL
+);
+
+CREATE INDEX idx_dataset_terms_class ON dataset_terms(terms_class);
 
 -- ==========================
 -- Completed Schema
@@ -581,3 +682,8 @@ COMMENT ON VIEW unit_join_coverage IS 'Per-dataset unit-code join coverage: the 
 COMMENT ON TABLE record_status IS 'Per-record triage status: auto roll-up or manual (issue #9)';
 COMMENT ON VIEW record_triage IS 'Every ngmdb_item with file counts and triage status';
 COMMENT ON TABLE api_key IS 'API keys for the bbox report API, stored as SHA-256 hashes';
+COMMENT ON TABLE app_user IS 'Users who log in through the identity provider; a row is made on their first request (#188)';
+COMMENT ON TABLE data_release IS 'Published snapshots of the API''s tables, parquets and tiles; is_current is what the API serves (#192)';
+COMMENT ON TABLE metadata_terms IS 'Use and access constraints stated by each downloaded metadata file (issue #182)';
+COMMENT ON TABLE publisher_terms IS 'Each publisher''s website terms and the decision for restricted ones (issue #182)';
+COMMENT ON TABLE dataset_terms IS 'Terms class per ingested dataset: public_domain, attribution, restricted or unknown (issue #182)';
