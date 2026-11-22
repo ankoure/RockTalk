@@ -2,16 +2,19 @@
 
 The bbox report API (`rocktalk/api`) is served at https://rocktalk.gtfscast.com
 from one EC2 instance (t4g.medium, Amazon Linux 2023, arm64) in us-east-1,
-behind Caddy. Every data endpoint wants an API key in the `X-API-Key` header
-(see [API keys](#api-keys)). Only `/healthz`, `/readyz`, the `/map` page and the
-`/api/docs` pages are open, and they serve no data. The API is under `/api` (#191); the old
-paths without it still answer, outside the spec, while clients move over.
+behind Caddy. Every data endpoint wants either a login token
+(`Authorization: Bearer`, see [Login](#login)) or an API key in the
+`X-API-Key` header (see [API keys](#api-keys)). Only `/healthz`, `/readyz`,
+the `/map` page and the `/api/docs` pages are open, and they serve no data.
+The API is under `/api` (#191); the old paths without it still answer,
+outside the spec, while clients move over.
 
 | Piece | Where |
 |---|---|
 | AWS resources: the instance, its Elastic IP and security group, the DNS record, the ECR repository, the instance and deploy roles, and the box's settings | `terraform/`, with local state |
 | Build and deploy | `.github/workflows/deploy-api.yml`. On a push to `main`, it builds the arm64 image, pushes it to ECR and runs `deploy/deploy.sh` on the box over SSM |
 | Postgres | Crunchy Bridge, AWS us-east-1, peered with the default VPC (see [Database network](#database-network)). The API connects as the read-only `rocktalk_api` role (`deploy/api_role.sql`); Terraform generates its password |
+| Login | `terraform/auth.tf`: an Amazon Cognito user pool with its managed login pages and one app client. The API checks the pool's tokens (see [Login](#login)) |
 | Feature parquets | The S3 bucket, us-east-1. The API reads it with the instance's IAM role |
 | Data releases | What the API serves: a `release_<id>` schema, parquet copies under `features/published/`, and `tiles/<id>/features.pmtiles`, made by `rocktalk/publish_release.py` on the batch runner (see [Data releases](#data-releases)) |
 | Map tiles | Each release's own archive, built by `rocktalk/build_tiles.py` (see [Map tiles](#map-tiles)) |
@@ -47,6 +50,8 @@ The API reads the same `.env` as the scripts (`.env.example`), plus these:
 
 | Variable | Default | Notes |
 |---|---|---|
+| `AUTH_ISSUER` | (unset) | The Cognito user pool's issuer URL, which Terraform sets (`auth.tf`). Unset: the API refuses login tokens and takes only API keys |
+| `AUTH_AUDIENCE` | (unset) | The app client id(s) a login token must be for, comma-separated. Terraform sets the `rocktalk-web` client's |
 | `DUCKDB_MEMORY_LIMIT` | 80% of RAM | Terraform sets `1GB` (`duckdb_memory_limit`) |
 | `REPORT_MAX_AREA_KM2` | `1000` | Largest bbox `/report?geometry=true` accepts. `0` turns the cap off |
 | `REPORT_SUMMARY_MAX_AREA_KM2` | `250000` | Largest bbox `/report` accepts without geometry (counts and unit codes only). `0` turns the cap off |
@@ -115,9 +120,11 @@ ALTER ROLE rocktalk_api PASSWORD :'pw';
 SQL
 ```
 
-The role is read-only (`default_transaction_read_only`, SELECT grants only).
-It cancels any query that runs past 30 s, and it can read tables that later
-migrations create, whether `postgres` or `rocktalk_pipeline` runs them.
+The role is read-only (`default_transaction_read_only`, SELECT grants), with
+one exception: it may insert a new user's `app_user` row (migration 022),
+in a transaction it opens as READ WRITE for that. It cancels any query that
+runs past 30 s, and it can read tables that later migrations create,
+whether `postgres` or `rocktalk_pipeline` runs them.
 The password goes to psql as a variable and is never printed.
 
 **`rocktalk_pipeline`**, for the scripts, batch runner jobs and agent
@@ -142,8 +149,9 @@ password is the same two steps. The SQL is safe to re-run. Each table's
 change of owner takes a brief exclusive lock, so run it while no job is
 writing.
 
-Apply `rocktalk/migrations/016_api_key.sql` too if the database predates it;
-fresh databases get the `api_key` table from `schema.sql`.
+If the database predates them, apply `rocktalk/migrations/016_api_key.sql`
+and `022_app_user.sql` too. Fresh databases get `api_key` and `app_user`
+from `schema.sql`.
 
 The Crunchy Bridge firewall has to let the box in. With `db_host` set to the
 internal `i.` host, the box connects over the peering from its private
@@ -315,6 +323,99 @@ change before or with the first deploy that serves tiles; until then the
 map says the tiles can't be loaded. Until a build is uploaded, it says they
 haven't been built.
 
+## Login
+
+Users log in through Amazon Cognito (#188). `terraform/auth.tf` makes three things:
+- the user pool `rocktalk-users`;
+- its managed login pages, at `https://<auth_domain_prefix>.auth.us-east-1.amazoncognito.com`;
+- one public app client, `rocktalk-web`.
+
+The pages handle sign-up with email verification, login, password reset and,
+once it's set up, Google sign-in. RockTalk never sees or stores a password.
+
+The client logs in with the OAuth authorization code flow and PKCE, so it
+has no secret. Its access tokens are JWTs that last an hour. The API
+(`rocktalk/api/auth.py`) checks each one:
+- the signature, against the pool's published signing keys, cached for an hour and refetched when the pool rotates them;
+- the issuer;
+- the app client;
+- the expiry.
+
+It refuses ID tokens.
+
+Terraform gives the API `AUTH_ISSUER` and `AUTH_AUDIENCE`. Without
+`AUTH_ISSUER`, the API answers tokens with a 401 and takes only API keys.
+
+A user's first request with a token creates their `app_user` row. The row is
+keyed by the token's issuer and subject, and the email comes from the pool's
+userinfo endpoint. `GET /api/me` says who a token or key belongs to.
+
+**Why Cognito.** At 0–10,000 monthly active users, Cognito, Clerk, Auth0 and
+WorkOS all cost nothing. All four have hosted login pages, Google sign-in,
+and JWTs with a JWKS endpoint. Cognito won because it's already in this AWS
+account and in the Terraform this repo runs. That means no other vendor
+account, contract or bill, and the existing `project=rocktalk` cost alerts
+cover it.
+
+Past 10,000 MAU, the Essentials tier costs $0.015 per MAU. Lite costs
+$0.0055 but has only the classic hosted UI, and the tier can be changed in
+place.
+
+The lock-in is that Cognito can't export password hashes, so leaving it
+means a password reset for everyone who doesn't sign in with Google. The API
+side is plain OIDC: another provider is two settings. Revisit WorkOS if #181
+settles on organizations with SSO.
+
+### Setting it up
+
+1. Apply Terraform. It creates the pool, its client, login domain and
+   branding, and adds `AUTH_ISSUER` and `AUTH_AUDIENCE` to
+   `/rocktalk-api/settings`. If the domain prefix is taken, set
+   `auth_domain_prefix` in `terraform.tfvars`.
+   ```sh
+   terraform -chdir=terraform apply
+   ```
+2. Apply the migration as `rocktalk_pipeline` **before** deploying code that
+   needs it. The API's key check joins `app_user`.
+   ```sh
+   psql "$CONNECTION_STRING" -v ON_ERROR_STOP=1 -f rocktalk/migrations/022_app_user.sql
+   ```
+3. Deploy. The box picks up the new settings and starts accepting tokens.
+4. For Google sign-in:
+   1. Create an OAuth client in Google Cloud: APIs & Services → Credentials → OAuth client ID → Web application.
+   2. Under authorized JavaScript origins, add `https://<auth_domain_prefix>.auth.us-east-1.amazoncognito.com`.
+   3. Under authorized redirect URIs, add the `google_redirect_uri` output.
+   4. Put the client's id and secret in `terraform.tfvars` as `google_client_id` and `google_client_secret`.
+   5. Apply again. The login page then offers Google.
+
+### Logging in from a terminal
+
+Until the web app exists (#191), use `rocktalk/login.py`. It opens the login
+page, catches the redirect on `http://localhost:8765/callback`, and prints an
+access token:
+
+```sh
+export AUTH_ISSUER="$(terraform -chdir=terraform output -raw auth_issuer)"
+export AUTH_CLIENT_ID="$(terraform -chdir=terraform output -raw auth_client_id)"
+TOKEN=$(uv run python rocktalk/login.py)
+curl -H "Authorization: Bearer $TOKEN" https://rocktalk.gtfscast.com/api/me
+```
+
+The web app's callback URL goes in `auth_callback_urls`, beside the
+localhost one.
+
+### Known gaps
+
+- Signing up with a password and then with Google under the same email
+  makes two Cognito users, and so two `app_user` rows. Linking them takes a
+  pre-sign-up Lambda trigger.
+- Cognito's own sender allows 50 emails a day: sign-up codes and password
+  resets. Past that, switch `email_configuration` to SES.
+- `app_user.email` is captured when the row is made. Changing it in Cognito
+  doesn't update it.
+- A token stays valid until it expires, so a session revoked in Cognito can
+  keep working against the API for up to an hour.
+
 ## Tiles behind a login
 
 Only if #181 decides that exploring the map needs a login (#184). It also
@@ -369,6 +470,7 @@ a free standard one, and signing a set of cookies takes about a millisecond.
 
 Locally, signing stays off unless the three settings are set. With no
 CloudFront in front, nothing checks the cookies anyway.
+
 ## Data releases
 
 The API doesn't read what the pipeline is writing. It reads a **data
@@ -510,21 +612,26 @@ The same run checked:
 
 ## API keys
 
-Keys are created on your own machine, with the admin `CONNECTION_STRING`.
+Keys are for programs: scripts, notebooks, other services. People log in
+(see [Login](#login)).
+
+Keys are created on your own machine, with the pipeline `CONNECTION_STRING`.
 Local development and the server share the database, so one key works
 against both:
 
 ```sh
 uv run python rocktalk/api_keys.py create "laptop"    # prints the key, once
+uv run python rocktalk/api_keys.py create "ada's notebook" --user ada@example.org
 uv run python rocktalk/api_keys.py list
 uv run python rocktalk/api_keys.py revoke rt_AbC123  # prefix from `list`, or the id
 ```
 
+- `--user` gives the key an owner, by email or `app_user` id, and requests with it count as that user's. The user must have logged in once. A key without an owner belongs to no one. Users will make their own keys in the web app (#191).
 - Only a key's SHA-256 hash is stored, so a lost key can't be recovered; revoke it and create another.
 - The API caches each key check for 60 s, so a revoked key stops working within a minute.
-- A request without a valid key gets a 401.
+- A request without a valid token or key gets a 401. If it sends both, only the token is checked.
 - The `/map` page keeps its key in the browser's localStorage. The "API key" button replaces the key, and saving an empty field forgets it.
-- Interactive docs are at `/api/docs`. Use "Authorize" there to send a key. `/docs` redirects there.
+- Interactive docs are at `/api/docs`. Use "Authorize" there to send a token or a key. `/docs` redirects there.
 - The OpenAPI spec is at `/api/openapi.json`. The repo keeps a copy in `docs/openapi.json` for client generation; regenerate it with `uv run python -m rocktalk.api.openapi` when an endpoint changes.
 
 ## Monitoring
@@ -653,6 +760,7 @@ Expected AWS spend, at us-east-1 on-demand prices:
 | EBS, 30 GB gp3 | $2.40 |
 | S3, about 200 GB of downloads, parquets and tiles | about $4.50, plus requests |
 | ECR, up to 20 images | under $1 |
+| Cognito user pool (Essentials) | $0 up to 10,000 monthly active users, then $0.015 each |
 | Data out to the internet (map tiles, reports) | $0.09/GB beyond the 100 GB a month the whole account gets free |
 | S3 data out to a workstation (scripts reading the bucket; see [S3 egress](#s3-egress)) | $0.09/GB; capped at 25 GB, about $2.25, a day. 726 GB (about $65) on 2026-11-18/19, before the cap |
 | [Batch runner](#batch-runner) | $0 while idle; about $0.67 an hour while a box is up (instance, disk and public IPv4). Until 2026-11-22 a stopped instance with a 100 GB disk and an Elastic IP: $11.65 a month idle |
@@ -948,7 +1056,7 @@ the first-time setup, from the jobs' statuses and the function's `REPORT` log li
 
 - **Alarms on report jobs and CloudFront.** The uptime check covers the box, the API, Postgres and S3 (see [Monitoring](#monitoring)). Report jobs (#185, #186) and CloudFront (#183) don't exist yet; their alarms come with them.
 - **The box's memory and disk.** Nothing publishes them (it would take the CloudWatch agent), so a full disk or an OOM loop shows only once it breaks `/readyz`.
-- **Per-key usage.** The access log doesn't record which key made a request, and keys have no quotas.
+- **Per-user usage.** The access log doesn't record which user or key made a request, and there are no quotas (#189).
 - **Rate limiting.** Stock Caddy has none (it needs the `caddy-ratelimit` plugin and a custom build), so the bbox cap is the only guard on load.
 - **Faster builds.** The arm64 image builds under QEMU on an x86 runner, as rail-archiver's does; an arm64 runner would be faster.
 - **Report job alerts.** Nothing alerts when a report job lands in the dead-letter queue (#194).

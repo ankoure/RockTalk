@@ -20,6 +20,10 @@ locals {
     AWS_REGION          = var.region
     SITE_ADDRESS        = var.domain_name
     DUCKDB_MEMORY_LIMIT = var.duckdb_memory_limit
+    # Login tokens (auth.tf): the user pool that issues them, and the app
+    # client they must be for.
+    AUTH_ISSUER   = "https://${aws_cognito_user_pool.users.endpoint}"
+    AUTH_AUDIENCE = aws_cognito_user_pool_client.web.id
   }, local.tiles_signing_settings, var.extra_api_env)
 }
 

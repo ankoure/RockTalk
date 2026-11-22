@@ -121,7 +121,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/release": {
+    "/api/me": {
         parameters: {
             query?: never;
             header?: never;
@@ -129,12 +129,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The data release being served
-         * @description Every data endpoint answers from one published snapshot of the data,
-         *     a release, and says which in its `release` field. The pipeline's work
-         *     reaches the API only when a new release is published.
+         * Who the credentials belong to
+         * @description The user a login token belongs to, or the API key that was sent and its
+         *     owner, if it has one. The first request with a user's token creates their
+         *     account, so this is also how a new user signs in to the API.
          */
-        get: operations["data_release"];
+        get: operations["me"];
         put?: never;
         post?: never;
         delete?: never;
@@ -168,6 +168,28 @@ export interface paths {
          *     serves them with your key.
          */
         post: operations["tile_session"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The data release being served
+         * @description Every data endpoint answers from one published snapshot of the data,
+         *     a release, and says which in its `release` field. The pipeline's work
+         *     reaches the API only when a new release is published.
+         */
+        get: operations["data_release"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -416,6 +438,33 @@ export interface components {
         Health: {
             /** Ok */
             ok: boolean;
+        };
+        /**
+         * Me
+         * @description Who a request's credentials belong to. A login token gives the user;
+         *     an API key gives the key, plus its owner if it has one.
+         */
+        Me: {
+            /**
+             * User Id
+             * @description The user's account: theirs, or the key owner's
+             */
+            user_id: string | null;
+            /**
+             * Email
+             * @description The user's email, as the identity provider gave it
+             */
+            email: string | null;
+            /**
+             * Api Key Id
+             * @description The API key that was sent, if one was
+             */
+            api_key_id: string | null;
+            /**
+             * Api Key Name
+             * @description What the key is for, as its creator named it
+             */
+            api_key_name: string | null;
         };
         /**
          * Ready
@@ -919,7 +968,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Missing, invalid or revoked API key */
+            /** @description Missing credentials, an invalid or expired login token, or an invalid or revoked API key */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -935,6 +984,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
         };
@@ -975,7 +1033,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Missing, invalid or revoked API key */
+            /** @description Missing credentials, an invalid or expired login token, or an invalid or revoked API key */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -991,6 +1049,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
         };
@@ -1043,7 +1110,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Missing, invalid or revoked API key */
+            /** @description Missing credentials, an invalid or expired login token, or an invalid or revoked API key */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -1059,6 +1126,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
         };
@@ -1101,7 +1177,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Missing, invalid or revoked API key */
+            /** @description Missing credentials, an invalid or expired login token, or an invalid or revoked API key */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -1135,6 +1211,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
         };
@@ -1160,7 +1245,7 @@ export interface operations {
                     "application/json": components["schemas"]["UnitExtent"];
                 };
             };
-            /** @description Missing, invalid or revoked API key */
+            /** @description Missing credentials, an invalid or expired login token, or an invalid or revoked API key */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -1196,9 +1281,18 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
-    data_release: {
+    me: {
         parameters: {
             query?: never;
             header?: never;
@@ -1213,11 +1307,20 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DataRelease"];
+                    "application/json": components["schemas"]["Me"];
                 };
             };
-            /** @description Missing, invalid or revoked API key */
+            /** @description Missing credentials, an invalid or expired login token, or an invalid or revoked API key */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1252,8 +1355,55 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Missing, invalid or revoked API key */
+            /** @description Missing credentials, an invalid or expired login token, or an invalid or revoked API key */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    data_release: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataRelease"];
+                };
+            };
+            /** @description Missing credentials, an invalid or expired login token, or an invalid or revoked API key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
