@@ -30,6 +30,13 @@ Environment (Terraform sets it):
 
 The engine, the DuckDB connection and the S3 client are made on the first
 invocation and kept while Lambda keeps the environment warm.
+
+Each job reads the data release its message names (#192): that release's
+schema goes first in the search_path of every transaction the report opens,
+as the API's do. A job submitted through POST /reports (#185) has a row in
+the ``report`` table; the worker marks it running, then done or failed, or
+queued again when SQS will retry it (report_store.py). The role it connects
+as, rocktalk_api, may update that table and nothing else.
 """
 
 from __future__ import annotations
@@ -39,13 +46,19 @@ import logging
 import os
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
+from sqlalchemy import Connection, text
+
 from .features import CoveringCache, FeatureFile, query_feature_files
-from .bbox_report import ReportParams, ReportStats, build_report, db_units
+from .bbox_report import ReportError, ReportParams, ReportStats, build_report, db_units
 from .catalog import catalog
-from .report_job import Caps, JobTimeout, run_job
+from .releases import SEARCH_PATH_SQL, schema_for
+from .report_job import Job, JobTimeout, caps_from_env, run_job
+from .report_store import ReportStore
 
 
 log = logging.getLogger(__name__)
@@ -54,11 +67,6 @@ log.setLevel(logging.INFO)
 # Stop a job this long before Lambda's time limit, so its status can still
 # say why it failed.
 TIMEOUT_MARGIN_S = 20
-
-
-def _env_float(name: str, default: float) -> float:
-    v = os.getenv(name)
-    return float(v) if v not in (None, "") else default
 
 
 @dataclass
@@ -71,6 +79,7 @@ class State:
     s3_provider: str | None
     setup_seconds: float
     covering: CoveringCache
+    store: ReportStore
 
     def feature_url(self, key: str) -> str:
         return f"{self.features_base_url or f's3://{self.bucket}'}/{key}"
@@ -88,17 +97,26 @@ class State:
     def query_files(self, files: list[FeatureFile], build) -> list[tuple]:
         return query_feature_files(files, build, self.query, self.covering)
 
-    def catalog(self, box, classification: str | None) -> list:
+    @contextmanager
+    def db(self, release: str | None) -> Iterator[Connection]:
+        """A connection whose transaction reads ``release``'s tables, or the
+        pipeline's for None (main.py's _db does the same for the API)."""
         with self.engine.connect() as conn:
-            return catalog(conn, box, classification)
+            if release and conn.execute(text(SEARCH_PATH_SQL), {
+                    "schema": schema_for(release), "is_local": True}).first() is None:
+                # Final: retrying won't bring a pruned release back.
+                raise ReportError(f"data release {release} no longer exists; "
+                                  "submit the report again")
+            yield conn
 
-    def build(self, params: ReportParams, stats: ReportStats) -> dict:
-        # The pipeline's tables, not a data release (#192): the worker doesn't
-        # resolve the current release yet, so `release` stays null.
+    def build(self, params: ReportParams, stats: ReportStats, release: str | None) -> dict:
+        def rows(box, classification: str | None) -> list:
+            with self.db(release) as conn:
+                return catalog(conn, box, classification)
         return build_report(
             params.box, classification=params.classification, geometry=params.geometry,
-            catalog=self.catalog, query_files=self.query_files, feature_url=self.feature_url,
-            units=db_units(self.engine.connect), stats=stats)
+            catalog=rows, query_files=self.query_files, feature_url=self.feature_url,
+            units=db_units(lambda: self.db(release)), release=release, stats=stats)
 
 
 def duckdb_config() -> dict:
@@ -139,7 +157,7 @@ def connect() -> State:
     log.info("report worker ready in %.2f s (duckdb s3 credentials: %s)", setup, provider)
     return State(engine, duck, s3, os.environ["BUCKET_NAME"],
                  (os.getenv("FEATURES_BASE_URL") or "").rstrip("/") or None,
-                 provider, setup, CoveringCache())
+                 provider, setup, CoveringCache(), ReportStore(engine))
 
 
 _state: State | None = None
@@ -153,16 +171,12 @@ def _get_state() -> tuple[State, bool]:
     return _state, cold
 
 
-def caps_from_env() -> Caps:
-    d = Caps()
-    return Caps(max_area_km2=_env_float("REPORT_JOB_MAX_AREA_KM2", d.max_area_km2),
-                summary_max_area_km2=_env_float("REPORT_JOB_SUMMARY_MAX_AREA_KM2",
-                                                d.summary_max_area_km2))
-
-
 def run_one(state: State, body: Any, context: Any, *, attempt: int, max_attempts: int,
             worker: dict) -> dict:
-    """run_job, with a timer that interrupts DuckDB before Lambda's limit."""
+    """run_job, with a timer that interrupts DuckDB before Lambda's limit, and
+    the job's ``report`` row kept up to date."""
+    job_id = Job.job_id(body)   # ValueError without one: nowhere to record anything
+    state.store.mark_running(job_id, attempt)
     remaining_ms = context.get_remaining_time_in_millis() if context else None
     timer = None
     if remaining_ms is not None:
@@ -174,9 +188,18 @@ def run_one(state: State, body: Any, context: Any, *, attempt: int, max_attempts
         status = run_job(body, build=state.build, s3=state.s3, bucket=state.bucket,
                          caps=caps_from_env(), attempt=attempt, max_attempts=max_attempts,
                          worker=worker)
+    except Exception as e:
+        error = f"{type(e).__name__}: {e}"
+        if attempt >= max_attempts:
+            state.store.mark_failed(job_id, error)
+        else:
+            state.store.mark_retrying(job_id, attempt,
+                                      f"attempt {attempt} of {max_attempts}: {error}")
+        raise
     finally:
         if timer:
             timer.cancel()
+    state.store.record(status)
     log.info("job %s", json.dumps({k: status.get(k) for k in (
         "id", "status", "seconds", "result_bytes", "error", "metrics", "attempt")}))
     return status
