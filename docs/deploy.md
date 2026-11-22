@@ -3,8 +3,9 @@
 The bbox report API (`rocktalk/api`) is served at https://rocktalk.gtfscast.com
 from one EC2 instance (t4g.medium, Amazon Linux 2023, arm64) in us-east-1,
 behind Caddy. Every data endpoint wants an API key in the `X-API-Key` header
-(see [API keys](#api-keys)). Only `/healthz`, the `/map` page and the `/docs`
-pages are open, and they serve no data.
+(see [API keys](#api-keys)). Only `/healthz`, the `/map` page and the `/api/docs`
+pages are open, and they serve no data. The API is under `/api` (#191); the old
+paths without it still answer, outside the spec, while clients move over.
 
 | Piece | Where |
 |---|---|
@@ -144,8 +145,8 @@ gh run watch
 Caddy gets its certificate within a minute of starting. Then:
 
 ```sh
-curl https://rocktalk.gtfscast.com/healthz
-curl -H "X-API-Key: $KEY" 'https://rocktalk.gtfscast.com/report?minx=-111.95&miny=33.40&maxx=-111.85&maxy=33.49'
+curl https://rocktalk.gtfscast.com/api/healthz
+curl -H "X-API-Key: $KEY" 'https://rocktalk.gtfscast.com/api/report?minx=-111.95&miny=33.40&maxx=-111.85&maxy=33.49'
 ```
 
 Open https://rocktalk.gtfscast.com/map. It asks for a key the first time
@@ -221,8 +222,8 @@ uv run python rocktalk/api_keys.py revoke rt_AbC123  # prefix from `list`, or th
 - The API caches each key check for 60 s, so a revoked key stops working within a minute.
 - A request without a valid key gets a 401.
 - The `/map` page keeps its key in the browser's localStorage. The "API key" button replaces the key, and saving an empty field forgets it.
-- Interactive docs are at `/docs`. Use "Authorize" there to send a key.
-- The OpenAPI spec is at `/openapi.json`. The repo keeps a copy in `docs/openapi.json` for client generation; regenerate it with `uv run python -m rocktalk.api.openapi` when an endpoint changes.
+- Interactive docs are at `/api/docs`. Use "Authorize" there to send a key. `/docs` redirects there.
+- The OpenAPI spec is at `/api/openapi.json`. The repo keeps a copy in `docs/openapi.json` for client generation; regenerate it with `uv run python -m rocktalk.api.openapi` when an endpoint changes.
 
 ## Costs
 
