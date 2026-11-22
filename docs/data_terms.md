@@ -152,14 +152,15 @@ Same-publisher datasets differ: most AZGS, UGS and MGS datasets are unknown,
 while some say "Use_Constraints: None" (public domain) and some ask for
 credit. The publisher's answer would settle all of them at once.
 
-## Decisions needed
+## Decisions (2026-11-22)
 
-Recorded in `rocktalk/publisher_terms.csv` as `pending`, each with a
-recommendation in `decision_note` written for the free, sponsor-funded model;
-`report` lists them. They are the owner's calls, not the pipeline's. Email
-drafts and contacts: `docs/permission_requests.md`.
+Each publisher with restricted datasets has a decision in
+`rocktalk/publisher_terms.csv` (`decision`, with the reasoning in
+`decision_note`), made for the free, sponsor-funded model. The owner is
+contacting the publishers; email drafts and contacts are in
+`docs/permission_requests.md`.
 
-| Publisher | Datasets | Polygons | Basis | Recommendation |
+| Publisher | Datasets | Polygons | Basis | Decision |
 |---|---:|---:|---|---|
 | California Geological Survey | 8 | 171,620 | website + 2025 metadata | ask_permission (includes the statewide map) |
 | Indiana DNR, Division of Water | 90 | 2,504 | metadata | ask_permission |
@@ -184,10 +185,10 @@ on a map. Until a publisher answers, exports should include only
 `public_domain` and `attribution` datasets, plus restricted ones whose
 publisher's decision is `permitted`.
 
-After deciding, set `decision` (`permitted`, `ask_permission` or `drop`;
-`exclude_paid` is left over from the paid-plan model) in the CSV, then run
-`load-publishers`. `report`'s acceptance line counts the restricted publishers
-still `pending`.
+When a publisher answers, set its `decision` to `permitted` or `drop`
+(`exclude_paid` is left over from the paid-plan model), then run
+`load-publishers && classify`. `report`'s acceptance line counts restricted
+publishers with no decision; on 2026-11-22 there were none.
 
 ## Re-running
 
