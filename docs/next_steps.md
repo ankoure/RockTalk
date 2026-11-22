@@ -292,7 +292,8 @@ Before charging for anything, every served dataset needs a terms class. Method, 
 - [ ] After each ingest batch: `uv run python rocktalk/source_terms.py extract --publisher P` (or `--dataset-id`), then `classify` and `report`. `extract` skips files it has read; zip members are read with Range requests, and other archives over `--max-download-mb` (50) are recorded as unread
 - [ ] After editing `rocktalk/publisher_terms.csv`: `source_terms.py load-publishers && source_terms.py classify`
 - [ ] A batch-runner pass with `ROCKTALK_IN_AWS=1 ... extract --max-download-mb 4000` reads the archives the workstation pass left unread
-- [ ] Record a decision for each restricted publisher in `publisher_terms.csv` (`permitted`, `ask_permission` or `drop`); `report` lists the ones still `pending`. Email drafts and contacts: `docs/permission_requests.md`
+- [x] Record a decision for each restricted publisher in `publisher_terms.csv` (done 2026-11-22: Vermont `permitted`, 13 `ask_permission`). Email drafts and contacts: `docs/permission_requests.md`
+- [ ] As publishers answer, set `decision` to `permitted` or `drop`, then `load-publishers && classify`
 
 ## 9. Things deliberately skipped
 

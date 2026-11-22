@@ -4,7 +4,7 @@ RockTalk is free to use, behind a login, and funded by sponsors who cover
 the running costs (#181). Nothing is sold. That use still needs permission
 from the publishers whose terms reserve their copyright, and terms from the
 publishers who state none. This page holds the email drafts and who to send
-them to. Nothing here has been sent.
+them to. The owner is sending them (2026-11-22).
 
 Results and classes: `docs/data_terms.md`. When a publisher answers, update
 its row in `rocktalk/publisher_terms.csv` (set `decision` to `permitted` or
@@ -100,7 +100,7 @@ SELECT d.title, d.source_url FROM dataset d JOIN dataset_terms t ON t.dataset_id
 | Arizona Geological Survey | 1 + 160 | No contact found | One email: Draft 1 for Blythe, Draft 2 for the rest |
 
 Vermont needs no email: its open geodata policy allows free, value-added
-use (recommended decision `permitted`).
+use (decision `permitted`).
 
 ### Draft 2: unknown
 
