@@ -1,0 +1,158 @@
+/* Ported from the old /map page (rocktalk/api/static/map.html), with the
+   app's header and pages around it. */
+html, body, #root { margin: 0; padding: 0; height: 100%; }
+body { font-family: system-ui, sans-serif; color: #1d232a; }
+button { font: inherit; padding: 6px 10px; margin-right: 4px; cursor: pointer; }
+select { padding: 4px; font: inherit; }
+a { color: #0b5cad; }
+code, .code { font-family: ui-monospace, monospace; }
+
+/* ---------------------------------------------------------------- shell */
+/* dvh: on a phone, 100vh is taller than the screen while the browser's bars show. */
+.shell { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+.topbar { display: flex; align-items: center; gap: 16px; padding: 0 12px; height: 44px; flex: none;
+          border-bottom: 1px solid #ddd; background: #fff; }
+.topbar .brand { font-weight: 700; color: inherit; text-decoration: none; }
+.topbar nav { display: flex; gap: 12px; }
+.topbar nav a { color: #444; text-decoration: none; padding: 4px 2px; border-bottom: 2px solid transparent; }
+.topbar nav a.active { color: #111; border-bottom-color: #e67700; }
+.topbar .who { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 13px; color: #555; }
+.topbar .who button { margin: 0; padding: 4px 8px; }
+.shell-main { flex: 1; min-height: 0; overflow: auto; }
+
+.page-message { padding: 24px; color: #555; }
+.page { max-width: 640px; margin: 0 auto; padding: 24px 16px; }
+.page h1 { font-size: 22px; margin: 0 0 16px; }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0 0 16px; }
+.facts dt { color: #666; }
+.facts dd { margin: 0; word-break: break-word; }
+.notice { background: #fff4e5; border: 1px solid #f3c58a; border-radius: 4px; padding: 8px 10px; }
+
+.landing { max-width: 560px; margin: 0 auto; padding: 12vh 20px 24px; }
+.landing h1 { font-size: 32px; margin: 0 0 12px; }
+.landing .lede { font-size: 17px; line-height: 1.5; color: #333; margin: 0 0 24px; }
+button.primary { background: #1d232a; color: #fff; border: 0; border-radius: 6px; padding: 10px 16px; margin: 0; }
+.key-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.key-form label { flex-basis: 100%; font-weight: 600; }
+.key-form input { flex: 1 1 220px; padding: 7px; font: inherit; }
+.key-form .meta { flex-basis: 100%; }
+
+/* ---------------------------------------------------------------- explore */
+.explore { display: grid; grid-template-columns: 1fr min(420px, 45vw); height: 100%; }
+.mapwrap { position: relative; min-width: 0; min-height: 0; }
+.map { height: 100%; }
+.panel { border-left: 1px solid #ddd; overflow: auto; padding: 12px; font-size: 13px; background: #fafafa; }
+.toolbar { position: absolute; top: 10px; left: 10px; z-index: 10; background: #fff; padding: 8px;
+           border-radius: 6px; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+.toolbar .tb-row { margin: 0; }
+.toolbar .tb-row + .tb-row { margin-top: 6px; }
+/* The filters sit in the toolbar's rows, except on a phone (below). */
+.toolbar .tb-opts { display: contents; }
+.toolbar .opts-toggle { display: none; }
+.toolbar button[aria-pressed="true"] { outline: 2px solid #d33; }
+.tb-search input[type="search"] { padding: 5px; width: 220px; font: inherit; }
+label.opt { font-size: 12px; margin-left: 4px; }
+.draw-hint { position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); z-index: 10;
+             pointer-events: none; background: rgba(0,0,0,.75); color: #fff; padding: 6px 12px;
+             border-radius: 16px; font-size: 13px; white-space: nowrap; }
+/* While drawing, a finger drag draws the box: without this, MapLibre's
+   touch-action (pan-x pan-y once drag-pan is off) hands it to the browser. */
+.map.drawing .maplibregl-canvas-container, .map.drawing .maplibregl-canvas { touch-action: none; }
+.basemap-ctrl select { border: 0; background: #fff; padding: 5px 6px; font: inherit; font-size: 12px; cursor: pointer; }
+
+.legend { position: absolute; left: 10px; bottom: 30px; z-index: 10; background: rgba(255,255,255,.95);
+          border-radius: 6px; box-shadow: 0 1px 3px rgba(0,0,0,.2); font-size: 11px; max-height: 45vh; overflow: auto; }
+.legend summary { cursor: pointer; padding: 5px 8px; font-weight: 600; }
+.legend .rows { padding: 0 8px 6px; }
+.legend .row { display: flex; align-items: center; gap: 6px; margin: 1px 0; }
+.legend .sw { width: 14px; height: 10px; border: 1px solid rgba(0,0,0,.25); flex: none; }
+
+.panel-toggle { display: none; }
+.empty { color: #666; }
+.spaced { margin-top: 8px; }
+.spaced-below { margin-bottom: 8px; }
+.notice.empty { margin-bottom: 8px; color: #6b4a00; }
+.ds { border: 1px solid #ddd; border-radius: 4px; padding: 8px; margin-bottom: 8px; background: #fff; }
+.ds h3 { margin: 0 0 4px; font-size: 14px; }
+button.link { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit;
+              text-align: left; cursor: pointer; }
+button.link:hover { text-decoration: underline; }
+.meta { color: #555; font-size: 12px; margin-bottom: 4px; }
+.ds .count { color: #0a6; font-weight: 600; }
+.ds table.units { border-collapse: collapse; width: 100%; margin-top: 4px; font-size: 12px; }
+.ds table.units td { padding: 1px 4px; border-bottom: 1px solid #f3f3f3; vertical-align: top; }
+.ds table.units tr { cursor: pointer; }
+.ds table.units tr:hover td, .ds table.units tr.active td { background: #fff1e0; }
+.ds table.units td.n { text-align: right; color: #666; white-space: nowrap; }
+.chip { display: inline-block; padding: 1px 6px; border-radius: 10px; background: #eef; font-size: 11px; margin-right: 4px; }
+.code { background: #f1f1f1; padding: 0 4px; border-radius: 3px; }
+.unit { border: 1px solid #ddd; border-radius: 4px; padding: 8px; margin-bottom: 8px; background: #fff; cursor: pointer; }
+.unit:hover, .unit.active, .unit:focus-visible { border-color: #e67700; }
+.unit h3 { margin: 0 0 4px; font-size: 14px; }
+.unit .snippet { margin: 4px 0; color: #333; }
+.unit mark { background: #ffe58a; }
+.badge { display: inline-block; padding: 1px 6px; border-radius: 10px; font-size: 11px; margin-right: 4px; color: #fff; }
+.badge.trusted { background: #2b8a3e; }
+.badge.derived { background: #e67700; }
+.badge.machine { background: #c92a2a; }
+
+/* Above the toolbar, which otherwise covers a popup opened near the top. */
+.maplibregl-popup { z-index: 11; }
+.maplibregl-popup-content { padding: 10px 12px; font-size: 12px; }
+.pop { overflow: auto; }
+.pop details { border-top: 1px solid #eee; padding: 4px 0; }
+.pop details:first-of-type { border-top: 0; }
+.pop details.hit { border-left: 3px solid #e67700; padding-left: 6px; }
+.pop summary { cursor: pointer; font-weight: 600; padding-right: 14px; }
+.pop .meta { margin: 2px 0 4px; }
+.pop .desc { margin: 4px 0; color: #222; max-height: 160px; overflow: auto; }
+.pop .attrs { max-height: 200px; overflow: auto; }
+.pop details.attrs-box { border-top: 0; padding: 2px 0 0; }
+.pop details.attrs-box summary { font-weight: 400; color: #555; }
+.pop table { border-collapse: collapse; width: 100%; }
+.pop td { padding: 1px 4px; vertical-align: top; border-bottom: 1px solid #f3f3f3; }
+.pop td.k { color: #666; font-family: ui-monospace, monospace; white-space: nowrap; }
+.pop td.v { word-break: break-word; }
+.pop tr.unitcol td { background: #fff6e5; font-weight: 600; }
+.pop button.zoom-ds { padding: 2px 6px; font-size: 11px; margin-top: 2px; }
+
+/* Phones: the toolbar above the map, the panel below it. The panel's toggle
+   hides it to give the map the screen, and the filters fold away behind
+   "Options". */
+@media (max-width: 700px) {
+  .topbar .who .email { display: none; }
+  .explore { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto auto; }
+  .mapwrap { display: flex; flex-direction: column; }
+  .map { flex: 1; min-height: 0; height: auto; }
+  .toolbar { position: static; display: flex; flex-direction: column; gap: 6px; padding: 6px 8px;
+             border-radius: 0; box-shadow: none; border-bottom: 1px solid #ddd; }
+  .toolbar .tb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .toolbar .tb-row + .tb-row { margin-top: 0; }
+  .toolbar .tb-search { order: -1; }
+  .toolbar button { margin-right: 0; }
+  .tb-search input[type="search"] { flex: 1 1 140px; width: auto; min-width: 0; }
+  .toolbar .opts-toggle { display: inline-block; }
+  .toolbar .tb-opts { display: none; flex-basis: 100%; flex-wrap: wrap; gap: 6px; }
+  .toolbar.opts-open .tb-opts { display: flex; }
+  .panel-toggle { display: block; width: 100%; margin: 0; padding: 8px; border: 0; border-top: 1px solid #ddd;
+                  background: #f1f3f5; font-size: 14px; }
+  .panel { height: 42vh; height: 42dvh; box-sizing: border-box; border-left: 0; }
+  .explore.panel-closed .panel { display: none; }
+  .legend { max-height: 50%; }
+  /* MapLibre shows the attribution expanded across a narrow map until the
+     first pan; keep the legend above it meanwhile. */
+  .mapwrap:has(.maplibregl-compact-show) .legend { bottom: 84px; }
+  .basemap-ctrl select { max-width: 9em; }
+}
+
+/* Touch screens: bigger targets, and 16px fields, which iOS Safari otherwise
+   zooms into when they get focus. */
+@media (pointer: coarse) {
+  .toolbar button, .toolbar select, .panel button, .panel-toggle { min-height: 40px; }
+  .tb-search input[type="search"], .toolbar select, .key-form input, .basemap-ctrl select { font-size: 16px; }
+  label.opt input { width: 18px; height: 18px; vertical-align: middle; }
+  .ds table.units td { padding: 8px 4px; }
+  .maplibregl-popup-close-button { font-size: 22px; width: 36px; height: 36px; }
+  .pop summary { padding: 4px 32px 4px 0; }
+  .pop button.zoom-ds { min-height: 36px; padding: 4px 10px; font-size: 13px; }
+}
