@@ -181,7 +181,7 @@ area without publishing, build tiles to a local file and point the API at
 it:
 
 ```sh
-uv run python rocktalk/build_tiles.py --bbox -73.6,41.2,-69.9,42.9 --out ma.pmtiles
+uv run python rocktalk/build_tiles.py --bbox=-73.6,41.2,-69.9,42.9 --out ma.pmtiles
 TILES_PATH=ma.pmtiles uv run uvicorn rocktalk.api.main:app
 ```
 
