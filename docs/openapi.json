@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "RockTalk",
-    "description": "Geologic map data from the USGS National Geologic Map Database and state\ngeological surveys: what the maps in a bounding box hold, the features at a\npoint, and full-text search over map unit descriptions.\n\nCoordinates are EPSG:4326 longitude/latitude in degrees, and geometries are\nGeoJSON. Every endpoint except `/api/healthz` and `/api/readyz` needs an API\nkey in the `X-API-Key` header.\n\nThe polygons themselves are served as vector tiles: a PMTiles archive at\n`/tiles/features.pmtiles`, read with HTTP range requests (and the same API\nkey). Its `geology` layer has every polygon with `dataset_id`, `unit_code`,\n`classification`, `geomaterial_key` (GeMS GeoMaterial hierarchy key),\n`age_min_ma` and `age_max_ma`; its `datasets` layer has each map's outline.\n",
+    "description": "Geologic map data from the USGS National Geologic Map Database and state\ngeological surveys: what the maps in a bounding box hold, the features at a\npoint, and full-text search over map unit descriptions.\n\nCoordinates are EPSG:4326 longitude/latitude in degrees, and geometries are\nGeoJSON. Every endpoint except `/api/healthz` and `/api/readyz` needs an API\nkey in the `X-API-Key` header.\n\nThe polygons themselves are served as vector tiles: a PMTiles archive at\n`/tiles/features.pmtiles`, read with HTTP range requests (and the same API\nkey). Its `geology` layer has every polygon with `dataset_id`, `unit_code`,\n`classification`, `geomaterial_key` (GeMS GeoMaterial hierarchy key),\n`age_min_ma` and `age_max_ma`; its `datasets` layer has each map's outline.\n\nAnswers come from a published release of the data, which changes only when a\nnew one is published. Every JSON response names the release that answered\nin its `release` field, the tiles carry it in the `X-Data-Release` header,\nand `/release` describes it.\n",
     "version": "0.1.0"
   },
   "paths": {
@@ -807,6 +807,43 @@
         }
       }
     },
+    "/api/release": {
+      "get": {
+        "tags": [
+          "release"
+        ],
+        "summary": "The data release being served",
+        "description": "Every data endpoint answers from one published snapshot of the data,\na release, and says which in its `release` field. The pipeline's work\nreaches the API only when a new release is published.",
+        "operationId": "data_release",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataRelease"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
     "/api/healthz": {
       "get": {
         "tags": [
@@ -864,6 +901,98 @@
   },
   "components": {
     "schemas": {
+      "DataRelease": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id",
+            "description": "The release's id, which data responses give as `release`. Null while the API reads the pipeline's tables, before any release has been published.",
+            "examples": [
+              "20261122-153000"
+            ]
+          },
+          "snapshot_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot At",
+            "description": "When the release's tables were read from the pipeline"
+          },
+          "current_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Since",
+            "description": "When it became the served release"
+          },
+          "datasets": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Datasets",
+            "description": "Datasets in the release"
+          },
+          "map_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Map Units",
+            "description": "Map unit descriptions in the release"
+          },
+          "features": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Features",
+            "description": "Polygons and other features in the release"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "snapshot_at",
+          "current_since",
+          "datasets",
+          "map_units",
+          "features"
+        ],
+        "title": "DataRelease",
+        "description": "The published snapshot of the data that the API serves. It changes\nonly when a new release is published or an old one is restored, never\nwhile the pipeline works."
+      },
       "DatasetInfo": {
         "properties": {
           "id": {
@@ -1186,6 +1315,21 @@
             "type": "array",
             "title": "Features",
             "description": "Per dataset, the features that contain the point, or else the nearest within the tolerance. In the order of `dataset_id` when it is given."
+          },
+          "release": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release",
+            "description": "The data release that answered (see `/release`). Null while the API reads the pipeline's tables, before any release has been published.",
+            "examples": [
+              "20261122-153000"
+            ]
           }
         },
         "type": "object",
@@ -1193,7 +1337,8 @@
           "lon",
           "lat",
           "tolerance",
-          "features"
+          "features",
+          "release"
         ],
         "title": "FeaturesAt"
       },
@@ -1315,13 +1460,29 @@
             "type": "array",
             "title": "Datasets",
             "description": "Datasets with at least one feature in the bbox, most features first"
+          },
+          "release": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release",
+            "description": "The data release that answered (see `/release`). Null while the API reads the pipeline's tables, before any release has been published.",
+            "examples": [
+              "20261122-153000"
+            ]
           }
         },
         "type": "object",
         "required": [
           "bbox",
           "geometry",
-          "datasets"
+          "datasets",
+          "release"
         ],
         "title": "Report"
       },
@@ -1985,6 +2146,21 @@
             ],
             "title": "Bbox",
             "description": "Their extent; null when there are none"
+          },
+          "release": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release",
+            "description": "The data release that answered (see `/release`). Null while the API reads the pipeline's tables, before any release has been published.",
+            "examples": [
+              "20261122-153000"
+            ]
           }
         },
         "type": "object",
@@ -1993,7 +2169,8 @@
           "dataset_id",
           "unit_code",
           "feature_count",
-          "bbox"
+          "bbox",
+          "release"
         ],
         "title": "UnitExtent"
       },
@@ -2058,6 +2235,21 @@
             },
             "type": "array",
             "title": "Features"
+          },
+          "release": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release",
+            "description": "The data release that answered (see `/release`). Null while the API reads the pipeline's tables, before any release has been published.",
+            "examples": [
+              "20261122-153000"
+            ]
           }
         },
         "type": "object",
@@ -2067,7 +2259,8 @@
           "dataset_id",
           "unit_code",
           "truncated",
-          "features"
+          "features",
+          "release"
         ],
         "title": "UnitFeatureCollection",
         "description": "A GeoJSON FeatureCollection, with the unit's ids as foreign members."
@@ -2164,6 +2357,21 @@
             },
             "type": "array",
             "title": "Units"
+          },
+          "release": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release",
+            "description": "The data release that answered (see `/release`). Null while the API reads the pipeline's tables, before any release has been published.",
+            "examples": [
+              "20261122-153000"
+            ]
           }
         },
         "type": "object",
@@ -2172,7 +2380,8 @@
           "bbox",
           "limit",
           "offset",
-          "units"
+          "units",
+          "release"
         ],
         "title": "UnitSearchResults"
       },
@@ -2242,6 +2451,10 @@
     {
       "name": "coverage",
       "description": "How well feature unit codes join to map units (#7)"
+    },
+    {
+      "name": "release",
+      "description": "Which published snapshot of the data is served"
     },
     {
       "name": "health"
