@@ -9,8 +9,8 @@ descriptions. An API then answers "what do the maps say about this area?"
 for any bounding box, with each source reported in its own vocabulary.
 
 The API is live at **https://rocktalk.gtfscast.com**. The `/map` page (draw
-a box, see the report) and the `/docs` pages are open; data endpoints need an
-API key.
+a box, see the report) and the `/docs` pages are open; data endpoints need a
+login token (`rocktalk/login.py`) or an API key.
 
 ## How it works
 
@@ -206,11 +206,15 @@ backend with `--llm-backend`:
 | `GET /units?q=` | Full-text search over unit descriptions, filtered by bbox, GeoMaterial or source |
 | `GET /units/{id}/features` | One unit's polygons as GeoJSON |
 | `GET /coverage` | Unit-code join coverage per dataset. Served only with `ENABLE_COVERAGE_ENDPOINT=1` |
+| `GET /me` | Who the request's login token or API key belongs to |
 | `GET /map` | MapLibre page: draw a box, see the report |
 | `GET /tiles/features.pmtiles` | The map's vector tiles, answered as HTTP range requests (built by `build_tiles.py`) |
 | `GET /healthz`, `/docs`, `/redoc`, `/openapi.json` | Health check and the OpenAPI spec |
 
-Data endpoints need a key in the `X-API-Key` header. To run the API locally:
+Data endpoints need either a login token, as `Authorization: Bearer <token>`
+(users log in through Amazon Cognito; `rocktalk/login.py` prints a token),
+or an API key in the `X-API-Key` header. A user's first request with a token
+creates their account. To run the API locally:
 
 ```sh
 uv run python rocktalk/api_keys.py create "laptop"    # prints the key once
@@ -225,7 +229,7 @@ you do.
 
 A push to `main` builds the API image and deploys it to EC2 behind Caddy.
 [`docs/deploy.md`](docs/deploy.md) covers the infrastructure, settings,
-first-time setup and API keys.
+first-time setup, login and API keys.
 
 ## Tests
 

@@ -548,6 +548,21 @@ SELECT i.ngmdb_id,
   LEFT JOIN record_status rs USING (ngmdb_id);
 
 -- ==========================
+-- Users who log in through the identity provider (migration 022, #188). The
+-- API checks their login token and makes the row on their first request,
+-- keyed by the token's issuer and subject. deploy/api_role.sql lets the
+-- read-only API role insert here, and nowhere else.
+-- ==========================
+CREATE TABLE app_user (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    idp_issuer TEXT NOT NULL,           -- the token's iss: which user pool
+    idp_subject TEXT NOT NULL,          -- the token's sub: the provider's id for the user
+    email TEXT,                         -- from the provider, when the row is made
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    UNIQUE (idp_issuer, idp_subject)
+);
+
+-- ==========================
 -- API keys for the bbox report API (migration 016). Clients send a key in
 -- the X-API-Key header; only its SHA-256 hash is stored. rocktalk/api_keys.py
 -- creates, lists and revokes keys.
@@ -558,8 +573,11 @@ CREATE TABLE api_key (
     key_prefix VARCHAR(16) NOT NULL,    -- first characters, for listings
     key_hash CHAR(64) NOT NULL UNIQUE,  -- SHA-256 of the whole key, hex
     created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-    revoked_at TIMESTAMP
+    revoked_at TIMESTAMP,
+    -- The user who owns the key (migration 022); NULL for admin-made keys
+    user_id UUID REFERENCES app_user (id) ON DELETE CASCADE
 );
+CREATE INDEX api_key_user_id_idx ON api_key (user_id);
 
 -- ==========================
 -- Completed Schema
@@ -581,3 +599,4 @@ COMMENT ON VIEW unit_join_coverage IS 'Per-dataset unit-code join coverage: the 
 COMMENT ON TABLE record_status IS 'Per-record triage status: auto roll-up or manual (issue #9)';
 COMMENT ON VIEW record_triage IS 'Every ngmdb_item with file counts and triage status';
 COMMENT ON TABLE api_key IS 'API keys for the bbox report API, stored as SHA-256 hashes';
+COMMENT ON TABLE app_user IS 'Users who log in through the identity provider; a row is made on their first request (#188)';
