@@ -57,7 +57,7 @@ variable "data_bucket" {
 
 variable "db_host" {
   type        = string
-  description = "Postgres host (Crunchy Bridge), from CONNECTION_STRING in .env."
+  description = "Postgres host (Crunchy Bridge) for the API: the internal i.<cluster> host, which the box reaches over the VPC peering (db_network.tf). The p.<cluster> host in .env goes over the internet instead, through the Crunchy Bridge firewall's allowlist."
 }
 
 variable "db_name" {
