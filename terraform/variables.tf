@@ -57,7 +57,7 @@ variable "data_bucket" {
 
 variable "db_host" {
   type        = string
-  description = "Postgres host (Crunchy Bridge), from CONNECTION_STRING in .env."
+  description = "Postgres host (Crunchy Bridge) for the API: the internal i.<cluster> host, which the box reaches over the VPC peering (db_network.tf). The p.<cluster> host in .env goes over the internet instead, through the Crunchy Bridge firewall's allowlist."
 }
 
 variable "db_name" {
@@ -141,19 +141,25 @@ variable "batch_instance_type" {
 variable "batch_root_volume_gb" {
   type        = number
   default     = 100
-  description = "The batch runner's disk: its S3 cache (40 GB), expanded archives and tile scratch. $8 a month, stopped or not."
+  description = "The batch runner's disk: its S3 cache (40 GB), expanded archives and tile scratch. It goes when the box does, so it's billed only while a batch runs (100 GB: about $0.01 an hour)."
 }
 
 variable "batch_idle_minutes" {
   type        = number
   default     = 20
-  description = "The batch runner powers itself off after this long without a job."
+  description = "The batch runner powers itself off, which terminates it, after this long without a job."
 }
 
 variable "uv_version" {
   type        = string
   default     = "0.13.1"
   description = "uv release the batch runner installs; the one uv.lock is written by (as in the Dockerfile)."
+}
+
+variable "batch_launch_users" {
+  type        = list(string)
+  default     = []
+  description = "IAM users who run rocktalk/batch_run.py. Launching the runner passes its role to EC2 (iam:PassRole), which PowerUserAccess doesn't allow; these users get the rocktalk-batch-launch policy for it."
 }
 
 variable "extra_batch_env" {

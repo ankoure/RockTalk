@@ -3,22 +3,24 @@
 The bbox report API (`rocktalk/api`) is served at https://rocktalk.gtfscast.com
 from one EC2 instance (t4g.medium, Amazon Linux 2023, arm64) in us-east-1,
 behind Caddy. Every data endpoint wants an API key in the `X-API-Key` header
-(see [API keys](#api-keys)). Only `/healthz`, `/readyz`, the `/map` page and
-the `/docs` pages are open, and they serve no data.
+(see [API keys](#api-keys)). Only `/healthz`, `/readyz`, the `/map` page and the
+`/api/docs` pages are open, and they serve no data. The API is under `/api` (#191); the old
+paths without it still answer, outside the spec, while clients move over.
 
 | Piece | Where |
 |---|---|
 | AWS resources: the instance, its Elastic IP and security group, the DNS record, the ECR repository, the instance and deploy roles, and the box's settings | `terraform/`, with local state |
 | Build and deploy | `.github/workflows/deploy-api.yml`. On a push to `main`, it builds the arm64 image, pushes it to ECR and runs `deploy/deploy.sh` on the box over SSM |
-| Postgres | Crunchy Bridge, AWS us-east-1. The API connects as the read-only `rocktalk_api` role (`deploy/api_role.sql`); Terraform generates its password |
+| Postgres | Crunchy Bridge, AWS us-east-1, peered with the default VPC (see [Database network](#database-network)). The API connects as the read-only `rocktalk_api` role (`deploy/api_role.sql`); Terraform generates its password |
 | Feature parquets | The S3 bucket, us-east-1. The API reads it with the instance's IAM role |
 | Map tiles | `tiles/features.pmtiles` in the same bucket, built by `rocktalk/build_tiles.py` on a workstation (see [Map tiles](#map-tiles)) |
-| Batch runner | `terraform/batch_runner.tf`: an instance in us-east-1, stopped while idle, for corpus-wide pipeline passes; `rocktalk/batch_run.py` runs jobs on it (see [Batch runner](#batch-runner)) |
+| Batch runner | `terraform/batch_runner.tf`: a launch template for an instance in us-east-1, launched for corpus-wide pipeline passes and terminated once idle; `rocktalk/batch_run.py` runs jobs on it (see [Batch runner](#batch-runner)) |
 | Uptime alerts | `terraform/monitoring.tf`: a Route 53 health check on `/readyz` and an alarm that emails through SNS when it fails (see [Monitoring](#monitoring)) |
 | Cost alerts | `terraform/cost_monitoring.tf`: a monthly budget and anomaly detection on spend tagged `project=rocktalk`, emailed through SNS; `rocktalk/cost_report.py` to look (see [Costs](#costs)) |
 
-The box, Postgres and the bucket are all in us-east-1, so the API's reads
-cost nothing in data transfer and never cross the internet. Scripts on a
+The box, Postgres and the bucket are all in us-east-1. The API's bucket
+reads cost nothing in data transfer, and it reaches Postgres over a VPC
+peering, not the internet (see [Database network](#database-network)). Scripts on a
 workstation are another matter: everything they read from the bucket is
 internet egress (see [S3 egress](#s3-egress)). There's no SSH: shell access
 is through SSM sessions.
@@ -69,7 +71,7 @@ Terraform creates IAM roles, which PowerUserAccess can't.
 
 ```sh
 aws login --profile admin
-cp terraform/terraform.tfvars.example terraform/terraform.tfvars   # fill in data_bucket, db_host from .env, and cost_alert_email
+cp terraform/terraform.tfvars.example terraform/terraform.tfvars   # fill in data_bucket, db_host (the i. host), and cost_alert_email
 terraform -chdir=terraform init
 terraform -chdir=terraform apply
 ```
@@ -132,9 +134,12 @@ writing.
 Apply `rocktalk/migrations/016_api_key.sql` too if the database predates it;
 fresh databases get the `api_key` table from `schema.sql`.
 
-If the Crunchy Bridge cluster only accepts listed IPs, add the box's address
-(`terraform -chdir=terraform output -raw public_ip`, as a /32) to its
-firewall rules.
+The Crunchy Bridge firewall has to let the box in. With `db_host` set to the
+internal `i.` host, the box connects over the peering from its private
+address, which the firewall's `172.31.0.0/16` entry covers. With the public
+`p.` host, add the box's Elastic IP instead
+(`terraform -chdir=terraform output -raw public_ip`, as a /32). See
+[Database network](#database-network).
 
 ### 3. GitHub and the first deploy
 
@@ -147,8 +152,8 @@ gh run watch
 Caddy gets its certificate within a minute of starting. Then:
 
 ```sh
-curl https://rocktalk.gtfscast.com/healthz
-curl -H "X-API-Key: $KEY" 'https://rocktalk.gtfscast.com/report?minx=-111.95&miny=33.40&maxx=-111.85&maxy=33.49'
+curl https://rocktalk.gtfscast.com/api/healthz
+curl -H "X-API-Key: $KEY" 'https://rocktalk.gtfscast.com/api/report?minx=-111.95&miny=33.40&maxx=-111.85&maxy=33.49'
 ```
 
 Open https://rocktalk.gtfscast.com/map. It asks for a key the first time
@@ -177,6 +182,83 @@ the API turns it down, and keeps it in that browser.
   The Elastic IP and DNS record stay. Caddy gets a new certificate.
 - **Migrations:** run them from your own machine as the admin role, as before.
 - **Running the stack locally:** `docker compose up --build`, with `SITE_ADDRESS=:8080` in a local `.env`, builds the image from the repo.
+
+## Database network
+
+Crunchy Bridge's network for the cluster is peered with the default VPC, where
+the API box and the batch runner run. Clients inside the VPC reach Postgres
+over the peering, by a private address. Clients outside it, like a
+workstation, go over the internet through the Crunchy Bridge firewall.
+
+| | |
+|---|---|
+| Peering | `pcx-098af527123f52318`, Name tag `CrunchyBridge`, active. Crunchy Bridge's dashboard lists it under Team Settings → Networks |
+| Crunchy's side | VPC `vpc-0830f3d0cb2dbacc7`, 172.18.0.0/20, in Crunchy Data's AWS account (454431949291) |
+| Our side | The default VPC `vpc-0d474a04a17e62760`, 172.31.0.0/16. It accepted the peering |
+| Routes | 172.18.0.0/20 → the peering in both of the VPC's route tables: the main one, `rtb-0d83bae648edd7cd0`, which the default subnets (and so the box and the runner) use; and `rtb-02064b41163e59483` (`RDS-Pvt-rt`), for the six private `RDS-Pvt-subnet-*` subnets, which have no internet route |
+| DNS option | Off on our side (`AllowDnsResolutionFromRemoteVpc`). Not needed: public DNS already resolves the internal host to its private address |
+
+Both were made by hand, before Terraform. `terraform/db_network.tf` doesn't
+own them, because the VPC and its route tables are shared with other
+projects, and a `terraform destroy` here mustn't remove them. Instead, two
+`check` blocks read them, and every plan and apply warns if the peering stops
+being active or the box's subnet loses its route to it.
+
+**Hostnames.** The cluster has two:
+
+| Host | Resolves to | Use from |
+|---|---|---|
+| `i.<cluster>.db.postgresbridge.com` (internal) | 172.18.0.4 | The VPC: the API box (`db_host` in Terraform) and the batch runner, once each has moved (see Status below). Postgres sees the client's private 172.31.x address |
+| `p.<cluster>.db.postgresbridge.com` (public) | A public 52.73.x address | Anywhere else: workstations, and the `CONNECTION_STRING` in `.env`. Postgres sees the client's public address |
+
+**Firewall.** The Crunchy Bridge firewall applies to peered traffic too. On
+2026-11-22 it allowed:
+- **`172.31.0.0/16`:** the whole default VPC. That includes gtfs-rt-rater and rail-archiver-poller, which share the VPC. Narrowing it means listing every RockTalk client: the box (`172.31.34.7`), the runner's subnet (after #195 each launch gets a new address), and the subnets of any VPC-attached Lambda (#186, #193).
+- **The two Elastic IPs:** 34.196.161.51 (the box) and 54.87.154.3 (the runner), for connections by the `p.` host. Remove each one once its client has moved to the `i.` host.
+- **Residential /32s, for workstations:** these stay, since a workstation isn't in the VPC.
+- **Three broad entries nobody has identified yet:** `3.239.230.0/24` (AWS), `35.223.83.0/24` (Google Cloud) and `172.26.9.0/24`, which falls in the second peering's range (below).
+
+**TLS.** The connection strings have no `sslmode`, so libpq's default,
+`prefer`, applies: the connection is encrypted, but the server's certificate
+isn't verified. That holds over the peering too. Before setting
+`sslmode=verify-full`, check that the certificate names the `i.` host.
+
+**Docker on the box.** Docker's default address pool hands out /16s from
+172.17.0.0 up. Unpinned, the compose network got 172.18.0.0/16, which
+overlaps Crunchy's 172.18.0.0/20. The host then routed the database's
+address into the Docker bridge, and connections by the `i.` host failed with
+"No route to host". `compose.yaml` pins the network to 10.89.0.0/24 (#197).
+Pin any other Docker network on the box clear of 172.18.0.0/20 and the
+VPC's 172.31.0.0/16 the same way. To check, run this on the box:
+`ip route get 172.18.0.4` must name `ens5`, not a `br-…` interface.
+
+**Status, 2026-11-22.**
+- **The API box** still connects by the `p.` host, from its Elastic IP. To move it, once #197 has deployed:
+  1. On the box, check that `ip route get 172.18.0.4` goes out `ens5`.
+  2. In the main checkout's `terraform/terraform.tfvars`, set `db_host` to the `i.` host. Then run `terraform apply`, which rewrites `/rocktalk-api/connection-string`.
+  3. Reload the box's `.env`: send `cd /opt/rocktalk && bash deploy/deploy.sh us-east-1 /rocktalk-api "$(sed -n 's/^API_IMAGE=//p' .env)"` over SSM RunCommand. It takes about 40 s.
+  4. As the admin role, check that `rocktalk_api` arrives from 172.31.34.7: `SELECT usename, client_addr FROM pg_stat_activity WHERE usename = 'rocktalk_api'`.
+  5. After a day without trouble, remove 34.196.161.51 from the Crunchy Bridge firewall.
+- **The batch runner** has no Docker, and the peering works from it as it is: a test job on 2026-11-22 connected by the `i.` host as client 172.31.42.13. It still connects by the `p.` host, from its Elastic IP. PR #200 (#195) moves it onto the peering and drops the Elastic IP:
+  - `/rocktalk-batch/settings` gets `DB_HOST`, which is `db_host` with `p.` turned into `i.`, so it needs nothing more when `db_host` switches.
+  - `run-job.sh` puts `DB_HOST` into each job's connection string.
+  - `/rocktalk-batch/connection-string` stays on the `p.` host, because `rocktalk/pull_env.py` copies it to workstations.
+  - 54.87.154.3 comes off the Crunchy Bridge firewall once #200 is applied, as step 5 of its rollout.
+
+**Cost.** The peering itself is free. Traffic over it is free within one
+Availability Zone and costs $0.01/GB each way between zones. The box is in
+us-east-1a, and Crunchy's zone isn't shown. The database traffic is small,
+so the savings come from what the peering lets go: the runner's Elastic IP
+($3.65 a month, #195). It also lets a Lambda reach Postgres from inside the
+VPC (#186) without a NAT for a fixed, allowlisted address.
+
+**The second peering.** The main route table also routes 172.26.0.0/16 to
+`pcx-0403798d667e8687e`. Its requester is VPC `vpc-0f4b6d999de563394` in AWS
+account 744404320565, which isn't one of ours. It has no Name tag, and our
+side lets that VPC resolve our instances' public DNS names to private
+addresses. CloudTrail's 90 days show no events for
+it, so it is older than that. RockTalk doesn't use it. Its owner isn't known
+yet.
 
 ## Map tiles
 
@@ -224,8 +306,8 @@ uv run python rocktalk/api_keys.py revoke rt_AbC123  # prefix from `list`, or th
 - The API caches each key check for 60 s, so a revoked key stops working within a minute.
 - A request without a valid key gets a 401.
 - The `/map` page keeps its key in the browser's localStorage. The "API key" button replaces the key, and saving an empty field forgets it.
-- Interactive docs are at `/docs`. Use "Authorize" there to send a key.
-- The OpenAPI spec is at `/openapi.json`. The repo keeps a copy in `docs/openapi.json` for client generation; regenerate it with `uv run python -m rocktalk.api.openapi` when an endpoint changes.
+- Interactive docs are at `/api/docs`. Use "Authorize" there to send a key. `/docs` redirects there.
+- The OpenAPI spec is at `/api/openapi.json`. The repo keeps a copy in `docs/openapi.json` for client generation; regenerate it with `uv run python -m rocktalk.api.openapi` when an endpoint changes.
 
 ## Monitoring
 
@@ -355,9 +437,9 @@ Expected AWS spend, at us-east-1 on-demand prices:
 | ECR, up to 20 images | under $1 |
 | Data out to the internet (map tiles, reports) | $0.09/GB beyond the 100 GB a month the whole account gets free |
 | S3 data out to a workstation (scripts reading the bucket; see [S3 egress](#s3-egress)) | $0.09/GB; capped at 25 GB, about $2.25, a day. 726 GB (about $65) on 2026-11-18/19, before the cap |
-| [Batch runner](#batch-runner), stopped while idle: 100 GB gp3 and an Elastic IP | $11.65, plus about $0.65 an hour while a job runs |
+| [Batch runner](#batch-runner) | $0 while idle; about $0.67 an hour while a box is up (instance, disk and public IPv4). Until 2026-11-22 a stopped instance with a 100 GB disk and an Elastic IP: $11.65 a month idle |
 | [Uptime monitoring](#monitoring): HTTPS on the Route 53 health check, and its alarm | $1.10 |
-| **Total** | **about $49**, plus runner hours and workstation egress |
+| **Total** | **about $37**, plus runner hours and workstation egress |
 
 Outside AWS, and not in the budget:
 
@@ -411,51 +493,60 @@ rm -r ~/.cache/rocktalk-parquet    # the cache keeps its own links
 
 ## Batch runner
 
-Corpus-wide passes run on an instance in us-east-1
-(`terraform/batch_runner.tf`), where reading the bucket costs nothing. It is
-stopped while idle. `rocktalk/batch_run.py` does the rest:
+Corpus-wide passes run on an instance in us-east-1, where reading the bucket
+costs nothing. No instance stands by: `terraform/batch_runner.tf` keeps a
+launch template, and `rocktalk/batch_run.py` does the rest:
 
-1. Starts it.
+1. Launches a box from the template, unless one is already running.
 2. Ships the checkout's code through `s3://$BUCKET_NAME/batch/jobs/<id>/`.
 3. Runs the command under systemd as user `rocktalk`.
 4. Follows the log.
 
 The box powers itself off 20 minutes after its last job
-(`batch_idle_minutes`).
+(`batch_idle_minutes`), and powering off terminates it, disk and all. Jobs
+submitted within those 20 minutes reuse it; the next one after that waits a
+few minutes for a new box's first boot.
 
 ```sh
 uv run python rocktalk/batch_run.py submit -- python rocktalk/extract_pdf_dmu.py --all --no-ocr
 cd rocktalk && uv run python batch_run.py submit --name utah -- \
     python ingest_features.py --reingest --publisher '%Utah%' --shard 0/4
 uv run python rocktalk/batch_run.py list
+uv run python rocktalk/batch_run.py status        # the box, if one is up, and the latest jobs
 uv run python rocktalk/batch_run.py logs <id> -f
 uv run python rocktalk/batch_run.py fetch <id>    # its review/ outputs, into review/batch/<id>/
 uv run python rocktalk/batch_run.py journal <id>  # its systemd journal, if its log never reached S3
-uv run python rocktalk/batch_run.py stop          # now, rather than after the idle timer
+uv run python rocktalk/batch_run.py stop          # terminate the box now, not after the idle timer
 ```
 
 `submit` gives up following a job that hasn't written its `status.json` to
 S3 within 15 minutes. That happens when the box can't reach S3 or Parameter
-Store; `journal` reads the job's journal over SSM instead.
+Store; `journal` reads the job's journal over SSM instead, while the box is
+still up.
 
 - **What a job runs.**
   - **The code:** the checkout's tracked files as they are on disk, uncommitted changes included. Untracked `.py` and `.sql` files under `rocktalk/` and `tests/` go along too. Nothing ignored is shipped, and no untracked file that looks like a secret.
   - **Where:** the same folder relative to the checkout as on the workstation, after `uv sync --frozen --group ocr`.
-  - **Settings:** a `.env` built from Parameter Store. `/rocktalk-batch/settings` comes from Terraform (`BUCKET_NAME`, `ROCKTALK_IN_AWS=1`, the cache folder); `/rocktalk-batch/connection-string` is the database. S3 is read with the instance role.
+  - **Settings:** a `.env` built from Parameter Store. `/rocktalk-batch/settings` comes from Terraform (`BUCKET_NAME`, `ROCKTALK_IN_AWS=1`, the cache folder, `DB_HOST`); `/rocktalk-batch/connection-string` is the database. S3 is read with the instance role.
+- **The database, over the VPC peering.** Each box gets a new public address, used only for downloads (PyPI, apt), so the Crunchy Bridge firewall can't list it. The runner reaches Postgres privately instead, through the default VPC's peering with Crunchy Bridge, which the firewall allows as 172.31.0.0/16:
+  - `run-job.sh` puts `DB_HOST` in place of the connection string's host. That's Crunchy's internal name for the cluster, the public `p.` host with `i.` instead, which Terraform derives from `db_host`.
+  - `/rocktalk-batch/connection-string` itself keeps the public host, because `rocktalk/pull_env.py` writes every workstation's `.env` from it.
+  - A checkout from before this change has a `run-job.sh` that would connect to the public host from an address the firewall doesn't allow. `submit` refuses such a checkout; merge main into it.
 - **What stays.**
-  - `review/` is one folder on the runner that every job shares, so `extract_pdf_dmu.py --all` resumes from its run log. `fetch` brings a job's new `review/` files back.
-  - The S3 cache (40 GB) keeps archives from one job to the next.
-  - Job folders are deleted after 7 days.
+  - `review/` is one folder that every job shares, so `extract_pdf_dmu.py --all` resumes from its run log. Between boxes it lives in `s3://$BUCKET_NAME/batch/state/review/`. A box copies it down at boot, before any job starts, and back up after each job and as it shuts down. Nothing there is ever deleted. `fetch` brings a job's new `review/` files back.
+  - Nothing else outlives a box. The S3 cache (40 GB) keeps archives from one job to the next on the same box; a new box reads them again, which costs nothing in us-east-1.
+- **Every box is new.** Each one runs the current first-boot script (`terraform/batch_user_data.sh`) and Canonical's current Ubuntu 24.04 image, looked up at launch. An edit to either reaches the next box after `terraform apply`; no box needs fixing by hand.
 - **Scoping.** The runner works on the same live database as every session. Scope runs with `--publisher`, `--dataset-id` and `--shard` as you would locally.
+- **Two boxes.** Two submits at the same moment can each launch a box. Each runs its own job and terminates when idle. Later submits use the oldest running one. Both write `review/` to S3, and the later copy of a file wins.
 - **LLM passes** (`--llm-backend claude-code`) need the workstation's Claude Code login. Run the rules-only pass on the runner, `fetch` its run log, then run the LLM locally with `--llm auto --run-log review/batch/<id>/review/pdf_dmu_runs.jsonl`. Only the datasets that still need it are read, through the cache.
-- **Cost.** The `m7g.4xlarge` (16 vCPU, 64 GB) costs about $0.65 an hour while it runs. Stopped, the 100 GB disk and the Elastic IP cost about $11.65 a month. It carries the project tag, so it counts in the budget.
+- **Cost.** Nothing while idle: no instance, disk or address exists between batches. While a box is up, about $0.67 an hour: $0.65 for the `m7g.4xlarge` (16 vCPU, 64 GB), and about $0.01 for its 100 GB disk and $0.005 for its public IPv4 address, both of which go when the box does. Boxes, disks and network interfaces carry the project tag (the template's `tag_specifications`), so they count in the budget.
 
 One-time setup, from the main checkout's Terraform state. Creating the role
-needs the admin profile.
+and the launch policy needs the admin profile.
 
-1. Run `terraform -chdir=terraform apply -var aws_profile=admin`. It adds the instance, its role, security group and Elastic IP, and `/rocktalk-batch/settings`. The first boot takes about a minute; it installs tesseract, tippecanoe, GDAL, AWS CLI v2, uv and Python 3.13. The aws CLI comes from AWS's own package, not the snap, because snaps refuse users whose home is outside `/home`.
-2. Allow `terraform -chdir=terraform output -raw batch_public_ip` (/32) in the Crunchy Bridge firewall, as for the API box.
-3. Store the pipeline's connection string (`rocktalk_pipeline`'s; see [Database roles](#2-database-roles)) where the runner reads it, without it appearing on a command line:
+1. Add the IAM users who run `batch_run.py` to `batch_launch_users` in `terraform.tfvars`, e.g. `["KourePowerUser"]`. Launching passes the runner's role to EC2 (`iam:PassRole`), which PowerUserAccess doesn't allow; these users get the `rocktalk-batch-launch` policy for it.
+2. Run `terraform -chdir=terraform apply -var aws_profile=admin`. It adds the launch template, the runner's role and security group, the launch policy, and `/rocktalk-batch/settings`. A box's first boot takes a few minutes; it installs tesseract, tippecanoe, GDAL, AWS CLI v2, uv and Python 3.13. The aws CLI comes from AWS's own package, not the snap, because snaps refuse users whose home is outside `/home`.
+3. Store the pipeline's connection string (`rocktalk_pipeline`'s; see [Database roles](#2-database-roles)), with its public host, where the runner reads it, without it appearing on a command line:
 
    ```sh
    (umask 077; sed -n 's/^CONNECTION_STRING=//p' .env | tr -d '\n' > /tmp/rocktalk-cs)
@@ -465,9 +556,17 @@ needs the admin profile.
    ```
 
    Terraform doesn't manage this parameter. If it managed a SecureString, it would copy the value into the local state on every refresh.
-4. Check it: `uv run python rocktalk/batch_run.py submit --name check -- python rocktalk/batch_run.py check`. On the runner, `check` reports `ROCKTALK_IN_AWS`, the tools (tippecanoe, tesseract, ogr2ogr, ocrmypdf, aws), a database query, and an S3 read through the cache that charges nothing to the egress ledger. It exits 1 if any of them fails.
+4. Check it: `uv run python rocktalk/batch_run.py submit --name check -- python rocktalk/batch_run.py check`. On the runner, `check` reports `ROCKTALK_IN_AWS`, the tools (tippecanoe, tesseract, ogr2ogr, ocrmypdf, aws), a database query with the address it came from (`over the VPC peering` for a 172.31.x address), and an S3 read through the cache that charges nothing to the egress ledger. It exits 1 if any of them fails.
 
-Set up on 2026-11-20: instance `i-03662448ab0b6424f`, Elastic IP 54.87.154.3, allowed in the Crunchy Bridge firewall.
+History. The runner was set up on 2026-11-20 as a standing instance
+(`i-03662448ab0b6424f`), stopped while idle, with Elastic IP 54.87.154.3 in
+the Crunchy Bridge firewall. Stopped, it still billed $11.65 a month: $8 for
+its 100 GB disk and $3.65 for the address. Measured on 2026-11-22 (#195): in
+its first two days it had run for about an hour, for three test jobs. Its
+disk held 4.0 GB (the OS and tools about 3 GB, job folders 1.1 GB), its S3
+cache 80 KB, and `review/` nothing. The same day it reached Postgres over the
+peering from 172.31.42.13 through the `i.` host, with TLS. That made the
+address unnecessary, so the runner became a launch template.
 
 ## Measured
 

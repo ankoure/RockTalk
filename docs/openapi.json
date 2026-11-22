@@ -2,11 +2,11 @@
   "openapi": "3.1.0",
   "info": {
     "title": "RockTalk",
-    "description": "Geologic map data from the USGS National Geologic Map Database and state\ngeological surveys: what the maps in a bounding box hold, the features at a\npoint, and full-text search over map unit descriptions.\n\nCoordinates are EPSG:4326 longitude/latitude in degrees, and geometries are\nGeoJSON. Every endpoint except `/healthz` and `/readyz` needs an API key in\nthe `X-API-Key` header.\n\nThe polygons themselves are served as vector tiles: a PMTiles archive at\n`/tiles/features.pmtiles`, read with HTTP range requests (and the same API\nkey). Its `geology` layer has every polygon with `dataset_id`, `unit_code`,\n`classification`, `geomaterial_key` (GeMS GeoMaterial hierarchy key),\n`age_min_ma` and `age_max_ma`; its `datasets` layer has each map's outline.\n",
+    "description": "Geologic map data from the USGS National Geologic Map Database and state\ngeological surveys: what the maps in a bounding box hold, the features at a\npoint, and full-text search over map unit descriptions.\n\nCoordinates are EPSG:4326 longitude/latitude in degrees, and geometries are\nGeoJSON. Every endpoint except `/api/healthz` and `/api/readyz` needs an API\nkey in the `X-API-Key` header.\n\nThe polygons themselves are served as vector tiles: a PMTiles archive at\n`/tiles/features.pmtiles`, read with HTTP range requests (and the same API\nkey). Its `geology` layer has every polygon with `dataset_id`, `unit_code`,\n`classification`, `geomaterial_key` (GeMS GeoMaterial hierarchy key),\n`age_min_ma` and `age_max_ma`; its `datasets` layer has each map's outline.\n",
     "version": "0.1.0"
   },
   "paths": {
-    "/report": {
+    "/api/report": {
       "get": {
         "tags": [
           "report"
@@ -145,7 +145,7 @@
         }
       }
     },
-    "/features/at": {
+    "/api/features/at": {
       "get": {
         "tags": [
           "features"
@@ -269,7 +269,7 @@
         }
       }
     },
-    "/units": {
+    "/api/units": {
       "get": {
         "tags": [
           "units"
@@ -541,7 +541,7 @@
         }
       }
     },
-    "/units/{unit_id}/features": {
+    "/api/units/{unit_id}/features": {
       "get": {
         "tags": [
           "units"
@@ -726,7 +726,7 @@
         }
       }
     },
-    "/units/{unit_id}/extent": {
+    "/api/units/{unit_id}/extent": {
       "get": {
         "tags": [
           "units"
@@ -807,7 +807,7 @@
         }
       }
     },
-    "/healthz": {
+    "/api/healthz": {
       "get": {
         "tags": [
           "health"
@@ -829,7 +829,7 @@
         }
       }
     },
-    "/readyz": {
+    "/api/readyz": {
       "get": {
         "tags": [
           "health"
