@@ -1,0 +1,329 @@
+// Explore: the geologic map. Draw a box for the maps in it, search unit
+// descriptions, click a polygon for its unit and attributes. A port of the
+// old /map page (rocktalk/api/static/map.html) onto the signed-in app.
+
+import type { LngLat, MapGeoJSONFeature, MapMouseEvent } from 'maplibre-gl';
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import { AuthError, apiJson, apiUrl } from '../api/client';
+import type {
+  BBox, FeaturesAt, Report, ReportDataset, ReportUnit, UnitExtent, UnitSearchResults,
+} from '../api/types';
+import { useSession } from '../auth/AuthProvider';
+import { SMALL_SCREEN, TOUCH, useMediaQuery, useStoredState } from '../hooks';
+import { DESCRIPTION_SOURCES, MACHINE_SOURCES } from './bits';
+import { hitsOf } from './hits';
+import { startBoxDraw } from './draw';
+import { minzoomFor } from './format';
+import { MapPopup, PopupBody, type OutlineProps, type PopupContent } from './MapPopup';
+import { IdlePanel, ReportPanel, UnitsPanel } from './panels';
+import {
+  BASEMAPS, COLOUR_SCHEMES, DEFAULT_BASEMAP, L, applyStyle, legendRows, type ColourScheme, type Hits,
+} from './style';
+import { showBox, useGeologyMap, zoomTo, type MapHandlers } from './useGeologyMap';
+
+type Panel =
+  | { kind: 'idle'; note?: string }
+  | { kind: 'busy'; text: string }
+  | { kind: 'error'; text: string }
+  | { kind: 'report'; data: Report; activeRow: string | null }
+  | { kind: 'units'; data: UnitSearchResults; active: number | null };
+
+interface PopupState { id: number; lngLat: LngLat; content: PopupContent }
+
+const CLASSIFICATIONS = ['surficial', 'bedrock', 'mixed', 'other'];
+
+const aborted = (e: unknown) => (e as Error)?.name === 'AbortError';
+
+export function ExplorePage() {
+  const session = useSession();
+  const container = useRef<HTMLDivElement>(null);
+  const [basemap, setBasemap] = useStoredState<string>('rocktalk.basemap', DEFAULT_BASEMAP, (v) => v in BASEMAPS);
+  const [scheme, setScheme] = useStoredState<ColourScheme>(
+    'rocktalk.colour', 'lithology', (v) => (COLOUR_SCHEMES as string[]).includes(v));
+  const [classification, setClassification] = useState('');
+  const [query, setQuery] = useState('');
+  const [hideMachine, setHideMachine] = useState(false);
+  const [bbox, setBbox] = useState<BBox | null>(null);
+  const [drawing, setDrawing] = useState(false);
+  const [panel, setPanel] = useState<Panel>({ kind: 'idle' });
+  const [reportIds, setReportIds] = useState<string[]>([]);
+  const [hits, setHits] = useState<Hits>(() => new Map());
+  const [popup, setPopup] = useState<PopupState | null>(null);
+  const small = useMediaQuery(SMALL_SCREEN);
+  const touch = useMediaQuery(TOUCH);
+  // On a phone the panel sits under the map and starts hidden, so the map
+  // has the screen; results show it. It's hidden before the map is made:
+  // MapLibre ignores the first size its ResizeObserver reports.
+  const [panelOpen, setPanelOpen] = useState(() => !window.matchMedia(SMALL_SCREEN).matches);
+  const [optsOpen, setOptsOpen] = useState(false);
+
+  const handlers = useRef<MapHandlers>({});
+  const { map, mapReady, layersReady, styleVersion, tiles } =
+    useGeologyMap(container, session, basemap, setBasemap, handlers);
+
+  const stopDrawing = useRef<(() => void) | null>(null);
+  const drawingNow = useRef(false);
+  const request = useRef<AbortController | null>(null);
+  const clickSeq = useRef(0);
+  // What the map's event handlers and the draw callbacks read.
+  const latest = useRef({ query, classification, hideMachine, bbox, hits });
+  latest.current = { query, classification, hideMachine, bbox, hits };
+
+  // The layers follow the view.
+  useEffect(() => {
+    if (map && layersReady) applyStyle(map, { scheme, classification, reportIds, hits });
+  }, [map, layersReady, styleVersion, scheme, classification, reportIds, hits]);
+
+  // The dashed outline follows the box (except mid-drag).
+  useEffect(() => {
+    if (map && mapReady && !drawingNow.current) showBox(map, bbox);
+  }, [map, mapReady, styleVersion, bbox]);
+
+  // Each panel request cancels the one before it.
+  const begin = (text: string) => {
+    request.current?.abort();
+    const ac = new AbortController();
+    request.current = ac;
+    setPanelOpen(true);
+    setPanel({ kind: 'busy', text });
+    setPopup(null);
+    return ac;
+  };
+  const failed = (e: unknown) => {
+    if (aborted(e) || e instanceof AuthError) return; // AuthError: signed out, the page goes away
+    setPanel({ kind: 'error', text: (e as Error).message ?? String(e) });
+  };
+
+  const runReport = useCallback(async (box: BBox, cls: string) => {
+    const ac = begin('Loading…');
+    setHits(new Map());
+    try {
+      const data = await apiJson<Report>(session, apiUrl('/api/report', {
+        minx: box[0], miny: box[1], maxx: box[2], maxy: box[3], classification: cls,
+      }), { signal: ac.signal });
+      setPanel({ kind: 'report', data, activeRow: null });
+      setReportIds(data.datasets.map((d) => d.id));
+    } catch (e) {
+      failed(e);
+    }
+  }, [session]);
+
+  const runSearch = useCallback(async (q: string, box: BBox | null, noMachine: boolean) => {
+    const ac = begin('Searching…');
+    setReportIds([]);
+    setHits(new Map());
+    try {
+      const data = await apiJson<UnitSearchResults>(session, apiUrl('/api/units', {
+        q, limit: 100, bbox: box?.join(','),
+        source: noMachine ? DESCRIPTION_SOURCES.filter((s) => !MACHINE_SOURCES.has(s)) : undefined,
+      }), { signal: ac.signal });
+      setPanel({ kind: 'units', data, active: null });
+      setHits(hitsOf(data.units.filter((u) => u.has_features)
+        .map((u) => ({ dataset_id: u.dataset.id, feature_codes: u.feature_codes }))));
+    } catch (e) {
+      failed(e);
+    }
+  }, [session]);
+
+  const search = () => {
+    const q = query.trim();
+    if (q) void runSearch(q, bbox, hideMachine);
+    else if (bbox) void runReport(bbox, classification);
+  };
+
+  const toggleDraw = () => {
+    if (stopDrawing.current) { stopDrawing.current(); return; }
+    if (!map || !mapReady) return;
+    setPopup(null);
+    setDrawing(true);
+    drawingNow.current = true;
+    stopDrawing.current = startBoxDraw(map, {
+      onDrag: (a, b) => showBox(map, [a.lng, a.lat, b.lng, b.lat]),
+      onReset: () => showBox(map, latest.current.bbox),
+      onBox: (box) => {
+        setBbox(box);
+        showBox(map, box);
+        const { query: q, classification: cls, hideMachine: noMachine } = latest.current;
+        if (q.trim()) void runSearch(q.trim(), box, noMachine);
+        else void runReport(box, cls);
+      },
+      onEnd: () => {
+        stopDrawing.current = null;
+        setDrawing(false);
+        // After this pointerup's click event, which isn't a click on the map.
+        setTimeout(() => { drawingNow.current = false; }, 0);
+      },
+    });
+  };
+
+  const clear = () => {
+    stopDrawing.current?.();
+    request.current?.abort();
+    setBbox(null);
+    setPopup(null);
+    setReportIds([]);
+    setHits(new Map());
+    setPanel({ kind: 'idle' });
+  };
+
+  const onRow = (d: ReportDataset, u: ReportUnit, key: string) => {
+    if (panel.kind !== 'report') return;
+    const on = panel.activeRow !== key;
+    setPanel({ ...panel, activeRow: on ? key : null });
+    setHits(on ? hitsOf([{ dataset_id: d.id, feature_codes: [u.unit_code] }]) : new Map());
+    if (on && map && map.getZoom() < minzoomFor(d)) map.easeTo({ center: map.getCenter(), zoom: minzoomFor(d) });
+  };
+
+  // One unit: highlight it alone, and zoom to its polygons' extent.
+  const focusUnit = async (i: number) => {
+    if (panel.kind !== 'units') return;
+    const u = panel.data.units[i];
+    setPanel({ ...panel, active: i });
+    setPopup(null);
+    setHits(hitsOf(u.has_features ? [{ dataset_id: u.dataset.id, feature_codes: u.feature_codes }] : []));
+    if (!u.has_features || !map) return;
+    try {
+      const ext = await apiJson<UnitExtent>(session, apiUrl(`/api/units/${encodeURIComponent(u.id)}/extent`));
+      if (ext.bbox) zoomTo(map, ext.bbox, minzoomFor(u.dataset));
+    } catch {
+      // no zoom; the highlight still shows
+    }
+  };
+
+  // Clicking asks the API for the features of the maps drawn under the
+  // point: the tiles carry no attributes. Overlapping maps (a quad on a
+  // county atlas) all show up, top layer first.
+  handlers.current.isDrawing = () => drawingNow.current;
+  handlers.current.onClick = async (e: MapMouseEvent) => {
+    if (drawingNow.current || !map || !map.getLayer(L.fill)) return;
+    const rendered: MapGeoJSONFeature[] = map.queryRenderedFeatures(e.point, {
+      layers: [L.hitFill, L.fill, L.outlineFill] });
+    const ids = [...new Set(rendered.filter((f) => f.layer.id !== L.outlineFill)
+      .map((f) => String(f.properties.dataset_id)))];
+    const seq = ++clickSeq.current;
+    const lngLat = e.lngLat;
+    if (!ids.length) {
+      const seen = new Set<string>();
+      const outlines = rendered.filter((f) => f.layer.id === L.outlineFill)
+        .map((f) => f.properties as OutlineProps)
+        .filter((p) => !seen.has(p.dataset_id) && !!seen.add(p.dataset_id));
+      setPopup(outlines.length ? { id: seq, lngLat, content: { kind: 'outlines', items: outlines } } : null);
+      return;
+    }
+    setPopup({ id: seq, lngLat, content: { kind: 'loading' } });
+    try {
+      const data = await apiJson<FeaturesAt>(session, apiUrl('/api/features/at', {
+        lon: lngLat.lng.toFixed(6), lat: lngLat.lat.toFixed(6),
+        // 3 pixels: the tiles are simplified, so a click near an edge can
+        // miss the real polygon.
+        tolerance: Math.min(0.01, (3 * 360) / (512 * 2 ** map.getZoom())).toPrecision(3),
+        dataset_id: ids,
+      }));
+      if (seq === clickSeq.current) setPopup({ id: seq, lngLat, content: { kind: 'features', data } });
+    } catch (err) {
+      if (seq !== clickSeq.current) return;
+      if (err instanceof AuthError) { setPopup(null); return; }
+      setPopup({ id: seq, lngLat, content: { kind: 'error', message: (err as Error).message } });
+    }
+  };
+
+  const isHit = (ds: string, code: string | null) => !!code && !!hits.get(ds)?.has(code);
+  const legend = legendRows(scheme);
+
+  let body;
+  switch (panel.kind) {
+    case 'idle': body = <IdlePanel tiles={tiles} note={panel.note} />; break;
+    case 'busy': body = <div className="empty">{panel.text}</div>; break;
+    case 'error': body = <div className="empty">Error: {panel.text}</div>; break;
+    case 'report':
+      body = <ReportPanel data={panel.data} activeRow={panel.activeRow} onRow={onRow}
+                          onZoom={(d) => map && zoomTo(map, d.extent, minzoomFor(d))} />;
+      break;
+    case 'units':
+      body = <UnitsPanel data={panel.data} active={panel.active} onFocus={(i) => void focusUnit(i)} />;
+      break;
+  }
+
+  return (
+    <div className={`explore${panelOpen ? '' : ' panel-closed'}`}>
+      <div className="mapwrap">
+        <div className={`toolbar${optsOpen ? ' opts-open' : ''}`}>
+          <div className="tb-row tb-actions">
+            <button type="button" aria-pressed={drawing} onClick={toggleDraw}>
+              {drawing ? 'Cancel' : 'Draw box'}
+            </button>
+            <button type="button" onClick={clear}>Clear</button>
+            <button type="button" className="opts-toggle" aria-expanded={optsOpen}
+                    onClick={() => setOptsOpen(!optsOpen)}>Options</button>
+            <span className="tb-opts">
+              <select title="Only maps of this kind" aria-label="Classification" value={classification}
+                      onChange={(e) => {
+                        setClassification(e.target.value);
+                        if (bbox && !query.trim()) void runReport(bbox, e.target.value);
+                      }}>
+                <option value="">any classification</option>
+                {CLASSIFICATIONS.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+              <select title="Colour the polygons by" aria-label="Colour by" value={scheme}
+                      onChange={(e) => setScheme(e.target.value as ColourScheme)}>
+                <option value="lithology">colour: lithology</option>
+                <option value="age">colour: age</option>
+                <option value="plain">colour: none</option>
+              </select>
+            </span>
+          </div>
+          <form className="tb-row tb-search" role="search"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (touch) (document.activeElement as HTMLElement | null)?.blur(); // put the keyboard away
+                  search();
+                }}>
+            <input type="search" enterKeyHint="search" aria-label="Search unit descriptions" value={query}
+                   placeholder='Search units: loess, "varved clay", lahar -debris'
+                   onChange={(e) => setQuery(e.target.value)} />
+            <button type="submit">Search</button>
+            <span className="tb-opts">
+              <label className="opt" title="Hide descriptions extracted by OCR or an LLM">
+                <input type="checkbox" checked={hideMachine} onChange={(e) => {
+                  setHideMachine(e.target.checked);
+                  if (query.trim()) void runSearch(query.trim(), bbox, e.target.checked);
+                }} /> hide OCR/LLM
+              </label>
+            </span>
+          </form>
+        </div>
+        {legend.length > 0 && (
+          <details className="legend">
+            <summary>Legend</summary>
+            <div className="rows">{legend.map(([c, n]) => (
+              <div className="row" key={n}><span className="sw" style={{ background: c }} />{n}</div>
+            ))}</div>
+          </details>
+        )}
+        {drawing && (
+          <div className="draw-hint">
+            {touch ? 'Drag across the map to draw a box' : 'Drag across the map to draw a box · Esc cancels'}
+          </div>
+        )}
+        <div className="map" ref={container} />
+        {map && popup && (
+          <MapPopup key={popup.id} map={map} lngLat={popup.lngLat} fitKey={popup.content}
+                    onClose={() => setPopup(null)}>
+            <PopupBody content={popup.content} isHit={isHit} onZoomIn={(z) => {
+              map.easeTo({ center: popup.lngLat, zoom: Math.max(map.getZoom(), z) });
+              setPopup(null);
+            }} />
+          </MapPopup>
+        )}
+      </div>
+      {small && (
+        <button type="button" className="panel-toggle" aria-expanded={panelOpen} aria-controls="panel"
+                onClick={() => setPanelOpen(!panelOpen)}>
+          {panelOpen ? 'Hide results ▾' : 'Show results ▴'}
+        </button>
+      )}
+      <div className="panel" id="panel">{body}</div>
+    </div>
+  );
+}
