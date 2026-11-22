@@ -1,6 +1,6 @@
 """Send report jobs to the Lambda worker, and check them against GET /report (#186).
 
-    uv run python rocktalk/report_jobs.py submit --bbox -111.95,33.40,-111.85,33.49
+    uv run python rocktalk/report_jobs.py submit --bbox=-111.95,33.40,-111.85,33.49
     uv run python rocktalk/report_jobs.py submit --bbox ... --classification bedrock --geometry
     uv run python rocktalk/report_jobs.py status <id>
     uv run python rocktalk/report_jobs.py fetch <id> [-o report.json]

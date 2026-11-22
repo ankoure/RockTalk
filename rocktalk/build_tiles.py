@@ -52,7 +52,7 @@ tippecanoe is a system binary, not a Python dependency:
 Run:
     uv run python rocktalk/build_tiles.py                          # everything
     uv run python rocktalk/build_tiles.py --upload                 # ... to tiles/features.pmtiles
-    uv run python rocktalk/build_tiles.py --bbox -73.6,41.2,-69.9,42.9 --out ma.pmtiles
+    uv run python rocktalk/build_tiles.py --bbox=-73.6,41.2,-69.9,42.9 --out ma.pmtiles
     uv run python rocktalk/build_tiles.py --publisher '%Utah%'
     uv run python rocktalk/build_tiles.py --schema release_20261122_153000 --out r.pmtiles
 
