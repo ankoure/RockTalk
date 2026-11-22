@@ -1,0 +1,225 @@
+"""The bbox report: what the maps in a box hold (GET /report, report jobs).
+
+Each ingested dataset with features in the box: how many, which unit codes
+they carry, and the map unit each code belongs to; with ``geometry``, the
+features themselves.
+
+1. Postgres: the candidate datasets, whose extent overlaps the box (``catalog``).
+2. DuckDB over their parquets: features per unit code in the box
+   (``features.build_report_counts_sql``).
+3. Postgres again: name the codes that turned up (``db_units``).
+
+The Postgres helpers are catalog.py's, shared with /features/at and the
+report outputs. Each takes a connection, so the caller decides which tables
+it reads: /report passes connections into the current data release (#192).
+
+Kept free of env, FastAPI and S3 setup, like ``features.py`` and
+``search.py``: main.py's /report runs ``build_report`` with the API's engine
+and DuckDB connection, and the report worker (``report_job.py``,
+``lambda_worker.py``; #186) with its own.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from collections import defaultdict
+from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager
+from dataclasses import dataclass, field
+from typing import Any, get_args
+
+from sqlalchemy import Connection
+
+from .catalog import code_units, dataset_info, unit_info
+from .features import Box, FeatureFile, build_report_counts_sql, build_report_features_sql
+from .models import Classification
+from .search import bbox_area_km2, units_of_code
+
+
+# Runs a features.py builder over some parquets (features.query_feature_files).
+QueryFiles = Callable[[list[FeatureFile], Callable[[list[FeatureFile]], tuple[str, list]]],
+                      list[tuple]]
+# Names the unit codes of these datasets: (group_code_units, each dataset's
+# unit_code_norms, map_unit_best rows by (dataset_id, unit_code_norm)).
+UnitLookup = Callable[[list[str]], tuple[dict, dict[str, set[str]], dict[tuple[str, str], Any]]]
+
+CLASSIFICATIONS = get_args(Classification)
+
+
+class ReportError(ValueError):
+    """A report that can't be made as asked: an invalid box, or one over the
+    area cap. The caller's mistake, so a job that hits one isn't retried."""
+
+
+@dataclass(frozen=True)
+class ReportParams:
+    """GET /report's parameters, as a report job carries them."""
+
+    minx: float
+    miny: float
+    maxx: float
+    maxy: float
+    classification: str | None = None
+    geometry: bool = False
+
+    @property
+    def box(self) -> Box:
+        return (self.minx, self.miny, self.maxx, self.maxy)
+
+    @classmethod
+    def from_json(cls, d: Any) -> ReportParams:
+        """Parse and check a job's ``params`` object; ReportError if it's
+        not one GET /report would accept."""
+        if not isinstance(d, Mapping):
+            raise ReportError("params must be an object")
+        unknown = set(d) - set(cls.__dataclass_fields__)
+        if unknown:
+            raise ReportError(f"unknown parameters: {', '.join(sorted(unknown))}")
+        edges = {}
+        for k in ("minx", "miny", "maxx", "maxy"):
+            v = d.get(k)
+            if isinstance(v, bool) or not isinstance(v, (int, float)):
+                raise ReportError(f"{k} must be a number")
+            edges[k] = float(v)
+        classification = d.get("classification")
+        if classification is not None and classification not in CLASSIFICATIONS:
+            raise ReportError(f"classification must be one of {', '.join(CLASSIFICATIONS)}")
+        geometry = d.get("geometry", False)
+        if not isinstance(geometry, bool):
+            raise ReportError("geometry must be true or false")
+        p = cls(**edges, classification=classification, geometry=geometry)
+        validate_bbox(*p.box)
+        return p
+
+    def to_json(self) -> dict:
+        return {"minx": self.minx, "miny": self.miny, "maxx": self.maxx, "maxy": self.maxy,
+                "classification": self.classification, "geometry": self.geometry}
+
+
+def validate_bbox(minx: float, miny: float, maxx: float, maxy: float) -> None:
+    if not (-180 <= minx < maxx <= 180 and -90 <= miny < maxy <= 90):
+        raise ReportError("invalid bbox")
+
+
+def check_area(box: Box, geometry: bool, *, max_area_km2: float,
+               summary_max_area_km2: float, what: str = "/report") -> None:
+    """ReportError if the box is over the cap that applies: ``max_area_km2``
+    with geometry, ``summary_max_area_km2`` without. A cap of 0 is none."""
+    area = bbox_area_km2(*box)
+    cap = max_area_km2 if geometry else summary_max_area_km2
+    if cap > 0 and area > cap:
+        hint = " with geometry=true" if geometry else ""
+        raise ReportError(f"bbox covers {area:,.0f} km²; {what}{hint} accepts up to "
+                          f"{cap:,.0f} km². Draw a smaller box.")
+
+
+# --------------------------------------------------------------- Postgres
+
+def db_units(connect: Callable[[], AbstractContextManager[Connection]]) -> UnitLookup:
+    """The UnitLookup build_report names codes with, from the database.
+    ``connect()`` opens the connection: ``engine.connect``, or main.py's
+    ``_db(release)``."""
+    def lookup(dataset_ids: list[str]):
+        with connect() as conn:
+            units, norms = code_units(conn, dataset_ids)
+            return units, norms, unit_info(conn, dataset_ids)
+    return lookup
+
+
+# ----------------------------------------------------------------- the report
+
+def parse_attrs(attrs) -> dict:
+    try:
+        return json.loads(attrs) if isinstance(attrs, str) else (attrs or {})
+    except Exception:
+        return {"_raw": attrs}
+
+
+@dataclass
+class ReportStats:
+    """What a report read, for a job's metrics."""
+
+    files: int = 0          # candidate parquets
+    datasets: int = 0       # of them, with features in the box
+    features: int = 0       # features in the box
+    seconds: dict[str, float] = field(default_factory=dict)
+
+
+def build_report(box: Box, *, classification: str | None, geometry: bool,
+                 catalog: Callable[[Box, str | None], list], query_files: QueryFiles,
+                 feature_url: Callable[[str], str], units: UnitLookup,
+                 release: str | None = None, stats: ReportStats | None = None,
+                 clock: Callable[[], float] | None = None) -> dict:
+    """The report GET /report returns, as a dict for models.Report. No area
+    cap here; the caller checks it (``check_area``).
+
+    ``catalog(box, classification)`` gives the candidate dataset rows
+    (``CATALOG_SQL``'s columns), ``query_files`` runs DuckDB over their
+    parquets, ``feature_url`` turns an ``s3_feature_key`` into what DuckDB
+    reads, and ``units`` names the codes. ``release`` is the data release
+    those read (models.Report's ``release``), None for the pipeline's tables."""
+    clock = clock or time.perf_counter
+    stats = stats if stats is not None else ReportStats()
+    t0 = clock()
+
+    out: dict[str, Any] = {"bbox": list(box), "geometry": geometry, "datasets": [],
+                           "release": release}
+    rows = catalog(box, classification)
+    stats.seconds["catalog"] = round(clock() - t0, 3)
+    if not rows:
+        return out
+    by_url = {feature_url(r["s3_feature_key"]): r for r in rows}
+    files = [FeatureFile(url, r["unit_column"]) for url, r in by_url.items()]
+    stats.files = len(files)
+
+    t = clock()
+    counts: dict[str, dict[str | None, int]] = defaultdict(dict)
+    for url, code, n in query_files(files, lambda fs: build_report_counts_sql(fs, box)):
+        counts[url][code] = counts[url].get(code, 0) + n
+    features: dict[str, list] = defaultdict(list)
+    if geometry:
+        hit = [f for f in files if counts.get(f.url)]
+        for url, layer, attrs, geom_json in query_files(
+                hit, lambda fs: build_report_features_sql(fs, box)):
+            features[url].append((layer, parse_attrs(attrs), geom_json))
+    stats.seconds["duckdb"] = round(clock() - t, 3)
+    stats.datasets = len(counts)
+    stats.features = sum(n for by_code in counts.values() for n in by_code.values())
+
+    t = clock()
+    hit_ids = [by_url[u]["id"] for u in counts]
+    code_units_, norms, info = units(hit_ids) if hit_ids else ({}, {}, {})
+    stats.seconds["units"] = round(clock() - t, 3)
+
+    for url, by_code in counts.items():
+        r = by_url[url]
+        unit_rows = []
+        for code, n in sorted(((c, n) for c, n in by_code.items() if c is not None),
+                              key=lambda cn: (-cn[1], cn[0])):
+            us = units_of_code(code_units_, r["id"], code, norms.get(r["id"], set()))
+            u = info.get((r["id"], us[0])) if us else None
+            unit_rows.append({"unit_code": code, "feature_count": n,
+                              "unit_id": u["id"] if u else None,
+                              "unit_code_norm": us[0] if us else None,
+                              "name": u["name"] if u else None})
+        d = {
+            **dataset_info(r),
+            "unit_column": r["unit_column"],
+            "extent": [r["bbox_minx"], r["bbox_miny"], r["bbox_maxx"], r["bbox_maxy"]],
+            "feature_count": r["feature_count"],
+            "feature_count_in_bbox": sum(by_code.values()),
+            "units": unit_rows,
+        }
+        if geometry:
+            unit_col = r["unit_column"]
+            d["features"] = [{
+                "unit_label": attrs.get(unit_col) if unit_col else None,
+                "source_layer": layer,
+                "attrs": attrs,
+                "geometry": json.loads(geom_json) if geom_json else None,
+            } for layer, attrs, geom_json in features[url]]
+        out["datasets"].append(d)
+    out["datasets"].sort(key=lambda d: (-d["feature_count_in_bbox"], d["title"] or ""))
+    stats.seconds["total"] = round(clock() - t0, 3)
+    return out
