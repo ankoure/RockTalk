@@ -129,6 +129,8 @@ def fake_db(monkeypatch):
         {d: CODE_MAP[d] for d in ids}, {d: {n for (ds, n) in UNITS if ds == d} for d in ids}))
     monkeypatch.setattr(outputs, "unit_info", lambda conn, ids, norms=None, extra="": {
         k: v for k, v in UNITS.items() if k[0] in ids})
+    # Both maps' terms allow exports (#182) unless a test says otherwise.
+    monkeypatch.setattr(outputs, "exportable_ids", lambda conn, ids: set(ids))
 
 
 WHEN = datetime(2026, 11, 22, 12, 0, tzinfo=timezone.utc)
@@ -320,6 +322,54 @@ def test_classification_filters_the_maps(tmp_path, parquets, fake_db):
 
 
 # ------------------------------------------------------------- pieces
+
+def test_maps_without_permission_stay_out_of_the_exports(tmp_path, parquets, fake_db,
+                                                         monkeypatch):
+    # d2's publisher hasn't allowed redistribution (#182): no rows in any export,
+    # but the summary still covers it and says so.
+    monkeypatch.setattr(outputs, "exportable_ids", lambda conn, ids: {"d1"} & set(ids))
+    con = _duck()
+    result = _build(con, tmp_path, parquets)
+    out = tmp_path / "out"
+    assert result.withheld == ["d2"]
+    ids = {r[0] for r in con.execute(
+        f"SELECT dataset_id FROM ST_Read('{out}/geology.gpkg', layer='geology')").fetchall()}
+    assert ids == {"d1"}
+    geojson = json.loads((out / "geology.geojson").read_text())
+    assert {f["properties"]["dataset_id"] for f in geojson["features"]} == {"d1"}
+    with zipfile.ZipFile(out / "geology_shp.zip") as zf:
+        zf.extractall(tmp_path / "shp")
+        assert "summary.html covers every map" in zf.read("README.txt").decode()
+    assert {r[0] for r in con.execute(
+        f"SELECT dataset_id FROM ST_Read('{tmp_path}/shp/geology.shp')").fetchall()} == {"d1"}
+    summary = json.loads((out / "summary.json").read_text())
+    assert {m["dataset_id"]: m["in_exports"] for m in summary["maps"]} == {"d1": True,
+                                                                           "d2": False}
+    page = (out / "summary.html").read_text()
+    assert page.count("Not in the exports.") == 1
+    assert "Maps marked <em>not in the exports</em>" in page
+
+
+def test_every_map_exportable_has_no_notes(built):
+    _, result, out = built
+    assert result.withheld == []
+    page = (out / "summary.html").read_text()
+    assert "Not in the exports" not in page and "not in the exports" not in page
+
+
+def test_exportable_ids_fails_closed_without_the_terms_tables():
+    from sqlalchemy.exc import ProgrammingError
+
+    from api import catalog
+
+    class NoTables:
+        def execute(self, *a, **k):
+            raise ProgrammingError("SELECT ...", {}, Exception('relation "dataset_terms" '
+                                                              "does not exist"))
+
+    assert catalog.exportable_ids(NoTables(), ["d1"]) == set()
+    assert catalog.exportable_ids(NoTables(), []) == set()
+
 
 def test_parse_formats():
     assert outputs.parse_formats(None) == ("gpkg", "summary")

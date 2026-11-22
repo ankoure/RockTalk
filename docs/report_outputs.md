@@ -32,6 +32,25 @@ A shapefile limits field names to 10 characters and text to 254
 characters (#1), so in `geology_shp.zip` long descriptions and attributes
 are cut. GeoPackage is the default for that reason.
 
+## Which maps the exports include
+
+The GeoPackage, GeoJSON and shapefile redistribute the data, and RockTalk
+being free and sponsor-funded (#181) doesn't change what a publisher's
+copyright allows. So they hold only the maps whose terms allow it, as
+`catalog.exportable_ids` reads them from #182's `dataset_terms` and
+`publisher_terms` (`docs/data_terms.md`):
+
+- `public_domain` and `attribution` maps;
+- `restricted` maps whose publisher has given permission (`decision` =
+  `permitted` in `rocktalk/publisher_terms.csv`).
+
+Maps whose terms are `unknown`, or restricted without permission, are left
+out. On 2026-11-22 that was about 44% of polygons, mostly AZGS, UGS, MGS and
+CGS, until their publishers answer. The summary still covers them, as the
+map does, and marks each one *not in the exports*; `Outputs.withheld` lists
+their ids for the job record. A catalog without the #182 tables (migration
+025) allows no map in the exports: they fail closed.
+
 ## The summary
 
 `summary.html` stands alone: no scripts and no external files, and it prints

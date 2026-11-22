@@ -13,6 +13,13 @@ formats (``FORMATS``) into a directory, and the job uploads that directory:
    uses (``search.units_of_code``).
 4. Each format is written from the temp table.
 
+Exports redistribute the data, so the GeoPackage, GeoJSON and shapefile hold
+only the maps whose terms allow it (``catalog.exportable_ids``, from #182's
+``dataset_terms`` and ``publisher_terms``): public-domain and attribution
+sources, and restricted ones whose publisher has given permission. The
+summary covers every map, as the map does, and says which ones the exports
+leave out.
+
 Formats:
 
 - ``gpkg``: the default export, a GeoPackage with one layer, ``geology``.
@@ -52,14 +59,16 @@ import tempfile
 import zipfile
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
 
-from .catalog import DATASET_INFO_KEYS, catalog, code_units, scale_denominator, unit_info
+from .catalog import (
+    DATASET_INFO_KEYS, catalog, code_units, exportable_ids, scale_denominator, unit_info,
+)
 from .features import (
     Box, CoveringCache, FeatureFile, intersects_sql, query_feature_files, union_all, unit_code_sql,
 )
@@ -91,6 +100,7 @@ class SourceMap:
     classification: str | None = None
     source_url: str | None = None
     unit_column: str | None = None
+    exportable: bool = False      # its terms allow exports to redistribute it (#182)
 
 
 @dataclass(frozen=True)
@@ -118,6 +128,7 @@ MAP_SCHEMA = pa.schema([
     ("authors", pa.string()), ("publisher", pa.string()), ("series", pa.string()),
     ("publication_date", pa.string()), ("map_scale", pa.string()),
     ("classification", pa.string()), ("source_url", pa.string()),
+    ("exportable", pa.bool_()),
 ])
 UNIT_SCHEMA = pa.schema([
     ("url", pa.string()), ("unit_code", pa.string()), ("unit_id", pa.string()),
@@ -267,6 +278,7 @@ SELECT {cols},
   FROM report_feature f
   JOIN report_map m ON m.url = f.url
   LEFT JOIN report_unit u ON u.url = f.url AND u.unit_code = f.unit_code
+ WHERE m.exportable
  ORDER BY m.dataset_id, f.unit_code NULLS LAST"""
 
 
@@ -298,6 +310,9 @@ def shapefile_readme() -> str:
         "A shapefile limits field names to 10 characters and text to 254 characters,",
         "so longer descriptions and source attributes are cut here. The GeoPackage",
         f"export ({LAYER}.gpkg) holds them in full.",
+        "",
+        "Only maps whose publishers allow redistributing their data are included;",
+        "summary.html covers every map in the box and marks the ones left out.",
         "",
         f"{'Field':<12}{'Full name':<20}Notes",
     ]
@@ -484,6 +499,7 @@ def summarize(box: Box, area_km2: float, maps: Sequence[SourceMap], units: Itera
             "area_km2": round(mapped, 6),
             "share_of_area": round(min(mapped / area_km2, 1.0) if area_km2 else 0.0, 6),
             "feature_count": sum(g.feature_count for g in ordered),
+            "in_exports": m.exportable,
             "units": [_rounded(asdict(g)) for g in ordered],
         })
     # Most detailed first; maps of no known scale last. Then the most of the box.
@@ -754,7 +770,10 @@ def render_summary_html(summary: dict, svgs: dict[str, str] | None = None) -> st
         "and may contain errors: check them against the source map. Areas are of the "
         "polygons cut to the box, on the WGS84 ellipsoid.</p>",
         "<p>The polygons themselves come with this report as a GeoPackage, GeoJSON or "
-        "shapefile.</p>",
+        "shapefile." + (" Maps marked <em>not in the exports</em> are left out of those: "
+                        "their publishers haven't allowed RockTalk to redistribute their "
+                        "data, or haven't said whether it may."
+                        if any(not m.get("in_exports", True) for m in maps) else "") + "</p>",
         "</footer></body></html>",
     ]
     return "\n".join(out) + "\n"
@@ -775,6 +794,11 @@ def _map_section(i: int, m: dict, svg: str | None) -> str:
         f'polygon{"s" if m["feature_count"] != 1 else ""} in {len(m["units"])} '
         f'unit{"s" if len(m["units"]) != 1 else ""}.</p>',
     ]
+    if not m.get("in_exports", True):
+        out.append('<p class="note"><strong>Not in the exports.</strong> Its publisher '
+                   "hasn't allowed RockTalk to redistribute the data, or hasn't said "
+                   "whether it may, so the GeoPackage, GeoJSON and shapefile leave this "
+                   "map out. The source link above has the publisher's own downloads.</p>")
     if svg:
         out.append(svg)
     out.append('<table><thead><tr><th></th><th>Code</th><th>Unit</th><th>Age</th>'
@@ -826,6 +850,8 @@ class Outputs:
     datasets_read: int    # candidate parquets
     features: int         # polygons in the box
     summary: dict | None = None
+    # Maps with polygons in the box that the exports leave out (#182).
+    withheld: list[str] = field(default_factory=list)
 
 
 CONTENT_TYPES = {
@@ -905,6 +931,9 @@ def build_outputs(engine, con, box: Box, out_dir: str | Path, *,
 
     with engine.connect() as conn:
         maps = lookup_maps(conn, box, feature_url, classification)
+    with engine.connect() as conn:  # its own connection: see exportable_ids
+        allowed = exportable_ids(conn, [m.id for m in maps])
+    maps = [replace(m, exportable=m.id in allowed) for m in maps]
     load_features(con, [FeatureFile(m.url, m.unit_column) for m in maps], box, cache)
     stats = code_stats(con)
     with engine.connect() as conn:
@@ -935,5 +964,8 @@ def build_outputs(engine, con, box: Box, out_dir: str | Path, *,
 
     files = [OutputFile(fmt, name, CONTENT_TYPES[Path(name).suffix], (out / name).stat().st_size)
              for fmt, name in names]
+    with_polygons = {url for url, _, _, _ in stats}
     return Outputs(files=files, datasets_read=len(maps),
-                   features=sum(n for _, _, n, _ in stats), summary=summary)
+                   features=sum(n for _, _, n, _ in stats), summary=summary,
+                   withheld=sorted(m.id for m in maps
+                                   if not m.exportable and m.url in with_polygons))

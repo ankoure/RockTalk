@@ -7,16 +7,20 @@ search.py, this module does no env, DB or S3 setup of its own.
 
 from __future__ import annotations
 
+import logging
 import re
 from collections import defaultdict
 from typing import Any
 
 from sqlalchemy import text
+from sqlalchemy.exc import ProgrammingError
 
 from .queries import CATALOG_SQL, CLASSIFICATION_CLAUSE, DATASET_CLAUSE
 from .search import FEATURE_CODES_SQL, UNIT_CODES_SQL, UNIT_INFO_SQL, group_code_units
 
 Box = tuple[float, float, float, float]
+
+log = logging.getLogger(__name__)
 
 # The citation fields of a dataset, as /report and /features/at return them.
 DATASET_INFO_KEYS = ("id", "title", "authors", "publisher", "series",
@@ -69,6 +73,38 @@ def unit_info(conn, dataset_ids: list[str], norms: list[str] | None = None,
     sql = UNIT_INFO_SQL.format(extra=extra, norms=norms_clause)
     return {(r["dataset_id"], r["unit_code_norm"]): r
             for r in conn.execute(text(sql), params).mappings()}
+
+
+# Datasets whose polygons exports may redistribute (#182, docs/data_terms.md):
+# public-domain and attribution sources, and restricted ones whose publisher
+# has given permission (publisher_terms.decision = 'permitted'). Unknown terms
+# are no permission. RockTalk is free and sponsor-funded (#181), but copyright
+# reservations apply whether or not anyone pays.
+EXPORTABLE_SQL = """
+SELECT t.dataset_id::text AS dataset_id
+  FROM dataset_terms t
+  JOIN dataset d ON d.id = t.dataset_id
+  LEFT JOIN publisher_terms p ON p.publisher = d.publisher
+ WHERE t.dataset_id = ANY(CAST(:ids AS uuid[]))
+   AND (t.terms_class IN ('public_domain', 'attribution')
+        OR (t.terms_class = 'restricted' AND p.decision = 'permitted'))
+"""
+
+
+def exportable_ids(conn, dataset_ids: list[str]) -> set[str]:
+    """Which of these datasets' polygons exports may include. A catalog
+    without the #182 tables (migration 025) allows none: exports fail
+    closed. Run it on a connection of its own, since a missing table aborts
+    the connection's transaction."""
+    if not dataset_ids:
+        return set()
+    try:
+        rows = conn.execute(text(EXPORTABLE_SQL), {"ids": sorted(set(dataset_ids))})
+    except ProgrammingError as e:
+        log.warning("no source terms in this catalog (#182), so exports carry no "
+                    "polygons: %s", e.orig)
+        return set()
+    return {r[0] for r in rows}
 
 
 def scale_denominator(map_scale: str | None, title: str | None = None) -> int | None:
