@@ -200,3 +200,6 @@ terraform/.terraform/
 *.tfstate.*
 *.tfvars
 terraform/crash.log
+
+# vercel link / vercel build (web/vercel.json)
+.vercel/
