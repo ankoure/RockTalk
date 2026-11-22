@@ -158,6 +158,62 @@ class Report(BaseModel):
     release: ReleaseId
 
 
+# ----------------------------------------------------------------- /reports
+
+ReportStatus = Literal["queued", "running", "done", "failed"]
+
+
+class ReportRequest(BaseModel):
+    """What to report on: the parameters of `GET /report`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    minx: float = Field(ge=-180, le=180, description="West edge")
+    miny: float = Field(ge=-90, le=90, description="South edge")
+    maxx: float = Field(ge=-180, le=180, description="East edge; greater than minx")
+    maxy: float = Field(ge=-90, le=90, description="North edge; greater than miny")
+    classification: Classification | None = Field(
+        None, description="Only datasets mapped as this kind of geology")
+    geometry: bool = Field(
+        False, description="Also return every feature in the box with its GeoJSON geometry. "
+                           "An area cap applies (10,000 km² by default).")
+
+
+class ReportJob(BaseModel):
+    """A report job and, once it's done, where to download its result."""
+
+    id: UUIDStr
+    kind: Literal["report"]
+    status: ReportStatus = Field(
+        description="`queued`, then `running`, then `done` or `failed`. Poll until it is "
+                    "one of the last two.")
+    params: ReportRequest
+    release: str | None = Field(
+        description="The data release the report reads: the one being served when it was "
+                    "submitted, which its result names too. Null before any release has "
+                    "been published.")
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    queue_seconds: float | None = Field(description="From submitted to started")
+    run_seconds: float | None = Field(description="From started to finished")
+    attempts: int = Field(description="Times the worker has started it")
+    error: str | None = Field(description="Why it failed")
+    result_bytes: int | None = Field(description="Size of the gzipped result file")
+    download_url: str | None = Field(
+        description="Only when `done`: a presigned link to the result, the JSON "
+                    "`GET /report` returns for these parameters, served gzipped "
+                    "(`Content-Encoding: gzip`). It needs no API key and expires at "
+                    "`download_expires_at`; ask for the report again for a fresh one.")
+    download_expires_at: datetime | None
+
+
+class ReportJobList(BaseModel):
+    limit: int
+    offset: int
+    reports: list[ReportJob] = Field(description="Newest first")
+
+
 # ------------------------------------------------------------- /features/at
 
 class ReportDatasetInfo(DatasetInfo):

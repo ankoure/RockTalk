@@ -76,8 +76,11 @@ class Jobs:
             self._queue_url = self.sqs.get_queue_url(QueueName=QUEUE_NAME)["QueueUrl"]
         return self._queue_url
 
-    def submit(self, params: dict) -> str:
-        job = {"id": str(uuid.uuid4()), "kind": "report", "params": params}
+    def submit(self, params: dict, release: str | None = None) -> str:
+        """``release``: the data release to read (#192); None reads the
+        pipeline's tables. Jobs sent this way have no ``report`` row: that's
+        POST /reports (#185)."""
+        job = {"id": str(uuid.uuid4()), "kind": "report", "params": params, "release": release}
         if self.invoke_url:
             import requests
             r = requests.post(self.invoke_url, json=job, timeout=960)
@@ -181,7 +184,7 @@ def cmd_submit(args) -> int:
     bbox = [float(x) for x in args.bbox.split(",")]
     if len(bbox) != 4:
         sys.exit("--bbox is minx,miny,maxx,maxy")
-    job_id = jobs.submit(_params(bbox, args.classification, args.geometry))
+    job_id = jobs.submit(_params(bbox, args.classification, args.geometry), args.release)
     print(job_id)
     if args.no_wait:
         return 0
@@ -222,9 +225,10 @@ def cmd_compare(args) -> int:
         bbox, geometry = TEST_BOXES[name]
         params = _params(bbox, geometry=geometry)
         for attempt in (1, 2):
-            job_id = jobs.submit(params)
-            st = jobs.wait(job_id, timeout=args.timeout)
+            # /report first: the job reads the release it answered from.
             api_doc, api_s = api_report(args.api, key, params)
+            job_id = jobs.submit(params, api_doc.get("release"))
+            st = jobs.wait(job_id, timeout=args.timeout)
             diffs = (differences(jobs.result(job_id), api_doc) if st["status"] == "done"
                      else [f"job {st['status']}: {st.get('error')}"])
             if not args.keep:
@@ -255,6 +259,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--classification", choices=["surficial", "bedrock", "mixed", "other"])
     p.add_argument("--geometry", action="store_true")
     p.add_argument("--no-wait", action="store_true")
+    p.add_argument("--release", help="the data release to read (GET /api/release's id); "
+                                     "without it, the pipeline's tables")
     jobs_args(p)
     p.set_defaults(func=cmd_submit)
 

@@ -12,9 +12,10 @@ import uuid
 import geopandas as gpd
 import pytest
 from shapely import wkt as shapely_wkt
+from sqlalchemy import create_engine, select
 
 import feature_parquet
-from api import lambda_worker
+from api import lambda_worker, report_store
 from api.features import CoveringCache, query_feature_files
 from api.models import Report
 from api.bbox_report import (
@@ -246,8 +247,10 @@ REPORT = {"bbox": [-111.95, 33.4, -111.85, 33.49], "geometry": False, "release":
 }]}
 
 
-def _build(doc=REPORT, error=None):
-    def build(params, stats):
+def _build(doc=REPORT, error=None, seen=None):
+    def build(params, stats, release):
+        if seen is not None:
+            seen.append(release)
         stats.files, stats.datasets, stats.features = 7, 1, 2
         if error:
             raise error
@@ -283,6 +286,21 @@ def test_job_rejected_is_final(job, message):
     assert st["status"] == "failed" and message in st["error"]
     assert s3.states(job["id"]) == ["failed"]
     assert result_key(job["id"]) not in s3.objects
+
+
+def test_job_reads_its_release():
+    """#192: the job reads the release its message names; none, the pipeline's tables."""
+    s3, seen = FakeS3(), []
+    st = run_job(_job(release="20261122-153000"), build=_build(seen=seen), s3=s3, bucket="b")
+    run_job(_job(), build=_build(seen=seen), s3=s3, bucket="b")
+    assert seen == ["20261122-153000", None]
+    assert st["release"] == "20261122-153000"
+
+
+def test_job_with_a_bad_release_is_final():
+    s3 = FakeS3()
+    st = run_job(_job(release="latest"), build=_build(), s3=s3, bucket="b")
+    assert st["status"] == "failed" and "not a release id" in st["error"]
 
 
 def test_job_without_cap_runs_big_summaries():
@@ -373,15 +391,42 @@ class FakeDuck:
 
 
 @pytest.fixture
-def worker(monkeypatch):
+def store(tmp_path):
+    """The report table on SQLite, with two submitted jobs' rows."""
+    engine = create_engine(f"sqlite:///{tmp_path / 'reports.db'}")
+    report_store.metadata.create_all(engine)
+    yield report_store.ReportStore(engine)
+    engine.dispose()
+
+
+@pytest.fixture
+def worker(monkeypatch, store):
     s3 = FakeS3()
     state = lambda_worker.State(engine=None, duck=FakeDuck(), s3=s3, bucket="b",
                                 features_base_url=None, s3_provider="credential_chain",
-                                setup_seconds=1.5, covering=CoveringCache())
+                                setup_seconds=1.5, covering=CoveringCache(), store=store)
     state.build = _build()
     monkeypatch.setattr(lambda_worker, "_state", None)
     monkeypatch.setattr(lambda_worker, "connect", lambda: state)
     return s3
+
+
+def _submitted(store, params=None) -> dict:
+    """A job as POST /reports queues it: a row, and its message."""
+    owner = report_store.Owner("5d6f2a40-1b0e-4a8e-9a43-0c2d3a1b0a0a",
+                               api_key_id="5d6f2a40-1b0e-4a8e-9a43-0c2d3a1b0a0a")
+    row, created = store.submit(owner, "report", params or {
+        "minx": -111.95, "miny": 33.40, "maxx": -111.85, "maxy": 33.49,
+        "classification": None, "geometry": False}, "20261122-153000")
+    assert created
+    return {"id": row["id"], "kind": "report", "params": row["params"],
+            "release": row["data_release"]}
+
+
+def _report_row(store, job) -> dict:
+    with store.engine.connect() as conn:
+        return dict(conn.execute(select(report_store.report_table).where(
+            report_store.report_table.c.id == job["id"])).mappings().one())
 
 
 def _sqs(*bodies, receive_count="1"):
@@ -410,6 +455,97 @@ def test_handler_reports_failures_to_sqs(worker, monkeypatch):
     assert out == {"batchItemFailures": [{"itemIdentifier": "m0"}, {"itemIdentifier": "m1"},
                                          {"itemIdentifier": "m2"}]}
     assert worker.status(good_shape["id"])["status"] == "failed"   # attempt 2 of 2
+
+
+def test_handler_keeps_the_report_row(worker, store):
+    """#185: a job POST /reports queued has its row marked running, then done."""
+    job = _submitted(store)
+    seen = []
+    lambda_worker._get_state()[0].build = _build(seen=seen)
+    assert lambda_worker.handler(_sqs(job), FakeContext()) == {"batchItemFailures": []}
+    row = _report_row(store, job)
+    assert seen == ["20261122-153000"]
+    assert row["status"] == "done" and row["attempts"] == 1
+    assert row["result_key"] == result_key(job["id"]) and row["result_bytes"] > 0
+    assert row["files_read"] == 7 and row["features_in_bbox"] == 2 and row["peak_rss_bytes"] > 0
+    assert row["started_at"] is not None and row["finished_at"] is not None
+
+
+def test_handler_marks_a_retry_then_a_failure(worker, store):
+    job = _submitted(store)
+    lambda_worker._get_state()[0].build = _build(error=ConnectionError("db down"))
+    lambda_worker.handler(_sqs(job, receive_count="1"), FakeContext())
+    row = _report_row(store, job)
+    assert row["status"] == "queued" and row["attempts"] == 1
+    assert row["error"] == "attempt 1 of 2: ConnectionError: db down"
+    lambda_worker.handler(_sqs(job, receive_count="2"), FakeContext())
+    row = _report_row(store, job)
+    assert row["status"] == "failed" and row["attempts"] == 2
+    assert row["error"] == "ConnectionError: db down"
+
+
+def test_handler_marks_a_rejected_job_failed(worker, store):
+    job = _submitted(store, {"minx": -125, "miny": 25, "maxx": -66, "maxy": 49,
+                             "classification": None, "geometry": True})
+    lambda_worker.handler(_sqs(job), FakeContext())
+    row = _report_row(store, job)
+    assert row["status"] == "failed" and "10,000 km²" in row["error"]
+
+
+def test_handler_runs_jobs_without_a_row(worker, store):
+    """rocktalk/report_jobs.py queues jobs with no row: nothing to update."""
+    job = _job()
+    assert lambda_worker.handler(_sqs(job), FakeContext()) == {"batchItemFailures": []}
+    assert worker.status(job["id"])["status"] == "done"
+
+
+class FakeConn:
+    def __init__(self, found):
+        self.found, self.sql = found, []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def execute(self, sql, params=None):
+        self.sql.append((str(sql), params))
+        return self
+
+    def first(self):
+        return ("search_path",) if self.found else None
+
+
+class FakeEngine:
+    def __init__(self, found=True):
+        self.conns, self.found = [], found
+
+    def connect(self):
+        self.conns.append(FakeConn(self.found))
+        return self.conns[-1]
+
+
+def test_worker_reads_the_release_schema():
+    """Each connection the report opens puts the release's schema first, as
+    the API's _db does; none for the pipeline's tables."""
+    engine = FakeEngine()
+    state = lambda_worker.State(engine=engine, duck=None, s3=None, bucket="b",
+                                features_base_url=None, s3_provider=None, setup_seconds=0,
+                                covering=CoveringCache(), store=None)
+    with state.db("20261122-153000"):
+        pass
+    with state.db(None):
+        pass
+    (sql, params), = engine.conns[0].sql
+    assert "set_config('search_path'" in sql
+    assert params == {"schema": "release_20261122_153000", "is_local": True}
+    assert engine.conns[1].sql == []
+    with pytest.raises(ReportError, match="no longer exists"):
+        with lambda_worker.State(engine=FakeEngine(found=False), duck=None, s3=None, bucket="b",
+                                 features_base_url=None, s3_provider=None, setup_seconds=0,
+                                 covering=CoveringCache(), store=None).db("20261122-153000"):
+            pass
 
 
 def test_handler_rejected_job_is_not_retried(worker):

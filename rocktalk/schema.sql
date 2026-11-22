@@ -663,6 +663,44 @@ CREATE TABLE dataset_terms (
 CREATE INDEX idx_dataset_terms_class ON dataset_terms(terms_class);
 
 -- ==========================
+-- Report jobs (migration 024, #185): POST /reports records one and puts it on
+-- the report queue; the Lambda worker (rocktalk/api/lambda_worker.py) runs it
+-- on the data release recorded here, writes the result to
+-- s3://$BUCKET_NAME/reports/<id>/result.json.gz, and updates the row.
+-- rocktalk_api inserts and updates rows here (deploy/api_role.sql grants it).
+-- rocktalk/api/report_store.py has the queries.
+-- ==========================
+CREATE TABLE report (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    owner_id UUID NOT NULL,             -- user_id if set, else api_key_id
+    user_id UUID REFERENCES app_user (id) ON DELETE CASCADE,
+    api_key_id UUID REFERENCES api_key (id),
+    kind TEXT NOT NULL,                 -- 'report'
+    params JSONB NOT NULL,
+    params_hash CHAR(64) NOT NULL,      -- SHA-256 of kind, params, data_release
+    data_release TEXT,                  -- the release it reads; NULL: the pipeline's tables
+    status TEXT NOT NULL DEFAULT 'queued'
+        CHECK (status IN ('queued', 'running', 'done', 'failed')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    started_at TIMESTAMPTZ,
+    finished_at TIMESTAMPTZ,
+    attempts SMALLINT NOT NULL DEFAULT 0,
+    result_key TEXT,
+    result_bytes BIGINT,
+    reused_from UUID REFERENCES report (id),
+    error TEXT,
+    files_read INTEGER,
+    features_in_bbox BIGINT,
+    peak_rss_bytes BIGINT,
+    CHECK (owner_id = coalesce(user_id, api_key_id))
+);
+CREATE INDEX report_owner_created_idx ON report (owner_id, created_at DESC);
+CREATE UNIQUE INDEX report_active_uniq
+    ON report (owner_id, params_hash) WHERE status IN ('queued', 'running');
+CREATE INDEX report_done_hash_idx
+    ON report (params_hash, finished_at DESC) WHERE status = 'done';
+
+-- ==========================
 -- Completed Schema
 -- ==========================
 COMMENT ON TABLE CrawlRun IS 'Logs each individual crawl session';
@@ -687,3 +725,4 @@ COMMENT ON TABLE data_release IS 'Published snapshots of the API''s tables, parq
 COMMENT ON TABLE metadata_terms IS 'Use and access constraints stated by each downloaded metadata file (issue #182)';
 COMMENT ON TABLE publisher_terms IS 'Each publisher''s website terms and the decision for restricted ones (issue #182)';
 COMMENT ON TABLE dataset_terms IS 'Terms class per ingested dataset: public_domain, attribution, restricted or unknown (issue #182)';
+COMMENT ON TABLE report IS 'Report jobs (POST /reports): parameters, status, and the result file in S3';

@@ -80,7 +80,9 @@ def test_data_responses_name_their_release():
     for path, method, op in _operations():
         # /session/tiles hands out tile cookies (#184) and /me says who you are
         # (#188): not data.
-        if path in PUBLIC or path in {"/api/release", "/api/session/tiles", "/api/me"}:
+        # GET /reports lists jobs, each naming the release it reads (#185).
+        if path in PUBLIC or path in {"/api/release", "/api/session/tiles", "/api/me",
+                                      "/api/reports"}:
             continue
         ref = op["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
         model = schemas[ref.rsplit("/", 1)[1]]
