@@ -44,6 +44,29 @@ dev = [
     "httpx>=0.28.1",
 ]
 
+# What the images install, instead of every pipeline dependency above (scrapy,
+# geopandas, pymupdf, anthropic...): `uv sync --only-group api` or `worker`.
+# These repeat entries of `dependencies` (pydantic comes with fastapi), so
+# they resolve to the same versions; a script run with `uv run` still gets
+# everything.
+#
+# The report worker's Lambda image (Dockerfile.worker, #186): what
+# rocktalk/api/report.py, report_job.py and lambda_worker.py import.
+worker = [
+    "duckdb",
+    "sqlalchemy",
+    "psycopg[binary]",
+    "boto3",
+    "pydantic",
+]
+# The API's image (Dockerfile): the worker's, plus the web app.
+api = [
+    { include-group = "worker" },
+    "fastapi",
+    "uvicorn[standard]",
+    "python-dotenv",
+]
+
 # OCR for scanned map sheets and pamphlets (extract_pdf_dmu.py, #6):
 #   uv run --group ocr python rocktalk/extract_pdf_dmu.py ...
 # Not in the API image. ocrmypdf 17 rasterises with pypdfium, so Ghostscript

@@ -107,7 +107,7 @@ data "aws_iam_policy_document" "github_assume" {
 
 resource "aws_iam_role" "deploy" {
   name                 = "${var.name}-deploy"
-  description          = "deploy-api.yml in ${var.github_repository}: push to ECR, restart the box over SSM"
+  description          = "deploy-api.yml in ${var.github_repository}: push to ECR, restart the box over SSM, update the report worker"
   assume_role_policy   = data.aws_iam_policy_document.github_assume.json
   max_session_duration = 3600
 }
@@ -129,7 +129,14 @@ data "aws_iam_policy_document" "deploy" {
       "ecr:PutImage",
       "ecr:UploadLayerPart",
     ]
-    resources = [aws_ecr_repository.api.arn]
+    resources = [aws_ecr_repository.api.arn, aws_ecr_repository.worker.arn]
+  }
+  statement {
+    # The report worker (report_worker.tf): point it at the image just pushed.
+    # By ARN, so this can be applied before the function exists.
+    sid       = "UpdateTheReportWorker"
+    actions   = ["lambda:UpdateFunctionCode", "lambda:GetFunction", "lambda:GetFunctionConfiguration"]
+    resources = [local.worker_function_arn]
   }
   statement {
     sid       = "FindTheBox"

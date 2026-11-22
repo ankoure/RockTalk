@@ -1,10 +1,13 @@
 # Builds the API image for arm64, pushes it to ECR and deploys it to the box
-# over SSM RunCommand (docs/deploy.md, terraform/). Runs on pushes to main that
-# change what's in the image or how it runs, and by hand:
+# over SSM RunCommand (docs/deploy.md, terraform/). The `worker` job does the
+# same for the report worker's Lambda image (Dockerfile.worker, #186). Runs on
+# pushes to main that change what's in the images or how they run, and by hand:
 #   gh workflow run deploy-api.yml
 #
 # Needs the repo variable AWS_DEPLOY_ROLE_ARN (terraform output deploy_role_arn).
-# The role trusts only workflows on main.
+# The role trusts only workflows on main. The worker job runs only once the
+# repo variable REPORT_WORKER_FUNCTION is set (terraform output
+# report_worker_function).
 name: deploy-api
 
 on:
@@ -12,6 +15,7 @@ on:
     branches: [main]
     paths:
       - Dockerfile
+      - Dockerfile.worker
       - .dockerignore
       - .python-version
       - pyproject.toml
@@ -131,3 +135,62 @@ jobs:
             --query 'StandardErrorContent' --output text
           echo "::endgroup::"
           [[ "$STATUS" == "Success" ]] || { echo "Deploy failed: $STATUS"; exit 1; }
+
+  worker:
+    if: vars.REPORT_WORKER_FUNCTION != ''
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      # The function and its ECR repository share the name (report_worker.tf).
+      FUNCTION: ${{ vars.REPORT_WORKER_FUNCTION }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - id: image
+        run: echo "ref=${{ steps.ecr.outputs.registry }}/${FUNCTION}:${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.worker
+          platforms: linux/arm64
+          push: true
+          tags: |
+            ${{ steps.image.outputs.ref }}
+            ${{ steps.ecr.outputs.registry }}/${{ env.FUNCTION }}:latest
+          cache-from: type=gha,scope=worker
+          cache-to: type=gha,mode=max,scope=worker
+          # Lambda takes a plain image manifest, not an index with attestations.
+          provenance: false
+
+      # The first time, the image is pushed before Terraform creates the
+      # function from :latest (docs/deploy.md, "Report worker").
+      - name: Point the function at the image
+        env:
+          IMAGE: ${{ steps.image.outputs.ref }}
+        run: |
+          set -euo pipefail
+          if ! OUT=$(aws lambda get-function --function-name "$FUNCTION" 2>&1 >/dev/null); then
+            if [[ "$OUT" == *ResourceNotFoundException* ]]; then
+              echo "::notice::$FUNCTION doesn't exist yet. The image is pushed; terraform apply creates the function from :latest."
+              exit 0
+            fi
+            echo "$OUT"; exit 1
+          fi
+          aws lambda update-function-code --function-name "$FUNCTION" --image-uri "$IMAGE" \
+            --query 'LastUpdateStatus' --output text
+          aws lambda wait function-updated-v2 --function-name "$FUNCTION"
+          echo "$FUNCTION runs $IMAGE"

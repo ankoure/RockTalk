@@ -8,7 +8,7 @@ GET /report?minx=&miny=&maxx=&maxy=&classification=&geometry=
     Counts and unit codes, no geometry, unless geometry=true (then a much
     smaller area cap applies).
 
-Flow:
+Flow (rocktalk/api/bbox_report.py, which the report worker runs too, #186):
   1. Postgres filter on Dataset.bbox_* → candidate dataset rows + s3 keys
   2. DuckDB over the union of candidate parquets, ST_Intersects with the bbox
      (the parquets' bbox covering column lets it skip most row groups)
@@ -54,7 +54,6 @@ from __future__ import annotations
 import json
 import os
 import uuid
-from collections import defaultdict
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -72,18 +71,21 @@ from sqlalchemy import Engine, create_engine, text
 
 from rocktalk.api.auth import LOOKUP_SQL, ApiKeys, require_api_key, unprotected_routes
 from rocktalk.api.features import (
-    CoveringCache, FeatureFile, build_features_at_sql, build_report_counts_sql,
-    build_report_features_sql, build_unit_extent_sql, nearest_per_file, query_feature_files,
+    CoveringCache, FeatureFile, build_features_at_sql, build_unit_extent_sql, nearest_per_file,
+    query_feature_files,
 )
 from rocktalk.api.models import (
     Classification, Coverage, DescriptionSource, Error, FeaturesAt, Health, Report,
     UnitExtent, UnitFeatureCollection, UnitSearchResults,
 )
-from rocktalk.api.queries import CATALOG_SQL, CLASSIFICATION_CLAUSE, COVERAGE_SQL, DATASET_CLAUSE
+from rocktalk.api.queries import COVERAGE_SQL
+from rocktalk.api.bbox_report import (
+    ReportError, build_report, catalog, check_area, code_units, dataset_info, db_units,
+    parse_attrs, unit_info, validate_bbox,
+)
 from rocktalk.api.search import (
-    FEATURE_CODES_SQL, MAX_LIMIT, UNIT_CODES_SQL, UNIT_DETAIL_COLUMNS, UNIT_INFO_SQL,
-    UNIT_LOOKUP_SQL, FeatureCode, UnitSearch, bbox_area_km2, build_features_sql,
-    build_units_sql, group_code_units, group_feature_codes, locate_unit_features, parse_bbox,
+    FEATURE_CODES_SQL, MAX_LIMIT, UNIT_CODES_SQL, UNIT_LOOKUP_SQL, FeatureCode, UnitSearch,
+    build_features_sql, build_units_sql, group_feature_codes, locate_unit_features, parse_bbox,
     snippet_html, units_of_code,
 )
 from rocktalk.api.tiles import (
@@ -251,63 +253,16 @@ if _static_dir.exists():
 
 
 def _validate_bbox(minx, miny, maxx, maxy):
-    if not (-180 <= minx < maxx <= 180 and -90 <= miny < maxy <= 90):
-        raise HTTPException(400, "invalid bbox")
+    try:
+        validate_bbox(minx, miny, maxx, maxy)
+    except ReportError as e:
+        raise HTTPException(400, str(e)) from None
 
 
 def _catalog(box: tuple[float, float, float, float], classification: str | None = None,
              dataset_ids: list[str] | None = None) -> list:
-    """Ingested datasets whose extent overlaps the box."""
-    minx, miny, maxx, maxy = box
-    params: dict[str, Any] = {"minx": minx, "miny": miny, "maxx": maxx, "maxy": maxy}
-    cls_clause = ds_clause = ""
-    if classification:
-        cls_clause = CLASSIFICATION_CLAUSE
-        params["classification"] = classification
-    if dataset_ids:
-        ds_clause = DATASET_CLAUSE
-        params["dataset_ids"] = dataset_ids
-    sql = CATALOG_SQL.format(classification_clause=cls_clause, dataset_clause=ds_clause)
-    with engine.connect() as conn:
-        return conn.execute(text(sql), params).mappings().all()
-
-
-def _dataset_info(r) -> dict:
-    return {k: r[k] for k in ("id", "title", "authors", "publisher", "series",
-                              "publication_date", "map_scale", "classification", "source_url")}
-
-
-def _code_units(conn, dataset_ids: list[str]):
-    """search.group_code_units for these datasets, and each one's unit codes."""
-    p = {"ids": sorted(set(dataset_ids))}
-    feature_rows = conn.execute(text(FEATURE_CODES_SQL), p).mappings().all()
-    unit_rows = conn.execute(text(UNIT_CODES_SQL), p).mappings().all()
-    norms: dict[str, set[str]] = defaultdict(set)
-    for r in unit_rows:
-        norms[r["dataset_id"]].add(r["unit_code_norm"])
-    return group_code_units(feature_rows, unit_rows), norms
-
-
-def _unit_info(conn, dataset_ids: list[str], norms: list[str] | None = None,
-               detail: bool = False) -> dict[tuple[str, str], Any]:
-    """map_unit_best rows of these datasets, by (dataset_id, unit_code_norm)."""
-    if not dataset_ids:
-        return {}
-    params: dict[str, Any] = {"ids": sorted(set(dataset_ids))}
-    norms_clause = ""
-    if norms is not None:
-        norms_clause = " AND unit_code_norm = ANY(:norms)"
-        params["norms"] = sorted(set(norms))
-    sql = UNIT_INFO_SQL.format(extra=UNIT_DETAIL_COLUMNS if detail else "", norms=norms_clause)
-    return {(r["dataset_id"], r["unit_code_norm"]): r
-            for r in conn.execute(text(sql), params).mappings()}
-
-
-def _attrs(attrs) -> dict:
-    try:
-        return json.loads(attrs) if isinstance(attrs, str) else (attrs or {})
-    except Exception:
-        return {"_raw": attrs}
+    """Ingested datasets whose extent overlaps the box (bbox_report.catalog)."""
+    return catalog(engine, box, classification, dataset_ids)
 
 
 @api.get(
@@ -336,66 +291,15 @@ def report(
     default). Above the server's cap for the request, the answer is a 400.
     """
     _validate_bbox(minx, miny, maxx, maxy)
-    area = bbox_area_km2(minx, miny, maxx, maxy)
-    cap = REPORT_MAX_AREA_KM2 if geometry else REPORT_SUMMARY_MAX_AREA_KM2
-    if cap > 0 and area > cap:
-        hint = " with geometry=true" if geometry else ""
-        raise HTTPException(400, f"bbox covers {area:,.0f} km²; /report{hint} accepts up to "
-                                 f"{cap:,.0f} km². Draw a smaller box.")
     box = (minx, miny, maxx, maxy)
-    out: dict[str, Any] = {"bbox": list(box), "geometry": geometry, "datasets": []}
-
-    catalog = _catalog(box, classification=classification)
-    if not catalog:
-        return out
-    by_url = {_feature_url(r["s3_feature_key"]): r for r in catalog}
-    files = [FeatureFile(url, r["unit_column"]) for url, r in by_url.items()]
-
-    counts: dict[str, dict[str | None, int]] = defaultdict(dict)
-    for url, code, n in _query_files(files, lambda fs: build_report_counts_sql(fs, box)):
-        counts[url][code] = counts[url].get(code, 0) + n
-    features: dict[str, list[dict]] = defaultdict(list)
-    if geometry:
-        hit = [f for f in files if counts.get(f.url)]
-        for url, layer, attrs, geom_json in _query_files(
-                hit, lambda fs: build_report_features_sql(fs, box)):
-            features[url].append((layer, _attrs(attrs), geom_json))
-
-    hit_ids = [by_url[u]["id"] for u in counts]
-    with engine.connect() as conn:
-        code_units, norms = _code_units(conn, hit_ids)
-        info = _unit_info(conn, hit_ids)
-
-    for url, by_code in counts.items():
-        r = by_url[url]
-        units = []
-        for code, n in sorted(((c, n) for c, n in by_code.items() if c is not None),
-                              key=lambda cn: (-cn[1], cn[0])):
-            us = units_of_code(code_units, r["id"], code, norms.get(r["id"], set()))
-            u = info.get((r["id"], us[0])) if us else None
-            units.append({"unit_code": code, "feature_count": n,
-                          "unit_id": u["id"] if u else None,
-                          "unit_code_norm": us[0] if us else None,
-                          "name": u["name"] if u else None})
-        d = {
-            **_dataset_info(r),
-            "unit_column": r["unit_column"],
-            "extent": [r["bbox_minx"], r["bbox_miny"], r["bbox_maxx"], r["bbox_maxy"]],
-            "feature_count": r["feature_count"],
-            "feature_count_in_bbox": sum(by_code.values()),
-            "units": units,
-        }
-        if geometry:
-            unit_col = r["unit_column"]
-            d["features"] = [{
-                "unit_label": attrs.get(unit_col) if unit_col else None,
-                "source_layer": layer,
-                "attrs": attrs,
-                "geometry": json.loads(geom_json) if geom_json else None,
-            } for layer, attrs, geom_json in features[url]]
-        out["datasets"].append(d)
-    out["datasets"].sort(key=lambda d: (-d["feature_count_in_bbox"], d["title"] or ""))
-    return out
+    try:
+        check_area(box, geometry, max_area_km2=REPORT_MAX_AREA_KM2,
+                   summary_max_area_km2=REPORT_SUMMARY_MAX_AREA_KM2)
+    except ReportError as e:
+        raise HTTPException(400, str(e)) from None
+    return build_report(box, classification=classification, geometry=geometry,
+                        catalog=_catalog, query_files=_query_files, feature_url=_feature_url,
+                        units=db_units(engine))
 
 
 @api.get(
@@ -448,11 +352,11 @@ def features_at(
 
     ids = [by_url[u]["id"] for u in nearest]
     with engine.connect() as conn:
-        code_units, norms = _code_units(conn, ids)
-        units = {(by_url[url]["id"], code): units_of_code(code_units, by_url[url]["id"], code,
+        cu, norms = code_units(conn, ids)
+        units = {(by_url[url]["id"], code): units_of_code(cu, by_url[url]["id"], code,
                                                          norms.get(by_url[url]["id"], set()))
                  for url, rs in nearest.items() for _, _, _, code, _ in rs}
-        info = _unit_info(conn, ids, [us[0] for us in units.values() if us], detail=True)
+        info = unit_info(conn, ids, [us[0] for us in units.values() if us], detail=True)
 
     for url in by_url:  # catalog order
         r = by_url[url]
@@ -460,7 +364,7 @@ def features_at(
             us = units[(r["id"], code)]
             u = info.get((r["id"], us[0])) if us else None
             out["features"].append({
-                "dataset": {**_dataset_info(r), "unit_column": r["unit_column"]},
+                "dataset": {**dataset_info(r), "unit_column": r["unit_column"]},
                 "source_layer": layer,
                 "unit_code": code,
                 "unit": {
@@ -471,7 +375,7 @@ def features_at(
                     "description_source": u["description_source"],
                 } if u else None,
                 "distance": float(distance),
-                "attrs": _attrs(attrs),
+                "attrs": parse_attrs(attrs),
             })
     return out
 
@@ -637,7 +541,7 @@ def unit_features(
             "geometry": json.loads(geom_json) if geom_json else None,
             "properties": {"unit_id": u["id"], "dataset_id": u["dataset_id"],
                            "unit_code": u["unit_code_norm"],
-                           "source_layer": source_layer, "attrs": _attrs(attrs)},
+                           "source_layer": source_layer, "attrs": parse_attrs(attrs)},
         })
     return {"type": "FeatureCollection", "unit_id": u["id"],
             "dataset_id": u["dataset_id"], "unit_code": u["unit_code_norm"],
