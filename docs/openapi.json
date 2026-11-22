@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "RockTalk",
-    "description": "Geologic map data from the USGS National Geologic Map Database and state\ngeological surveys: what the maps in a bounding box hold, the features at a\npoint, and full-text search over map unit descriptions.\n\nCoordinates are EPSG:4326 longitude/latitude in degrees, and geometries are\nGeoJSON. Every endpoint except `/api/healthz` and `/api/readyz` needs an API\nkey in the `X-API-Key` header.\n\nThe polygons themselves are served as vector tiles: a PMTiles archive at\n`/tiles/features.pmtiles`, read with HTTP range requests (and the same API\nkey). Its `geology` layer has every polygon with `dataset_id`, `unit_code`,\n`classification`, `geomaterial_key` (GeMS GeoMaterial hierarchy key),\n`age_min_ma` and `age_max_ma`; its `datasets` layer has each map's outline.\nWhere the tiles need a login, call `POST /api/session/tiles` first: it sets\nthe signed cookies the range requests need.\n\nAnswers come from a published release of the data, which changes only when a\nnew one is published. Every JSON response names the release that answered\nin its `release` field, the tiles carry it in the `X-Data-Release` header,\nand `/release` describes it.\n",
+    "description": "Geologic map data from the USGS National Geologic Map Database and state\ngeological surveys: what the maps in a bounding box hold, the features at a\npoint, and full-text search over map unit descriptions.\n\nCoordinates are EPSG:4326 longitude/latitude in degrees, and geometries are\nGeoJSON.\n\nEvery endpoint except `/api/healthz` and `/api/readyz` needs credentials:\neither a login token, as `Authorization: Bearer <access token>` from\nRockTalk's login, or an API key in the `X-API-Key` header. A user's first\nrequest with a token creates their account; `/api/me` says who the\ncredentials belong to.\n\nThe polygons themselves are served as vector tiles: a PMTiles archive at\n`/tiles/features.pmtiles`, read with HTTP range requests (and the same\ncredentials). Its `geology` layer has every polygon with `dataset_id`, `unit_code`,\n`classification`, `geomaterial_key` (GeMS GeoMaterial hierarchy key),\n`age_min_ma` and `age_max_ma`; its `datasets` layer has each map's outline.\nWhere the tiles need a login, call `POST /api/session/tiles` first: it sets\nthe signed cookies the range requests need.\n\nAnswers come from a published release of the data, which changes only when a\nnew one is published. Every JSON response names the release that answered\nin its `release` field, the tiles carry it in the `X-Data-Release` header,\nand `/release` describes it.\n",
     "version": "0.1.0"
   },
   "paths": {
@@ -15,6 +15,9 @@
         "description": "Each ingested dataset with features intersecting the box: how many,\nand which unit codes they carry, with the map unit each code belongs to.\n\nThe map draws the polygons from the vector tiles, so by default no\ngeometry is returned and the box can be state-sized (250,000 km² by\ndefault). Above the server's cap for the request, the answer is a 400.",
         "operationId": "report",
         "security": [
+          {
+            "HTTPBearer": []
+          },
           {
             "APIKeyHeader": []
           }
@@ -113,7 +116,17 @@
             }
           },
           "401": {
-            "description": "Missing, invalid or revoked API key",
+            "description": "Missing credentials, an invalid or expired login token, or an invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work.",
             "content": {
               "application/json": {
                 "schema": {
@@ -154,6 +167,9 @@
         "description": "Each dataset's features that hold the point, with their source\nattributes and the map unit they belong to. This is what clicking the\nmap shows; the tiles carry no attributes.",
         "operationId": "features_at",
         "security": [
+          {
+            "HTTPBearer": []
+          },
           {
             "APIKeyHeader": []
           }
@@ -237,7 +253,17 @@
             }
           },
           "401": {
-            "description": "Missing, invalid or revoked API key",
+            "description": "Missing credentials, an invalid or expired login token, or an invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work.",
             "content": {
               "application/json": {
                 "schema": {
@@ -278,6 +304,9 @@
         "description": "Units whose descriptions match `q`, most relevant first. Only units\nfrom ingested datasets are searched, and only the most trusted\ndescription of each. With a bbox, only datasets whose extent overlaps\nit.",
         "operationId": "search_units",
         "security": [
+          {
+            "HTTPBearer": []
+          },
           {
             "APIKeyHeader": []
           }
@@ -509,7 +538,17 @@
             }
           },
           "401": {
-            "description": "Missing, invalid or revoked API key",
+            "description": "Missing credentials, an invalid or expired login token, or an invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work.",
             "content": {
               "application/json": {
                 "schema": {
@@ -550,6 +589,9 @@
         "description": "The features of one map unit as a GeoJSON FeatureCollection, from the\nunit's own dataset. `truncated` says whether `limit` cut them short.\n\nA unit's features are those labelled with its code, also queried\n(`Qal?`), as part of a composite label (`Qal/Tb`), or in another letter\ncase when no other unit has the code that way.",
         "operationId": "unit_features",
         "security": [
+          {
+            "HTTPBearer": []
+          },
           {
             "APIKeyHeader": []
           }
@@ -674,7 +716,17 @@
             }
           },
           "401": {
-            "description": "Missing, invalid or revoked API key",
+            "description": "Missing credentials, an invalid or expired login token, or an invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work.",
             "content": {
               "application/json": {
                 "schema": {
@@ -736,6 +788,9 @@
         "operationId": "unit_extent",
         "security": [
           {
+            "HTTPBearer": []
+          },
+          {
             "APIKeyHeader": []
           }
         ],
@@ -765,7 +820,17 @@
             }
           },
           "401": {
-            "description": "Missing, invalid or revoked API key",
+            "description": "Missing credentials, an invalid or expired login token, or an invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work.",
             "content": {
               "application/json": {
                 "schema": {
@@ -807,27 +872,37 @@
         }
       }
     },
-    "/api/release": {
+    "/api/me": {
       "get": {
         "tags": [
-          "release"
+          "account"
         ],
-        "summary": "The data release being served",
-        "description": "Every data endpoint answers from one published snapshot of the data,\na release, and says which in its `release` field. The pipeline's work\nreaches the API only when a new release is published.",
-        "operationId": "data_release",
+        "summary": "Who the credentials belong to",
+        "description": "The user a login token belongs to, or the API key that was sent and its\nowner, if it has one. The first request with a user's token creates their\naccount, so this is also how a new user signs in to the API.",
+        "operationId": "me",
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DataRelease"
+                  "$ref": "#/components/schemas/Me"
                 }
               }
             }
           },
           "401": {
-            "description": "Missing, invalid or revoked API key",
+            "description": "Missing credentials, an invalid or expired login token, or an invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work.",
             "content": {
               "application/json": {
                 "schema": {
@@ -838,6 +913,9 @@
           }
         },
         "security": [
+          {
+            "HTTPBearer": []
+          },
           {
             "APIKeyHeader": []
           }
@@ -864,7 +942,17 @@
             }
           },
           "401": {
-            "description": "Missing, invalid or revoked API key",
+            "description": "Missing credentials, an invalid or expired login token, or an invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work.",
             "content": {
               "application/json": {
                 "schema": {
@@ -878,6 +966,59 @@
           }
         },
         "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/release": {
+      "get": {
+        "tags": [
+          "release"
+        ],
+        "summary": "The data release being served",
+        "description": "Every data endpoint answers from one published snapshot of the data,\na release, and says which in its `release` field. The pipeline's work\nreaches the API only when a new release is published.",
+        "operationId": "data_release",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataRelease"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing credentials, an invalid or expired login token, or an invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
           {
             "APIKeyHeader": []
           }
@@ -1440,6 +1581,69 @@
           "ok"
         ],
         "title": "Health"
+      },
+      "Me": {
+        "properties": {
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id",
+            "description": "The user's account: theirs, or the key owner's"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email",
+            "description": "The user's email, as the identity provider gave it"
+          },
+          "api_key_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key Id",
+            "description": "The API key that was sent, if one was"
+          },
+          "api_key_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key Name",
+            "description": "What the key is for, as its creator named it"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "email",
+          "api_key_id",
+          "api_key_name"
+        ],
+        "title": "Me",
+        "description": "Who a request's credentials belong to. A login token gives the user;\nan API key gives the key, plus its owner if it has one."
       },
       "Ready": {
         "properties": {
@@ -2498,6 +2702,12 @@
       }
     },
     "securitySchemes": {
+      "HTTPBearer": {
+        "type": "http",
+        "description": "An access token from RockTalk's login (Amazon Cognito). `rocktalk/login.py` prints one.",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      },
       "APIKeyHeader": {
         "type": "apiKey",
         "description": "A key from `rocktalk/api_keys.py create`",
@@ -2522,6 +2732,10 @@
     {
       "name": "coverage",
       "description": "How well feature unit codes join to map units (#7)"
+    },
+    {
+      "name": "account",
+      "description": "Who the credentials belong to"
     },
     {
       "name": "tiles",
