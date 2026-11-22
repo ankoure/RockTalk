@@ -29,6 +29,8 @@ dependencies = [
     "fastapi",
     "uvicorn[standard]",
     "duckdb",
+    # Login tokens: verifies the identity provider's JWTs (rocktalk/api/auth.py, #188)
+    "pyjwt[crypto]>=2.10",
     # PDF DMU extraction (#6). OCR uses the `ocr` group below plus the
     # tesseract binary (apt install tesseract-ocr / brew install tesseract).
     "pymupdf>=2.1",

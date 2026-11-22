@@ -44,20 +44,25 @@ def test_every_response_is_typed():
         assert "$ref" in schema, f"{method.upper()} {path} has no response model"
 
 
-def test_data_endpoints_document_the_api_key():
+def test_data_endpoints_document_both_credentials():
+    """A login token or an API key: OpenAPI lists them as alternatives."""
     for path, method, op in _operations():
         if path in PUBLIC:
             assert "security" not in op
             continue
-        assert op.get("security") == [{"APIKeyHeader": []}], path
+        assert op.get("security") == [{"HTTPBearer": []}, {"APIKeyHeader": []}], path
         assert "401" in op["responses"], path
-    assert SPEC["components"]["securitySchemes"]["APIKeyHeader"]["name"] == "X-API-Key"
+        assert "503" in op["responses"], path   # the identity provider's keys unreachable
+    schemes = SPEC["components"]["securitySchemes"]
+    assert schemes["APIKeyHeader"]["name"] == "X-API-Key"
+    assert schemes["HTTPBearer"] == {**schemes["HTTPBearer"], "type": "http",
+                                     "scheme": "bearer", "bearerFormat": "JWT"}
 
 
 def test_operation_ids_are_function_names():
     ids = {op["operationId"] for _, _, op in _operations()}
     assert {"report", "features_at", "search_units", "unit_features", "unit_extent",
-            "healthz"} <= ids
+            "me", "healthz"} <= ids
 
 
 def test_tiles_left_out():
