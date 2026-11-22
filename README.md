@@ -147,19 +147,26 @@ uv run python rocktalk/triage_status.py rollup
 uv run python rocktalk/triage_status.py report
 uv run python rocktalk/unit_coverage.py
 
-uv run python rocktalk/build_tiles.py --upload
+uv run python rocktalk/batch_run.py submit --name publish -- python rocktalk/publish_release.py publish
 ```
 
-`build_tiles.py` rebuilds the map's tiles from every ingested dataset and,
-with `--upload`, replaces `s3://$BUCKET_NAME/tiles/features.pmtiles`, which
-the API serves to the `/map` page. Nothing runs it automatically: run it
-after an ingest batch or a `harmonize_units.py` run (the map's colours come
-from the harmonised units). Parquets come through the shared S3 cache
-(`rocktalk/s3_cache.py`), so a rebuild downloads only those whose ETag
-changed. A full build needs
-tippecanoe, a few CPU cores and tens of GB of scratch disk, so run it on a
-workstation. To try a small area without touching the served tiles, build to
-a local file and point the API at it:
+The API doesn't read the tables and parquets these scripts write. It serves
+a published data release (#192, docs/deploy.md "Data releases"), so their
+work reaches the API and the map only when `publish_release.py publish`
+runs. That command:
+
+- snapshots the tables the API reads into a `release_<id>` schema;
+- copies the parquets to keys nothing overwrites;
+- builds that release's tiles with `build_tiles.py --schema`;
+- makes the release current.
+
+`publish_release.py switch <id>` serves another release, or rolls back.
+Nothing runs `publish` automatically: run it after an ingest batch or a
+`harmonize_units.py` run (the map's colours come from the harmonised units).
+The tile build needs tippecanoe, a few CPU cores and tens of GB of scratch
+disk, and reads every parquet, so run it on the batch runner. To try a small
+area without publishing, build tiles to a local file and point the API at
+it:
 
 ```sh
 uv run python rocktalk/build_tiles.py --bbox -73.6,41.2,-69.9,42.9 --out ma.pmtiles

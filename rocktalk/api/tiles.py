@@ -7,8 +7,10 @@ root directory, then one per leaf directory and tile. There is no tile server.
 
 The bucket is private, and the API wants a key, so ``GET /tiles/features.pmtiles``
 proxies each range from S3 (``S3Tiles``) and the map sends its API key with
-every range request. For a local tileset, set ``TILES_PATH`` and the API reads
-the file instead (``FileTiles``).
+every range request. Each data release has its own archive
+(``tiles/<release>/features.pmtiles``, #192), and the API serves the current
+release's (``Tilesets``). For a local tileset, set ``TILES_PATH`` and the API
+reads the file instead (``FileTiles``).
 
 Kept free of env / S3 setup so tests can import it directly.
 """
@@ -135,10 +137,38 @@ class FileTiles:
         return Chunk(data, start, start + len(data) - 1, st.st_size, etag)
 
 
-def tiles_from_env(s3_client_factory, bucket: str | None):
-    """``FileTiles`` if TILES_PATH is set, else ``S3Tiles`` on TILES_KEY
-    (default ``tiles/features.pmtiles``) in the bucket."""
-    path = os.getenv("TILES_PATH")
-    if path:
-        return FileTiles(path)
-    return S3Tiles(s3_client_factory(), bucket, os.getenv("TILES_KEY") or "tiles/features.pmtiles")
+DEFAULT_TILES_KEY = "tiles/features.pmtiles"
+
+
+class Tilesets:
+    """The archive to serve for a data release (#192): its own key in the
+    bucket, or ``default_key`` when there is no release (the pipeline's
+    tables are served) or it names none. A local ``path`` overrides both,
+    for development."""
+
+    def __init__(self, s3_client_factory, bucket: str | None, path: str | None = None,
+                 default_key: str = DEFAULT_TILES_KEY):
+        self._file = FileTiles(path) if path else None
+        self._client_factory = s3_client_factory
+        self._client = None
+        self.bucket = bucket
+        self.default_key = default_key
+        self._by_key: dict[str, S3Tiles] = {}
+
+    def for_key(self, key: str | None):
+        if self._file is not None:
+            return self._file
+        key = key or self.default_key
+        tiles = self._by_key.get(key)
+        if tiles is None:
+            if self._client is None:
+                self._client = self._client_factory()
+            tiles = self._by_key.setdefault(key, S3Tiles(self._client, self.bucket, key))
+        return tiles
+
+
+def tilesets_from_env(s3_client_factory, bucket: str | None) -> Tilesets:
+    """``Tilesets`` with TILES_PATH's local file if it is set, and TILES_KEY
+    (default ``tiles/features.pmtiles``) for when no release names a key."""
+    return Tilesets(s3_client_factory, bucket, os.getenv("TILES_PATH") or None,
+                    os.getenv("TILES_KEY") or DEFAULT_TILES_KEY)
