@@ -436,16 +436,84 @@
       applyStyle();
     }
 
+    // ------------------------------------------------------------ tile cookies
+    // Where the tiles need a login (#184), CloudFront refuses (403) any range
+    // request without signed cookies. POST /session/tiles sets them for /tiles/,
+    // and the browser sends them with every range request after that. They
+    // expire after some hours, so the map gets new ones before then, and again
+    // whenever a request is refused anyway: a laptop that slept past the
+    // expiry, or a new signing key. A 204 means the tiles need no cookies here
+    // (a 404, from an API older than #184, too).
+    let tileCookiesInFlight = null;   // shared by requests refused at the same time
+    let tileCookiesAt = 0;            // when the API last answered (ms)
+    let tileCookiesUntil = 0;         // when the cookies it set expire; 0 if it set none
+    let tileCookieTimer = null;
+
+    // Resolves to true if it set cookies, false if none are needed.
+    function refreshTileCookies() {
+      return tileCookiesInFlight ??= (async () => {
+        try {
+          const r = await apiFetch('/session/tiles', { method: 'POST' });
+          if (r.status === 204 || r.status === 404) {
+            [tileCookiesAt, tileCookiesUntil] = [Date.now(), 0];
+            return false;
+          }
+          if (!r.ok) throw new Error(await errorText(r));
+          const { expires_at } = await r.json();
+          [tileCookiesAt, tileCookiesUntil] = [Date.now(), Date.parse(expires_at)];
+          clearTimeout(tileCookieTimer);
+          // With a quarter of their life left, and at least a minute from now.
+          const wait = Math.max(60e3, (tileCookiesUntil - tileCookiesAt) * 0.75);
+          tileCookieTimer = setTimeout(() => refreshTileCookies().catch(() => {}), wait);
+          return true;
+        } finally {
+          tileCookiesInFlight = null;
+        }
+      })();
+    }
+
+    // After a 403 to a request sent at `sent`: whether to ask again.
+    async function retryWithNewCookies(sent) {
+      // The API answered since the request went out: retry if it set cookies.
+      if (tileCookiesAt > sent) return tileCookiesUntil > 0;
+      // It answered less than a minute before, and its cookies (if any) were
+      // still good: the 403 is about something else, so don't ask it again.
+      const expired = tileCookiesUntil > 0 && sent >= tileCookiesUntil;
+      if (sent - tileCookiesAt < 60e3 && !expired) return false;
+      return refreshTileCookies();
+    }
+
+    // A pmtiles source that, when CloudFront refuses a request, gets new
+    // cookies and asks once more.
+    class CookieSource {
+      constructor(inner) { this.inner = inner; }
+      getKey() { return this.inner.getKey(); }
+      async getBytes(offset, length, signal, etag) {
+        const sent = Date.now();
+        try {
+          return await this.inner.getBytes(offset, length, signal, etag);
+        } catch (e) {
+          if (!/\b403\b/.test(String(e && e.message)) || !await retryWithNewCookies(sent)) throw e;
+          return this.inner.getBytes(offset, length, signal, etag);
+        }
+      }
+    }
+
     // A PMTiles reader that sends the current key; replaced when it changes.
     async function initTiles() {
-      const archive = new pmtiles.PMTiles(new pmtiles.FetchSource(
-        TILES_URL, new Headers(apiKey ? { 'X-API-Key': apiKey } : {})));
+      // First, so a map that needs cookies doesn't start with a round of 403s.
+      // A failure here is fine: the tiles may need no cookies.
+      try { await refreshTileCookies(); } catch (e) {}
+      const archive = new pmtiles.PMTiles(new CookieSource(new pmtiles.FetchSource(
+        TILES_URL, new Headers(apiKey ? { 'X-API-Key': apiKey } : {}))));
       protocol.add(archive);
       try {
         await archive.getHeader();
       } catch (e) {
+        if (e instanceof AuthError) return askForKey(e.message, initTiles);
         const msg = String((e && e.message) || e);
         if (/\b401\b/.test(msg)) return askForKey('Enter the API key you were given.', initTiles);
+        if (/\b403\b/.test(msg)) return showIdle('The map tiles were refused (403): they may not be uploaded yet, or this server can’t sign you in for them (docs/deploy.md, Tiles behind a login).');
         if (/\b404\b/.test(msg)) return showIdle('The map tiles haven’t been built, or the API can’t read them (docs/deploy.md, Map tiles).');
         return showIdle('Could not load the map tiles: ' + msg);
       }
@@ -482,8 +550,8 @@
     try { apiKey = localStorage.getItem(KEY_STORE); } catch {}
     class AuthError extends Error {}
 
-    async function apiFetch(url) {
-      const r = await fetch(url, { headers: apiKey ? { 'X-API-Key': apiKey } : {} });
+    async function apiFetch(url, init = {}) {
+      const r = await fetch(url, { ...init, headers: apiKey ? { 'X-API-Key': apiKey } : {} });
       if (r.status === 401) throw new AuthError(await errorText(r));
       return r;
     }
