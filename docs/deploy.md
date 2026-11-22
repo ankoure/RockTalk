@@ -540,6 +540,13 @@ API's own 404s and 403s into `index.html`.
   `VITE_AUTH_AUTHORITY` and `VITE_AUTH_CLIENT_ID`, so a deploy can't ship a
   site nobody can sign in to.
 
+**On Vercel** (rocktalk.andrewkoure.com). `web/vercel.json` makes the same
+build deployable to Vercel. Vercel passes `/api/*` and `/tiles/*` through to
+this distribution, so the app sees one origin there too.
+- Terraform's `web_other_origins` adds that host's `/callback` and `/` to the
+  Cognito client.
+- `web/README.md`, "On Vercel", has the setup and its limits.
+
 **Cutover** (the first time, #191). The CloudFront change and the app's first
 upload go together:
 1. Apply Terraform from the branch. It does six things:
