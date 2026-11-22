@@ -25,10 +25,19 @@ param() {
     --query Parameter.Value --output text
 }
 
+# Each read on its own line, so a missing parameter stops the deploy (set -e)
+# instead of writing an empty value: an empty ORIGIN_VERIFY turns off Caddy's
+# check that requests come through CloudFront.
+settings=$(param settings)
+connection=$(param connection-string)
+origin_verify=$(param origin-verify)
+[[ -n $connection && -n $origin_verify ]] || { echo "empty connection-string or origin-verify parameter" >&2; exit 1; }
+
 umask 077
 {
-  param settings
-  echo "CONNECTION_STRING=$(param connection-string)"
+  printf '%s\n' "$settings"
+  echo "CONNECTION_STRING=$connection"
+  echo "ORIGIN_VERIFY=$origin_verify"
   echo "API_IMAGE=$image"
 } > .env.new
 mv .env.new .env
