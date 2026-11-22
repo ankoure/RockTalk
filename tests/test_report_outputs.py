@@ -399,10 +399,10 @@ def test_frame_keeps_proportions():
     assert label == "2 km" and 0 < px <= f.width / 4
 
 
-def test_lithology_colours_match_the_map_page():
-    page = (Path(outputs.__file__).parent / "static" / "map.html").read_text()
-    block = page[page.index("const LITHOLOGY = ["):]
+def test_lithology_colours_match_the_web_app():
+    style = (Path(__file__).parents[1] / "web" / "src" / "explore" / "style.ts").read_text()
+    block = style[style.index("export const LITHOLOGY"):]
     block = block[:block.index("];")]
     rows = re.findall(r"\['([\d.]+)',\s*'(#[0-9a-f]{6})',\s*'([^']+)'\]", block)
     assert tuple(rows) == outputs.LITHOLOGY
-    assert re.search(rf"const NO_DATA = '{outputs.NO_DATA}'", page)
+    assert re.search(rf"export const NO_DATA = '{outputs.NO_DATA}'", style)

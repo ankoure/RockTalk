@@ -14,6 +14,9 @@ locals {
   google_login = var.google_client_id != ""
   # The managed login pages, and the token and userinfo endpoints.
   auth_domain_url = "https://${aws_cognito_user_pool_domain.users.domain}.auth.${var.region}.amazoncognito.com"
+  # The web app (web.tf) on the site: Cognito sends people back to /callback
+  # after login or sign-up, and to / after logout.
+  web_url = "https://${var.domain_name}"
 }
 
 resource "aws_cognito_user_pool" "users" {
@@ -105,7 +108,9 @@ resource "aws_cognito_identity_provider" "google" {
 
 # One public client (no secret) for everything that logs people in: the web
 # app (#191) and rocktalk/login.py, both with the authorization code flow
-# and PKCE. The API accepts its access tokens (AUTH_AUDIENCE).
+# and PKCE. The API accepts its access tokens (AUTH_AUDIENCE). The site's
+# own URLs are always allowed; the variables add login.py's and the web
+# app's dev server's.
 resource "aws_cognito_user_pool_client" "web" {
   name         = "rocktalk-web"
   user_pool_id = aws_cognito_user_pool.users.id
@@ -115,8 +120,8 @@ resource "aws_cognito_user_pool_client" "web" {
   allowed_oauth_flows                  = ["code"]
   allowed_oauth_scopes                 = ["openid", "email"]
   supported_identity_providers         = concat(["COGNITO"], aws_cognito_identity_provider.google[*].provider_name)
-  callback_urls                        = var.auth_callback_urls
-  logout_urls                          = var.auth_logout_urls
+  callback_urls                        = distinct(concat(var.auth_callback_urls, ["${local.web_url}/callback"]))
+  logout_urls                          = distinct(concat(var.auth_logout_urls, ["${local.web_url}/"]))
 
   # Logins go through the managed pages; the API-based flows stay off except
   # SRP (the console's default, which never sends the password) and refresh.

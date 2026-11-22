@@ -1,6 +1,6 @@
 # --- Uptime monitoring: a Route 53 health check on /readyz, and an alarm --- #
 #
-# Route 53 checkers in three regions fetch https://<domain_name>/readyz every
+# Route 53 checkers in three regions fetch https://<domain_name>/api/readyz every
 # 30 s. /readyz (rocktalk/api/ready.py) answers 200 only when the API can
 # reach Postgres and S3, so the check fails when the box, Caddy or the API
 # container is down, and when the database or the bucket is unreachable.
@@ -44,10 +44,11 @@ resource "aws_sns_topic_subscription" "ops_alerts_email" {
 }
 
 resource "aws_route53_health_check" "api" {
+  # Under /api: the site's other paths are the web app, which always answers.
+  resource_path = "/api/readyz"
   fqdn          = var.domain_name
   type          = "HTTPS"
   port          = 443
-  resource_path = "/readyz"
   # Caddy picks its certificate by SNI and refuses a handshake without one.
   enable_sni        = true
   request_interval  = 30
@@ -64,7 +65,7 @@ resource "aws_cloudwatch_metric_alarm" "api_down" {
   provider   = aws.us_east_1
   alarm_name = "${var.name}-down"
   alarm_description = join(" ", [
-    "https://${var.domain_name}/readyz is failing Route 53's health checks:",
+    "https://${var.domain_name}/api/readyz is failing Route 53's health checks:",
     "the box, Caddy or the API container is down, or the API can't reach Postgres or S3.",
     "curl it; the body names the check that failed.",
     "See docs/deploy.md, Monitoring.",

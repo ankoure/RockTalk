@@ -1,19 +1,21 @@
 // Who is signed in, and the credentials the API calls send.
 //
-// With login settings (config.ts) the app signs people in with OpenID Connect:
-// the authorization code flow with PKCE, through the identity provider's own
-// pages (Cognito's managed login, #188), and sends the access token as
-// `Authorization: Bearer`. Without them it takes an API key and sends it as
-// X-API-Key, as the old /map page did; that is for development.
+// People sign in with a RockTalk account: OpenID Connect, the authorization
+// code flow with PKCE, through the identity provider's own pages (Cognito's
+// managed login, #188), which also make the account and confirm its email.
+// The app sends the access token as `Authorization: Bearer`. Nobody handles an
+// API key in the browser.
 //
 // Tokens are kept in localStorage so a new tab or a restart stays signed in.
 // The access token lasts an hour and is renewed with the refresh token
 // (30 days with Cognito) before it expires.
 
-import { UserManager, WebStorageStateStore, type User } from 'oidc-client-ts';
+import {
+  OidcClient, UserManager, WebStorageStateStore, type OidcClientSettings, type User,
+} from 'oidc-client-ts';
 
 import type { Credentials } from '../api/client';
-import { oidcSettings, type OidcSettings } from '../config';
+import { oidcSettings, REQUIRED_SETTINGS, type OidcSettings } from '../config';
 
 export type SessionStatus = 'loading' | 'signedOut' | 'signedIn';
 
@@ -25,17 +27,16 @@ export interface SessionState {
 }
 
 export interface Session extends Credentials {
-  readonly mode: 'oidc' | 'apiKey';
   getState(): SessionState;
   subscribe(listener: () => void): () => void;
   /** Restore a saved session. */
   init(): Promise<void>;
-  /** Go to the identity provider's sign-in page (OIDC only). */
+  /** Go to the identity provider's sign-in page. */
   signIn(returnTo: string): Promise<void>;
-  /** Use this API key (API-key mode only). */
-  signInWithKey(key: string): void;
+  /** Go to its sign-up page: a new account comes back signed in. */
+  signUp(returnTo: string): Promise<void>;
   /** Finish signing in on /callback; the path to go back to. */
-  completeSignIn(): Promise<string>;
+  completeSignIn(url?: string): Promise<string>;
   signOut(): Promise<void>;
 }
 
@@ -45,43 +46,45 @@ export function safeReturnTo(path: unknown, fallback = '/explore'): string {
     && !path.startsWith('/\\') ? path : fallback;
 }
 
-abstract class BaseSession {
-  private state: SessionState = { status: 'loading', email: null, message: null };
-  private listeners = new Set<() => void>();
-
-  getState = (): SessionState => this.state;
-
-  subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => { this.listeners.delete(listener); };
-  };
-
-  protected setState(next: Partial<SessionState>) {
-    this.state = { ...this.state, ...next };
-    for (const l of this.listeners) l();
-  }
+export interface SessionOptions {
+  origin?: string;
+  store?: Storage;
+  /** How to send the browser to the identity provider. */
+  navigate?: (url: string) => void;
 }
 
-export class OidcSession extends BaseSession implements Session {
-  readonly mode = 'oidc' as const;
+export class OidcSession implements Session {
+  private state: SessionState = { status: 'loading', email: null, message: null };
+  private listeners = new Set<() => void>();
   private readonly um: UserManager;
   private user: User | null = null;
   private renewing: Promise<boolean> | null = null;
   private readonly settings: OidcSettings;
   private readonly origin: string;
+  private readonly client: OidcClientSettings;
+  private readonly navigate: (url: string) => void;
 
-  constructor(settings: OidcSettings, origin = window.location.origin,
-              store: Storage = window.localStorage) {
-    super();
+  constructor(settings: OidcSettings, {
+    origin = window.location.origin,
+    store = window.localStorage,
+    navigate = (url) => window.location.assign(url),
+  }: SessionOptions = {}) {
     this.settings = settings;
     this.origin = origin;
-    this.um = new UserManager({
+    this.navigate = navigate;
+    this.client = {
       authority: settings.authority,
       client_id: settings.clientId,
       redirect_uri: `${origin}/callback`,
       post_logout_redirect_uri: `${origin}/`,
       response_type: 'code',
       scope: settings.scope,
+      // The sign-in or sign-up request saves its PKCE verifier here, and
+      // /callback reads it back.
+      stateStore: new WebStorageStateStore({ store }),
+    };
+    this.um = new UserManager({
+      ...this.client,
       userStore: new WebStorageStateStore({ store }),
       // Renews with the refresh token a minute before the access token expires.
       automaticSilentRenew: true,
@@ -91,6 +94,18 @@ export class OidcSession extends BaseSession implements Session {
     });
     this.um.events.addUserLoaded((u) => this.setUser(u));
     this.um.events.addUserUnloaded(() => this.setUser(null));
+  }
+
+  getState = (): SessionState => this.state;
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  };
+
+  private setState(next: Partial<SessionState>) {
+    this.state = { ...this.state, ...next };
+    for (const l of this.listeners) l();
   }
 
   private setUser(user: User | null) {
@@ -134,16 +149,32 @@ export class OidcSession extends BaseSession implements Session {
     this.setState({ status: 'signedOut', email: null, message: reason });
   }
 
-  async signIn(returnTo: string) {
-    await this.um.signinRedirect({ state: { returnTo: safeReturnTo(returnTo) } });
+  signIn(returnTo: string) {
+    return this.redirect(returnTo, null);
   }
 
-  signInWithKey(): void {
-    throw new Error('this build signs in through the identity provider');
+  signUp(returnTo: string) {
+    // Cognito's /signup takes the authorization endpoint's parameters, PKCE
+    // included. Once the new account's email is confirmed it sends the
+    // browser to /callback with a code, as a sign-in does.
+    return this.redirect(returnTo, this.settings.signupUrl);
   }
 
-  async completeSignIn(): Promise<string> {
-    const user = await this.um.signinRedirectCallback();
+  /** Send the browser to the authorization endpoint, or to `page` with the
+   *  same request. Either way /callback finishes it with the saved state. */
+  private async redirect(returnTo: string, page: string | null) {
+    const client = new OidcClient(page
+      ? { ...this.client, metadataSeed: { authorization_endpoint: page } }
+      : this.client);
+    const request = await client.createSigninRequest({
+      request_type: 'si:r',
+      state: { returnTo: safeReturnTo(returnTo) },
+    });
+    this.navigate(request.url);
+  }
+
+  async completeSignIn(url?: string): Promise<string> {
+    const user = await this.um.signinRedirectCallback(url);
     this.setUser(user);
     return safeReturnTo((user.state as { returnTo?: unknown } | undefined)?.returnTo);
   }
@@ -157,7 +188,7 @@ export class OidcSession extends BaseSession implements Session {
       const url = new URL(logoutUrl);
       url.searchParams.set('client_id', clientId);
       url.searchParams.set('logout_uri', `${this.origin}/`);
-      window.location.assign(url.toString());
+      this.navigate(url.toString());
       return;
     }
     const end = await this.um.metadataService.getEndSessionEndpoint().catch(() => undefined);
@@ -169,64 +200,21 @@ export class OidcSession extends BaseSession implements Session {
   }
 }
 
-// The same localStorage entry the old /map page used, so a saved key carries over.
-export const API_KEY_STORE = 'rocktalk.api_key';
+/** The page signed in with an API key once (rocktalk/api/static/map.html, now
+ *  gone); a key left in this origin's storage is only something to steal. */
+export const OLD_API_KEY_STORE = 'rocktalk.api_key';
 
-export class ApiKeySession extends BaseSession implements Session {
-  readonly mode = 'apiKey' as const;
-  private key: string | null = null;
-  private readonly store: Storage;
-
-  constructor(store: Storage = window.localStorage) {
-    super();
-    this.store = store;
-  }
-
-  async init() {
-    try { this.key = this.store.getItem(API_KEY_STORE); } catch { this.key = null; }
-    this.setState({ status: this.key ? 'signedIn' : 'signedOut' });
-  }
-
-  headers(): Record<string, string> {
-    return this.key ? { 'X-API-Key': this.key } : {};
-  }
-
-  renew() { return Promise.resolve(false); }
-
-  expire(reason: string) {
-    this.forget();
-    this.setState({ status: 'signedOut', message: reason });
-  }
-
-  async signIn() {
-    throw new Error('this build signs in with an API key');
-  }
-
-  signInWithKey(key: string) {
-    this.key = key.trim() || null;
-    try {
-      if (this.key) this.store.setItem(API_KEY_STORE, this.key);
-      else this.store.removeItem(API_KEY_STORE);
-    } catch {
-      // storage refused (private mode): the key lasts until the tab closes
-    }
-    this.setState({ status: this.key ? 'signedIn' : 'signedOut', message: null });
-  }
-
-  async completeSignIn() { return '/explore'; }
-
-  async signOut() {
-    this.forget();
-    this.setState({ status: 'signedOut', message: null });
-  }
-
-  private forget() {
-    this.key = null;
-    try { this.store.removeItem(API_KEY_STORE); } catch { /* nothing saved */ }
+export class MissingLoginSettings extends Error {
+  constructor() {
+    super(`This build has no login settings: set ${REQUIRED_SETTINGS.join(' and ')} `
+          + '(web/.env.example).');
+    this.name = 'MissingLoginSettings';
   }
 }
 
 export function createSession(): Session {
+  try { window.localStorage.removeItem(OLD_API_KEY_STORE); } catch { /* storage refused */ }
   const settings = oidcSettings();
-  return settings ? new OidcSession(settings) : new ApiKeySession();
+  if (!settings) throw new MissingLoginSettings();
+  return new OidcSession(settings);
 }
