@@ -2,8 +2,10 @@
 
 The pipeline's CONNECTION_STRING lives in AWS as the SecureString
 /rocktalk-batch/connection-string, which the batch runner reads too
-(docs/deploy.md, "Batch runner"). ``pull`` writes it, with BUCKET_NAME and
-AWS_REGION from /rocktalk-batch/settings, to one file outside the checkouts,
+(docs/deploy.md, "Batch runner"). ``pull`` writes it, with BUCKET_NAME,
+AWS_REGION and TILES_DISTRIBUTION_ID (the CloudFront distribution that
+``build_tiles.py --upload`` invalidates) from /rocktalk-batch/settings, to one
+file outside the checkouts,
 ~/.config/rocktalk/env (mode 600), and makes this checkout's .env a symlink to
 it. Every worktree then reads the same file, and a rotated password is one
 ``pull`` away.
@@ -31,7 +33,7 @@ import sys
 from pathlib import Path
 
 PARAM_PREFIX = "/rocktalk-batch"           # terraform/batch_runner.tf
-FROM_SETTINGS = ("BUCKET_NAME", "AWS_REGION")
+FROM_SETTINGS = ("BUCKET_NAME", "AWS_REGION", "TILES_DISTRIBUTION_ID")
 HOOK_MARKER = "# rocktalk/pull_env.py hook"
 HOOK_SCRIPT = f"""#!/bin/sh
 {HOOK_MARKER}: a worktree without a .env gets a symlink to the shared

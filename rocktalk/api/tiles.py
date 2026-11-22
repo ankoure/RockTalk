@@ -5,10 +5,12 @@
 it with the ``pmtiles`` protocol: one HTTP range request for the header and
 root directory, then one per leaf directory and tile. There is no tile server.
 
-The bucket is private, and the API wants a key, so ``GET /tiles/features.pmtiles``
-proxies each range from S3 (``S3Tiles``) and the map sends its API key with
-every range request. For a local tileset, set ``TILES_PATH`` and the API reads
-the file instead (``FileTiles``).
+In production the API never sees these requests: CloudFront serves
+``/tiles/*`` from the bucket and caches it (terraform/cdn.tf, #183). The
+API's ``GET /tiles/features.pmtiles`` is for development. It answers each
+range from a local archive when ``TILES_PATH`` is set (``FileTiles``), and
+otherwise from the bucket (``S3Tiles``). Like CloudFront, it wants no API key
+(#181).
 
 Kept free of env / S3 setup so tests can import it directly.
 """
@@ -23,6 +25,11 @@ from pathlib import Path
 # Larger than any directory or tile, smaller than the archive: a request for
 # the whole multi-gigabyte file is a client bug, not a tile.
 MAX_RANGE_BYTES = 32 * 1024 * 1024
+
+# Browsers keep a range 5 minutes; CloudFront keeps the archive a day, or
+# until build_tiles.py --upload invalidates it. build_tiles.py uploads the
+# archive with this header, and the API's own answers carry it too.
+CACHE_CONTROL = "public, max-age=300, s-maxage=86400"
 
 _RANGE = re.compile(r"bytes=(\d+)-(\d+)")
 _CONTENT_RANGE = re.compile(r"bytes (\d+)-(\d+)/(\d+)")
@@ -70,8 +77,7 @@ def response_headers(c: Chunk) -> dict[str, str]:
     h = {
         "Content-Range": f"bytes {c.start}-{c.end}/{c.size}",
         "Accept-Ranges": "bytes",
-        # Each key sees the same bytes, but only with a key: no shared caches.
-        "Cache-Control": "private, max-age=300",
+        "Cache-Control": CACHE_CONTROL,
     }
     if c.etag:
         h["ETag"] = c.etag

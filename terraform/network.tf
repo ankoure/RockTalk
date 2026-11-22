@@ -1,5 +1,8 @@
 # The default VPC's public subnet, like the rail-archiver boxes. Inbound is
-# only Caddy's ports; shell access is through SSM sessions, so no SSH.
+# only Caddy's ports; shell access is through SSM sessions, so no SSH. They
+# stay open to the internet, not just CloudFront: Let's Encrypt's HTTP-01
+# check comes from anywhere, so Caddy's X-Origin-Verify check (cdn.tf) is what
+# keeps others out.
 
 data "aws_vpc" "default" {
   default = true
@@ -52,8 +55,8 @@ resource "aws_vpc_security_group_egress_rule" "all" {
   cidr_ipv4         = "0.0.0.0/0"
 }
 
-# Separate from the instance, so replacing the box keeps the address: the DNS
-# record and the Crunchy Bridge firewall rule both point at it.
+# Separate from the instance, so replacing the box keeps the address: the
+# origin's DNS record and the Crunchy Bridge firewall rule both point at it.
 resource "aws_eip" "api" {
   domain = "vpc"
   tags   = { Name = var.name }
@@ -76,21 +79,58 @@ data "dns_ns_record_set" "api_zone" {
 }
 
 locals {
-  public_nameservers  = toset([for n in data.dns_ns_record_set.api_zone.nameservers : lower(trimsuffix(n, "."))])
-  route53_nameservers = toset([for n in data.aws_route53_zone.api.name_servers : lower(trimsuffix(n, "."))])
+  public_nameservers     = toset([for n in data.dns_ns_record_set.api_zone.nameservers : lower(trimsuffix(n, "."))])
+  route53_nameservers    = toset([for n in data.aws_route53_zone.api.name_servers : lower(trimsuffix(n, "."))])
+  zone_served_by_route53 = length(setintersection(local.public_nameservers, local.route53_nameservers)) > 0
+  zone_not_served_message = join("", [
+    "${var.route53_zone} is delegated to ${join(", ", sort(local.public_nameservers))}, not this Route 53 zone, ",
+    "so a record here would be ignored. Pick a route53_zone that Route 53 serves, or create the records where the domain's DNS lives.",
+  ])
+
+  # The box's own name. CloudFront forwards everything but /tiles/* to it
+  # (cdn.tf), and it is SITE_ADDRESS, the name Caddy gets its certificate for
+  # over HTTP-01. Visitors use var.domain_name, which points at CloudFront.
+  origin_domain = "origin.${var.domain_name}"
 }
 
-resource "aws_route53_record" "api" {
+resource "aws_route53_record" "origin" {
   zone_id = data.aws_route53_zone.api.zone_id
-  name    = var.domain_name
+  name    = local.origin_domain
   type    = "A"
   ttl     = 300
   records = [aws_eip.api.public_ip]
 
   lifecycle {
     precondition {
-      condition     = length(setintersection(local.public_nameservers, local.route53_nameservers)) > 0
-      error_message = "${var.route53_zone} is delegated to ${join(", ", sort(local.public_nameservers))}, not this Route 53 zone, so a record here would be ignored. Pick a route53_zone that Route 53 serves, or create the record where the domain's DNS lives."
+      condition     = local.zone_served_by_route53
+      error_message = local.zone_not_served_message
+    }
+  }
+}
+
+# The site's domain: alias records to the CloudFront distribution, for IPv4
+# and IPv6. Until #183 the A record pointed at the Elastic IP.
+moved {
+  from = aws_route53_record.api
+  to   = aws_route53_record.site["A"]
+}
+
+resource "aws_route53_record" "site" {
+  for_each = toset(["A", "AAAA"])
+  zone_id  = data.aws_route53_zone.api.zone_id
+  name     = var.domain_name
+  type     = each.key
+
+  alias {
+    name                   = aws_cloudfront_distribution.site.domain_name
+    zone_id                = aws_cloudfront_distribution.site.hosted_zone_id
+    evaluate_target_health = false
+  }
+
+  lifecycle {
+    precondition {
+      condition     = local.zone_served_by_route53
+      error_message = local.zone_not_served_message
     }
   }
 }
