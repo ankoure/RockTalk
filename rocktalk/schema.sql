@@ -586,6 +586,63 @@ CREATE TABLE data_release (
     CHECK (NOT is_current OR status = 'ready')
 );
 CREATE UNIQUE INDEX idx_data_release_current ON data_release(is_current) WHERE is_current;
+-- metadata_terms / publisher_terms / dataset_terms Tables
+-- Each source's use constraints and attribution terms (#182, migration 025):
+-- what each metadata file says, what each publisher's website says
+-- (rocktalk/publisher_terms.csv), and one class per ingested dataset, the
+-- stricter of the two. Filled by source_terms.py.
+-- ==========================
+CREATE TABLE metadata_terms (
+    filereference_id UUID NOT NULL REFERENCES FileReference(id) ON DELETE CASCADE,
+    member_path VARCHAR(2048) NOT NULL,      -- archive_member.path of the metadata file
+    standard VARCHAR(16)
+        CHECK (standard IN ('fgdc', 'iso19115', 'arcgis')),  -- NULL: states no terms
+    use_constraints TEXT,
+    access_constraints TEXT,
+    distribution_liability TEXT,
+    data_credit TEXT,
+    read_error TEXT,                         -- set when the file wasn't read
+    read_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (filereference_id, member_path)
+);
+
+CREATE TABLE publisher_terms (
+    publisher VARCHAR(512) PRIMARY KEY,      -- dataset.publisher, exactly
+    terms_class VARCHAR(16) NOT NULL
+        CHECK (terms_class IN ('public_domain', 'attribution', 'restricted', 'unknown')),
+    terms_url VARCHAR(2048),                 -- where the terms were read
+    checked_on DATE,                         -- when
+    summary TEXT NOT NULL,                   -- what they say, quoted or paraphrased
+    -- For publishers with restricted datasets: ask for permission, keep the
+    -- source out of paid features, drop it, or 'permitted' (its terms allow
+    -- RockTalk's use, or the publisher granted it; decision_note says which).
+    -- 'pending' until decided.
+    decision VARCHAR(16) NOT NULL DEFAULT 'none'
+        CHECK (decision IN ('none', 'pending', 'ask_permission', 'permitted',
+                            'exclude_paid', 'drop')),
+    decision_note TEXT,
+    loaded_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE dataset_terms (
+    dataset_id UUID PRIMARY KEY REFERENCES Dataset(id) ON DELETE CASCADE,
+    terms_class VARCHAR(16) NOT NULL
+        CHECK (terms_class IN ('public_domain', 'attribution', 'restricted', 'unknown')),
+    metadata_class VARCHAR(16)               -- NULL: no metadata file states terms
+        CHECK (metadata_class IN ('public_domain', 'attribution', 'restricted')),
+    publisher_class VARCHAR(16)              -- NULL: publisher not in publisher_terms
+        CHECK (publisher_class IN ('public_domain', 'attribution', 'restricted', 'unknown')),
+    basis VARCHAR(16) NOT NULL
+        CHECK (basis IN ('metadata', 'publisher', 'both', 'none')),
+    evidence TEXT,                           -- the sentence that decided terms_class
+    filereference_id UUID,                   -- the metadata file it came from, if any
+    member_path VARCHAR(2048),
+    classified_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    FOREIGN KEY (filereference_id, member_path)
+        REFERENCES metadata_terms(filereference_id, member_path) ON DELETE SET NULL
+);
+
+CREATE INDEX idx_dataset_terms_class ON dataset_terms(terms_class);
 
 -- ==========================
 -- Completed Schema
@@ -608,3 +665,6 @@ COMMENT ON TABLE record_status IS 'Per-record triage status: auto roll-up or man
 COMMENT ON VIEW record_triage IS 'Every ngmdb_item with file counts and triage status';
 COMMENT ON TABLE api_key IS 'API keys for the bbox report API, stored as SHA-256 hashes';
 COMMENT ON TABLE data_release IS 'Published snapshots of the API''s tables, parquets and tiles; is_current is what the API serves (#192)';
+COMMENT ON TABLE metadata_terms IS 'Use and access constraints stated by each downloaded metadata file (issue #182)';
+COMMENT ON TABLE publisher_terms IS 'Each publisher''s website terms and the decision for restricted ones (issue #182)';
+COMMENT ON TABLE dataset_terms IS 'Terms class per ingested dataset: public_domain, attribution, restricted or unknown (issue #182)';

@@ -85,6 +85,13 @@ class DataRelease(BaseModel):
     datasets: int | None = Field(description="Datasets in the release")
     map_units: int | None = Field(description="Map unit descriptions in the release")
     features: int | None = Field(description="Polygons and other features in the release")
+class Ready(BaseModel):
+    """Whether the API can reach what its data endpoints need."""
+
+    ok: bool = Field(description="True when every check passed")
+    checks: dict[str, bool] = Field(
+        description="Each check and whether it passed: `postgres` (log in and read the "
+                    "API's tables) and `s3` (read the data bucket)")
 
 
 class DatasetInfo(BaseModel):
