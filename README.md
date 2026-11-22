@@ -41,6 +41,7 @@ stopped and rerun.
 | 8 | Units | `tag_unit_columns.py`, `extract_pdf_dmu.py`, `kgs_legend.py`, `vgs_legend.py`, `csd_units.py`, `extract_fgs_ofr80.py` | Unit columns for unrecognised layouts; unit descriptions from PDFs, scans and Word documents |
 | 9 | Harmonise | `harmonize_units.py` | GeMS GeoMaterial lithology and ICS age (Ma) per unit |
 | 10 | Triage | `triage_status.py` | `record_triage`: every record ends with a download or a reason it has none |
+| | Terms | `source_terms.py` | `dataset_terms`: each dataset's use terms (public domain, attribution, restricted, unknown) from its metadata and its publisher's website; see `docs/data_terms.md` |
 | 11 | Tiles | `build_tiles.py` | `tiles/features.pmtiles` in S3: the vector tiles the `/map` page draws |
 | | Serve | `rocktalk/api/` | `GET /report`, `GET /units`, the `/map` page |
 
