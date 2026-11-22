@@ -79,7 +79,10 @@ PUBLISHER_CSV = Path(__file__).with_name("publisher_terms.csv")
 CLASSES = ("public_domain", "attribution", "restricted", "unknown")
 # Strictness: the stricter class wins when sources disagree.
 RANK = {"unknown": 0, "public_domain": 1, "attribution": 2, "restricted": 3}
-DECISIONS = ("none", "pending", "ask_permission", "exclude_paid", "drop")
+# For publishers with restricted datasets. 'permitted': the terms allow
+# RockTalk's use as it is (free, credited, value-added), or the publisher
+# granted permission; decision_note says which.
+DECISIONS = ("none", "pending", "ask_permission", "permitted", "exclude_paid", "drop")
 
 # extract: metadata files read per downloaded file, at most, in priority
 # order; reading stops early once this many stated terms. A package's

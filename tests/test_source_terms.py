@@ -384,9 +384,10 @@ def test_read_publisher_csv(tmp_path):
         'U.S. Geological Survey,public_domain,https://usgs.gov/x,2026-11-22,"Federal work",,',
         'Some Survey,unknown,,,"No terms on the site",,',
         'Strict Survey,restricted,https://s.gov,2026-11-22,"All rights reserved",pending,ask',
+        'Open Survey,restricted,https://o.gov,2026-11-22,"No resale",permitted,"value-added use"',
     ])
     rows = st.read_publisher_csv(p)
-    assert [r["decision"] for r in rows] == ["none", "none", "pending"]
+    assert [r["decision"] for r in rows] == ["none", "none", "pending", "permitted"]
     assert rows[1]["terms_url"] is None
 
 

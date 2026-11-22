@@ -1,10 +1,15 @@
 # Source use terms (#182)
 
-A paid product that serves RockTalk's polygons and unit descriptions has to
-know which sources allow it. USGS data is public domain. State surveys'
+RockTalk serves other publishers' polygons and unit descriptions, so it has
+to know which sources allow that. USGS data is public domain. State surveys'
 terms vary: many ask for credit, and some reserve their copyright or forbid
 commercial reuse. This page says how each dataset's terms are recorded, what
 they came to on 2026-11-22, and what still needs deciding.
+
+RockTalk is free behind a login and funded by sponsors who cover its running
+costs; nothing is sold (#181). That avoids the clauses aimed at commercial
+use, but not copyright reservations: showing or exporting a reserved source
+needs its publisher's permission, free or not.
 
 ## Classes
 
@@ -150,8 +155,9 @@ credit. The publisher's answer would settle all of them at once.
 ## Decisions needed
 
 Recorded in `rocktalk/publisher_terms.csv` as `pending`, each with a
-recommendation in `decision_note`; `report` lists them. They are product and
-legal calls for the owner, not the pipeline.
+recommendation in `decision_note` written for the free, sponsor-funded model;
+`report` lists them. They are the owner's calls, not the pipeline's. Email
+drafts and contacts: `docs/permission_requests.md`.
 
 | Publisher | Datasets | Polygons | Basis | Recommendation |
 |---|---:|---:|---|---|
@@ -159,24 +165,29 @@ legal calls for the owner, not the pipeline.
 | Indiana DNR, Division of Water | 90 | 2,504 | metadata | ask_permission |
 | Louisiana Geological Survey | 82 | 6,663 | metadata | ask_permission |
 | NM Bureau of Geology (both names) | 58 | 64,366 | website | ask_permission |
-| Vermont Geological Survey | 47 | 17,543 | website | exclude_paid for raw exports only; value-added use is allowed |
+| Vermont Geological Survey | 47 | 17,543 | website | permitted: only selling the data unchanged is banned; CC BY-SA records keep that licence in exports |
 | Illinois State Geological Survey | 41 | 11,592 | website + metadata | ask_permission |
 | UT Bureau of Economic Geology | 7 | 14,220 | website | ask_permission |
-| Kansas Geological Survey | 13 | 1,404 | website | ask_permission |
+| Kansas Geological Survey | 13 | 1,404 | website | ask_permission, to confirm its noncommercial allowance covers GIS data |
 | Indiana Geological and Water Survey | 7 | 4,166 | metadata | ask_permission |
-| Geological Society of America | 5 | 4,505 | website | exclude_paid |
+| Geological Society of America | 5 | 4,505 | website | ask_permission; drop if it wants a fee |
 | Geological Survey of Alabama | 4 | 547 | metadata | ask_permission |
-| MN DNR, Division of Waters | 1 | 10,442 | website | exclude_paid (derived products are allowed) |
+| MN DNR, Division of Waters | 1 | 10,442 | website | ask_permission (derivative works are allowed, whole-dataset display isn't) |
 | Arizona Geological Survey | 1 | 728 | metadata | ask_permission, with the unknowns below |
 
 For the unknowns, one email per publisher asking for their data terms would
 settle 592 datasets: AZGS, UGS, MGS, OGS, MBMG, Colorado GS, UNL CSD and
-SDGS. Until they answer, `unknown` means no permission has been given, so
-keep those sources out of paid features too, or accept the risk knowingly.
+SDGS. Until they answer, `unknown` means no permission has been given.
 
-After deciding, set `decision` (`ask_permission`, `exclude_paid` or `drop`)
-in the CSV, then `load-publishers`. `report`'s acceptance line counts the
-restricted publishers still `pending`.
+**Exports** (#187) redistribute the data, which matters more than showing it
+on a map. Until a publisher answers, exports should include only
+`public_domain` and `attribution` datasets, plus restricted ones whose
+publisher's decision is `permitted`.
+
+After deciding, set `decision` (`permitted`, `ask_permission` or `drop`;
+`exclude_paid` is left over from the paid-plan model) in the CSV, then run
+`load-publishers`. `report`'s acceptance line counts the restricted publishers
+still `pending`.
 
 ## Re-running
 
