@@ -188,8 +188,17 @@ def test_report_with_geometry(world):
 
 def test_empty_box_skips_duckdb_and_units(world):
     out = world((100, 10, 101, 11))
-    assert out == {"bbox": [100, 10, 101, 11], "geometry": False, "datasets": []}
+    assert out == {"bbox": [100, 10, 101, 11], "geometry": False, "datasets": [],
+                   "release": None}
     assert world.calls["units"] == []
+
+
+def test_release_reaches_the_document():
+    """/report passes the data release it read (#192); it's in the document."""
+    out = build_report((0, 0, 1, 1), classification=None, geometry=False,
+                       catalog=lambda box, cls: [], query_files=None, feature_url=str,
+                       units=None, release="20261122-153000")
+    assert out["release"] == "20261122-153000"
 
 
 def test_classification_reaches_the_catalog(world):
@@ -226,7 +235,8 @@ def _job(params=None, **extra):
             **extra}
 
 
-REPORT = {"bbox": [-111.95, 33.4, -111.85, 33.49], "geometry": False, "datasets": [{
+REPORT = {"bbox": [-111.95, 33.4, -111.85, 33.49], "geometry": False, "release": None,
+          "datasets": [{
     "id": DS_A, "title": "Alpha quad", "authors": None, "publisher": "Survey", "series": None,
     "publication_date": None, "map_scale": None, "classification": "bedrock",
     "source_url": None, "unit_column": "MapUnit", "extent": [0, 0, 1, 1],

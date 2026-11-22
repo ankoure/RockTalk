@@ -43,7 +43,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from .features import CoveringCache, FeatureFile, query_feature_files
-from .bbox_report import ReportParams, ReportStats, build_report, catalog, db_units
+from .bbox_report import ReportParams, ReportStats, build_report, db_units
+from .catalog import catalog
 from .report_job import Caps, JobTimeout, run_job
 
 
@@ -87,12 +88,17 @@ class State:
     def query_files(self, files: list[FeatureFile], build) -> list[tuple]:
         return query_feature_files(files, build, self.query, self.covering)
 
+    def catalog(self, box, classification: str | None) -> list:
+        with self.engine.connect() as conn:
+            return catalog(conn, box, classification)
+
     def build(self, params: ReportParams, stats: ReportStats) -> dict:
+        # The pipeline's tables, not a data release (#192): the worker doesn't
+        # resolve the current release yet, so `release` stays null.
         return build_report(
             params.box, classification=params.classification, geometry=params.geometry,
-            catalog=lambda box, cls: catalog(self.engine, box, cls),
-            query_files=self.query_files, feature_url=self.feature_url,
-            units=db_units(self.engine), stats=stats)
+            catalog=self.catalog, query_files=self.query_files, feature_url=self.feature_url,
+            units=db_units(self.engine.connect), stats=stats)
 
 
 def duckdb_config() -> dict:
