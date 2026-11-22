@@ -57,7 +57,7 @@ variable "data_bucket" {
 
 variable "db_host" {
   type        = string
-  description = "Postgres host (Crunchy Bridge), from CONNECTION_STRING in .env. The batch runner uses its internal twin, i. in place of p., over the VPC peering."
+  description = "Postgres host (Crunchy Bridge), from CONNECTION_STRING in .env."
 }
 
 variable "db_name" {
