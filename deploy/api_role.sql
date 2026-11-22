@@ -1,6 +1,9 @@
--- Read-only login role for the deployed API (docs/deploy.md). The API only
+-- Read-only login role for the deployed API (docs/deploy.md). The API
 -- reads (dataset, map_unit, map_unit_best, unit_join_coverage, and api_key to
 -- check keys); the scripts use rocktalk_pipeline (deploy/pipeline_role.sql).
+-- Its one write is report jobs (#185): it inserts and updates `report`, in
+-- transactions it opens with SET TRANSACTION READ WRITE, and the report
+-- worker on the box connects as this role too.
 -- Run once, then give the role a password:
 --
 --   psql "$CONNECTION_STRING" -f deploy/api_role.sql
@@ -30,3 +33,13 @@ ALTER ROLE rocktalk_api SET search_path = rocktalk, public;
 GRANT USAGE ON SCHEMA rocktalk TO rocktalk_api;
 GRANT SELECT ON ALL TABLES IN SCHEMA rocktalk TO rocktalk_api;
 ALTER DEFAULT PRIVILEGES IN SCHEMA rocktalk GRANT SELECT ON TABLES TO rocktalk_api;
+
+-- Report jobs (migration 024). Granted there too; repeated here for a
+-- database built from schema.sql.
+DO $$
+BEGIN
+    IF to_regclass('rocktalk.report') IS NOT NULL THEN
+        GRANT INSERT, UPDATE ON rocktalk.report TO rocktalk_api;
+    END IF;
+END
+$$;
