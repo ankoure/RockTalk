@@ -97,6 +97,12 @@ variable "duckdb_memory_limit" {
   default = "1GB" # compose.yaml caps the API container at 3g
 }
 
+variable "tiles_require_login" {
+  type        = bool
+  default     = false
+  description = "Let only signed-in users read the map tiles, with CloudFront signed cookies (tile_signing.tf, #184). For when #181 puts exploring the map behind a login. Deploy after applying."
+}
+
 variable "extra_api_env" {
   type        = map(string)
   default     = {}
