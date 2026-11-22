@@ -27,11 +27,14 @@ GET /units/{id}/features?bbox=|minx..maxy
 GET /units/{id}/extent -> the bounding box of those polygons
 
 GET /map -> static MapLibre page: tiles, plus /report, /units and /features/at.
+GET /me -> who the request's login token or API key belongs to.
 
-Auth: every endpoint except /healthz and /map (and the /docs pages) needs an
-API key in the X-API-Key header (rocktalk/api/auth.py; keys from
-rocktalk/api_keys.py). Data endpoints go on the `api` router, which requires
-one; the app refuses to start if any other route lacks it.
+Auth: every endpoint except /healthz and /map (and the /docs pages) needs a
+login token (`Authorization: Bearer`, from the identity provider) or an API
+key (X-API-Key, from rocktalk/api_keys.py); rocktalk/api/auth.py checks both.
+A user's first request with a token creates their app_user row. Data
+endpoints go on the `api` router, which requires credentials; the app refuses
+to start if any other route lacks them.
 
 GET /coverage[?dataset_id=] -> per-dataset unit-code join coverage (#7).
     Only served with ENABLE_COVERAGE_ENDPOINT=1.
@@ -44,9 +47,10 @@ endpoint (tests/test_openapi.py fails until you do).
 Postgres and DuckDB are set up when the app starts (lifespan), not at import,
 so the app and its spec load without a database or credentials.
 
-Deployment settings (env, see docs/deploy.md): DUCKDB_MEMORY_LIMIT,
-REPORT_MAX_AREA_KM2, REPORT_SUMMARY_MAX_AREA_KM2, ENABLE_COVERAGE_ENDPOINT,
-TILES_KEY, TILES_PATH; FEATURES_BASE_URL for development.
+Deployment settings (env, see docs/deploy.md): AUTH_ISSUER, AUTH_AUDIENCE,
+DUCKDB_MEMORY_LIMIT, REPORT_MAX_AREA_KM2, REPORT_SUMMARY_MAX_AREA_KM2,
+ENABLE_COVERAGE_ENDPOINT, TILES_KEY, TILES_PATH; FEATURES_BASE_URL for
+development.
 """
 
 from __future__ import annotations
@@ -57,6 +61,7 @@ import uuid
 from collections import defaultdict
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -64,19 +69,22 @@ import boto3
 import duckdb
 from botocore.config import Config as BotoConfig
 from dotenv import load_dotenv
-from fastapi import APIRouter, FastAPI, Header, HTTPException, Query, Response, Security
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Response, Security
 from fastapi import Path as PathParam
 from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine, create_engine, text
 
-from rocktalk.api.auth import LOOKUP_SQL, ApiKeys, require_api_key, unprotected_routes
+from rocktalk.api.auth import (
+    LOOKUP_SQL, USER_CREATE_SQL, USER_LOOKUP_SQL, ApiKeys, Principal, TokenVerifier, Users,
+    require_principal, unprotected_routes,
+)
 from rocktalk.api.features import (
     CoveringCache, FeatureFile, build_features_at_sql, build_report_counts_sql,
     build_report_features_sql, build_unit_extent_sql, nearest_per_file, query_feature_files,
 )
 from rocktalk.api.models import (
-    Classification, Coverage, DescriptionSource, Error, FeaturesAt, Health, Report,
+    Classification, Coverage, DescriptionSource, Error, FeaturesAt, Health, Me, Report,
     UnitExtent, UnitFeatureCollection, UnitSearchResults,
 )
 from rocktalk.api.queries import CATALOG_SQL, CLASSIFICATION_CLAUSE, COVERAGE_SQL, DATASET_CLAUSE
@@ -126,6 +134,12 @@ FEATURES_BASE_URL = (os.getenv("FEATURES_BASE_URL") or "").rstrip("/") or None
 # minute of Postgres time on the full corpus, so it is off unless asked for.
 ENABLE_COVERAGE_ENDPOINT = (os.getenv("ENABLE_COVERAGE_ENDPOINT", "").strip().lower()
                             in ("1", "true", "yes"))
+# Login tokens (#188): the identity provider's issuer URL, exactly as its
+# tokens' `iss` has it, and the app client ids a token may be for
+# (comma-separated). Terraform sets both from the Cognito user pool
+# (terraform/auth.tf). Without AUTH_ISSUER only API keys are accepted.
+AUTH_ISSUER = (os.getenv("AUTH_ISSUER") or "").strip() or None
+AUTH_AUDIENCE = [a.strip() for a in (os.getenv("AUTH_AUDIENCE") or "").split(",") if a.strip()]
 
 
 def _duckdb_connect() -> duckdb.DuckDBPyConnection:
@@ -187,9 +201,28 @@ def _feature_url(key: str) -> str:
     return f"{FEATURES_BASE_URL or f's3://{BUCKET}'}/{key}"
 
 
-def _lookup_key(key_hash: str) -> str | None:
+def _lookup_key(key_hash: str) -> Principal | None:
     with engine.connect() as conn:
-        return conn.execute(text(LOOKUP_SQL), {"key_hash": key_hash}).scalar()
+        row = conn.execute(text(LOOKUP_SQL), {"key_hash": key_hash}).mappings().first()
+    return Principal(**row) if row else None
+
+
+def _lookup_user(issuer: str, subject: str) -> Principal | None:
+    with engine.connect() as conn:
+        row = conn.execute(text(USER_LOOKUP_SQL),
+                           {"issuer": issuer, "subject": subject}).mappings().first()
+    return Principal(**row) if row else None
+
+
+def _create_user(issuer: str, subject: str, email: str | None) -> Principal:
+    ident = {"issuer": issuer, "subject": subject}
+    with engine.begin() as conn:
+        # rocktalk_api's transactions are read-only unless they say otherwise
+        # (deploy/api_role.sql), and app_user is the one table it may insert into.
+        conn.execute(text("SET TRANSACTION READ WRITE"))
+        conn.execute(text(USER_CREATE_SQL), {**ident, "email": email})
+        row = conn.execute(text(USER_LOOKUP_SQL), ident).mappings().one()
+    return Principal(**row)
 
 
 DESCRIPTION = """\
@@ -198,12 +231,16 @@ geological surveys: what the maps in a bounding box hold, the features at a
 point, and full-text search over map unit descriptions.
 
 Coordinates are EPSG:4326 longitude/latitude in degrees, and geometries are
-GeoJSON. Every endpoint except `/healthz` needs an API key in the
-`X-API-Key` header.
+GeoJSON.
+
+Every endpoint except `/healthz` needs credentials: either a login token, as
+`Authorization: Bearer <access token>` from RockTalk's login, or an API key in
+the `X-API-Key` header. A user's first request with a token creates their
+account; `/me` says who the credentials belong to.
 
 The polygons themselves are served as vector tiles: a PMTiles archive at
-`/tiles/features.pmtiles`, read with HTTP range requests (and the same API
-key). Its `geology` layer has every polygon with `dataset_id`, `unit_code`,
+`/tiles/features.pmtiles`, read with HTTP range requests (and the same
+credentials). Its `geology` layer has every polygon with `dataset_id`, `unit_code`,
 `classification`, `geomaterial_key` (GeMS GeoMaterial hierarchy key),
 `age_min_ma` and `age_max_ma`; its `datasets` layer has each map's outline.
 """
@@ -213,6 +250,7 @@ TAGS = [
     {"name": "features", "description": "The features at a point"},
     {"name": "units", "description": "Search map unit descriptions, and fetch a unit's polygons"},
     {"name": "coverage", "description": "How well feature unit codes join to map units (#7)"},
+    {"name": "account", "description": "Who the credentials belong to"},
     {"name": "health"},
 ]
 
@@ -232,13 +270,22 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.state.api_keys = ApiKeys(_lookup_key)
+# Fetches nothing until the first token arrives, so the app and its spec still
+# load offline.
+app.state.tokens = TokenVerifier(AUTH_ISSUER, AUTH_AUDIENCE) if AUTH_ISSUER else None
+app.state.users = Users(_lookup_user, _create_user)
 
-# Every data endpoint goes on `api`, which requires an API key. Only these
-# paths may go without one; startup fails if any other route does.
+# Every data endpoint goes on `api`, which requires a login token or an API
+# key. Only these paths may go without; startup fails if any other route does.
 PUBLIC_PATHS = {"/healthz", "/map"}
 api = APIRouter(
-    dependencies=[Security(require_api_key)],
-    responses={401: {"model": Error, "description": "Missing, invalid or revoked API key"}},
+    dependencies=[Security(require_principal)],
+    responses={401: {"model": Error, "description":
+                     "Missing credentials, an invalid or expired login token, "
+                     "or an invalid or revoked API key"},
+               503: {"model": Error, "description":
+                     "The identity provider's signing keys can't be fetched, so login "
+                     "tokens can't be checked. API keys still work."}},
 )
 
 BAD_REQUEST = {400: {"model": Error, "description": "Invalid bounding box"}}
@@ -713,6 +760,14 @@ def map_tiles(range_header: str | None = Header(None, alias="Range")):
                     headers=response_headers(chunk))
 
 
+@api.get("/me", response_model=Me, tags=["account"], summary="Who the credentials belong to")
+def me(principal: Principal = Depends(require_principal)):
+    """The user a login token belongs to, or the API key that was sent and its
+    owner, if it has one. The first request with a user's token creates their
+    account, so this is also how a new user signs in to the API."""
+    return asdict(principal)
+
+
 app.include_router(api)
 
 
@@ -729,10 +784,10 @@ def map_page():
 @app.get("/healthz", response_model=Health, tags=["health"], summary="Liveness check")
 def healthz():
     """Answers as soon as the app is up, without touching the database.
-    Needs no API key."""
+    Needs no credentials."""
     return {"ok": True}
 
 
 if _open := unprotected_routes(app.routes, PUBLIC_PATHS):
-    raise RuntimeError(f"routes without API-key auth: {', '.join(_open)}. "
+    raise RuntimeError(f"routes without auth: {', '.join(_open)}. "
                        "Put them on the `api` router, or add them to PUBLIC_PATHS.")

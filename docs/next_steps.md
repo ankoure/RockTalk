@@ -231,8 +231,9 @@ A dry run (local copies, read-only, `--no-ocr`, `map_unit_best` ordered as in mi
 ## 6. API + map (steps 7–8)
 
 - [ ] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/016_api_key.sql` (`api_key`; fresh DBs get it from `schema.sql`)
+- [ ] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/022_app_user.sql` before deploying #188 (`app_user`, `api_key.user_id`, and INSERT on `app_user` for `rocktalk_api`; fresh DBs get it from `schema.sql`). Then apply Terraform for the Cognito user pool and deploy: `docs/deploy.md`, "Login"
 - [ ] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/019_map_unit_doc_text.sql` (`doc_text` description source for Word units documents, #29; fresh DBs get it from `schema.sql`). Then run `csd_units.py --all` as in `docs/sources/nebraska_csd.md`.
-- [ ] `uv run python rocktalk/api_keys.py create "laptop"` for an API key (printed once). Every data endpoint wants it in the `X-API-Key` header
+- [ ] `uv run python rocktalk/api_keys.py create "laptop"` for an API key (printed once). Every data endpoint wants it in the `X-API-Key` header, or a login token from `rocktalk/login.py` as `Authorization: Bearer`
 - [ ] `uv run uvicorn rocktalk.api.main:app --reload` (from the repo root)
 - [ ] `curl -H "X-API-Key: $KEY" 'http://localhost:8000/report?minx=-111.95&miny=33.40&maxx=-111.85&maxy=33.49'` — expect non-empty datasets over Phoenix, with feature counts and unit codes but no geometry. Boxes over `REPORT_SUMMARY_MAX_AREA_KM2` (250,000 km²) get a 400; with `&geometry=true` the features come back too, and the cap is `REPORT_MAX_AREA_KM2` (1,000 km²)
 - [ ] Open `/map`, enter the key when it asks: geology draws from the tiles (below). Draw a bbox and confirm the datasets list renders and its maps stand out; click a polygon for its unit and attributes
@@ -288,5 +289,5 @@ Answers to #101's open questions:
 
 - **Thin test suite.** Only the link resolvers are covered (`uv run pytest`, offline). Add coverage for the rest once shapes stabilize.
 - **No CI.** Fine for now; revisit before more than one person is committing.
-- **No per-key usage tracking or quotas.** API keys (`rocktalk/api_keys.py`, `docs/deploy.md`) gate every data endpoint, but nothing records which key made a request.
+- **No per-user usage tracking or quotas.** Login tokens and API keys (`rocktalk/api/auth.py`, `docs/deploy.md`) gate every data endpoint, but nothing records who made a request (#189).
 - **No rate limiting / caching on `/report`.** Without geometry it answers state-sized boxes with counts (25 KB over Massachusetts). With `geometry=true` it rejects boxes over `REPORT_MAX_AREA_KM2` (1,000 km² by default), but a box under that cap over dense data can still be 70 MB.

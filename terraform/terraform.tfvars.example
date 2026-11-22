@@ -10,5 +10,11 @@ aws_profile = "admin"
 # a confirmation email after apply; click it or nothing is delivered.
 cost_alert_email = ""
 
+# Login (auth.tf). Google sign-in: a Google Cloud OAuth client ("Web
+# application") whose redirect URI is the google_redirect_uri output.
+# auth_domain_prefix = "rocktalk"
+# google_client_id     = ""
+# google_client_secret = ""
+
 # More settings for the API's .env; they reach the box on the next deploy.
 # extra_api_env = { REPORT_MAX_AREA_KM2 = "500" }

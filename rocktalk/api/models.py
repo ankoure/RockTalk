@@ -271,3 +271,13 @@ class DatasetCoverage(BaseModel):
 
 class Coverage(BaseModel):
     datasets: list[DatasetCoverage] = Field(description="Worst match rate first")
+
+
+class Me(BaseModel):
+    """Who a request's credentials belong to. A login token gives the user;
+    an API key gives the key, plus its owner if it has one."""
+
+    user_id: UUIDStr | None = Field(description="The user's account: theirs, or the key owner's")
+    email: str | None = Field(description="The user's email, as the identity provider gave it")
+    api_key_id: UUIDStr | None = Field(description="The API key that was sent, if one was")
+    api_key_name: str | None = Field(description="What the key is for, as its creator named it")

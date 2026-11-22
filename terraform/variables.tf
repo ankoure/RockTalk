@@ -155,3 +155,34 @@ variable "extra_batch_env" {
   default     = {}
   description = "More settings for batch jobs' .env, e.g. { MAX_DOWNLOAD_BYTES = \"8000000000\" }."
 }
+
+variable "auth_domain_prefix" {
+  type        = string
+  default     = "rocktalk"
+  description = "The login pages' address: https://<this>.auth.<region>.amazoncognito.com (auth.tf). Unique per region across AWS, and it may not contain aws, amazon or cognito."
+}
+
+variable "auth_callback_urls" {
+  type        = list(string)
+  default     = ["http://localhost:8765/callback"]
+  description = "Where the login pages may send a user back to with a code. The default is rocktalk/login.py's; the web app (#191) adds its own. Cognito allows http only for localhost."
+}
+
+variable "auth_logout_urls" {
+  type        = list(string)
+  default     = []
+  description = "Where the logout endpoint may send a user afterwards (the web app, #191)."
+}
+
+variable "google_client_id" {
+  type        = string
+  default     = ""
+  description = "OAuth client ID of a Google Cloud \"Web application\" client, for Google sign-in (auth.tf). Empty: email and password only. The client's authorized redirect URI is the google_redirect_uri output."
+}
+
+variable "google_client_secret" {
+  type        = string
+  default     = ""
+  sensitive   = true
+  description = "That Google OAuth client's secret. It ends up in the Terraform state, which is local and private."
+}
