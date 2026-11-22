@@ -4,20 +4,24 @@ A job is a JSON object, the body of a message on the report queue:
 
     {"id": "<uuid>", "kind": "report",
      "params": {"minx": -71.2, "miny": 42.2, "maxx": -70.9, "maxy": 42.4,
-                "classification": null, "geometry": false}}
+                "classification": null, "geometry": false},
+     "release": "20261122-153000"}
 
-``params`` are GET /report's. ``run_job`` builds the same report /report
-does (``bbox_report.build_report``, through the ``build`` it's given) and writes
-under ``s3://$BUCKET_NAME/reports/<id>/``:
+``params`` are GET /report's. ``release`` is the data release to read (#192),
+the one the API was serving when the job was submitted; null or missing reads
+the pipeline's tables, as the API does before any release is published.
+``run_job`` builds the same report /report does (``bbox_report.build_report``,
+through the ``build`` it's given) and writes under
+``s3://$BUCKET_NAME/reports/<id>/``:
 
 - ``result.json.gz``: the document GET /report would return, gzipped;
 - ``status.json``: ``running``, then ``done`` or ``failed``, with timings,
   the error, what the report read and which worker ran it.
 
 It doesn't care what runs it: the Lambda (``lambda_worker.py``, #186) calls
-it for each SQS message, and #185's on-box worker can call it the same way.
-When #185's ``report`` table exists, the worker will update the job's row as
-well; until then ``status.json`` is the only record.
+it for each SQS message. A job submitted through POST /reports (#185) also
+has a row in the ``report`` table, which the Lambda updates from the status
+run_job returns (report_store.py).
 
 Failures:
 
@@ -36,6 +40,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import os
 import resource
 import time
 import uuid
@@ -46,6 +51,7 @@ from typing import Any
 
 from .models import Report
 from .bbox_report import ReportError, ReportParams, ReportStats, check_area
+from .releases import check_release_id
 
 
 KIND_REPORT = "report"
@@ -75,11 +81,25 @@ class Caps:
     summary_max_area_km2: float = 0       # counts only
 
 
+def caps_from_env() -> Caps:
+    """REPORT_JOB_MAX_AREA_KM2 and REPORT_JOB_SUMMARY_MAX_AREA_KM2, else the
+    defaults. The worker enforces them; the API checks them too, so that a
+    box over them gets a 400 instead of a failed job."""
+    def num(name: str, default: float) -> float:
+        v = os.getenv(name)
+        return float(v) if v not in (None, "") else default
+    d = Caps()
+    return Caps(max_area_km2=num("REPORT_JOB_MAX_AREA_KM2", d.max_area_km2),
+                summary_max_area_km2=num("REPORT_JOB_SUMMARY_MAX_AREA_KM2",
+                                         d.summary_max_area_km2))
+
+
 @dataclass(frozen=True)
 class Job:
     id: str
     kind: str
     params: ReportParams
+    release: str | None = None
 
     @staticmethod
     def job_id(body: Any) -> str:
@@ -98,7 +118,13 @@ class Job:
         kind = body.get("kind", KIND_REPORT)
         if kind != KIND_REPORT:
             raise ReportError(f"unknown job kind: {kind!r}")
-        return cls(job_id, kind, ReportParams.from_json(body.get("params")))
+        release = body.get("release")
+        if release is not None:
+            try:
+                check_release_id(release if isinstance(release, str) else "")
+            except ValueError as e:
+                raise ReportError(str(e)) from None
+        return cls(job_id, kind, ReportParams.from_json(body.get("params")), release)
 
 
 def encode_result(doc: dict) -> bytes:
@@ -134,13 +160,14 @@ class _Status:
         return self.doc
 
 
-def run_job(body: Any, *, build: Callable[[ReportParams, ReportStats], dict], s3: Any,
-            bucket: str, caps: Caps = Caps(), attempt: int = 1, max_attempts: int = 1,
+def run_job(body: Any, *, build: Callable[[ReportParams, ReportStats, str | None], dict],
+            s3: Any, bucket: str, caps: Caps = Caps(), attempt: int = 1, max_attempts: int = 1,
             worker: Mapping | None = None, clock: Callable[[], float] = time.time) -> dict:
     """Run the job in ``body`` and return its final status.
 
-    ``build(params, stats)`` makes the report dict (bbox_report.build_report with
-    the worker's engine and DuckDB); ``s3`` is a boto3 S3 client. ``attempt``
+    ``build(params, stats, release)`` makes the report dict
+    (bbox_report.build_report with the worker's engine and DuckDB, reading
+    ``release``); ``s3`` is a boto3 S3 client. ``attempt``
     counts from 1; on the last of ``max_attempts`` an unexpected error is
     recorded as ``failed`` before it is raised."""
     job_id = Job.job_id(body)
@@ -149,6 +176,7 @@ def run_job(body: Any, *, build: Callable[[ReportParams, ReportStats], dict], s3
         "id": job_id,
         "kind": body.get("kind", KIND_REPORT),
         "params": body.get("params"),
+        "release": body.get("release"),
         "status": "running",
         "attempt": attempt,
         "started_at": _iso(started),
@@ -182,7 +210,7 @@ def run_job(body: Any, *, build: Callable[[ReportParams, ReportStats], dict], s3
 
     status.write()
     try:
-        doc = build(job.params, stats)
+        doc = build(job.params, stats, job.release)
         data = encode_result(doc)
         key = result_key(job_id)
         s3.put_object(Bucket=bucket, Key=key, Body=data, ContentType="application/json",
