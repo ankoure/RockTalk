@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "RockTalk",
-    "description": "Geologic map data from the USGS National Geologic Map Database and state\ngeological surveys: what the maps in a bounding box hold, the features at a\npoint, and full-text search over map unit descriptions.\n\nCoordinates are EPSG:4326 longitude/latitude in degrees, and geometries are\nGeoJSON. Every endpoint except `/healthz` needs an API key in the\n`X-API-Key` header.\n\nThe polygons themselves are served as vector tiles: a PMTiles archive at\n`/tiles/features.pmtiles`, read with HTTP range requests (and the same API\nkey). Its `geology` layer has every polygon with `dataset_id`, `unit_code`,\n`classification`, `geomaterial_key` (GeMS GeoMaterial hierarchy key),\n`age_min_ma` and `age_max_ma`; its `datasets` layer has each map's outline.\n",
+    "description": "Geologic map data from the USGS National Geologic Map Database and state\ngeological surveys: what the maps in a bounding box hold, the features at a\npoint, and full-text search over map unit descriptions.\n\nCoordinates are EPSG:4326 longitude/latitude in degrees, and geometries are\nGeoJSON. Every endpoint except `/healthz` needs an API key in the\n`X-API-Key` header.\n\n`/report` answers small boxes inline. A box over more maps than that,\nor a report you want to keep, goes to `POST /reports`: poll\n`GET /reports/{id}` until it's done, then download the result from its\n`download_url`, a short-lived link that needs no key.\n\nThe polygons themselves are served as vector tiles: a PMTiles archive at\n`/tiles/features.pmtiles`, read with HTTP range requests (and the same API\nkey). Its `geology` layer has every polygon with `dataset_id`, `unit_code`,\n`classification`, `geomaterial_key` (GeMS GeoMaterial hierarchy key),\n`age_min_ma` and `age_max_ma`; its `datasets` layer has each map's outline.\n",
     "version": "0.1.0"
   },
   "paths": {
@@ -12,7 +12,7 @@
           "report"
         ],
         "summary": "What the maps in a bounding box hold",
-        "description": "Each ingested dataset with features intersecting the box: how many,\nand which unit codes they carry, with the map unit each code belongs to.\n\nThe map draws the polygons from the vector tiles, so by default no\ngeometry is returned and the box can be state-sized (250,000 km² by\ndefault). Above the server's cap for the request, the answer is a 400.",
+        "description": "Each ingested dataset with features intersecting the box: how many,\nand which unit codes they carry, with the map unit each code belongs to.\n\nThe map draws the polygons from the vector tiles, so by default no\ngeometry is returned. The time this takes grows with the number of maps\nwhose extent overlaps the box, so it is answered inline only up to the\nserver's limit (75 maps by default). Above it the answer is a 400:\nsubmit the same parameters to `POST /reports` instead.",
         "operationId": "report",
         "security": [
           {
@@ -94,11 +94,11 @@
             "required": false,
             "schema": {
               "type": "boolean",
-              "description": "Also return every feature in the box with its attributes and GeoJSON geometry. Responses can then run to tens of megabytes, so a much smaller area cap applies (1,000 km² by default).",
+              "description": "Also return every feature in the box with its attributes and GeoJSON geometry. Responses can then run to tens of megabytes, so an area cap applies (1,000 km² by default).",
               "default": false,
               "title": "Geometry"
             },
-            "description": "Also return every feature in the box with its attributes and GeoJSON geometry. Responses can then run to tens of megabytes, so a much smaller area cap applies (1,000 km² by default)."
+            "description": "Also return every feature in the box with its attributes and GeoJSON geometry. Responses can then run to tens of megabytes, so an area cap applies (1,000 km² by default)."
           }
         ],
         "responses": {
@@ -123,7 +123,7 @@
             }
           },
           "400": {
-            "description": "Invalid bounding box, or one larger than the server's area cap",
+            "description": "Invalid bounding box; one larger than the area cap for geometry; or one over more maps than the server answers inline, which `POST /reports` takes instead",
             "content": {
               "application/json": {
                 "schema": {
@@ -786,6 +786,224 @@
           },
           "409": {
             "description": "The unit's dataset has no features, or no way to tell their units apart",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/reports": {
+      "post": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "Submit a report job",
+        "description": "Queue what `GET /report` would answer for these parameters. Use it\nfor boxes `/report` won't answer inline, or to keep the result.\n\nPoll `GET /reports/{id}` (the `Location` header) until `status` is\n`done` or `failed`; a done report has a `download_url`. Submitting a\nreport you already have queued or running returns that job, and one\nthat finished recently is reused instead of run again; both answer 200.",
+        "operationId": "submit_report",
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportJob"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "An identical report is already queued, running or done: that one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportJob"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid bounding box, or one larger than the area cap for geometry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "Your report jobs",
+        "description": "The reports this API key has submitted, newest first, with download\nlinks for the done ones.",
+        "operationId": "list_reports",
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportJobList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/reports/{report_id}": {
+      "get": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "A report job's status",
+        "description": "Its status, timings and any error, and once it's done, a presigned\nlink to download the result. The link expires within minutes; ask again\nfor a new one.",
+        "operationId": "get_report",
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The `id` from `POST /reports`",
+              "format": "uuid",
+              "title": "Report Id"
+            },
+            "description": "The `id` from `POST /reports`"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportJob"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such report, or another key's",
             "content": {
               "application/json": {
                 "schema": {
@@ -1641,6 +1859,265 @@
         ],
         "title": "ReportFeature"
       },
+      "ReportJob": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "const": "bbox_report",
+            "title": "Kind"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "failed"
+            ],
+            "title": "Status",
+            "description": "`queued`, then `running`, then `done` or `failed`. Poll until it is one of the last two."
+          },
+          "params": {
+            "$ref": "#/components/schemas/ReportRequest"
+          },
+          "data_release": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Release",
+            "description": "The published data the report was run on. Null until data releases exist."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "queue_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queue Seconds",
+            "description": "From submitted to started"
+          },
+          "run_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Seconds",
+            "description": "From started to finished"
+          },
+          "attempts": {
+            "type": "integer",
+            "title": "Attempts",
+            "description": "Times a worker has started it"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error",
+            "description": "Why it failed"
+          },
+          "result_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Bytes",
+            "description": "Size of the gzipped result file"
+          },
+          "download_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Download Url",
+            "description": "Only when `done`: a presigned link to the result, the JSON `GET /report` returns for these parameters, served gzipped (`Content-Encoding: gzip`). It needs no API key and expires at `download_expires_at`; ask for the report again for a fresh one."
+          },
+          "download_expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Download Expires At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "params",
+          "data_release",
+          "created_at",
+          "started_at",
+          "finished_at",
+          "queue_seconds",
+          "run_seconds",
+          "attempts",
+          "error",
+          "result_bytes",
+          "download_url",
+          "download_expires_at"
+        ],
+        "title": "ReportJob",
+        "description": "A report job and, once it's done, where to download its result."
+      },
+      "ReportJobList": {
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          },
+          "reports": {
+            "items": {
+              "$ref": "#/components/schemas/ReportJob"
+            },
+            "type": "array",
+            "title": "Reports",
+            "description": "Newest first"
+          }
+        },
+        "type": "object",
+        "required": [
+          "limit",
+          "offset",
+          "reports"
+        ],
+        "title": "ReportJobList"
+      },
+      "ReportRequest": {
+        "properties": {
+          "minx": {
+            "type": "number",
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "Minx",
+            "description": "West edge"
+          },
+          "miny": {
+            "type": "number",
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Miny",
+            "description": "South edge"
+          },
+          "maxx": {
+            "type": "number",
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "Maxx",
+            "description": "East edge; greater than minx"
+          },
+          "maxy": {
+            "type": "number",
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Maxy",
+            "description": "North edge; greater than miny"
+          },
+          "classification": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "surficial",
+                  "bedrock",
+                  "mixed",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Classification",
+            "description": "Only datasets mapped as this kind of geology"
+          },
+          "geometry": {
+            "type": "boolean",
+            "title": "Geometry",
+            "description": "Also return every feature in the box with its GeoJSON geometry. The same area cap as `GET /report?geometry=true` applies.",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "minx",
+          "miny",
+          "maxx",
+          "maxy"
+        ],
+        "title": "ReportRequest",
+        "description": "What to report on: the parameters of `GET /report`."
+      },
       "ReportUnit": {
         "properties": {
           "unit_code": {
@@ -2174,6 +2651,10 @@
     {
       "name": "report",
       "description": "Map features in a bounding box"
+    },
+    {
+      "name": "reports",
+      "description": "Report jobs: submit a report, poll it, download the result"
     },
     {
       "name": "features",

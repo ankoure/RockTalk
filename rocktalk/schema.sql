@@ -562,6 +562,43 @@ CREATE TABLE api_key (
 );
 
 -- ==========================
+-- Report jobs (migration 024, #185): POST /reports queues one, the worker
+-- (rocktalk/api/worker.py) runs it and writes the result to
+-- s3://$BUCKET_NAME/reports/<id>/result.json.gz. The API's rocktalk_api role
+-- inserts and updates rows here (deploy/api_role.sql grants it); the
+-- migration explains the claim and heartbeat columns.
+-- ==========================
+CREATE TABLE report (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    api_key_id UUID NOT NULL REFERENCES api_key (id),  -- owner; #188 adds user_id
+    kind TEXT NOT NULL,
+    params JSONB NOT NULL,
+    params_hash CHAR(64) NOT NULL,      -- SHA-256 of kind, params, data_release
+    data_release TEXT,                  -- NULL until #192
+    status TEXT NOT NULL DEFAULT 'queued'
+        CHECK (status IN ('queued', 'running', 'done', 'failed')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    started_at TIMESTAMPTZ,
+    finished_at TIMESTAMPTZ,
+    heartbeat_at TIMESTAMPTZ,
+    attempts SMALLINT NOT NULL DEFAULT 0,
+    claim_id UUID,
+    result_key TEXT,
+    result_bytes BIGINT,
+    reused_from UUID REFERENCES report (id),
+    error TEXT,
+    files_read INTEGER,
+    features_in_bbox BIGINT,
+    peak_rss_bytes BIGINT
+);
+CREATE INDEX report_owner_created_idx ON report (api_key_id, created_at DESC);
+CREATE INDEX report_queued_idx ON report (created_at) WHERE status = 'queued';
+CREATE UNIQUE INDEX report_active_uniq
+    ON report (api_key_id, params_hash) WHERE status IN ('queued', 'running');
+CREATE INDEX report_done_hash_idx
+    ON report (params_hash, finished_at DESC) WHERE status = 'done';
+
+-- ==========================
 -- Completed Schema
 -- ==========================
 COMMENT ON TABLE CrawlRun IS 'Logs each individual crawl session';
@@ -581,3 +618,4 @@ COMMENT ON VIEW unit_join_coverage IS 'Per-dataset unit-code join coverage: the 
 COMMENT ON TABLE record_status IS 'Per-record triage status: auto roll-up or manual (issue #9)';
 COMMENT ON VIEW record_triage IS 'Every ngmdb_item with file counts and triage status';
 COMMENT ON TABLE api_key IS 'API keys for the bbox report API, stored as SHA-256 hashes';
+COMMENT ON TABLE report IS 'Report jobs (POST /reports): parameters, status, and the result file in S3';
