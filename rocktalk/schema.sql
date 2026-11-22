@@ -562,6 +562,32 @@ CREATE TABLE api_key (
 );
 
 -- ==========================
+-- data_release Table (migration 023, #192)
+-- Published snapshots the API serves: a release_<id> schema with copies of
+-- the tables it reads, parquets under keys nothing overwrites, and a tile
+-- archive (rocktalk/publish_release.py). The API reads the current one.
+-- Rows are never deleted: pruning marks them 'pruned'.
+-- ==========================
+CREATE TABLE data_release (
+    id VARCHAR(32) PRIMARY KEY,             -- UTC build start, YYYYMMDD-HHMMSS
+    schema_name VARCHAR(63) NOT NULL UNIQUE,
+    status VARCHAR(16) NOT NULL DEFAULT 'building'
+        CHECK (status IN ('building', 'ready', 'failed', 'pruned')),
+    is_current BOOLEAN NOT NULL DEFAULT FALSE,
+    tiles_key VARCHAR(1024),
+    snapshot_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    ready_at TIMESTAMPTZ,
+    current_since TIMESTAMPTZ,
+    retired_at TIMESTAMPTZ,
+    git_commit VARCHAR(40),
+    stats JSONB,
+    notes TEXT,
+    CHECK (NOT is_current OR status = 'ready')
+);
+CREATE UNIQUE INDEX idx_data_release_current ON data_release(is_current) WHERE is_current;
+
+-- ==========================
 -- Completed Schema
 -- ==========================
 COMMENT ON TABLE CrawlRun IS 'Logs each individual crawl session';
@@ -581,3 +607,4 @@ COMMENT ON VIEW unit_join_coverage IS 'Per-dataset unit-code join coverage: the 
 COMMENT ON TABLE record_status IS 'Per-record triage status: auto roll-up or manual (issue #9)';
 COMMENT ON VIEW record_triage IS 'Every ngmdb_item with file counts and triage status';
 COMMENT ON TABLE api_key IS 'API keys for the bbox report API, stored as SHA-256 hashes';
+COMMENT ON TABLE data_release IS 'Published snapshots of the API''s tables, parquets and tiles; is_current is what the API serves (#192)';

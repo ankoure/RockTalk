@@ -12,7 +12,8 @@ pages are open, and they serve no data.
 | Build and deploy | `.github/workflows/deploy-api.yml`. On a push to `main`, it builds the arm64 image, pushes it to ECR and runs `deploy/deploy.sh` on the box over SSM |
 | Postgres | Crunchy Bridge, AWS us-east-1. The API connects as the read-only `rocktalk_api` role (`deploy/api_role.sql`); Terraform generates its password |
 | Feature parquets | The S3 bucket, us-east-1. The API reads it with the instance's IAM role |
-| Map tiles | `tiles/features.pmtiles` in the same bucket, built by `rocktalk/build_tiles.py` on a workstation (see [Map tiles](#map-tiles)) |
+| Data releases | What the API serves: a `release_<id>` schema, parquet copies under `features/published/`, and `tiles/<id>/features.pmtiles`, made by `rocktalk/publish_release.py` on the batch runner (see [Data releases](#data-releases)) |
+| Map tiles | Each release's own archive, built by `rocktalk/build_tiles.py` (see [Map tiles](#map-tiles)) |
 | Batch runner | `terraform/batch_runner.tf`: an instance in us-east-1, stopped while idle, for corpus-wide pipeline passes; `rocktalk/batch_run.py` runs jobs on it (see [Batch runner](#batch-runner)) |
 | Cost alerts | `terraform/cost_monitoring.tf`: a monthly budget and anomaly detection on spend tagged `project=rocktalk`, emailed through SNS; `rocktalk/cost_report.py` to look (see [Costs](#costs)) |
 
@@ -44,7 +45,9 @@ The API reads the same `.env` as the scripts (`.env.example`), plus these:
 | `DUCKDB_MEMORY_LIMIT` | 80% of RAM | Terraform sets `1GB` (`duckdb_memory_limit`) |
 | `REPORT_MAX_AREA_KM2` | `1000` | Largest bbox `/report?geometry=true` accepts. `0` turns the cap off |
 | `REPORT_SUMMARY_MAX_AREA_KM2` | `250000` | Largest bbox `/report` accepts without geometry (counts and unit codes only). `0` turns the cap off |
-| `TILES_KEY` | `tiles/features.pmtiles` | The PMTiles archive in the bucket that `/tiles/features.pmtiles` serves |
+| `DATA_RELEASE` | (unset) | Which [data release](#data-releases) to serve. Unset serves the current one; `live` serves the pipeline's own tables, to look at unpublished work in development; a release id serves that release |
+| `RELEASE_TTL_S` | `30` | How long the API keeps its answer to "which release is current". A switch reaches every request within this many seconds |
+| `TILES_KEY` | `tiles/features.pmtiles` | The PMTiles archive `/tiles/features.pmtiles` serves while no release is current. After that, the current release's archive is served |
 | `TILES_PATH` | (unset) | Serve a local archive instead, for development |
 | `FEATURES_BASE_URL` | `s3://$BUCKET_NAME` | Read the feature parquets from elsewhere, e.g. a local directory laid out like the bucket, for development |
 | `ENABLE_COVERAGE_ENDPOINT` | off | `GET /coverage` costs about a minute of Postgres time, and `rocktalk_api`'s 30 s statement timeout stops it anyway |
@@ -108,8 +111,10 @@ The password goes to psql as a variable and is never printed.
 
 **`rocktalk_pipeline`**, for the scripts, batch runner jobs and agent
 sessions. It owns the `rocktalk` schema and everything in it, so it reads,
-writes and runs migrations there. It isn't a superuser: it can't create roles
-or extensions, change server settings, or alter anything outside `rocktalk`.
+writes and runs migrations there. It may also create schemas: each
+[data release](#data-releases) is a schema of its own. It isn't a superuser:
+it can't create roles or extensions, change server settings, or alter
+anything outside the schemas it owns.
 `/rocktalk-batch/connection-string` holds its connection string, and
 `rocktalk/pull_env.py` copies it into the shared `.env`.
 
@@ -172,20 +177,32 @@ the API turns it down, and keeps it in that browser.
   3. Run the workflow.
 
   The Elastic IP and DNS record stay. Caddy gets a new certificate.
-- **Migrations:** run them from your own machine as the admin role, as before.
+- **Migrations:** run them from your own machine as the admin role, as before. The API reads the current [data release](#data-releases), not the tables a migration changes, so it keeps answering while one runs. A migration that changes what the API reads reaches it with the next release.
+- **Publishing the pipeline's work:** the API serves a [data release](#data-releases). New ingests, extractions and harmonize runs show up only after `publish_release.py publish`.
 - **Running the stack locally:** `docker compose up --build`, with `SITE_ADDRESS=:8080` in a local `.env`, builds the image from the repo.
 
 ## Map tiles
 
 The map draws geology from one PMTiles archive, not from the API's JSON
 (#101). `rocktalk/build_tiles.py` builds it from every ingested dataset's
-parquet and map units, with tippecanoe, and `--upload` puts it at
-`s3://$BUCKET_NAME/tiles/features.pmtiles`. Build it on a workstation (it
-needs tippecanoe, a few CPU cores and tens of GB of scratch disk), not on the
-box. Runtime and size are in `docs/next_steps.md`.
+parquet and map units, with tippecanoe. It needs tippecanoe, a few CPU cores
+and tens of GB of scratch disk, so it runs on the batch runner or a
+workstation, never on the box. Runtime and size are in `docs/next_steps.md`.
+
+Each [data release](#data-releases) has its own archive,
+`tiles/<release>/features.pmtiles`, built from the release's own tables and
+parquets (`build_tiles.py --schema release_<id>`). `publish_release.py`
+builds and uploads it, and the API serves the current release's. So a
+rebuild never replaces the archive an open map is reading.
+
+`build_tiles.py --upload` on its own still writes
+`s3://$BUCKET_NAME/tiles/features.pmtiles`. The API serves that archive only
+while no release is current (`TILES_KEY`). To look at a build without
+publishing it, write it locally and point `TILES_PATH` at it.
 
 ```sh
-uv run python rocktalk/build_tiles.py --upload
+uv run python rocktalk/build_tiles.py --bbox -73.6,41.2,-69.9,42.9 --out ma.pmtiles
+TILES_PATH=ma.pmtiles uv run uvicorn rocktalk.api.main:app
 ```
 
 The parquets come through the shared S3 cache (see [S3 egress](#s3-egress)),
@@ -196,14 +213,155 @@ The bucket stays private. `GET /tiles/features.pmtiles` answers the HTTP
 range requests MapLibre's pmtiles protocol makes, one S3 range read each,
 and wants the API key like every data endpoint; the map page sends it. Caddy
 doesn't compress `/tiles/*`: the tiles are already gzipped, and re-encoding
-a byte range would break it. Uploading a new build replaces the archive in
-place. Its ETag changes, and an open map notices and starts over.
+a byte range would break it. When the current release changes, the archive
+behind the URL changes with it. Its ETag changes too, so an open map notices
+and starts over instead of mixing tiles from two archives. Responses carry
+the release in an `X-Data-Release` header.
 
 The instance role reads `tiles/*` as well as `features/*`
 (`terraform/iam.tf`). On an existing deployment, `terraform apply` that
 change before or with the first deploy that serves tiles; until then the
 map says the tiles can't be loaded. Until a build is uploaded, it says they
 haven't been built.
+
+## Data releases
+
+The API doesn't read what the pipeline is writing. It reads a **data
+release**, a published snapshot that never changes (#192). Ingests, re-ingests,
+extraction and harmonize runs, corpus-wide coverage scans and migrations all
+work on the `rocktalk` schema and the parquets under `features/dataset_id=*/`.
+The API answers from the release meanwhile. It neither slows down nor changes
+its answers until the next release is made current.
+
+A release is three things, all made by `rocktalk/publish_release.py`:
+
+| Part | Where | What |
+|---|---|---|
+| Tables | schema `release_<id>` | Copies of the tables the API reads, from one REPEATABLE READ snapshot: the ingested `dataset` rows, their `map_unit` and `feature_unit_codes` rows, `map_unit_best` as a table, and the `map_unit_source_rank` function, with the same indexes. Also `parquet_manifest`, which lists the release's parquets |
+| Parquets | `features/published/dataset_id=<id>/<etag>.parquet` | A copy of each dataset's parquet, made inside S3, so there's no egress. The key is the source's ETag, so a later re-ingest gets a new key and never overwrites a release's copy. A parquet an earlier release already copied is shared, not copied again. The release's `dataset.s3_feature_key` points at its copies |
+| Tiles | `tiles/<id>/features.pmtiles` | Built from the release's own tables and parquets |
+
+`rocktalk.data_release` (migration 023) lists the releases: their status
+(`building`, `ready`, `failed` or `pruned`), when each was snapshotted and
+served, row counts, and the commit that built it. The one with `is_current`
+is served. For each transaction, the API puts that release's schema in front
+of its `search_path`. `api_key`, `data_release` and pg_trgm's functions
+still come from `rocktalk`, because a release doesn't hold them. The API
+re-reads the current release every 30 s (`RELEASE_TTL_S`). Each request
+resolves it once, so a switch can't land in the middle of a request.
+
+Every JSON response carries the release that answered it (`release`), and
+`GET /release` describes the one being served. Before any release has been
+published, the API reads the `rocktalk` tables directly, as it did before
+#192, and `release` is null. `/coverage` always reads `rocktalk`: it's a tool
+for the pipeline.
+
+### Publishing
+
+Run it on the [batch runner](#batch-runner). The tile build reads every
+parquet, which is free there and about 6 GB of egress from a workstation.
+
+```sh
+uv run python rocktalk/batch_run.py submit --name publish -- python rocktalk/publish_release.py publish
+uv run python rocktalk/publish_release.py list
+```
+
+`publish` does, in order:
+
+1. It records a `building` row.
+2. It snapshots the tables into `release_<id>`.
+3. It copies the parquets that changed since the last release.
+4. It checks that the pipeline didn't change a released dataset meanwhile.
+5. It builds and uploads the tiles.
+6. It checks again, then grants `rocktalk_api` read access, marks the release `ready` and makes it current.
+
+Options:
+
+- `--no-switch` publishes without serving.
+- `--tiles-from current` reuses the current release's archive instead of building one. That's for a release whose units changed but not their colours, because the colours come from each unit's harmonised lithology.
+- `--allow-failures` publishes tiles without the datasets `build_tiles.py` couldn't read.
+
+**When the pipeline is busy.** A dataset re-ingested or retagged while
+`publish` runs would pair one version's parquet with another's rows. So the
+publish fails and names those datasets:
+
+- its row's status, key, feature count, unit column or `ingested_at` changed after the snapshot;
+- or its parquet was written after the snapshot.
+
+The failed release's schema is dropped, and its row says why. Publish again
+once that work is done. The parquets already copied are reused, so a retry
+costs only the tile build.
+
+### Switching and rolling back
+
+```sh
+uv run python rocktalk/publish_release.py switch 20261122-153000
+```
+
+`switch` checks that the release has every table the API reads, that
+`rocktalk_api` can read them, and that its tiles exist. Then it moves
+`is_current`, and the API serves the release within 30 s. Rolling back is
+the same command with an older release; `switch` prints the one to go back
+to.
+
+### Pruning
+
+Each kept release costs the following:
+
+| What | Cost |
+|---|---|
+| Postgres | About 250 MB, against the Crunchy Bridge plan's disk. Measured 2026-11-22: the ingested datasets' 68k map units are 91 MB plus 53 MB of indexes, `map_unit_best` as a table 74 MB, and `feature_unit_codes` 13 MB. The whole database was 309 MB |
+| Tiles in S3 | About 1.2 GB, $0.03 a month |
+| Parquets | Only those that changed since the release before it |
+
+`prune` keeps the current release, the `--keep` newest others (default 2),
+and any switched away from in the last hour. That covers an API process
+still serving it, and a quick rollback. It drops the other releases'
+schemas and tiles, and deletes parquet copies no kept release lists. Their
+rows stay, marked `pruned`, because reports record the release that
+answered them (#185). It refuses to run while a publish is running. Run it
+from a workstation, because the batch runner's role can't delete objects:
+
+```sh
+uv run python rocktalk/publish_release.py prune --dry-run
+uv run python rocktalk/publish_release.py prune --keep 2
+```
+
+### Setting up
+
+Once per database:
+
+1. As `postgres`, run `deploy/pipeline_role.sql` again. It now grants `rocktalk_pipeline` CREATE on the database, for the release schemas:
+
+   ```sh
+   psql "$ADMIN_CONNECTION_STRING" -v ON_ERROR_STOP=1 -f deploy/pipeline_role.sql
+   ```
+
+2. Apply `rocktalk/migrations/023_data_release.sql`, as `rocktalk_pipeline` or `postgres`.
+3. Deploy the API. It keeps serving the `rocktalk` tables until a release is current.
+4. Publish the first release. The `publish` command makes it current when it finishes.
+
+The batch runner's role can already copy objects within `features/*` and
+`tiles/*`. The API's instance role can already read both, so Terraform
+doesn't change.
+
+### Checked
+
+On 2026-11-22, the API was run against a release in a local
+`postgis/postgis:16-3.4` copy of the schema, as `rocktalk_api`, with
+`publish_release.py` copying to a local folder. Another session held ACCESS
+EXCLUSIVE locks on `rocktalk.dataset`, `map_unit` and `feature_unit_codes`,
+as a migration would. Under that lock:
+
+- `/release`, `/units` (also fuzzy), `/report`, `/features/at`, `/units/{id}/features` and `/units/{id}/extent` all answered from the release, in 0.06 s together.
+- The same `/units` call with `DATA_RELEASE=live` waited until the lock was released.
+
+The same run checked:
+
+- a second publish of unchanged data copies no parquets;
+- switching and rolling back;
+- a re-ingest committed mid-publish fails the publish, and its schema is dropped;
+- `prune` keeps and drops the releases described above.
 
 ## API keys
 
@@ -311,12 +469,16 @@ uv run python rocktalk/s3_cache.py prune    # evict down to 90% of the cap now
 
 An API run on a workstation reads parquets and tiles from S3 too. Mirror
 them into the cache first, and point the API at the mirror. `sync` lists the
-prefixes once and downloads only what changed:
+prefixes once and downloads only what changed. The current
+[release](#data-releases) reads its parquet copies under
+`features/published/` and its own tiles; with `DATA_RELEASE=live` it reads
+the pipeline's parquets, `features/dataset_id=*`, instead:
 
 ```sh
-uv run python rocktalk/s3_cache.py sync features/ tiles/   # prints the two settings below
+uv run python rocktalk/publish_release.py list                     # the current release's id
+uv run python rocktalk/s3_cache.py sync features/published/ tiles/<id>/
 FEATURES_BASE_URL=~/.cache/rocktalk-s3/objects/$BUCKET_NAME \
-TILES_PATH=~/.cache/rocktalk-s3/objects/$BUCKET_NAME/tiles/features.pmtiles \
+TILES_PATH=~/.cache/rocktalk-s3/objects/$BUCKET_NAME/tiles/<id>/features.pmtiles \
   uv run uvicorn rocktalk.api.main:app
 ```
 
@@ -441,4 +603,5 @@ QEMU build.
 - **Per-key usage.** The access log doesn't record which key made a request, and keys have no quotas.
 - **Rate limiting.** Stock Caddy has none (it needs the `caddy-ratelimit` plugin and a custom build), so the bbox cap is the only guard on load.
 - **Faster builds.** The arm64 image builds under QEMU on an x86 runner, as rail-archiver's does; an arm64 runner would be faster.
-- **Tile builds are manual.** Nothing rebuilds `features.pmtiles` after an ingest batch or a harmonize run; run `rocktalk/build_tiles.py --upload` by hand.
+- **Publishing is manual.** Nothing publishes a [data release](#data-releases) after an ingest batch or a harmonize run; run `publish_release.py publish` on the batch runner by hand.
+- **CDN invalidation.** `switch` doesn't invalidate CloudFront yet (#183). Each release's tiles have their own key, so tiles requested by release need no invalidation; only a fixed URL such as `/tiles/features.pmtiles` would.

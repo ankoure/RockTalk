@@ -28,6 +28,19 @@ GET /units/{id}/extent -> the bounding box of those polygons
 
 GET /map -> static MapLibre page: tiles, plus /report, /units and /features/at.
 
+GET /release -> the data release being served (#192).
+
+Data releases: the data endpoints and the tiles read a published snapshot
+(rocktalk/publish_release.py), not the tables and parquets the pipeline is
+writing. Each request resolves the current release once (cached for
+RELEASE_TTL_S, rocktalk/api/releases.py) and every Postgres transaction it
+opens puts that release's schema first in its search_path. The release's
+dataset rows point at its own copies of the parquets, and its tiles have
+their own key. Every JSON response carries the release's id (`release`), and
+every data response the X-Data-Release header. Before any release has been
+published, the API reads the pipeline's tables as it always did. API keys
+and /coverage always read the pipeline's schema.
+
 Auth: every endpoint except /healthz and /map (and the /docs pages) needs an
 API key in the X-API-Key header (rocktalk/api/auth.py; keys from
 rocktalk/api_keys.py). Data endpoints go on the `api` router, which requires
@@ -46,7 +59,7 @@ so the app and its spec load without a database or credentials.
 
 Deployment settings (env, see docs/deploy.md): DUCKDB_MEMORY_LIMIT,
 REPORT_MAX_AREA_KM2, REPORT_SUMMARY_MAX_AREA_KM2, ENABLE_COVERAGE_ENDPOINT,
-TILES_KEY, TILES_PATH; FEATURES_BASE_URL for development.
+TILES_KEY, TILES_PATH, DATA_RELEASE; FEATURES_BASE_URL for development.
 """
 
 from __future__ import annotations
@@ -55,8 +68,8 @@ import json
 import os
 import uuid
 from collections import defaultdict
-from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -64,11 +77,13 @@ import boto3
 import duckdb
 from botocore.config import Config as BotoConfig
 from dotenv import load_dotenv
-from fastapi import APIRouter, FastAPI, Header, HTTPException, Query, Response, Security
+from fastapi import (
+    APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request, Response, Security,
+)
 from fastapi import Path as PathParam
 from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Connection, Engine, create_engine, text
 
 from rocktalk.api.auth import LOOKUP_SQL, ApiKeys, require_api_key, unprotected_routes
 from rocktalk.api.features import (
@@ -76,10 +91,14 @@ from rocktalk.api.features import (
     build_report_features_sql, build_unit_extent_sql, nearest_per_file, query_feature_files,
 )
 from rocktalk.api.models import (
-    Classification, Coverage, DescriptionSource, Error, FeaturesAt, Health, Report,
-    UnitExtent, UnitFeatureCollection, UnitSearchResults,
+    Classification, Coverage, DataRelease, DescriptionSource, Error, FeaturesAt, Health,
+    Report, UnitExtent, UnitFeatureCollection, UnitSearchResults,
 )
 from rocktalk.api.queries import CATALOG_SQL, CLASSIFICATION_CLAUSE, COVERAGE_SQL, DATASET_CLAUSE
+from rocktalk.api.releases import (
+    BY_ID_SQL, CURRENT_SQL, LIVE, RELEASE_TTL_S, SEARCH_PATH_SQL, TABLE_EXISTS_SQL,
+    CurrentRelease, Release, ReleaseMissing, check_release_id, release_from_row,
+)
 from rocktalk.api.search import (
     FEATURE_CODES_SQL, MAX_LIMIT, UNIT_CODES_SQL, UNIT_DETAIL_COLUMNS, UNIT_INFO_SQL,
     UNIT_LOOKUP_SQL, FeatureCode, UnitSearch, bbox_area_km2, build_features_sql,
@@ -87,7 +106,8 @@ from rocktalk.api.search import (
     snippet_html, units_of_code,
 )
 from rocktalk.api.tiles import (
-    RangeNotSatisfiable, TilesNotFound, parse_range, response_headers, tiles_from_env,
+    RangeNotSatisfiable, Tilesets, TilesNotFound, parse_range, response_headers,
+    tilesets_from_env,
 )
 from rocktalk.duckdb_s3 import configure_s3
 
@@ -126,6 +146,12 @@ FEATURES_BASE_URL = (os.getenv("FEATURES_BASE_URL") or "").rstrip("/") or None
 # minute of Postgres time on the full corpus, so it is off unless asked for.
 ENABLE_COVERAGE_ENDPOINT = (os.getenv("ENABLE_COVERAGE_ENDPOINT", "").strip().lower()
                             in ("1", "true", "yes"))
+# Which data release to serve (#192): unset serves the current one, `live`
+# the pipeline's own tables (to see unpublished work in development), and a
+# release id that release, current or not.
+DATA_RELEASE = (os.getenv("DATA_RELEASE") or "").strip() or None
+if DATA_RELEASE and DATA_RELEASE != "live":
+    check_release_id(DATA_RELEASE)
 
 
 def _duckdb_connect() -> duckdb.DuckDBPyConnection:
@@ -138,8 +164,8 @@ def _duckdb_connect() -> duckdb.DuckDBPyConnection:
 
 # All three set by lifespan() when the app starts.
 engine: Engine
-# The map's PMTiles archive (rocktalk/api/tiles.py): S3Tiles or FileTiles.
-tiles: Any
+# The map's PMTiles archives, one per data release (rocktalk/api/tiles.py).
+tilesets: Tilesets
 # Shared by every request. FastAPI runs sync endpoints in a threadpool, and a
 # DuckDB connection refuses a second concurrent call (ResourceInUseException),
 # so queries go through _duck_query, which uses a cursor per call. Cursors
@@ -149,12 +175,12 @@ duck: duckdb.DuckDBPyConnection
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    global engine, duck, tiles
+    global engine, duck, tilesets
     if not (CONNECTION and BUCKET):
         raise RuntimeError("CONNECTION_STRING and BUCKET_NAME env vars are required")
     engine = create_engine(CONNECTION)
     duck = _duckdb_connect()
-    tiles = tiles_from_env(_s3_client, BUCKET)
+    tilesets = tilesets_from_env(_s3_client, BUCKET)
     try:
         yield
     finally:
@@ -192,6 +218,53 @@ def _lookup_key(key_hash: str) -> str | None:
         return conn.execute(text(LOOKUP_SQL), {"key_hash": key_hash}).scalar()
 
 
+def _lookup_release() -> Release:
+    """The release to serve: DATA_RELEASE's, else the current one. The
+    pipeline's tables (LIVE) only before any release has been made current,
+    or before migration 023, or with DATA_RELEASE=live."""
+    if DATA_RELEASE == "live":
+        return LIVE
+    with engine.connect() as conn:
+        if not conn.execute(text(TABLE_EXISTS_SQL)).scalar():
+            if DATA_RELEASE:
+                raise ReleaseMissing(f"DATA_RELEASE={DATA_RELEASE}, but there is no data_release "
+                                     "table: apply migration 023")
+            return LIVE
+        if DATA_RELEASE:
+            row = conn.execute(text(BY_ID_SQL), {"id": DATA_RELEASE}).mappings().first()
+            if row is None:
+                raise ReleaseMissing(f"DATA_RELEASE={DATA_RELEASE}: no such ready release")
+        else:
+            row = conn.execute(text(CURRENT_SQL)).mappings().first()
+            if row is None:
+                return LIVE
+    return release_from_row(row)
+
+
+def current_release(request: Request, response: Response) -> Release:
+    """The data release this request reads, resolved once per request so
+    that all of its queries see the same one, even across a switch."""
+    try:
+        rel = request.app.state.release.get()
+    except ReleaseMissing as e:
+        raise HTTPException(503, f"the data release to serve isn't available: {e}") from None
+    if rel.id:
+        response.headers["X-Data-Release"] = rel.id
+    return rel
+
+
+@contextmanager
+def _db(rel: Release) -> Iterator[Connection]:
+    """A connection whose transaction reads `rel`'s tables: its schema goes
+    first in the search_path until the transaction ends, which it does when
+    the block does (nothing here commits)."""
+    with engine.connect() as conn:
+        if rel.schema and conn.execute(
+                text(SEARCH_PATH_SQL), {"schema": rel.schema, "is_local": True}).first() is None:
+            raise HTTPException(503, f"data release {rel.id}: its schema {rel.schema} is gone")
+        yield conn
+
+
 DESCRIPTION = """\
 Geologic map data from the USGS National Geologic Map Database and state
 geological surveys: what the maps in a bounding box hold, the features at a
@@ -206,6 +279,11 @@ The polygons themselves are served as vector tiles: a PMTiles archive at
 key). Its `geology` layer has every polygon with `dataset_id`, `unit_code`,
 `classification`, `geomaterial_key` (GeMS GeoMaterial hierarchy key),
 `age_min_ma` and `age_max_ma`; its `datasets` layer has each map's outline.
+
+Answers come from a published release of the data, which changes only when a
+new one is published. Every JSON response names the release that answered
+in its `release` field, the tiles carry it in the `X-Data-Release` header,
+and `/release` describes it.
 """
 
 TAGS = [
@@ -213,6 +291,7 @@ TAGS = [
     {"name": "features", "description": "The features at a point"},
     {"name": "units", "description": "Search map unit descriptions, and fetch a unit's polygons"},
     {"name": "coverage", "description": "How well feature unit codes join to map units (#7)"},
+    {"name": "release", "description": "Which published snapshot of the data is served"},
     {"name": "health"},
 ]
 
@@ -232,6 +311,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.state.api_keys = ApiKeys(_lookup_key)
+app.state.release = CurrentRelease(_lookup_release, ttl=float(os.getenv("RELEASE_TTL_S")
+                                                              or RELEASE_TTL_S))
 
 # Every data endpoint goes on `api`, which requires an API key. Only these
 # paths may go without one; startup fails if any other route does.
@@ -255,8 +336,8 @@ def _validate_bbox(minx, miny, maxx, maxy):
         raise HTTPException(400, "invalid bbox")
 
 
-def _catalog(box: tuple[float, float, float, float], classification: str | None = None,
-             dataset_ids: list[str] | None = None) -> list:
+def _catalog(rel: Release, box: tuple[float, float, float, float],
+             classification: str | None = None, dataset_ids: list[str] | None = None) -> list:
     """Ingested datasets whose extent overlaps the box."""
     minx, miny, maxx, maxy = box
     params: dict[str, Any] = {"minx": minx, "miny": miny, "maxx": maxx, "maxy": maxy}
@@ -268,7 +349,7 @@ def _catalog(box: tuple[float, float, float, float], classification: str | None 
         ds_clause = DATASET_CLAUSE
         params["dataset_ids"] = dataset_ids
     sql = CATALOG_SQL.format(classification_clause=cls_clause, dataset_clause=ds_clause)
-    with engine.connect() as conn:
+    with _db(rel) as conn:
         return conn.execute(text(sql), params).mappings().all()
 
 
@@ -327,6 +408,7 @@ def report(
         False, description="Also return every feature in the box with its attributes and "
                            "GeoJSON geometry. Responses can then run to tens of megabytes, "
                            "so a much smaller area cap applies (1,000 km² by default)."),
+    rel: Release = Depends(current_release),
 ):
     """Each ingested dataset with features intersecting the box: how many,
     and which unit codes they carry, with the map unit each code belongs to.
@@ -343,9 +425,10 @@ def report(
         raise HTTPException(400, f"bbox covers {area:,.0f} km²; /report{hint} accepts up to "
                                  f"{cap:,.0f} km². Draw a smaller box.")
     box = (minx, miny, maxx, maxy)
-    out: dict[str, Any] = {"bbox": list(box), "geometry": geometry, "datasets": []}
+    out: dict[str, Any] = {"bbox": list(box), "geometry": geometry, "datasets": [],
+                           "release": rel.id}
 
-    catalog = _catalog(box, classification=classification)
+    catalog = _catalog(rel, box, classification=classification)
     if not catalog:
         return out
     by_url = {_feature_url(r["s3_feature_key"]): r for r in catalog}
@@ -362,7 +445,7 @@ def report(
             features[url].append((layer, _attrs(attrs), geom_json))
 
     hit_ids = [by_url[u]["id"] for u in counts]
-    with engine.connect() as conn:
+    with _db(rel) as conn:
         code_units, norms = _code_units(conn, hit_ids)
         info = _unit_info(conn, hit_ids)
 
@@ -416,6 +499,7 @@ def features_at(
                     "within this distance answers instead: the map's tiles are simplified, "
                     "so a click near an edge can land just outside the real polygon."),
     limit: int = Query(5, ge=1, le=50, description="Most features per dataset"),
+    rel: Release = Depends(current_release),
 ):
     """Each dataset's features that hold the point, with their source
     attributes and the map unit they belong to. This is what clicking the
@@ -427,8 +511,8 @@ def features_at(
             raise HTTPException(400, f"invalid dataset_id: {d}") from None
     box = (max(-180.0, lon - tolerance), max(-90.0, lat - tolerance),
            min(180.0, lon + tolerance), min(90.0, lat + tolerance))
-    out = {"lon": lon, "lat": lat, "tolerance": tolerance, "features": []}
-    catalog = _catalog(box, dataset_ids=dataset_id or None)
+    out = {"lon": lon, "lat": lat, "tolerance": tolerance, "features": [], "release": rel.id}
+    catalog = _catalog(rel, box, dataset_ids=dataset_id or None)
     if dataset_id:
         order = {d.lower(): i for i, d in reversed(list(enumerate(dataset_id)))}
         catalog = sorted(catalog, key=lambda r: order.get(r["id"], len(order)))
@@ -447,7 +531,7 @@ def features_at(
         return out
 
     ids = [by_url[u]["id"] for u in nearest]
-    with engine.connect() as conn:
+    with _db(rel) as conn:
         code_units, norms = _code_units(conn, ids)
         units = {(by_url[url]["id"], code): units_of_code(code_units, by_url[url]["id"], code,
                                                          norms.get(by_url[url]["id"], set()))
@@ -480,7 +564,8 @@ def coverage(dataset_id: list[str] | None = Query(
         None, description="Only these datasets. Repeat the parameter for several.")):
     """Unit-code join coverage for each ingested dataset, worst match rate
     first. Slow: it computes the coverage view over the whole corpus, so the
-    server only serves it when ENABLE_COVERAGE_ENDPOINT is set."""
+    server only serves it when ENABLE_COVERAGE_ENDPOINT is set. It reads the
+    pipeline's tables, not the data release: it's a tool for the pipeline."""
     where = "WHERE c.dataset_id::text = ANY(:ids)" if dataset_id else ""
     with engine.connect() as conn:
         rows = conn.execute(text(COVERAGE_SQL.format(where=where)),
@@ -532,6 +617,7 @@ def search_units(
                                              "the words given."),
     limit: int = Query(50, ge=1, le=MAX_LIMIT),
     offset: int = Query(0, ge=0),
+    rel: Release = Depends(current_release),
 ):
     """Units whose descriptions match `q`, most relevant first. Only units
     from ingested datasets are searched, and only the most trusted
@@ -544,7 +630,7 @@ def search_units(
         min_confidence=min_confidence, fuzzy=fuzzy, synonyms=synonyms,
         limit=limit, offset=offset,
     ))
-    with engine.connect() as conn:
+    with _db(rel) as conn:
         rows = conn.execute(text(sql), params).mappings().all()
         codes = _feature_codes(conn, [r["dataset_id"] for r in rows])
 
@@ -583,7 +669,7 @@ def search_units(
             },
         })
     return {"q": q, "bbox": list(box) if box else None,
-            "limit": limit, "offset": offset, "units": units}
+            "limit": limit, "offset": offset, "units": units, "release": rel.id}
 
 
 def _feature_codes(conn, dataset_ids: list[str]) -> dict[str, dict[str, list[FeatureCode]]]:
@@ -613,6 +699,7 @@ def unit_features(
     maxx: float | None = Query(None),
     maxy: float | None = Query(None),
     limit: int = Query(5000, ge=1, le=50000),
+    rel: Release = Depends(current_release),
 ):
     """The features of one map unit as a GeoJSON FeatureCollection, from the
     unit's own dataset. `truncated` says whether `limit` cut them short.
@@ -621,7 +708,7 @@ def unit_features(
     (`Qal?`), as part of a composite label (`Qal/Tb`), or in another letter
     case when no other unit has the code that way."""
     box = _bbox_or_400(bbox, minx, miny, maxx, maxy)
-    u, found = _unit_and_codes(unit_id)
+    u, found = _unit_and_codes(rel, unit_id)
 
     rows = []
     if found.raw_codes and found.unit_column:  # none: nothing on the map has this unit's code
@@ -641,7 +728,7 @@ def unit_features(
         })
     return {"type": "FeatureCollection", "unit_id": u["id"],
             "dataset_id": u["dataset_id"], "unit_code": u["unit_code_norm"],
-            "truncated": len(features) >= limit, "features": features}
+            "truncated": len(features) >= limit, "features": features, "release": rel.id}
 
 
 UNIT_ERRORS = {404: {"model": Error, "description": "No such unit"},
@@ -649,14 +736,14 @@ UNIT_ERRORS = {404: {"model": Error, "description": "No such unit"},
                      "The unit's dataset has no features, or no way to tell their units apart"}}
 
 
-def _unit_and_codes(unit_id: str):
+def _unit_and_codes(rel: Release, unit_id: str):
     """The unit's row and where its polygons are (search.locate_unit_features),
     or the 404 / 409 that /units/{id}/features documents."""
     try:
         uuid.UUID(unit_id)
     except ValueError:
         raise HTTPException(404, "unit not found") from None
-    with engine.connect() as conn:
+    with _db(rel) as conn:
         u = conn.execute(text(UNIT_LOOKUP_SQL), {"id": unit_id}).mappings().first()
         if u is None or u["unit_code_norm"] is None:
             raise HTTPException(404, "unit not found")
@@ -677,11 +764,12 @@ def _unit_and_codes(unit_id: str):
 def unit_extent(
     unit_id: str = PathParam(..., description="A unit `id` from `/units`",
                              json_schema_extra={"format": "uuid"}),
+    rel: Release = Depends(current_release),
 ):
     """The bounding box of the polygons `/units/{unit_id}/features` would
     return, and how many there are, without their geometry. The map zooms to
     a unit with it."""
-    u, found = _unit_and_codes(unit_id)
+    u, found = _unit_and_codes(rel, unit_id)
     n, bbox = 0, None
     if found.raw_codes and found.unit_column:
         rows = _query_files(
@@ -691,26 +779,42 @@ def unit_extent(
         if n:
             bbox = box
     return {"unit_id": u["id"], "dataset_id": u["dataset_id"], "unit_code": u["unit_code_norm"],
-            "feature_count": n, "bbox": bbox}
+            "feature_count": n, "bbox": bbox, "release": rel.id}
 
 
 # The map's vector tiles (rocktalk/api/tiles.py). Binary, so not in the spec.
+# The current release's archive: its ETag changes with the release, so an open
+# map starts over after a switch instead of mixing two archives.
 @api.get("/tiles/features.pmtiles", include_in_schema=False)
-def map_tiles(range_header: str | None = Header(None, alias="Range")):
+def map_tiles(range_header: str | None = Header(None, alias="Range"),
+              rel: Release = Depends(current_release)):
     try:
         start, end = parse_range(range_header)
     except ValueError as e:
         raise HTTPException(416, str(e)) from None
     try:
-        chunk = tiles.read(start, end)
+        chunk = tilesets.for_key(rel.tiles_key).read(start, end)
     except TilesNotFound:
         raise HTTPException(404, "the map tiles haven't been built, or the API can't read them: "
                                  "see docs/deploy.md, Map tiles") from None
     except RangeNotSatisfiable as e:
         return Response(status_code=416,
                         headers={"Content-Range": f"bytes */{e.size}"} if e.size is not None else {})
+    # A Response returned as is doesn't get current_release's header.
+    headers = response_headers(chunk) | ({"X-Data-Release": rel.id} if rel.id else {})
     return Response(chunk.data, status_code=206, media_type="application/octet-stream",
-                    headers=response_headers(chunk))
+                    headers=headers)
+
+
+@api.get("/release", response_model=DataRelease, tags=["release"],
+         summary="The data release being served")
+def data_release(rel: Release = Depends(current_release)):
+    """Every data endpoint answers from one published snapshot of the data,
+    a release, and says which in its `release` field. The pipeline's work
+    reaches the API only when a new release is published."""
+    return {"id": rel.id, "snapshot_at": rel.snapshot_at, "current_since": rel.current_since,
+            "datasets": rel.stats.get("datasets"), "map_units": rel.stats.get("map_units"),
+            "features": rel.stats.get("features")}
 
 
 app.include_router(api)
