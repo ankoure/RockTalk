@@ -1,6 +1,7 @@
 # Deployment of the bbox report API (docs/deploy.md): the API, which wants an
 # API key on every data endpoint, behind Caddy, which gets the TLS certificate
-# for SITE_ADDRESS.
+# for SITE_ADDRESS. In production that's the box's own name, and CloudFront
+# sits in front (terraform/cdn.tf).
 #
 #   docker compose up -d --build
 #
@@ -29,6 +30,9 @@ services:
       - "443:443/udp"
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env}
+      # The X-Origin-Verify value CloudFront sends; Caddy refuses requests
+      # without it. Empty locally, which turns the check off.
+      ORIGIN_VERIFY: ${ORIGIN_VERIFY:-}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data      # certificates; keep across rebuilds

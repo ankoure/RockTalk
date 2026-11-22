@@ -5,12 +5,19 @@
 it with the ``pmtiles`` protocol: one HTTP range request for the header and
 root directory, then one per leaf directory and tile. There is no tile server.
 
-The bucket is private, and the API wants a key, so ``GET /tiles/features.pmtiles``
-proxies each range from S3 (``S3Tiles``) and the map sends its API key with
-every range request. Each data release has its own archive
-(``tiles/<release>/features.pmtiles``, #192), and the API serves the current
-release's (``Tilesets``). For a local tileset, set ``TILES_PATH`` and the API
-reads the file instead (``FileTiles``).
+In production the API never sees these requests: CloudFront serves
+``/tiles/*`` from the bucket and caches it (terraform/cdn.tf, #183). Each
+data release has its own archive, ``tiles/<release>/features.pmtiles`` (#192),
+and ``tiles/features.pmtiles`` holds the pipeline's own tables, for while no
+release is current. A path under ``/tiles`` is the S3 key of the same name,
+and ``GET /api/release`` gives the current release's as ``tiles_url``. A
+release's archive never changes, so CloudFront and browsers can keep it.
+
+The API's ``/tiles/...`` routes answer the same paths, for development: each
+range from a local archive when ``TILES_PATH`` is set (``FileTiles``), and
+otherwise from the bucket (``S3Tiles``, ``Tilesets``). Like CloudFront, they
+want no credentials: the tiles are public (#181). #184's signed cookies can
+put CloudFront's copy behind a login, but they're off.
 
 Kept free of env / S3 setup so tests can import it directly.
 """
@@ -25,6 +32,12 @@ from pathlib import Path
 # Larger than any directory or tile, smaller than the archive: a request for
 # the whole multi-gigabyte file is a client bug, not a tile.
 MAX_RANGE_BYTES = 32 * 1024 * 1024
+
+# Browsers keep a range 5 minutes; CloudFront keeps the archive a day, or
+# until build_tiles.py --upload invalidates it. build_tiles.py and
+# publish_release.py upload archives with this header, and the API's own
+# answers carry it too.
+CACHE_CONTROL = "public, max-age=300, s-maxage=86400"
 
 _RANGE = re.compile(r"bytes=(\d+)-(\d+)")
 _CONTENT_RANGE = re.compile(r"bytes (\d+)-(\d+)/(\d+)")
@@ -72,8 +85,7 @@ def response_headers(c: Chunk) -> dict[str, str]:
     h = {
         "Content-Range": f"bytes {c.start}-{c.end}/{c.size}",
         "Accept-Ranges": "bytes",
-        # Each key sees the same bytes, but only with a key: no shared caches.
-        "Cache-Control": "private, max-age=300",
+        "Cache-Control": CACHE_CONTROL,
     }
     if c.etag:
         h["ETag"] = c.etag

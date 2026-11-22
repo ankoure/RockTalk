@@ -1,5 +1,5 @@
-// The MapLibre map, its basemap, and the geology tiles, read with the
-// user's credentials (tiles.ts).
+// The MapLibre map, its basemap, and the geology tiles: the current data
+// release's archive (tiles.ts).
 
 import 'maplibre-gl/dist/maplibre-gl.css';
 
@@ -16,7 +16,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { AuthError, apiFetch, apiUrl } from '../api/client';
 import type { BBox } from '../api/types';
 import type { Session } from '../auth/session';
-import { AuthedSource, TILES_PATH, TileCookies, statusOf } from './tiles';
+import { AuthedSource, TileCookies, releaseTilesPath, statusOf } from './tiles';
 import { BASEMAPS, BOX_LAYER, BOX_SRC, L, addGeologyLayers, keepOverlays } from './style';
 
 setWorkerUrl(workerUrl);
@@ -134,14 +134,26 @@ export function useGeologyMap(container: RefObject<HTMLDivElement | null>, sessi
     });
     setMap(m);
 
-    // The tiles: cookies first where CloudFront wants them (#184), then the
-    // archive's header, then the layers once the basemap has loaded.
-    const tilesUrl = window.location.origin + TILES_PATH;
+    // The tiles: the current data release's archive (#192), cookies first
+    // where CloudFront wants them (#184), then the archive's header, then the
+    // layers once the basemap has loaded. A release's archive never changes,
+    // so the map keeps the one it started with until it's reloaded.
     const cookies = new TileCookies(() => apiFetch(session, apiUrl('/api/session/tiles'),
                                                    { method: 'POST' }));
-    const archive = new PMTiles(new AuthedSource(tilesUrl, session, cookies));
-    protocol.add(archive);
     (async () => {
+      let tilesUrl: string;
+      try {
+        tilesUrl = window.location.origin
+          + await releaseTilesPath(() => apiFetch(session, apiUrl('/api/release')));
+      } catch (err) {
+        if (cancelled || err instanceof AuthError) return; // signed out: the page goes away
+        setTiles({ status: 'error',
+                   message: `The map tiles could not be found: ${(err as Error).message ?? err}` });
+        return;
+      }
+      if (cancelled) return;
+      const archive = new PMTiles(new AuthedSource(tilesUrl, session, cookies));
+      protocol.add(archive);
       try {
         await cookies.start();
       } catch (err) {
@@ -157,7 +169,9 @@ export function useGeologyMap(container: RefObject<HTMLDivElement | null>, sessi
           session.expire('The map tiles refused your sign-in: it has expired or isn’t valid. Sign in again.');
           return;
         }
-        setTiles({ status: 'error', message: status === 404
+        // CloudFront answers 403 for an archive that isn't in the bucket: it
+        // may read tiles/* but not list it.
+        setTiles({ status: 'error', message: status === 404 || status === 403
           ? 'The map tiles haven’t been built yet, or the server can’t read them.'
           : `The map tiles could not be loaded: ${(err as Error).message ?? err}` });
         return;

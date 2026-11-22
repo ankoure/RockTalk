@@ -27,11 +27,15 @@ POST /reports, GET /reports/{id}, GET /reports -> report jobs
 
 GET /features/at?lon=&lat=&dataset_id=&tolerance=
     -> the features under a clicked point, with attrs and their map unit
-GET /tiles/features.pmtiles (Range requests) -> the map's vector tiles,
-    proxied from the bucket (rocktalk/api/tiles.py). Not in the OpenAPI spec.
+GET /tiles/<release>/features.pmtiles, /tiles/features.pmtiles (Range
+    requests) -> the map's vector tiles: a data release's archive, or the
+    pipeline's own while no release is current. In production CloudFront
+    serves /tiles/* from the bucket and never asks the API; these routes
+    answer the same paths, from a local archive or the bucket, for
+    development (rocktalk/api/tiles.py). No credentials. Not in the OpenAPI spec.
 POST /session/tiles -> sets the signed cookies CloudFront wants on /tiles/*
     when the tiles need a login (rocktalk/api/tile_cookies.py, #184); 204 when
-    they don't.
+    they don't, which is the default: the tiles are public.
 
 GET /units?q=&bbox=|minx..maxy&geomaterial=&source=&min_confidence=&fuzzy=&synonyms=&limit=
     -> full-text search over map unit descriptions (issue #11)
@@ -43,7 +47,7 @@ GET /units/{id}/extent -> the bounding box of those polygons
 GET /map -> static MapLibre page: tiles, plus /report, /units and /features/at.
 GET /me -> who the request's login token or API key belongs to.
 
-GET /release -> the data release being served (#192).
+GET /release -> the data release being served (#192), and where its tiles are.
 
 GET /healthz -> liveness: the process is up (Docker's health check uses it)
 GET /readyz -> readiness: Postgres and S3 answer, 503 if not (rocktalk/api/ready.py);
@@ -55,17 +59,18 @@ writing. Each request resolves the current release once (cached for
 RELEASE_TTL_S, rocktalk/api/releases.py) and every Postgres transaction it
 opens puts that release's schema first in its search_path. The release's
 dataset rows point at its own copies of the parquets, and its tiles have
-their own key. Every JSON response carries the release's id (`release`), and
-every data response the X-Data-Release header. Before any release has been
-published, the API reads the pipeline's tables as it always did. API keys,
-/coverage and /readyz always read the pipeline's schema.
+their own path, which GET /release gives as `tiles_url`. Every JSON response
+carries the release's id (`release`), and every data response the
+X-Data-Release header. Before any release has been published, the API reads
+the pipeline's tables as it always did. API keys, /coverage and /readyz
+always read the pipeline's schema.
 
-Auth: every endpoint except /healthz, /readyz and /map (and the /api/docs pages)
-needs a login token (`Authorization: Bearer`, from the identity provider) or an
-API key (X-API-Key, from rocktalk/api_keys.py); rocktalk/api/auth.py checks both.
-A user's first request with a token creates their app_user row. Data
-endpoints go on the `api` router, which requires credentials; the app refuses
-to start if any other route lacks them.
+Auth: every endpoint except /healthz, /readyz, /map and the tiles (and the
+/api/docs pages) needs a login token (`Authorization: Bearer`, from the
+identity provider) or an API key (X-API-Key, from rocktalk/api_keys.py);
+rocktalk/api/auth.py checks both. A user's first request with a token creates
+its app_user row. Data endpoints go on the `api` router, which requires
+credentials; the app refuses to start if any other route lacks them.
 
 GET /coverage[?dataset_id=] -> per-dataset unit-code join coverage (#7).
     Only served with ENABLE_COVERAGE_ENDPOINT=1.
@@ -133,7 +138,7 @@ from rocktalk.api.report_store import ReportStore
 from rocktalk.api.reports import ReportQueue, S3Results, make_router, s3_client
 from rocktalk.api.releases import (
     BY_ID_SQL, CURRENT_SQL, LIVE, RELEASE_TTL_S, SEARCH_PATH_SQL, TABLE_EXISTS_SQL,
-    CurrentRelease, Release, ReleaseMissing, check_release_id, release_from_row,
+    CurrentRelease, Release, ReleaseMissing, check_release_id, release_from_row, tiles_key_for,
 )
 from rocktalk.api.bbox_report import (
     ReportError, build_report, check_area, db_units, parse_attrs, validate_bbox,
@@ -145,7 +150,7 @@ from rocktalk.api.search import (
 )
 from rocktalk.api.tile_cookies import set_cookies, signer_from_env
 from rocktalk.api.tiles import (
-    RangeNotSatisfiable, Tilesets, TilesNotFound, parse_range, response_headers,
+    DEFAULT_TILES_KEY, RangeNotSatisfiable, Tilesets, TilesNotFound, parse_range, response_headers,
     tilesets_from_env,
 )
 from rocktalk.duckdb_s3 import configure_s3
@@ -200,6 +205,9 @@ tile_signer = signer_from_env()
 DATA_RELEASE = (os.getenv("DATA_RELEASE") or "").strip() or None
 if DATA_RELEASE and DATA_RELEASE != "live":
     check_release_id(DATA_RELEASE)
+# The tile archive of the pipeline's own tables, which GET /release points
+# the map at while no release is current.
+TILES_KEY = os.getenv("TILES_KEY") or DEFAULT_TILES_KEY
 # Report jobs (#185, rocktalk/api/reports.py). The queue the Lambda worker
 # reads (terraform/report_worker.tf); unset, POST /reports answers 503.
 REPORT_QUEUE_URL = (os.getenv("REPORT_QUEUE_URL") or "").strip() or None
@@ -270,17 +278,15 @@ def _readiness_checks() -> dict[str, Callable[[], object]]:
     session = boto3.Session(profile_name=AWS_PROFILE) if AWS_PROFILE else boto3.Session()
     s3 = session.client("s3", region_name=AWS_REGION, config=BotoConfig(
         connect_timeout=1, read_timeout=1, retries={"max_attempts": 2, "mode": "standard"}))
-    # The tile archive's metadata: the instance role can read it, and it is
-    # in the bucket whenever the map works. Without s3:ListBucket, a missing
-    # key answers 403 like a credentials problem, and fails the check alike.
-    tiles_key = os.getenv("TILES_KEY") or "tiles/features.pmtiles"
-
     def postgres():
         with db.connect() as conn:
             conn.execute(text(POSTGRES_CHECK_SQL)).all()
 
+    # The tile archive's metadata: the instance role can read it, and it is
+    # in the bucket whenever the map works. Without s3:ListBucket, a missing
+    # key answers 403 like a credentials problem, and fails the check alike.
     def s3_bucket():
-        s3.head_object(Bucket=BUCKET, Key=tiles_key)
+        s3.head_object(Bucket=BUCKET, Key=TILES_KEY)
 
     return {"postgres": postgres, "s3": s3_bucket}
 
@@ -401,8 +407,9 @@ download the result from its `download_url`, a short-lived link that needs no
 credentials.
 
 The polygons themselves are served as vector tiles: a PMTiles archive at
-`/tiles/features.pmtiles`, read with HTTP range requests (and the same
-credentials). Its `geology` layer has every polygon with `dataset_id`, `unit_code`,
+`/tiles/<release>/features.pmtiles` (`GET /api/release` gives the current
+release's as `tiles_url`), read with HTTP range requests and no credentials.
+Its `geology` layer has every polygon with `dataset_id`, `unit_code`,
 `classification`, `geomaterial_key` (GeMS GeoMaterial hierarchy key),
 `age_min_ma` and `age_max_ma`; its `datasets` layer has each map's outline.
 Where the tiles need a login, call `POST /api/session/tiles` first: it sets
@@ -410,8 +417,8 @@ the signed cookies the range requests need.
 
 Answers come from a published release of the data, which changes only when a
 new one is published. Every JSON response names the release that answered
-in its `release` field, the tiles carry it in the `X-Data-Release` header,
-and `/release` describes it.
+in its `release` field, the tiles have it in their path, and `/release`
+describes it.
 """
 
 TAGS = [
@@ -466,8 +473,10 @@ app.state.report_queue = None
 
 # Every data endpoint goes on `api`, which requires a login token or an API
 # key. Only these paths may go without; startup fails if any other route does.
+# The tiles are public, as CloudFront serves them (#183).
 PUBLIC_PATHS = {f"{API_PREFIX}/healthz", "/healthz", f"{API_PREFIX}/readyz", "/readyz",
-                "/map", *OLD_DOCS_PATHS}
+                "/map", "/tiles/features.pmtiles", "/tiles/{release_id}/features.pmtiles",
+                *OLD_DOCS_PATHS}
 api = APIRouter(
     dependencies=[Security(require_principal)],
     responses={401: {"model": Error, "description":
@@ -842,27 +851,41 @@ def unit_extent(
             "feature_count": n, "bbox": bbox, "release": rel.id}
 
 
-# The map's vector tiles (rocktalk/api/tiles.py). Binary, so not in the spec.
-# At the root, not under API_PREFIX, with the `api` router's auth. The
-# current release's archive: its ETag changes with the release, so an open
-# map starts over after a switch instead of mixing two archives.
-@app.get("/tiles/features.pmtiles", include_in_schema=False, dependencies=api.dependencies)
-def map_tiles(range_header: str | None = Header(None, alias="Range"),
-              rel: Release = Depends(current_release)):
+# The map's vector tiles (rocktalk/api/tiles.py), for development: in
+# production CloudFront serves /tiles/* from the bucket and never asks the
+# API (#183). These answer the same paths, each from the S3 key of the same
+# name (or TILES_PATH's local file): a release's archive, and the pipeline's
+# own. Public, as there. At the root, not under API_PREFIX. Binary, so not in
+# the spec. A release's path never changes, so an open map keeps reading the
+# release it started with; GET /release gives the current one's.
+@app.get("/tiles/features.pmtiles", include_in_schema=False)
+def map_tiles(range_header: str | None = Header(None, alias="Range")):
+    return _tiles_response(None, range_header)
+
+
+@app.get("/tiles/{release_id}/features.pmtiles", include_in_schema=False)
+def release_tiles(release_id: str, range_header: str | None = Header(None, alias="Range")):
+    try:
+        check_release_id(release_id)
+    except ValueError:
+        raise HTTPException(404, "no such data release") from None
+    return _tiles_response(release_id, range_header)
+
+
+def _tiles_response(release_id: str | None, range_header: str | None) -> Response:
     try:
         start, end = parse_range(range_header)
     except ValueError as e:
         raise HTTPException(416, str(e)) from None
     try:
-        chunk = tilesets.for_key(rel.tiles_key).read(start, end)
+        chunk = tilesets.for_key(tiles_key_for(release_id) if release_id else None).read(start, end)
     except TilesNotFound:
         raise HTTPException(404, "the map tiles haven't been built, or the API can't read them: "
                                  "see docs/deploy.md, Map tiles") from None
     except RangeNotSatisfiable as e:
         return Response(status_code=416,
                         headers={"Content-Range": f"bytes */{e.size}"} if e.size is not None else {})
-    # A Response returned as is doesn't get current_release's header.
-    headers = response_headers(chunk) | ({"X-Data-Release": rel.id} if rel.id else {})
+    headers = response_headers(chunk) | ({"X-Data-Release": release_id} if release_id else {})
     return Response(chunk.data, status_code=206, media_type="application/octet-stream",
                     headers=headers)
 
@@ -891,8 +914,8 @@ def tile_session(response: Response):
     The cookies can't be revoked: they work until `expires_at`, a few hours
     away. Call again before then.
 
-    A 204 means the tiles need no cookies here: they are public, or the API
-    serves them with your key."""
+    A 204 means the tiles need no cookies here: they are public, which is
+    the default."""
     if tile_signer is None:
         return Response(status_code=204)
     c = tile_signer.sign()
@@ -907,10 +930,14 @@ def tile_session(response: Response):
 def data_release(rel: Release = Depends(current_release)):
     """Every data endpoint answers from one published snapshot of the data,
     a release, and says which in its `release` field. The pipeline's work
-    reaches the API only when a new release is published."""
+    reaches the API only when a new release is published.
+
+    The map's tiles for the release are at `tiles_url`. Each release has its
+    own, so a map should read this first, and again to pick up a new release."""
     return {"id": rel.id, "snapshot_at": rel.snapshot_at, "current_since": rel.current_since,
             "datasets": rel.stats.get("datasets"), "map_units": rel.stats.get("map_units"),
-            "features": rel.stats.get("features")}
+            "features": rel.stats.get("features"),
+            "tiles_url": "/" + (rel.tiles_key or TILES_KEY)}
 
 
 # Endpoints that need no key. Like `api`, served under API_PREFIX and at the

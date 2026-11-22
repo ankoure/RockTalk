@@ -1,5 +1,8 @@
 // The map's PMTiles archive (rocktalk/build_tiles.py), read with range
-// requests from /tiles/features.pmtiles on this origin.
+// requests on this origin. Each data release has its own,
+// /tiles/<release>/features.pmtiles, and GET /api/release says which is
+// current (releaseTilesPath). In production CloudFront serves them from S3
+// (#183), and they're public.
 //
 // Two ways it can be guarded, and the reader copes with both:
 // - Relayed by the API (before #183, and in development): each request
@@ -15,7 +18,19 @@ import { FetchSource, type RangeResponse, type Source } from 'pmtiles';
 import { ApiError, errorText, type Credentials } from '../api/client';
 import type { TileSession } from '../api/types';
 
+/** The pipeline's own archive: what an API without data releases serves. */
 export const TILES_PATH = '/tiles/features.pmtiles';
+
+/** The path of the current data release's archive: GET /api/release's
+ *  `tiles_url` (#192). An API older than that field has only TILES_PATH.
+ *  Throws ApiError if the API refuses. */
+export async function releaseTilesPath(fetchRelease: () => Promise<Response>): Promise<string> {
+  const r = await fetchRelease();
+  if (r.status === 404) return TILES_PATH; // an API without /api/release
+  if (!r.ok) throw new ApiError(r.status, await errorText(r));
+  const rel = await r.json() as { tiles_url?: string | null };
+  return rel.tiles_url || TILES_PATH;
+}
 
 /** The HTTP status in pmtiles' FetchSource error ("Bad response code: 403"). */
 export function statusOf(err: unknown): number | null {

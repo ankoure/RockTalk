@@ -3,11 +3,14 @@
 The map draws geology from one PMTiles archive instead of GeoJSON from the
 API. This script reads each ingested dataset's feature parquet (S3) and its
 map units (Postgres), writes the polygons as GeoJSONSeq with a few
-properties, and has tippecanoe build ``features.pmtiles``. The API serves the
-current data release's archive (``/tiles/features.pmtiles``,
-rocktalk/api/tiles.py), which ``publish_release.py`` builds with this script.
-``--upload`` puts it at ``s3://$BUCKET_NAME/tiles/features.pmtiles``, which
-the API serves only while no release is current.
+properties, and has tippecanoe build ``features.pmtiles``. Each data release
+has its own archive, ``tiles/<release>/features.pmtiles``, which
+``publish_release.py`` builds with this script; ``--upload`` alone puts it at
+``s3://$BUCKET_NAME/tiles/features.pmtiles``, for while no release is current.
+CloudFront serves the bucket's ``tiles/*`` at the same paths (terraform/cdn.tf),
+so after uploading it invalidates CloudFront's cached copy in the distribution
+``TILES_DISTRIBUTION_ID`` names. The batch runner's settings have it, and
+rocktalk/pull_env.py copies it to a workstation.
 
 Layers:
 
@@ -86,6 +89,7 @@ from pathlib import Path
 import boto3
 import duckdb
 from botocore.config import Config as BotoConfig
+from botocore.exceptions import BotoCoreError, ClientError
 import pyarrow as pa
 import shapely
 from shapely.geometry import mapping
@@ -98,6 +102,7 @@ from api.catalog import scale_denominator
 from api.features import STRIP_CHARS, json_path
 from api.releases import SEARCH_PATH_SQL
 from api.search import FeatureCode, code_units
+from api.tiles import CACHE_CONTROL
 
 
 load_dotenv()
@@ -426,6 +431,22 @@ def tippecanoe_command(geology: Path, datasets: Path, out: Path, tmpdir: Path,
     ]
 
 
+# ------------------------------------------------------------------- the CDN
+
+def invalidate_cdn(cloudfront, distribution_id: str, key: str) -> str:
+    """Have CloudFront drop its cached copy of ``key`` (one path, so it counts
+    once against the 1,000 free invalidation paths a month). The next request
+    for it reads the new archive from the bucket. Returns the invalidation's id;
+    it completes within a few minutes."""
+    r = cloudfront.create_invalidation(
+        DistributionId=distribution_id,
+        InvalidationBatch={
+            "Paths": {"Quantity": 1, "Items": [f"/{key}"]},
+            "CallerReference": f"build_tiles-{time.time_ns()}",
+        })
+    return r["Invalidation"]["Id"]
+
+
 # ----------------------------------------------------------------------- main
 
 def _bbox(s: str) -> tuple[float, float, float, float]:
@@ -438,13 +459,33 @@ def _bbox(s: str) -> tuple[float, float, float, float]:
     return vals
 
 
+def refresh_cdn(session, key: str) -> bool:
+    """Invalidate CloudFront's copy of the uploaded archive. False if that
+    failed: the map keeps the old tiles until the edge's copy expires."""
+    distribution = os.getenv("TILES_DISTRIBUTION_ID")
+    if not distribution:
+        log.warning("TILES_DISTRIBUTION_ID isn't set, so CloudFront keeps serving the old "
+                    "tiles for up to a day (`uv run python rocktalk/pull_env.py pull` gets it)")
+        return True
+    try:
+        inv = invalidate_cdn(session.client("cloudfront"), distribution, key)
+    except (BotoCoreError, ClientError) as e:
+        log.error("couldn't invalidate CloudFront's copy (%s). Run: aws cloudfront "
+                  "create-invalidation --distribution-id %s --paths /%s", e, distribution, key)
+        return False
+    log.info("invalidated /%s in CloudFront (%s): the map gets the new tiles within minutes",
+             key, inv)
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", type=Path, default=Path("features.pmtiles"),
                     help="the archive to write (default ./features.pmtiles)")
     ap.add_argument("--upload", action="store_true",
                     help=f"upload it to s3://$BUCKET_NAME/{TILES_KEY} (served while no data "
-                         "release is current), or to --tiles-key")
+                         "release is current), or to --tiles-key, and invalidate CloudFront's "
+                         "copy ($TILES_DISTRIBUTION_ID)")
     ap.add_argument("--tiles-key", default=TILES_KEY, help="the S3 key --upload writes")
     ap.add_argument("--allow-failures", action="store_true",
                     help="upload even if some datasets couldn't be read (they're left out)")
@@ -473,8 +514,8 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("tippecanoe isn't on PATH: apt install tippecanoe, "
                          "or build it from github.com/felt/tippecanoe")
     profile = os.getenv("AWS_PROFILE") or None
-    s3 = (boto3.Session(profile_name=profile) if profile else boto3.Session()).client(
-        "s3", config=BotoConfig(max_pool_connections=4 * max(1, args.jobs)))
+    session = boto3.Session(profile_name=profile) if profile else boto3.Session()
+    s3 = session.client("s3", config=BotoConfig(max_pool_connections=4 * max(1, args.jobs)))
     engine = create_engine(connection)
     if args.schema:
         use_schema(engine, args.schema)
@@ -550,12 +591,15 @@ def main(argv: list[str] | None = None) -> int:
     for r in failed:
         log.error("left out %s (%s): %s", r.dataset.id, r.dataset.title, r.error)
 
+    cdn_failed = False
     if args.upload and failed and not args.allow_failures:
         log.error("not uploading: %d datasets failed (--allow-failures to upload anyway)", len(failed))
     elif args.upload:
         s3.upload_file(str(args.out), bucket, args.tiles_key,
-                       ExtraArgs={"ContentType": "application/vnd.pmtiles"})
+                       ExtraArgs={"ContentType": "application/vnd.pmtiles",
+                                  "CacheControl": CACHE_CONTROL})
         log.info("uploaded s3://%s/%s (%.0f s)", bucket, args.tiles_key, time.monotonic() - t_tiles)
+        cdn_failed = not refresh_cdn(session, args.tiles_key)
 
     if not args.keep:
         geology.unlink(missing_ok=True)
@@ -563,7 +607,7 @@ def main(argv: list[str] | None = None) -> int:
         shutil.rmtree(workdir / "tmp", ignore_errors=True)
         if not args.workdir:  # a temp dir, with the parquets unless --cache-dir
             shutil.rmtree(workdir, ignore_errors=True)
-    return 1 if failed else 0
+    return 1 if failed or cdn_failed else 0
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "RockTalk",
-    "description": "Geologic map data from the USGS National Geologic Map Database and state\ngeological surveys: what the maps in a bounding box hold, the features at a\npoint, and full-text search over map unit descriptions.\n\nCoordinates are EPSG:4326 longitude/latitude in degrees, and geometries are\nGeoJSON.\n\nEvery endpoint except `/api/healthz` and `/api/readyz` needs credentials:\neither a login token, as `Authorization: Bearer <access token>` from\nRockTalk's login, or an API key in the `X-API-Key` header. A user's first\nrequest with a token creates their account; `/api/me` says who the\ncredentials belong to.\n\n`/report` answers inline. A report you want to keep, or one too big to wait\nfor, goes to `POST /reports`: poll `GET /reports/{id}` until it's done, then\ndownload the result from its `download_url`, a short-lived link that needs no\ncredentials.\n\nThe polygons themselves are served as vector tiles: a PMTiles archive at\n`/tiles/features.pmtiles`, read with HTTP range requests (and the same\ncredentials). Its `geology` layer has every polygon with `dataset_id`, `unit_code`,\n`classification`, `geomaterial_key` (GeMS GeoMaterial hierarchy key),\n`age_min_ma` and `age_max_ma`; its `datasets` layer has each map's outline.\nWhere the tiles need a login, call `POST /api/session/tiles` first: it sets\nthe signed cookies the range requests need.\n\nAnswers come from a published release of the data, which changes only when a\nnew one is published. Every JSON response names the release that answered\nin its `release` field, the tiles carry it in the `X-Data-Release` header,\nand `/release` describes it.\n",
+    "description": "Geologic map data from the USGS National Geologic Map Database and state\ngeological surveys: what the maps in a bounding box hold, the features at a\npoint, and full-text search over map unit descriptions.\n\nCoordinates are EPSG:4326 longitude/latitude in degrees, and geometries are\nGeoJSON.\n\nEvery endpoint except `/api/healthz` and `/api/readyz` needs credentials:\neither a login token, as `Authorization: Bearer <access token>` from\nRockTalk's login, or an API key in the `X-API-Key` header. A user's first\nrequest with a token creates their account; `/api/me` says who the\ncredentials belong to.\n\n`/report` answers inline. A report you want to keep, or one too big to wait\nfor, goes to `POST /reports`: poll `GET /reports/{id}` until it's done, then\ndownload the result from its `download_url`, a short-lived link that needs no\ncredentials.\n\nThe polygons themselves are served as vector tiles: a PMTiles archive at\n`/tiles/<release>/features.pmtiles` (`GET /api/release` gives the current\nrelease's as `tiles_url`), read with HTTP range requests and no credentials.\nIts `geology` layer has every polygon with `dataset_id`, `unit_code`,\n`classification`, `geomaterial_key` (GeMS GeoMaterial hierarchy key),\n`age_min_ma` and `age_max_ma`; its `datasets` layer has each map's outline.\nWhere the tiles need a login, call `POST /api/session/tiles` first: it sets\nthe signed cookies the range requests need.\n\nAnswers come from a published release of the data, which changes only when a\nnew one is published. Every JSON response names the release that answered\nin its `release` field, the tiles have it in their path, and `/release`\ndescribes it.\n",
     "version": "0.1.0"
   },
   "paths": {
@@ -928,7 +928,7 @@
           "tiles"
         ],
         "summary": "Cookies for the map tiles",
-        "description": "Where the map tiles need a login, CloudFront answers 403 to any tile\nrequest without three signed cookies: `CloudFront-Policy`,\n`CloudFront-Signature` and `CloudFront-Key-Pair-Id`. This sets them, for\npath `/tiles/` on this domain, so a browser sends them with the map's\nrange requests by itself. Other clients can send the `cookies` from the\nresponse in a `Cookie` header.\n\nThe cookies can't be revoked: they work until `expires_at`, a few hours\naway. Call again before then.\n\nA 204 means the tiles need no cookies here: they are public, or the API\nserves them with your key.",
+        "description": "Where the map tiles need a login, CloudFront answers 403 to any tile\nrequest without three signed cookies: `CloudFront-Policy`,\n`CloudFront-Signature` and `CloudFront-Key-Pair-Id`. This sets them, for\npath `/tiles/` on this domain, so a browser sends them with the map's\nrange requests by itself. Other clients can send the `cookies` from the\nresponse in a `Cookie` header.\n\nThe cookies can't be revoked: they work until `expires_at`, a few hours\naway. Call again before then.\n\nA 204 means the tiles need no cookies here: they are public, which is\nthe default.",
         "operationId": "tile_session",
         "responses": {
           "200": {
@@ -981,7 +981,7 @@
           "release"
         ],
         "summary": "The data release being served",
-        "description": "Every data endpoint answers from one published snapshot of the data,\na release, and says which in its `release` field. The pipeline's work\nreaches the API only when a new release is published.",
+        "description": "Every data endpoint answers from one published snapshot of the data,\na release, and says which in its `release` field. The pipeline's work\nreaches the API only when a new release is published.\n\nThe map's tiles for the release are at `tiles_url`. Each release has its\nown, so a map should read this first, and again to pick up a new release.",
         "operationId": "data_release",
         "responses": {
           "200": {
@@ -1417,6 +1417,14 @@
             ],
             "title": "Features",
             "description": "Polygons and other features in the release"
+          },
+          "tiles_url": {
+            "type": "string",
+            "title": "Tiles Url",
+            "description": "The release's map tiles: a PMTiles archive on this site, read with HTTP range requests and no credentials. Its path never changes, so it can be cached for as long as the release is served.",
+            "examples": [
+              "/tiles/20261122-153000/features.pmtiles"
+            ]
           }
         },
         "type": "object",
@@ -1426,7 +1434,8 @@
           "current_since",
           "datasets",
           "map_units",
-          "features"
+          "features",
+          "tiles_url"
         ],
         "title": "DataRelease",
         "description": "The published snapshot of the data that the API serves. It changes\nonly when a new release is published or an old one is restored, never\nwhile the pipeline works."
