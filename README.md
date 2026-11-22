@@ -208,7 +208,8 @@ backend with `--llm-backend`:
 | `GET /coverage` | Unit-code join coverage per dataset. Served only with `ENABLE_COVERAGE_ENDPOINT=1` |
 | `GET /map` | MapLibre page: draw a box, see the report |
 | `GET /tiles/features.pmtiles` | The map's vector tiles, answered as HTTP range requests (built by `build_tiles.py`) |
-| `GET /healthz`, `/docs`, `/redoc`, `/openapi.json` | Health check and the OpenAPI spec |
+| `GET /healthz`, `/readyz` | Liveness (the process is up), and readiness (Postgres and S3 answer; 503 if not). Route 53 watches `/readyz` and emails when it fails |
+| `GET /docs`, `/redoc`, `/openapi.json` | The OpenAPI spec |
 
 Data endpoints need a key in the `X-API-Key` header. To run the API locally:
 
