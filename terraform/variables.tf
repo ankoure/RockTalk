@@ -84,8 +84,15 @@ variable "db_user" {
 }
 
 variable "instance_type" {
-  type    = string
-  default = "t4g.medium" # 4 GB: a cap-sized /report peaked the API container at 1.6 GB
+  type        = string
+  default     = "t4g.small"
+  description = <<-EOT
+    2 GB. It has the same CPU as a t4g.medium (2 vCPU at a 20% baseline, 24 credits an
+    hour), and the box averages 1% CPU, so only memory differs. With DuckDB at 512MB the
+    API peaked at 0.76 GB on the interactive endpoints and 1.25 GB on a 975 km²
+    /report?geometry=true (docs/deploy.md, Measured, #193). Changing it stops and starts
+    the box in place.
+  EOT
 }
 
 variable "root_volume_gb" {
@@ -106,7 +113,13 @@ variable "compose_version" {
 
 variable "duckdb_memory_limit" {
   type    = string
-  default = "1GB" # compose.yaml caps the API container at 3g
+  default = "512MB" # compose.yaml caps the API container at 1536m
+}
+
+variable "report_max_area_km2" {
+  type        = string
+  default     = "500"
+  description = "Largest bbox /report?geometry=true accepts (REPORT_MAX_AREA_KM2; the API's own default is 1000). 500 km² peaked the API at about 0.9 GB, which leaves room on a t4g.small; 1,000 km² peaked at 1.25 GB."
 }
 
 variable "tiles_require_login" {
@@ -118,7 +131,7 @@ variable "tiles_require_login" {
 variable "extra_api_env" {
   type        = map(string)
   default     = {}
-  description = "More settings for the API's .env, e.g. { REPORT_MAX_AREA_KM2 = \"500\" }. Applied on the next deploy."
+  description = "More settings for the API's .env, e.g. { REPORT_SUMMARY_MAX_AREA_KM2 = \"100000\" }. Applied on the next deploy."
 }
 
 variable "cost_alert_email" {
