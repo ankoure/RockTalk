@@ -18,6 +18,7 @@ outside the spec, while clients move over.
 | Feature parquets | The S3 bucket, us-east-1. The API reads it with the instance's IAM role |
 | Data releases | What the API serves: a `release_<id>` schema, parquet copies under `features/published/`, and `tiles/<id>/features.pmtiles`, made by `rocktalk/publish_release.py` on the batch runner (see [Data releases](#data-releases)) |
 | Map tiles | Each release's own archive, built by `rocktalk/build_tiles.py` (see [Map tiles](#map-tiles)) |
+| Report jobs | `POST /api/reports` records a job in the `report` table and queues it for the Lambda worker, which writes its result to `reports/` in the bucket (see [Report jobs](#report-jobs) and [Report worker](#report-worker)) |
 | Batch runner | `terraform/batch_runner.tf`: a launch template for an instance in us-east-1, launched for corpus-wide pipeline passes and terminated once idle; `rocktalk/batch_run.py` runs jobs on it (see [Batch runner](#batch-runner)) |
 | Uptime alerts | `terraform/monitoring.tf`: a Route 53 health check on `/readyz` and an alarm that emails through SNS when it fails (see [Monitoring](#monitoring)) |
 | Cost alerts | `terraform/cost_monitoring.tf`: a monthly budget and anomaly detection on spend tagged `project=rocktalk`, emailed through SNS; `rocktalk/cost_report.py` to look (see [Costs](#costs)) |
@@ -55,6 +56,11 @@ The API reads the same `.env` as the scripts (`.env.example`), plus these:
 | `DUCKDB_MEMORY_LIMIT` | 80% of RAM | Terraform sets `512MB` (`duckdb_memory_limit`) |
 | `REPORT_MAX_AREA_KM2` | `1000` | Largest bbox `/report?geometry=true` accepts. `0` turns the cap off. Terraform sets `500` (`report_max_area_km2`) to fit the 2 GB box |
 | `REPORT_SUMMARY_MAX_AREA_KM2` | `250000` | Largest bbox `/report` accepts without geometry (counts and unit codes only). `0` turns the cap off |
+| `REPORT_QUEUE_URL` | (unset) | The report queue `POST /api/reports` sends jobs to; Terraform sets it (`report_worker.tf`). Unset: `POST /api/reports` answers 503. See [Report jobs](#report-jobs) |
+| `REPORT_REUSE_HOURS` | `24` | How long a done report that names no data release is handed to an identical new one instead of running it again. One that names a release is reused at any age. `0` turns the first kind off |
+| `REPORT_URL_EXPIRES_S` | `900` | Lifetime of a done report's presigned download link |
+| `REPORT_JOB_GIVE_UP_S` | `3600` | A job still queued or running this long after it was submitted is shown as failed: the worker was killed every time it tried |
+| `REPORT_JOB_MAX_AREA_KM2`, `REPORT_JOB_SUMMARY_MAX_AREA_KM2` | `10000`, `0` | The largest boxes a report job takes, with and without geometry; `0` is no cap. The worker enforces them, and the API turns away the same boxes with a 400. Keep them the same in both (`extra_report_worker_env`, `extra_api_env`) |
 | `DATA_RELEASE` | (unset) | Which [data release](#data-releases) to serve. Unset serves the current one; `live` serves the pipeline's own tables, to look at unpublished work in development; a release id serves that release |
 | `RELEASE_TTL_S` | `30` | How long the API keeps its answer to "which release is current". A switch reaches every request within this many seconds |
 | `TILES_KEY` | `tiles/features.pmtiles` | The PMTiles archive `/tiles/features.pmtiles` serves while no release is current. After that, the current release's archive is served |
@@ -121,10 +127,12 @@ SQL
 ```
 
 The role is read-only (`default_transaction_read_only`, SELECT grants), with
-one exception: it may insert a new user's `app_user` row (migration 022),
-in a transaction it opens as READ WRITE for that. It cancels any query that
-runs past 30 s, and it can read tables that later migrations create,
-whether `postgres` or `rocktalk_pipeline` runs them.
+two exceptions: it may insert a new user's `app_user` row (migration 022),
+and it inserts and updates `report` rows for report jobs (migration 024), in
+transactions it opens as READ WRITE for that. The report worker on Lambda
+connects as this role too. It cancels any query that runs past 30 s, and it
+can read tables that later migrations create, whether `postgres` or
+`rocktalk_pipeline` runs them.
 The password goes to psql as a variable and is never printed.
 
 **`rocktalk_pipeline`**, for the scripts, batch runner jobs and agent
@@ -181,7 +189,7 @@ the API turns it down, and keeps it in that browser.
 ## Day to day
 
 - **Deploying:** merge to `main`. The workflow runs when something in the image or the deploy files changes (see its `paths`). To deploy by hand, run `gh workflow run deploy-api.yml`.
-- **Shell on the box:** `aws ssm start-session --target "$(terraform -chdir=terraform output -raw instance_id)"`. This needs the Session Manager plugin for the AWS CLI. For logs: `cd /opt/rocktalk && sudo docker compose logs -f api`.
+- **Shell on the box:** `aws ssm start-session --target "$(terraform -chdir=terraform output -raw instance_id)"`. This needs the Session Manager plugin for the AWS CLI. For logs: `cd /opt/rocktalk && sudo docker compose logs -f api` (or `worker`).
 - **Rolling back:** revert on `main`, or redeploy an older image from a session. ECR keeps the 20 newest:
   ```sh
   sudo bash /opt/rocktalk/deploy/deploy.sh us-east-1 /rocktalk-api <ecr_repository_url>:<short sha>
@@ -705,6 +713,83 @@ The health check costs $1.00 a month for HTTPS. The basic check is one of the
 $0.10 a month, or nothing within CloudWatch's 10 free alarms, which the whole
 account shares.
 
+## Report jobs
+
+`POST /api/reports` takes `/report`'s parameters as JSON and runs the same
+report as a job (#185): for a box too big to wait for, or a report to keep.
+
+```sh
+curl -s -H "X-API-Key: $KEY" -H 'Content-Type: application/json' \
+  -d '{"minx": -114.05, "miny": 37.0, "maxx": -109.04, "maxy": 42.0}' \
+  https://rocktalk.gtfscast.com/api/reports                 # 202 {"id": ..., "status": "queued", ...}
+curl -s -H "X-API-Key: $KEY" https://rocktalk.gtfscast.com/api/reports/<id>    # poll until done or failed
+curl -s --compressed -o utah.json '<download_url>'          # presigned; no key
+```
+
+`GET /api/reports` lists your reports, newest first. A report belongs to the
+user, for a login token or an API key a user owns, and otherwise to the API
+key. Anyone else gets a 404 for it.
+
+How a job runs:
+1. `POST /api/reports` writes a `report` row (migration 024,
+   `rocktalk/api/report_store.py`) with the [data release](#data-releases)
+   being served, and sends the job to the report queue (`REPORT_QUEUE_URL`).
+2. The [report worker](#report-worker) on Lambda runs it on that release,
+   whatever is current by then. It writes the JSON, gzipped, to
+   `s3://$BUCKET_NAME/reports/<id>/result.json.gz`.
+3. The worker marks the row running, then done or failed, with files read,
+   features counted and peak memory. A job SQS will retry goes back to
+   `queued`, with the error.
+4. `GET /api/reports/{id}` reads the row, and signs a download link once
+   it's done.
+
+- **Identical reports:** resubmitting a report you have queued or running
+  returns that job. A done report, from anyone, is reused: the new row points
+  at the same file. One that names a data release is reused at any age,
+  since a release never changes. One run on the pipeline's tables, before any
+  release is published, is reused for `REPORT_REUSE_HOURS` (24). A failed
+  report runs again.
+- **Jobs that never finish:** SQS retries a job that failed unexpectedly, then
+  dead-letters it. A job the worker was killed on every time stays queued or
+  running in its row. After `REPORT_JOB_GIVE_UP_S` (1 h), reading it marks it
+  failed.
+- **If the queue can't be reached,** `POST` marks the new row failed and
+  answers 503, so submitting again tries again. Without `REPORT_QUEUE_URL`
+  (development), `POST` answers 503 and writes nothing.
+- **Area caps** are the worker's (`REPORT_JOB_MAX_AREA_KM2`, 10,000 km² with
+  geometry; `REPORT_JOB_SUMMARY_MAX_AREA_KM2`, none without). The API checks
+  them too, so a box over them is a 400, not a failed job.
+- **Results are kept.** There is no lifecycle rule on `reports/` (the bucket
+  had none on 2026-11-22). A report is something its owner downloads again,
+  and a summary is a few KB gzipped. Results with geometry are bigger: the
+  914 km² Boston box is 71 MB of JSON. Revisit with quotas (#189) and exports
+  (#187). The bucket isn't in Terraform, and `aws s3api
+  put-bucket-lifecycle-configuration` replaces a bucket's whole lifecycle
+  configuration, so add any rule there with care.
+- **Download links** are presigned with the instance role and last
+  `REPORT_URL_EXPIRES_S` (15 min), or less if the role's credentials expire
+  first. `GET /api/reports/{id}` signs a fresh one each time. The file is
+  served with `Content-Encoding: gzip`: browsers and HTTP libraries unpack
+  it, and `curl` needs `--compressed`.
+- **Permissions:** the instance role reads `reports/*` (`ReportResults` in
+  `terraform/iam.tf`), to sign the links, and sends to the queue
+  (`QueueReportJobs`). `rocktalk_api`, which the API and the worker both use,
+  inserts and updates `report` (migration 024).
+- **`/report` itself** still answers inline, up to its area caps.
+  `rocktalk/bench_report.py` times it against the number of candidate
+  parquets (numbers under [Measured](#measured)), for when it should send
+  big boxes to jobs instead.
+
+To turn it on for the first time, after the [report worker](#report-worker)
+exists:
+1. Apply `rocktalk/migrations/024_report.sql` as `rocktalk_pipeline`. It also
+   grants `rocktalk_api` its writes. The worker updates rows here, so apply it
+   before the worker image with this code is deployed.
+2. Run `terraform -chdir=terraform apply -var aws_profile=admin`. It adds
+   `ReportResults` and `QueueReportJobs` to the instance role, and
+   `REPORT_QUEUE_URL` to the API's settings.
+3. Deploy, which writes the new setting into the box's `.env`.
+
 ## Costs
 
 Everything Terraform makes carries the tag `project=rocktalk` (its
@@ -910,8 +995,11 @@ as `GET /report` (`rocktalk/api/bbox_report.py`). It writes two objects:
 - `s3://$BUCKET_NAME/reports/<id>/result.json.gz`: the document `/report` would return, gzipped;
 - `reports/<id>/status.json`: `running`, then `done` or `failed`, with timings, the error, what the report read (files, datasets, features, peak memory) and which worker ran it.
 
-The API doesn't submit jobs yet; that, and the `report` table, are #185.
-Until then, `rocktalk/report_jobs.py` submits them:
+`POST /api/reports` submits them, with a `report` row the worker keeps up to
+date (see [Report jobs](#report-jobs)). Each message names the data release
+to read (`release`), and the worker puts that release's schema first in the
+search_path, as the API does. `rocktalk/report_jobs.py` puts jobs on the queue
+directly, with no row, for testing:
 
 ```sh
 uv run python rocktalk/report_jobs.py submit --bbox -73.5,41.2,-69.9,42.9   # waits, prints the status
@@ -921,7 +1009,9 @@ uv run python rocktalk/report_jobs.py compare     # the fixed test boxes, as job
 ```
 
 `compare` runs each test box both as a job and through the deployed API's
-`/report`, then checks the two documents are the same. The test boxes are
+`/report`, on the release `/report` answered from, then checks the two
+documents are the same. `submit --release <id>` reads a release; without it, a
+job reads the pipeline's tables. The test boxes are
 small, small with geometry, county (1° over Phoenix) and state
 (Massachusetts). It deletes its jobs' objects afterwards.
 
@@ -930,7 +1020,7 @@ How it's put together (`terraform/report_worker.tf`, `Dockerfile.worker`,
 
 - **Image:** a container image, arm64, from AWS's Lambda Python 3.13 base. DuckDB and its spatial, httpfs and aws extensions are over the 250 MB limit for zip packages. The image installs only `pyproject.toml`'s `worker` dependency group. The extensions are installed at build time into `/opt/duckdb/extensions`, and DuckDB's home and spill directories are under `/tmp`, the only writable path on Lambda. Autoinstall is off, so a missing extension fails at once.
 - **Network:** two private subnets of its own in the default VPC (172.31.112.0/24 and 172.31.113.0/24). Their route table sends Crunchy Bridge's 172.18.0.0/20 over the peering `pcx-098af527123f52318` (#196) and S3 through a gateway endpoint, and has no internet route. So the function reaches Postgres and the bucket and nothing else, and needs no NAT. The default subnets' routes are unchanged. The Docker network clash that keeps the API box off the peering (#196) doesn't affect Lambda.
-- **Database:** the read-only `rocktalk_api` role, through Crunchy's internal host: `i.` in place of `p.`. It resolves only inside the VPC (to 172.18.0.4), and the Crunchy firewall already allows 172.31.0.0/16. The connection string is in the function's environment, encrypted at rest with the `aws/lambda` key. Reading it from Parameter Store would need an SSM interface endpoint (about $7.30 a month per subnet).
+- **Database:** the `rocktalk_api` role, read-only except for updating `report` rows, through Crunchy's internal host: `i.` in place of `p.`. It resolves only inside the VPC (to 172.18.0.4), and the Crunchy firewall already allows 172.31.0.0/16. The connection string is in the function's environment, encrypted at rest with the `aws/lambda` key. Reading it from Parameter Store would need an SSM interface endpoint (about $7.30 a month per subnet).
 - **S3:** the function's role reads `features/*` and reads and writes `reports/*`, nothing else. Its credentials are the ones Lambda puts in the environment, which `configure_s3`'s `credential_chain` picks up; each status records which provider was used.
 - **Queue:** batch size 1. A job that fails twice goes to `rocktalk-report-jobs-dlq` (`report_worker_max_attempts`), and the retry comes after the visibility timeout, the function's timeout plus 60 s. Bad parameters aren't retried, and neither is a job that runs out of time: the worker stops DuckDB 20 s before Lambda's limit and marks the job failed. Delivery is at least once, so a job can run twice; the second run writes the same result over the first.
 - **Concurrency:** reserved concurrency and the queue's maximum concurrency are both `report_worker_concurrency` (2). That caps cost and Postgres connections, and keeps SQS from being throttled: a throttled receive counts toward the dead-letter queue. So don't invoke the function directly while jobs are running.
@@ -1014,6 +1104,25 @@ S3 over a home connection, before and after `sort_feature_parquets.py`:
 Cold times are mostly S3 reads over the home link; on the box they're
 in-region. The deployed API (before #101) answered the Boston box in 2.8 s
 on the sorted files, against 6.0 s before, since its reads got smaller too.
+
+`/report` time against the number of candidate parquets (#185), measured on
+2026-11-22 against the deployed API with `rocktalk/bench_report.py` (55
+boxes from 0.05° to 5°, centred on ingested datasets, one request each, in
+order of size; 1,518 ingested datasets):
+
+| Candidate parquets | Boxes | Median | p90 | Max |
+|---|---|---|---|---|
+| 3–10 | 26 | 0.6 s | 1.0 s | 1.1 s |
+| 12–28 | 14 | 2.1 s | 3.4 s | 3.7 s |
+| 35–50 | 3 | 3.7 s | 5.0 s | 5.0 s |
+| 51–75 | 7 | 7.0 s | 8.6 s | 9.7 s |
+| 81–162 | 5 | 10.2 s | 11.7 s | 16.0 s |
+
+Time grows with the count, at about 0.1 s per parquet, while area alone
+says little: a 165,000 km² box over 162 parquets took 7.4 s, and one over
+143 took 16 s. So a limit on what `/report` answers inline should count
+parquets, not area: 75 would keep p90 under 10 s. `/report` doesn't enforce
+one yet, because the web app has no job flow to send big boxes to (#191).
 
 `/units`'s query on its own, in Postgres, is what #11's acceptance (p95 under
 500 ms on the full corpus) is about. `uv run python
@@ -1109,6 +1218,7 @@ the first-time setup, from the jobs' statuses and the function's `REPORT` log li
 - **Per-user usage.** The access log doesn't record which user or key made a request, and there are no quotas (#189).
 - **Rate limiting.** Stock Caddy has none (it needs the `caddy-ratelimit` plugin and a custom build), so the bbox cap is the only guard on load.
 - **Faster builds.** The arm64 image builds under QEMU on an x86 runner, as rail-archiver's does; an arm64 runner would be faster.
-- **Report job alerts.** Nothing alerts when a report job lands in the dead-letter queue (#194).
+- **Report job alerts.** Nothing alerts when a report job lands in the dead-letter queue (#194). The API shows such a job as failed after `REPORT_JOB_GIVE_UP_S`.
+- **Report jobs from the web app.** Neither the web app nor the `/map` page submits or lists report jobs yet; downloading a result in a browser needs CORS on the bucket for the presigned link (#191).
 - **Publishing is manual.** Nothing publishes a [data release](#data-releases) after an ingest batch or a harmonize run; run `publish_release.py publish` on the batch runner by hand.
 - **CDN invalidation.** `switch` doesn't invalidate CloudFront yet (#183). Each release's tiles have their own key, so tiles requested by release need no invalidation; only a fixed URL such as `/tiles/features.pmtiles` would.

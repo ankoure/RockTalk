@@ -196,6 +196,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Your report jobs
+         * @description The reports you have submitted, newest first, with download links
+         *     for the done ones.
+         */
+        get: operations["list_reports"];
+        put?: never;
+        /**
+         * Submit a report job
+         * @description Queue what `GET /report` would answer for these parameters, on the
+         *     data release being served now. Use it for boxes `/report` won't
+         *     answer inline, or to keep the result.
+         *
+         *     Poll `GET /reports/{id}` (the `Location` header) until `status` is
+         *     `done` or `failed`; a done report has a `download_url`. Submitting a
+         *     report you already have queued or running returns that job, and an
+         *     identical one already done is reused instead of run again; both
+         *     answer 200.
+         */
+        post: operations["submit_report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/{report_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A report job's status
+         * @description Its status, timings and any error, and once it's done, a presigned
+         *     link to download the result. The link expires within minutes; ask
+         *     again for a new one.
+         */
+        get: operations["get_report"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/healthz": {
         parameters: {
             query?: never;
@@ -642,6 +697,124 @@ export interface components {
                 [key: string]: unknown;
             };
             geometry: components["schemas"]["Geometry"] | null;
+        };
+        /**
+         * ReportJob
+         * @description A report job and, once it's done, where to download its result.
+         */
+        ReportJob: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "report";
+            /**
+             * Status
+             * @description `queued`, then `running`, then `done` or `failed`. Poll until it is one of the last two.
+             * @enum {string}
+             */
+            status: "queued" | "running" | "done" | "failed";
+            params: components["schemas"]["ReportRequest"];
+            /**
+             * Release
+             * @description The data release the report reads: the one being served when it was submitted, which its result names too. Null before any release has been published.
+             */
+            release: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Started At */
+            started_at: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Queue Seconds
+             * @description From submitted to started
+             */
+            queue_seconds: number | null;
+            /**
+             * Run Seconds
+             * @description From started to finished
+             */
+            run_seconds: number | null;
+            /**
+             * Attempts
+             * @description Times the worker has started it
+             */
+            attempts: number;
+            /**
+             * Error
+             * @description Why it failed
+             */
+            error: string | null;
+            /**
+             * Result Bytes
+             * @description Size of the gzipped result file
+             */
+            result_bytes: number | null;
+            /**
+             * Download Url
+             * @description Only when `done`: a presigned link to the result, the JSON `GET /report` returns for these parameters, served gzipped (`Content-Encoding: gzip`). It needs no API key and expires at `download_expires_at`; ask for the report again for a fresh one.
+             */
+            download_url: string | null;
+            /** Download Expires At */
+            download_expires_at: string | null;
+        };
+        /** ReportJobList */
+        ReportJobList: {
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /**
+             * Reports
+             * @description Newest first
+             */
+            reports: components["schemas"]["ReportJob"][];
+        };
+        /**
+         * ReportRequest
+         * @description What to report on: the parameters of `GET /report`.
+         */
+        ReportRequest: {
+            /**
+             * Minx
+             * @description West edge
+             */
+            minx: number;
+            /**
+             * Miny
+             * @description South edge
+             */
+            miny: number;
+            /**
+             * Maxx
+             * @description East edge; greater than minx
+             */
+            maxx: number;
+            /**
+             * Maxy
+             * @description North edge; greater than miny
+             */
+            maxy: number;
+            /**
+             * Classification
+             * @description Only datasets mapped as this kind of geology
+             */
+            classification?: ("surficial" | "bedrock" | "mixed" | "other") | null;
+            /**
+             * Geometry
+             * @description Also return every feature in the box with its GeoJSON geometry. An area cap applies (10,000 km² by default).
+             * @default false
+             */
+            geometry: boolean;
         };
         /**
          * ReportUnit
@@ -1400,6 +1573,184 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    list_reports: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportJobList"];
+                };
+            };
+            /** @description Missing credentials, an invalid or expired login token, or an invalid or revoked API key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    submit_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportRequest"];
+            };
+        };
+        responses: {
+            /** @description An identical report is already queued, running or done: that one */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportJob"];
+                };
+            };
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportJob"];
+                };
+            };
+            /** @description Invalid bounding box, or one larger than a report job accepts */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing credentials, an invalid or expired login token, or an invalid or revoked API key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Report jobs aren't set up on this server, or the job couldn't be queued */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    get_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The `id` from `POST /reports` */
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportJob"];
+                };
+            };
+            /** @description Missing credentials, an invalid or expired login token, or an invalid or revoked API key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description No such report, or someone else's */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
             /** @description The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work. */
