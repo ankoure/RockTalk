@@ -39,9 +39,12 @@ CREATE TABLE publisher_terms (
     checked_on DATE,                         -- when
     summary TEXT NOT NULL,                   -- what they say, quoted or paraphrased
     -- For publishers with restricted datasets: ask for permission, keep the
-    -- source out of paid features, or drop it. 'pending' until decided.
+    -- source out of paid features, drop it, or 'permitted' (its terms allow
+    -- RockTalk's use, or the publisher granted it; decision_note says which).
+    -- 'pending' until decided.
     decision VARCHAR(16) NOT NULL DEFAULT 'none'
-        CHECK (decision IN ('none', 'pending', 'ask_permission', 'exclude_paid', 'drop')),
+        CHECK (decision IN ('none', 'pending', 'ask_permission', 'permitted',
+                            'exclude_paid', 'drop')),
     decision_note TEXT,
     loaded_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
