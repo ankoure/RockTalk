@@ -16,8 +16,10 @@ Flow:
 
 GET /features/at?lon=&lat=&dataset_id=&tolerance=
     -> the features under a clicked point, with attrs and their map unit
-GET /tiles/features.pmtiles (Range requests) -> the map's vector tiles,
-    proxied from the bucket (rocktalk/api/tiles.py). Not in the OpenAPI spec.
+GET /tiles/features.pmtiles (Range requests) -> the map's vector tiles from
+    a local archive or the bucket, for development (rocktalk/api/tiles.py).
+    In production CloudFront serves /tiles/* from the bucket and never asks
+    the API. Not in the OpenAPI spec.
 
 GET /units?q=&bbox=|minx..maxy&geomaterial=&source=&min_confidence=&fuzzy=&synonyms=&limit=
     -> full-text search over map unit descriptions (issue #11)
@@ -28,8 +30,8 @@ GET /units/{id}/extent -> the bounding box of those polygons
 
 GET /map -> static MapLibre page: tiles, plus /report, /units and /features/at.
 
-Auth: every endpoint except /healthz and /map (and the /docs pages) needs an
-API key in the X-API-Key header (rocktalk/api/auth.py; keys from
+Auth: every endpoint except /healthz, /map and the tiles (and the /docs
+pages) needs an API key in the X-API-Key header (rocktalk/api/auth.py; keys from
 rocktalk/api_keys.py). Data endpoints go on the `api` router, which requires
 one; the app refuses to start if any other route lacks it.
 
@@ -202,8 +204,8 @@ GeoJSON. Every endpoint except `/healthz` needs an API key in the
 `X-API-Key` header.
 
 The polygons themselves are served as vector tiles: a PMTiles archive at
-`/tiles/features.pmtiles`, read with HTTP range requests (and the same API
-key). Its `geology` layer has every polygon with `dataset_id`, `unit_code`,
+`/tiles/features.pmtiles`, read with HTTP range requests and no API key. Its
+`geology` layer has every polygon with `dataset_id`, `unit_code`,
 `classification`, `geomaterial_key` (GeMS GeoMaterial hierarchy key),
 `age_min_ma` and `age_max_ma`; its `datasets` layer has each map's outline.
 """
@@ -235,7 +237,7 @@ app.state.api_keys = ApiKeys(_lookup_key)
 
 # Every data endpoint goes on `api`, which requires an API key. Only these
 # paths may go without one; startup fails if any other route does.
-PUBLIC_PATHS = {"/healthz", "/map"}
+PUBLIC_PATHS = {"/healthz", "/map", "/tiles/features.pmtiles"}
 api = APIRouter(
     dependencies=[Security(require_api_key)],
     responses={401: {"model": Error, "description": "Missing, invalid or revoked API key"}},
@@ -694,8 +696,10 @@ def unit_extent(
             "feature_count": n, "bbox": bbox}
 
 
-# The map's vector tiles (rocktalk/api/tiles.py). Binary, so not in the spec.
-@api.get("/tiles/features.pmtiles", include_in_schema=False)
+# The map's vector tiles (rocktalk/api/tiles.py), for development: in
+# production CloudFront serves /tiles/* from the bucket. No API key, as there.
+# Binary, so not in the spec.
+@app.get("/tiles/features.pmtiles", include_in_schema=False)
 def map_tiles(range_header: str | None = Header(None, alias="Range")):
     try:
         start, end = parse_range(range_header)

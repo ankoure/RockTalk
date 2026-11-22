@@ -12,8 +12,8 @@ from shapely import wkt as shapely_wkt
 import build_tiles
 import feature_parquet
 from api.tiles import (
-    MAX_RANGE_BYTES, FileTiles, RangeNotSatisfiable, S3Tiles, TilesNotFound, parse_range,
-    response_headers,
+    CACHE_CONTROL, MAX_RANGE_BYTES, FileTiles, RangeNotSatisfiable, S3Tiles, TilesNotFound,
+    parse_range, response_headers,
 )
 
 
@@ -42,6 +42,7 @@ def test_file_tiles(tmp_path):
     assert (tail.end, len(tail.data)) == (99, 10)
     h = response_headers(c)
     assert h["Content-Range"] == "bytes 10-19/100" and h["ETag"].startswith('"')
+    assert h["Cache-Control"] == CACHE_CONTROL
     with pytest.raises(RangeNotSatisfiable) as e:
         FileTiles(p).read(100, 200)
     assert e.value.size == 100
@@ -88,6 +89,64 @@ def test_s3_tiles():
         S3Tiles(FakeS3(None), "b", "k").read(0, 1)
     with pytest.raises(TilesNotFound):   # no ListBucket: a missing key is a 403
         S3Tiles(DeniedS3(b""), "b", "k").read(0, 1)
+
+
+# ----------------------------------------------------------------- the CDN
+
+def test_cache_control_is_short_in_browsers_long_at_the_edge():
+    # Shared caches (CloudFront) may keep the archive; browsers revalidate soon,
+    # so a rebuild reaches an open map within minutes.
+    parts = dict(p.strip().partition("=")[::2] for p in CACHE_CONTROL.split(","))
+    assert "public" in parts and "private" not in parts
+    assert int(parts["max-age"]) <= 600 and int(parts["s-maxage"]) >= 3600
+
+
+class FakeCloudFront:
+    def __init__(self, error=None):
+        self.calls, self.error = [], error
+
+    def create_invalidation(self, DistributionId, InvalidationBatch):
+        if self.error:
+            raise self.error
+        self.calls.append((DistributionId, InvalidationBatch))
+        return {"Invalidation": {"Id": f"I{len(self.calls)}", "Status": "InProgress"}}
+
+
+class FakeSession:
+    def __init__(self, cloudfront):
+        self.cloudfront = cloudfront
+
+    def client(self, name):
+        assert name == "cloudfront"
+        return self.cloudfront
+
+
+def test_invalidate_cdn_drops_the_one_uploaded_path():
+    cf = FakeCloudFront()
+    assert build_tiles.invalidate_cdn(cf, "E123", "tiles/features.pmtiles") == "I1"
+    assert build_tiles.invalidate_cdn(cf, "E123", "tiles/features.pmtiles") == "I2"
+    (dist, batch), (_, batch2) = cf.calls
+    assert dist == "E123"
+    assert batch["Paths"] == {"Quantity": 1, "Items": ["/tiles/features.pmtiles"]}
+    # Each call is a new invalidation, not a replay of the last one.
+    assert batch["CallerReference"] != batch2["CallerReference"]
+
+
+def test_refresh_cdn(monkeypatch, caplog):
+    from botocore.exceptions import ClientError
+
+    monkeypatch.delenv("TILES_DISTRIBUTION_ID", raising=False)
+    cf = FakeCloudFront()
+    assert build_tiles.refresh_cdn(FakeSession(cf), "tiles/features.pmtiles")   # nothing to do
+    assert not cf.calls and "TILES_DISTRIBUTION_ID isn't set" in caplog.text
+
+    monkeypatch.setenv("TILES_DISTRIBUTION_ID", "E123")
+    assert build_tiles.refresh_cdn(FakeSession(cf), "tiles/features.pmtiles")
+    assert len(cf.calls) == 1
+
+    denied = FakeCloudFront(ClientError({"Error": {"Code": "AccessDenied"}}, "CreateInvalidation"))
+    assert not build_tiles.refresh_cdn(FakeSession(denied), "tiles/features.pmtiles")
+    assert "create-invalidation --distribution-id E123 --paths /tiles/features.pmtiles" in caplog.text
 
 
 # ------------------------------------------------------- scales and zooms

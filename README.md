@@ -152,7 +152,8 @@ uv run python rocktalk/build_tiles.py --upload
 
 `build_tiles.py` rebuilds the map's tiles from every ingested dataset and,
 with `--upload`, replaces `s3://$BUCKET_NAME/tiles/features.pmtiles`, which
-the API serves to the `/map` page. Nothing runs it automatically: run it
+CloudFront serves to the `/map` page, and invalidates CloudFront's cached copy
+(docs/deploy.md, "Map tiles"). Nothing runs it automatically: run it
 after an ingest batch or a `harmonize_units.py` run (the map's colours come
 from the harmonised units). Parquets come through the shared S3 cache
 (`rocktalk/s3_cache.py`), so a rebuild downloads only those whose ETag
@@ -207,7 +208,7 @@ backend with `--llm-backend`:
 | `GET /units/{id}/features` | One unit's polygons as GeoJSON |
 | `GET /coverage` | Unit-code join coverage per dataset. Served only with `ENABLE_COVERAGE_ENDPOINT=1` |
 | `GET /map` | MapLibre page: draw a box, see the report |
-| `GET /tiles/features.pmtiles` | The map's vector tiles, answered as HTTP range requests (built by `build_tiles.py`) |
+| `GET /tiles/features.pmtiles` | The map's vector tiles, answered as HTTP range requests, with no key (built by `build_tiles.py`). In production CloudFront serves them from S3; the API's route is for development |
 | `GET /healthz`, `/docs`, `/redoc`, `/openapi.json` | Health check and the OpenAPI spec |
 
 Data endpoints need a key in the `X-API-Key` header. To run the API locally:

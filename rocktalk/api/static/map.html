@@ -217,7 +217,8 @@
 
     // ------------------------------------------------------------ the tiles
     // Every polygon is drawn from one PMTiles archive (rocktalk/build_tiles.py),
-    // read with range requests through the API, which wants the key on each.
+    // read with range requests and no API key. In production CloudFront serves
+    // them from the bucket (terraform/cdn.tf); locally, the API's /tiles route.
     // Layer `geology`: dataset_id, unit_code, classification, geomaterial_key,
     // age_min_ma, age_max_ma, minzoom. Layer `datasets`: map outlines, only
     // below the zoom their polygons start at.
@@ -436,17 +437,16 @@
       applyStyle();
     }
 
-    // A PMTiles reader that sends the current key; replaced when it changes.
     async function initTiles() {
-      const archive = new pmtiles.PMTiles(new pmtiles.FetchSource(
-        TILES_URL, new Headers(apiKey ? { 'X-API-Key': apiKey } : {})));
+      const archive = new pmtiles.PMTiles(TILES_URL);
       protocol.add(archive);
       try {
         await archive.getHeader();
       } catch (e) {
         const msg = String((e && e.message) || e);
-        if (/\b401\b/.test(msg)) return askForKey('Enter the API key you were given.', initTiles);
-        if (/\b404\b/.test(msg)) return showIdle('The map tiles haven’t been built, or the API can’t read them (docs/deploy.md, Map tiles).');
+        // The bucket answers a missing archive with 403: CloudFront may read
+        // tiles/* but not list it.
+        if (/\b40[34]\b/.test(msg)) return showIdle('The map tiles haven’t been built, or can’t be read (docs/deploy.md, Map tiles).');
         return showIdle('Could not load the map tiles: ' + msg);
       }
       try { tilesInfo = JSON.parse((await archive.getMetadata()).description || 'null'); } catch (e) {}
@@ -476,7 +476,8 @@
     }
 
     // ------------------------------------------------------------ API key
-    // Sent as X-API-Key on every API call and tile request, kept in this browser.
+    // Sent as X-API-Key on every API call, kept in this browser. The tiles
+    // don't need it.
     const KEY_STORE = 'rocktalk.api_key';
     let apiKey = null;
     try { apiKey = localStorage.getItem(KEY_STORE); } catch {}
@@ -507,8 +508,7 @@
         const k = input.value.trim();
         apiKey = k || null;
         try { if (k) localStorage.setItem(KEY_STORE, k); else localStorage.removeItem(KEY_STORE); } catch {}
-        initTiles();
-        if (k && retry && retry !== initTiles) retry();
+        if (k && retry) retry();
         else showIdle(k ? 'Key saved.' : 'Key forgotten.');
       };
     }

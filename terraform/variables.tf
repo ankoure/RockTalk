@@ -18,13 +18,25 @@ variable "name" {
 variable "domain_name" {
   type        = string
   default     = "rocktalk.gtfscast.com"
-  description = "Hostname the API is served at. Caddy gets its TLS certificate."
+  description = "Hostname the site is served at, through CloudFront (cdn.tf). The box itself is origin.<this>, the name Caddy gets its TLS certificate for."
 }
 
 variable "route53_zone" {
   type        = string
   default     = "gtfscast.com"
   description = "Public Route 53 zone that holds domain_name. The domain must be delegated to it: plan fails if public DNS names other nameservers (andrewkoure.com, for one, is served by Vercel)."
+}
+
+variable "cloudfront_free_plan" {
+  type        = bool
+  default     = false
+  description = <<-EOT
+    Put the distribution on CloudFront's flat-rate Free plan: $0 a month, 1M
+    requests and 100 GB included, and no overage charges. It adds the WAF web
+    ACL the plan requires, which costs about $5 a month off the plan. Off (pay
+    as you go), the always-free tier's 1 TB and 10M requests a month cover
+    today's traffic anyway. docs/deploy.md, "CloudFront pricing".
+  EOT
 }
 
 variable "github_repository" {

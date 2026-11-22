@@ -28,6 +28,9 @@ locals {
     ROCKTALK_S3_CACHE    = "/srv/rocktalk/s3-cache"
     ROCKTALK_S3_CACHE_GB = "40"
     TMPDIR               = "/srv/rocktalk/tmp"
+    # build_tiles.py --upload invalidates the CDN's copy of the tiles (cdn.tf).
+    # rocktalk/pull_env.py copies this one to the workstation too.
+    TILES_DISTRIBUTION_ID = aws_cloudfront_distribution.site.id
   }, var.extra_batch_env)
 }
 
@@ -83,6 +86,13 @@ data "aws_iam_policy_document" "batch" {
       "arn:aws:s3:::${var.data_bucket}/tiles/*",
       "arn:aws:s3:::${var.data_bucket}/batch/*",
     ]
+  }
+  statement {
+    # build_tiles.py --upload: CloudFront drops its cached copy of the old
+    # tiles, so the map gets the new ones within minutes.
+    sid       = "InvalidateTheTiles"
+    actions   = ["cloudfront:CreateInvalidation"]
+    resources = [aws_cloudfront_distribution.site.arn]
   }
   statement {
     sid     = "ReadBatchParameters"
