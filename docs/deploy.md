@@ -3,8 +3,8 @@
 The bbox report API (`rocktalk/api`) is served at https://rocktalk.gtfscast.com
 from one EC2 instance (t4g.medium, Amazon Linux 2023, arm64) in us-east-1,
 behind Caddy. Every data endpoint wants an API key in the `X-API-Key` header
-(see [API keys](#api-keys)). Only `/healthz`, the `/map` page and the `/api/docs`
-pages are open, and they serve no data. The API is under `/api` (#191); the old
+(see [API keys](#api-keys)). Only `/healthz`, `/readyz`, the `/map` page and the
+`/api/docs` pages are open, and they serve no data. The API is under `/api` (#191); the old
 paths without it still answer, outside the spec, while clients move over.
 
 | Piece | Where |
@@ -15,6 +15,7 @@ paths without it still answer, outside the spec, while clients move over.
 | Feature parquets | The S3 bucket, us-east-1. The API reads it with the instance's IAM role |
 | Map tiles | `tiles/features.pmtiles` in the same bucket, built by `rocktalk/build_tiles.py` on a workstation (see [Map tiles](#map-tiles)) |
 | Batch runner | `terraform/batch_runner.tf`: a launch template for an instance in us-east-1, launched for corpus-wide pipeline passes and terminated once idle; `rocktalk/batch_run.py` runs jobs on it (see [Batch runner](#batch-runner)) |
+| Uptime alerts | `terraform/monitoring.tf`: a Route 53 health check on `/readyz` and an alarm that emails through SNS when it fails (see [Monitoring](#monitoring)) |
 | Cost alerts | `terraform/cost_monitoring.tf`: a monthly budget and anomaly detection on spend tagged `project=rocktalk`, emailed through SNS; `rocktalk/cost_report.py` to look (see [Costs](#costs)) |
 
 The box, Postgres and the bucket are all in us-east-1. The API's bucket
@@ -75,8 +76,10 @@ terraform -chdir=terraform init
 terraform -chdir=terraform apply
 ```
 
-AWS then emails `cost_alert_email` to confirm its subscription to the cost
-alerts. Click the link, or no alert is delivered (see [Costs](#costs)).
+AWS then emails `cost_alert_email` twice, to confirm its subscriptions to the
+cost alerts and to the uptime alerts (or `ops_alert_email`, if set, for the
+second). Click both links, or no alert is delivered (see [Monitoring](#monitoring)
+and [Costs](#costs)).
 
 The new box runs its first-boot setup (`terraform/user_data.sh`): Docker, the
 compose plugin, the ECR credential helper and 2 GiB of swap. It takes a few
@@ -306,6 +309,76 @@ uv run python rocktalk/api_keys.py revoke rt_AbC123  # prefix from `list`, or th
 - Interactive docs are at `/api/docs`. Use "Authorize" there to send a key. `/docs` redirects there.
 - The OpenAPI spec is at `/api/openapi.json`. The repo keeps a copy in `docs/openapi.json` for client generation; regenerate it with `uv run python -m rocktalk.api.openapi` when an endpoint changes.
 
+## Monitoring
+
+`terraform/monitoring.tf` watches the API from outside, as a customer would
+reach it:
+
+- **Health check.** Route 53 fetches `https://rocktalk.gtfscast.com/readyz` every 30 s from three regions (us-east-1, us-west-2 and eu-west-1). A checker calls the API unhealthy after three failures in a row. A failure is no connection within 4 s, no response within 2 s after that, or any status other than 2xx or 3xx.
+- **Alarm** `rocktalk-api-down`. It fires on the first minute the check is unhealthy and emails the SNS topic `rocktalk-ops-alerts`. It emails again when the check recovers. An outage reaches the inbox in about 3–4 minutes. A deploy's ~15 s restart is too short to trip it.
+- **Who gets it.** The topic emails `ops_alert_email`, or `cost_alert_email` if that isn't set. As with the cost alerts, nothing is delivered until AWS's confirmation email has been clicked.
+
+The check resolves the domain name, so once CloudFront serves it (#183) the
+check goes through CloudFront without changes. The API sends `/readyz` with
+`Cache-Control: no-store`, so the CloudFront behavior that covers it must not
+cache it either.
+
+The API has two health endpoints, and neither needs a key:
+
+| Endpoint | What it checks | Used by |
+|---|---|---|
+| `/healthz` | That the process is up. It touches nothing else | Docker's health check, which `deploy.sh`'s `up --wait` and Caddy's start wait on. A database outage doesn't restart the container or fail a deploy |
+| `/readyz` | **postgres:** a new connection logs in as `rocktalk_api` and reads `api_key`, as every authenticated request does. **s3:** the instance role reads the tile archive's metadata (`HeadObject` on `TILES_KEY`) | Route 53. It answers 503 if either check fails, and the body names it: `{"ok": false, "checks": {"postgres": false, "s3": true}}` |
+
+`/readyz` (`rocktalk/api/ready.py`) reuses its result for 10 s however many
+checkers ask, so Postgres and S3 see one probe every 10 s. Each check gets
+1.5 s, since Route 53 waits about 2 s for an answer. A check that runs over
+counts as failed, and isn't started again while the first one still hangs.
+The API logs why a check failed: `sudo docker compose logs api | grep readyz`.
+The role has no `s3:ListBucket`, so a missing tile archive answers 403 like a
+credentials problem and fails the `s3` check too. The map would be broken
+anyway.
+
+When the alarm fires:
+
+| What's wrong | What you see |
+|---|---|
+| The box is down or unreachable | `curl` times out. Check `aws ec2 describe-instance-status` |
+| The API container stopped or keeps crashing | Caddy answers 502. In a session: `cd /opt/rocktalk && sudo docker compose ps`, then `logs api` |
+| Postgres is down, or `rocktalk_api`'s password or grants changed | `"postgres": false` |
+| S3, the instance role, or the tile archive | `"s3": false` |
+
+To check the whole path (#194's acceptance test), stop the API container in a
+session and wait for the email:
+
+```sh
+cd /opt/rocktalk && sudo docker compose stop api   # ALARM email within about 5 minutes
+sudo docker compose start api                      # OK email a few minutes later
+```
+
+To look at the check and the alarm, or send a test email:
+
+```sh
+aws route53 get-health-check-status --output text \
+  --health-check-id "$(terraform -chdir=terraform output -raw health_check_id)" \
+  --query 'HealthCheckObservations[].[Region,StatusReport.Status]'
+aws cloudwatch describe-alarms --region us-east-1 --alarm-names rocktalk-api-down \
+  --query 'MetricAlarms[].[StateValue,StateReason]' --output text
+aws sns publish --region us-east-1 --subject "RockTalk ops alert test" --message test \
+  --topic-arn "$(terraform -chdir=terraform output -raw ops_alerts_topic_arn)"
+```
+
+Not watched yet:
+
+- **Report jobs** (#185, #186), which don't exist yet. When they do, add alarms in `monitoring.tf` on the same topic (`aws_sns_topic.ops_alerts`): the dead-letter queue holding any message (`ApproximateNumberOfMessagesVisible` > 0), the worker's errors (Lambda `Errors` > 0), and its `Duration` nearing the function's timeout. A job the on-box worker marks failed needs a metric of its own.
+- **CloudFront's 5xx rate** (#183): `5xxErrorRate` in `AWS/CloudFront`, with the dimensions `DistributionId` and `Region = Global`. CloudFront publishes it only in us-east-1, so create the alarm with the `aws.us_east_1` provider, like the topic.
+- **The box's memory and disk**: see [Not done yet](#not-done-yet).
+
+The health check costs $1.00 a month for HTTPS. The basic check is one of the
+50 Route 53 gives free for AWS endpoints, or $0.50 past them. The alarm costs
+$0.10 a month, or nothing within CloudWatch's 10 free alarms, which the whole
+account shares.
+
 ## Costs
 
 Everything Terraform makes carries the tag `project=rocktalk` (its
@@ -365,7 +438,8 @@ Expected AWS spend, at us-east-1 on-demand prices:
 | Data out to the internet (map tiles, reports) | $0.09/GB beyond the 100 GB a month the whole account gets free |
 | S3 data out to a workstation (scripts reading the bucket; see [S3 egress](#s3-egress)) | $0.09/GB; capped at 25 GB, about $2.25, a day. 726 GB (about $65) on 2026-11-18/19, before the cap |
 | [Batch runner](#batch-runner) | $0 while idle; about $0.67 an hour while a box is up (instance, disk and public IPv4). Until 2026-11-22 a stopped instance with a 100 GB disk and an Elastic IP: $11.65 a month idle |
-| **Total** | **about $36**, plus runner hours and workstation egress |
+| [Uptime monitoring](#monitoring): HTTPS on the Route 53 health check, and its alarm | $1.10 |
+| **Total** | **about $37**, plus runner hours and workstation egress |
 
 Outside AWS, and not in the budget:
 
@@ -536,7 +610,8 @@ QEMU build.
 
 ## Not done yet
 
-- **Uptime monitoring.** Nothing watches `/healthz` or the box, and nothing alerts when the API is down. Only costs are watched (see [Costs](#costs)).
+- **Alarms on report jobs and CloudFront.** The uptime check covers the box, the API, Postgres and S3 (see [Monitoring](#monitoring)). Report jobs (#185, #186) and CloudFront (#183) don't exist yet; their alarms come with them.
+- **The box's memory and disk.** Nothing publishes them (it would take the CloudWatch agent), so a full disk or an OOM loop shows only once it breaks `/readyz`.
 - **Per-key usage.** The access log doesn't record which key made a request, and keys have no quotas.
 - **Rate limiting.** Stock Caddy has none (it needs the `caddy-ratelimit` plugin and a custom build), so the bbox cap is the only guard on load.
 - **Faster builds.** The arm64 image builds under QEMU on an x86 runner, as rail-archiver's does; an arm64 runner would be faster.
