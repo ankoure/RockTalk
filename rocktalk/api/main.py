@@ -20,6 +20,11 @@ Flow (rocktalk/api/bbox_report.py, which the report worker runs too, #186):
      (the parquets' bbox covering column lets it skip most row groups)
   3. Regroup by dataset, name the unit codes from map_unit, return JSON
 
+POST /reports, GET /reports/{id}, GET /reports -> report jobs
+    (rocktalk/api/reports.py, #185): the same report, recorded in the
+    `report` table, run by the Lambda worker off the report queue (#186) on
+    the release being served, and downloaded from S3.
+
 GET /features/at?lon=&lat=&dataset_id=&tolerance=
     -> the features under a clicked point, with attrs and their map unit
 GET /tiles/<release>/features.pmtiles, /tiles/features.pmtiles (Range
@@ -79,6 +84,8 @@ Postgres and DuckDB are set up when the app starts (lifespan), not at import,
 so the app and its spec load without a database or credentials.
 
 Deployment settings (env, see docs/deploy.md): AUTH_ISSUER, AUTH_AUDIENCE,
+REPORT_QUEUE_URL, REPORT_REUSE_HOURS, REPORT_URL_EXPIRES_S, REPORT_JOB_GIVE_UP_S,
+REPORT_JOB_MAX_AREA_KM2, REPORT_JOB_SUMMARY_MAX_AREA_KM2,
 DUCKDB_MEMORY_LIMIT, REPORT_MAX_AREA_KM2, REPORT_SUMMARY_MAX_AREA_KM2,
 ENABLE_COVERAGE_ENDPOINT, TILES_KEY, TILES_PATH, TILES_KEY_PAIR_ID,
 TILES_SIGNING_KEY, TILES_COOKIE_RESOURCE, TILES_COOKIE_TTL_S, DATA_RELEASE;
@@ -93,7 +100,7 @@ import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import asdict
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -126,6 +133,9 @@ from rocktalk.api.models import (
 )
 from rocktalk.api.queries import COVERAGE_SQL
 from rocktalk.api.ready import POSTGRES_CHECK_SQL, Readiness
+from rocktalk.api.report_job import caps_from_env
+from rocktalk.api.report_store import ReportStore
+from rocktalk.api.reports import ReportQueue, S3Results, make_router, s3_client
 from rocktalk.api.releases import (
     BY_ID_SQL, CURRENT_SQL, LIVE, RELEASE_TTL_S, SEARCH_PATH_SQL, TABLE_EXISTS_SQL,
     CurrentRelease, Release, ReleaseMissing, check_release_id, release_from_row, tiles_key_for,
@@ -198,6 +208,20 @@ if DATA_RELEASE and DATA_RELEASE != "live":
 # The tile archive of the pipeline's own tables, which GET /release points
 # the map at while no release is current.
 TILES_KEY = os.getenv("TILES_KEY") or DEFAULT_TILES_KEY
+# Report jobs (#185, rocktalk/api/reports.py). The queue the Lambda worker
+# reads (terraform/report_worker.tf); unset, POST /reports answers 503.
+REPORT_QUEUE_URL = (os.getenv("REPORT_QUEUE_URL") or "").strip() or None
+# A done report is reused for an identical one: at any age when it names a
+# data release, and within this many hours of finishing when it doesn't
+# (the pipeline's live tables). 0 = never, then.
+REPORT_REUSE_HOURS = float(os.getenv("REPORT_REUSE_HOURS") or 24)
+# How long a done report's presigned download link lasts.
+REPORT_URL_EXPIRES_S = int(os.getenv("REPORT_URL_EXPIRES_S") or 900)
+# A job still queued or running this long after it was submitted is shown as
+# failed: the worker was killed every time it tried, and the queue gave up on
+# it. More than the worker's attempts × the queue's visibility timeout
+# (2 × 960 s by default).
+REPORT_JOB_GIVE_UP_S = float(os.getenv("REPORT_JOB_GIVE_UP_S") or 3600)
 
 
 def _duckdb_connect() -> duckdb.DuckDBPyConnection:
@@ -230,6 +254,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     duck = _duckdb_connect()
     tilesets = tilesets_from_env(_s3_client, BUCKET)
     readiness = Readiness(_readiness_checks())
+    session = boto3.Session(profile_name=AWS_PROFILE) if AWS_PROFILE else boto3.Session()
+    app.state.reports = ReportStore(engine, reuse_max_age=timedelta(hours=REPORT_REUSE_HOURS),
+                                    give_up_after=timedelta(seconds=REPORT_JOB_GIVE_UP_S))
+    app.state.report_results = S3Results(s3_client(session, AWS_REGION), BUCKET,
+                                         url_expires_s=REPORT_URL_EXPIRES_S)
+    app.state.report_queue = (ReportQueue(session.client("sqs", region_name=AWS_REGION),
+                                          REPORT_QUEUE_URL) if REPORT_QUEUE_URL else None)
     try:
         yield
     finally:
@@ -370,6 +401,11 @@ RockTalk's login, or an API key in the `X-API-Key` header. A user's first
 request with a token creates their account; `/api/me` says who the
 credentials belong to.
 
+`/report` answers inline. A report you want to keep, or one too big to wait
+for, goes to `POST /reports`: poll `GET /reports/{id}` until it's done, then
+download the result from its `download_url`, a short-lived link that needs no
+credentials.
+
 The polygons themselves are served as vector tiles: a PMTiles archive at
 `/tiles/<release>/features.pmtiles` (`GET /api/release` gives the current
 release's as `tiles_url`), read with HTTP range requests and no credentials.
@@ -387,6 +423,8 @@ describes it.
 
 TAGS = [
     {"name": "report", "description": "Map features in a bounding box"},
+    {"name": "reports", "description": "Report jobs: submit a report, poll it, download "
+                                       "the result"},
     {"name": "features", "description": "The features at a point"},
     {"name": "units", "description": "Search map unit descriptions, and fetch a unit's polygons"},
     {"name": "coverage", "description": "How well feature unit codes join to map units (#7)"},
@@ -427,6 +465,11 @@ app.state.tokens = TokenVerifier(AUTH_ISSUER, AUTH_AUDIENCE) if AUTH_ISSUER else
 app.state.users = Users(_lookup_user, _create_user)
 app.state.release = CurrentRelease(_lookup_release, ttl=float(os.getenv("RELEASE_TTL_S")
                                                               or RELEASE_TTL_S))
+# The largest boxes a report job takes: the worker's caps (report_job.Caps),
+# checked here too, so a box over them is a 400 rather than a failed job.
+app.state.report_caps = caps_from_env()
+# Set by lifespan; None here so the spec and tests load without it.
+app.state.report_queue = None
 
 # Every data endpoint goes on `api`, which requires a login token or an API
 # key. Only these paths may go without; startup fails if any other route does.
@@ -920,6 +963,10 @@ def readyz(response: Response):
     response.status_code = 200 if ok else 503
     response.headers["Cache-Control"] = "no-store"
     return {"ok": ok, "checks": checks}
+
+
+# Report jobs (rocktalk/api/reports.py), behind the same credentials.
+api.include_router(make_router(current_release))
 
 
 for _router in (api, public):
