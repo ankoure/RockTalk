@@ -71,6 +71,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine, create_engine, text
 
 from rocktalk.api.auth import LOOKUP_SQL, ApiKeys, require_api_key, unprotected_routes
+from rocktalk.api.catalog import catalog, code_units, dataset_info, unit_info
 from rocktalk.api.features import (
     CoveringCache, FeatureFile, build_features_at_sql, build_report_counts_sql,
     build_report_features_sql, build_unit_extent_sql, nearest_per_file, query_feature_files,
@@ -79,12 +80,11 @@ from rocktalk.api.models import (
     Classification, Coverage, DescriptionSource, Error, FeaturesAt, Health, Report,
     UnitExtent, UnitFeatureCollection, UnitSearchResults,
 )
-from rocktalk.api.queries import CATALOG_SQL, CLASSIFICATION_CLAUSE, COVERAGE_SQL, DATASET_CLAUSE
+from rocktalk.api.queries import COVERAGE_SQL
 from rocktalk.api.search import (
-    FEATURE_CODES_SQL, MAX_LIMIT, UNIT_CODES_SQL, UNIT_DETAIL_COLUMNS, UNIT_INFO_SQL,
-    UNIT_LOOKUP_SQL, FeatureCode, UnitSearch, bbox_area_km2, build_features_sql,
-    build_units_sql, group_code_units, group_feature_codes, locate_unit_features, parse_bbox,
-    snippet_html, units_of_code,
+    FEATURE_CODES_SQL, MAX_LIMIT, UNIT_CODES_SQL, UNIT_DETAIL_COLUMNS, UNIT_LOOKUP_SQL,
+    FeatureCode, UnitSearch, bbox_area_km2, build_features_sql, build_units_sql,
+    group_feature_codes, locate_unit_features, parse_bbox, snippet_html, units_of_code,
 )
 from rocktalk.api.tiles import (
     RangeNotSatisfiable, TilesNotFound, parse_range, response_headers, tiles_from_env,
@@ -258,49 +258,8 @@ def _validate_bbox(minx, miny, maxx, maxy):
 def _catalog(box: tuple[float, float, float, float], classification: str | None = None,
              dataset_ids: list[str] | None = None) -> list:
     """Ingested datasets whose extent overlaps the box."""
-    minx, miny, maxx, maxy = box
-    params: dict[str, Any] = {"minx": minx, "miny": miny, "maxx": maxx, "maxy": maxy}
-    cls_clause = ds_clause = ""
-    if classification:
-        cls_clause = CLASSIFICATION_CLAUSE
-        params["classification"] = classification
-    if dataset_ids:
-        ds_clause = DATASET_CLAUSE
-        params["dataset_ids"] = dataset_ids
-    sql = CATALOG_SQL.format(classification_clause=cls_clause, dataset_clause=ds_clause)
     with engine.connect() as conn:
-        return conn.execute(text(sql), params).mappings().all()
-
-
-def _dataset_info(r) -> dict:
-    return {k: r[k] for k in ("id", "title", "authors", "publisher", "series",
-                              "publication_date", "map_scale", "classification", "source_url")}
-
-
-def _code_units(conn, dataset_ids: list[str]):
-    """search.group_code_units for these datasets, and each one's unit codes."""
-    p = {"ids": sorted(set(dataset_ids))}
-    feature_rows = conn.execute(text(FEATURE_CODES_SQL), p).mappings().all()
-    unit_rows = conn.execute(text(UNIT_CODES_SQL), p).mappings().all()
-    norms: dict[str, set[str]] = defaultdict(set)
-    for r in unit_rows:
-        norms[r["dataset_id"]].add(r["unit_code_norm"])
-    return group_code_units(feature_rows, unit_rows), norms
-
-
-def _unit_info(conn, dataset_ids: list[str], norms: list[str] | None = None,
-               detail: bool = False) -> dict[tuple[str, str], Any]:
-    """map_unit_best rows of these datasets, by (dataset_id, unit_code_norm)."""
-    if not dataset_ids:
-        return {}
-    params: dict[str, Any] = {"ids": sorted(set(dataset_ids))}
-    norms_clause = ""
-    if norms is not None:
-        norms_clause = " AND unit_code_norm = ANY(:norms)"
-        params["norms"] = sorted(set(norms))
-    sql = UNIT_INFO_SQL.format(extra=UNIT_DETAIL_COLUMNS if detail else "", norms=norms_clause)
-    return {(r["dataset_id"], r["unit_code_norm"]): r
-            for r in conn.execute(text(sql), params).mappings()}
+        return catalog(conn, box, classification=classification, dataset_ids=dataset_ids)
 
 
 def _attrs(attrs) -> dict:
@@ -363,22 +322,22 @@ def report(
 
     hit_ids = [by_url[u]["id"] for u in counts]
     with engine.connect() as conn:
-        code_units, norms = _code_units(conn, hit_ids)
-        info = _unit_info(conn, hit_ids)
+        code_map, norms = code_units(conn, hit_ids)
+        info = unit_info(conn, hit_ids)
 
     for url, by_code in counts.items():
         r = by_url[url]
         units = []
         for code, n in sorted(((c, n) for c, n in by_code.items() if c is not None),
                               key=lambda cn: (-cn[1], cn[0])):
-            us = units_of_code(code_units, r["id"], code, norms.get(r["id"], set()))
+            us = units_of_code(code_map, r["id"], code, norms.get(r["id"], set()))
             u = info.get((r["id"], us[0])) if us else None
             units.append({"unit_code": code, "feature_count": n,
                           "unit_id": u["id"] if u else None,
                           "unit_code_norm": us[0] if us else None,
                           "name": u["name"] if u else None})
         d = {
-            **_dataset_info(r),
+            **dataset_info(r),
             "unit_column": r["unit_column"],
             "extent": [r["bbox_minx"], r["bbox_miny"], r["bbox_maxx"], r["bbox_maxy"]],
             "feature_count": r["feature_count"],
@@ -448,11 +407,12 @@ def features_at(
 
     ids = [by_url[u]["id"] for u in nearest]
     with engine.connect() as conn:
-        code_units, norms = _code_units(conn, ids)
-        units = {(by_url[url]["id"], code): units_of_code(code_units, by_url[url]["id"], code,
+        code_map, norms = code_units(conn, ids)
+        units = {(by_url[url]["id"], code): units_of_code(code_map, by_url[url]["id"], code,
                                                          norms.get(by_url[url]["id"], set()))
                  for url, rs in nearest.items() for _, _, _, code, _ in rs}
-        info = _unit_info(conn, ids, [us[0] for us in units.values() if us], detail=True)
+        info = unit_info(conn, ids, [us[0] for us in units.values() if us],
+                         extra=UNIT_DETAIL_COLUMNS)
 
     for url in by_url:  # catalog order
         r = by_url[url]
@@ -460,7 +420,7 @@ def features_at(
             us = units[(r["id"], code)]
             u = info.get((r["id"], us[0])) if us else None
             out["features"].append({
-                "dataset": {**_dataset_info(r), "unit_column": r["unit_column"]},
+                "dataset": {**dataset_info(r), "unit_column": r["unit_column"]},
                 "source_layer": layer,
                 "unit_code": code,
                 "unit": {

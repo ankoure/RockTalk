@@ -260,6 +260,7 @@ large sample files and are skipped unless you point them at a local copy:
 - [`docs/bbox_report_app_plan.md`](docs/bbox_report_app_plan.md): architecture and design decisions
 - [`docs/next_steps.md`](docs/next_steps.md): setup checklist and pipeline runbook
 - [`docs/deploy.md`](docs/deploy.md): deploying and operating the API
+- [`docs/report_outputs.md`](docs/report_outputs.md): report exports (GeoPackage, GeoJSON, shapefile) and the summary page
 - [`docs/sources/`](docs/sources/): per-publisher notes and runbooks
 - [`docs/openapi.json`](docs/openapi.json): the API's OpenAPI spec
 - [`docs/prompts/file_dataset_issues.md`](docs/prompts/file_dataset_issues.md): the prompt used to file per-source triage issues
