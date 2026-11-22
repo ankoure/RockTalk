@@ -20,7 +20,7 @@ from api.search import DESCRIPTION_SOURCES
 
 ROOT = Path(__file__).resolve().parent.parent
 SPEC = json.loads((ROOT / "docs" / "openapi.json").read_text())
-PUBLIC = {"/healthz"}
+PUBLIC = {"/api/healthz"}
 
 
 def _operations():
@@ -35,6 +35,13 @@ def test_committed_spec_is_current():
     r = subprocess.run([sys.executable, "-m", "rocktalk.api.openapi", "--check"],
                        cwd=ROOT, capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_every_path_is_under_api():
+    """The web app takes / (#191). The old paths are served, outside the spec."""
+    assert SPEC["paths"]
+    for path in SPEC["paths"]:
+        assert path.startswith("/api/"), path
 
 
 def test_every_response_is_typed():

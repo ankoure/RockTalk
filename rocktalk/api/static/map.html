@@ -625,7 +625,7 @@
             <div class="meta">${f.properties.map_scale ? escape(scaleText(f.properties.map_scale)) + ' · ' : ''}${(f.properties.feature_count || 0).toLocaleString()} polygons, drawn from zoom ${f.properties.minzoom}</div>
             <button class="zoom-ds" data-z="${f.properties.minzoom}">Zoom in</button></details>`).join(''));
       }
-      const url = new URL('/features/at', location.origin);
+      const url = new URL('/api/features/at', location.origin);
       url.searchParams.set('lon', e.lngLat.lng.toFixed(6));
       url.searchParams.set('lat', e.lngLat.lat.toFixed(6));
       // 3 pixels: the tiles are simplified, so a click near an edge can
@@ -817,7 +817,7 @@
     async function searchUnits() {
       const q = query();
       if (!q) { submit(); return; }
-      const url = new URL('/units', location.origin);
+      const url = new URL('/api/units', location.origin);
       url.searchParams.set('q', q);
       url.searchParams.set('limit', '100');
       setBbox(url);
@@ -891,7 +891,7 @@
       highlight(u.has_features ? [u] : []);
       if (!u.has_features) return;
       try {
-        const r = await apiFetch(new URL(`/units/${encodeURIComponent(u.id)}/extent`, location.origin));
+        const r = await apiFetch(new URL(`/api/units/${encodeURIComponent(u.id)}/extent`, location.origin));
         if (!r.ok) return;
         const ext = await r.json();
         if (ext.bbox) zoomTo(ext.bbox, minzoomFor(u.dataset || {}));
@@ -908,7 +908,7 @@
       if (!bbox) return;
       const [minx, miny, maxx, maxy] = bbox;
       const cls = classification();
-      const url = new URL('/report', location.origin);
+      const url = new URL('/api/report', location.origin);
       url.searchParams.set('minx', minx); url.searchParams.set('miny', miny);
       url.searchParams.set('maxx', maxx); url.searchParams.set('maxy', maxy);
       if (cls) url.searchParams.set('classification', cls);
