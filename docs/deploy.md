@@ -15,6 +15,7 @@ pages are open, and they serve no data.
 | Map tiles | `tiles/features.pmtiles` in the same bucket, built by `rocktalk/build_tiles.py` on a workstation (see [Map tiles](#map-tiles)) |
 | Batch runner | `terraform/batch_runner.tf`: an instance in us-east-1, stopped while idle, for corpus-wide pipeline passes; `rocktalk/batch_run.py` runs jobs on it (see [Batch runner](#batch-runner)) |
 | Cost alerts | `terraform/cost_monitoring.tf`: a monthly budget and anomaly detection on spend tagged `project=rocktalk`, emailed through SNS; `rocktalk/cost_report.py` to look (see [Costs](#costs)) |
+| Report worker | `terraform/report_worker.tf`: a Lambda function, fed by an SQS queue, that runs report jobs too big to answer inline (#186). It reaches Postgres over the Crunchy Bridge VPC peering (see [Report worker](#report-worker)) |
 
 The box, Postgres and the bucket are all in us-east-1, so the API's reads
 cost nothing in data transfer and never cross the internet. Scripts on a
@@ -31,6 +32,7 @@ is through SSM sessions.
    - It pulls the image. The ECR credential helper signs in with the instance role, so there's no `docker login`.
    - It runs `docker compose up --wait` and fails unless the API's health check passes.
    - It deletes older API images.
+4. Once the repo variable `REPORT_WORKER_FUNCTION` is set, a second job builds the [report worker](#report-worker)'s image (`Dockerfile.worker`), pushes it to its own repository and points the Lambda function at it.
 
 Each deploy replaces the API container and restarts Caddy, so expect about
 15 s of downtime.
@@ -283,6 +285,7 @@ Expected AWS spend, at us-east-1 on-demand prices:
 | Data out to the internet (map tiles, reports) | $0.09/GB beyond the 100 GB a month the whole account gets free |
 | S3 data out to a workstation (scripts reading the bucket; see [S3 egress](#s3-egress)) | $0.09/GB; capped at 25 GB, about $2.25, a day. 726 GB (about $65) on 2026-11-18/19, before the cap |
 | [Batch runner](#batch-runner), stopped while idle: 100 GB gp3 and an Elastic IP | $11.65, plus about $0.65 an hour while a job runs |
+| [Report worker](#report-worker): Lambda, SQS, its subnets and S3 gateway endpoint | nothing while idle, plus ECR storage (cents); a job costs about $0.0005 per 10 s at 4 GB |
 | **Total** | **about $48**, plus runner hours and workstation egress |
 
 Outside AWS, and not in the budget:
@@ -395,6 +398,93 @@ needs the admin profile.
 
 Set up on 2026-11-20: instance `i-03662448ab0b6424f`, Elastic IP 54.87.154.3, allowed in the Crunchy Bridge firewall.
 
+## Report worker
+
+Reports too big to answer inline run as jobs (#185, #186). A job is a
+message on the SQS queue `rocktalk-report-jobs`. The Lambda function
+`rocktalk-report-worker` takes one message at a time and runs the same code
+as `GET /report` (`rocktalk/api/bbox_report.py`). It writes two objects:
+
+- `s3://$BUCKET_NAME/reports/<id>/result.json.gz`: the document `/report` would return, gzipped;
+- `reports/<id>/status.json`: `running`, then `done` or `failed`, with timings, the error, what the report read (files, datasets, features, peak memory) and which worker ran it.
+
+The API doesn't submit jobs yet; that, and the `report` table, are #185.
+Until then, `rocktalk/report_jobs.py` submits them:
+
+```sh
+uv run python rocktalk/report_jobs.py submit --bbox -73.5,41.2,-69.9,42.9   # waits, prints the status
+uv run python rocktalk/report_jobs.py status <id>
+uv run python rocktalk/report_jobs.py fetch <id> -o report.json
+uv run python rocktalk/report_jobs.py compare     # the fixed test boxes, as jobs and through /report
+```
+
+`compare` runs each test box both as a job and through the deployed API's
+`/report`, then checks the two documents are the same. The test boxes are
+small, small with geometry, county (1° over Phoenix) and state
+(Massachusetts). It deletes its jobs' objects afterwards.
+
+How it's put together (`terraform/report_worker.tf`, `Dockerfile.worker`,
+`rocktalk/api/lambda_worker.py`):
+
+- **Image:** a container image, arm64, from AWS's Lambda Python 3.13 base. DuckDB and its spatial, httpfs and aws extensions are over the 250 MB limit for zip packages. The image installs only `pyproject.toml`'s `worker` dependency group. The extensions are installed at build time into `/opt/duckdb/extensions`, and DuckDB's home and spill directories are under `/tmp`, the only writable path on Lambda. Autoinstall is off, so a missing extension fails at once.
+- **Network:** two private subnets of its own in the default VPC (172.31.112.0/24 and 172.31.113.0/24). Their route table sends Crunchy Bridge's 172.18.0.0/20 over the peering `pcx-098af527123f52318` (#196) and S3 through a gateway endpoint, and has no internet route. So the function reaches Postgres and the bucket and nothing else, and needs no NAT. The default subnets' routes are unchanged. The Docker network clash that keeps the API box off the peering (#196) doesn't affect Lambda.
+- **Database:** the read-only `rocktalk_api` role, through Crunchy's internal host: `i.` in place of `p.`. It resolves only inside the VPC (to 172.18.0.4), and the Crunchy firewall already allows 172.31.0.0/16. The connection string is in the function's environment, encrypted at rest with the `aws/lambda` key. Reading it from Parameter Store would need an SSM interface endpoint (about $7.30 a month per subnet).
+- **S3:** the function's role reads `features/*` and reads and writes `reports/*`, nothing else. Its credentials are the ones Lambda puts in the environment, which `configure_s3`'s `credential_chain` picks up; each status records which provider was used.
+- **Queue:** batch size 1. A job that fails twice goes to `rocktalk-report-jobs-dlq` (`report_worker_max_attempts`), and the retry comes after the visibility timeout, the function's timeout plus 60 s. Bad parameters aren't retried, and neither is a job that runs out of time: the worker stops DuckDB 20 s before Lambda's limit and marks the job failed. Delivery is at least once, so a job can run twice; the second run writes the same result over the first.
+- **Concurrency:** reserved concurrency and the queue's maximum concurrency are both `report_worker_concurrency` (2). That caps cost and Postgres connections, and keeps SQS from being throttled: a throttled receive counts toward the dead-letter queue. So don't invoke the function directly while jobs are running.
+- **Settings:** 4 GB of memory (`report_worker_memory_mb`), of which DuckDB gets 70%. The timeout is 15 minutes (`report_worker_timeout_s`). Jobs have their own area caps: none for summaries, and 10,000 km² with geometry (`REPORT_JOB_SUMMARY_MAX_AREA_KM2`, `REPORT_JOB_MAX_AREA_KM2`). Set these, or `DUCKDB_THREADS`, through `extra_report_worker_env`.
+- **Logs:** `/aws/lambda/rocktalk-report-worker`, kept 30 days. Each job logs one `job {...}` line with its status, seconds and metrics. Lambda's `REPORT` lines have the billed duration, the peak memory and, on a cold start, the init duration.
+
+### First-time setup
+
+Terraform needs the admin profile for the roles. The function is created
+from the `:latest` image, so the image has to be pushed first:
+
+1. Create the repository and the deploy role's new permissions:
+   ```sh
+   terraform -chdir=terraform apply -var aws_profile=admin \
+     -target=aws_ecr_repository.worker -target=aws_iam_role_policy.deploy
+   ```
+2. Turn on the workflow's worker job, and run it. It pushes the image, and says the function doesn't exist yet:
+   ```sh
+   gh variable set REPORT_WORKER_FUNCTION --body rocktalk-report-worker
+   gh workflow run deploy-api.yml && gh run watch
+   ```
+3. Create the rest: the subnets, route table, S3 endpoint, security group, queues, role and function:
+   ```sh
+   terraform -chdir=terraform apply -var aws_profile=admin
+   ```
+4. Check it: `uv run python rocktalk/report_jobs.py compare`. Every box should say `same`.
+
+From then on, a merge to `main` that changes the image deploys it. To
+roll back, point the function at an older tag:
+`aws lambda update-function-code --function-name rocktalk-report-worker --image-uri <report_worker_repository_url>:<short sha>`.
+
+Jobs that land in the dead-letter queue stay 14 days. Each one's `status.json`
+says `failed`, with the error, unless the run never got that far. The function's logs have the traceback.
+
+### Running it locally
+
+The image runs on a workstation under the Lambda runtime interface emulator
+that's in AWS's base image. Give it the database's public (`p.`) host and AWS
+credentials in the environment, as Lambda would:
+
+```sh
+docker build -f Dockerfile.worker -t rocktalk-report-worker .
+docker run --rm --read-only --tmpfs /tmp --memory 4g -p 127.0.0.1:9000:8080 \
+  --env-file worker.env -e AWS_LAMBDA_FUNCTION_MEMORY_SIZE=4096 -e AWS_LAMBDA_FUNCTION_TIMEOUT=900 \
+  rocktalk-report-worker
+uv run python rocktalk/report_jobs.py compare --boxes small,county \
+  --invoke-url http://127.0.0.1:9000/2015-03-31/functions/function/invocations
+```
+
+`worker.env` holds `CONNECTION_STRING`, `BUCKET_NAME`, `AWS_REGION`,
+`DUCKDB_MEMORY_LIMIT`, and `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` (`aws
+configure export-credentials --format env-no-export`). Write it outside the
+repo, mode 600, without quotes around values: `--env-file` keeps them. The
+parquets then come over the internet, so it counts as egress (see
+[S3 egress](#s3-egress)): the county box reads tens of MB.
+
 ## Measured
 
 These were measured on 2026-11-19 with the stack in local Docker, reading S3
@@ -431,9 +521,35 @@ EXPLAIN ANALYZE and exits 1 above that. On 2026-11-19, with 28k units in
 the slowest search (`sand`, 6,000 matches) 381 ms. Broad terms grow with the
 corpus, so re-run it after big loads.
 
-The image is 496 MB compressed. It carries every pipeline dependency (the
-venv is 1 GB); an `api` dependency group would slim it down and speed up the
-QEMU build.
+The API image was 496 MB compressed when it carried every pipeline
+dependency (a 1 GB venv). Since #186 it installs only `pyproject.toml`'s
+`api` group: the venv is 186 MB and the image about 190 MB compressed. The
+report worker's image is about 315 MB compressed, about half of it AWS's
+Lambda base image, which Lambda caches. The rest is the `worker` group (154 MB on disk) and DuckDB's
+extensions (197 MB).
+
+### Report worker
+
+Measured on 2026-11-22 with the worker image on a workstation, under the
+Lambda emulator with 4 GB and a read-only filesystem, reading S3 and Crunchy
+Bridge over a home connection. Every job's document was the same as the
+deployed API's `/report` for the same box (`report_jobs.py compare`).
+
+| Box | Job | Read | Peak memory | Result | Deployed `/report` |
+|---|---|---|---|---|---|
+| small, Phoenix (93 km²) | 2.6 s, cold (setup 0.3 s) | 3 files, 8 features | 364 MB | 1.2 KB | 0.25 s |
+| small, with geometry | 2.2 s | 3 files, 8 features | 575 MB | 2.4 MB | 1.0 s |
+| county, 1° over Phoenix | 7.1 s | 40 files, 25,150 features | 824 MB | 44 KB | 1.0 s |
+| state, Massachusetts | 6.4 s | 14 files, 170,705 features | 1.7 GB | 10 KB | 2.7 s |
+
+On Lambda the reads are in-region and Postgres goes over the peering, so jobs should be closer to the API's times.
+Cold start and cost per report on Lambda itself aren't measured yet: the
+function isn't deployed. Measure them with `report_jobs.py compare` after
+the first-time setup, from the jobs' statuses and the function's `REPORT` log lines. Then fill in this table:
+
+| On Lambda (4 GB, arm64) | Cold start (init + setup) | small | county | state | Cost per state report |
+|---|---|---|---|---|---|
+| | | | | | |
 
 ## Not done yet
 
@@ -441,4 +557,5 @@ QEMU build.
 - **Per-key usage.** The access log doesn't record which key made a request, and keys have no quotas.
 - **Rate limiting.** Stock Caddy has none (it needs the `caddy-ratelimit` plugin and a custom build), so the bbox cap is the only guard on load.
 - **Faster builds.** The arm64 image builds under QEMU on an x86 runner, as rail-archiver's does; an arm64 runner would be faster.
+- **Report job alerts.** Nothing alerts when a report job lands in the dead-letter queue (#194).
 - **Tile builds are manual.** Nothing rebuilds `features.pmtiles` after an ingest batch or a harmonize run; run `rocktalk/build_tiles.py --upload` by hand.

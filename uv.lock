@@ -3338,12 +3338,29 @@ dependencies = [
 ]
 
 [package.dev-dependencies]
+api = [
+    { name = "boto3" },
+    { name = "duckdb" },
+    { name = "fastapi" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "pydantic" },
+    { name = "python-dotenv" },
+    { name = "sqlalchemy" },
+    { name = "uvicorn", extra = ["standard"] },
+]
 dev = [
     { name = "httpx" },
     { name = "pytest" },
 ]
 ocr = [
     { name = "ocrmypdf" },
+]
+worker = [
+    { name = "boto3" },
+    { name = "duckdb" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "pydantic" },
+    { name = "sqlalchemy" },
 ]
 
 [package.metadata]
@@ -3372,11 +3389,28 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
+api = [
+    { name = "boto3" },
+    { name = "duckdb" },
+    { name = "fastapi" },
+    { name = "psycopg", extras = ["binary"] },
+    { name = "pydantic" },
+    { name = "python-dotenv" },
+    { name = "sqlalchemy" },
+    { name = "uvicorn", extras = ["standard"] },
+]
 dev = [
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "pytest", specifier = ">=9.2.0" },
 ]
 ocr = [{ name = "ocrmypdf", specifier = ">=17.0" }]
+worker = [
+    { name = "boto3" },
+    { name = "duckdb" },
+    { name = "psycopg", extras = ["binary"] },
+    { name = "pydantic" },
+    { name = "sqlalchemy" },
+]
 
 [[package]]
 name = "rpds-py"

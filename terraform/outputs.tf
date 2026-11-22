@@ -41,3 +41,17 @@ output "batch_public_ip" {
   value       = aws_eip.batch.public_ip
   description = "The batch runner's Elastic IP. Allow it (/32) in the Crunchy Bridge firewall, as for the API box."
 }
+
+output "report_queue_url" {
+  value       = aws_sqs_queue.report_jobs.url
+  description = "Where report jobs go (rocktalk/report_jobs.py finds it by name)."
+}
+
+output "report_worker_function" {
+  value       = aws_lambda_function.worker.function_name
+  description = "Set as the GitHub repo variable REPORT_WORKER_FUNCTION, and deploy-api.yml deploys the worker too."
+}
+
+output "report_worker_repository_url" {
+  value = aws_ecr_repository.worker.repository_url
+}
