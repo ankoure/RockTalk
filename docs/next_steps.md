@@ -288,7 +288,7 @@ Answers to #101's open questions:
 
 Before charging for anything, every served dataset needs a terms class. Method, classes and results: `docs/data_terms.md`.
 
-- [x] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/024_source_terms.sql` (`metadata_terms`, `publisher_terms`, `dataset_terms`; fresh DBs get them from `schema.sql`). Applied live 2026-11-22
+- [x] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/025_source_terms.sql` (`metadata_terms`, `publisher_terms`, `dataset_terms`; fresh DBs get them from `schema.sql`). Applied live 2026-11-22
 - [ ] After each ingest batch: `uv run python rocktalk/source_terms.py extract --publisher P` (or `--dataset-id`), then `classify` and `report`. `extract` skips files it has read; zip members are read with Range requests, and other archives over `--max-download-mb` (50) are recorded as unread
 - [ ] After editing `rocktalk/publisher_terms.csv`: `source_terms.py load-publishers && source_terms.py classify`
 - [ ] A batch-runner pass with `ROCKTALK_IN_AWS=1 ... extract --max-download-mb 4000` reads the archives the workstation pass left unread
