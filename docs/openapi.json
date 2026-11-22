@@ -2,11 +2,11 @@
   "openapi": "3.1.0",
   "info": {
     "title": "RockTalk",
-    "description": "Geologic map data from the USGS National Geologic Map Database and state\ngeological surveys: what the maps in a bounding box hold, the features at a\npoint, and full-text search over map unit descriptions.\n\nCoordinates are EPSG:4326 longitude/latitude in degrees, and geometries are\nGeoJSON.\n\nEvery endpoint except `/healthz` needs credentials: either a login token, as\n`Authorization: Bearer <access token>` from RockTalk's login, or an API key in\nthe `X-API-Key` header. A user's first request with a token creates their\naccount; `/me` says who the credentials belong to.\n\nThe polygons themselves are served as vector tiles: a PMTiles archive at\n`/tiles/features.pmtiles`, read with HTTP range requests (and the same\ncredentials). Its `geology` layer has every polygon with `dataset_id`, `unit_code`,\n`classification`, `geomaterial_key` (GeMS GeoMaterial hierarchy key),\n`age_min_ma` and `age_max_ma`; its `datasets` layer has each map's outline.\n",
+    "description": "Geologic map data from the USGS National Geologic Map Database and state\ngeological surveys: what the maps in a bounding box hold, the features at a\npoint, and full-text search over map unit descriptions.\n\nCoordinates are EPSG:4326 longitude/latitude in degrees, and geometries are\nGeoJSON.\n\nEvery endpoint except `/api/healthz` and `/api/readyz` needs credentials:\neither a login token, as `Authorization: Bearer <access token>` from\nRockTalk's login, or an API key in the `X-API-Key` header. A user's first\nrequest with a token creates their account; `/api/me` says who the\ncredentials belong to.\n\nThe polygons themselves are served as vector tiles: a PMTiles archive at\n`/tiles/features.pmtiles`, read with HTTP range requests (and the same\ncredentials). Its `geology` layer has every polygon with `dataset_id`, `unit_code`,\n`classification`, `geomaterial_key` (GeMS GeoMaterial hierarchy key),\n`age_min_ma` and `age_max_ma`; its `datasets` layer has each map's outline.\nWhere the tiles need a login, call `POST /api/session/tiles` first: it sets\nthe signed cookies the range requests need.\n\nAnswers come from a published release of the data, which changes only when a\nnew one is published. Every JSON response names the release that answered\nin its `release` field, the tiles carry it in the `X-Data-Release` header,\nand `/release` describes it.\n",
     "version": "0.1.0"
   },
   "paths": {
-    "/report": {
+    "/api/report": {
       "get": {
         "tags": [
           "report"
@@ -158,7 +158,7 @@
         }
       }
     },
-    "/features/at": {
+    "/api/features/at": {
       "get": {
         "tags": [
           "features"
@@ -295,7 +295,7 @@
         }
       }
     },
-    "/units": {
+    "/api/units": {
       "get": {
         "tags": [
           "units"
@@ -580,7 +580,7 @@
         }
       }
     },
-    "/units/{unit_id}/features": {
+    "/api/units/{unit_id}/features": {
       "get": {
         "tags": [
           "units"
@@ -778,7 +778,7 @@
         }
       }
     },
-    "/units/{unit_id}/extent": {
+    "/api/units/{unit_id}/extent": {
       "get": {
         "tags": [
           "units"
@@ -872,7 +872,7 @@
         }
       }
     },
-    "/me": {
+    "/api/me": {
       "get": {
         "tags": [
           "account"
@@ -922,13 +922,116 @@
         ]
       }
     },
-    "/healthz": {
+    "/api/session/tiles": {
+      "post": {
+        "tags": [
+          "tiles"
+        ],
+        "summary": "Cookies for the map tiles",
+        "description": "Where the map tiles need a login, CloudFront answers 403 to any tile\nrequest without three signed cookies: `CloudFront-Policy`,\n`CloudFront-Signature` and `CloudFront-Key-Pair-Id`. This sets them, for\npath `/tiles/` on this domain, so a browser sends them with the map's\nrange requests by itself. Other clients can send the `cookies` from the\nresponse in a `Cookie` header.\n\nThe cookies can't be revoked: they work until `expires_at`, a few hours\naway. Call again before then.\n\nA 204 means the tiles need no cookies here: they are public, or the API\nserves them with your key.",
+        "operationId": "tile_session",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TileSession"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing credentials, an invalid or expired login token, or an invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "The tiles need no cookies here"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/release": {
+      "get": {
+        "tags": [
+          "release"
+        ],
+        "summary": "The data release being served",
+        "description": "Every data endpoint answers from one published snapshot of the data,\na release, and says which in its `release` field. The pipeline's work\nreaches the API only when a new release is published.",
+        "operationId": "data_release",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataRelease"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing credentials, an invalid or expired login token, or an invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/healthz": {
       "get": {
         "tags": [
           "health"
         ],
         "summary": "Liveness check",
-        "description": "Answers as soon as the app is up, without touching the database.\nNeeds no credentials.",
+        "description": "Answers as soon as the app is up, without touching the database.\nNeeds no API key.",
         "operationId": "healthz",
         "responses": {
           "200": {
@@ -943,10 +1046,134 @@
           }
         }
       }
+    },
+    "/api/readyz": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Readiness check",
+        "description": "Checks that the API can reach Postgres and S3, which every data\nendpoint needs, and answers 503 if either fails. Results are reused for\n10 seconds. Needs no API key.",
+        "operationId": "readyz",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ready"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A check failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ready"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "DataRelease": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id",
+            "description": "The release's id, which data responses give as `release`. Null while the API reads the pipeline's tables, before any release has been published.",
+            "examples": [
+              "20261122-153000"
+            ]
+          },
+          "snapshot_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot At",
+            "description": "When the release's tables were read from the pipeline"
+          },
+          "current_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Since",
+            "description": "When it became the served release"
+          },
+          "datasets": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Datasets",
+            "description": "Datasets in the release"
+          },
+          "map_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Map Units",
+            "description": "Map unit descriptions in the release"
+          },
+          "features": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Features",
+            "description": "Polygons and other features in the release"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "snapshot_at",
+          "current_since",
+          "datasets",
+          "map_units",
+          "features"
+        ],
+        "title": "DataRelease",
+        "description": "The published snapshot of the data that the API serves. It changes\nonly when a new release is published or an old one is restored, never\nwhile the pipeline works."
+      },
       "DatasetInfo": {
         "properties": {
           "id": {
@@ -1269,6 +1496,21 @@
             "type": "array",
             "title": "Features",
             "description": "Per dataset, the features that contain the point, or else the nearest within the tolerance. In the order of `dataset_id` when it is given."
+          },
+          "release": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release",
+            "description": "The data release that answered (see `/release`). Null while the API reads the pipeline's tables, before any release has been published.",
+            "examples": [
+              "20261122-153000"
+            ]
           }
         },
         "type": "object",
@@ -1276,7 +1518,8 @@
           "lon",
           "lat",
           "tolerance",
-          "features"
+          "features",
+          "release"
         ],
         "title": "FeaturesAt"
       },
@@ -1402,6 +1645,30 @@
         "title": "Me",
         "description": "Who a request's credentials belong to. A login token gives the user;\nan API key gives the key, plus its owner if it has one."
       },
+      "Ready": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "description": "True when every check passed"
+          },
+          "checks": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "type": "object",
+            "title": "Checks",
+            "description": "Each check and whether it passed: `postgres` (log in and read the API's tables) and `s3` (read the data bucket)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok",
+          "checks"
+        ],
+        "title": "Ready",
+        "description": "Whether the API can reach what its data endpoints need."
+      },
       "Report": {
         "properties": {
           "bbox": {
@@ -1437,13 +1704,29 @@
             "type": "array",
             "title": "Datasets",
             "description": "Datasets with at least one feature in the bbox, most features first"
+          },
+          "release": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release",
+            "description": "The data release that answered (see `/release`). Null while the API reads the pipeline's tables, before any release has been published.",
+            "examples": [
+              "20261122-153000"
+            ]
           }
         },
         "type": "object",
         "required": [
           "bbox",
           "geometry",
-          "datasets"
+          "datasets",
+          "release"
         ],
         "title": "Report"
       },
@@ -1880,6 +2163,37 @@
         "title": "ReportUnit",
         "description": "One unit code among a dataset's features in the bbox."
       },
+      "TileSession": {
+        "properties": {
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At",
+            "description": "When the cookies stop working. Ask for new ones before then"
+          },
+          "resource": {
+            "type": "string",
+            "title": "Resource",
+            "description": "The URLs they open, as a CloudFront policy resource: `*` matches anything"
+          },
+          "cookies": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Cookies",
+            "description": "The cookies, by name, for clients that send a `Cookie` header themselves"
+          }
+        },
+        "type": "object",
+        "required": [
+          "expires_at",
+          "resource",
+          "cookies"
+        ],
+        "title": "TileSession",
+        "description": "The signed cookies the response sets for the map tiles (#184)."
+      },
       "Unit": {
         "properties": {
           "id": {
@@ -2107,6 +2421,21 @@
             ],
             "title": "Bbox",
             "description": "Their extent; null when there are none"
+          },
+          "release": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release",
+            "description": "The data release that answered (see `/release`). Null while the API reads the pipeline's tables, before any release has been published.",
+            "examples": [
+              "20261122-153000"
+            ]
           }
         },
         "type": "object",
@@ -2115,7 +2444,8 @@
           "dataset_id",
           "unit_code",
           "feature_count",
-          "bbox"
+          "bbox",
+          "release"
         ],
         "title": "UnitExtent"
       },
@@ -2180,6 +2510,21 @@
             },
             "type": "array",
             "title": "Features"
+          },
+          "release": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release",
+            "description": "The data release that answered (see `/release`). Null while the API reads the pipeline's tables, before any release has been published.",
+            "examples": [
+              "20261122-153000"
+            ]
           }
         },
         "type": "object",
@@ -2189,7 +2534,8 @@
           "dataset_id",
           "unit_code",
           "truncated",
-          "features"
+          "features",
+          "release"
         ],
         "title": "UnitFeatureCollection",
         "description": "A GeoJSON FeatureCollection, with the unit's ids as foreign members."
@@ -2286,6 +2632,21 @@
             },
             "type": "array",
             "title": "Units"
+          },
+          "release": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release",
+            "description": "The data release that answered (see `/release`). Null while the API reads the pipeline's tables, before any release has been published.",
+            "examples": [
+              "20261122-153000"
+            ]
           }
         },
         "type": "object",
@@ -2294,7 +2655,8 @@
           "bbox",
           "limit",
           "offset",
-          "units"
+          "units",
+          "release"
         ],
         "title": "UnitSearchResults"
       },
@@ -2374,6 +2736,14 @@
     {
       "name": "account",
       "description": "Who the credentials belong to"
+    },
+    {
+      "name": "tiles",
+      "description": "Access to the map's vector tiles"
+    },
+    {
+      "name": "release",
+      "description": "Which published snapshot of the data is served"
     },
     {
       "name": "health"

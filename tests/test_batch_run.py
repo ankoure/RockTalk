@@ -106,14 +106,29 @@ class Waiter:
 
 
 class FakeEC2:
-    def __init__(self, *states):
+    def __init__(self, *states, launch_error=None):
         self.instances = [{"InstanceId": f"i-{n}", "InstanceType": "m7g.4xlarge",
-                           "State": {"Name": s}} for n, s in enumerate(states)]
+                           "State": {"Name": s}, "LaunchTime": f"2026-11-22T0{n}:00:00"}
+                          for n, s in enumerate(states)]
+        self.launch_error = launch_error
         self.log = []
 
     def describe_instances(self, Filters):
         assert {"Name": "tag:Application", "Values": ["rocktalk-batch"]} in Filters
-        return {"Reservations": [{"Instances": self.instances}]}
+        wanted = next(f["Values"] for f in Filters if f["Name"] == "instance-state-name")
+        return {"Reservations": [{"Instances": [i for i in self.instances
+                                                if i["State"]["Name"] in wanted]}]}
+
+    def run_instances(self, LaunchTemplate, MinCount, MaxCount):
+        assert LaunchTemplate == {"LaunchTemplateName": "rocktalk-batch", "Version": "$Default"}
+        assert MinCount == MaxCount == 1
+        if self.launch_error:
+            code, message = self.launch_error
+            raise ClientError({"Error": {"Code": code, "Message": message}}, "RunInstances")
+        self.log.append(("launch",))
+        inst = {"InstanceId": "i-new", "State": {"Name": "pending"}}
+        self.instances.append(inst)
+        return {"Instances": [inst]}
 
     def start_instances(self, InstanceIds):
         self.log.append(("start", InstanceIds[0]))
@@ -141,11 +156,36 @@ class FakeSSM:
 
 
 def test_find_runner():
+    assert batch_run.find_runner(FakeEC2()) is None
+    assert batch_run.find_runner(FakeEC2("terminated", "shutting-down")) is None
     assert batch_run.find_runner(FakeEC2("stopped"))["InstanceId"] == "i-0"
-    with pytest.raises(SystemExit, match="apply"):
-        batch_run.find_runner(FakeEC2())
-    with pytest.raises(SystemExit, match="expected one"):
-        batch_run.find_runner(FakeEC2("running", "stopped"))
+    # Two submits at once can launch two: a running one wins, then the oldest.
+    assert batch_run.find_runner(FakeEC2("pending", "running"))["InstanceId"] == "i-1"
+    assert batch_run.find_runner(FakeEC2("running", "running"))["InstanceId"] == "i-0"
+
+
+def test_ensure_runner_uses_a_running_box_or_launches_one():
+    ec2 = FakeEC2("terminated", "running")
+    assert batch_run.ensure_runner(ec2, FakeSSM(), poll=0) == "i-1"
+    assert ec2.log == [("wait", "instance_running")]
+    ec2 = FakeEC2("terminated")
+    assert batch_run.ensure_runner(ec2, FakeSSM(pings=["ConnectionLost", "Online"]), poll=0) == "i-new"
+    assert ec2.log == [("launch",), ("wait", "instance_running")]
+
+
+@pytest.mark.parametrize("code, message, says", [
+    ("InvalidLaunchTemplateName.NotFoundException", "", "apply terraform/batch_runner.tf"),
+    ("UnauthorizedOperation", "User: x is not authorized to perform: iam:PassRole on resource: y",
+     "batch_launch_users"),
+])
+def test_launch_runner_explains_what_to_apply(code, message, says):
+    with pytest.raises(SystemExit, match=says):
+        batch_run.launch_runner(FakeEC2(launch_error=(code, message)))
+
+
+def test_launch_runner_passes_other_errors_on():
+    with pytest.raises(ClientError):
+        batch_run.launch_runner(FakeEC2(launch_error=("InsufficientInstanceCapacity", "none left")))
 
 
 @pytest.mark.parametrize("state, log", [
@@ -268,6 +308,50 @@ def test_follow_gives_up_when_the_job_never_reports(capsys):
     job = "20261120T150405Z-utah-ab12"
     with pytest.raises(SystemExit, match="batch_run.py journal 20261120T150405Z-utah-ab12"):
         batch_run.follow(FakeS3({}), "b", job, poll=0, status_timeout=0)
+
+
+def test_submit_refuses_a_run_job_from_before_the_peering(checkout, monkeypatch):
+    import argparse
+    (checkout / "deploy" / "batch").mkdir()
+    (checkout / "deploy" / "batch" / "start-job.sh").write_text("echo\n")
+    (checkout / "deploy" / "batch" / "run-job.sh").write_text("# writes the parameter as it is\n")
+    _git(checkout, "add", "deploy/batch")
+    monkeypatch.chdir(checkout)
+    args = argparse.Namespace(command=["--", "python", "x.py"], name=None, max_hours=1,
+                              no_follow=True)
+    with pytest.raises(SystemExit, match="VPC peering"):
+        batch_run.submit(args)
+
+
+# --------------------------------------------------------------- connection
+
+@pytest.mark.parametrize("url, want", [
+    ("postgresql://u:p%40ss@p.abc.db.postgresbridge.com:5432/postgres?options=-csearch_path%3Drocktalk\n",
+     "postgresql://u:p%40ss@i.abc.db.postgresbridge.com:5432/postgres?options=-csearch_path%3Drocktalk"),
+    ("postgres://u:pw@p.abc.db.postgresbridge.com/db", "postgres://u:pw@i.abc.db.postgresbridge.com/db"),
+    ("postgresql://p.abc.db.postgresbridge.com/db", "postgresql://i.abc.db.postgresbridge.com/db"),
+])
+def test_replace_host_keeps_everything_but_the_host(url, want):
+    assert batch_run.replace_host(url, "i.abc.db.postgresbridge.com") == want
+
+
+@pytest.mark.parametrize("url, host", [("host=x dbname=y", "i.x"), ("postgresql:///db", "i.x"),
+                                       ("postgresql://u@h/db", "")])
+def test_replace_host_refuses(url, host):
+    with pytest.raises(ValueError):
+        batch_run.replace_host(url, host)
+
+
+def test_replace_host_command_reads_stdin(monkeypatch, capsys):
+    monkeypatch.setattr("sys.stdin", io.StringIO("postgresql://u:pw@p.abc.example.com:5432/db\n"))
+    assert batch_run.main(["replace-host", "i.abc.example.com"]) == 0
+    assert capsys.readouterr().out == "postgresql://u:pw@i.abc.example.com:5432/db\n"
+
+
+def test_client_route():
+    assert batch_run.client_route("172.31.42.13") == "over the VPC peering"
+    assert batch_run.client_route("54.87.154.3") == "over the internet"
+    assert batch_run.client_route(None) == "over a local socket"
 
 
 def test_journal_command():

@@ -1,7 +1,10 @@
--- Login role for the deployed API (docs/deploy.md). The API reads (dataset,
--- map_unit, map_unit_best, unit_join_coverage, and api_key to check keys),
--- and writes one thing: a user's app_user row on their first request with a
--- login token (#188). The scripts use rocktalk_pipeline
+-- Login role for the deployed API (docs/deploy.md). The API reads: the
+-- current data release's schema (dataset, map_unit, map_unit_best,
+-- feature_unit_codes; #192), which publish_release.py grants it as it
+-- publishes, and from rocktalk data_release, api_key to check keys, and
+-- unit_join_coverage for /coverage. It writes one thing: a user's app_user
+-- row on their first request with a login token (#188). The scripts use
+-- rocktalk_pipeline
 -- (deploy/pipeline_role.sql).
 -- Run once, then give the role a password:
 --
