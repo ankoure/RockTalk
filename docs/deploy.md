@@ -331,7 +331,7 @@ cached copy. The map reads that archive only while no release is current
 and point `TILES_PATH` at it.
 
 ```sh
-uv run python rocktalk/build_tiles.py --bbox -73.6,41.2,-69.9,42.9 --out ma.pmtiles
+uv run python rocktalk/build_tiles.py --bbox=-73.6,41.2,-69.9,42.9 --out ma.pmtiles
 TILES_PATH=ma.pmtiles uv run uvicorn rocktalk.api.main:app
 ```
 
@@ -1159,7 +1159,7 @@ search_path, as the API does. `rocktalk/report_jobs.py` puts jobs on the queue
 directly, with no row, for testing:
 
 ```sh
-uv run python rocktalk/report_jobs.py submit --bbox -73.5,41.2,-69.9,42.9   # waits, prints the status
+uv run python rocktalk/report_jobs.py submit --bbox=-73.5,41.2,-69.9,42.9   # waits, prints the status
 uv run python rocktalk/report_jobs.py status <id>
 uv run python rocktalk/report_jobs.py fetch <id> -o report.json
 uv run python rocktalk/report_jobs.py compare     # the fixed test boxes, as jobs and through /report
@@ -1359,14 +1359,30 @@ deployed API's `/report` for the same box (`report_jobs.py compare`).
 | county, 1° over Phoenix | 7.1 s | 40 files, 25,150 features | 824 MB | 44 KB | 1.0 s |
 | state, Massachusetts | 6.4 s | 14 files, 170,705 features | 1.7 GB | 10 KB | 2.7 s |
 
-On Lambda the reads are in-region and Postgres goes over the peering, so jobs should be closer to the API's times.
-Cold start and cost per report on Lambda itself aren't measured yet: the
-function isn't deployed. Measure them with `report_jobs.py compare` after
-the first-time setup, from the jobs' statuses and the function's `REPORT` log lines. Then fill in this table:
+On Lambda itself (4 GB, arm64), measured on 2026-11-22 with
+`report_jobs.py compare` right after the first-time setup. All four
+documents were the same as the deployed `/report`'s. Job times and peak
+memory come from the jobs' statuses. Billed time and the function's memory
+come from its `REPORT` log lines. Cost is $0.0000133334 per GB-second plus
+$0.20 per million requests:
 
-| On Lambda (4 GB, arm64) | Cold start (init + setup) | small | county | state | Cost per state report |
+| Box | Job | Billed | Peak memory (job / function) | Cost | Deployed `/report` |
 |---|---|---|---|---|---|
-| | | | | | |
+| small, cold | 1.9 s, after 5.2 s init and 29.3 s setup | 42.1 s | 362 MB / 568 MB | $0.0022 | 0.70 s |
+| small, with geometry | 1.6 s | 1.7 s | 492 MB / 698 MB | $0.00009 | 0.90 s |
+| county, 1° over Phoenix | 4.7 s | 4.8 s | 528 MB / 735 MB | $0.00025 | 2.4 s |
+| state, Massachusetts | 4.0 s | 4.0 s | 918 MB / 1,128 MB | $0.00021 | 2.1 s |
+
+Cold starts are slow, and not just the first one after a deploy. A second
+cold start 22 minutes later took 5.0 s of init and 24.9 s of setup, and
+billed 36.4 s ($0.0019). The same setup takes 0.5 s in the image on a
+workstation, the same with or without a network, so setup isn't waiting on
+the network. The likely cause, not yet confirmed, is that Lambda loads an
+image's files on first read: setup imports DuckDB and loads its extensions,
+the biggest files in the image. Per-step timings in the `report worker ready`
+log line would confirm it. Meanwhile, a job after the worker has been idle
+starts about 30 s late and costs about $0.002 more, and the jobs after it,
+on the same worker, don't.
 
 ## Not done yet
 
