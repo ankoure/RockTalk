@@ -755,12 +755,14 @@ def zip_members(s3, bucket: str, key: str, dest_dir: str | os.PathLike,
         return
     if root is None or not is_immutable(key):
         # No member cache for these: read straight from S3, members only.
-        with zipfile.ZipFile(S3RangeFile(s3, bucket, key)) as zf:
+        rf = S3RangeFile(s3, bucket, key)
+        with zipfile.ZipFile(rf) as zf:
             for e, info in zip(_entries(zf), zf.infolist()):
                 if info.is_dir() or not select(e):
                     continue
                 dest = dest_dir / name(e)
                 dest.parent.mkdir(parents=True, exist_ok=True)
+                _fit_readahead(rf, info)
                 with zf.open(info) as src, open(dest, "wb") as out:
                     shutil.copyfileobj(src, out, CHUNK)
                 yield e, dest
@@ -781,7 +783,8 @@ def zip_members(s3, bucket: str, key: str, dest_dir: str | os.PathLike,
                     _record_hit(e.compress_size, bucket=bucket, key=f"{key}#{e.filename}")
                 else:
                     if zf is None:
-                        zf = zipfile.ZipFile(S3RangeFile(s3, bucket, key, size=size))
+                        rf = S3RangeFile(s3, bucket, key, size=size)
+                        zf = zipfile.ZipFile(rf)
                     info = zf.infolist()[e.index]
                     if info.filename != e.filename:
                         raise CorruptDownload(f"s3://{bucket}/{key}: member {e.index} is "
@@ -789,6 +792,7 @@ def zip_members(s3, bucket: str, key: str, dest_dir: str | os.PathLike,
                     tmp = root / "tmp"
                     tmp.mkdir(parents=True, exist_ok=True)
                     part = tmp / f"{uuid.uuid4().hex}.part"
+                    _fit_readahead(rf, info)
                     try:
                         with zf.open(info) as src, open(part, "wb") as out:
                             shutil.copyfileobj(src, out, CHUNK)   # zipfile checks the CRC
@@ -806,6 +810,19 @@ def zip_members(s3, bucket: str, key: str, dest_dir: str | os.PathLike,
             zf.close()
         if stored:
             maybe_evict(root)
+
+
+# Room for a member's local header: 30 bytes, its name, and an extra field
+# that can differ from the central directory's copy.
+_LOCAL_HEADER_SLACK = 64 * 1024
+
+
+def _fit_readahead(rf: S3RangeFile, info: zipfile.ZipInfo) -> None:
+    """Read ahead no further than the member about to be read. The default
+    readahead (4 MiB) suits pamphlet PDFs; a 10 kB metadata file would pull
+    the whole of it (#182)."""
+    need = info.compress_size + 30 + len(info.filename.encode()) + _LOCAL_HEADER_SLACK
+    rf.readahead = max(1, min(remote_zip.READAHEAD_BLOCKS, -(-need // rf.block)))
 
 
 def _members_from_local(path: Path, dest_dir: Path, select, name, *, bucket: str, key: str):

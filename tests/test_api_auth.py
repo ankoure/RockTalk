@@ -207,3 +207,26 @@ def test_unprotected_routes_ignores_docs_pages():
     paths = {getattr(r, "path", None) for r in app.routes}
     assert {"/openapi.json", "/docs"} <= paths
     assert unprotected_routes(app.routes, {"/healthz"}) == []
+
+
+def test_unprotected_routes_checks_every_copy_of_a_router_included_twice():
+    # main.py includes its routers under /api and again at their old paths
+    # (#191); a leak shows up at both, and the hidden copy is checked too.
+    app = FastAPI()
+    guarded = APIRouter(dependencies=[Security(require_api_key)])
+    open_ = APIRouter()
+
+    @guarded.get("/data")
+    def data():
+        return {}
+
+    @open_.get("/leak")
+    def leak():
+        return {}
+
+    for router in (guarded, open_):
+        app.include_router(router, prefix="/api")
+        app.include_router(router, include_in_schema=False)
+
+    assert unprotected_routes(app.routes, set()) == ["/api/leak", "/leak"]
+    assert unprotected_routes(app.routes, {"/api/leak"}) == ["/leak"]
