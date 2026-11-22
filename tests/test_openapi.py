@@ -53,28 +53,34 @@ def test_every_response_is_typed():
         assert "$ref" in schema, f"{method.upper()} {path} has no response model"
 
 
-def test_data_endpoints_document_the_api_key():
+def test_data_endpoints_document_both_credentials():
+    """A login token or an API key: OpenAPI lists them as alternatives."""
     for path, method, op in _operations():
         if path in PUBLIC:
             assert "security" not in op
             continue
-        assert op.get("security") == [{"APIKeyHeader": []}], path
+        assert op.get("security") == [{"HTTPBearer": []}, {"APIKeyHeader": []}], path
         assert "401" in op["responses"], path
-    assert SPEC["components"]["securitySchemes"]["APIKeyHeader"]["name"] == "X-API-Key"
+        assert "503" in op["responses"], path   # the identity provider's keys unreachable
+    schemes = SPEC["components"]["securitySchemes"]
+    assert schemes["APIKeyHeader"]["name"] == "X-API-Key"
+    assert schemes["HTTPBearer"] == {**schemes["HTTPBearer"], "type": "http",
+                                     "scheme": "bearer", "bearerFormat": "JWT"}
 
 
 def test_operation_ids_are_function_names():
     ids = {op["operationId"] for _, _, op in _operations()}
     assert {"report", "features_at", "search_units", "unit_features", "unit_extent",
-            "data_release", "healthz", "readyz"} <= ids
+            "me", "data_release", "healthz", "readyz"} <= ids
 
 
 def test_data_responses_name_their_release():
     """#192: every data endpoint says which data release answered it."""
     schemas = SPEC["components"]["schemas"]
     for path, method, op in _operations():
-        # /session/tiles hands out tile cookies (#184), not data.
-        if path in PUBLIC or path in {"/api/release", "/api/session/tiles"}:
+        # /session/tiles hands out tile cookies (#184) and /me says who you are
+        # (#188): not data.
+        if path in PUBLIC or path in {"/api/release", "/api/session/tiles", "/api/me"}:
             continue
         ref = op["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
         model = schemas[ref.rsplit("/", 1)[1]]
@@ -84,7 +90,7 @@ def test_data_responses_name_their_release():
 
 def test_release_endpoint():
     op = SPEC["paths"]["/api/release"]["get"]
-    assert op["security"] == [{"APIKeyHeader": []}]
+    assert op["security"] == [{"HTTPBearer": []}, {"APIKeyHeader": []}]
     props = SPEC["components"]["schemas"]["DataRelease"]["properties"]
     assert {"id", "snapshot_at", "current_since", "datasets", "map_units", "features"} <= set(props)
 
