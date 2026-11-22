@@ -2,7 +2,7 @@
 
     uv run python rocktalk/login.py
     TOKEN=$(uv run python rocktalk/login.py)
-    curl -H "Authorization: Bearer $TOKEN" https://rocktalk.gtfscast.com/me
+    curl -H "Authorization: Bearer $TOKEN" https://rocktalk.gtfscast.com/api/me
 
 It opens the identity provider's login page (Amazon Cognito managed login,
 terraform/auth.tf), where you can sign up, log in, reset a password, or sign

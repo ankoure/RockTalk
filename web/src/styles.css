@@ -32,10 +32,10 @@ code, .code { font-family: ui-monospace, monospace; }
 .landing h1 { font-size: 32px; margin: 0 0 12px; }
 .landing .lede { font-size: 17px; line-height: 1.5; color: #333; margin: 0 0 24px; }
 button.primary { background: #1d232a; color: #fff; border: 0; border-radius: 6px; padding: 10px 16px; margin: 0; }
-.key-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.key-form label { flex-basis: 100%; font-weight: 600; }
-.key-form input { flex: 1 1 220px; padding: 7px; font: inherit; }
-.key-form .meta { flex-basis: 100%; }
+button:disabled { cursor: progress; opacity: .6; }
+.landing .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.landing .actions button { margin: 0; padding: 10px 16px; border-radius: 6px; }
+.landing-footer { margin-top: 40px; padding-top: 12px; border-top: 1px solid #eee; font-size: 13px; color: #555; }
 
 /* ---------------------------------------------------------------- explore */
 .explore { display: grid; grid-template-columns: 1fr min(420px, 45vw); height: 100%; }
@@ -149,7 +149,7 @@ button.link:hover { text-decoration: underline; }
    zooms into when they get focus. */
 @media (pointer: coarse) {
   .toolbar button, .toolbar select, .panel button, .panel-toggle { min-height: 40px; }
-  .tb-search input[type="search"], .toolbar select, .key-form input, .basemap-ctrl select { font-size: 16px; }
+  .tb-search input[type="search"], .toolbar select, .basemap-ctrl select { font-size: 16px; }
   label.opt input { width: 18px; height: 18px; vertical-align: middle; }
   .ds table.units td { padding: 8px 4px; }
   .maplibregl-popup-close-button { font-size: 22px; width: 36px; height: 36px; }

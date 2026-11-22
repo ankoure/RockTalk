@@ -336,7 +336,7 @@ def write_shapefile_zip(con, path: Path) -> None:
 
 # ----------------------------------------------------------- colours
 
-# The map page's lithology colours (rocktalk/api/static/map.html, LITHOLOGY),
+# The map's lithology colours (web/src/explore/style.ts, LITHOLOGY),
 # by GeMS GeoMaterial hierarchy key prefix, most specific first.
 # tests/test_report_outputs.py checks the two lists agree.
 NO_DATA = "#c4c9cf"

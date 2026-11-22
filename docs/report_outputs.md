@@ -60,7 +60,7 @@ box, most detailed (largest scale) first. Each section has:
 - the map's citation: authors, year, title, publisher, series, scale and URL;
 - what share of the box it covers;
 - an SVG image of its polygons in the box, coloured by GeoMaterial as on
-  `/map`, labelled with unit codes where they fit, with a scale bar;
+  the web app's map, labelled with unit codes where they fit, with a scale bar;
 - its units, ordered by share of the box, with age, lithology and area;
 - their descriptions, with where each came from. Descriptions read by OCR or
   a language model are marked "machine-read".
