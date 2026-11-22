@@ -8,8 +8,8 @@ data, downloads the GIS files, and reads every map's units and their
 descriptions. An API then answers "what do the maps say about this area?"
 for any bounding box, with each source reported in its own vocabulary.
 
-The API is live at **https://rocktalk.gtfscast.com**. The `/map` page (draw
-a box, see the report) and the `/docs` pages are open; data endpoints need an
+The API is live at **https://rocktalk.gtfscast.com/api**. The `/map` page (draw
+a box, see the report) and the `/api/docs` pages are open; data endpoints need an
 API key.
 
 ## Support RockTalk
@@ -210,22 +210,26 @@ backend with `--llm-backend`:
 
 ## API
 
+Every endpoint is under `/api`; the web app (#191) takes the rest of the site.
+The old paths without `/api` still answer while clients move over, but they
+aren't in the spec.
+
 | Endpoint | Returns |
 |---|---|
-| `GET /report?minx=&miny=&maxx=&maxy=` | Every dataset that intersects the bbox, with its features (unit label, attributes, geometry). Boxes larger than `REPORT_MAX_AREA_KM2` (1,000 km² by default) are rejected |
-| `GET /units?q=` | Full-text search over unit descriptions, filtered by bbox, GeoMaterial or source |
-| `GET /units/{id}/features` | One unit's polygons as GeoJSON |
-| `GET /coverage` | Unit-code join coverage per dataset. Served only with `ENABLE_COVERAGE_ENDPOINT=1` |
+| `GET /api/report?minx=&miny=&maxx=&maxy=` | Every dataset that intersects the bbox, with its features (unit label, attributes, geometry). Boxes larger than `REPORT_MAX_AREA_KM2` (1,000 km² by default) are rejected |
+| `GET /api/units?q=` | Full-text search over unit descriptions, filtered by bbox, GeoMaterial or source |
+| `GET /api/units/{id}/features` | One unit's polygons as GeoJSON |
+| `GET /api/coverage` | Unit-code join coverage per dataset. Served only with `ENABLE_COVERAGE_ENDPOINT=1` |
 | `GET /map` | MapLibre page: draw a box, see the report |
-| `GET /tiles/features.pmtiles` | The map's vector tiles, answered as HTTP range requests (built by `build_tiles.py`) |
-| `GET /healthz`, `/docs`, `/redoc`, `/openapi.json` | Health check and the OpenAPI spec |
+| `GET /tiles/features.pmtiles` | The map's vector tiles, answered as HTTP range requests (built by `build_tiles.py`). At the root, not under `/api` |
+| `GET /api/healthz`, `/api/docs`, `/api/redoc`, `/api/openapi.json` | Health check and the OpenAPI spec. `/healthz` also answers at the root |
 
 Data endpoints need a key in the `X-API-Key` header. To run the API locally:
 
 ```sh
 uv run python rocktalk/api_keys.py create "laptop"    # prints the key once
 uv run uvicorn rocktalk.api.main:app --reload
-curl -H "X-API-Key: $KEY" 'http://localhost:8000/report?minx=-111.95&miny=33.40&maxx=-111.85&maxy=33.49'
+curl -H "X-API-Key: $KEY" 'http://localhost:8000/api/report?minx=-111.95&miny=33.40&maxx=-111.85&maxy=33.49'
 ```
 
 `api_keys.py list` and `api_keys.py revoke` manage existing keys. After
