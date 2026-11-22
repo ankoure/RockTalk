@@ -173,3 +173,72 @@ variable "extra_batch_env" {
   default     = {}
   description = "More settings for batch jobs' .env, e.g. { MAX_DOWNLOAD_BYTES = \"8000000000\" }."
 }
+
+variable "report_worker_memory_mb" {
+  type        = number
+  default     = 4096
+  description = "The report worker Lambda's memory (report_worker.tf). vCPUs scale with it. DuckDB gets 70% (DUCKDB_MEMORY_LIMIT). The Massachusetts summary peaked at 1.7 GB locally."
+  validation {
+    condition     = var.report_worker_memory_mb >= 3008 && var.report_worker_memory_mb <= 10240
+    error_message = "Between 3008 and 10240 MB (#186)."
+  }
+}
+
+variable "report_worker_timeout_s" {
+  type        = number
+  default     = 900
+  description = "The report worker's time limit, at most Lambda's 15 minutes. The worker stops a job 20 s before it and marks it failed."
+  validation {
+    condition     = var.report_worker_timeout_s >= 60 && var.report_worker_timeout_s <= 900
+    error_message = "Between 60 and 900 seconds."
+  }
+}
+
+variable "report_worker_concurrency" {
+  type        = number
+  default     = 2
+  description = "Most report jobs running at once: the function's reserved concurrency and the queue's maximum concurrency. Each holds at most one Postgres connection; it also caps the cost."
+  validation {
+    condition     = var.report_worker_concurrency >= 2
+    error_message = "At least 2, the smallest maximum concurrency an SQS event source takes."
+  }
+}
+
+variable "report_worker_max_attempts" {
+  type        = number
+  default     = 2
+  description = "Runs of a failing report job before it goes to the dead-letter queue (the queue's maxReceiveCount). Bad parameters and timeouts aren't retried."
+}
+
+variable "report_worker_subnets" {
+  type = map(string)
+  default = {
+    "us-east-1a" = "172.31.112.0/24"
+    "us-east-1b" = "172.31.113.0/24"
+  }
+  description = "The report worker's private subnets in the default VPC: availability zone => CIDR. Lambda doesn't support the zone use1-az3, which is us-east-1e in this account. The default VPC's /20s end at 172.31.95.255, and the unmanaged RDS-Pvt-* subnets take 172.31.96-101.0/24."
+}
+
+variable "crunchy_peering_connection_id" {
+  type        = string
+  default     = "pcx-098af527123f52318"
+  description = "The VPC peering with Crunchy Bridge's network (#196). Made in Crunchy's dashboard, not by Terraform."
+}
+
+variable "crunchy_cidr" {
+  type        = string
+  default     = "172.18.0.0/20"
+  description = "Crunchy Bridge's network, at the other end of the peering."
+}
+
+variable "report_worker_db_host" {
+  type        = string
+  default     = null
+  description = "Postgres host for the report worker. Null: db_host with i. in place of p., Crunchy Bridge's internal host, which resolves only inside the peered VPC."
+}
+
+variable "extra_report_worker_env" {
+  type        = map(string)
+  default     = {}
+  description = "More environment for the report worker, e.g. { DUCKDB_THREADS = \"8\", REPORT_JOB_MAX_AREA_KM2 = \"20000\" } (rocktalk/api/lambda_worker.py)."
+}
