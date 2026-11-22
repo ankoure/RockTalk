@@ -1,4 +1,4 @@
-# --- Instance role: SSM, parquets + tiles, report results, ECR pulls, .env -- #
+# --- Instance role: SSM, parquets + tiles, report jobs, ECR pulls, .env ---- #
 
 data "aws_iam_policy_document" "ec2_assume" {
   statement {
@@ -33,11 +33,17 @@ data "aws_iam_policy_document" "instance" {
   }
   statement {
     sid = "ReportResults"
-    # The report worker writes results under reports/ (rocktalk/api/worker.py,
-    # #185), and the API signs download links for them: a presigned GET acts
-    # with the signer's permissions, so the role needs GetObject too.
-    actions   = ["s3:GetObject", "s3:PutObject"]
+    # The report worker writes results under reports/ (report_worker.tf), and
+    # the API signs download links for them (#185). A presigned GET acts with
+    # the signer's permissions, so the role needs GetObject.
+    actions   = ["s3:GetObject"]
     resources = ["arn:aws:s3:::${var.data_bucket}/reports/*"]
+  }
+  statement {
+    sid = "QueueReportJobs"
+    # POST /reports puts each new job on the worker's queue.
+    actions   = ["sqs:SendMessage"]
+    resources = [aws_sqs_queue.report_jobs.arn]
   }
   statement {
     sid       = "EcrSignIn"
@@ -115,7 +121,7 @@ data "aws_iam_policy_document" "github_assume" {
 
 resource "aws_iam_role" "deploy" {
   name                 = "${var.name}-deploy"
-  description          = "deploy-api.yml in ${var.github_repository}: push to ECR, restart the box over SSM"
+  description          = "deploy-api.yml in ${var.github_repository}: push to ECR, restart the box over SSM, update the report worker"
   assume_role_policy   = data.aws_iam_policy_document.github_assume.json
   max_session_duration = 3600
 }
@@ -137,7 +143,14 @@ data "aws_iam_policy_document" "deploy" {
       "ecr:PutImage",
       "ecr:UploadLayerPart",
     ]
-    resources = [aws_ecr_repository.api.arn]
+    resources = [aws_ecr_repository.api.arn, aws_ecr_repository.worker.arn]
+  }
+  statement {
+    # The report worker (report_worker.tf): point it at the image just pushed.
+    # By ARN, so this can be applied before the function exists.
+    sid       = "UpdateTheReportWorker"
+    actions   = ["lambda:UpdateFunctionCode", "lambda:GetFunction", "lambda:GetFunctionConfiguration"]
+    resources = [local.worker_function_arn]
   }
   statement {
     sid       = "FindTheBox"

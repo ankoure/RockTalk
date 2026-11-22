@@ -1,7 +1,9 @@
-# The box's .env, which deploy/deploy.sh writes on every deploy from these two
+# The box's .env, which deploy/deploy.sh writes on every deploy from these
 # parameters, so a replaced box needs nothing pasted in by hand:
 #   /<name>/settings           non-secret settings, from the variables below
 #   /<name>/connection-string  SecureString, with a password Terraform generates
+#   /<name>/tiles-signing-key  SecureString, only with tiles_require_login
+#                              (tile_signing.tf)
 #
 # The password must also be set on the rocktalk_api role itself; docs/deploy.md
 # has the command. Letters and digits only, so it needs no escaping in the URL.
@@ -18,7 +20,15 @@ locals {
     AWS_REGION          = var.region
     SITE_ADDRESS        = var.domain_name
     DUCKDB_MEMORY_LIMIT = var.duckdb_memory_limit
-  }, var.extra_api_env)
+    # Login tokens (auth.tf): the user pool that issues them, and the app
+    # client they must be for.
+    AUTH_ISSUER   = "https://${aws_cognito_user_pool.users.endpoint}"
+    AUTH_AUDIENCE = aws_cognito_user_pool_client.web.id
+    # Report jobs (#185): POST /reports queues them for the Lambda worker
+    # (report_worker.tf). If extra_report_worker_env changes the worker's
+    # REPORT_JOB_*_KM2 caps, set the same in extra_api_env.
+    REPORT_QUEUE_URL = aws_sqs_queue.report_jobs.url
+  }, local.tiles_signing_settings, var.extra_api_env)
 }
 
 resource "aws_ssm_parameter" "settings" {

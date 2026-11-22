@@ -11,3 +11,5 @@
 rocktalk/.scrapy
 review
 data
+# The web app (#191) is built and hosted separately, and its node_modules is large.
+web

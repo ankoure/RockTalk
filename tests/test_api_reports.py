@@ -1,58 +1,47 @@
-"""Report jobs (#185): the report table (rocktalk/api/reports.py), the
-/reports endpoints, and the worker (rocktalk/api/worker.py).
+"""Report jobs (#185): the report table (rocktalk/api/report_store.py) and the
+/reports endpoints (rocktalk/api/reports.py).
 
-The store runs on SQLite here, from reports.report_table. Set
+The store runs on SQLite here, from report_store.report_table. Set
 ROCKTALK_TEST_PG_URL to a scratch Postgres (a superuser on a throwaway
 database, e.g. the postgis/postgis Docker image) to run the same tests on
-Postgres, against migrations 016 and 024, in a schema of their own that is
-dropped afterwards. Postgres also gets a SKIP LOCKED test.
+Postgres, against migrations 016, 022 and 024, in a schema of their own that
+is dropped afterwards.
 
 main.py can't be imported here, so the HTTP tests wire the router into a
-small app the way main.py does: behind require_api_key, with the store,
-results and limits in app.state. The worker gets a fake compute instead of
-main.build_report.
+small app the way main.py does, with require_principal and current_release
+replaced by fakes. The Lambda side (marking rows as the job runs) is in
+tests/test_report_jobs.py.
 """
 
-import gzip
-import json
 import os
-import threading
-import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
-from fastapi import APIRouter, FastAPI, Security
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 
-from api.auth import API_KEY_HEADER, ApiKeys, Principal, hash_key, require_api_key
-from api.reports import (
-    KIND_BBOX, ReportLimits, ReportStore, S3Results, metadata, params_hash, router,
-    s3_client, serialize_report, sync_limit_message,
-)
-from api.worker import Worker
+from api.auth import Principal, require_principal
+from api.releases import LIVE, Release
+from api.report_job import Caps
+from api.report_store import Owner, ReportStore, metadata, metrics_columns, params_hash
+from api.reports import ReportQueue, S3Results, job_message, make_router, s3_client
 
 ROOT = Path(__file__).resolve().parent.parent
 MIGRATIONS = ROOT / "rocktalk" / "migrations"
 
-OWNER_A = "5d6f2a40-1b0e-4a8e-9a43-0c2d3a1b0a0a"
-OWNER_B = "8c1e7d52-3f4b-4c6d-8e9f-1a2b3c4d5e6f"
-KEY_A, KEY_B = "rt_key_a", "rt_key_b"
+KEY_A = "5d6f2a40-1b0e-4a8e-9a43-0c2d3a1b0a0a"
+KEY_B = "8c1e7d52-3f4b-4c6d-8e9f-1a2b3c4d5e6f"
+USER = "0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9"
+A, B = Owner(KEY_A, api_key_id=KEY_A), Owner(KEY_B, api_key_id=KEY_B)
+U = Owner(USER, user_id=USER, api_key_id=KEY_B)     # a key that belongs to a user
+REL = "20261122-153000"
 
 BOX = {"minx": -111.95, "miny": 33.40, "maxx": -111.85, "maxy": 33.49,
        "classification": None, "geometry": False}
 OTHER_BOX = {**BOX, "maxx": -111.80}
-
-REPORT = {"bbox": [-111.95, 33.40, -111.85, 33.49], "geometry": False, "datasets": [{
-    "id": "e6a06cc1-9c53-4ae9-be94-f698f0003883", "title": "Phoenix", "authors": None,
-    "publisher": "AZGS", "series": None, "publication_date": "2004", "map_scale": "1:24,000",
-    "classification": "surficial", "source_url": None, "unit_column": "MapUnit",
-    "extent": [-112.0, 33.3, -111.8, 33.5], "feature_count": 120, "feature_count_in_bbox": 3,
-    "units": [{"unit_code": "Qal", "feature_count": 3, "unit_id": None,
-               "unit_code_norm": "Qal", "name": "Alluvium"}],
-}]}
 
 
 class Clock:
@@ -86,12 +75,14 @@ def engine(request, tmp_path):
         c.execute(text(f"CREATE SCHEMA {schema}"))
     e = create_engine(url, connect_args={"options": f"-csearch_path={schema},public"})
     with e.begin() as c:
-        for m in ("016_api_key.sql", "024_report.sql"):
+        for m in ("016_api_key.sql", "022_app_user.sql", "024_report.sql"):
             c.exec_driver_sql((MIGRATIONS / m).read_text())
-        for owner in (OWNER_A, OWNER_B):
+        c.execute(text("INSERT INTO app_user (id, idp_issuer, idp_subject) "
+                       "VALUES (CAST(:id AS uuid), 'https://idp', 'sub')"), {"id": USER})
+        for key in (KEY_A, KEY_B):
             c.execute(text("INSERT INTO api_key (id, name, key_prefix, key_hash) "
                            "VALUES (CAST(:id AS uuid), 'test', 'rt_test', :h)"),
-                      {"id": owner, "h": hash_key(owner)})
+                      {"id": key, "h": key.replace("-", "").ljust(64, "0")})
     yield e
     e.dispose()
     with admin.begin() as c:
@@ -107,507 +98,362 @@ def clock():
 @pytest.fixture
 def store(engine, clock):
     return ReportStore(engine, clock=clock, reuse_max_age=timedelta(hours=24),
-                       stale_after=timedelta(seconds=120), max_attempts=2)
+                       give_up_after=timedelta(hours=1))
 
 
-def _done(store, owner=OWNER_A, params=BOX, key="reports/x/result.json.gz", **kw):
-    """Submit, claim and finish a report; the finished row."""
-    row, _ = store.submit(owner, KIND_BBOX, params, **kw)
-    job = store.claim()
-    assert job["id"] == row["id"]
-    assert store.finish(job, key, 123)
-    return store.get(row["id"], owner)
+def _done(store, owner=A, params=BOX, release=None, key="reports/x/result.json.gz"):
+    """Submit a report and finish it as the worker would; the finished row."""
+    row, created = store.submit(owner, "report", params, release)
+    assert created
+    assert store.mark_running(row["id"], 1)
+    assert store.mark_done(row["id"], key, 123, {"files": 4, "features": 9, "peak_rss_mb": 2})
+    return store.get(row["id"], owner.id)
 
 
-# ------------------------------------------------------------------- hashing
+# ------------------------------------------------------------------- owners
+
+def test_owner_is_the_user_else_the_key():
+    assert Owner.of(Principal(user_id=USER, api_key_id=KEY_B)) == U
+    assert Owner.of(Principal(user_id=USER)) == Owner(USER, user_id=USER)
+    assert Owner.of(Principal(api_key_id=KEY_A)) == A
+    with pytest.raises(ValueError):
+        Owner.of(Principal())
+
 
 def test_params_hash_identifies_identical_reports():
-    h = params_hash(KIND_BBOX, BOX, None)
-    assert len(h) == 64
-    assert params_hash(KIND_BBOX, dict(reversed(BOX.items())), None) == h   # key order
-    assert params_hash(KIND_BBOX, OTHER_BOX, None) != h
-    assert params_hash(KIND_BBOX, BOX, "2026-12") != h
-    assert params_hash("geopackage", BOX, None) != h
+    assert params_hash("report", BOX, None) == params_hash("report", dict(reversed(BOX.items())),
+                                                           None)
+    assert params_hash("report", BOX, None) != params_hash("report", OTHER_BOX, None)
+    assert params_hash("report", BOX, None) != params_hash("report", BOX, REL)
+
+
+def test_metrics_columns():
+    assert metrics_columns({"files": 3, "features": 10, "peak_rss_mb": 1.5}) == {
+        "files_read": 3, "features_in_bbox": 10, "peak_rss_bytes": 1572864}
+    assert metrics_columns(None) == {"files_read": None, "features_in_bbox": None,
+                                     "peak_rss_bytes": None}
 
 
 # ------------------------------------------------------------------- submit
 
 def test_submit_queues_a_job(store, clock):
-    row, created = store.submit(OWNER_A, KIND_BBOX, BOX)
-    assert created
-    assert row["status"] == "queued"
+    row, created = store.submit(U, "report", BOX, REL)
+    assert created and row["status"] == "queued" and row["attempts"] == 0
+    assert (row["owner_id"], row["user_id"], row["api_key_id"]) == (USER, USER, KEY_B)
+    assert row["data_release"] == REL and row["created_at"] == clock()
     assert row["params"] == BOX
-    assert row["params_hash"] == params_hash(KIND_BBOX, BOX, None)
-    assert row["created_at"] == clock()
-    assert row["attempts"] == 0
-    uuid.UUID(row["id"])
 
 
 def test_identical_submit_returns_the_job_in_flight(store):
-    row, _ = store.submit(OWNER_A, KIND_BBOX, BOX)
-    again, created = store.submit(OWNER_A, KIND_BBOX, BOX)
-    assert (again["id"], created) == (row["id"], False)
-    store.claim()
-    running, created = store.submit(OWNER_A, KIND_BBOX, BOX)
-    assert (running["id"], running["status"], created) == (row["id"], "running", False)
+    first, _ = store.submit(A, "report", BOX, REL)
+    again, created = store.submit(A, "report", BOX, REL)
+    assert not created and again["id"] == first["id"]
+    store.mark_running(first["id"], 1)
+    again, created = store.submit(A, "report", BOX, REL)
+    assert not created and again["id"] == first["id"]
 
 
-def test_another_keys_job_in_flight_is_not_shared(store):
-    a, _ = store.submit(OWNER_A, KIND_BBOX, BOX)
-    b, created = store.submit(OWNER_B, KIND_BBOX, BOX)
-    assert created and b["id"] != a["id"]
+def test_another_owners_job_in_flight_is_not_shared(store):
+    first, _ = store.submit(A, "report", BOX, REL)
+    other, created = store.submit(B, "report", BOX, REL)
+    assert created and other["id"] != first["id"]
 
 
 def test_a_done_report_is_reused(store):
-    done = _done(store)
-    mine, created = store.submit(OWNER_A, KIND_BBOX, BOX)
-    assert (mine["id"], created) == (done["id"], False)
-
-    # Another key gets a done row of its own, pointing at the same file.
-    theirs, created = store.submit(OWNER_B, KIND_BBOX, BOX)
-    assert not created
-    assert theirs["id"] != done["id"]
-    assert theirs["api_key_id"] == OWNER_B
-    assert theirs["status"] == "done"
-    assert (theirs["result_key"], theirs["result_bytes"]) == (done["result_key"], 123)
-    assert theirs["reused_from"] == done["id"]
-    # ... and gets that row back next time, not another copy.
-    again, _ = store.submit(OWNER_B, KIND_BBOX, BOX)
-    assert again["id"] == theirs["id"]
+    src = _done(store, A, release=REL)
+    mine, created = store.submit(A, "report", BOX, REL)
+    assert not created and mine["id"] == src["id"]
+    copy, created = store.submit(B, "report", BOX, REL)
+    assert not created and copy["status"] == "done" and copy["reused_from"] == src["id"]
+    assert copy["result_key"] == src["result_key"] and copy["owner_id"] == KEY_B
+    again, _ = store.submit(B, "report", BOX, REL)
+    assert again["id"] == copy["id"]
 
 
-def test_reuse_ends_after_the_window(store, clock):
-    done = _done(store)
-    copy, _ = store.submit(OWNER_B, KIND_BBOX, BOX)
-    clock.advance(hours=25)
-    row, created = store.submit(OWNER_A, KIND_BBOX, BOX)
-    assert created and row["id"] != done["id"]
-    # The copy doesn't keep the result alive past its original's window.
-    row, created = store.submit(OWNER_B, KIND_BBOX, BOX)
-    assert created and row["id"] != copy["id"]
+def test_a_release_is_reused_at_any_age(store, clock):
+    src = _done(store, A, release=REL)
+    clock.advance(days=30)
+    copy, created = store.submit(B, "report", BOX, REL)
+    assert not created and copy["reused_from"] == src["id"]
 
 
-def test_reuse_can_be_turned_off(engine, clock):
+def test_another_release_runs_again(store):
+    _done(store, A, release=REL)
+    row, created = store.submit(A, "report", BOX, "20261201-090000")
+    assert created and row["status"] == "queued"
+
+
+def test_live_tables_are_reused_within_the_window(store, clock):
+    src = _done(store, A, release=None)
+    clock.advance(hours=23)
+    copy, created = store.submit(B, "report", BOX, None)
+    assert not created and copy["reused_from"] == src["id"]
+    clock.advance(hours=2)
+    row, created = store.submit(A, "report", BOX, None)
+    assert created and row["status"] == "queued"
+
+
+def test_reuse_of_live_tables_can_be_turned_off(engine, clock):
     store = ReportStore(engine, clock=clock, reuse_max_age=timedelta(0))
-    done = _done(store)
-    row, created = store.submit(OWNER_A, KIND_BBOX, BOX)
-    assert created and row["id"] != done["id"]
-
-
-def test_a_named_data_release_is_reused_at_any_age(store, clock):
-    done = _done(store, data_release="2026-11")
-    clock.advance(days=90)
-    row, created = store.submit(OWNER_A, KIND_BBOX, BOX, data_release="2026-11")
-    assert (row["id"], created) == (done["id"], False)
-    row, created = store.submit(OWNER_A, KIND_BBOX, BOX, data_release="2026-12")
+    _done(store, A)
+    _, created = store.submit(B, "report", BOX, None)
     assert created
 
 
 def test_a_failed_report_runs_again(store):
-    row, _ = store.submit(OWNER_A, KIND_BBOX, BOX)
-    assert store.fail(store.claim(), "IOException: S3 said no")
-    again, created = store.submit(OWNER_A, KIND_BBOX, BOX)
+    row, _ = store.submit(A, "report", BOX, REL)
+    store.mark_failed(row["id"], "boom")
+    again, created = store.submit(A, "report", BOX, REL)
     assert created and again["id"] != row["id"]
+
+
+# ------------------------------------------------------------ the worker's
+
+def test_lifecycle(store, clock):
+    row, _ = store.submit(A, "report", BOX, REL)
+    clock.advance(seconds=2)
+    store.mark_running(row["id"], 1)
+    clock.advance(seconds=5)
+    store.mark_retrying(row["id"], 1, "attempt 1 of 2: ConnectionError: db down")
+    got = store.get(row["id"], KEY_A)
+    assert got["status"] == "queued" and got["attempts"] == 1 and "db down" in got["error"]
+    store.mark_running(row["id"], 2)
+    clock.advance(seconds=3)
+    assert store.record({"id": row["id"], "status": "done", "result_key": "reports/k",
+                         "result_bytes": 50, "metrics": {"files": 2, "features": 5}})
+    got = store.get(row["id"], KEY_A)
+    assert (got["status"], got["attempts"], got["error"]) == ("done", 2, None)
+    assert got["finished_at"] - got["started_at"] == timedelta(seconds=3)
+    assert (got["files_read"], got["features_in_bbox"]) == (2, 5)
+
+
+def test_record_a_failure(store):
+    row, _ = store.submit(A, "report", BOX, REL)
+    store.record({"id": row["id"], "status": "failed", "error": "invalid bbox", "metrics": None})
+    got = store.get(row["id"], KEY_A)
+    assert got["status"] == "failed" and got["error"] == "invalid bbox"
+
+
+def test_marking_a_job_without_a_row(store):
+    assert not store.mark_running(str(uuid.uuid4()), 1)
+
+
+def test_a_job_never_finished_is_given_up(store, clock):
+    stuck, _ = store.submit(A, "report", BOX, REL)
+    store.mark_running(stuck["id"], 2)
+    fresh, _ = store.submit(A, "report", OTHER_BOX, REL)
+    clock.advance(minutes=59)
+    assert store.get(stuck["id"], KEY_A)["status"] == "running"
+    clock.advance(minutes=2)
+    store.submit(A, "report", {**BOX, "geometry": True}, REL)
+    got = store.get(stuck["id"], KEY_A)
+    assert got["status"] == "failed" and "stopped without finishing" in got["error"]
+    listed = {r["id"]: r["status"] for r in store.list(KEY_A)}
+    assert listed[fresh["id"]] == "failed" and len(listed) == 3
+    # Done jobs are left alone, and a new submit of the same box runs again.
+    _, created = store.submit(A, "report", BOX, REL)
+    assert created
 
 
 # ---------------------------------------------------------- get and list
 
 def test_reports_are_visible_to_their_owner_only(store, clock):
-    a1, _ = store.submit(OWNER_A, KIND_BBOX, BOX)
+    a1, _ = store.submit(A, "report", BOX, REL)
     clock.advance(seconds=1)
-    a2, _ = store.submit(OWNER_A, KIND_BBOX, OTHER_BOX)
-    b1, _ = store.submit(OWNER_B, KIND_BBOX, BOX)
-
-    assert store.get(a1["id"], OWNER_A)["id"] == a1["id"]
-    assert store.get(a1["id"], OWNER_B) is None
-    assert store.get(b1["id"], OWNER_A) is None
-    assert store.get(str(uuid.uuid4()), OWNER_A) is None
-
-    assert [r["id"] for r in store.list(OWNER_A)] == [a2["id"], a1["id"]]   # newest first
-    assert [r["id"] for r in store.list(OWNER_A, limit=1, offset=1)] == [a1["id"]]
-    assert [r["id"] for r in store.list(OWNER_B)] == [b1["id"]]
-
-
-# ----------------------------------------------------------- worker side
-
-def test_claim_takes_the_oldest_queued_job(store, clock):
-    assert store.claim() is None
-    first, _ = store.submit(OWNER_A, KIND_BBOX, BOX)
-    clock.advance(seconds=1)
-    second, _ = store.submit(OWNER_B, KIND_BBOX, OTHER_BOX)
-
-    job = store.claim()
-    assert job["id"] == first["id"]
-    assert job["status"] == "running"
-    assert job["attempts"] == 1
-    assert job["started_at"] == job["heartbeat_at"] == clock()
-    uuid.UUID(job["claim_id"])
-    assert store.claim()["id"] == second["id"]
-    assert store.claim() is None
-
-
-def test_lifecycle_queued_running_done(store, clock):
-    row, _ = store.submit(OWNER_A, KIND_BBOX, BOX)
-    job = store.claim()
-    clock.advance(seconds=7)
-    metrics = {"files_read": 4, "features_in_bbox": 31, "peak_rss_bytes": 2**28, "other": 1}
-    assert store.finish(job, "reports/r/result.json.gz", 999, metrics=metrics)
-    done = store.get(row["id"], OWNER_A)
-    assert done["status"] == "done"
-    assert done["finished_at"] - done["started_at"] == timedelta(seconds=7)
-    assert (done["result_key"], done["result_bytes"]) == ("reports/r/result.json.gz", 999)
-    assert (done["files_read"], done["features_in_bbox"], done["peak_rss_bytes"]) == (
-        4, 31, 2**28)
-    assert done["error"] is None
-
-
-def test_lifecycle_queued_running_failed(store):
-    row, _ = store.submit(OWNER_A, KIND_BBOX, BOX)
-    job = store.claim()
-    assert store.fail(job, "x" * 5000, {"files_read": 2})
-    failed = store.get(row["id"], OWNER_A)
-    assert failed["status"] == "failed"
-    assert len(failed["error"]) == 2000
-    assert failed["files_read"] == 2
-    assert failed["result_key"] is None
-
-
-def test_writes_need_the_current_claim(store, clock):
-    store.submit(OWNER_A, KIND_BBOX, BOX)
-    job = store.claim()
-    assert not store.finish({**job, "claim_id": str(uuid.uuid4())}, "k", 1)
-    clock.advance(seconds=121)
-    assert store.sweep_stale() == (1, 0)
-    # Swept away: the old worker can't finish or heartbeat it any more.
-    assert not store.heartbeat(job)
-    assert not store.finish(job, "k", 1)
-    rerun = store.claim()
-    assert rerun["id"] == job["id"] and rerun["claim_id"] != job["claim_id"]
-    assert store.finish(rerun, "k", 1)
-
-
-def test_heartbeats_keep_a_job_running(store, clock):
-    store.submit(OWNER_A, KIND_BBOX, BOX)
-    job = store.claim()
-    for _ in range(5):
-        clock.advance(seconds=100)
-        assert store.heartbeat(job)
-    assert store.sweep_stale() == (0, 0)
-
-
-def test_a_quiet_job_is_retried_then_failed(store, clock):
-    row, _ = store.submit(OWNER_A, KIND_BBOX, BOX)
-    store.claim()
-    clock.advance(seconds=121)
-    assert store.sweep_stale() == (1, 0)
-    queued = store.get(row["id"], OWNER_A)
-    assert (queued["status"], queued["attempts"], queued["claim_id"]) == ("queued", 1, None)
-
-    assert store.claim()["attempts"] == 2
-    clock.advance(seconds=121)
-    assert store.sweep_stale() == (0, 1)
-    failed = store.get(row["id"], OWNER_A)
-    assert failed["status"] == "failed"
-    assert "2 times" in failed["error"]
-
-
-def test_release_puts_a_job_back_without_counting_it(store):
-    row, _ = store.submit(OWNER_A, KIND_BBOX, BOX)
-    job = store.claim()
-    assert store.release(job)
-    back = store.get(row["id"], OWNER_A)
-    assert (back["status"], back["attempts"], back["started_at"], back["claim_id"]) == (
-        "queued", 0, None, None)
-    assert store.claim()["attempts"] == 1
-
-
-def test_find_result_finds_an_identical_report_done_meanwhile(store, clock):
-    store.submit(OWNER_A, KIND_BBOX, BOX)
-    clock.advance(seconds=1)
-    store.submit(OWNER_B, KIND_BBOX, BOX)
-    a = store.claim()
-    b = store.claim()
-    assert store.find_result(b) is None
-    store.finish(a, "reports/a/result.json.gz", 50)
-    assert store.find_result(b)["id"] == a["id"]
-    assert store.find_result(a) is None   # not itself
-
-
-def test_claim_skips_rows_another_worker_holds(engine, store, clock):
-    if engine.dialect.name != "postgresql":
-        pytest.skip("SKIP LOCKED is Postgres's")
-    first, _ = store.submit(OWNER_A, KIND_BBOX, BOX)
-    clock.advance(seconds=1)
-    second, _ = store.submit(OWNER_A, KIND_BBOX, OTHER_BOX)
-    with engine.connect() as other:
-        other.execute(text("SELECT id FROM report WHERE id = CAST(:id AS uuid) FOR UPDATE"),
-                      {"id": first["id"]})
-        assert store.claim()["id"] == second["id"]
-        other.rollback()
-    assert store.claim()["id"] == first["id"]
+    a2, _ = store.submit(A, "report", OTHER_BOX, REL)
+    b1, _ = store.submit(B, "report", BOX, REL)
+    assert store.get(a1["id"], KEY_A)["id"] == a1["id"]
+    assert store.get(a1["id"], KEY_B) is None
+    assert [r["id"] for r in store.list(KEY_A)] == [a2["id"], a1["id"]]
+    assert [r["id"] for r in store.list(KEY_A, limit=1, offset=1)] == [a1["id"]]
+    assert [r["id"] for r in store.list(KEY_B)] == [b1["id"]]
 
 
 # ------------------------------------------------------------------ results
 
 class FakeS3:
     def __init__(self):
-        self.objects = {}
-
-    def put_object(self, Bucket, Key, Body, **kw):
-        self.objects[(Bucket, Key)] = (Body, kw)
+        self.signed = []
 
     def generate_presigned_url(self, op, Params, ExpiresIn):
-        assert op == "get_object"
-        return f"https://s3.example/{Params['Bucket']}/{Params['Key']}?X-Amz-Expires={ExpiresIn}"
+        self.signed.append((op, Params, ExpiresIn))
+        return f"https://s3.example/{Params['Key']}?sig=x"
 
 
-def test_results_are_stored_gzipped_and_linked(clock):
+class FakeSQS:
+    def __init__(self, fail=False):
+        self.sent, self.fail = [], fail
+
+    def send_message(self, QueueUrl, MessageBody):
+        if self.fail:
+            raise ConnectionError("SQS unreachable")
+        self.sent.append((QueueUrl, MessageBody))
+
+
+def test_presigned_links(clock):
     s3 = FakeS3()
-    results = S3Results(s3, "bucket", url_expires_s=600, clock=clock)
-    key, size = results.put("abc", b'{"a": 1}')
-    assert key == "reports/abc/result.json.gz"
-    body, kw = s3.objects[("bucket", key)]
-    assert gzip.decompress(body) == b'{"a": 1}' and size == len(body)
-    assert kw == {"ContentType": "application/json", "ContentEncoding": "gzip"}
-    url, expires = results.url(key)
-    assert url == "https://s3.example/bucket/reports/abc/result.json.gz?X-Amz-Expires=600"
-    assert expires == clock() + timedelta(seconds=600)
+    url, expires = S3Results(s3, "b", url_expires_s=600, clock=clock).url("reports/k")
+    assert url == "https://s3.example/reports/k?sig=x" and expires == clock() + timedelta(
+        seconds=600)
+    assert s3.signed == [("get_object", {"Bucket": "b", "Key": "reports/k"}, 600)]
 
 
 def test_presigned_links_are_sigv4():
-    boto3 = pytest.importorskip("boto3")
-    session = boto3.Session(aws_access_key_id="AKIDEXAMPLE", aws_secret_access_key="secret")
-    results = S3Results(s3_client(session, "us-east-1"), "bucket", url_expires_s=900)
-    url, _ = results.url("reports/abc/result.json.gz")   # signed locally; no request
-    assert url.startswith("https://bucket.s3.amazonaws.com/reports/abc/result.json.gz?")
+    import boto3
+    client = s3_client(boto3.Session(aws_access_key_id="AKIAEXAMPLE",
+                                     aws_secret_access_key="secret"), "us-east-1")
+    url = client.generate_presigned_url("get_object", Params={"Bucket": "b", "Key": "k"},
+                                        ExpiresIn=60)
     assert "X-Amz-Algorithm=AWS4-HMAC-SHA256" in url
-    assert "X-Amz-Expires=900" in url
 
 
-def test_serialized_report_is_what_report_sends():
-    out = json.loads(serialize_report(REPORT))
-    assert out == REPORT
-    assert "features" not in out["datasets"][0]   # left out without geometry
-
-
-def test_sync_limit_message_points_to_jobs():
-    msg = sync_limit_message(143, 75)
-    assert "143 maps" in msg and "up to 75" in msg and "POST /reports" in msg
+def test_job_message_names_its_release():
+    row = {"id": "i", "kind": "report", "params": BOX, "data_release": REL}
+    assert job_message(row) == {"id": "i", "kind": "report", "params": BOX, "release": REL}
 
 
 # --------------------------------------------------------------------- HTTP
 
-@pytest.fixture
-def s3():
-    return FakeS3()
+def fake_principal(x_test_user: str | None = Header(None), x_test_key: str | None = Header(None)):
+    if not (x_test_user or x_test_key):
+        raise HTTPException(401, "missing credentials")
+    return Principal(user_id=x_test_user, api_key_id=x_test_key)
+
+
+class Served:
+    release = Release(REL, "release_20261122_153000", f"tiles/{REL}/features.pmtiles")
+
+
+def fake_release():
+    return Served.release
 
 
 @pytest.fixture
-def client(store, s3, clock):
-    callers = {hash_key(KEY_A): Principal(OWNER_A, "a"), hash_key(KEY_B): Principal(OWNER_B, "b")}
+def sqs():
+    return FakeSQS()
+
+
+@pytest.fixture
+def client(store, sqs, clock):
     app = FastAPI()
-    app.state.api_keys = ApiKeys(callers.get)
     app.state.reports = store
-    app.state.report_results = S3Results(s3, "bucket", clock=clock)
-    app.state.report_limits = ReportLimits(geometry_max_area_km2=1000)
-    api = APIRouter(dependencies=[Security(require_api_key)])
-    api.include_router(router)
-    app.include_router(api)
+    app.state.report_results = S3Results(FakeS3(), "b", clock=clock)
+    app.state.report_queue = ReportQueue(sqs, "https://sqs/queue")
+    app.state.report_caps = Caps()
+    app.include_router(make_router(fake_release), prefix="/api")
+    app.dependency_overrides[require_principal] = fake_principal
+    Served.release = Release(REL, "release_20261122_153000", f"tiles/{REL}/features.pmtiles")
     return TestClient(app)
 
 
-A = {API_KEY_HEADER: KEY_A}
-B = {API_KEY_HEADER: KEY_B}
+KA = {"X-Test-Key": KEY_A}
+KB = {"X-Test-Key": KEY_B}
+UB = {"X-Test-User": USER, "X-Test-Key": KEY_B}
 BODY = {k: v for k, v in BOX.items() if v is not None}
 
 
-def test_post_queues_and_points_to_the_job(client):
-    r = client.post("/reports", json=BODY, headers=A)
-    assert r.status_code == 202
+def test_post_queues_and_points_to_the_job(client, sqs):
+    r = client.post("/api/reports", json=BODY, headers=KA)
+    assert r.status_code == 202, r.text
     job = r.json()
-    assert job["status"] == "queued"
-    assert job["kind"] == "bbox_report"
-    assert job["params"] == BOX
-    assert job["download_url"] is None and job["started_at"] is None
-    assert r.headers["location"] == f"http://testserver/reports/{job['id']}"
+    assert job["status"] == "queued" and job["kind"] == "report" and job["release"] == REL
+    assert r.headers["location"].endswith(f"/api/reports/{job['id']}")
+    (url, body), = sqs.sent
+    assert url == "https://sqs/queue"
+    import json
+    assert json.loads(body) == {"id": job["id"], "kind": "report", "params": BOX, "release": REL}
+    again = client.post("/api/reports", json=BODY, headers=KA)
+    assert again.status_code == 200 and again.json()["id"] == job["id"]
+    assert len(sqs.sent) == 1   # not queued twice
 
-    again = client.post("/reports", json=BODY, headers=A)
-    assert again.status_code == 200
-    assert again.json()["id"] == job["id"]
+
+def test_post_before_any_release_reads_the_pipelines_tables(client, sqs):
+    Served.release = LIVE
+    r = client.post("/api/reports", json=BODY, headers=KA)
+    assert r.status_code == 202 and r.json()["release"] is None
+    assert '"release": null' in sqs.sent[0][1]
 
 
 @pytest.mark.parametrize("body, status", [
-    ({**BODY, "maxx": BODY["minx"]}, 400),                        # empty box
-    ({**BODY, "minx": -200}, 422),                                # out of range
-    ({**BODY, "geom": True}, 422),                                # unknown field
-    ({**BODY, "classification": "lunar"}, 422),
-    ({"minx": -112, "miny": 33, "maxx": -111, "maxy": 34, "geometry": True}, 400),  # > 1,000 km²
+    ({**BODY, "minx": -111.80}, 400),                      # west of east
+    ({**BODY, "minx": -200}, 422),
+    ({**BODY, "colour": "red"}, 422),
+    ({"minx": -125, "miny": 25, "maxx": -66, "maxy": 49, "geometry": True}, 400),
 ])
-def test_post_rejects_bad_parameters(client, body, status):
-    r = client.post("/reports", json=body, headers=A)
+def test_post_rejects_bad_parameters(client, sqs, body, status):
+    r = client.post("/api/reports", json=body, headers=KA)
     assert r.status_code == status, r.text
+    assert sqs.sent == []
 
 
-def test_post_accepts_a_state_sized_summary(client):
-    utah = {"minx": -114.05, "miny": 37.0, "maxx": -109.04, "maxy": 42.0}
-    assert client.post("/reports", json=utah, headers=A).status_code == 202
-    small_geometry = {**BODY, "geometry": True}
-    assert client.post("/reports", json=small_geometry, headers=A).status_code == 202
+def test_post_accepts_a_continent_sized_summary(client):
+    body = {"minx": -125, "miny": 25, "maxx": -66, "maxy": 49}
+    assert client.post("/api/reports", json=body, headers=KA).status_code == 202
 
 
-def test_reports_need_a_key(client):
-    assert client.post("/reports", json=BODY).status_code == 401
-    assert client.get("/reports").status_code == 401
+def test_post_without_a_queue_is_503(client, store):
+    client.app.state.report_queue = None
+    r = client.post("/api/reports", json=BODY, headers=KA)
+    assert r.status_code == 503 and "REPORT_QUEUE_URL" in r.json()["detail"]
+    assert store.list(KEY_A) == []
 
 
-def test_one_key_cant_read_anothers_report(client):
-    job = client.post("/reports", json=BODY, headers=A).json()
-    assert client.get(f"/reports/{job['id']}", headers=A).status_code == 200
-    r = client.get(f"/reports/{job['id']}", headers=B)
-    assert r.status_code == 404
-    assert r.json() == {"detail": "report not found"}
-    assert client.get("/reports", headers=B).json()["reports"] == []
-    assert client.get("/reports/not-a-uuid", headers=A).status_code == 404
+def test_post_when_the_queue_fails(client, store):
+    client.app.state.report_queue = ReportQueue(FakeSQS(fail=True), "https://sqs/queue")
+    r = client.post("/api/reports", json=BODY, headers=KA)
+    assert r.status_code == 503
+    row, = store.list(KEY_A)
+    assert row["status"] == "failed" and "couldn't queue" in row["error"]
+    client.app.state.report_queue = ReportQueue(FakeSQS(), "https://sqs/queue")
+    assert client.post("/api/reports", json=BODY, headers=KA).status_code == 202
+
+
+def test_reports_need_credentials(client):
+    assert client.post("/api/reports", json=BODY).status_code == 401
+    assert client.get("/api/reports").status_code == 401
+
+
+def test_one_owner_cant_read_anothers_report(client):
+    job = client.post("/api/reports", json=BODY, headers=KA).json()
+    assert client.get(f"/api/reports/{job['id']}", headers=KA).status_code == 200
+    assert client.get(f"/api/reports/{job['id']}", headers=KB).status_code == 404
+    assert client.get("/api/reports/not-a-uuid", headers=KA).status_code == 404
+
+
+def test_a_users_reports_follow_the_user(client):
+    """A key that belongs to a user files reports under the user, so the user's
+    login token sees them; the key alone, without its user, doesn't."""
+    job = client.post("/api/reports", json=BODY, headers=UB).json()
+    assert client.get(f"/api/reports/{job['id']}",
+                      headers={"X-Test-User": USER}).status_code == 200
+    assert client.get(f"/api/reports/{job['id']}", headers=KB).status_code == 404
 
 
 def test_list_is_newest_first(client, clock):
-    first = client.post("/reports", json=BODY, headers=A).json()
+    first = client.post("/api/reports", json=BODY, headers=KA).json()
     clock.advance(seconds=1)
-    second = client.post("/reports", json={**BODY, "geometry": True}, headers=A).json()
-    listing = client.get("/reports", headers=A).json()
-    assert [j["id"] for j in listing["reports"]] == [second["id"], first["id"]]
-    assert (listing["limit"], listing["offset"]) == (50, 0)
-    assert client.get("/reports", params={"limit": 0}, headers=A).status_code == 422
+    second = client.post("/api/reports", json={**BODY, "maxx": -111.80}, headers=KA).json()
+    r = client.get("/api/reports", headers=KA)
+    assert [j["id"] for j in r.json()["reports"]] == [second["id"], first["id"]]
+    assert client.get("/api/reports?limit=1", headers=KA).json()["limit"] == 1
 
 
 def test_done_report_has_a_download_link(client, store, clock):
-    job = client.post("/reports", json=BODY, headers=A).json()
+    job = client.post("/api/reports", json=BODY, headers=KA).json()
+    assert client.get(f"/api/reports/{job['id']}", headers=KA).json()["download_url"] is None
     clock.advance(seconds=3)
-    claimed = store.claim()
-    clock.advance(seconds=5)
-    store.finish(claimed, f"reports/{job['id']}/result.json.gz", 2048)
-    got = client.get(f"/reports/{job['id']}", headers=A).json()
-    assert got["status"] == "done"
-    assert got["download_url"].startswith(f"https://s3.example/bucket/reports/{job['id']}/")
-    assert got["download_expires_at"] is not None
-    assert (got["queue_seconds"], got["run_seconds"], got["result_bytes"]) == (3.0, 5.0, 2048)
-    assert got["attempts"] == 1
+    store.mark_running(job["id"], 1)
+    clock.advance(seconds=4)
+    store.mark_done(job["id"], f"reports/{job['id']}/result.json.gz", 321)
+    got = client.get(f"/api/reports/{job['id']}", headers=KA).json()
+    assert got["status"] == "done" and got["result_bytes"] == 321
+    assert got["download_url"] == f"https://s3.example/reports/{job['id']}/result.json.gz?sig=x"
+    assert (got["queue_seconds"], got["run_seconds"]) == (3.0, 4.0)
 
 
 def test_failed_report_shows_its_error(client, store):
-    job = client.post("/reports", json=BODY, headers=A).json()
-    store.fail(store.claim(), "IOException: HTTP 403")
-    got = client.get(f"/reports/{job['id']}", headers=A).json()
-    assert (got["status"], got["error"], got["download_url"]) == (
-        "failed", "IOException: HTTP 403", None)
-
-
-# ------------------------------------------------------------------- worker
-
-class FakeCompute:
-    """Stands in for main.build_report + serialize_report."""
-
-    def __init__(self, body=REPORT, error=None, gate=None, before=None):
-        self.body, self.error, self.gate, self.before = body, error, gate, before
-        self.calls = []
-
-    def __call__(self, params, stats):
-        self.calls.append(params)
-        if self.before:
-            self.before()
-        if self.gate:
-            self.gate.wait(10)
-        if self.error:
-            raise self.error
-        stats.update(files_read=3, features_in_bbox=3)
-        return serialize_report(self.body)
-
-
-def _worker(store, s3, compute, **kw):
-    return Worker(store, S3Results(s3, "bucket"), compute, **kw)
-
-
-def test_worker_with_nothing_queued(store, s3):
-    assert not _worker(store, s3, FakeCompute()).run_one()
-
-
-def test_worker_runs_a_job_end_to_end(client, store, s3):
-    """POST -> queued; the worker -> done; GET -> a link to the result."""
-    job = client.post("/reports", json=BODY, headers=A).json()
-    compute = FakeCompute()
-    assert _worker(store, s3, compute).run_one()
-    assert compute.calls == [BOX]
-
-    got = client.get(f"/reports/{job['id']}", headers=A).json()
-    assert got["status"] == "done"
-    key = f"reports/{job['id']}/result.json.gz"
-    assert got["download_url"].startswith(f"https://s3.example/bucket/{key}")
-    body, _ = s3.objects[("bucket", key)]
-    assert json.loads(gzip.decompress(body)) == REPORT
-    assert got["result_bytes"] == len(body)
-    row = store.get(job["id"], OWNER_A)
-    assert (row["files_read"], row["features_in_bbox"]) == (3, 3)
-    assert row["peak_rss_bytes"] > 0
-
-
-def test_worker_records_a_failure(client, store, s3):
-    job = client.post("/reports", json=BODY, headers=A).json()
-    compute = FakeCompute(error=RuntimeError("IO Error: no such file\nmore detail"))
-    assert _worker(store, s3, compute).run_one()
-    got = client.get(f"/reports/{job['id']}", headers=A).json()
-    assert got["status"] == "failed"
-    assert got["error"] == "RuntimeError: IO Error: no such file"
-    assert not s3.objects
-
-
-def test_worker_reuses_an_identical_result(store, s3, clock):
-    store.submit(OWNER_A, KIND_BBOX, BOX)
-    clock.advance(seconds=1)
-    store.submit(OWNER_B, KIND_BBOX, BOX)
-    compute = FakeCompute()
-    worker = _worker(store, s3, compute)
-    assert worker.run_one() and worker.run_one()
-    assert len(compute.calls) == 1
-    a, b = store.list(OWNER_A)[0], store.list(OWNER_B)[0]
-    assert b["status"] == "done"
-    assert (b["result_key"], b["reused_from"]) == (a["result_key"], a["id"])
-
-
-def test_worker_heartbeats_while_a_job_runs(store, s3, clock):
-    row, _ = store.submit(OWNER_A, KIND_BBOX, BOX)
-
-    def slow():
-        clock.advance(seconds=60)
-        time.sleep(1.3)
-
-    assert _worker(store, s3, FakeCompute(before=slow), heartbeat_s=0.5).run_one()
-    done = store.get(row["id"], OWNER_A)
-    assert done["status"] == "done"
-    assert done["heartbeat_at"] > done["started_at"]
-
-
-def test_stopping_puts_the_running_job_back(store, s3):
-    row, _ = store.submit(OWNER_A, KIND_BBOX, BOX)
-    gate, stop = threading.Event(), threading.Event()
-    stop.set()   # as SIGTERM would, while the job runs
-    worker = _worker(store, s3, FakeCompute(gate=gate))
-    assert worker.run_one(stop)
-    assert worker.abandoned
-    back = store.get(row["id"], OWNER_A)
-    assert (back["status"], back["attempts"]) == ("queued", 0)
-    gate.set()
-
-
-def test_run_forever_stops_when_asked(store, s3):
-    store.submit(OWNER_A, KIND_BBOX, BOX)
-    stop = threading.Event()
-    worker = _worker(store, s3, FakeCompute(), poll_s=0.05)
-    t = threading.Thread(target=worker.run_forever, args=(stop,))
-    t.start()
-    deadline = time.monotonic() + 5
-    while store.list(OWNER_A)[0]["status"] != "done" and time.monotonic() < deadline:
-        time.sleep(0.05)
-    stop.set()
-    t.join(5)
-    assert not t.is_alive()
-    assert store.list(OWNER_A)[0]["status"] == "done"
+    job = client.post("/api/reports", json=BODY, headers=KA).json()
+    store.mark_failed(job["id"], "data release 20261122-153000 no longer exists")
+    got = client.get(f"/api/reports/{job['id']}", headers=KA).json()
+    assert got["status"] == "failed" and "no longer exists" in got["error"]
+    assert got["download_url"] is None

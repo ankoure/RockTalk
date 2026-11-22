@@ -1,10 +1,10 @@
 """Time GET /report against the number of candidate parquets (#185).
 
-/report answers inline only while a box's candidate datasets (the catalog
-rows whose extent overlaps it, one parquet each) number at most
-REPORT_SYNC_MAX_FILES; above that it points to POST /reports. This times a
-deployed /report over a fixed sample of boxes, so the threshold can be set
-from measurements and re-checked as the corpus grows or the API moves.
+How long /report takes grows with a box's candidate datasets (the catalog
+rows whose extent overlaps it, one parquet each), not its area. This times a
+deployed /report over a fixed sample of boxes, to pick a limit on what it
+answers inline before sending bigger boxes to report jobs (POST /reports),
+and to re-check it as the corpus grows or the API moves.
 
     uv run python rocktalk/bench_report.py --base-url https://rocktalk.gtfscast.com \\
         --key-file ~/.config/ngmdb/api_key
@@ -18,9 +18,8 @@ time. The summary gives the time per bucket of candidate counts, and the
 largest bucket edge whose p90 stays under --target-s. Only summaries are
 timed: with geometry=true, the response size is what costs, not the reads.
 
-A server enforcing REPORT_SYNC_MAX_FILES answers boxes over it with a 400,
-and those drop out of the summary. To measure past the limit, run the
-server with REPORT_SYNC_MAX_FILES=0.
+Boxes the server refuses (a 400, over its area cap) drop out of the
+summary.
 
 Run it from anywhere. The parquet reads happen on the server, and a
 summary is a few KB, so a workstation's link adds well under a second.
@@ -155,7 +154,7 @@ def main(argv: list[str] | None = None) -> int:
         if times and percentile(times, 90) > args.target_s:
             break
         suggested = edge
-    print(f"\nSuggested REPORT_SYNC_MAX_FILES for p90 ≤ {args.target_s:g} s: {suggested}")
+    print(f"\nLargest candidate count with p90 ≤ {args.target_s:g} s: {suggested}")
     return 0
 
 

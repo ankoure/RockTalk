@@ -231,10 +231,11 @@ A dry run (local copies, read-only, `--no-ocr`, `map_unit_best` ordered as in mi
 ## 6. API + map (steps 7–8)
 
 - [ ] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/016_api_key.sql` (`api_key`; fresh DBs get it from `schema.sql`)
+- [ ] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/022_app_user.sql` before deploying #188 (`app_user`, `api_key.user_id`, and INSERT on `app_user` for `rocktalk_api`; fresh DBs get it from `schema.sql`). Then apply Terraform for the Cognito user pool and deploy: `docs/deploy.md`, "Login"
 - [ ] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/019_map_unit_doc_text.sql` (`doc_text` description source for Word units documents, #29; fresh DBs get it from `schema.sql`). Then run `csd_units.py --all` as in `docs/sources/nebraska_csd.md`.
-- [ ] `uv run python rocktalk/api_keys.py create "laptop"` for an API key (printed once). Every data endpoint wants it in the `X-API-Key` header
+- [ ] `uv run python rocktalk/api_keys.py create "laptop"` for an API key (printed once). Every data endpoint wants it in the `X-API-Key` header, or a login token from `rocktalk/login.py` as `Authorization: Bearer`
 - [ ] `uv run uvicorn rocktalk.api.main:app --reload` (from the repo root)
-- [ ] `curl -H "X-API-Key: $KEY" 'http://localhost:8000/report?minx=-111.95&miny=33.40&maxx=-111.85&maxy=33.49'` — expect non-empty datasets over Phoenix, with feature counts and unit codes but no geometry. Boxes over more than `REPORT_SYNC_MAX_FILES` maps (75) get a 400 that points to `POST /reports` (#185); with `&geometry=true` the features come back too, and the cap is `REPORT_MAX_AREA_KM2` (1,000 km²)
+- [ ] `curl -H "X-API-Key: $KEY" 'http://localhost:8000/report?minx=-111.95&miny=33.40&maxx=-111.85&maxy=33.49'` — expect non-empty datasets over Phoenix, with feature counts and unit codes but no geometry. Boxes over `REPORT_SUMMARY_MAX_AREA_KM2` (250,000 km²) get a 400, and `POST /reports` (#185) runs the same report as a job; with `&geometry=true` the features come back too, and the cap is `REPORT_MAX_AREA_KM2` (1,000 km²)
 - [ ] Open `/map`, enter the key when it asks: geology draws from the tiles (below). Draw a bbox and confirm the datasets list renders and its maps stand out; click a polygon for its unit and attributes
 
 ### Map tiles and sorted parquets (#101)
@@ -284,9 +285,20 @@ Answers to #101's open questions:
 - [x] Whether `/report` should truncate large `attrs` blobs and expose them via a per-feature detail endpoint: since #101 `/report` returns counts and unit codes unless `geometry=true`, and `/features/at` returns one point's features with their `attrs`
 - [ ] Whether to eventually split `dataset` into one-row-per-layer (deferred; current schema supports it via `source_layer` column + partial unique index). Until then a publication with both a surficial and a bedrock map (County Atlas Part A) gets its surficial layer (#87)
 
+### Source use terms (#182)
+
+Before charging for anything, every served dataset needs a terms class. Method, classes and results: `docs/data_terms.md`.
+
+- [x] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/025_source_terms.sql` (`metadata_terms`, `publisher_terms`, `dataset_terms`; fresh DBs get them from `schema.sql`). Applied live 2026-11-22
+- [ ] After each ingest batch: `uv run python rocktalk/source_terms.py extract --publisher P` (or `--dataset-id`), then `classify` and `report`. `extract` skips files it has read; zip members are read with Range requests, and other archives over `--max-download-mb` (50) are recorded as unread
+- [ ] After editing `rocktalk/publisher_terms.csv`: `source_terms.py load-publishers && source_terms.py classify`
+- [ ] A batch-runner pass with `ROCKTALK_IN_AWS=1 ... extract --max-download-mb 4000` reads the archives the workstation pass left unread
+- [x] Record a decision for each restricted publisher in `publisher_terms.csv` (done 2026-11-22: Vermont `permitted`, 13 `ask_permission`). Email drafts and contacts: `docs/permission_requests.md`
+- [ ] As publishers answer, set `decision` to `permitted` or `drop`, then `load-publishers && classify`
+
 ## 9. Things deliberately skipped
 
 - **Thin test suite.** Only the link resolvers are covered (`uv run pytest`, offline). Add coverage for the rest once shapes stabilize.
 - **No CI.** Fine for now; revisit before more than one person is committing.
-- **No per-key usage tracking or quotas.** API keys (`rocktalk/api_keys.py`, `docs/deploy.md`) gate every data endpoint, but nothing records which key made a request.
-- **No rate limiting / caching on `/report`.** Without geometry it answers boxes over up to 75 maps inline (`REPORT_SYNC_MAX_FILES`) and sends bigger ones to report jobs (`POST /reports`, #185), which reuse an identical report's result for 24 h. With `geometry=true` it rejects boxes over `REPORT_MAX_AREA_KM2` (1,000 km² by default), but a box under that cap over dense data can still be 70 MB.
+- **No per-user usage tracking or quotas.** Login tokens and API keys (`rocktalk/api/auth.py`, `docs/deploy.md`) gate every data endpoint, but nothing records who made a request (#189).
+- **No rate limiting / caching on `/report`.** Without geometry it answers state-sized boxes with counts (25 KB over Massachusetts). Report jobs (`POST /reports`, #185) run the same report on Lambda and reuse an identical report's result. With `geometry=true` it rejects boxes over `REPORT_MAX_AREA_KM2` (1,000 km² by default), but a box under that cap over dense data can still be 70 MB.

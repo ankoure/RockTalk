@@ -2,19 +2,22 @@
   "openapi": "3.1.0",
   "info": {
     "title": "RockTalk",
-    "description": "Geologic map data from the USGS National Geologic Map Database and state\ngeological surveys: what the maps in a bounding box hold, the features at a\npoint, and full-text search over map unit descriptions.\n\nCoordinates are EPSG:4326 longitude/latitude in degrees, and geometries are\nGeoJSON. Every endpoint except `/healthz` needs an API key in the\n`X-API-Key` header.\n\n`/report` answers small boxes inline. A box over more maps than that,\nor a report you want to keep, goes to `POST /reports`: poll\n`GET /reports/{id}` until it's done, then download the result from its\n`download_url`, a short-lived link that needs no key.\n\nThe polygons themselves are served as vector tiles: a PMTiles archive at\n`/tiles/features.pmtiles`, read with HTTP range requests (and the same API\nkey). Its `geology` layer has every polygon with `dataset_id`, `unit_code`,\n`classification`, `geomaterial_key` (GeMS GeoMaterial hierarchy key),\n`age_min_ma` and `age_max_ma`; its `datasets` layer has each map's outline.\n",
+    "description": "Geologic map data from the USGS National Geologic Map Database and state\ngeological surveys: what the maps in a bounding box hold, the features at a\npoint, and full-text search over map unit descriptions.\n\nCoordinates are EPSG:4326 longitude/latitude in degrees, and geometries are\nGeoJSON.\n\nEvery endpoint except `/api/healthz` and `/api/readyz` needs credentials:\neither a login token, as `Authorization: Bearer <access token>` from\nRockTalk's login, or an API key in the `X-API-Key` header. A user's first\nrequest with a token creates their account; `/api/me` says who the\ncredentials belong to.\n\n`/report` answers inline. A report you want to keep, or one too big to wait\nfor, goes to `POST /reports`: poll `GET /reports/{id}` until it's done, then\ndownload the result from its `download_url`, a short-lived link that needs no\ncredentials.\n\nThe polygons themselves are served as vector tiles: a PMTiles archive at\n`/tiles/features.pmtiles`, read with HTTP range requests (and the same\ncredentials). Its `geology` layer has every polygon with `dataset_id`, `unit_code`,\n`classification`, `geomaterial_key` (GeMS GeoMaterial hierarchy key),\n`age_min_ma` and `age_max_ma`; its `datasets` layer has each map's outline.\nWhere the tiles need a login, call `POST /api/session/tiles` first: it sets\nthe signed cookies the range requests need.\n\nAnswers come from a published release of the data, which changes only when a\nnew one is published. Every JSON response names the release that answered\nin its `release` field, the tiles carry it in the `X-Data-Release` header,\nand `/release` describes it.\n",
     "version": "0.1.0"
   },
   "paths": {
-    "/report": {
+    "/api/report": {
       "get": {
         "tags": [
           "report"
         ],
         "summary": "What the maps in a bounding box hold",
-        "description": "Each ingested dataset with features intersecting the box: how many,\nand which unit codes they carry, with the map unit each code belongs to.\n\nThe map draws the polygons from the vector tiles, so by default no\ngeometry is returned. The time this takes grows with the number of maps\nwhose extent overlaps the box, so it is answered inline only up to the\nserver's limit (75 maps by default). Above it the answer is a 400:\nsubmit the same parameters to `POST /reports` instead.",
+        "description": "Each ingested dataset with features intersecting the box: how many,\nand which unit codes they carry, with the map unit each code belongs to.\n\nThe map draws the polygons from the vector tiles, so by default no\ngeometry is returned and the box can be state-sized (250,000 km² by\ndefault). Above the server's cap for the request, the answer is a 400.",
         "operationId": "report",
         "security": [
+          {
+            "HTTPBearer": []
+          },
           {
             "APIKeyHeader": []
           }
@@ -94,11 +97,11 @@
             "required": false,
             "schema": {
               "type": "boolean",
-              "description": "Also return every feature in the box with its attributes and GeoJSON geometry. Responses can then run to tens of megabytes, so an area cap applies (1,000 km² by default).",
+              "description": "Also return every feature in the box with its attributes and GeoJSON geometry. Responses can then run to tens of megabytes, so a much smaller area cap applies (1,000 km² by default).",
               "default": false,
               "title": "Geometry"
             },
-            "description": "Also return every feature in the box with its attributes and GeoJSON geometry. Responses can then run to tens of megabytes, so an area cap applies (1,000 km² by default)."
+            "description": "Also return every feature in the box with its attributes and GeoJSON geometry. Responses can then run to tens of megabytes, so a much smaller area cap applies (1,000 km² by default)."
           }
         ],
         "responses": {
@@ -113,7 +116,17 @@
             }
           },
           "401": {
-            "description": "Missing, invalid or revoked API key",
+            "description": "Missing credentials, an invalid or expired login token, or an invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work.",
             "content": {
               "application/json": {
                 "schema": {
@@ -123,7 +136,7 @@
             }
           },
           "400": {
-            "description": "Invalid bounding box; one larger than the area cap for geometry; or one over more maps than the server answers inline, which `POST /reports` takes instead",
+            "description": "Invalid bounding box, or one larger than the server's area cap",
             "content": {
               "application/json": {
                 "schema": {
@@ -145,7 +158,7 @@
         }
       }
     },
-    "/features/at": {
+    "/api/features/at": {
       "get": {
         "tags": [
           "features"
@@ -154,6 +167,9 @@
         "description": "Each dataset's features that hold the point, with their source\nattributes and the map unit they belong to. This is what clicking the\nmap shows; the tiles carry no attributes.",
         "operationId": "features_at",
         "security": [
+          {
+            "HTTPBearer": []
+          },
           {
             "APIKeyHeader": []
           }
@@ -237,7 +253,17 @@
             }
           },
           "401": {
-            "description": "Missing, invalid or revoked API key",
+            "description": "Missing credentials, an invalid or expired login token, or an invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work.",
             "content": {
               "application/json": {
                 "schema": {
@@ -269,7 +295,7 @@
         }
       }
     },
-    "/units": {
+    "/api/units": {
       "get": {
         "tags": [
           "units"
@@ -278,6 +304,9 @@
         "description": "Units whose descriptions match `q`, most relevant first. Only units\nfrom ingested datasets are searched, and only the most trusted\ndescription of each. With a bbox, only datasets whose extent overlaps\nit.",
         "operationId": "search_units",
         "security": [
+          {
+            "HTTPBearer": []
+          },
           {
             "APIKeyHeader": []
           }
@@ -509,7 +538,17 @@
             }
           },
           "401": {
-            "description": "Missing, invalid or revoked API key",
+            "description": "Missing credentials, an invalid or expired login token, or an invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work.",
             "content": {
               "application/json": {
                 "schema": {
@@ -541,7 +580,7 @@
         }
       }
     },
-    "/units/{unit_id}/features": {
+    "/api/units/{unit_id}/features": {
       "get": {
         "tags": [
           "units"
@@ -550,6 +589,9 @@
         "description": "The features of one map unit as a GeoJSON FeatureCollection, from the\nunit's own dataset. `truncated` says whether `limit` cut them short.\n\nA unit's features are those labelled with its code, also queried\n(`Qal?`), as part of a composite label (`Qal/Tb`), or in another letter\ncase when no other unit has the code that way.",
         "operationId": "unit_features",
         "security": [
+          {
+            "HTTPBearer": []
+          },
           {
             "APIKeyHeader": []
           }
@@ -674,7 +716,17 @@
             }
           },
           "401": {
-            "description": "Missing, invalid or revoked API key",
+            "description": "Missing credentials, an invalid or expired login token, or an invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work.",
             "content": {
               "application/json": {
                 "schema": {
@@ -726,7 +778,7 @@
         }
       }
     },
-    "/units/{unit_id}/extent": {
+    "/api/units/{unit_id}/extent": {
       "get": {
         "tags": [
           "units"
@@ -735,6 +787,9 @@
         "description": "The bounding box of the polygons `/units/{unit_id}/features` would\nreturn, and how many there are, without their geometry. The map zooms to\na unit with it.",
         "operationId": "unit_extent",
         "security": [
+          {
+            "HTTPBearer": []
+          },
           {
             "APIKeyHeader": []
           }
@@ -765,7 +820,17 @@
             }
           },
           "401": {
-            "description": "Missing, invalid or revoked API key",
+            "description": "Missing credentials, an invalid or expired login token, or an invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work.",
             "content": {
               "application/json": {
                 "schema": {
@@ -807,15 +872,171 @@
         }
       }
     },
-    "/reports": {
+    "/api/me": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Who the credentials belong to",
+        "description": "The user a login token belongs to, or the API key that was sent and its\nowner, if it has one. The first request with a user's token creates their\naccount, so this is also how a new user signs in to the API.",
+        "operationId": "me",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing credentials, an invalid or expired login token, or an invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/session/tiles": {
+      "post": {
+        "tags": [
+          "tiles"
+        ],
+        "summary": "Cookies for the map tiles",
+        "description": "Where the map tiles need a login, CloudFront answers 403 to any tile\nrequest without three signed cookies: `CloudFront-Policy`,\n`CloudFront-Signature` and `CloudFront-Key-Pair-Id`. This sets them, for\npath `/tiles/` on this domain, so a browser sends them with the map's\nrange requests by itself. Other clients can send the `cookies` from the\nresponse in a `Cookie` header.\n\nThe cookies can't be revoked: they work until `expires_at`, a few hours\naway. Call again before then.\n\nA 204 means the tiles need no cookies here: they are public, or the API\nserves them with your key.",
+        "operationId": "tile_session",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TileSession"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing credentials, an invalid or expired login token, or an invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "The tiles need no cookies here"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/release": {
+      "get": {
+        "tags": [
+          "release"
+        ],
+        "summary": "The data release being served",
+        "description": "Every data endpoint answers from one published snapshot of the data,\na release, and says which in its `release` field. The pipeline's work\nreaches the API only when a new release is published.",
+        "operationId": "data_release",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataRelease"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing credentials, an invalid or expired login token, or an invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/reports": {
       "post": {
         "tags": [
           "reports"
         ],
         "summary": "Submit a report job",
-        "description": "Queue what `GET /report` would answer for these parameters. Use it\nfor boxes `/report` won't answer inline, or to keep the result.\n\nPoll `GET /reports/{id}` (the `Location` header) until `status` is\n`done` or `failed`; a done report has a `download_url`. Submitting a\nreport you already have queued or running returns that job, and one\nthat finished recently is reused instead of run again; both answer 200.",
+        "description": "Queue what `GET /report` would answer for these parameters, on the\ndata release being served now. Use it for boxes `/report` won't\nanswer inline, or to keep the result.\n\nPoll `GET /reports/{id}` (the `Location` header) until `status` is\n`done` or `failed`; a done report has a `download_url`. Submitting a\nreport you already have queued or running returns that job, and an\nidentical one already done is reused instead of run again; both\nanswer 200.",
         "operationId": "submit_report",
         "security": [
+          {
+            "HTTPBearer": []
+          },
           {
             "APIKeyHeader": []
           }
@@ -842,7 +1063,17 @@
             }
           },
           "401": {
-            "description": "Missing, invalid or revoked API key",
+            "description": "Missing credentials, an invalid or expired login token, or an invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Report jobs aren't set up on this server, or the job couldn't be queued",
             "content": {
               "application/json": {
                 "schema": {
@@ -862,7 +1093,7 @@
             }
           },
           "400": {
-            "description": "Invalid bounding box, or one larger than the area cap for geometry",
+            "description": "Invalid bounding box, or one larger than a report job accepts",
             "content": {
               "application/json": {
                 "schema": {
@@ -888,9 +1119,12 @@
           "reports"
         ],
         "summary": "Your report jobs",
-        "description": "The reports this API key has submitted, newest first, with download\nlinks for the done ones.",
+        "description": "The reports you have submitted, newest first, with download links\nfor the done ones.",
         "operationId": "list_reports",
         "security": [
+          {
+            "HTTPBearer": []
+          },
           {
             "APIKeyHeader": []
           }
@@ -932,7 +1166,17 @@
             }
           },
           "401": {
-            "description": "Missing, invalid or revoked API key",
+            "description": "Missing credentials, an invalid or expired login token, or an invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work.",
             "content": {
               "application/json": {
                 "schema": {
@@ -954,15 +1198,18 @@
         }
       }
     },
-    "/reports/{report_id}": {
+    "/api/reports/{report_id}": {
       "get": {
         "tags": [
           "reports"
         ],
         "summary": "A report job's status",
-        "description": "Its status, timings and any error, and once it's done, a presigned\nlink to download the result. The link expires within minutes; ask again\nfor a new one.",
+        "description": "Its status, timings and any error, and once it's done, a presigned\nlink to download the result. The link expires within minutes; ask\nagain for a new one.",
         "operationId": "get_report",
         "security": [
+          {
+            "HTTPBearer": []
+          },
           {
             "APIKeyHeader": []
           }
@@ -993,7 +1240,17 @@
             }
           },
           "401": {
-            "description": "Missing, invalid or revoked API key",
+            "description": "Missing credentials, an invalid or expired login token, or an invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1003,7 +1260,7 @@
             }
           },
           "404": {
-            "description": "No such report, or another key's",
+            "description": "No such report, or someone else's",
             "content": {
               "application/json": {
                 "schema": {
@@ -1025,7 +1282,7 @@
         }
       }
     },
-    "/healthz": {
+    "/api/healthz": {
       "get": {
         "tags": [
           "health"
@@ -1046,10 +1303,134 @@
           }
         }
       }
+    },
+    "/api/readyz": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Readiness check",
+        "description": "Checks that the API can reach Postgres and S3, which every data\nendpoint needs, and answers 503 if either fails. Results are reused for\n10 seconds. Needs no API key.",
+        "operationId": "readyz",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ready"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A check failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ready"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "DataRelease": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id",
+            "description": "The release's id, which data responses give as `release`. Null while the API reads the pipeline's tables, before any release has been published.",
+            "examples": [
+              "20261122-153000"
+            ]
+          },
+          "snapshot_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot At",
+            "description": "When the release's tables were read from the pipeline"
+          },
+          "current_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Since",
+            "description": "When it became the served release"
+          },
+          "datasets": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Datasets",
+            "description": "Datasets in the release"
+          },
+          "map_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Map Units",
+            "description": "Map unit descriptions in the release"
+          },
+          "features": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Features",
+            "description": "Polygons and other features in the release"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "snapshot_at",
+          "current_since",
+          "datasets",
+          "map_units",
+          "features"
+        ],
+        "title": "DataRelease",
+        "description": "The published snapshot of the data that the API serves. It changes\nonly when a new release is published or an old one is restored, never\nwhile the pipeline works."
+      },
       "DatasetInfo": {
         "properties": {
           "id": {
@@ -1372,6 +1753,21 @@
             "type": "array",
             "title": "Features",
             "description": "Per dataset, the features that contain the point, or else the nearest within the tolerance. In the order of `dataset_id` when it is given."
+          },
+          "release": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release",
+            "description": "The data release that answered (see `/release`). Null while the API reads the pipeline's tables, before any release has been published.",
+            "examples": [
+              "20261122-153000"
+            ]
           }
         },
         "type": "object",
@@ -1379,7 +1775,8 @@
           "lon",
           "lat",
           "tolerance",
-          "features"
+          "features",
+          "release"
         ],
         "title": "FeaturesAt"
       },
@@ -1442,6 +1839,93 @@
         ],
         "title": "Health"
       },
+      "Me": {
+        "properties": {
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id",
+            "description": "The user's account: theirs, or the key owner's"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email",
+            "description": "The user's email, as the identity provider gave it"
+          },
+          "api_key_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key Id",
+            "description": "The API key that was sent, if one was"
+          },
+          "api_key_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key Name",
+            "description": "What the key is for, as its creator named it"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "email",
+          "api_key_id",
+          "api_key_name"
+        ],
+        "title": "Me",
+        "description": "Who a request's credentials belong to. A login token gives the user;\nan API key gives the key, plus its owner if it has one."
+      },
+      "Ready": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "description": "True when every check passed"
+          },
+          "checks": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "type": "object",
+            "title": "Checks",
+            "description": "Each check and whether it passed: `postgres` (log in and read the API's tables) and `s3` (read the data bucket)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok",
+          "checks"
+        ],
+        "title": "Ready",
+        "description": "Whether the API can reach what its data endpoints need."
+      },
       "Report": {
         "properties": {
           "bbox": {
@@ -1477,13 +1961,29 @@
             "type": "array",
             "title": "Datasets",
             "description": "Datasets with at least one feature in the bbox, most features first"
+          },
+          "release": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release",
+            "description": "The data release that answered (see `/release`). Null while the API reads the pipeline's tables, before any release has been published.",
+            "examples": [
+              "20261122-153000"
+            ]
           }
         },
         "type": "object",
         "required": [
           "bbox",
           "geometry",
-          "datasets"
+          "datasets",
+          "release"
         ],
         "title": "Report"
       },
@@ -1868,7 +2368,7 @@
           },
           "kind": {
             "type": "string",
-            "const": "bbox_report",
+            "const": "report",
             "title": "Kind"
           },
           "status": {
@@ -1885,7 +2385,7 @@
           "params": {
             "$ref": "#/components/schemas/ReportRequest"
           },
-          "data_release": {
+          "release": {
             "anyOf": [
               {
                 "type": "string"
@@ -1894,8 +2394,8 @@
                 "type": "null"
               }
             ],
-            "title": "Data Release",
-            "description": "The published data the report was run on. Null until data releases exist."
+            "title": "Release",
+            "description": "The data release the report reads: the one being served when it was submitted, which its result names too. Null before any release has been published."
           },
           "created_at": {
             "type": "string",
@@ -1953,7 +2453,7 @@
           "attempts": {
             "type": "integer",
             "title": "Attempts",
-            "description": "Times a worker has started it"
+            "description": "Times the worker has started it"
           },
           "error": {
             "anyOf": [
@@ -2010,7 +2510,7 @@
           "kind",
           "status",
           "params",
-          "data_release",
+          "release",
           "created_at",
           "started_at",
           "finished_at",
@@ -2103,7 +2603,7 @@
           "geometry": {
             "type": "boolean",
             "title": "Geometry",
-            "description": "Also return every feature in the box with its GeoJSON geometry. The same area cap as `GET /report?geometry=true` applies.",
+            "description": "Also return every feature in the box with its GeoJSON geometry. An area cap applies (10,000 km² by default).",
             "default": false
           }
         },
@@ -2178,6 +2678,37 @@
         ],
         "title": "ReportUnit",
         "description": "One unit code among a dataset's features in the bbox."
+      },
+      "TileSession": {
+        "properties": {
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At",
+            "description": "When the cookies stop working. Ask for new ones before then"
+          },
+          "resource": {
+            "type": "string",
+            "title": "Resource",
+            "description": "The URLs they open, as a CloudFront policy resource: `*` matches anything"
+          },
+          "cookies": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Cookies",
+            "description": "The cookies, by name, for clients that send a `Cookie` header themselves"
+          }
+        },
+        "type": "object",
+        "required": [
+          "expires_at",
+          "resource",
+          "cookies"
+        ],
+        "title": "TileSession",
+        "description": "The signed cookies the response sets for the map tiles (#184)."
       },
       "Unit": {
         "properties": {
@@ -2406,6 +2937,21 @@
             ],
             "title": "Bbox",
             "description": "Their extent; null when there are none"
+          },
+          "release": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release",
+            "description": "The data release that answered (see `/release`). Null while the API reads the pipeline's tables, before any release has been published.",
+            "examples": [
+              "20261122-153000"
+            ]
           }
         },
         "type": "object",
@@ -2414,7 +2960,8 @@
           "dataset_id",
           "unit_code",
           "feature_count",
-          "bbox"
+          "bbox",
+          "release"
         ],
         "title": "UnitExtent"
       },
@@ -2479,6 +3026,21 @@
             },
             "type": "array",
             "title": "Features"
+          },
+          "release": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release",
+            "description": "The data release that answered (see `/release`). Null while the API reads the pipeline's tables, before any release has been published.",
+            "examples": [
+              "20261122-153000"
+            ]
           }
         },
         "type": "object",
@@ -2488,7 +3050,8 @@
           "dataset_id",
           "unit_code",
           "truncated",
-          "features"
+          "features",
+          "release"
         ],
         "title": "UnitFeatureCollection",
         "description": "A GeoJSON FeatureCollection, with the unit's ids as foreign members."
@@ -2585,6 +3148,21 @@
             },
             "type": "array",
             "title": "Units"
+          },
+          "release": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release",
+            "description": "The data release that answered (see `/release`). Null while the API reads the pipeline's tables, before any release has been published.",
+            "examples": [
+              "20261122-153000"
+            ]
           }
         },
         "type": "object",
@@ -2593,7 +3171,8 @@
           "bbox",
           "limit",
           "offset",
-          "units"
+          "units",
+          "release"
         ],
         "title": "UnitSearchResults"
       },
@@ -2639,6 +3218,12 @@
       }
     },
     "securitySchemes": {
+      "HTTPBearer": {
+        "type": "http",
+        "description": "An access token from RockTalk's login (Amazon Cognito). `rocktalk/login.py` prints one.",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      },
       "APIKeyHeader": {
         "type": "apiKey",
         "description": "A key from `rocktalk/api_keys.py create`",
@@ -2667,6 +3252,18 @@
     {
       "name": "coverage",
       "description": "How well feature unit codes join to map units (#7)"
+    },
+    {
+      "name": "account",
+      "description": "Who the credentials belong to"
+    },
+    {
+      "name": "tiles",
+      "description": "Access to the map's vector tiles"
+    },
+    {
+      "name": "release",
+      "description": "Which published snapshot of the data is served"
     },
     {
       "name": "health"
