@@ -1,7 +1,9 @@
 # Copy to terraform.tfvars (gitignored) and fill in from the repo's .env.
 
 data_bucket = "" # BUCKET_NAME
-db_host     = "" # the host in CONNECTION_STRING, e.g. p.xxxxxxxx.db.postgresbridge.com
+# The cluster's internal host, reached over the VPC peering: the host in
+# CONNECTION_STRING with i. in place of p. (docs/deploy.md, "Database network").
+db_host = "" # e.g. i.xxxxxxxx.db.postgresbridge.com
 
 # Creating the IAM roles needs the admin profile (PowerUserAccess can't).
 aws_profile = "admin"

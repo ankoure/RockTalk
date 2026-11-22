@@ -10,14 +10,15 @@ pages are open, and they serve no data.
 |---|---|
 | AWS resources: the instance, its Elastic IP and security group, the DNS record, the ECR repository, the instance and deploy roles, and the box's settings | `terraform/`, with local state |
 | Build and deploy | `.github/workflows/deploy-api.yml`. On a push to `main`, it builds the arm64 image, pushes it to ECR and runs `deploy/deploy.sh` on the box over SSM |
-| Postgres | Crunchy Bridge, AWS us-east-1. The API connects as the read-only `rocktalk_api` role (`deploy/api_role.sql`); Terraform generates its password |
+| Postgres | Crunchy Bridge, AWS us-east-1, peered with the default VPC (see [Database network](#database-network)). The API connects as the read-only `rocktalk_api` role (`deploy/api_role.sql`); Terraform generates its password |
 | Feature parquets | The S3 bucket, us-east-1. The API reads it with the instance's IAM role |
 | Map tiles | `tiles/features.pmtiles` in the same bucket, built by `rocktalk/build_tiles.py` on a workstation (see [Map tiles](#map-tiles)) |
 | Batch runner | `terraform/batch_runner.tf`: an instance in us-east-1, stopped while idle, for corpus-wide pipeline passes; `rocktalk/batch_run.py` runs jobs on it (see [Batch runner](#batch-runner)) |
 | Cost alerts | `terraform/cost_monitoring.tf`: a monthly budget and anomaly detection on spend tagged `project=rocktalk`, emailed through SNS; `rocktalk/cost_report.py` to look (see [Costs](#costs)) |
 
-The box, Postgres and the bucket are all in us-east-1, so the API's reads
-cost nothing in data transfer and never cross the internet. Scripts on a
+The box, Postgres and the bucket are all in us-east-1. The API's bucket
+reads cost nothing in data transfer, and it reaches Postgres over a VPC
+peering, not the internet (see [Database network](#database-network)). Scripts on a
 workstation are another matter: everything they read from the bucket is
 internet egress (see [S3 egress](#s3-egress)). There's no SSH: shell access
 is through SSM sessions.
@@ -68,7 +69,7 @@ Terraform creates IAM roles, which PowerUserAccess can't.
 
 ```sh
 aws login --profile admin
-cp terraform/terraform.tfvars.example terraform/terraform.tfvars   # fill in data_bucket, db_host from .env, and cost_alert_email
+cp terraform/terraform.tfvars.example terraform/terraform.tfvars   # fill in data_bucket, db_host (the i. host), and cost_alert_email
 terraform -chdir=terraform init
 terraform -chdir=terraform apply
 ```
@@ -129,9 +130,12 @@ writing.
 Apply `rocktalk/migrations/016_api_key.sql` too if the database predates it;
 fresh databases get the `api_key` table from `schema.sql`.
 
-If the Crunchy Bridge cluster only accepts listed IPs, add the box's address
-(`terraform -chdir=terraform output -raw public_ip`, as a /32) to its
-firewall rules.
+The Crunchy Bridge firewall has to let the box in. With `db_host` set to the
+internal `i.` host, the box connects over the peering from its private
+address, which the firewall's `172.31.0.0/16` entry covers. With the public
+`p.` host, add the box's Elastic IP instead
+(`terraform -chdir=terraform output -raw public_ip`, as a /32). See
+[Database network](#database-network).
 
 ### 3. GitHub and the first deploy
 
@@ -174,6 +178,79 @@ the API turns it down, and keeps it in that browser.
   The Elastic IP and DNS record stay. Caddy gets a new certificate.
 - **Migrations:** run them from your own machine as the admin role, as before.
 - **Running the stack locally:** `docker compose up --build`, with `SITE_ADDRESS=:8080` in a local `.env`, builds the image from the repo.
+
+## Database network
+
+Crunchy Bridge's network for the cluster is peered with the default VPC, where
+the API box and the batch runner run. Clients inside the VPC reach Postgres
+over the peering, by a private address. Clients outside it, like a
+workstation, go over the internet through the Crunchy Bridge firewall.
+
+| | |
+|---|---|
+| Peering | `pcx-098af527123f52318`, Name tag `CrunchyBridge`, active. Crunchy Bridge's dashboard lists it under Team Settings → Networks |
+| Crunchy's side | VPC `vpc-0830f3d0cb2dbacc7`, 172.18.0.0/20, in Crunchy Data's AWS account (454431949291) |
+| Our side | The default VPC `vpc-0d474a04a17e62760`, 172.31.0.0/16. It accepted the peering |
+| Routes | 172.18.0.0/20 → the peering in both of the VPC's route tables: the main one, `rtb-0d83bae648edd7cd0`, which the default subnets (and so the box and the runner) use; and `rtb-02064b41163e59483` (`RDS-Pvt-rt`), for the six private `RDS-Pvt-subnet-*` subnets, which have no internet route |
+| DNS option | Off on our side (`AllowDnsResolutionFromRemoteVpc`). Not needed: public DNS already resolves the internal host to its private address |
+
+Both were made by hand, before Terraform. `terraform/db_network.tf` doesn't
+own them, because the VPC and its route tables are shared with other
+projects, and a `terraform destroy` here mustn't remove them. Instead, two
+`check` blocks read them, and every plan and apply warns if the peering stops
+being active or the box's subnet loses its route to it.
+
+**Hostnames.** The cluster has two:
+
+| Host | Resolves to | Use from |
+|---|---|---|
+| `i.<cluster>.db.postgresbridge.com` (internal) | 172.18.0.4 | The VPC: the API box (`db_host` in Terraform) and the batch runner, once each has moved (see Status below). Postgres sees the client's private 172.31.x address |
+| `p.<cluster>.db.postgresbridge.com` (public) | A public 52.73.x address | Anywhere else: workstations, and the `CONNECTION_STRING` in `.env`. Postgres sees the client's public address |
+
+**Firewall.** The Crunchy Bridge firewall applies to peered traffic too. On
+2026-11-22 it allowed:
+- **`172.31.0.0/16`:** the whole default VPC. That includes gtfs-rt-rater and rail-archiver-poller, which share the VPC. Narrowing it means listing every RockTalk client: the box (`172.31.34.7`), the runner's subnet (after #195 each launch gets a new address), and the subnets of any VPC-attached Lambda (#186, #193).
+- **The two Elastic IPs:** 34.196.161.51 (the box) and 54.87.154.3 (the runner), for connections by the `p.` host. Remove each one once its client has moved to the `i.` host.
+- **Residential /32s, for workstations:** these stay, since a workstation isn't in the VPC.
+- **Three broad entries nobody has identified yet:** `3.239.230.0/24` (AWS), `35.223.83.0/24` (Google Cloud) and `172.26.9.0/24`, which falls in the second peering's range (below).
+
+**TLS.** The connection strings have no `sslmode`, so libpq's default,
+`prefer`, applies: the connection is encrypted, but the server's certificate
+isn't verified. That holds over the peering too. Before setting
+`sslmode=verify-full`, check that the certificate names the `i.` host.
+
+**Docker on the box.** Docker's default address pool hands out /16s from
+172.17.0.0 up. Unpinned, the compose network got 172.18.0.0/16, which
+overlaps Crunchy's 172.18.0.0/20. The host then routed the database's
+address into the Docker bridge, and connections by the `i.` host failed with
+"No route to host". `compose.yaml` pins the network to 10.89.0.0/24 (#197).
+Pin any other Docker network on the box clear of 172.18.0.0/20 and the
+VPC's 172.31.0.0/16 the same way. To check, run this on the box:
+`ip route get 172.18.0.4` must name `ens5`, not a `br-…` interface.
+
+**Status, 2026-11-22.**
+- **The API box** still connects by the `p.` host, from its Elastic IP. To move it, once #197 has deployed:
+  1. On the box, check that `ip route get 172.18.0.4` goes out `ens5`.
+  2. In the main checkout's `terraform/terraform.tfvars`, set `db_host` to the `i.` host. Then run `terraform apply`, which rewrites `/rocktalk-api/connection-string`.
+  3. Reload the box's `.env`: send `cd /opt/rocktalk && bash deploy/deploy.sh us-east-1 /rocktalk-api "$(sed -n 's/^API_IMAGE=//p' .env)"` over SSM RunCommand. It takes about 40 s.
+  4. As the admin role, check that `rocktalk_api` arrives from 172.31.34.7: `SELECT usename, client_addr FROM pg_stat_activity WHERE usename = 'rocktalk_api'`.
+  5. After a day without trouble, remove 34.196.161.51 from the Crunchy Bridge firewall.
+- **The batch runner** has no Docker, and the peering works from it as it is: a test job on 2026-11-22 connected by the `i.` host as client 172.31.42.13. It still connects by the `p.` host, from its Elastic IP. #195 moves it onto the peering and drops the Elastic IP. `/rocktalk-batch/connection-string` stays on the `p.` host, because `rocktalk/pull_env.py` copies it to workstations.
+
+**Cost.** The peering itself is free. Traffic over it is free within one
+Availability Zone and costs $0.01/GB each way between zones. The box is in
+us-east-1a, and Crunchy's zone isn't shown. The database traffic is small,
+so the savings come from what the peering lets go: the runner's Elastic IP
+($3.65 a month, #195). It also lets a Lambda reach Postgres from inside the
+VPC (#186) without a NAT for a fixed, allowlisted address.
+
+**The second peering.** The main route table also routes 172.26.0.0/16 to
+`pcx-0403798d667e8687e`. Its requester is VPC `vpc-0f4b6d999de563394` in AWS
+account 744404320565, which isn't one of ours. It has no Name tag, and our
+side lets that VPC resolve our instances' public DNS names to private
+addresses. CloudTrail's 90 days show no events for
+it, so it is older than that. RockTalk doesn't use it. Its owner isn't known
+yet.
 
 ## Map tiles
 
