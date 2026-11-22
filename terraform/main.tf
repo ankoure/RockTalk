@@ -39,6 +39,22 @@ provider "aws" {
   }
 }
 
+# Route 53 health-check metrics, and CloudFront's (#183), exist only in
+# us-east-1, so alarms on them, and the SNS topic they notify, are created
+# there whatever var.region says (monitoring.tf).
+provider "aws" {
+  alias   = "us_east_1"
+  region  = "us-east-1"
+  profile = var.aws_profile
+
+  default_tags {
+    tags = {
+      project   = local.project
+      managedby = "terraform"
+    }
+  }
+}
+
 locals {
   # The project tag on every resource here. The cost budget and anomaly
   # monitor (cost_monitoring.tf) filter on it, so it is defined once.

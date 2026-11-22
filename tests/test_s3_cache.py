@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 from botocore.exceptions import ClientError, ResponseStreamingError
 
+import remote_zip
 import s3_cache
 from s3_cache import CorruptDownload, EgressCapExceeded
 
@@ -569,6 +570,23 @@ def test_zip_members_reads_only_the_selected_members(tmp_path):
     assert [p.read_bytes() for _, p in again] == [p.read_bytes() for _, p in got]
     assert [e.filename for e in s3_cache.zip_entries(s3, BUCKET, key)] == [
         "Pamphlet.PDF", "data/", "data/raster.tif", "data/plate.pdf"]
+
+
+def test_zip_members_reads_ahead_no_further_than_a_small_member(tmp_path):
+    import zipfile
+    path = tmp_path / "pkg.zip"
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("meta.xml", b"<metadata/>" * 50, zipfile.ZIP_DEFLATED)
+        zf.writestr("data/raster.tif", os.urandom(12_000_000), zipfile.ZIP_STORED)
+    data = path.read_bytes()
+    key = raw_key(data, "pkg.zip")
+    s3 = FakeS3({key: data})
+    [(_, got)] = list(s3_cache.zip_members(s3, BUCKET, key, tmp_path / "out",
+                                           select=lambda e: e.filename == "meta.xml"))
+    assert got.read_bytes() == b"<metadata/>" * 50
+    # The zip's index and one block for the member, not the 4 MiB readahead
+    # (most of which would be raster).
+    assert s3_cache.used_today() < remote_zip.READAHEAD_BLOCKS * remote_zip.BLOCK / 4
 
 
 def test_zip_members_uses_a_cached_whole_zip(tmp_path):

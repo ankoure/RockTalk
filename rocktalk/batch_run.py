@@ -3,21 +3,22 @@
 Scripts run on a workstation read the data bucket over the internet, at
 $0.09/GB, and rocktalk/s3_cache.py stops them at ROCKTALK_S3_DAILY_GB a day.
 Corpus-wide passes belong on the runner instead (terraform/batch_runner.tf):
-an instance in us-east-1, stopped while idle. Examples are a full re-ingest,
-extract_pdf_dmu.py --all, unit_coverage.py --refresh, and a tile build with
-nothing cached.
+an instance in us-east-1, launched for a batch and terminated once idle.
+Examples are a full re-ingest, extract_pdf_dmu.py --all,
+unit_coverage.py --refresh, and a tile build with nothing cached.
 
 ``submit`` does four things:
 1. Ships this checkout's code to s3://$BUCKET_NAME/batch/jobs/<id>/: its
    tracked files as they are on disk, plus untracked .py/.sql files under
    rocktalk/ and tests/, never anything that looks like a secret.
-2. Starts the runner if it is stopped.
+2. Launches the runner from its launch template if none is running.
 3. Runs the command there under systemd (deploy/batch/run-job.sh), from the
    same folder relative to the checkout as here, with a .env built from
    Parameter Store.
 4. Follows the job's log.
-review/ on the runner persists from one job to the next. ``fetch`` brings a
-job's review/ outputs back to review/batch/<id>/.
+review/ on the runner persists from one job to the next, and in S3 from one
+box to the next. ``fetch`` brings a job's review/ outputs back to
+review/batch/<id>/.
 
     uv run python rocktalk/batch_run.py submit -- python rocktalk/extract_pdf_dmu.py --all --no-ocr
     cd rocktalk && uv run python batch_run.py submit --name reingest-utah -- \\
@@ -26,7 +27,7 @@ job's review/ outputs back to review/batch/<id>/.
     uv run python rocktalk/batch_run.py list
     uv run python rocktalk/batch_run.py fetch <id>
     uv run python rocktalk/batch_run.py journal <id>   # its systemd journal, if its log never reached S3
-    uv run python rocktalk/batch_run.py stop       # rather than wait for the idle timer
+    uv run python rocktalk/batch_run.py stop       # terminate it now, not after the idle timer
     uv run python rocktalk/batch_run.py submit --name check -- python rocktalk/batch_run.py check
 
 LLM passes that use ``--llm-backend claude-code`` can't run on the runner.
@@ -54,6 +55,10 @@ from pathlib import Path
 log = logging.getLogger("batch_run")
 
 APPLICATION_TAG = "rocktalk-batch"          # terraform/batch_runner.tf
+LAUNCH_TEMPLATE = "rocktalk-batch"          # terraform/batch_runner.tf
+# A box is used in this order of states, then oldest first. Terminated and
+# shutting-down boxes are gone; stopped ones were stopped by hand.
+RUNNER_STATES = ("running", "pending", "stopping", "stopped")
 JOB_PREFIX = "batch/jobs/"
 JOB_ID_RE = re.compile(r"^[0-9]{8}T[0-9]{6}Z-[a-z0-9-]{1,40}-[a-z0-9]{4}$")
 BUCKET_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
@@ -67,6 +72,9 @@ UNTRACKED_MAX_BYTES = 1_000_000
 SECRET_RE = re.compile(r"(^|/)\.env|key|secret|credential|token|password|\.pem$|id_rsa", re.I)
 BOOTSTRAP_MARKER = "/var/lib/rocktalk/bootstrap-complete"
 JOB_SCRIPTS = ("deploy/batch/start-job.sh", "deploy/batch/run-job.sh")   # ship with each job
+# The runner reaches Postgres only over the VPC peering: a run-job.sh without
+# this can't connect from it, so submit refuses a checkout that has one.
+RUN_JOB_NEEDS = "DB_HOST"
 
 
 # ------------------------------------------------------------------- jobs
@@ -158,23 +166,42 @@ def _git(root: Path, *args: str) -> str:
 
 # ----------------------------------------------------------------- the box
 
-def find_runner(ec2) -> dict:
+def find_runner(ec2) -> dict | None:
+    """The runner if there is one, or None. There's normally one at most, but
+    two submits at once can launch two: take a running one, the oldest."""
     resp = ec2.describe_instances(Filters=[
         {"Name": "tag:Application", "Values": [APPLICATION_TAG]},
-        {"Name": "instance-state-name", "Values": ["pending", "running", "stopping", "stopped"]},
+        {"Name": "instance-state-name", "Values": list(RUNNER_STATES)},
     ])
     found = [i for r in resp["Reservations"] for i in r["Instances"]]
     if not found:
-        raise SystemExit(f"no instance tagged Application={APPLICATION_TAG}: apply "
-                         "terraform/batch_runner.tf first (docs/deploy.md, \"Batch runner\")")
-    if len(found) > 1:
-        raise SystemExit(f"{len(found)} instances are tagged Application={APPLICATION_TAG}; expected one")
-    return found[0]
+        return None
+    return min(found, key=lambda i: (RUNNER_STATES.index(i["State"]["Name"]), str(i.get("LaunchTime", ""))))
+
+
+def launch_runner(ec2) -> dict:
+    """Launch a runner from its launch template; the new instance."""
+    from botocore.exceptions import ClientError
+    try:
+        inst = ec2.run_instances(LaunchTemplate={"LaunchTemplateName": LAUNCH_TEMPLATE, "Version": "$Default"},
+                                 MinCount=1, MaxCount=1)["Instances"][0]
+    except ClientError as e:
+        err = e.response.get("Error", {})
+        if err.get("Code", "").startswith("InvalidLaunchTemplateName"):
+            raise SystemExit(f"no launch template {LAUNCH_TEMPLATE}: apply terraform/batch_runner.tf "
+                             "first (docs/deploy.md, \"Batch runner\")") from None
+        if err.get("Code") == "UnauthorizedOperation" and "iam:PassRole" in err.get("Message", ""):
+            raise SystemExit("not allowed to pass the runner's role to EC2: add this IAM user to "
+                             "batch_launch_users in terraform.tfvars and apply (docs/deploy.md, "
+                             "\"Batch runner\")") from None
+        raise
+    log.info("launched the runner %s; its first boot takes a few minutes", inst["InstanceId"])
+    return inst
 
 
 def ensure_running(ec2, ssm, instance: dict, *, poll: float = 5.0, timeout: float = 900) -> None:
-    """Start the runner if it is stopped (or stopping), and wait until SSM can
-    reach it."""
+    """Start the runner if it was stopped by hand (or is stopping), and wait
+    until it's running and SSM can reach it."""
     iid, state = instance["InstanceId"], instance["State"]["Name"]
     if state == "stopping":
         log.info("the runner is stopping; waiting to start it again")
@@ -193,6 +220,13 @@ def ensure_running(ec2, ssm, instance: dict, *, poll: float = 5.0, timeout: floa
         if time.monotonic() > deadline:
             raise SystemExit(f"the runner {iid} didn't come online in SSM within {timeout:.0f} s")
         time.sleep(poll)
+
+
+def ensure_runner(ec2, ssm, *, poll: float = 5.0, timeout: float = 900) -> str:
+    """A running runner's instance id: the one already up, or a new one."""
+    instance = find_runner(ec2) or launch_runner(ec2)
+    ensure_running(ec2, ssm, instance, poll=poll, timeout=timeout)
+    return instance["InstanceId"]
 
 
 def run_on_runner(ssm, instance_id: str, script: str, *, comment: str,
@@ -235,6 +269,31 @@ def journal_command(job: str, lines: int = 80) -> str:
         f"echo '== /srv/rocktalk/jobs/{job}/log.txt'",
         f"tail -n {lines} /srv/rocktalk/jobs/{job}/log.txt || true",
     ])
+
+
+# ---------------------------------------------------------- connection
+
+def replace_host(url: str, host: str) -> str:
+    """The connection URL with ``host`` in place of its own host, keeping the
+    user, password, port, database and options. run-job.sh points the job's
+    CONNECTION_STRING at the host reached over the VPC peering with it."""
+    from urllib.parse import urlsplit, urlunsplit
+    parts = urlsplit(url.strip())
+    userinfo, at, _ = parts.netloc.rpartition("@")
+    if not parts.scheme.startswith("postgres") or not parts.hostname or not host:
+        raise ValueError("not a postgresql:// URL with a host")
+    port = f":{parts.port}" if parts.port else ""
+    return urlunsplit(parts._replace(netloc=f"{userinfo}{at}{host}{port}"))
+
+
+def client_route(addr: str | None) -> str:
+    """How a connection whose inet_client_addr() is ``addr`` reached Postgres:
+    a private address came over the VPC peering, a public one over the
+    internet (through the Crunchy Bridge firewall)."""
+    import ipaddress
+    if not addr:
+        return "over a local socket"
+    return "over the VPC peering" if ipaddress.ip_address(addr).is_private else "over the internet"
 
 
 # ------------------------------------------------------------- job files
@@ -351,7 +410,8 @@ def check() -> int:
             n = c.execute(text("SELECT count(*) FROM dataset WHERE status = 'ingested'")).scalar()
             key = c.execute(text("SELECT s3_feature_key FROM dataset WHERE s3_feature_key IS NOT NULL "
                                  "ORDER BY feature_count LIMIT 1")).scalar()
-        report("database", True, f"{n} ingested datasets")
+            addr = c.execute(text("SELECT host(inet_client_addr())")).scalar()
+        report("database", True, f"{n} ingested datasets, from {addr} ({client_route(addr)})")
     except Exception as e:
         report("database", False, f"{type(e).__name__}: {e}"[:300])
     if key:
@@ -394,6 +454,9 @@ def submit(args) -> int:
     if missing:
         raise SystemExit(f"this checkout has no {', '.join(missing)}: it predates the batch "
                          "runner, so merge main into it first")
+    if RUN_JOB_NEEDS not in (root / JOB_SCRIPTS[1]).read_text():
+        raise SystemExit(f"this checkout's {JOB_SCRIPTS[1]} predates the runner's move to the "
+                         "VPC peering (#195), so its jobs couldn't reach the database: merge main into it first")
     if refused:
         log.warning("not shipped (untracked, and secret-looking or over 1 MB): %s", ", ".join(refused))
     if extra:
@@ -416,9 +479,8 @@ def submit(args) -> int:
                       Body=json.dumps(doc, indent=2).encode(), ContentType="application/json")
     log.info("job %s: %d files (%.1f MB) from %s @ %s%s", job, len(files), size / 1e6, root,
              doc["git_head"][:9], " + local changes" if doc["dirty"] else "")
-    instance = find_runner(ec2)
-    ensure_running(ec2, ssm, instance)
-    print(run_start(ssm, instance["InstanceId"], start_command(job, bucket, region, args.max_hours)).strip(),
+    instance_id = ensure_runner(ec2, ssm)
+    print(run_start(ssm, instance_id, start_command(job, bucket, region, args.max_hours)).strip(),
           flush=True)
     if args.no_follow:
         print(f"follow it with: uv run python rocktalk/batch_run.py logs {job} -f")
@@ -448,14 +510,23 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("journal", help="a job's systemd journal and on-box log, through SSM "
                                        "(when its log never reached S3)")
     p.add_argument("job")
-    sub.add_parser("stop", help="stop the runner now")
+    sub.add_parser("stop", help="terminate the runner now; a running job is killed")
     sub.add_parser("check", help="run as a job: check the runner's tools, database and S3 reads")
+    p = sub.add_parser("replace-host", help="(run-job.sh) print the connection URL read from stdin "
+                                            "with this host in place of its own")
+    p.add_argument("host")
     args = ap.parse_args(argv)
 
     if args.cmd == "submit":
         return submit(args)
     if args.cmd == "check":
         return check()
+    if args.cmd == "replace-host":
+        try:
+            print(replace_host(sys.stdin.read(), args.host))
+        except ValueError as e:
+            raise SystemExit(str(e)) from None
+        return 0
     sess, bucket, _ = _session()
     s3 = sess.client("s3")
     if args.cmd == "logs":
@@ -468,7 +539,8 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd in ("list", "status"):
         if args.cmd == "status":
             inst = find_runner(sess.client("ec2"))
-            print(f"runner {inst['InstanceId']} ({inst['InstanceType']}): {inst['State']['Name']}")
+            print(f"runner {inst['InstanceId']} ({inst['InstanceType']}): {inst['State']['Name']}" if inst
+                  else "no runner: the next submit launches one")
         for job, st in list_jobs(s3, bucket, 10 if args.cmd == "status" else 20):
             state = "?" if st is None else (f"exit {st.get('exit_code')}" if st.get("state") == "done"
                                             else st.get("state"))
@@ -479,16 +551,19 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "journal":
         job = check_job_id(args.job)
         inst = find_runner(sess.client("ec2"))
-        if inst["State"]["Name"] != "running":
-            raise SystemExit(f"the runner is {inst['State']['Name']}; its S3 log: "
+        if not inst or inst["State"]["Name"] != "running":
+            raise SystemExit(f"the runner is {inst['State']['Name'] if inst else 'gone'}; its S3 log: "
                              f"uv run python rocktalk/batch_run.py logs {job}")
         inv = run_on_runner(sess.client("ssm"), inst["InstanceId"], journal_command(job),
                             comment="rocktalk batch journal")
         sys.stdout.write(inv.get("StandardOutputContent", "") + inv.get("StandardErrorContent", ""))
     elif args.cmd == "stop":
         inst = find_runner(sess.client("ec2"))
-        sess.client("ec2").stop_instances(InstanceIds=[inst["InstanceId"]])
-        print(f"stopping {inst['InstanceId']}")
+        if not inst:
+            print("no runner to stop")
+            return 0
+        sess.client("ec2").terminate_instances(InstanceIds=[inst["InstanceId"]])
+        print(f"terminating {inst['InstanceId']}; its review/ goes to S3 as it shuts down")
     return 0
 
 

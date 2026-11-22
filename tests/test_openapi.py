@@ -22,7 +22,7 @@ from api.search import DESCRIPTION_SOURCES
 
 ROOT = Path(__file__).resolve().parent.parent
 SPEC = json.loads((ROOT / "docs" / "openapi.json").read_text())
-PUBLIC = {"/healthz"}
+PUBLIC = {"/api/healthz", "/api/readyz"}
 
 
 def _operations():
@@ -37,6 +37,13 @@ def test_committed_spec_is_current():
     r = subprocess.run([sys.executable, "-m", "rocktalk.api.openapi", "--check"],
                        cwd=ROOT, capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_every_path_is_under_api():
+    """The web app takes / (#191). The old paths are served, outside the spec."""
+    assert SPEC["paths"]
+    for path in SPEC["paths"]:
+        assert path.startswith("/api/"), path
 
 
 def test_every_response_is_typed():
@@ -59,14 +66,14 @@ def test_data_endpoints_document_the_api_key():
 def test_operation_ids_are_function_names():
     ids = {op["operationId"] for _, _, op in _operations()}
     assert {"report", "features_at", "search_units", "unit_features", "unit_extent",
-            "data_release", "healthz"} <= ids
+            "data_release", "healthz", "readyz"} <= ids
 
 
 def test_data_responses_name_their_release():
     """#192: every data endpoint says which data release answered it."""
     schemas = SPEC["components"]["schemas"]
     for path, method, op in _operations():
-        if path in PUBLIC or path == "/release":
+        if path in PUBLIC or path == "/api/release":
             continue
         ref = op["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
         model = schemas[ref.rsplit("/", 1)[1]]
@@ -75,7 +82,7 @@ def test_data_responses_name_their_release():
 
 
 def test_release_endpoint():
-    op = SPEC["paths"]["/release"]["get"]
+    op = SPEC["paths"]["/api/release"]["get"]
     assert op["security"] == [{"APIKeyHeader": []}]
     props = SPEC["components"]["schemas"]["DataRelease"]["properties"]
     assert {"id", "snapshot_at", "current_since", "datasets", "map_units", "features"} <= set(props)
