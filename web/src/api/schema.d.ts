@@ -542,7 +542,7 @@ export interface components {
             ok: boolean;
             /**
              * Checks
-             * @description Each check and whether it passed: `postgres` (log in and read the API's tables) and `s3` (read the data bucket)
+             * @description Each check and whether it passed: `postgres` (log in and run the credential lookups every request needs) and `s3` (read the data bucket)
              */
             checks: {
                 [key: string]: boolean;

@@ -1,7 +1,16 @@
-"""/readyz's checks (rocktalk/api/ready.py): deadline, cache, no pile-up."""
+"""/readyz's checks (rocktalk/api/ready.py): deadline, cache, no pile-up; and the
+queries its Postgres check runs (auth.READINESS_PROBES)."""
 
+import os
+import re
 import threading
+import uuid
+from pathlib import Path
 
+import pytest
+from sqlalchemy import create_engine, text
+
+from api.auth import LOOKUP_SQL, READINESS_PROBES, USER_LOOKUP_SQL
 from api.ready import Readiness
 
 
@@ -112,3 +121,53 @@ def test_concurrent_callers_share_one_run():
         t.join(5)
     assert results == [{"postgres": True}] * 5
     assert len(calls) == 1
+
+
+# ------------------------------------------- the Postgres check's queries
+
+MIGRATIONS = Path(__file__).resolve().parent.parent / "rocktalk" / "migrations"
+
+
+def test_probes_are_the_request_lookups():
+    """The check runs the very queries requests do, so it can't drift from
+    them, with every bind parameter they name."""
+    assert [sql for sql, _ in READINESS_PROBES] == [LOOKUP_SQL, USER_LOOKUP_SQL]
+    for sql, params in READINESS_PROBES:
+        assert set(re.findall(r"(?<!:):(\w+)", sql)) == set(params), sql
+
+
+def test_probes_fail_until_the_migrations_the_code_needs_are_applied():
+    """2026-11-22: LOOKUP_SQL joined app_user before migration 022 was applied.
+    Every API key got a 500, while reading api_key alone passed."""
+    url = os.getenv("ROCKTALK_TEST_PG_URL")
+    if not url:
+        pytest.skip("set ROCKTALK_TEST_PG_URL to run the probes on Postgres")
+    schema = f"test_ready_{uuid.uuid4().hex[:8]}"
+    admin = create_engine(url)
+    with admin.begin() as c:
+        c.execute(text('CREATE EXTENSION IF NOT EXISTS "uuid-ossp"'))
+        c.execute(text(f"CREATE SCHEMA {schema}"))
+    e = create_engine(url, connect_args={"options": f"-csearch_path={schema},public"})
+
+    def probe() -> bool:
+        try:
+            with e.connect() as conn:
+                for sql, params in READINESS_PROBES:
+                    assert conn.execute(text(sql), params).all() == []
+            return True
+        except Exception:
+            return False
+
+    try:
+        with e.begin() as c:
+            c.exec_driver_sql((MIGRATIONS / "016_api_key.sql").read_text())
+            c.execute(text("SELECT 1 FROM api_key LIMIT 1")).all()   # what the old check ran
+        assert not probe()
+        with e.begin() as c:
+            c.exec_driver_sql((MIGRATIONS / "022_app_user.sql").read_text())
+        assert probe()
+    finally:
+        e.dispose()
+        with admin.begin() as c:
+            c.execute(text(f"DROP SCHEMA {schema} CASCADE"))
+        admin.dispose()
