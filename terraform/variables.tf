@@ -108,6 +108,12 @@ variable "cost_alert_email" {
   description = "Email address the cost budget and anomaly alerts go to (cost_monitoring.tf). After apply, AWS sends a confirmation email; nothing is delivered until it is clicked."
 }
 
+variable "ops_alert_email" {
+  type        = string
+  default     = null
+  description = "Email address the uptime alarm goes to (monitoring.tf). Null sends it to cost_alert_email. AWS sends a confirmation email after apply; nothing is delivered until it is clicked."
+}
+
 variable "monthly_cost_budget_usd" {
   type        = string
   default     = "50"

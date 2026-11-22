@@ -20,7 +20,7 @@ from api.search import DESCRIPTION_SOURCES
 
 ROOT = Path(__file__).resolve().parent.parent
 SPEC = json.loads((ROOT / "docs" / "openapi.json").read_text())
-PUBLIC = {"/healthz"}
+PUBLIC = {"/healthz", "/readyz"}
 
 
 def _operations():
@@ -57,7 +57,7 @@ def test_data_endpoints_document_the_api_key():
 def test_operation_ids_are_function_names():
     ids = {op["operationId"] for _, _, op in _operations()}
     assert {"report", "features_at", "search_units", "unit_features", "unit_extent",
-            "healthz"} <= ids
+            "healthz", "readyz"} <= ids
 
 
 def test_tiles_left_out():
