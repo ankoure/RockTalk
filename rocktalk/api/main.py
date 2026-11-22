@@ -24,6 +24,9 @@ GET /features/at?lon=&lat=&dataset_id=&tolerance=
     -> the features under a clicked point, with attrs and their map unit
 GET /tiles/features.pmtiles (Range requests) -> the map's vector tiles,
     proxied from the bucket (rocktalk/api/tiles.py). Not in the OpenAPI spec.
+POST /session/tiles -> sets the signed cookies CloudFront wants on /tiles/*
+    when the tiles need a login (rocktalk/api/tile_cookies.py, #184); 204 when
+    they don't.
 
 GET /units?q=&bbox=|minx..maxy&geomaterial=&source=&min_confidence=&fuzzy=&synonyms=&limit=
     -> full-text search over map unit descriptions (issue #11)
@@ -69,7 +72,8 @@ so the app and its spec load without a database or credentials.
 
 Deployment settings (env, see docs/deploy.md): DUCKDB_MEMORY_LIMIT,
 REPORT_MAX_AREA_KM2, REPORT_SUMMARY_MAX_AREA_KM2, ENABLE_COVERAGE_ENDPOINT,
-TILES_KEY, TILES_PATH, DATA_RELEASE; FEATURES_BASE_URL for development.
+TILES_KEY, TILES_PATH, TILES_KEY_PAIR_ID, TILES_SIGNING_KEY, TILES_COOKIE_RESOURCE,
+TILES_COOKIE_TTL_S, DATA_RELEASE; FEATURES_BASE_URL for development.
 """
 
 from __future__ import annotations
@@ -80,6 +84,7 @@ import uuid
 from collections import defaultdict
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -105,7 +110,7 @@ from rocktalk.api.features import (
 )
 from rocktalk.api.models import (
     Classification, Coverage, DataRelease, DescriptionSource, Error, FeaturesAt, Health,
-    Ready, Report, UnitExtent, UnitFeatureCollection, UnitSearchResults,
+    Ready, Report, TileSession, UnitExtent, UnitFeatureCollection, UnitSearchResults,
 )
 from rocktalk.api.queries import COVERAGE_SQL
 from rocktalk.api.ready import POSTGRES_CHECK_SQL, Readiness
@@ -118,6 +123,7 @@ from rocktalk.api.search import (
     FeatureCode, UnitSearch, bbox_area_km2, build_features_sql, build_units_sql,
     group_feature_codes, locate_unit_features, parse_bbox, snippet_html, units_of_code,
 )
+from rocktalk.api.tile_cookies import set_cookies, signer_from_env
 from rocktalk.api.tiles import (
     RangeNotSatisfiable, Tilesets, TilesNotFound, parse_range, response_headers,
     tilesets_from_env,
@@ -159,6 +165,9 @@ FEATURES_BASE_URL = (os.getenv("FEATURES_BASE_URL") or "").rstrip("/") or None
 # minute of Postgres time on the full corpus, so it is off unless asked for.
 ENABLE_COVERAGE_ENDPOINT = (os.getenv("ENABLE_COVERAGE_ENDPOINT", "").strip().lower()
                             in ("1", "true", "yes"))
+# Signs the cookies for /tiles/* when CloudFront serves the tiles and they
+# need a login (rocktalk/api/tile_cookies.py, #184). None: they don't.
+tile_signer = signer_from_env()
 # Which data release to serve (#192): unset serves the current one, `live`
 # the pipeline's own tables (to see unpublished work in development), and a
 # release id that release, current or not.
@@ -320,6 +329,8 @@ The polygons themselves are served as vector tiles: a PMTiles archive at
 key). Its `geology` layer has every polygon with `dataset_id`, `unit_code`,
 `classification`, `geomaterial_key` (GeMS GeoMaterial hierarchy key),
 `age_min_ma` and `age_max_ma`; its `datasets` layer has each map's outline.
+Where the tiles need a login, call `POST /api/session/tiles` first: it sets
+the signed cookies the range requests need.
 
 Answers come from a published release of the data, which changes only when a
 new one is published. Every JSON response names the release that answered
@@ -332,6 +343,7 @@ TAGS = [
     {"name": "features", "description": "The features at a point"},
     {"name": "units", "description": "Search map unit descriptions, and fetch a unit's polygons"},
     {"name": "coverage", "description": "How well feature unit codes join to map units (#7)"},
+    {"name": "tiles", "description": "Access to the map's vector tiles"},
     {"name": "release", "description": "Which published snapshot of the data is served"},
     {"name": "health"},
 ]
@@ -862,6 +874,33 @@ for _router in (api, public):
 
 def _redirect_to_prefix(request: Request) -> RedirectResponse:
     return RedirectResponse(API_PREFIX + request.url.path, status_code=308)
+
+@api.post(
+    "/session/tiles", response_model=TileSession, tags=["tiles"],
+    summary="Cookies for the map tiles",
+    responses={204: {"description": "The tiles need no cookies here"}},
+)
+def tile_session(response: Response):
+    """Where the map tiles need a login, CloudFront answers 403 to any tile
+    request without three signed cookies: `CloudFront-Policy`,
+    `CloudFront-Signature` and `CloudFront-Key-Pair-Id`. This sets them, for
+    path `/tiles/` on this domain, so a browser sends them with the map's
+    range requests by itself. Other clients can send the `cookies` from the
+    response in a `Cookie` header.
+
+    The cookies can't be revoked: they work until `expires_at`, a few hours
+    away. Call again before then.
+
+    A 204 means the tiles need no cookies here: they are public, or the API
+    serves them with your key."""
+    if tile_signer is None:
+        return Response(status_code=204)
+    c = tile_signer.sign()
+    set_cookies(response, c)
+    response.headers["Cache-Control"] = "no-store"
+    return {"expires_at": datetime.fromtimestamp(c.expires, UTC), "resource": c.resource,
+            "cookies": c.values}
+
 
 
 for _path in sorted(OLD_DOCS_PATHS):

@@ -73,7 +73,8 @@ def test_data_responses_name_their_release():
     """#192: every data endpoint says which data release answered it."""
     schemas = SPEC["components"]["schemas"]
     for path, method, op in _operations():
-        if path in PUBLIC or path == "/api/release":
+        # /session/tiles hands out tile cookies (#184), not data.
+        if path in PUBLIC or path in {"/api/release", "/api/session/tiles"}:
             continue
         ref = op["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
         model = schemas[ref.rsplit("/", 1)[1]]

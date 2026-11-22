@@ -121,6 +121,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The data release being served
+         * @description Every data endpoint answers from one published snapshot of the data,
+         *     a release, and says which in its `release` field. The pipeline's work
+         *     reaches the API only when a new release is published.
+         */
+        get: operations["data_release"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/session/tiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cookies for the map tiles
+         * @description Where the map tiles need a login, CloudFront answers 403 to any tile
+         *     request without three signed cookies: `CloudFront-Policy`,
+         *     `CloudFront-Signature` and `CloudFront-Key-Pair-Id`. This sets them, for
+         *     path `/tiles/` on this domain, so a browser sends them with the map's
+         *     range requests by itself. Other clients can send the `cookies` from the
+         *     response in a `Cookie` header.
+         *
+         *     The cookies can't be revoked: they work until `expires_at`, a few hours
+         *     away. Call again before then.
+         *
+         *     A 204 means the tiles need no cookies here: they are public, or the API
+         *     serves them with your key.
+         */
+        post: operations["tile_session"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/healthz": {
         parameters: {
             query?: never;
@@ -142,10 +195,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/readyz": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Readiness check
+         * @description Checks that the API can reach Postgres and S3, which every data
+         *     endpoint needs, and answers 503 if either fails. Results are reused for
+         *     10 seconds. Needs no API key.
+         */
+        get: operations["readyz"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * DataRelease
+         * @description The published snapshot of the data that the API serves. It changes
+         *     only when a new release is published or an old one is restored, never
+         *     while the pipeline works.
+         */
+        DataRelease: {
+            /**
+             * Id
+             * @description The release's id, which data responses give as `release`. Null while the API reads the pipeline's tables, before any release has been published.
+             * @example 20261122-153000
+             */
+            id: string | null;
+            /**
+             * Snapshot At
+             * @description When the release's tables were read from the pipeline
+             */
+            snapshot_at: string | null;
+            /**
+             * Current Since
+             * @description When it became the served release
+             */
+            current_since: string | null;
+            /**
+             * Datasets
+             * @description Datasets in the release
+             */
+            datasets: number | null;
+            /**
+             * Map Units
+             * @description Map unit descriptions in the release
+             */
+            map_units: number | null;
+            /**
+             * Features
+             * @description Polygons and other features in the release
+             */
+            features: number | null;
+        };
         /**
          * DatasetInfo
          * @description A published map: one row of the dataset catalog.
@@ -273,6 +387,12 @@ export interface components {
              * @description Per dataset, the features that contain the point, or else the nearest within the tolerance. In the order of `dataset_id` when it is given.
              */
             features: components["schemas"]["FeatureHere"][];
+            /**
+             * Release
+             * @description The data release that answered (see `/release`). Null while the API reads the pipeline's tables, before any release has been published.
+             * @example 20261122-153000
+             */
+            release: string | null;
         };
         /**
          * Geometry
@@ -297,6 +417,24 @@ export interface components {
             /** Ok */
             ok: boolean;
         };
+        /**
+         * Ready
+         * @description Whether the API can reach what its data endpoints need.
+         */
+        Ready: {
+            /**
+             * Ok
+             * @description True when every check passed
+             */
+            ok: boolean;
+            /**
+             * Checks
+             * @description Each check and whether it passed: `postgres` (log in and read the API's tables) and `s3` (read the data bucket)
+             */
+            checks: {
+                [key: string]: boolean;
+            };
+        };
         /** Report */
         Report: {
             /**
@@ -319,6 +457,12 @@ export interface components {
              * @description Datasets with at least one feature in the bbox, most features first
              */
             datasets: components["schemas"]["ReportDataset"][];
+            /**
+             * Release
+             * @description The data release that answered (see `/release`). Null while the API reads the pipeline's tables, before any release has been published.
+             * @example 20261122-153000
+             */
+            release: string | null;
         };
         /** ReportDataset */
         ReportDataset: {
@@ -482,6 +626,30 @@ export interface components {
             name: string | null;
         };
         /**
+         * TileSession
+         * @description The signed cookies the response sets for the map tiles (#184).
+         */
+        TileSession: {
+            /**
+             * Expires At
+             * Format: date-time
+             * @description When the cookies stop working. Ask for new ones before then
+             */
+            expires_at: string;
+            /**
+             * Resource
+             * @description The URLs they open, as a CloudFront policy resource: `*` matches anything
+             */
+            resource: string;
+            /**
+             * Cookies
+             * @description The cookies, by name, for clients that send a `Cookie` header themselves
+             */
+            cookies: {
+                [key: string]: string;
+            };
+        };
+        /**
          * Unit
          * @description A map unit from a dataset's description of map units, with the best
          *     description available for it.
@@ -588,6 +756,12 @@ export interface components {
                 number,
                 number
             ] | null;
+            /**
+             * Release
+             * @description The data release that answered (see `/release`). Null while the API reads the pipeline's tables, before any release has been published.
+             * @example 20261122-153000
+             */
+            release: string | null;
         };
         /** UnitFeature */
         UnitFeature: {
@@ -628,6 +802,12 @@ export interface components {
             truncated: boolean;
             /** Features */
             features: components["schemas"]["UnitFeature"][];
+            /**
+             * Release
+             * @description The data release that answered (see `/release`). Null while the API reads the pipeline's tables, before any release has been published.
+             * @example 20261122-153000
+             */
+            release: string | null;
         };
         /** UnitFeatureProperties */
         UnitFeatureProperties: {
@@ -670,6 +850,12 @@ export interface components {
             offset: number;
             /** Units */
             units: components["schemas"]["Unit"][];
+            /**
+             * Release
+             * @description The data release that answered (see `/release`). Null while the API reads the pipeline's tables, before any release has been published.
+             * @example 20261122-153000
+             */
+            release: string | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -1012,6 +1198,71 @@ export interface operations {
             };
         };
     };
+    data_release: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataRelease"];
+                };
+            };
+            /** @description Missing, invalid or revoked API key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    tile_session: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TileSession"];
+                };
+            };
+            /** @description The tiles need no cookies here */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing, invalid or revoked API key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     healthz: {
         parameters: {
             query?: never;
@@ -1028,6 +1279,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Health"];
+                };
+            };
+        };
+    };
+    readyz: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ready"];
+                };
+            };
+            /** @description A check failed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ready"];
                 };
             };
         };

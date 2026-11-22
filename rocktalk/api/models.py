@@ -307,3 +307,16 @@ class DatasetCoverage(BaseModel):
 
 class Coverage(BaseModel):
     datasets: list[DatasetCoverage] = Field(description="Worst match rate first")
+
+
+# ----------------------------------------------------------- /session/tiles
+
+class TileSession(BaseModel):
+    """The signed cookies the response sets for the map tiles (#184)."""
+
+    expires_at: datetime = Field(
+        description="When the cookies stop working. Ask for new ones before then")
+    resource: str = Field(
+        description="The URLs they open, as a CloudFront policy resource: `*` matches anything")
+    cookies: dict[str, str] = Field(
+        description="The cookies, by name, for clients that send a `Cookie` header themselves")

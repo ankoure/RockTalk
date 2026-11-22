@@ -31,7 +31,7 @@ is through SSM sessions.
 1. The workflow builds the `linux/arm64` image under QEMU and pushes `rocktalk-api:<short sha>` and `:latest` to ECR. It assumes the deploy role through GitHub's OIDC provider, and the role trusts only workflows on `main`. The match is on this repo's OIDC subject, which is in GitHub's immutable form: `repo:ankoure@50218177/RockTalk@771699367`, with owner and repo IDs, not `repo:ankoure/RockTalk`. Terraform has it as `github_oidc_subject_prefix`.
 2. It finds the running instance tagged `Application=rocktalk-api`. Over SSM RunCommand, it sends `compose.yaml`, `deploy/Caddyfile` and `deploy/deploy.sh` from the same commit to `/opt/rocktalk`.
 3. `deploy.sh` runs as root on the box:
-   - It writes `/opt/rocktalk/.env` from Parameter Store: `/rocktalk-api/settings` and `/rocktalk-api/connection-string`.
+   - It writes `/opt/rocktalk/.env` from Parameter Store: `/rocktalk-api/settings` and `/rocktalk-api/connection-string`, plus `/rocktalk-api/tiles-signing-key` when the tiles need a login ([Tiles behind a login](#tiles-behind-a-login)).
    - It pulls the image. The ECR credential helper signs in with the instance role, so there's no `docker login`.
    - It runs `docker compose up --wait` and fails unless the API's health check passes.
    - It deletes older API images.
@@ -52,6 +52,10 @@ The API reads the same `.env` as the scripts (`.env.example`), plus these:
 | `RELEASE_TTL_S` | `30` | How long the API keeps its answer to "which release is current". A switch reaches every request within this many seconds |
 | `TILES_KEY` | `tiles/features.pmtiles` | The PMTiles archive `/tiles/features.pmtiles` serves while no release is current. After that, the current release's archive is served |
 | `TILES_PATH` | (unset) | Serve a local archive instead, for development |
+| `TILES_KEY_PAIR_ID` | (unset) | The CloudFront public key's ID. With `TILES_SIGNING_KEY` and `TILES_COOKIE_RESOURCE`, `POST /session/tiles` signs cookies for the tiles ([Tiles behind a login](#tiles-behind-a-login)). Terraform sets all three when `tiles_require_login` is on. Setting only some of them stops the API at startup |
+| `TILES_SIGNING_KEY` | (unset) | The key's RSA private key, as base64 of the PEM |
+| `TILES_COOKIE_RESOURCE` | (unset) | The URLs the cookies open: `https://<domain_name>/tiles/*` |
+| `TILES_COOKIE_TTL_S` | `43200` | How long the cookies last: 12 hours |
 | `FEATURES_BASE_URL` | `s3://$BUCKET_NAME` | Read the feature parquets from elsewhere, e.g. a local directory laid out like the bucket, for development |
 | `ENABLE_COVERAGE_ENDPOINT` | off | `GET /coverage` costs about a minute of Postgres time, and `rocktalk_api`'s 30 s statement timeout stops it anyway |
 | `SITE_ADDRESS` | (required by compose) | The API's domain name (`domain_name` in Terraform); Caddy gets its certificate |
@@ -309,6 +313,60 @@ change before or with the first deploy that serves tiles; until then the
 map says the tiles can't be loaded. Until a build is uploaded, it says they
 haven't been built.
 
+## Tiles behind a login
+
+Only if #181 decides that exploring the map needs a login (#184). It also
+needs CloudFront in front of the site (#183): until then the API serves the
+tiles itself, and wants the API key on each range request.
+
+How it works:
+
+- CloudFront's `/tiles/*` behavior trusts a key group (`terraform/tile_signing.tf`). It answers 403 to any tile request without valid signed cookies, at the edge, so no tile traffic reaches the API.
+- `POST /api/session/tiles` needs an API key, like every data endpoint. It sets three cookies for path `/tiles/` on the site's domain: `CloudFront-Policy`, `CloudFront-Signature` and `CloudFront-Key-Pair-Id`. The policy allows `https://<domain_name>/tiles/*` for 12 hours (`TILES_COOKIE_TTL_S`). The cookies are `Secure`, `HttpOnly` and `SameSite=Strict`.
+- The browser sends them with every range request the map makes, because the tiles are on the same domain. That needs no CORS.
+- The map asks for cookies when it loads, and again when a quarter of their life is left.
+- If CloudFront refuses a tile anyway, the map gets new cookies and asks once more, without a page reload. That happens after a laptop sleeps past the expiry, or after a key rotation.
+- A cookie can't be revoked. After an API key is revoked, its cookies keep opening the tiles until they expire, up to 12 hours later.
+- Other clients can use a cookie jar, or the `cookies` in the JSON answer:
+
+  ```sh
+  cookie=$(curl -s -X POST -H "X-API-Key: $KEY" https://rocktalk.gtfscast.com/api/session/tiles \
+    | jq -r '.cookies | to_entries | map("\(.key)=\(.value)") | join("; ")')
+  curl -s -H "Cookie: $cookie" -H "Range: bytes=0-16383" -o header.bin \
+    https://rocktalk.gtfscast.com/tiles/features.pmtiles
+  ```
+
+To turn it on:
+
+1. Set `tiles_require_login = true` in `terraform.tfvars` and apply. That makes:
+   - the key pair;
+   - the CloudFront public key and key group;
+   - `/rocktalk-api/tiles-signing-key`.
+
+   It also adds `TILES_KEY_PAIR_ID` and `TILES_COOKIE_RESOURCE` to the settings.
+2. Deploy right away. `deploy.sh` adds `TILES_SIGNING_KEY` to `.env`, as base64 of the PEM, when the settings have `TILES_KEY_PAIR_ID`. Until the deploy, the API answers `POST /api/session/tiles` with 204, so the map can't get cookies and its tiles fail.
+3. Check that a request without cookies is refused, and that the map still draws:
+
+   ```sh
+   curl -s -o /dev/null -w '%{http_code}\n' -H "Range: bytes=0-0" \
+     https://rocktalk.gtfscast.com/tiles/features.pmtiles   # 403
+   ```
+
+To turn it off, set it back to `false`, apply, and deploy. The map then gets
+a 204 and loads the tiles without cookies.
+
+To rotate the key, run `terraform -chdir=terraform apply -replace='tls_private_key.tiles[0]'`
+and deploy right after. Until the deploy, the API signs with the old key,
+which is no longer in the key group, so tiles fail. Open maps recover by
+themselves after the deploy.
+
+The private key is in the Terraform state, as the database password is, and
+in Parameter Store. The instance role reads it with the rest of
+`/rocktalk-api/*`. Public keys and key groups cost nothing, the parameter is
+a free standard one, and signing a set of cookies takes about a millisecond.
+
+Locally, signing stays off unless the three settings are set. With no
+CloudFront in front, nothing checks the cookies anyway.
 ## Data releases
 
 The API doesn't read what the pipeline is writing. It reads a **data

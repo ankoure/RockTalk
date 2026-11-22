@@ -5,9 +5,10 @@
 #
 #   bash deploy/deploy.sh <aws-region> <parameter-prefix> <image>
 #
-# It writes .env from Parameter Store (terraform/params.tf), pulls the image
-# from ECR (signed in by the ECR credential helper with the instance role) and
-# restarts the stack, failing unless the API's health check passes.
+# It writes .env from Parameter Store (terraform/params.tf and
+# tile_signing.tf), pulls the image from ECR (signed in by the ECR credential
+# helper with the instance role) and restarts the stack, failing unless the
+# API's health check passes.
 set -euo pipefail
 
 region=$1 prefix=$2 image=$3
@@ -25,10 +26,20 @@ param() {
     --query Parameter.Value --output text
 }
 
+settings=$(param settings)
+connection_string=$(param connection-string)
+# The key that signs the map tiles' cookies (#184), if Terraform made one
+# (tiles_require_login). Base64, so the PEM fits on one line.
+tiles_signing_key=
+if grep -q '^TILES_KEY_PAIR_ID=' <<<"$settings"; then
+  tiles_signing_key=$(param tiles-signing-key | base64 -w0)
+fi
+
 umask 077
 {
-  param settings
-  echo "CONNECTION_STRING=$(param connection-string)"
+  echo "$settings"
+  echo "CONNECTION_STRING=$connection_string"
+  if [[ -n $tiles_signing_key ]]; then echo "TILES_SIGNING_KEY=$tiles_signing_key"; fi
   echo "API_IMAGE=$image"
 } > .env.new
 mv .env.new .env
