@@ -563,7 +563,7 @@ CREATE TABLE api_key (
 
 -- ==========================
 -- metadata_terms / publisher_terms / dataset_terms Tables
--- Each source's use constraints and attribution terms (#182, migration 024):
+-- Each source's use constraints and attribution terms (#182, migration 025):
 -- what each metadata file says, what each publisher's website says
 -- (rocktalk/publisher_terms.csv), and one class per ingested dataset, the
 -- stricter of the two. Filled by source_terms.py.

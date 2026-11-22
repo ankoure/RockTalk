@@ -1,4 +1,4 @@
--- 024_source_terms.sql
+-- 025_source_terms.sql
 -- Each source's use constraints and attribution terms (#182).
 --
 -- A paid product that serves the corpus needs to know which sources allow

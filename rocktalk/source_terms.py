@@ -3,7 +3,7 @@
 A paid product that serves the corpus's polygons and descriptions has to
 know which sources allow it. USGS data is public domain; state surveys'
 terms vary. This script records them in three tables
-(migrations/024_source_terms.sql):
+(migrations/025_source_terms.sql):
 
 * ``metadata_terms``: what each downloaded metadata file says. FGDC
   ``idinfo/useconst``, ``idinfo/accconst``, ``distinfo/distliab`` and
