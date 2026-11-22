@@ -59,6 +59,9 @@ class RangeFile(io.RawIOBase):
                  block: int = BLOCK):
         self._session = sess
         self.block = block
+        # Blocks fetched at once on a cache miss; s3_cache.zip_members lowers it
+        # to fit a small member.
+        self.readahead = READAHEAD_BLOCKS
         self.requests = 0
         self._pos = 0
         self._cache: dict[int, bytes] = {}
@@ -142,7 +145,7 @@ class RangeFile(io.RawIOBase):
             if any(k not in self._cache for k in range(first, last + 1)):
                 # Sequential member reads: fetch ahead instead of one request
                 # per block.
-                fetch_to = min(max(last, first + READAHEAD_BLOCKS - 1),
+                fetch_to = min(max(last, first + self.readahead - 1),
                                (self.size - 1) // self.block)
             self._blocks(first, fetch_to)
             data = b"".join(self._cache[k] for k in range(first, last + 1))
