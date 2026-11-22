@@ -34,7 +34,11 @@ GET /units/{id}/extent -> the bounding box of those polygons
 
 GET /map -> static MapLibre page: tiles, plus /report, /units and /features/at.
 
-Auth: every endpoint except /healthz and /map (and the /api/docs pages) needs an
+GET /healthz -> liveness: the process is up (Docker's health check uses it)
+GET /readyz -> readiness: Postgres and S3 answer, 503 if not (rocktalk/api/ready.py);
+    Route 53's health check watches it and emails on failure (#194)
+
+Auth: every endpoint except /healthz, /readyz and /map (and the /api/docs pages) needs an
 API key in the X-API-Key header (rocktalk/api/auth.py; keys from
 rocktalk/api_keys.py). Data endpoints go on the `api` router, which requires
 one; the app refuses to start if any other route lacks it.
@@ -76,6 +80,7 @@ from fastapi.responses import RedirectResponse
 from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine, create_engine, text
+from sqlalchemy.pool import NullPool
 
 from rocktalk.api.auth import LOOKUP_SQL, ApiKeys, require_api_key, unprotected_routes
 from rocktalk.api.catalog import catalog, code_units, dataset_info, unit_info
@@ -84,10 +89,11 @@ from rocktalk.api.features import (
     build_report_features_sql, build_unit_extent_sql, nearest_per_file, query_feature_files,
 )
 from rocktalk.api.models import (
-    Classification, Coverage, DescriptionSource, Error, FeaturesAt, Health, Report,
+    Classification, Coverage, DescriptionSource, Error, FeaturesAt, Health, Ready, Report,
     UnitExtent, UnitFeatureCollection, UnitSearchResults,
 )
 from rocktalk.api.queries import COVERAGE_SQL
+from rocktalk.api.ready import POSTGRES_CHECK_SQL, Readiness
 from rocktalk.api.search import (
     FEATURE_CODES_SQL, MAX_LIMIT, UNIT_CODES_SQL, UNIT_DETAIL_COLUMNS, UNIT_LOOKUP_SQL,
     FeatureCode, UnitSearch, bbox_area_km2, build_features_sql, build_units_sql,
@@ -143,7 +149,7 @@ def _duckdb_connect() -> duckdb.DuckDBPyConnection:
     return con
 
 
-# All three set by lifespan() when the app starts.
+# All four set by lifespan() when the app starts.
 engine: Engine
 # The map's PMTiles archive (rocktalk/api/tiles.py): S3Tiles or FileTiles.
 tiles: Any
@@ -152,21 +158,49 @@ tiles: Any
 # so queries go through _duck_query, which uses a cursor per call. Cursors
 # share this instance's loaded extensions and S3 secret.
 duck: duckdb.DuckDBPyConnection
+# What /readyz runs (rocktalk/api/ready.py).
+readiness: Readiness
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    global engine, duck, tiles
+    global engine, duck, tiles, readiness
     if not (CONNECTION and BUCKET):
         raise RuntimeError("CONNECTION_STRING and BUCKET_NAME env vars are required")
     engine = create_engine(CONNECTION)
     duck = _duckdb_connect()
     tiles = tiles_from_env(_s3_client, BUCKET)
+    readiness = Readiness(_readiness_checks())
     try:
         yield
     finally:
         duck.close()
         engine.dispose()
+
+
+def _readiness_checks() -> dict[str, Callable[[], object]]:
+    """/readyz's checks. Each gets its own connection or client with short
+    timeouts, not the shared ones: a probe must neither wait behind a busy
+    pool nor sit through boto3's minute-long default timeouts and retries."""
+    # A new connection per probe (one per Readiness ttl): it proves the API can
+    # still connect and log in, and a hung connection isn't kept for the next.
+    db = create_engine(CONNECTION, poolclass=NullPool, connect_args={"connect_timeout": 2})
+    session = boto3.Session(profile_name=AWS_PROFILE) if AWS_PROFILE else boto3.Session()
+    s3 = session.client("s3", region_name=AWS_REGION, config=BotoConfig(
+        connect_timeout=1, read_timeout=1, retries={"max_attempts": 2, "mode": "standard"}))
+    # The tile archive's metadata: the instance role can read it, and it is
+    # in the bucket whenever the map works. Without s3:ListBucket, a missing
+    # key answers 403 like a credentials problem, and fails the check alike.
+    tiles_key = os.getenv("TILES_KEY") or "tiles/features.pmtiles"
+
+    def postgres():
+        with db.connect() as conn:
+            conn.execute(text(POSTGRES_CHECK_SQL)).all()
+
+    def s3_bucket():
+        s3.head_object(Bucket=BUCKET, Key=tiles_key)
+
+    return {"postgres": postgres, "s3": s3_bucket}
 
 
 def _s3_client():
@@ -205,8 +239,8 @@ geological surveys: what the maps in a bounding box hold, the features at a
 point, and full-text search over map unit descriptions.
 
 Coordinates are EPSG:4326 longitude/latitude in degrees, and geometries are
-GeoJSON. Every endpoint except `/api/healthz` needs an API key in the
-`X-API-Key` header.
+GeoJSON. Every endpoint except `/api/healthz` and `/api/readyz` needs an API
+key in the `X-API-Key` header.
 
 The polygons themselves are served as vector tiles: a PMTiles archive at
 `/tiles/features.pmtiles`, read with HTTP range requests (and the same API
@@ -251,7 +285,8 @@ app.state.api_keys = ApiKeys(_lookup_key)
 
 # Every data endpoint goes on `api`, which requires an API key. Only these
 # paths may go without one; startup fails if any other route does.
-PUBLIC_PATHS = {f"{API_PREFIX}/healthz", "/healthz", "/map", *OLD_DOCS_PATHS}
+PUBLIC_PATHS = {f"{API_PREFIX}/healthz", "/healthz", f"{API_PREFIX}/readyz", "/readyz",
+                "/map", *OLD_DOCS_PATHS}
 api = APIRouter(
     dependencies=[Security(require_api_key)],
     responses={401: {"model": Error, "description": "Missing, invalid or revoked API key"}},
@@ -700,6 +735,19 @@ def healthz():
     """Answers as soon as the app is up, without touching the database.
     Needs no API key."""
     return {"ok": True}
+
+
+@public.get("/readyz", response_model=Ready, tags=["health"], summary="Readiness check",
+            responses={503: {"model": Ready, "description": "A check failed"}})
+def readyz(response: Response):
+    """Checks that the API can reach Postgres and S3, which every data
+    endpoint needs, and answers 503 if either fails. Results are reused for
+    10 seconds. Needs no API key."""
+    checks = readiness.status()
+    ok = all(checks.values())
+    response.status_code = 200 if ok else 503
+    response.headers["Cache-Control"] = "no-store"
+    return {"ok": ok, "checks": checks}
 
 
 for _router in (api, public):
