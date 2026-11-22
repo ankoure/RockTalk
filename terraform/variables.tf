@@ -207,14 +207,14 @@ variable "auth_domain_prefix" {
 
 variable "auth_callback_urls" {
   type        = list(string)
-  default     = ["http://localhost:8765/callback"]
-  description = "Where the login pages may send a user back to with a code. The default is rocktalk/login.py's; the web app (#191) adds its own. Cognito allows http only for localhost."
+  default     = ["http://localhost:8765/callback", "http://localhost:5173/callback"]
+  description = "Where the login pages may send a user back to with a code, besides the site's own /callback (auth.tf). The first is rocktalk/login.py's (and the auth_login_url output's); the second is the web app's dev server (web/README.md). Cognito allows http only for localhost."
 }
 
 variable "auth_logout_urls" {
   type        = list(string)
-  default     = []
-  description = "Where the logout endpoint may send a user afterwards (the web app, #191)."
+  default     = ["http://localhost:5173/"]
+  description = "Where the logout endpoint may send a user afterwards, besides the site's own / (auth.tf). The default is the web app's dev server."
 }
 
 variable "google_client_id" {
