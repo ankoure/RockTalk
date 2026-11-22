@@ -116,8 +116,8 @@ from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.pool import NullPool
 
 from rocktalk.api.auth import (
-    LOOKUP_SQL, USER_CREATE_SQL, USER_LOOKUP_SQL, ApiKeys, Principal, TokenVerifier, Users,
-    require_principal, unprotected_routes,
+    LOOKUP_SQL, READINESS_PROBES, USER_CREATE_SQL, USER_LOOKUP_SQL, ApiKeys, Principal,
+    TokenVerifier, Users, require_principal, unprotected_routes,
 )
 from rocktalk.api.catalog import catalog, code_units, dataset_info, unit_info
 from rocktalk.api.features import (
@@ -129,7 +129,7 @@ from rocktalk.api.models import (
     Me, Ready, Report, TileSession, UnitExtent, UnitFeatureCollection, UnitSearchResults,
 )
 from rocktalk.api.queries import COVERAGE_SQL
-from rocktalk.api.ready import POSTGRES_CHECK_SQL, Readiness
+from rocktalk.api.ready import Readiness
 from rocktalk.api.report_job import caps_from_env
 from rocktalk.api.report_store import ReportStore
 from rocktalk.api.reports import ReportQueue, S3Results, make_router, s3_client
@@ -275,9 +275,11 @@ def _readiness_checks() -> dict[str, Callable[[], object]]:
     session = boto3.Session(profile_name=AWS_PROFILE) if AWS_PROFILE else boto3.Session()
     s3 = session.client("s3", region_name=AWS_REGION, config=BotoConfig(
         connect_timeout=1, read_timeout=1, retries={"max_attempts": 2, "mode": "standard"}))
+    # The credential lookups every authenticated request runs (auth.py).
     def postgres():
         with db.connect() as conn:
-            conn.execute(text(POSTGRES_CHECK_SQL)).all()
+            for sql, params in READINESS_PROBES:
+                conn.execute(text(sql), params).all()
 
     # The tile archive's metadata: the instance role can read it, and it is
     # in the bucket whenever the map works. Without s3:ListBucket, a missing
