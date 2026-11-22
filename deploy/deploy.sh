@@ -26,10 +26,16 @@ param() {
     --query Parameter.Value --output text
 }
 
+# Each read on its own line, so a missing parameter stops the deploy (set -e)
+# instead of writing an empty value: an empty ORIGIN_VERIFY turns off Caddy's
+# check that requests come through CloudFront.
 settings=$(param settings)
-connection_string=$(param connection-string)
+connection=$(param connection-string)
+origin_verify=$(param origin-verify)
+[[ -n $connection && -n $origin_verify ]] || { echo "empty connection-string or origin-verify parameter" >&2; exit 1; }
 # The key that signs the map tiles' cookies (#184), if Terraform made one
-# (tiles_require_login). Base64, so the PEM fits on one line.
+# (tiles_require_login; off, so the tiles are public). Base64, so the PEM
+# fits on one line.
 tiles_signing_key=
 if grep -q '^TILES_KEY_PAIR_ID=' <<<"$settings"; then
   tiles_signing_key=$(param tiles-signing-key | base64 -w0)
@@ -37,8 +43,9 @@ fi
 
 umask 077
 {
-  echo "$settings"
-  echo "CONNECTION_STRING=$connection_string"
+  printf '%s\n' "$settings"
+  echo "CONNECTION_STRING=$connection"
+  echo "ORIGIN_VERIFY=$origin_verify"
   if [[ -n $tiles_signing_key ]]; then echo "TILES_SIGNING_KEY=$tiles_signing_key"; fi
   echo "API_IMAGE=$image"
 } > .env.new

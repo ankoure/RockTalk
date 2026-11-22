@@ -1,8 +1,8 @@
 import type { FetchSource, RangeResponse } from 'pmtiles';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { Credentials } from '../api/client';
-import { AuthedSource, TileCookies, statusOf } from './tiles';
+import { ApiError, type Credentials } from '../api/client';
+import { AuthedSource, TILES_PATH, TileCookies, releaseTilesPath, statusOf } from './tiles';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -177,5 +177,23 @@ describe('AuthedSource', () => {
     const inner = new FakeFetch(bad(401));
     const tc = new TileCookies(async () => new Response(null, { status: 204 }));
     await expect(source(inner, creds(), tc).getBytes(0, 10)).rejects.toThrow('401');
+  });
+});
+
+describe('releaseTilesPath', () => {
+  it("is the current release's tiles_url", async () => {
+    const path = await releaseTilesPath(async () =>
+      json({ id: '20261122-153000', tiles_url: '/tiles/20261122-153000/features.pmtiles' }));
+    expect(path).toBe('/tiles/20261122-153000/features.pmtiles');
+  });
+
+  it('is the one archive when the API has no tiles_url or no /api/release', async () => {
+    expect(await releaseTilesPath(async () => json({ id: null }))).toBe(TILES_PATH);
+    expect(await releaseTilesPath(async () => json({ detail: 'Not Found' }, 404))).toBe(TILES_PATH);
+  });
+
+  it('throws when the API refuses', async () => {
+    await expect(releaseTilesPath(async () => json({ detail: 'release missing' }, 503)))
+      .rejects.toBeInstanceOf(ApiError);
   });
 });

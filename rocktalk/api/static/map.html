@@ -217,11 +217,13 @@
 
     // ------------------------------------------------------------ the tiles
     // Every polygon is drawn from one PMTiles archive (rocktalk/build_tiles.py),
-    // read with range requests through the API, which wants the key on each.
+    // read with range requests and no API key. Each data release has its own
+    // (/tiles/<release>/features.pmtiles). In production CloudFront serves
+    // them from the bucket (terraform/cdn.tf); locally, the API's /tiles routes.
     // Layer `geology`: dataset_id, unit_code, classification, geomaterial_key,
     // age_min_ma, age_max_ma, minzoom. Layer `datasets`: map outlines, only
     // below the zoom their polygons start at.
-    const TILES_URL = location.origin + '/tiles/features.pmtiles';
+    let tilesUrl = null;    // set by initTiles
     const protocol = new pmtiles.Protocol();
     maplibregl.addProtocol('pmtiles', protocol.tilev4);
     let tilesInfo = null;   // the archive's description: { built_at, datasets, features }
@@ -412,7 +414,7 @@
     function addGeologyLayers() {
       for (const id of Object.values(L)) if (map.getLayer(id)) map.removeLayer(id);
       if (map.getSource(GEO_SRC)) map.removeSource(GEO_SRC);
-      map.addSource(GEO_SRC, { type:'vector', url:'pmtiles://' + TILES_URL,
+      map.addSource(GEO_SRC, { type:'vector', url:'pmtiles://' + tilesUrl,
         attribution:'Geology: USGS NGMDB and state geological surveys' });
       const before = map.getLayer(BOX_LAYER) ? BOX_LAYER : undefined;
       map.addLayer({ id:L.outlineFill, type:'fill', source:GEO_SRC, 'source-layer':'datasets',
@@ -499,21 +501,33 @@
       }
     }
 
-    // A PMTiles reader that sends the current key; replaced when it changes.
+    // The current data release's archive (#192): GET /api/release says where
+    // it is. Each release has its own, so an open map keeps the one it began
+    // with. Called again after a key is saved.
     async function initTiles() {
+      try {
+        const r = await apiFetch('/api/release');
+        const rel = r.ok ? await r.json() : null;
+        // An API older than tiles_url: the one archive it has.
+        tilesUrl = location.origin + ((rel && rel.tiles_url) || '/tiles/features.pmtiles');
+      } catch (e) {
+        if (e instanceof AuthError) return askForKey(e.message, initTiles);
+        return showIdle('Could not ask the API which data to show: ' + String((e && e.message) || e));
+      }
       // First, so a map that needs cookies doesn't start with a round of 403s.
       // A failure here is fine: the tiles may need no cookies.
       try { await refreshTileCookies(); } catch (e) {}
-      const archive = new pmtiles.PMTiles(new CookieSource(new pmtiles.FetchSource(
-        TILES_URL, new Headers(apiKey ? { 'X-API-Key': apiKey } : {}))));
+      const archive = new pmtiles.PMTiles(new CookieSource(new pmtiles.FetchSource(tilesUrl)));
       protocol.add(archive);
       try {
         await archive.getHeader();
       } catch (e) {
         if (e instanceof AuthError) return askForKey(e.message, initTiles);
         const msg = String((e && e.message) || e);
-        if (/\b401\b/.test(msg)) return askForKey('Enter the API key you were given.', initTiles);
-        if (/\b403\b/.test(msg)) return showIdle('The map tiles were refused (403): they may not be uploaded yet, or this server can’t sign you in for them (docs/deploy.md, Tiles behind a login).');
+        // The bucket answers a missing archive with 403, since CloudFront may
+        // read tiles/* but not list it. So does CloudFront where the tiles
+        // need a login (#184) that this server can't sign you in for.
+        if (/\b403\b/.test(msg)) return showIdle('The map tiles were refused (403): they may not be uploaded yet (docs/deploy.md, Map tiles).');
         if (/\b404\b/.test(msg)) return showIdle('The map tiles haven’t been built, or the API can’t read them (docs/deploy.md, Map tiles).');
         return showIdle('Could not load the map tiles: ' + msg);
       }
@@ -544,7 +558,8 @@
     }
 
     // ------------------------------------------------------------ API key
-    // Sent as X-API-Key on every API call and tile request, kept in this browser.
+    // Sent as X-API-Key on every API call, kept in this browser. The tiles
+    // don't need it.
     const KEY_STORE = 'rocktalk.api_key';
     let apiKey = null;
     try { apiKey = localStorage.getItem(KEY_STORE); } catch {}
@@ -575,8 +590,7 @@
         const k = input.value.trim();
         apiKey = k || null;
         try { if (k) localStorage.setItem(KEY_STORE, k); else localStorage.removeItem(KEY_STORE); } catch {}
-        initTiles();
-        if (k && retry && retry !== initTiles) retry();
+        if (k && retry) retry();
         else showIdle(k ? 'Key saved.' : 'Key forgotten.');
       };
     }

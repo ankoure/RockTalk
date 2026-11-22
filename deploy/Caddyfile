@@ -1,10 +1,22 @@
-# Caddy in front of the API (compose.yaml, docs/deploy.md). SITE_ADDRESS is
-# the API's domain name, and Caddy gets and renews its certificate. Set it to
-# :8080 to serve plain HTTP for a local test. The API checks API keys itself.
+# Caddy in front of the API (compose.yaml, docs/deploy.md). Visitors don't
+# come here directly: the site's domain points at CloudFront, which sends
+# /tiles/* to the bucket and everything else to this box (terraform/cdn.tf).
+# SITE_ADDRESS is the box's own name, origin.<domain>, and Caddy gets and
+# renews its certificate over HTTP-01. Set SITE_ADDRESS to :8080 to serve
+# plain HTTP for a local test. The API checks API keys itself.
 {$SITE_ADDRESS} {
-	# JSON answers compress to about a third. Not the map's tiles: they are
-	# byte ranges of a PMTiles archive whose tiles are already gzipped, and
-	# re-encoding a range would break it (#101).
+	# Only CloudFront gets through. It sends X-Origin-Verify with the secret
+	# that deploy.sh writes to ORIGIN_VERIFY from Parameter Store. Anyone else
+	# who finds this name or the IP gets a 403. Left empty, as on a local
+	# stack, ORIGIN_VERIFY turns the check off. ACME's HTTP-01 challenges are
+	# answered on port 80 before this.
+	@direct expression `{http.request.header.X-Origin-Verify} != "{$ORIGIN_VERIFY}"`
+	respond @direct 403
+
+	# JSON answers compress to about a third. Not the map's tiles, which the
+	# API serves in local development (TILES_PATH): they are byte ranges of a
+	# PMTiles archive whose tiles are already gzipped, and re-encoding a range
+	# would break it (#101).
 	@compressible not path /tiles/*
 	encode @compressible zstd gzip
 

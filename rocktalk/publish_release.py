@@ -80,6 +80,7 @@ from api.releases import (
     SERVED_TABLES, check_release_id, new_release_id, published_parquet_key, schema_for,
     tiles_key_for,
 )
+from api.tiles import CACHE_CONTROL
 
 
 load_dotenv()
@@ -414,7 +415,8 @@ def copy_tiles(s3, bucket: str, source_key: str, tiles_key: str) -> None:
         raise PublishError(f"--tiles-from: no s3://{bucket}/{source_key}")
     log.info("copying tiles s3://%s/%s -> %s", bucket, source_key, tiles_key)
     s3.copy({"Bucket": bucket, "Key": source_key}, bucket, tiles_key,
-            ExtraArgs={"ContentType": "application/vnd.pmtiles", "MetadataDirective": "REPLACE"})
+            ExtraArgs={"ContentType": "application/vnd.pmtiles", "CacheControl": CACHE_CONTROL,
+                       "MetadataDirective": "REPLACE"})
 
 
 # -------------------------------------------------------------- the commands

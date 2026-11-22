@@ -35,6 +35,12 @@ def test_fetch_takes_only_workstation_settings():
     assert ("/rocktalk-batch/connection-string", True) in ssm.calls
 
 
+def test_fetch_takes_the_tiles_distribution_once_terraform_has_it():
+    ssm = FakeSSM({"/rocktalk-batch/settings": RUNNER_SETTINGS + "\nTILES_DISTRIBUTION_ID=E123",
+                   "/rocktalk-batch/connection-string": CONN})
+    assert pull_env.fetch(ssm)["TILES_DISTRIBUTION_ID"] == "E123"
+
+
 @pytest.mark.parametrize("conn", ["", "a\nb"])
 def test_fetch_refuses_a_bad_connection_string(conn):
     with pytest.raises(SystemExit):

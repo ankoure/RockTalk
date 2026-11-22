@@ -1,23 +1,27 @@
 # Deploying the API
 
 The bbox report API (`rocktalk/api`) is served at https://rocktalk.gtfscast.com
-from one EC2 instance (t4g.small, Amazon Linux 2023, arm64) in us-east-1,
-behind Caddy. Every data endpoint wants either a login token
-(`Authorization: Bearer`, see [Login](#login)) or an API key in the
-`X-API-Key` header (see [API keys](#api-keys)). Only `/healthz`, `/readyz`,
-the `/map` page and the `/api/docs` pages are open, and they serve no data.
-The API is under `/api` (#191); the old paths without it still answer,
-outside the spec, while clients move over.
+through CloudFront (see [CloudFront](#cloudfront)). CloudFront serves the
+map's tiles from the S3 bucket, and forwards everything else to one EC2
+instance (t4g.small, Amazon Linux 2023, arm64) in us-east-1, behind Caddy.
+Every data endpoint wants either a login token (`Authorization: Bearer`, see
+[Login](#login)) or an API key in the `X-API-Key` header (see
+[API keys](#api-keys)). Only `/healthz`, `/readyz`, the `/map` page, the
+`/api/docs` pages and the tiles are open. The tiles hold each polygon's unit
+code, classification, GeoMaterial key and age; the attributes and
+descriptions stay behind the login. The API is under `/api` (#191); the old
+paths without it still answer, outside the spec, while clients move over.
 
 | Piece | Where |
 |---|---|
-| AWS resources: the instance, its Elastic IP and security group, the DNS record, the ECR repository, the instance and deploy roles, and the box's settings | `terraform/`, with local state |
+| AWS resources: the CloudFront distribution and its certificate, the instance, its Elastic IP and security group, the DNS records, the ECR repository, the instance and deploy roles, and the box's settings | `terraform/`, with local state |
+| CDN | `terraform/cdn.tf`: a CloudFront distribution for rocktalk.gtfscast.com. `/tiles/*` comes from the bucket, cached; everything else goes to the box at origin.rocktalk.gtfscast.com, uncached (see [CloudFront](#cloudfront)) |
 | Build and deploy | `.github/workflows/deploy-api.yml`. On a push to `main`, it builds the arm64 image, pushes it to ECR and runs `deploy/deploy.sh` on the box over SSM |
 | Postgres | Crunchy Bridge, AWS us-east-1, peered with the default VPC (see [Database network](#database-network)). The API connects as the read-only `rocktalk_api` role (`deploy/api_role.sql`); Terraform generates its password |
 | Login | `terraform/auth.tf`: an Amazon Cognito user pool with its managed login pages and one app client. The API checks the pool's tokens (see [Login](#login)) |
 | Feature parquets | The S3 bucket, us-east-1. The API reads it with the instance's IAM role |
 | Data releases | What the API serves: a `release_<id>` schema, parquet copies under `features/published/`, and `tiles/<id>/features.pmtiles`, made by `rocktalk/publish_release.py` on the batch runner (see [Data releases](#data-releases)) |
-| Map tiles | Each release's own archive, built by `rocktalk/build_tiles.py` (see [Map tiles](#map-tiles)) |
+| Map tiles | Each release's own archive, built by `rocktalk/build_tiles.py` and served by CloudFront (see [Map tiles](#map-tiles)) |
 | Report jobs | `POST /api/reports` records a job in the `report` table and queues it for the Lambda worker, which writes its result to `reports/` in the bucket (see [Report jobs](#report-jobs) and [Report worker](#report-worker)) |
 | Batch runner | `terraform/batch_runner.tf`: a launch template for an instance in us-east-1, launched for corpus-wide pipeline passes and terminated once idle; `rocktalk/batch_run.py` runs jobs on it (see [Batch runner](#batch-runner)) |
 | Uptime alerts | `terraform/monitoring.tf`: a Route 53 health check on `/readyz` and an alarm that emails through SNS when it fails (see [Monitoring](#monitoring)) |
@@ -36,7 +40,7 @@ is through SSM sessions.
 1. The workflow builds the `linux/arm64` image under QEMU and pushes `rocktalk-api:<short sha>` and `:latest` to ECR. It assumes the deploy role through GitHub's OIDC provider, and the role trusts only workflows on `main`. The match is on this repo's OIDC subject, which is in GitHub's immutable form: `repo:ankoure@50218177/RockTalk@771699367`, with owner and repo IDs, not `repo:ankoure/RockTalk`. Terraform has it as `github_oidc_subject_prefix`.
 2. It finds the running instance tagged `Application=rocktalk-api`. Over SSM RunCommand, it sends `compose.yaml`, `deploy/Caddyfile` and `deploy/deploy.sh` from the same commit to `/opt/rocktalk`.
 3. `deploy.sh` runs as root on the box:
-   - It writes `/opt/rocktalk/.env` from Parameter Store: `/rocktalk-api/settings` and `/rocktalk-api/connection-string`, plus `/rocktalk-api/tiles-signing-key` when the tiles need a login ([Tiles behind a login](#tiles-behind-a-login)).
+   - It writes `/opt/rocktalk/.env` from Parameter Store: `/rocktalk-api/settings`, `/rocktalk-api/connection-string` and `/rocktalk-api/origin-verify`, plus `/rocktalk-api/tiles-signing-key` when the tiles need a login ([Tiles behind a login](#tiles-behind-a-login)). A missing parameter stops the deploy.
    - It pulls the image. The ECR credential helper signs in with the instance role, so there's no `docker login`.
    - It runs `docker compose up --wait` and fails unless the API's health check passes.
    - It deletes older API images.
@@ -63,7 +67,7 @@ The API reads the same `.env` as the scripts (`.env.example`), plus these:
 | `REPORT_JOB_MAX_AREA_KM2`, `REPORT_JOB_SUMMARY_MAX_AREA_KM2` | `10000`, `0` | The largest boxes a report job takes, with and without geometry; `0` is no cap. The worker enforces them, and the API turns away the same boxes with a 400. Keep them the same in both (`extra_report_worker_env`, `extra_api_env`) |
 | `DATA_RELEASE` | (unset) | Which [data release](#data-releases) to serve. Unset serves the current one; `live` serves the pipeline's own tables, to look at unpublished work in development; a release id serves that release |
 | `RELEASE_TTL_S` | `30` | How long the API keeps its answer to "which release is current". A switch reaches every request within this many seconds |
-| `TILES_KEY` | `tiles/features.pmtiles` | The PMTiles archive `/tiles/features.pmtiles` serves while no release is current. After that, the current release's archive is served |
+| `TILES_KEY` | `tiles/features.pmtiles` | The archive of the pipeline's own tables, which `GET /api/release` points the map at while no release is current, and the API's `/tiles/features.pmtiles` serves in development. In production CloudFront serves `/tiles/*` |
 | `TILES_PATH` | (unset) | Serve a local archive instead, for development |
 | `TILES_KEY_PAIR_ID` | (unset) | The CloudFront public key's ID. With `TILES_SIGNING_KEY` and `TILES_COOKIE_RESOURCE`, `POST /session/tiles` signs cookies for the tiles ([Tiles behind a login](#tiles-behind-a-login)). Terraform sets all three when `tiles_require_login` is on. Setting only some of them stops the API at startup |
 | `TILES_SIGNING_KEY` | (unset) | The key's RSA private key, as base64 of the PEM |
@@ -71,7 +75,8 @@ The API reads the same `.env` as the scripts (`.env.example`), plus these:
 | `TILES_COOKIE_TTL_S` | `43200` | How long the cookies last: 12 hours |
 | `FEATURES_BASE_URL` | `s3://$BUCKET_NAME` | Read the feature parquets from elsewhere, e.g. a local directory laid out like the bucket, for development |
 | `ENABLE_COVERAGE_ENDPOINT` | off | `GET /coverage` costs about a minute of Postgres time, and `rocktalk_api`'s 30 s statement timeout stops it anyway |
-| `SITE_ADDRESS` | (required by compose) | The API's domain name (`domain_name` in Terraform); Caddy gets its certificate |
+| `SITE_ADDRESS` | (required by compose) | The box's own name, origin.rocktalk.gtfscast.com (`origin.<domain_name>` in Terraform); Caddy gets its certificate for it. `:8080` for a local stack |
+| `ORIGIN_VERIFY` | (empty) | The secret CloudFront sends as `X-Origin-Verify`. Caddy answers 403 to requests without it. Empty turns the check off, for a local stack |
 | `API_MEM_LIMIT` | `1536m` | The container's memory cap. Over it, Docker kills the API and restarts it |
 
 On the box, `deploy.sh` rewrites `.env` on every deploy, so don't edit it
@@ -105,8 +110,14 @@ The new box runs its first-boot setup (`terraform/user_data.sh`): Docker, the
 compose plugin, the ECR credential helper and 2 GiB of swap. It takes a few
 minutes. `deploy.sh` refuses to run until it has finished.
 
-The DNS record goes in the Route 53 zone `route53_zone` (`gtfscast.com`).
-Before creating it, plan checks that public DNS really uses that zone's
+Terraform also makes the CloudFront distribution and its ACM certificate,
+which is validated by DNS. Creating the distribution takes 5 to 10 minutes.
+The DNS records go in the Route 53 zone `route53_zone` (`gtfscast.com`):
+- `rocktalk.gtfscast.com`: A and AAAA alias records to the distribution;
+- `origin.rocktalk.gtfscast.com`: an A record to the Elastic IP;
+- the certificate's validation record.
+
+Before creating them, plan checks that public DNS really uses that zone's
 nameservers. Having a hosted zone isn't enough: `andrewkoure.com` has one, but
 Vercel serves its DNS.
 
@@ -176,11 +187,13 @@ gh workflow run deploy-api.yml
 gh run watch
 ```
 
-Caddy gets its certificate within a minute of starting. Then:
+Caddy gets its certificate for origin.rocktalk.gtfscast.com within a minute
+of starting. Then:
 
 ```sh
 curl https://rocktalk.gtfscast.com/api/healthz
 curl -H "X-API-Key: $KEY" 'https://rocktalk.gtfscast.com/api/report?minx=-111.95&miny=33.40&maxx=-111.85&maxy=33.49'
+curl -s -o /dev/null -w '%{http_code}\n' https://origin.rocktalk.gtfscast.com/healthz   # 403: not through CloudFront
 ```
 
 Open https://rocktalk.gtfscast.com/map. It asks for a key the first time
@@ -206,7 +219,8 @@ the API turns it down, and keeps it in that browser.
   2. Wait a few minutes for first-boot setup.
   3. Run the workflow.
 
-  The Elastic IP and DNS record stay. Caddy gets a new certificate.
+  The Elastic IP and DNS records stay. Caddy gets a new certificate.
+- **Rotating the origin secret** (`X-Origin-Verify`): run `terraform -chdir=terraform apply -replace=random_password.origin_verify`, then deploy. CloudFront sends the new value as soon as the apply finishes, so the site answers 403 until the deploy has restarted Caddy.
 - **Resizing the box:** change `instance_type` and apply. Terraform stops the instance, changes its type and starts it again, so the API is down for a minute or two. The Elastic IP, disk and certificates stay, and Docker restarts the stack at boot. Then run the workflow, so `.env` picks up any settings the apply changed.
 - **Migrations:** run them from your own machine as the admin role, as before. The API reads the current [data release](#data-releases), not the tables a migration changes, so it keeps answering while one runs. A migration that changes what the API reads reaches it with the next release.
 - **Publishing the pipeline's work:** the API serves a [data release](#data-releases). New ingests, extractions and harmonize runs show up only after `publish_release.py publish`.
@@ -300,13 +314,15 @@ workstation, never on the box. Runtime and size are in `docs/next_steps.md`.
 Each [data release](#data-releases) has its own archive,
 `tiles/<release>/features.pmtiles`, built from the release's own tables and
 parquets (`build_tiles.py --schema release_<id>`). `publish_release.py`
-builds and uploads it, and the API serves the current release's. So a
-rebuild never replaces the archive an open map is reading.
+builds and uploads it, and `GET /api/release` points the map at the current
+release's as `tiles_url`. So a rebuild never replaces the archive an open
+map is reading.
 
 `build_tiles.py --upload` on its own still writes
-`s3://$BUCKET_NAME/tiles/features.pmtiles`. The API serves that archive only
-while no release is current (`TILES_KEY`). To look at a build without
-publishing it, write it locally and point `TILES_PATH` at it.
+`s3://$BUCKET_NAME/tiles/features.pmtiles`, then invalidates CloudFront's
+cached copy. The map reads that archive only while no release is current
+(`TILES_KEY`). To look at a build without publishing it, write it locally
+and point `TILES_PATH` at it.
 
 ```sh
 uv run python rocktalk/build_tiles.py --bbox -73.6,41.2,-69.9,42.9 --out ma.pmtiles
@@ -317,20 +333,65 @@ The parquets come through the shared S3 cache (see [S3 egress](#s3-egress)),
 so a rebuild downloads only the datasets whose parquet changed, and none that
 `ingest_features.py` wrote from the same machine.
 
-The bucket stays private. `GET /tiles/features.pmtiles` answers the HTTP
-range requests MapLibre's pmtiles protocol makes, one S3 range read each,
-and wants the API key like every data endpoint; the map page sends it. Caddy
-doesn't compress `/tiles/*`: the tiles are already gzipped, and re-encoding
-a byte range would break it. When the current release changes, the archive
-behind the URL changes with it. Its ETag changes too, so an open map notices
-and starts over instead of mixing tiles from two archives. Responses carry
-the release in an `X-Data-Release` header.
+How the map gets the tiles:
+- **From CloudFront, without credentials.** The map asks `GET /api/release` for the current release's `tiles_url`, `/tiles/<release>/features.pmtiles`, and reads it on its own origin with HTTP range requests. A path under `/tiles/` is the bucket key of the same name. CloudFront's `/tiles/*` behavior reads the bucket through origin access control, and the bucket policy lets only this distribution read `tiles/*` (`terraform/cdn.tf`). The bucket stays private. CloudFront answers range requests from its cached copy, so a repeat request shows `X-Cache: Hit from cloudfront`.
+- **No compression.** The cache policy, `Managed-CachingOptimizedForUncompressedObjects`, caches without compressing: the archive's tiles are gzipped already, and re-encoding a byte range would break it.
+- **How long it's cached.** Archives are uploaded with `Cache-Control: public, max-age=300, s-maxage=86400` (`CACHE_CONTROL` in `rocktalk/api/tiles.py`), by `build_tiles.py` and by `publish_release.py --tiles-from`. CloudFront keeps one a day, browsers five minutes.
+- **After a release is published or switched.** The new release's archive has a new path, so nothing needs invalidating. A map that's open keeps reading the release it started with, until it's reloaded. `publish_release.py prune` deletes old releases' archives; a map still open on one of those then fails, and a reload fixes it.
+- **After `build_tiles.py --upload`.** It overwrites `tiles/features.pmtiles`, so it invalidates that path in the distribution that `TILES_DISTRIBUTION_ID` names. The batch runner's settings have it (`/rocktalk-batch/settings`), and `uv run python rocktalk/pull_env.py pull` copies it to a workstation. The edge drops the old copy within a few minutes, and browsers check again after five. The first 1,000 invalidation paths a month are free, and each upload uses one. Without `TILES_DISTRIBUTION_ID`, `build_tiles.py` warns, and CloudFront keeps serving the old archive for up to a day. If the invalidation fails, it prints the `aws cloudfront create-invalidation` command and exits 1. The pmtiles client notices the new ETag and starts over, rather than mixing old and new tiles.
+- **Before an archive is uploaded,** the bucket answers 403, not 404 (CloudFront may read `tiles/*` but not list it). The map says the tiles haven't been built.
 
-The instance role reads `tiles/*` as well as `features/*`
-(`terraform/iam.tf`). On an existing deployment, `terraform apply` that
-change before or with the first deploy that serves tiles; until then the
-map says the tiles can't be loaded. Until a build is uploaded, it says they
-haven't been built.
+The API's own `GET /tiles/<release>/features.pmtiles` and `/tiles/features.pmtiles` are for development:
+- They answer the same paths and range requests from a local archive (`TILES_PATH`) or from the bucket, and want no credentials either.
+- In production CloudFront never sends them a tiles request. The instance role still reads `tiles/*`, because `/readyz` checks S3 by reading the archive's metadata (`terraform/iam.tf`).
+- Caddy doesn't compress `/tiles/*`, for the same reason as above.
+
+## CloudFront
+
+`terraform/cdn.tf` puts rocktalk.gtfscast.com on a CloudFront distribution
+(price class 100: North America and Europe edges). Its parts:
+- **Certificate:** from ACM, in us-east-1, validated by DNS in the `gtfscast.com` zone.
+- **DNS:** A and AAAA alias records for rocktalk.gtfscast.com point at the distribution (`terraform/network.tf`). Until #183 the A record pointed at the Elastic IP.
+- **`/tiles/*`:** the bucket, cached (see [Map tiles](#map-tiles)).
+- **Everything else:** the box, uncached.
+  - Every method is allowed, including POST for report jobs (#185).
+  - Every viewer header except Host goes to the box (`Managed-AllViewerExceptHostHeader`), so `X-API-Key` arrives. So do every query string and cookie.
+  - CloudFront waits up to 60 s for an answer, its maximum without a quota increase. That's enough for a state-sized `/report`.
+  - JSON compression stays with Caddy. CloudFront doesn't compress with caching off, and it passes Caddy's `Content-Encoding` through.
+
+**The box as an origin:**
+- **Its own name.** The box is origin.rocktalk.gtfscast.com, an A record to the Elastic IP. That name is `SITE_ADDRESS`, so Caddy keeps getting its certificate over HTTP-01. CloudFront connects to it over HTTPS and sends `Host: origin.rocktalk.gtfscast.com`.
+- **The secret header.** CloudFront adds `X-Origin-Verify` to every request it forwards. The value is a random password in Terraform, kept in `/rocktalk-api/origin-verify`. `deploy.sh` writes it to `ORIGIN_VERIFY`, and the Caddyfile answers 403 to any request without it, so nobody can go around the CDN. Rotating it is under [Day to day](#day-to-day).
+- **The security group stays open to the internet.** Restricting it to CloudFront's origin-facing prefix list would also block Let's Encrypt's HTTP-01 check, so the header is the guard instead. Caddy answers ACME challenges on port 80, before the check.
+- **Finding the box.** `deploy-api.yml` finds it by its `Application` tag, so the CDN doesn't change deploys.
+
+### CloudFront pricing
+
+On pay-as-you-go, CloudFront's always-free tier covers 1 TB out and 10M
+requests a month. Today's traffic, one user, is far below that, so the
+distribution costs nothing. Transfer from S3 and EC2 to CloudFront is free.
+S3 bills the edge's fetches as ordinary GETs, which comes to a few cents at
+most.
+
+The distribution can also go on CloudFront's **flat-rate Free plan**: $0 a
+month, 1M requests and 100 GB included. Past those it never bills: AWS may
+serve the traffic from fewer edges instead. What was checked on 2026-11-22:
+- **This account can use it.** It isn't on the AWS Free Tier account plan, which the plans exclude, and it has no flat-rate subscriptions yet. An account gets 3 Free plans.
+- **The plan needs a WAF web ACL on the distribution.** The plan includes it; off the plan, a web ACL costs about $5 a month.
+- **The configuration fits what the docs allow:** origin access control, two origins, 2 of the 5 cache behaviors the Free plan allows, and only managed cache and origin request policies (the Free plan has no custom ones). The docs don't say whether a plan accepts price class 100, a custom origin header, or a subdomain: each plan covers "up to one apex domain".
+- **Signed URLs**, which #184 might need, are available on the Free plan.
+
+To try it, set `cloudfront_free_plan = true` in `terraform.tfvars` and apply.
+That adds an empty web ACL (`aws_wafv2_web_acl.site`) and the subscription
+(`aws_pricingplanmanager_subscription.site`). If AWS refuses the
+subscription, set it back to `false` and apply again, which deletes the web
+ACL. Cancelling a Free plan takes effect immediately.
+
+The plan's no-overage rule matters because the tiles are now public. Anyone
+can fetch the whole 1.73 GB archive from CloudFront, and on pay-as-you-go,
+transfer past 1 TB a month costs $0.085/GB. The $5 anomaly alert (see
+[Costs](#costs)) catches a sustained pull within about a day. The plan's
+included WAF rules could also rate-limit it (#189).
 
 ## Login
 
@@ -427,9 +488,10 @@ localhost one.
 
 ## Tiles behind a login
 
-Only if #181 decides that exploring the map needs a login (#184). It also
-needs CloudFront in front of the site (#183): until then the API serves the
-tiles itself, and wants the API key on each range request.
+Off: the tiles are public. RockTalk is funded by sponsors and keeps the
+tiles open (decided 2026-11-22); the attributes and descriptions stay behind
+the login. The switch below stays, for if that changes (#184). It works only
+through CloudFront (#183).
 
 How it works:
 
@@ -846,8 +908,9 @@ Expected AWS spend, at us-east-1 on-demand prices:
 | EBS, 30 GB gp3 | $2.40 |
 | S3, about 200 GB of downloads, parquets and tiles | about $4.50, plus requests |
 | ECR, up to 20 images | under $1 |
+| CloudFront: everything visitors get (map tiles, reports) | $0 within the always-free tier's 1 TB and 10M requests a month, then $0.085/GB; or $0 flat on the Free plan (see [CloudFront pricing](#cloudfront-pricing)) |
+| Route 53 alias records, the ACM certificate, the first 1,000 invalidation paths | $0 |
 | Cognito user pool (Essentials) | $0 up to 10,000 monthly active users, then $0.015 each |
-| Data out to the internet (map tiles, reports) | $0.09/GB beyond the 100 GB a month the whole account gets free |
 | S3 data out to a workstation (scripts reading the bucket; see [S3 egress](#s3-egress)) | $0.09/GB; capped at 25 GB, about $2.25, a day. 726 GB (about $65) on 2026-11-18/19, before the cap |
 | [Batch runner](#batch-runner) | $0 while idle; about $0.67 an hour while a box is up (instance, disk and public IPv4). Until 2026-11-22 a stopped instance with a 100 GB disk and an Elastic IP: $11.65 a month idle |
 | [Report worker](#report-worker): Lambda, SQS, its subnets and S3 gateway endpoint | nothing while idle, plus ECR storage (cents); a job costs about $0.0005 per 10 s at 4 GB |
@@ -1213,12 +1276,11 @@ the first-time setup, from the jobs' statuses and the function's `REPORT` log li
 
 ## Not done yet
 
-- **Alarms on report jobs and CloudFront.** The uptime check covers the box, the API, Postgres and S3 (see [Monitoring](#monitoring)). Report jobs (#185, #186) and CloudFront (#183) don't exist yet; their alarms come with them.
+- **Alarms on report jobs and CloudFront.** The uptime check covers the box, the API, Postgres and S3, and goes through CloudFront (see [Monitoring](#monitoring)). Nothing alarms on report jobs (#185, #186) or on CloudFront's own 5xx rate yet.
 - **The box's memory and disk.** Nothing publishes them (it would take the CloudWatch agent), so a full disk or an OOM loop shows only once it breaks `/readyz`.
 - **Per-user usage.** The access log doesn't record which user or key made a request, and there are no quotas (#189).
-- **Rate limiting.** Stock Caddy has none (it needs the `caddy-ratelimit` plugin and a custom build), so the bbox cap is the only guard on load.
+- **Rate limiting.** Stock Caddy has none (it needs the `caddy-ratelimit` plugin and a custom build), so the bbox cap is the only guard on load. A WAF rate-based rule on the distribution would do it at the edge, for the API and the tiles. It's included on the flat-rate Free plan, and costs extra off it (see [CloudFront pricing](#cloudfront-pricing), #189).
 - **Faster builds.** The arm64 image builds under QEMU on an x86 runner, as rail-archiver's does; an arm64 runner would be faster.
 - **Report job alerts.** Nothing alerts when a report job lands in the dead-letter queue (#194). The API shows such a job as failed after `REPORT_JOB_GIVE_UP_S`.
 - **Report jobs from the web app.** Neither the web app nor the `/map` page submits or lists report jobs yet; downloading a result in a browser needs CORS on the bucket for the presigned link (#191).
 - **Publishing is manual.** Nothing publishes a [data release](#data-releases) after an ingest batch or a harmonize run; run `publish_release.py publish` on the batch runner by hand.
-- **CDN invalidation.** `switch` doesn't invalidate CloudFront yet (#183). Each release's tiles have their own key, so tiles requested by release need no invalidation; only a fixed URL such as `/tiles/features.pmtiles` would.

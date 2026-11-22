@@ -24,8 +24,9 @@ data "aws_iam_policy_document" "instance" {
   statement {
     sid     = "ReadFeatureParquetsAndTiles"
     actions = ["s3:GetObject"]
-    # tiles/: the map's PMTiles archive, which /tiles/features.pmtiles proxies
-    # (rocktalk/build_tiles.py, #101).
+    # tiles/: the map's PMTiles archives. CloudFront serves them to the map
+    # (cdn.tf, #183), but /readyz reads the archive's metadata as its S3 check
+    # (api/ready.py, #194), and the API's /tiles routes read them in development.
     resources = [
       "arn:aws:s3:::${var.data_bucket}/features/*",
       "arn:aws:s3:::${var.data_bucket}/tiles/*",

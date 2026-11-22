@@ -168,7 +168,8 @@ runs. That command:
 
 - snapshots the tables the API reads into a `release_<id>` schema;
 - copies the parquets to keys nothing overwrites;
-- builds that release's tiles with `build_tiles.py --schema`;
+- builds that release's tiles with `build_tiles.py --schema`, at
+  `tiles/<id>/features.pmtiles`, which CloudFront serves to the map;
 - makes the release current.
 
 `publish_release.py switch <id>` serves another release, or rolls back.
@@ -231,8 +232,8 @@ aren't in the spec.
 | `GET /api/coverage` | Unit-code join coverage per dataset. Served only with `ENABLE_COVERAGE_ENDPOINT=1` |
 | `GET /api/me` | Who the request's login token or API key belongs to |
 | `GET /map` | MapLibre page: draw a box, see the report |
-| `GET /tiles/features.pmtiles` | The map's vector tiles, answered as HTTP range requests (built by `build_tiles.py`). At the root, not under `/api` |
-| `POST /api/session/tiles` | Where the tiles need a login, the signed CloudFront cookies that tile requests need (docs/deploy.md, "Tiles behind a login"); otherwise 204 |
+| `GET /tiles/<release>/features.pmtiles` | The map's vector tiles, answered as HTTP range requests, with no credentials (built by `build_tiles.py`). Each data release has its own; `GET /api/release` gives the current one's as `tiles_url`. At the root, not under `/api`. In production CloudFront serves them from S3; the API's routes are for development |
+| `POST /api/session/tiles` | Where the tiles need a login, the signed CloudFront cookies that tile requests need (docs/deploy.md, "Tiles behind a login"); otherwise 204. Off: the tiles are public |
 | `GET /api/healthz`, `/api/readyz` | Liveness (the process is up), and readiness (Postgres and S3 answer; 503 if not). Both also answer at the root; Route 53 watches `/readyz` and emails when it fails |
 | `GET /api/docs`, `/api/redoc`, `/api/openapi.json` | The OpenAPI spec |
 

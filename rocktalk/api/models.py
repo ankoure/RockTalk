@@ -85,6 +85,11 @@ class DataRelease(BaseModel):
     datasets: int | None = Field(description="Datasets in the release")
     map_units: int | None = Field(description="Map unit descriptions in the release")
     features: int | None = Field(description="Polygons and other features in the release")
+    tiles_url: str = Field(
+        description="The release's map tiles: a PMTiles archive on this site, read with HTTP "
+                    "range requests and no credentials. Its path never changes, so it can be "
+                    "cached for as long as the release is served.",
+        examples=["/tiles/20261122-153000/features.pmtiles"])
 class Ready(BaseModel):
     """Whether the API can reach what its data endpoints need."""
 
