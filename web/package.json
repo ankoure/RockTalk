@@ -1,0 +1,33 @@
+{
+  "name": "rocktalk-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -b",
+    "test": "vitest run",
+    "api-types": "openapi-typescript ../docs/openapi.json -o src/api/schema.d.ts",
+    "api-types:check": "openapi-typescript ../docs/openapi.json -o src/api/schema.d.ts --check"
+  },
+  "dependencies": {
+    "maplibre-gl": "6.19.0",
+    "oidc-client-ts": "3.5.0",
+    "pmtiles": "4.5.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-router": "8.5.2"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "jsdom": "29.1.1",
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3",
+    "vite": "8.3.8",
+    "vitest": "5.1.1"
+  }
+}

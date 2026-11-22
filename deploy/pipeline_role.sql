@@ -1,9 +1,11 @@
 -- Login role for the pipeline: scripts on a workstation, batch runner jobs
 -- and agent sessions (docs/deploy.md, "Pipeline role"). It owns the rocktalk
 -- schema and everything in it, so it reads, writes and runs migrations
--- there. It isn't a superuser: it can't create roles or extensions, change
--- server settings, or alter anything outside rocktalk. postgres stays the
--- admin for those.
+-- there. It also creates schemas: rocktalk/publish_release.py puts each data
+-- release in a schema of its own, release_<id> (#192), and drops old ones.
+-- It isn't a superuser: it can't create roles or extensions, change server
+-- settings, or alter anything outside the schemas it owns. postgres stays
+-- the admin for those.
 --
 -- Run it as postgres after deploy/api_role.sql, then give the role a password
 -- (docs/deploy.md has the steps):
@@ -21,6 +23,8 @@ BEGIN
         CREATE ROLE rocktalk_pipeline LOGIN;
     END IF;
     EXECUTE format('GRANT CONNECT ON DATABASE %I TO rocktalk_pipeline', current_database());
+    -- Data releases: CREATE SCHEMA release_<id> (publish_release.py).
+    EXECUTE format('GRANT CREATE ON DATABASE %I TO rocktalk_pipeline', current_database());
 
     ALTER SCHEMA rocktalk OWNER TO rocktalk_pipeline;
 
