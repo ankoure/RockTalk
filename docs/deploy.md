@@ -235,7 +235,11 @@ VPC's 172.31.0.0/16 the same way. To check, run this on the box:
   3. Reload the box's `.env`: send `cd /opt/rocktalk && bash deploy/deploy.sh us-east-1 /rocktalk-api "$(sed -n 's/^API_IMAGE=//p' .env)"` over SSM RunCommand. It takes about 40 s.
   4. As the admin role, check that `rocktalk_api` arrives from 172.31.34.7: `SELECT usename, client_addr FROM pg_stat_activity WHERE usename = 'rocktalk_api'`.
   5. After a day without trouble, remove 34.196.161.51 from the Crunchy Bridge firewall.
-- **The batch runner** has no Docker, and the peering works from it as it is: a test job on 2026-11-22 connected by the `i.` host as client 172.31.42.13. It still connects by the `p.` host, from its Elastic IP. #195 moves it onto the peering and drops the Elastic IP. `/rocktalk-batch/connection-string` stays on the `p.` host, because `rocktalk/pull_env.py` copies it to workstations.
+- **The batch runner** has no Docker, and the peering works from it as it is: a test job on 2026-11-22 connected by the `i.` host as client 172.31.42.13. It still connects by the `p.` host, from its Elastic IP. PR #200 (#195) moves it onto the peering and drops the Elastic IP:
+  - `/rocktalk-batch/settings` gets `DB_HOST`, which is `db_host` with `p.` turned into `i.`, so it needs nothing more when `db_host` switches.
+  - `run-job.sh` puts `DB_HOST` into each job's connection string.
+  - `/rocktalk-batch/connection-string` stays on the `p.` host, because `rocktalk/pull_env.py` copies it to workstations.
+  - 54.87.154.3 comes off the Crunchy Bridge firewall once #200 is applied, as step 5 of its rollout.
 
 **Cost.** The peering itself is free. Traffic over it is free within one
 Availability Zone and costs $0.01/GB each way between zones. The box is in
