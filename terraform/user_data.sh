@@ -28,7 +28,7 @@ docker compose version
 mkdir -p /root/.docker
 printf '{"credHelpers": {"%s": "ecr-login"}}\n' "${ecr_registry}" > /root/.docker/config.json
 
-# 2 GiB of swap as a safety net under the API container's 3g cap.
+# 2 GiB of swap as a safety net under the API container's memory cap.
 dd if=/dev/zero of=/swapfile bs=1M count=2048
 chmod 600 /swapfile
 mkswap /swapfile

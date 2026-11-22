@@ -16,7 +16,9 @@ services:
     restart: unless-stopped
     # If the API outgrows this it is killed and restarted, rather than
     # starving Caddy and the host. Keep DUCKDB_MEMORY_LIMIT well under it.
-    mem_limit: ${API_MEM_LIMIT:-3g}
+    # Sized for the 2 GB box (t4g.small): the API peaked at 1.25 GB with
+    # DuckDB at 512MB (docs/deploy.md, Measured).
+    mem_limit: ${API_MEM_LIMIT:-1536m}
 
   caddy:
     image: caddy:2.10
