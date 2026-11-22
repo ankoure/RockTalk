@@ -9,6 +9,10 @@ features themselves.
    (``features.build_report_counts_sql``).
 3. Postgres again: name the codes that turned up (``db_units``).
 
+The Postgres helpers are catalog.py's, shared with /features/at and the
+report outputs. Each takes a connection, so the caller decides which tables
+it reads: /report passes connections into the current data release (#192).
+
 Kept free of env, FastAPI and S3 setup, like ``features.py`` and
 ``search.py``: main.py's /report runs ``build_report`` with the API's engine
 and DuckDB connection, and the report worker (``report_job.py``,
@@ -21,18 +25,16 @@ import json
 import time
 from collections import defaultdict
 from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from typing import Any, get_args
 
-from sqlalchemy import text
+from sqlalchemy import Connection
 
+from .catalog import code_units, dataset_info, unit_info
 from .features import Box, FeatureFile, build_report_counts_sql, build_report_features_sql
 from .models import Classification
-from .queries import CATALOG_SQL, CLASSIFICATION_CLAUSE, DATASET_CLAUSE
-from .search import (
-    FEATURE_CODES_SQL, UNIT_CODES_SQL, UNIT_DETAIL_COLUMNS, UNIT_INFO_SQL, bbox_area_km2,
-    group_code_units, units_of_code,
-)
+from .search import bbox_area_km2, units_of_code
 
 
 # Runs a features.py builder over some parquets (features.query_feature_files).
@@ -114,64 +116,18 @@ def check_area(box: Box, geometry: bool, *, max_area_km2: float,
 
 # --------------------------------------------------------------- Postgres
 
-def catalog(engine, box: Box, classification: str | None = None,
-            dataset_ids: list[str] | None = None) -> list:
-    """Ingested datasets whose extent overlaps the box."""
-    minx, miny, maxx, maxy = box
-    params: dict[str, Any] = {"minx": minx, "miny": miny, "maxx": maxx, "maxy": maxy}
-    cls_clause = ds_clause = ""
-    if classification:
-        cls_clause = CLASSIFICATION_CLAUSE
-        params["classification"] = classification
-    if dataset_ids:
-        ds_clause = DATASET_CLAUSE
-        params["dataset_ids"] = dataset_ids
-    sql = CATALOG_SQL.format(classification_clause=cls_clause, dataset_clause=ds_clause)
-    with engine.connect() as conn:
-        return conn.execute(text(sql), params).mappings().all()
-
-
-def code_units(conn, dataset_ids: list[str]):
-    """search.group_code_units for these datasets, and each one's unit codes."""
-    p = {"ids": sorted(set(dataset_ids))}
-    feature_rows = conn.execute(text(FEATURE_CODES_SQL), p).mappings().all()
-    unit_rows = conn.execute(text(UNIT_CODES_SQL), p).mappings().all()
-    norms: dict[str, set[str]] = defaultdict(set)
-    for r in unit_rows:
-        norms[r["dataset_id"]].add(r["unit_code_norm"])
-    return group_code_units(feature_rows, unit_rows), norms
-
-
-def unit_info(conn, dataset_ids: list[str], norms: list[str] | None = None,
-              detail: bool = False) -> dict[tuple[str, str], Any]:
-    """map_unit_best rows of these datasets, by (dataset_id, unit_code_norm)."""
-    if not dataset_ids:
-        return {}
-    params: dict[str, Any] = {"ids": sorted(set(dataset_ids))}
-    norms_clause = ""
-    if norms is not None:
-        norms_clause = " AND unit_code_norm = ANY(:norms)"
-        params["norms"] = sorted(set(norms))
-    sql = UNIT_INFO_SQL.format(extra=UNIT_DETAIL_COLUMNS if detail else "", norms=norms_clause)
-    return {(r["dataset_id"], r["unit_code_norm"]): r
-            for r in conn.execute(text(sql), params).mappings()}
-
-
-def db_units(engine) -> UnitLookup:
-    """The UnitLookup build_report names codes with, from the database."""
+def db_units(connect: Callable[[], AbstractContextManager[Connection]]) -> UnitLookup:
+    """The UnitLookup build_report names codes with, from the database.
+    ``connect()`` opens the connection: ``engine.connect``, or main.py's
+    ``_db(release)``."""
     def lookup(dataset_ids: list[str]):
-        with engine.connect() as conn:
+        with connect() as conn:
             units, norms = code_units(conn, dataset_ids)
             return units, norms, unit_info(conn, dataset_ids)
     return lookup
 
 
 # ----------------------------------------------------------------- the report
-
-def dataset_info(r) -> dict:
-    return {k: r[k] for k in ("id", "title", "authors", "publisher", "series",
-                              "publication_date", "map_scale", "classification", "source_url")}
-
 
 def parse_attrs(attrs) -> dict:
     try:
@@ -193,7 +149,7 @@ class ReportStats:
 def build_report(box: Box, *, classification: str | None, geometry: bool,
                  catalog: Callable[[Box, str | None], list], query_files: QueryFiles,
                  feature_url: Callable[[str], str], units: UnitLookup,
-                 stats: ReportStats | None = None,
+                 release: str | None = None, stats: ReportStats | None = None,
                  clock: Callable[[], float] | None = None) -> dict:
     """The report GET /report returns, as a dict for models.Report. No area
     cap here; the caller checks it (``check_area``).
@@ -201,12 +157,14 @@ def build_report(box: Box, *, classification: str | None, geometry: bool,
     ``catalog(box, classification)`` gives the candidate dataset rows
     (``CATALOG_SQL``'s columns), ``query_files`` runs DuckDB over their
     parquets, ``feature_url`` turns an ``s3_feature_key`` into what DuckDB
-    reads, and ``units`` names the codes."""
+    reads, and ``units`` names the codes. ``release`` is the data release
+    those read (models.Report's ``release``), None for the pipeline's tables."""
     clock = clock or time.perf_counter
     stats = stats if stats is not None else ReportStats()
     t0 = clock()
 
-    out: dict[str, Any] = {"bbox": list(box), "geometry": geometry, "datasets": []}
+    out: dict[str, Any] = {"bbox": list(box), "geometry": geometry, "datasets": [],
+                           "release": release}
     rows = catalog(box, classification)
     stats.seconds["catalog"] = round(clock() - t0, 3)
     if not rows:
