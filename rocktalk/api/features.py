@@ -77,7 +77,8 @@ class FeatureFile:
     has_covering: bool = True
 
 
-def _union(branches: list[tuple[str, list]]) -> tuple[str, list]:
+def union_all(branches: list[tuple[str, list]]) -> tuple[str, list]:
+    """Per-file ``(sql, params)`` branches joined with UNION ALL."""
     sql = "\nUNION ALL\n".join(s for s, _ in branches)
     return sql, [p for _, ps in branches for p in ps]
 
@@ -96,7 +97,7 @@ SELECT ? AS url, code, n FROM (
       FROM read_parquet(?)
      WHERE {where}
      GROUP BY 1)""", [f.url, *code_params, f.url, *where_params]))
-    return _union(branches)
+    return union_all(branches)
 
 
 def build_report_features_sql(files: Sequence[FeatureFile], box: Box) -> tuple[str, list]:
@@ -109,7 +110,7 @@ def build_report_features_sql(files: Sequence[FeatureFile], box: Box) -> tuple[s
 SELECT ? AS url, source_layer, attrs, ST_AsGeoJSON(geom) AS geom_json
   FROM read_parquet(?)
  WHERE {where}""", [f.url, f.url, *where_params]))
-    return _union(branches)
+    return union_all(branches)
 
 
 def build_features_at_sql(files: Sequence[FeatureFile], lon: float, lat: float,
@@ -131,7 +132,7 @@ SELECT ? AS url, source_layer, attrs, {code} AS unit_code,
   FROM read_parquet(?)
  WHERE {sql}ST_DWithin(geom, ST_Point(?, ?), ?)""",
                          [f.url, *code_params, lon, lat, f.url, *params, lon, lat, tolerance]))
-    return _union(branches)
+    return union_all(branches)
 
 
 def nearest_per_file(rows: Iterable[tuple], limit: int) -> dict[str, list[tuple]]:
