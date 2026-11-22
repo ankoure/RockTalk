@@ -46,3 +46,17 @@ output "batch_launch_template" {
   value       = aws_launch_template.batch.name
   description = "What rocktalk/batch_run.py launches the batch runner from; it terminates itself when idle. Shell on a running one: aws ssm start-session --target <instance id from batch_run.py status>"
 }
+
+output "report_queue_url" {
+  value       = aws_sqs_queue.report_jobs.url
+  description = "Where report jobs go (rocktalk/report_jobs.py finds it by name)."
+}
+
+output "report_worker_function" {
+  value       = aws_lambda_function.worker.function_name
+  description = "Set as the GitHub repo variable REPORT_WORKER_FUNCTION, and deploy-api.yml deploys the worker too."
+}
+
+output "report_worker_repository_url" {
+  value = aws_ecr_repository.worker.repository_url
+}
