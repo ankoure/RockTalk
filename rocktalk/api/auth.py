@@ -87,6 +87,17 @@ INSERT INTO app_user (idp_issuer, idp_subject, email)
 VALUES (:issuer, :subject, :email)
 ON CONFLICT (idp_issuer, idp_subject) DO NOTHING"""
 
+# What /readyz runs against Postgres (main._readiness_checks): the lookups
+# every authenticated request starts with, with values that match no row. So
+# it fails whenever those requests would: the login, the search_path, a
+# grant, or a table the code needs that a migration hasn't made yet. (On
+# 2026-11-22 the key lookup joined app_user before migration 022 was applied:
+# every API key got a 500, while a check that read only api_key passed.)
+READINESS_PROBES = (
+    (LOOKUP_SQL, {"key_hash": ""}),
+    (USER_LOOKUP_SQL, {"issuer": "", "subject": ""}),
+)
+
 
 @dataclass(frozen=True)
 class Principal:
