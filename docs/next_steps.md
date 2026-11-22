@@ -284,6 +284,16 @@ Answers to #101's open questions:
 - [x] Whether `/report` should truncate large `attrs` blobs and expose them via a per-feature detail endpoint: since #101 `/report` returns counts and unit codes unless `geometry=true`, and `/features/at` returns one point's features with their `attrs`
 - [ ] Whether to eventually split `dataset` into one-row-per-layer (deferred; current schema supports it via `source_layer` column + partial unique index). Until then a publication with both a surficial and a bedrock map (County Atlas Part A) gets its surficial layer (#87)
 
+### Source use terms (#182)
+
+Before charging for anything, every served dataset needs a terms class. Method, classes and results: `docs/data_terms.md`.
+
+- [x] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/024_source_terms.sql` (`metadata_terms`, `publisher_terms`, `dataset_terms`; fresh DBs get them from `schema.sql`). Applied live 2026-11-22
+- [ ] After each ingest batch: `uv run python rocktalk/source_terms.py extract --publisher P` (or `--dataset-id`), then `classify` and `report`. `extract` skips files it has read; zip members are read with Range requests, and other archives over `--max-download-mb` (50) are recorded as unread
+- [ ] After editing `rocktalk/publisher_terms.csv`: `source_terms.py load-publishers && source_terms.py classify`
+- [ ] A batch-runner pass with `ROCKTALK_IN_AWS=1 ... extract --max-download-mb 4000` reads the archives the workstation pass left unread
+- [ ] Record a decision for each restricted publisher in `publisher_terms.csv` (`ask_permission`, `exclude_paid` or `drop`); `report` lists the ones still `pending`
+
 ## 9. Things deliberately skipped
 
 - **Thin test suite.** Only the link resolvers are covered (`uv run pytest`, offline). Add coverage for the rest once shapes stabilize.
