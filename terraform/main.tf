@@ -22,6 +22,10 @@ terraform {
       source  = "hashicorp/dns"
       version = "~> 3.4"
     }
+    tls = {
+      source  = "hashicorp/tls"
+      version = "~> 4.0"
+    }
   }
   # State is local (terraform.tfstate, gitignored), as in the rail-archiver
   # repo. It holds the API's generated database password, so keep it private.
@@ -41,7 +45,9 @@ provider "aws" {
 }
 
 # CloudFront's certificate, its WAF web ACL and its pricing plan live in
-# us-east-1 whatever var.region is (cdn.tf).
+# us-east-1 whatever var.region is (cdn.tf). So do Route 53 health-check
+# metrics and CloudFront's, so alarms on them, and the SNS topic they notify,
+# are created there too (monitoring.tf).
 provider "aws" {
   alias   = "us_east_1"
   region  = "us-east-1"

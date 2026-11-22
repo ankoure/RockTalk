@@ -4,6 +4,8 @@
 #   /<name>/connection-string  SecureString, with a password Terraform generates
 #   /<name>/origin-verify      SecureString: the X-Origin-Verify value CloudFront
 #                              sends (cdn.tf) and Caddy checks (deploy/Caddyfile)
+#   /<name>/tiles-signing-key  SecureString, only with tiles_require_login
+#                              (tile_signing.tf)
 #
 # The password must also be set on the rocktalk_api role itself; docs/deploy.md
 # has the command. Letters and digits only, so it needs no escaping in the URL.
@@ -20,7 +22,11 @@ locals {
     AWS_REGION          = var.region
     SITE_ADDRESS        = local.origin_domain # the box's own name (network.tf)
     DUCKDB_MEMORY_LIMIT = var.duckdb_memory_limit
-  }, var.extra_api_env)
+    # Login tokens (auth.tf): the user pool that issues them, and the app
+    # client they must be for.
+    AUTH_ISSUER   = "https://${aws_cognito_user_pool.users.endpoint}"
+    AUTH_AUDIENCE = aws_cognito_user_pool_client.web.id
+  }, local.tiles_signing_settings, var.extra_api_env)
 }
 
 resource "aws_ssm_parameter" "settings" {

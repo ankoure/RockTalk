@@ -6,11 +6,18 @@ it with the ``pmtiles`` protocol: one HTTP range request for the header and
 root directory, then one per leaf directory and tile. There is no tile server.
 
 In production the API never sees these requests: CloudFront serves
-``/tiles/*`` from the bucket and caches it (terraform/cdn.tf, #183). The
-API's ``GET /tiles/features.pmtiles`` is for development. It answers each
+``/tiles/*`` from the bucket and caches it (terraform/cdn.tf, #183). Each
+data release has its own archive, ``tiles/<release>/features.pmtiles`` (#192),
+and ``tiles/features.pmtiles`` holds the pipeline's own tables, for while no
+release is current. A path under ``/tiles`` is the S3 key of the same name,
+and ``GET /api/release`` gives the current release's as ``tiles_url``. A
+release's archive never changes, so CloudFront and browsers can keep it.
+
+The API's ``/tiles/...`` routes answer the same paths, for development: each
 range from a local archive when ``TILES_PATH`` is set (``FileTiles``), and
-otherwise from the bucket (``S3Tiles``). Like CloudFront, it wants no API key
-(#181).
+otherwise from the bucket (``S3Tiles``, ``Tilesets``). Like CloudFront, they
+want no credentials: the tiles are public (#181). #184's signed cookies can
+put CloudFront's copy behind a login, but they're off.
 
 Kept free of env / S3 setup so tests can import it directly.
 """
@@ -27,8 +34,9 @@ from pathlib import Path
 MAX_RANGE_BYTES = 32 * 1024 * 1024
 
 # Browsers keep a range 5 minutes; CloudFront keeps the archive a day, or
-# until build_tiles.py --upload invalidates it. build_tiles.py uploads the
-# archive with this header, and the API's own answers carry it too.
+# until build_tiles.py --upload invalidates it. build_tiles.py and
+# publish_release.py upload archives with this header, and the API's own
+# answers carry it too.
 CACHE_CONTROL = "public, max-age=300, s-maxage=86400"
 
 _RANGE = re.compile(r"bytes=(\d+)-(\d+)")
@@ -141,10 +149,38 @@ class FileTiles:
         return Chunk(data, start, start + len(data) - 1, st.st_size, etag)
 
 
-def tiles_from_env(s3_client_factory, bucket: str | None):
-    """``FileTiles`` if TILES_PATH is set, else ``S3Tiles`` on TILES_KEY
-    (default ``tiles/features.pmtiles``) in the bucket."""
-    path = os.getenv("TILES_PATH")
-    if path:
-        return FileTiles(path)
-    return S3Tiles(s3_client_factory(), bucket, os.getenv("TILES_KEY") or "tiles/features.pmtiles")
+DEFAULT_TILES_KEY = "tiles/features.pmtiles"
+
+
+class Tilesets:
+    """The archive to serve for a data release (#192): its own key in the
+    bucket, or ``default_key`` when there is no release (the pipeline's
+    tables are served) or it names none. A local ``path`` overrides both,
+    for development."""
+
+    def __init__(self, s3_client_factory, bucket: str | None, path: str | None = None,
+                 default_key: str = DEFAULT_TILES_KEY):
+        self._file = FileTiles(path) if path else None
+        self._client_factory = s3_client_factory
+        self._client = None
+        self.bucket = bucket
+        self.default_key = default_key
+        self._by_key: dict[str, S3Tiles] = {}
+
+    def for_key(self, key: str | None):
+        if self._file is not None:
+            return self._file
+        key = key or self.default_key
+        tiles = self._by_key.get(key)
+        if tiles is None:
+            if self._client is None:
+                self._client = self._client_factory()
+            tiles = self._by_key.setdefault(key, S3Tiles(self._client, self.bucket, key))
+        return tiles
+
+
+def tilesets_from_env(s3_client_factory, bucket: str | None) -> Tilesets:
+    """``Tilesets`` with TILES_PATH's local file if it is set, and TILES_KEY
+    (default ``tiles/features.pmtiles``) for when no release names a key."""
+    return Tilesets(s3_client_factory, bucket, os.getenv("TILES_PATH") or None,
+                    os.getenv("TILES_KEY") or DEFAULT_TILES_KEY)
