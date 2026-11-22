@@ -54,9 +54,11 @@ def test_paths():
         "/map",
     )
     status = {p: s for p, (s, _) in got.items()}
-    # Public: health check, docs, spec and the map page.
-    for p in ("/api/healthz", "/healthz", "/api/docs", "/api/redoc", "/api/openapi.json", "/map"):
+    # Public: health check, docs and spec.
+    for p in ("/api/healthz", "/healthz", "/api/docs", "/api/redoc", "/api/openapi.json"):
         assert status[p] == 200, p
+    # The map page is the web app's now (web/, #191), served by CloudFront.
+    assert status["/map"] == 404
     # Data endpoints need a key under /api and at their old paths.
     for p in (f"/api/report?{BOX}", f"/report?{BOX}", "/api/units?q=till", "/units?q=till",
               "/api/features/at?lon=-72.5&lat=44.2", "/features/at?lon=-72.5&lat=44.2"):

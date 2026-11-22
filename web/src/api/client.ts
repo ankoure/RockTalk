@@ -1,12 +1,12 @@
 // Calls to the RockTalk API, with the signed-in user's credentials.
 //
-// A 401 means the credentials were refused: an expired login token, or a
-// revoked API key. The session gets one chance to renew them (a refresh
-// token), and the request is retried once; if it can't, the session ends and
+// A 401 means the credentials were refused: an expired or revoked login
+// token. The session gets one chance to renew them (a refresh token), and
+// the request is retried once; if it can't, the session ends and
 // the call throws AuthError, which sends the app back to the sign-in page.
 
 export interface Credentials {
-  /** Headers that carry the credentials: Authorization or X-API-Key. */
+  /** Headers that carry the credentials: Authorization. */
   headers(): Record<string, string>;
   /** After a 401: get fresh credentials. False if there are none to be had. */
   renew(): Promise<boolean>;

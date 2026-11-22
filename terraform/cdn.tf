@@ -1,15 +1,21 @@
 # --- CloudFront: the site's one domain (#183) ----------------------------- #
 #
-# var.domain_name points at this distribution (network.tf). It has two origins:
+# var.domain_name points at this distribution (network.tf). It has three origins:
 #
+# - /api/* -> the API box at local.origin_domain, uncached. CloudFront adds
+#   X-Origin-Verify with a secret (params.tf), and Caddy answers 403 without
+#   it (deploy/Caddyfile), so the CDN can't be bypassed. The security group
+#   stays open: restricting it to CloudFront's prefix list would also block
+#   Let's Encrypt's HTTP-01 check, which Caddy's certificate needs.
 # - /tiles/* -> the data bucket, through origin access control. The map reads
 #   its PMTiles archive with range requests, and CloudFront answers them from
 #   its cache. build_tiles.py --upload invalidates the cached copy.
-# - Everything else -> the API box at local.origin_domain, uncached. CloudFront
-#   adds X-Origin-Verify with a secret (params.tf), and Caddy answers 403
-#   without it (deploy/Caddyfile), so the CDN can't be bypassed. The security
-#   group stays open: restricting it to CloudFront's prefix list would also
-#   block Let's Encrypt's HTTP-01 check, which Caddy's certificate needs.
+# - Everything else -> the web app's bucket (web.tf), cached. A CloudFront
+#   Function gives every page's path index.html.
+#
+# The API's old paths without /api (#191) no longer reach the box: they get
+# the app's "No such page". The box still answers them, for its own health
+# checks (Dockerfile) on /healthz.
 #
 # Only managed cache and origin request policies are used, so the distribution
 # can also go on CloudFront's flat-rate Free plan (var.cloudfront_free_plan),
@@ -18,6 +24,7 @@
 locals {
   tiles_origin_id = "tiles"
   api_origin_id   = "api"
+  web_origin_id   = "web"
 }
 
 # --- Certificate: ACM in us-east-1 (CloudFront's region), DNS-validated ---- #
@@ -83,6 +90,21 @@ data "aws_cloudfront_cache_policy" "disabled" {
   name = "Managed-CachingDisabled"
 }
 
+# The web app: cached as long as each file's Cache-Control says (1 s to a
+# year). web/deploy.sh uploads the hashed files under assets/ for a year and
+# everything else, index.html included, with no-cache, so a deploy shows up
+# within a second. CloudFront compresses the JS and CSS.
+data "aws_cloudfront_cache_policy" "web" {
+  name = "Managed-CachingOptimized"
+}
+
+# HSTS, nosniff, X-Frame-Options SAMEORIGIN and a strict-origin referrer
+# policy on the app's pages. Login tokens are kept in the page's
+# localStorage, so it mustn't be framed by other sites.
+data "aws_cloudfront_response_headers_policy" "security" {
+  name = "Managed-SecurityHeadersPolicy"
+}
+
 # Every viewer header except Host (X-API-Key, Range, Accept-Encoding, ...),
 # and every cookie and query string. CloudFront sends Host: origin_domain,
 # the name Caddy has its certificate for.
@@ -94,12 +116,18 @@ data "aws_cloudfront_origin_request_policy" "all_viewer_except_host" {
 
 resource "aws_cloudfront_distribution" "site" {
   enabled         = true
-  comment         = "${var.domain_name}: tiles from S3, the API from the box"
+  comment         = "${var.domain_name}: the app and tiles from S3, the API from the box"
   aliases         = [var.domain_name]
   is_ipv6_enabled = true
   http_version    = "http2and3"
   price_class     = "PriceClass_100" # North America and Europe edges, the cheapest
   web_acl_id      = var.cloudfront_free_plan ? aws_wafv2_web_acl.site[0].arn : null
+
+  origin {
+    origin_id                = local.web_origin_id
+    domain_name              = aws_s3_bucket.web.bucket_regional_domain_name
+    origin_access_control_id = aws_cloudfront_origin_access_control.web.id
+  }
 
   origin {
     origin_id                = local.tiles_origin_id
@@ -127,10 +155,27 @@ resource "aws_cloudfront_distribution" "site" {
     }
   }
 
+  # The web app (web.tf): every path the two behaviors below don't take.
+  default_cache_behavior {
+    target_origin_id           = local.web_origin_id
+    viewer_protocol_policy     = "redirect-to-https"
+    allowed_methods            = ["GET", "HEAD"]
+    cached_methods             = ["GET", "HEAD"]
+    cache_policy_id            = data.aws_cloudfront_cache_policy.web.id
+    response_headers_policy_id = data.aws_cloudfront_response_headers_policy.security.id
+    compress                   = true
+
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.web_pages.arn
+    }
+  }
+
   # The API: uncached, every method (report jobs POST, #185), the viewer's
   # headers and query strings. Caddy compresses the JSON. CloudFront wouldn't
   # anyway with caching off, and it passes Caddy's encoding through.
-  default_cache_behavior {
+  ordered_cache_behavior {
+    path_pattern             = "/api/*"
     target_origin_id         = local.api_origin_id
     viewer_protocol_policy   = "redirect-to-https"
     allowed_methods          = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]

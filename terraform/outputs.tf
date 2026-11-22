@@ -76,6 +76,11 @@ output "report_worker_repository_url" {
   value = aws_ecr_repository.worker.repository_url
 }
 
+output "web_bucket" {
+  value       = aws_s3_bucket.web.id
+  description = "The web app's bucket; web/deploy.sh reads it from /<name>/web-settings"
+}
+
 output "auth_issuer" {
   value       = "https://${aws_cognito_user_pool.users.endpoint}"
   description = "The user pool's issuer URL: AUTH_ISSUER for the API and rocktalk/login.py."

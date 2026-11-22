@@ -1,21 +1,27 @@
 # Deploying the API
 
-The bbox report API (`rocktalk/api`) is served at https://rocktalk.gtfscast.com
-through CloudFront (see [CloudFront](#cloudfront)). CloudFront serves the
-map's tiles from the S3 bucket, and forwards everything else to one EC2
-instance (t4g.small, Amazon Linux 2023, arm64) in us-east-1, behind Caddy.
-Every data endpoint wants either a login token (`Authorization: Bearer`, see
-[Login](#login)) or an API key in the `X-API-Key` header (see
-[API keys](#api-keys)). Only `/healthz`, `/readyz`, the `/map` page, the
+https://rocktalk.gtfscast.com is one CloudFront distribution (see
+[CloudFront](#cloudfront)):
+- the web app (`web/`), from its own S3 bucket (see [Web app](#web-app));
+- the map's tiles, from the data bucket;
+- the bbox report API (`rocktalk/api`) under `/api`, from one EC2 instance
+  (t4g.small, Amazon Linux 2023, arm64) in us-east-1, behind Caddy.
+
+People use the web app with an account they make there (see [Login](#login)),
+and never handle a key. Every data endpoint wants either a login token
+(`Authorization: Bearer`) or an API key in the `X-API-Key` header, for scripts
+(see [API keys](#api-keys)). Only `/api/healthz`, `/api/readyz`, the
 `/api/docs` pages and the tiles are open. The tiles hold each polygon's unit
 code, classification, GeoMaterial key and age; the attributes and
-descriptions stay behind the login. The API is under `/api` (#191); the old
-paths without it still answer, outside the spec, while clients move over.
+descriptions stay behind the login. The API's old paths without `/api`
+(#191) still answer on the box, outside the spec, but CloudFront doesn't send
+them there: they get the web app's "No such page".
 
 | Piece | Where |
 |---|---|
 | AWS resources: the CloudFront distribution and its certificate, the instance, its Elastic IP and security group, the DNS records, the ECR repository, the instance and deploy roles, and the box's settings | `terraform/`, with local state |
-| CDN | `terraform/cdn.tf`: a CloudFront distribution for rocktalk.gtfscast.com. `/tiles/*` comes from the bucket, cached; everything else goes to the box at origin.rocktalk.gtfscast.com, uncached (see [CloudFront](#cloudfront)) |
+| CDN | `terraform/cdn.tf`: a CloudFront distribution for rocktalk.gtfscast.com. `/api/*` goes to the box at origin.rocktalk.gtfscast.com, uncached; `/tiles/*` comes from the data bucket, cached; everything else is the web app, cached (see [CloudFront](#cloudfront)) |
+| Web app | `web/`, built and uploaded to its bucket (`terraform/web.tf`) by `web/deploy.sh`, which `.github/workflows/web.yml` runs on pushes to `main` (see [Web app](#web-app)) |
 | Build and deploy | `.github/workflows/deploy-api.yml`. On a push to `main`, it builds the arm64 image, pushes it to ECR and runs `deploy/deploy.sh` on the box over SSM |
 | Postgres | Crunchy Bridge, AWS us-east-1, peered with the default VPC (see [Database network](#database-network)). The API connects as the read-only `rocktalk_api` role (`deploy/api_role.sql`); Terraform generates its password |
 | Login | `terraform/auth.tf`: an Amazon Cognito user pool with its managed login pages and one app client. The API checks the pool's tokens (see [Login](#login)) |
@@ -24,7 +30,7 @@ paths without it still answer, outside the spec, while clients move over.
 | Map tiles | Each release's own archive, built by `rocktalk/build_tiles.py` and served by CloudFront (see [Map tiles](#map-tiles)) |
 | Report jobs | `POST /api/reports` records a job in the `report` table and queues it for the Lambda worker, which writes its result to `reports/` in the bucket (see [Report jobs](#report-jobs) and [Report worker](#report-worker)) |
 | Batch runner | `terraform/batch_runner.tf`: a launch template for an instance in us-east-1, launched for corpus-wide pipeline passes and terminated once idle; `rocktalk/batch_run.py` runs jobs on it (see [Batch runner](#batch-runner)) |
-| Uptime alerts | `terraform/monitoring.tf`: a Route 53 health check on `/readyz` and an alarm that emails through SNS when it fails (see [Monitoring](#monitoring)) |
+| Uptime alerts | `terraform/monitoring.tf`: a Route 53 health check on `/api/readyz` and an alarm that emails through SNS when it fails (see [Monitoring](#monitoring)) |
 | Cost alerts | `terraform/cost_monitoring.tf`: a monthly budget and anomaly detection on spend tagged `project=rocktalk`, emailed through SNS; `rocktalk/cost_report.py` to look (see [Costs](#costs)) |
 | Report worker | `terraform/report_worker.tf`: a Lambda function, fed by an SQS queue, that runs report jobs too big to answer inline (#186). It reaches Postgres over the Crunchy Bridge VPC peering (see [Report worker](#report-worker)) |
 
@@ -196,8 +202,8 @@ curl -H "X-API-Key: $KEY" 'https://rocktalk.gtfscast.com/api/report?minx=-111.95
 curl -s -o /dev/null -w '%{http_code}\n' https://origin.rocktalk.gtfscast.com/healthz   # 403: not through CloudFront
 ```
 
-Open https://rocktalk.gtfscast.com/map. It asks for a key the first time
-the API turns it down, and keeps it in that browser.
+Then deploy the web app (see [Web app](#web-app)), open
+https://rocktalk.gtfscast.com and create an account.
 
 ## Day to day
 
@@ -352,12 +358,15 @@ The API's own `GET /tiles/<release>/features.pmtiles` and `/tiles/features.pmtil
 (price class 100: North America and Europe edges). Its parts:
 - **Certificate:** from ACM, in us-east-1, validated by DNS in the `gtfscast.com` zone.
 - **DNS:** A and AAAA alias records for rocktalk.gtfscast.com point at the distribution (`terraform/network.tf`). Until #183 the A record pointed at the Elastic IP.
-- **`/tiles/*`:** the bucket, cached (see [Map tiles](#map-tiles)).
-- **Everything else:** the box, uncached.
+- **`/api/*`:** the box, uncached.
   - Every method is allowed, including POST for report jobs (#185).
   - Every viewer header except Host goes to the box (`Managed-AllViewerExceptHostHeader`), so `X-API-Key` arrives. So do every query string and cookie.
   - CloudFront waits up to 60 s for an answer, its maximum without a quota increase. That's enough for a state-sized `/report`.
   - JSON compression stays with Caddy. CloudFront doesn't compress with caching off, and it passes Caddy's `Content-Encoding` through.
+- **`/tiles/*`:** the data bucket, cached (see [Map tiles](#map-tiles)).
+- **Everything else:** the web app's bucket, cached as each file's `Cache-Control` says, with a CloudFront Function giving every page's path `index.html` (see [Web app](#web-app)).
+  - `Managed-SecurityHeadersPolicy` adds HSTS, `X-Content-Type-Options`, `X-Frame-Options: SAMEORIGIN` and a referrer policy.
+  - So `/healthz`, `/readyz`, `/docs` and the other old API paths without `/api` are app pages now. Route 53 watches `/api/readyz`.
 
 **The box as an origin:**
 - **Its own name.** The box is origin.rocktalk.gtfscast.com, an A record to the Elastic IP. That name is `SITE_ADDRESS`, so Caddy keeps getting its certificate over HTTP-01. CloudFront connects to it over HTTPS and sends `Host: origin.rocktalk.gtfscast.com`.
@@ -460,9 +469,9 @@ settles on organizations with SSO.
 
 ### Logging in from a terminal
 
-Until the web app exists (#191), use `rocktalk/login.py`. It opens the login
-page, catches the redirect on `http://localhost:8765/callback`, and prints an
-access token:
+People sign up and log in on the site (see [Web app](#web-app)). For a
+token in a terminal, use `rocktalk/login.py`. It opens the login page, catches
+the redirect on `http://localhost:8765/callback`, and prints an access token:
 
 ```sh
 export AUTH_ISSUER="$(terraform -chdir=terraform output -raw auth_issuer)"
@@ -471,8 +480,9 @@ TOKEN=$(uv run python rocktalk/login.py)
 curl -H "Authorization: Bearer $TOKEN" https://rocktalk.gtfscast.com/api/me
 ```
 
-The web app's callback URL goes in `auth_callback_urls`, beside the
-localhost one.
+The client allows the site's own `/callback` and `/` always (`auth.tf`).
+`auth_callback_urls` and `auth_logout_urls` add login.py's and the web app's
+dev server's (`http://localhost:5173`).
 
 ### Known gaps
 
@@ -485,6 +495,90 @@ localhost one.
   doesn't update it.
 - A token stays valid until it expires, so a session revoked in Cognito can
   keep working against the API for up to an hour.
+
+## Web app
+
+`web/` (see `web/README.md`) is the site:
+- a landing page to create an account or sign in;
+- the map, at `/explore`;
+- the account page.
+
+It's a static build in its own bucket (`terraform/web.tf`), which CloudFront
+serves for every path but `/api/*` and `/tiles/*`. A CloudFront Function
+(`terraform/web_pages.js`) gives every path without a file extension
+`index.html`, and the app's router picks the page. It's a function rather
+than the distribution's custom error responses, which would also turn the
+API's own 404s and 403s into `index.html`.
+
+**Accounts.** Nobody pastes a key or a token into the browser.
+- "Create a free account" sends the browser to Cognito's `/signup` page with
+  an authorization request, PKCE included. Cognito emails a code, and once
+  it's entered, sends the browser back to `/callback` with an authorization
+  code. The app exchanges it for tokens.
+- "Sign in" works the same way through `/oauth2/authorize`. Password resets
+  happen on Cognito's pages.
+- The tokens stay in the browser's localStorage. The access token lasts an
+  hour and is renewed with the refresh token, which lasts 30 days.
+- The API makes the user's `app_user` row on their first request (see
+  [Login](#login)).
+- The app has no API-key sign-in, and it deletes the key the old `/map` page
+  left in the browser's storage.
+
+**Deploying.**
+- `.github/workflows/web.yml` checks the app on every pull request that
+  touches it. On a push to `main` it then runs `web/deploy.sh` with the
+  deploy role.
+- `web/deploy.sh` reads `/rocktalk-api/web-settings` from Parameter Store.
+  Terraform writes it: the bucket's name, and the `VITE_AUTH_*` login
+  settings the build bakes in.
+- It then builds the app and uploads it:
+  - the hashed files under `assets/` first, cached for a year. Old ones are
+    kept, so an open tab can still load the build it started with;
+  - the rest with `no-cache`, `index.html` last.
+- By hand: `gh workflow run web.yml`, or `AWS_PROFILE=admin web/deploy.sh`.
+- `vite build` refuses to make a production build without
+  `VITE_AUTH_AUTHORITY` and `VITE_AUTH_CLIENT_ID`, so a deploy can't ship a
+  site nobody can sign in to.
+
+**Cutover** (the first time, #191). The CloudFront change and the app's first
+upload go together:
+1. Apply Terraform from the branch. It does six things:
+   - makes the bucket, the function and the settings parameter;
+   - switches the distribution's default to the bucket, and adds `/api/*`
+     for the box;
+   - adds `https://rocktalk.gtfscast.com/callback` and `/` to the Cognito
+     client;
+   - moves the health check to `/api/readyz`;
+   - lets the deploy role upload.
+
+   The read-only plan on 2026-11-22 showed 6 to add, 6 to change and 0 to
+   destroy.
+2. Right away, run `AWS_PROFILE=admin web/deploy.sh`. Until it has run, the
+   bucket is empty and the site's pages answer 404; `/api` keeps working.
+3. Merge. The web workflow deploys again, and deploy-api drops the old `/map`
+   page from the box. CloudFront had already stopped sending `/map` there.
+4. Check:
+   - https://rocktalk.gtfscast.com shows the landing page;
+   - "Create a free account" opens Cognito's sign-up page;
+   - after you confirm the code, `/explore` draws the geology and
+     `/account` shows your email;
+   - `https://rocktalk.gtfscast.com/api/readyz` answers 200.
+
+**Costs.**
+- The bucket holds a few MB.
+- The app's files are cached at the edge.
+- The function runs on each request for the app. CloudFront Functions cost
+  $0.10 per million invocations after the free tier's 2 million a month.
+
+**Known gaps.**
+- Old hashed files pile up in the bucket, a few MB per deploy.
+- The sign-up and sign-in pages have Cognito's default look
+  (`aws_cognito_managed_login_branding`).
+- Sign-up codes count against Cognito's 50 emails a day (see
+  [Login](#login), Known gaps).
+- There are no privacy policy or terms pages yet. Google sign-in needs a
+  privacy policy URL.
+- Users can't make their own API keys yet (#189).
 
 ## Tiles behind a login
 
@@ -697,11 +791,10 @@ uv run python rocktalk/api_keys.py list
 uv run python rocktalk/api_keys.py revoke rt_AbC123  # prefix from `list`, or the id
 ```
 
-- `--user` gives the key an owner, by email or `app_user` id, and requests with it count as that user's. The user must have logged in once. A key without an owner belongs to no one. Users will make their own keys in the web app (#191).
+- `--user` gives the key an owner, by email or `app_user` id, and requests with it count as that user's. The user must have logged in once. A key without an owner belongs to no one. Users will make their own keys in the web app (#189); until then keys are for scripts, made by hand, and the web app never asks for one.
 - Only a key's SHA-256 hash is stored, so a lost key can't be recovered; revoke it and create another.
 - The API caches each key check for 60 s, so a revoked key stops working within a minute.
 - A request without a valid token or key gets a 401. If it sends both, only the token is checked.
-- The `/map` page keeps its key in the browser's localStorage. The "API key" button replaces the key, and saving an empty field forgets it.
 - Interactive docs are at `/api/docs`. Use "Authorize" there to send a token or a key. `/docs` redirects there.
 - The OpenAPI spec is at `/api/openapi.json`. The repo keeps a copy in `docs/openapi.json` for client generation; regenerate it with `uv run python -m rocktalk.api.openapi` when an endpoint changes.
 
@@ -710,14 +803,15 @@ uv run python rocktalk/api_keys.py revoke rt_AbC123  # prefix from `list`, or th
 `terraform/monitoring.tf` watches the API from outside, as a customer would
 reach it:
 
-- **Health check.** Route 53 fetches `https://rocktalk.gtfscast.com/readyz` every 30 s from three regions (us-east-1, us-west-2 and eu-west-1). A checker calls the API unhealthy after three failures in a row. A failure is no connection within 4 s, no response within 2 s after that, or any status other than 2xx or 3xx.
+- **Health check.** Route 53 fetches `https://rocktalk.gtfscast.com/api/readyz` every 30 s from three regions (us-east-1, us-west-2 and eu-west-1). A checker calls the API unhealthy after three failures in a row. A failure is no connection within 4 s, no response within 2 s after that, or any status other than 2xx or 3xx.
 - **Alarm** `rocktalk-api-down`. It fires on the first minute the check is unhealthy and emails the SNS topic `rocktalk-ops-alerts`. It emails again when the check recovers. An outage reaches the inbox in about 3–4 minutes. A deploy's ~15 s restart is too short to trip it.
 - **Who gets it.** The topic emails `ops_alert_email`, or `cost_alert_email` if that isn't set. As with the cost alerts, nothing is delivered until AWS's confirmation email has been clicked.
 
-The check resolves the domain name, so once CloudFront serves it (#183) the
-check goes through CloudFront without changes. The API sends `/readyz` with
-`Cache-Control: no-store`, so the CloudFront behavior that covers it must not
-cache it either.
+The check resolves the domain name, so it goes through CloudFront (#183),
+on the uncached `/api/*` behavior. It must stay under `/api`: since the web
+app took the rest of the site, `/readyz` is an app page that always answers
+200, and a 3xx would pass too. The API sends `/readyz` with
+`Cache-Control: no-store`.
 
 The API has two health endpoints, and neither needs a key:
 
@@ -1282,5 +1376,5 @@ the first-time setup, from the jobs' statuses and the function's `REPORT` log li
 - **Rate limiting.** Stock Caddy has none (it needs the `caddy-ratelimit` plugin and a custom build), so the bbox cap is the only guard on load. A WAF rate-based rule on the distribution would do it at the edge, for the API and the tiles. It's included on the flat-rate Free plan, and costs extra off it (see [CloudFront pricing](#cloudfront-pricing), #189).
 - **Faster builds.** The arm64 image builds under QEMU on an x86 runner, as rail-archiver's does; an arm64 runner would be faster.
 - **Report job alerts.** Nothing alerts when a report job lands in the dead-letter queue (#194). The API shows such a job as failed after `REPORT_JOB_GIVE_UP_S`.
-- **Report jobs from the web app.** Neither the web app nor the `/map` page submits or lists report jobs yet; downloading a result in a browser needs CORS on the bucket for the presigned link (#191).
+- **Report jobs from the web app.** The web app doesn't submit or list report jobs yet; downloading a result in a browser needs CORS on the bucket for the presigned link (#191).
 - **Publishing is manual.** Nothing publishes a [data release](#data-releases) after an ingest batch or a harmonize run; run `publish_release.py publish` on the batch runner by hand.

@@ -137,7 +137,7 @@ def api_report(api: str, key: str, params: dict) -> tuple[dict, float]:
     import requests
     q = {k: v for k, v in params.items() if v not in (None, False)}
     t = time.perf_counter()
-    r = requests.get(f"{api.rstrip('/')}/report", params=q, headers={"X-API-Key": key},
+    r = requests.get(f"{api.rstrip('/')}/api/report", params=q, headers={"X-API-Key": key},
                      timeout=300)
     r.raise_for_status()
     return r.json(), time.perf_counter() - t

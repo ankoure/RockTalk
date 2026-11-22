@@ -44,7 +44,6 @@ GET /units/{id}/features?bbox=|minx..maxy
        filtered by the feature codes feature_unit_codes ties to the unit, #7)
 GET /units/{id}/extent -> the bounding box of those polygons
 
-GET /map -> static MapLibre page: tiles, plus /report, /units and /features/at.
 GET /me -> who the request's login token or API key belongs to.
 
 GET /release -> the data release being served (#192), and where its tiles are.
@@ -65,7 +64,7 @@ X-Data-Release header. Before any release has been published, the API reads
 the pipeline's tables as it always did. API keys, /coverage and /readyz
 always read the pipeline's schema.
 
-Auth: every endpoint except /healthz, /readyz, /map and the tiles (and the
+Auth: every endpoint except /healthz, /readyz and the tiles (and the
 /api/docs pages) needs a login token (`Authorization: Bearer`, from the
 identity provider) or an API key (X-API-Key, from rocktalk/api_keys.py);
 rocktalk/api/auth.py checks both. A user's first request with a token creates
@@ -101,7 +100,6 @@ from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 import boto3
@@ -114,7 +112,6 @@ from fastapi import (
 from fastapi import Path as PathParam
 from fastapi.responses import RedirectResponse
 from fastapi.routing import APIRoute
-from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.pool import NullPool
 
@@ -475,7 +472,7 @@ app.state.report_queue = None
 # key. Only these paths may go without; startup fails if any other route does.
 # The tiles are public, as CloudFront serves them (#183).
 PUBLIC_PATHS = {f"{API_PREFIX}/healthz", "/healthz", f"{API_PREFIX}/readyz", "/readyz",
-                "/map", "/tiles/features.pmtiles", "/tiles/{release_id}/features.pmtiles",
+                "/tiles/features.pmtiles", "/tiles/{release_id}/features.pmtiles",
                 *OLD_DOCS_PATHS}
 api = APIRouter(
     dependencies=[Security(require_principal)],
@@ -490,11 +487,6 @@ api = APIRouter(
 BAD_REQUEST = {400: {"model": Error, "description": "Invalid bounding box"}}
 BBOX_DESCRIPTION = ("Bounding box as `minx,miny,maxx,maxy`. Instead of `bbox`, "
                     "you can give `minx`, `miny`, `maxx` and `maxy` separately.")
-
-_static_dir = Path(__file__).parent / "static"
-if _static_dir.exists():
-    app.mount("/static", StaticFiles(directory=str(_static_dir)), name="static")
-
 
 def _validate_bbox(minx, miny, maxx, maxy):
     try:
@@ -981,16 +973,6 @@ def _redirect_to_prefix(request: Request) -> RedirectResponse:
 
 for _path in sorted(OLD_DOCS_PATHS):
     app.get(_path, include_in_schema=False)(_redirect_to_prefix)
-
-
-# A page for people, not part of the API.
-@app.get("/map", include_in_schema=False)
-def map_page():
-    from fastapi.responses import FileResponse
-    p = _static_dir / "map.html"
-    if not p.exists():
-        raise HTTPException(404, "map.html not present")
-    return FileResponse(p)
 
 
 if _open := unprotected_routes(app.routes, PUBLIC_PATHS):
