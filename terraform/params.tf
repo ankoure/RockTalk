@@ -26,6 +26,10 @@ locals {
     # client they must be for.
     AUTH_ISSUER   = "https://${aws_cognito_user_pool.users.endpoint}"
     AUTH_AUDIENCE = aws_cognito_user_pool_client.web.id
+    # Report jobs (#185): POST /reports queues them for the Lambda worker
+    # (report_worker.tf). If extra_report_worker_env changes the worker's
+    # REPORT_JOB_*_KM2 caps, set the same in extra_api_env.
+    REPORT_QUEUE_URL = aws_sqs_queue.report_jobs.url
   }, local.tiles_signing_settings, var.extra_api_env)
 }
 

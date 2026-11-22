@@ -1,10 +1,11 @@
--- Login role for the deployed API (docs/deploy.md). The API reads: the
--- current data release's schema (dataset, map_unit, map_unit_best,
--- feature_unit_codes; #192), which publish_release.py grants it as it
--- publishes, and from rocktalk data_release, api_key to check keys, and
--- unit_join_coverage for /coverage. It writes one thing: a user's app_user
--- row on their first request with a login token (#188). The scripts use
--- rocktalk_pipeline
+-- Login role for the deployed API (docs/deploy.md), and for the report
+-- worker (Lambda, #186). The API reads: the current data release's schema
+-- (dataset, map_unit, map_unit_best, feature_unit_codes; #192), which
+-- publish_release.py grants it as it publishes, and from rocktalk
+-- data_release, api_key to check keys, and unit_join_coverage for /coverage.
+-- It writes two things: a user's app_user row on their first request with a
+-- login token (#188), and report jobs (#185), which the API inserts and the
+-- worker updates. The scripts use rocktalk_pipeline
 -- (deploy/pipeline_role.sql).
 -- Run once, then give the role a password:
 --
@@ -36,12 +37,17 @@ GRANT USAGE ON SCHEMA rocktalk TO rocktalk_api;
 GRANT SELECT ON ALL TABLES IN SCHEMA rocktalk TO rocktalk_api;
 ALTER DEFAULT PRIVILEGES IN SCHEMA rocktalk GRANT SELECT ON TABLES TO rocktalk_api;
 
--- New users (migration 022). The API opens a READ WRITE transaction for the
--- insert; everything else it runs stays read-only.
+-- New users (migration 022) and report jobs (migration 024). The API and the
+-- worker open a READ WRITE transaction for these writes; everything else
+-- they run stays read-only. Granted in the migrations too; repeated here for
+-- a database built from schema.sql.
 DO $$
 BEGIN
     IF to_regclass('rocktalk.app_user') IS NOT NULL THEN
         GRANT INSERT ON rocktalk.app_user TO rocktalk_api;
+    END IF;
+    IF to_regclass('rocktalk.report') IS NOT NULL THEN
+        GRANT INSERT, UPDATE ON rocktalk.report TO rocktalk_api;
     END IF;
 END
 $$;
