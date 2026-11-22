@@ -2,6 +2,10 @@
 *.htm
 # ...except the API's map page, which is source, not scraped output
 !rocktalk/api/static/*.html
+# ...and the web app's entry page (#191)
+!web/index.html
+# The web app's dependencies and build
+web/node_modules/
 azgs_data
 
 # Created by https://www.toptal.com/developers/gitignore/api/python
