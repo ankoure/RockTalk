@@ -225,7 +225,8 @@ aren't in the spec.
 
 | Endpoint | Returns |
 |---|---|
-| `GET /api/report?minx=&miny=&maxx=&maxy=` | Every dataset that intersects the bbox, with its features (unit label, attributes, geometry). Boxes larger than `REPORT_MAX_AREA_KM2` (1,000 km² by default) are rejected |
+| `GET /api/report?minx=&miny=&maxx=&maxy=` | Every dataset that intersects the bbox, with feature counts per unit code; `&geometry=true` adds the features themselves, for boxes up to `REPORT_MAX_AREA_KM2` (1,000 km² by default) |
+| `POST /api/reports`, `GET /api/reports/{id}`, `GET /api/reports` | Report jobs: the same report, run by the Lambda worker on the data release being served, and downloaded from S3 through a presigned link (docs/deploy.md, "Report jobs") |
 | `GET /api/units?q=` | Full-text search over unit descriptions, filtered by bbox, GeoMaterial or source |
 | `GET /api/units/{id}/features` | One unit's polygons as GeoJSON |
 | `GET /api/coverage` | Unit-code join coverage per dataset. Served only with `ENABLE_COVERAGE_ENDPOINT=1` |
