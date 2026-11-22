@@ -119,7 +119,7 @@ def main(argv: list[str] | None = None) -> int:
     for box, n in zip(boxes, files):
         params = dict(zip(("minx", "miny", "maxx", "maxy"), box))
         t0 = time.monotonic()
-        r = session.get(f"{args.base_url.rstrip('/')}/report", params=params,
+        r = session.get(f"{args.base_url.rstrip('/')}/api/report", params=params,
                         timeout=args.timeout_s)
         dt = time.monotonic() - t0
         hit = len(r.json().get("datasets", [])) if r.ok else None

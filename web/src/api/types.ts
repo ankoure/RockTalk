@@ -18,17 +18,5 @@ export type Classification = DatasetInfo['classification'];
 
 export type BBox = [number, number, number, number];
 
-// From #188 (GET /api/me) and #184 (POST /api/session/tiles). They aren't in
-// the spec until those PRs merge; an API without them answers 404, which the
-// app takes as "not available here".
-export interface Me {
-  user_id: string | null;
-  email: string | null;
-  api_key_id: string | null;
-  api_key_name: string | null;
-}
-
-export interface TileSession {
-  expires_at: string;
-  resource: string;
-}
+export type Me = S['Me'];
+export type TileSession = S['TileSession'];
