@@ -3,6 +3,12 @@
 The map draws polygons from pre-built vector tiles (PMTiles, built by
 rocktalk/build_tiles.py, #101); these endpoints answer questions about them.
 
+Paths: the API is served under /api (API_PREFIX), because the web app takes
+/ (#191). Each endpoint below is also answered at its old path, without the
+prefix and outside the spec, while clients move over. /tiles stays at the root:
+in production CloudFront serves it from S3 (#183), and the app asks for it
+there in development too.
+
 GET /report?minx=&miny=&maxx=&maxy=&classification=&geometry=
     -> { bbox, datasets: [ { id, title, ..., feature_count_in_bbox, units: [...] } ] }
     Counts and unit codes, no geometry, unless geometry=true (then a much
@@ -28,7 +34,7 @@ GET /units/{id}/extent -> the bounding box of those polygons
 
 GET /map -> static MapLibre page: tiles, plus /report, /units and /features/at.
 
-Auth: every endpoint except /healthz and /map (and the /docs pages) needs an
+Auth: every endpoint except /healthz and /map (and the /api/docs pages) needs an
 API key in the X-API-Key header (rocktalk/api/auth.py; keys from
 rocktalk/api_keys.py). Data endpoints go on the `api` router, which requires
 one; the app refuses to start if any other route lacks it.
@@ -36,7 +42,7 @@ one; the app refuses to start if any other route lacks it.
 GET /coverage[?dataset_id=] -> per-dataset unit-code join coverage (#7).
     Only served with ENABLE_COVERAGE_ENDPOINT=1.
 
-OpenAPI: /openapi.json, browsable at /docs and /redoc. Response shapes are
+OpenAPI: /api/openapi.json, browsable at /api/docs and /api/redoc. Response shapes are
 the models in rocktalk/api/models.py. A copy is committed at docs/openapi.json;
 regenerate it with `uv run python -m rocktalk.api.openapi` after changing an
 endpoint (tests/test_openapi.py fails until you do).
@@ -64,8 +70,9 @@ import boto3
 import duckdb
 from botocore.config import Config as BotoConfig
 from dotenv import load_dotenv
-from fastapi import APIRouter, FastAPI, Header, HTTPException, Query, Response, Security
+from fastapi import APIRouter, FastAPI, Header, HTTPException, Query, Request, Response, Security
 from fastapi import Path as PathParam
+from fastapi.responses import RedirectResponse
 from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine, create_engine, text
@@ -198,7 +205,7 @@ geological surveys: what the maps in a bounding box hold, the features at a
 point, and full-text search over map unit descriptions.
 
 Coordinates are EPSG:4326 longitude/latitude in degrees, and geometries are
-GeoJSON. Every endpoint except `/healthz` needs an API key in the
+GeoJSON. Every endpoint except `/api/healthz` needs an API key in the
 `X-API-Key` header.
 
 The polygons themselves are served as vector tiles: a PMTiles archive at
@@ -223,6 +230,11 @@ def _operation_id(route: APIRoute) -> str:
     return route.name
 
 
+# Every API path starts with this; the web app (#191) takes the rest of the site.
+API_PREFIX = "/api"
+# Where the docs pages and the spec were before API_PREFIX. They redirect.
+OLD_DOCS_PATHS = {"/docs", "/redoc", "/openapi.json"}
+
 app = FastAPI(
     title="RockTalk",
     version="0.1.0",
@@ -230,12 +242,16 @@ app = FastAPI(
     openapi_tags=TAGS,
     generate_unique_id_function=_operation_id,
     lifespan=lifespan,
+    openapi_url=f"{API_PREFIX}/openapi.json",
+    docs_url=f"{API_PREFIX}/docs",
+    redoc_url=f"{API_PREFIX}/redoc",
+    swagger_ui_oauth2_redirect_url=f"{API_PREFIX}/docs/oauth2-redirect",
 )
 app.state.api_keys = ApiKeys(_lookup_key)
 
 # Every data endpoint goes on `api`, which requires an API key. Only these
 # paths may go without one; startup fails if any other route does.
-PUBLIC_PATHS = {"/healthz", "/map"}
+PUBLIC_PATHS = {f"{API_PREFIX}/healthz", "/healthz", "/map", *OLD_DOCS_PATHS}
 api = APIRouter(
     dependencies=[Security(require_api_key)],
     responses={401: {"model": Error, "description": "Missing, invalid or revoked API key"}},
@@ -655,7 +671,8 @@ def unit_extent(
 
 
 # The map's vector tiles (rocktalk/api/tiles.py). Binary, so not in the spec.
-@api.get("/tiles/features.pmtiles", include_in_schema=False)
+# At the root, not under API_PREFIX, with the `api` router's auth.
+@app.get("/tiles/features.pmtiles", include_in_schema=False, dependencies=api.dependencies)
 def map_tiles(range_header: str | None = Header(None, alias="Range")):
     try:
         start, end = parse_range(range_header)
@@ -673,7 +690,30 @@ def map_tiles(range_header: str | None = Header(None, alias="Range")):
                     headers=response_headers(chunk))
 
 
-app.include_router(api)
+# Endpoints that need no key. Like `api`, served under API_PREFIX and at the
+# old paths; health checks on the box itself keep using /healthz.
+public = APIRouter()
+
+
+@public.get("/healthz", response_model=Health, tags=["health"], summary="Liveness check")
+def healthz():
+    """Answers as soon as the app is up, without touching the database.
+    Needs no API key."""
+    return {"ok": True}
+
+
+for _router in (api, public):
+    app.include_router(_router, prefix=API_PREFIX)
+    # The old paths, from before API_PREFIX, until clients have moved (#191).
+    app.include_router(_router, include_in_schema=False)
+
+
+def _redirect_to_prefix(request: Request) -> RedirectResponse:
+    return RedirectResponse(API_PREFIX + request.url.path, status_code=308)
+
+
+for _path in sorted(OLD_DOCS_PATHS):
+    app.get(_path, include_in_schema=False)(_redirect_to_prefix)
 
 
 # A page for people, not part of the API.
@@ -684,13 +724,6 @@ def map_page():
     if not p.exists():
         raise HTTPException(404, "map.html not present")
     return FileResponse(p)
-
-
-@app.get("/healthz", response_model=Health, tags=["health"], summary="Liveness check")
-def healthz():
-    """Answers as soon as the app is up, without touching the database.
-    Needs no API key."""
-    return {"ok": True}
 
 
 if _open := unprotected_routes(app.routes, PUBLIC_PATHS):
