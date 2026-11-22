@@ -3,6 +3,12 @@
 The map draws polygons from pre-built vector tiles (PMTiles, built by
 rocktalk/build_tiles.py, #101); these endpoints answer questions about them.
 
+Paths: the API is served under /api (API_PREFIX), because the web app takes
+/ (#191). Each endpoint below is also answered at its old path, without the
+prefix and outside the spec, while clients move over. /tiles stays at the root:
+in production CloudFront serves it from S3 (#183), and the app asks for it
+there in development too.
+
 GET /report?minx=&miny=&maxx=&maxy=&classification=&geometry=
     -> { bbox, datasets: [ { id, title, ..., feature_count_in_bbox, units: [...] } ] }
     Counts and unit codes, no geometry, unless geometry=true (then a much
@@ -32,7 +38,7 @@ GET /healthz -> liveness: the process is up (Docker's health check uses it)
 GET /readyz -> readiness: Postgres and S3 answer, 503 if not (rocktalk/api/ready.py);
     Route 53's health check watches it and emails on failure (#194)
 
-Auth: every endpoint except /healthz, /readyz and /map (and the /docs pages) needs an
+Auth: every endpoint except /healthz, /readyz and /map (and the /api/docs pages) needs an
 API key in the X-API-Key header (rocktalk/api/auth.py; keys from
 rocktalk/api_keys.py). Data endpoints go on the `api` router, which requires
 one; the app refuses to start if any other route lacks it.
@@ -40,7 +46,7 @@ one; the app refuses to start if any other route lacks it.
 GET /coverage[?dataset_id=] -> per-dataset unit-code join coverage (#7).
     Only served with ENABLE_COVERAGE_ENDPOINT=1.
 
-OpenAPI: /openapi.json, browsable at /docs and /redoc. Response shapes are
+OpenAPI: /api/openapi.json, browsable at /api/docs and /api/redoc. Response shapes are
 the models in rocktalk/api/models.py. A copy is committed at docs/openapi.json;
 regenerate it with `uv run python -m rocktalk.api.openapi` after changing an
 endpoint (tests/test_openapi.py fails until you do).
@@ -68,14 +74,16 @@ import boto3
 import duckdb
 from botocore.config import Config as BotoConfig
 from dotenv import load_dotenv
-from fastapi import APIRouter, FastAPI, Header, HTTPException, Query, Response, Security
+from fastapi import APIRouter, FastAPI, Header, HTTPException, Query, Request, Response, Security
 from fastapi import Path as PathParam
+from fastapi.responses import RedirectResponse
 from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.pool import NullPool
 
 from rocktalk.api.auth import LOOKUP_SQL, ApiKeys, require_api_key, unprotected_routes
+from rocktalk.api.catalog import catalog, code_units, dataset_info, unit_info
 from rocktalk.api.features import (
     CoveringCache, FeatureFile, build_features_at_sql, build_report_counts_sql,
     build_report_features_sql, build_unit_extent_sql, nearest_per_file, query_feature_files,
@@ -84,13 +92,12 @@ from rocktalk.api.models import (
     Classification, Coverage, DescriptionSource, Error, FeaturesAt, Health, Ready, Report,
     UnitExtent, UnitFeatureCollection, UnitSearchResults,
 )
-from rocktalk.api.queries import CATALOG_SQL, CLASSIFICATION_CLAUSE, COVERAGE_SQL, DATASET_CLAUSE
+from rocktalk.api.queries import COVERAGE_SQL
 from rocktalk.api.ready import POSTGRES_CHECK_SQL, Readiness
 from rocktalk.api.search import (
-    FEATURE_CODES_SQL, MAX_LIMIT, UNIT_CODES_SQL, UNIT_DETAIL_COLUMNS, UNIT_INFO_SQL,
-    UNIT_LOOKUP_SQL, FeatureCode, UnitSearch, bbox_area_km2, build_features_sql,
-    build_units_sql, group_code_units, group_feature_codes, locate_unit_features, parse_bbox,
-    snippet_html, units_of_code,
+    FEATURE_CODES_SQL, MAX_LIMIT, UNIT_CODES_SQL, UNIT_DETAIL_COLUMNS, UNIT_LOOKUP_SQL,
+    FeatureCode, UnitSearch, bbox_area_km2, build_features_sql, build_units_sql,
+    group_feature_codes, locate_unit_features, parse_bbox, snippet_html, units_of_code,
 )
 from rocktalk.api.tiles import (
     RangeNotSatisfiable, TilesNotFound, parse_range, response_headers, tiles_from_env,
@@ -232,8 +239,8 @@ geological surveys: what the maps in a bounding box hold, the features at a
 point, and full-text search over map unit descriptions.
 
 Coordinates are EPSG:4326 longitude/latitude in degrees, and geometries are
-GeoJSON. Every endpoint except `/healthz` and `/readyz` needs an API key in
-the `X-API-Key` header.
+GeoJSON. Every endpoint except `/api/healthz` and `/api/readyz` needs an API
+key in the `X-API-Key` header.
 
 The polygons themselves are served as vector tiles: a PMTiles archive at
 `/tiles/features.pmtiles`, read with HTTP range requests (and the same API
@@ -257,6 +264,11 @@ def _operation_id(route: APIRoute) -> str:
     return route.name
 
 
+# Every API path starts with this; the web app (#191) takes the rest of the site.
+API_PREFIX = "/api"
+# Where the docs pages and the spec were before API_PREFIX. They redirect.
+OLD_DOCS_PATHS = {"/docs", "/redoc", "/openapi.json"}
+
 app = FastAPI(
     title="RockTalk",
     version="0.1.0",
@@ -264,12 +276,17 @@ app = FastAPI(
     openapi_tags=TAGS,
     generate_unique_id_function=_operation_id,
     lifespan=lifespan,
+    openapi_url=f"{API_PREFIX}/openapi.json",
+    docs_url=f"{API_PREFIX}/docs",
+    redoc_url=f"{API_PREFIX}/redoc",
+    swagger_ui_oauth2_redirect_url=f"{API_PREFIX}/docs/oauth2-redirect",
 )
 app.state.api_keys = ApiKeys(_lookup_key)
 
 # Every data endpoint goes on `api`, which requires an API key. Only these
 # paths may go without one; startup fails if any other route does.
-PUBLIC_PATHS = {"/healthz", "/readyz", "/map"}
+PUBLIC_PATHS = {f"{API_PREFIX}/healthz", "/healthz", f"{API_PREFIX}/readyz", "/readyz",
+                "/map", *OLD_DOCS_PATHS}
 api = APIRouter(
     dependencies=[Security(require_api_key)],
     responses={401: {"model": Error, "description": "Missing, invalid or revoked API key"}},
@@ -292,49 +309,8 @@ def _validate_bbox(minx, miny, maxx, maxy):
 def _catalog(box: tuple[float, float, float, float], classification: str | None = None,
              dataset_ids: list[str] | None = None) -> list:
     """Ingested datasets whose extent overlaps the box."""
-    minx, miny, maxx, maxy = box
-    params: dict[str, Any] = {"minx": minx, "miny": miny, "maxx": maxx, "maxy": maxy}
-    cls_clause = ds_clause = ""
-    if classification:
-        cls_clause = CLASSIFICATION_CLAUSE
-        params["classification"] = classification
-    if dataset_ids:
-        ds_clause = DATASET_CLAUSE
-        params["dataset_ids"] = dataset_ids
-    sql = CATALOG_SQL.format(classification_clause=cls_clause, dataset_clause=ds_clause)
     with engine.connect() as conn:
-        return conn.execute(text(sql), params).mappings().all()
-
-
-def _dataset_info(r) -> dict:
-    return {k: r[k] for k in ("id", "title", "authors", "publisher", "series",
-                              "publication_date", "map_scale", "classification", "source_url")}
-
-
-def _code_units(conn, dataset_ids: list[str]):
-    """search.group_code_units for these datasets, and each one's unit codes."""
-    p = {"ids": sorted(set(dataset_ids))}
-    feature_rows = conn.execute(text(FEATURE_CODES_SQL), p).mappings().all()
-    unit_rows = conn.execute(text(UNIT_CODES_SQL), p).mappings().all()
-    norms: dict[str, set[str]] = defaultdict(set)
-    for r in unit_rows:
-        norms[r["dataset_id"]].add(r["unit_code_norm"])
-    return group_code_units(feature_rows, unit_rows), norms
-
-
-def _unit_info(conn, dataset_ids: list[str], norms: list[str] | None = None,
-               detail: bool = False) -> dict[tuple[str, str], Any]:
-    """map_unit_best rows of these datasets, by (dataset_id, unit_code_norm)."""
-    if not dataset_ids:
-        return {}
-    params: dict[str, Any] = {"ids": sorted(set(dataset_ids))}
-    norms_clause = ""
-    if norms is not None:
-        norms_clause = " AND unit_code_norm = ANY(:norms)"
-        params["norms"] = sorted(set(norms))
-    sql = UNIT_INFO_SQL.format(extra=UNIT_DETAIL_COLUMNS if detail else "", norms=norms_clause)
-    return {(r["dataset_id"], r["unit_code_norm"]): r
-            for r in conn.execute(text(sql), params).mappings()}
+        return catalog(conn, box, classification=classification, dataset_ids=dataset_ids)
 
 
 def _attrs(attrs) -> dict:
@@ -397,22 +373,22 @@ def report(
 
     hit_ids = [by_url[u]["id"] for u in counts]
     with engine.connect() as conn:
-        code_units, norms = _code_units(conn, hit_ids)
-        info = _unit_info(conn, hit_ids)
+        code_map, norms = code_units(conn, hit_ids)
+        info = unit_info(conn, hit_ids)
 
     for url, by_code in counts.items():
         r = by_url[url]
         units = []
         for code, n in sorted(((c, n) for c, n in by_code.items() if c is not None),
                               key=lambda cn: (-cn[1], cn[0])):
-            us = units_of_code(code_units, r["id"], code, norms.get(r["id"], set()))
+            us = units_of_code(code_map, r["id"], code, norms.get(r["id"], set()))
             u = info.get((r["id"], us[0])) if us else None
             units.append({"unit_code": code, "feature_count": n,
                           "unit_id": u["id"] if u else None,
                           "unit_code_norm": us[0] if us else None,
                           "name": u["name"] if u else None})
         d = {
-            **_dataset_info(r),
+            **dataset_info(r),
             "unit_column": r["unit_column"],
             "extent": [r["bbox_minx"], r["bbox_miny"], r["bbox_maxx"], r["bbox_maxy"]],
             "feature_count": r["feature_count"],
@@ -482,11 +458,12 @@ def features_at(
 
     ids = [by_url[u]["id"] for u in nearest]
     with engine.connect() as conn:
-        code_units, norms = _code_units(conn, ids)
-        units = {(by_url[url]["id"], code): units_of_code(code_units, by_url[url]["id"], code,
+        code_map, norms = code_units(conn, ids)
+        units = {(by_url[url]["id"], code): units_of_code(code_map, by_url[url]["id"], code,
                                                          norms.get(by_url[url]["id"], set()))
                  for url, rs in nearest.items() for _, _, _, code, _ in rs}
-        info = _unit_info(conn, ids, [us[0] for us in units.values() if us], detail=True)
+        info = unit_info(conn, ids, [us[0] for us in units.values() if us],
+                         extra=UNIT_DETAIL_COLUMNS)
 
     for url in by_url:  # catalog order
         r = by_url[url]
@@ -494,7 +471,7 @@ def features_at(
             us = units[(r["id"], code)]
             u = info.get((r["id"], us[0])) if us else None
             out["features"].append({
-                "dataset": {**_dataset_info(r), "unit_column": r["unit_column"]},
+                "dataset": {**dataset_info(r), "unit_column": r["unit_column"]},
                 "source_layer": layer,
                 "unit_code": code,
                 "unit": {
@@ -729,7 +706,8 @@ def unit_extent(
 
 
 # The map's vector tiles (rocktalk/api/tiles.py). Binary, so not in the spec.
-@api.get("/tiles/features.pmtiles", include_in_schema=False)
+# At the root, not under API_PREFIX, with the `api` router's auth.
+@app.get("/tiles/features.pmtiles", include_in_schema=False, dependencies=api.dependencies)
 def map_tiles(range_header: str | None = Header(None, alias="Range")):
     try:
         start, end = parse_range(range_header)
@@ -747,7 +725,43 @@ def map_tiles(range_header: str | None = Header(None, alias="Range")):
                     headers=response_headers(chunk))
 
 
-app.include_router(api)
+# Endpoints that need no key. Like `api`, served under API_PREFIX and at the
+# old paths; health checks on the box itself keep using /healthz.
+public = APIRouter()
+
+
+@public.get("/healthz", response_model=Health, tags=["health"], summary="Liveness check")
+def healthz():
+    """Answers as soon as the app is up, without touching the database.
+    Needs no API key."""
+    return {"ok": True}
+
+
+@public.get("/readyz", response_model=Ready, tags=["health"], summary="Readiness check",
+            responses={503: {"model": Ready, "description": "A check failed"}})
+def readyz(response: Response):
+    """Checks that the API can reach Postgres and S3, which every data
+    endpoint needs, and answers 503 if either fails. Results are reused for
+    10 seconds. Needs no API key."""
+    checks = readiness.status()
+    ok = all(checks.values())
+    response.status_code = 200 if ok else 503
+    response.headers["Cache-Control"] = "no-store"
+    return {"ok": ok, "checks": checks}
+
+
+for _router in (api, public):
+    app.include_router(_router, prefix=API_PREFIX)
+    # The old paths, from before API_PREFIX, until clients have moved (#191).
+    app.include_router(_router, include_in_schema=False)
+
+
+def _redirect_to_prefix(request: Request) -> RedirectResponse:
+    return RedirectResponse(API_PREFIX + request.url.path, status_code=308)
+
+
+for _path in sorted(OLD_DOCS_PATHS):
+    app.get(_path, include_in_schema=False)(_redirect_to_prefix)
 
 
 # A page for people, not part of the API.
@@ -758,26 +772,6 @@ def map_page():
     if not p.exists():
         raise HTTPException(404, "map.html not present")
     return FileResponse(p)
-
-
-@app.get("/healthz", response_model=Health, tags=["health"], summary="Liveness check")
-def healthz():
-    """Answers as soon as the app is up, without touching the database.
-    Needs no API key."""
-    return {"ok": True}
-
-
-@app.get("/readyz", response_model=Ready, tags=["health"], summary="Readiness check",
-         responses={503: {"model": Ready, "description": "A check failed"}})
-def readyz(response: Response):
-    """Checks that the API can reach Postgres and S3, which every data
-    endpoint needs, and answers 503 if either fails. Results are reused for
-    10 seconds. Needs no API key."""
-    checks = readiness.status()
-    ok = all(checks.values())
-    response.status_code = 200 if ok else 503
-    response.headers["Cache-Control"] = "no-store"
-    return {"ok": ok, "checks": checks}
 
 
 if _open := unprotected_routes(app.routes, PUBLIC_PATHS):
