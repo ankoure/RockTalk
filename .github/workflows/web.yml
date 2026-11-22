@@ -1,5 +1,11 @@
 # Checks the web app (web/, #191): its API types match the committed spec,
-# it typechecks, its tests pass and it builds. Hosting it comes with #183.
+# it typechecks, its tests pass and it builds. On main, it then deploys it:
+# web/deploy.sh builds it with the login settings from Parameter Store and
+# uploads it to the bucket CloudFront serves the site from (terraform/web.tf).
+# By hand: gh workflow run web.yml
+#
+# Needs the repo variable AWS_DEPLOY_ROLE_ARN (terraform output
+# deploy_role_arn), as deploy-api.yml does.
 name: web
 
 on:
@@ -14,6 +20,7 @@ on:
       - web/**
       - docs/openapi.json
       - .github/workflows/web.yml
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -36,4 +43,32 @@ jobs:
       - run: npm run api-types:check
       - run: npm run typecheck
       - run: npm test
+      # A production build needs login settings (vite.config.ts); any will do
+      # to check that it builds.
       - run: npm run build
+        env:
+          VITE_AUTH_AUTHORITY: https://issuer.example
+          VITE_AUTH_CLIENT_ID: ci
+
+  deploy:
+    needs: check
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-web
+      cancel-in-progress: false
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
+      - run: web/deploy.sh

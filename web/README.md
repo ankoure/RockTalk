@@ -1,15 +1,16 @@
 # RockTalk web app
 
-The signed-in app for rocktalk.gtfscast.com (#191). It's a static build (Vite, React and
-TypeScript) that calls the API under `/api` and reads the map tiles from `/tiles`, both on the
-same origin. Everything except the landing page needs a login (#181).
+The site at rocktalk.gtfscast.com (#191). It's a static build (Vite, React and TypeScript) that
+calls the API under `/api` and reads the map tiles from `/tiles`, both on the same origin.
+Everything except the landing page needs a login (#181). People make a free account on the
+landing page, so nobody pastes an API key or a token into the browser.
 
 | Page | Path | What it does |
 |---|---|---|
-| Landing | `/` | Sign in or create an account. The only public page. |
-| Explore | `/explore` | The geologic map, ported from `rocktalk/api/static/map.html`. Draw a box to list the maps in it, search unit descriptions, or click a polygon for its unit and attributes. |
-| Account | `/account` | Who you're signed in as. Plans, usage and API keys come with #189. |
-| Callback | `/callback` | Where the identity provider sends you back after login. |
+| Landing | `/` | Create a free account or sign in. The only public page. |
+| Explore | `/explore` | The geologic map, ported from the old `/map` page (which redirects here). Draw a box to list the maps in it, search unit descriptions, or click a polygon for its unit and attributes. |
+| Account | `/account` | Who you're signed in as. Usage limits and API keys for scripts come with #189. |
+| Callback | `/callback` | Where the identity provider sends you back after sign-up or login. |
 
 The report flow and "My reports" come with #185.
 
@@ -23,19 +24,30 @@ npm install
 npm run dev          # http://localhost:5173; /api and /tiles go to http://localhost:8000
 ```
 
-`ROCKTALK_API_ORIGIN` points the dev server at another API.
+`ROCKTALK_API_ORIGIN` points the dev server at another API, such as the live one
+(`https://rocktalk.gtfscast.com`).
 
-**Signing in.** Set the variables in `.env.example`, in `.env.local` or the environment:
+**Signing in.** The app signs in only through the identity provider: OpenID Connect, the
+authorization code flow with PKCE, on Cognito's managed login pages (#188). It needs the login
+settings in `.env.example`, in `.env.local` or the environment. The production ones work for the
+dev server too:
 
-- **With login settings** (`VITE_AUTH_AUTHORITY` and `VITE_AUTH_CLIENT_ID`), the app signs in
-  through the identity provider: OpenID Connect, authorization code flow with PKCE.
-  - It sends the access token as `Authorization: Bearer`, and renews it with the refresh token
-    before it expires.
-  - With Cognito (#188), `http://localhost:5173/callback` must be in the user pool client's
-    callback URLs (Terraform `auth_callback_urls`), and `http://localhost:5173/` in its logout
-    URLs (`auth_logout_urls`).
-- **Without them**, the landing page asks for an API key (`rocktalk/api_keys.py create`) and
-  sends it as `X-API-Key`. This is for development only.
+```sh
+aws ssm get-parameter --name /rocktalk-api/web-settings \
+  --query Parameter.Value --output text | grep ^VITE_ > .env.local
+```
+
+- The Cognito client allows `http://localhost:5173/callback` and `http://localhost:5173/`
+  (Terraform `auth_callback_urls` and `auth_logout_urls`).
+- "Create a free account" opens Cognito's sign-up page (`VITE_AUTH_SIGNUP_URL`) with the same
+  request as a sign-in. Once the email is confirmed, Cognito sends the browser to `/callback` with
+  a code.
+- The app sends the access token as `Authorization: Bearer`, and renews it with the refresh token
+  before it expires.
+- A local API checks the tokens if it has the same `AUTH_ISSUER` and `AUTH_AUDIENCE` as
+  production (`terraform output auth_issuer`, `auth_client_id`). Otherwise point
+  `ROCKTALK_API_ORIGIN` at the live API.
+- Without login settings, the dev server shows what's missing, and `npm run build` fails.
 
 ## Check
 
@@ -49,8 +61,18 @@ npm run build        # dist/
 CI (`.github/workflows/web.yml`) runs all four, and fails if `src/api/schema.d.ts` is out of date
 with `docs/openapi.json`.
 
+## Deploy
+
+On a push to `main`, the same workflow runs `deploy.sh` after the checks. It reads the build's
+login settings and the bucket's name from Parameter Store (`/rocktalk-api/web-settings`, from
+Terraform), builds, and uploads to the bucket CloudFront serves the site from
+(`terraform/web.tf`). By hand: `gh workflow run web.yml`, or `AWS_PROFILE=admin ./deploy.sh`.
+`docs/deploy.md`, "Web app", has the rest.
+
 ## How it talks to the API
 
+- **`src/auth/session.ts`** holds the login: sign-in, sign-up, the callback, renewal and
+  sign-out, with oidc-client-ts.
 - **`src/api/client.ts`** sends the session's credentials.
   - After a 401 it renews the credentials once and retries.
   - If that fails, it ends the session, which sends you back to the landing page with the

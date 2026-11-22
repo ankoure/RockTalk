@@ -8,9 +8,11 @@ data, downloads the GIS files, and reads every map's units and their
 descriptions. An API then answers "what do the maps say about this area?"
 for any bounding box, with each source reported in its own vocabulary.
 
-The API is live at **https://rocktalk.gtfscast.com/api**. The `/map` page (draw
-a box, see the report) and the `/api/docs` pages are open; data endpoints need a
-login token (`rocktalk/login.py`) or an API key.
+The site is live at **https://rocktalk.gtfscast.com**: create a free account
+there to explore the map (draw a box, see the report; click a polygon; search
+unit descriptions). The API is at **https://rocktalk.gtfscast.com/api**; its
+`/api/docs` pages are open, and data endpoints need a login token
+(`rocktalk/login.py`) or an API key.
 
 ## Support RockTalk
 
@@ -51,8 +53,8 @@ stopped and rerun.
 | 9 | Harmonise | `harmonize_units.py` | GeMS GeoMaterial lithology and ICS age (Ma) per unit |
 | 10 | Triage | `triage_status.py` | `record_triage`: every record ends with a download or a reason it has none |
 | | Terms | `source_terms.py` | `dataset_terms`: each dataset's use terms (public domain, attribution, restricted, unknown) from its metadata and its publisher's website; see `docs/data_terms.md` |
-| 11 | Tiles | `build_tiles.py` | `tiles/features.pmtiles` in S3: the vector tiles the `/map` page draws |
-| | Serve | `rocktalk/api/` | `GET /report`, `GET /units`, the `/map` page |
+| 11 | Tiles | `build_tiles.py` | `tiles/features.pmtiles` in S3: the vector tiles the web app's map draws |
+| | Serve | `rocktalk/api/`, `web/` | `GET /api/report`, `GET /api/units`; the web app |
 
 Resolving (stage 4) is where most source-specific code lives: an ordered
 chain of 37 resolvers in `rocktalk/rocktalk/resolvers/`, one per host or
@@ -77,7 +79,7 @@ rocktalk/                 pipeline scripts (see the table above)
     spiders/              the NGMDB fact-page spider
     parsers/              HTML parsers for fact pages and publisher catalogs
     resolvers/            link resolvers, one module per host or repository type
-  api/                    FastAPI app: bbox report, unit search, /map page
+  api/                    FastAPI app: bbox report, unit search
   harmonize/              lithology and age vocabularies and rules
   curated_links/          hand-researched links, one CSV per publisher
   migrations/             numbered SQL migrations for existing databases
@@ -219,9 +221,10 @@ backend with `--llm-backend`:
 
 ## API
 
-Every endpoint is under `/api`; the web app (#191) takes the rest of the site.
-The old paths without `/api` still answer while clients move over, but they
-aren't in the spec.
+Every endpoint is under `/api`; the web app (#191) takes the rest of the site,
+and CloudFront sends only `/api/*` to the API. The API still answers its old
+paths without `/api` on the box, for its own health check, but they don't
+reach it through the site any more.
 
 | Endpoint | Returns |
 |---|---|
@@ -231,10 +234,9 @@ aren't in the spec.
 | `GET /api/units/{id}/features` | One unit's polygons as GeoJSON |
 | `GET /api/coverage` | Unit-code join coverage per dataset. Served only with `ENABLE_COVERAGE_ENDPOINT=1` |
 | `GET /api/me` | Who the request's login token or API key belongs to |
-| `GET /map` | MapLibre page: draw a box, see the report |
 | `GET /tiles/<release>/features.pmtiles` | The map's vector tiles, answered as HTTP range requests, with no credentials (built by `build_tiles.py`). Each data release has its own; `GET /api/release` gives the current one's as `tiles_url`. At the root, not under `/api`. In production CloudFront serves them from S3; the API's routes are for development |
 | `POST /api/session/tiles` | Where the tiles need a login, the signed CloudFront cookies that tile requests need (docs/deploy.md, "Tiles behind a login"); otherwise 204. Off: the tiles are public |
-| `GET /api/healthz`, `/api/readyz` | Liveness (the process is up), and readiness (Postgres and S3 answer; 503 if not). Both also answer at the root; Route 53 watches `/readyz` and emails when it fails |
+| `GET /api/healthz`, `/api/readyz` | Liveness (the process is up), and readiness (Postgres and S3 answer; 503 if not). Route 53 watches `/api/readyz` and emails when it fails |
 | `GET /api/docs`, `/api/redoc`, `/api/openapi.json` | The OpenAPI spec |
 
 Data endpoints need either a login token, as `Authorization: Bearer <token>`

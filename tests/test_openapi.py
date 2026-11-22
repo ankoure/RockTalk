@@ -104,8 +104,7 @@ def test_tiles_left_out():
     assert "/tiles/<release>/features.pmtiles" in SPEC["info"]["description"]
 
 
-def test_map_page_and_coverage_left_out():
-    assert "/map" not in SPEC["paths"]
+def test_coverage_left_out():
     assert "/coverage" not in SPEC["paths"]   # off unless ENABLE_COVERAGE_ENDPOINT
 
 

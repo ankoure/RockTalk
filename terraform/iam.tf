@@ -122,7 +122,7 @@ data "aws_iam_policy_document" "github_assume" {
 
 resource "aws_iam_role" "deploy" {
   name                 = "${var.name}-deploy"
-  description          = "deploy-api.yml in ${var.github_repository}: push to ECR, restart the box over SSM, update the report worker"
+  description          = "deploy-api.yml and web.yml in ${var.github_repository}: push to ECR, restart the box over SSM, update the report worker, upload the web app"
   assume_role_policy   = data.aws_iam_policy_document.github_assume.json
   max_session_duration = 3600
 }
@@ -177,6 +177,23 @@ data "aws_iam_policy_document" "deploy" {
     sid       = "ReadDeployResult"
     actions   = ["ssm:GetCommandInvocation"]
     resources = ["*"]
+  }
+  # The web app (web.yml, web/deploy.sh): read its build settings, then sync
+  # the build into its bucket (web.tf).
+  statement {
+    sid       = "ReadWebSettings"
+    actions   = ["ssm:GetParameter"]
+    resources = [aws_ssm_parameter.web_settings.arn]
+  }
+  statement {
+    sid       = "ListWebBucket"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.web.arn]
+  }
+  statement {
+    sid       = "UploadWebApp"
+    actions   = ["s3:PutObject", "s3:DeleteObject"]
+    resources = ["${aws_s3_bucket.web.arn}/*"]
   }
 }
 

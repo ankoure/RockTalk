@@ -14,7 +14,7 @@ export function Layout() {
           <NavLink to="/account">Account</NavLink>
         </nav>
         <div className="who">
-          <span className="email">{email ?? (session.mode === 'apiKey' ? 'API key' : '')}</span>
+          <span className="email">{email}</span>
           <button type="button" onClick={() => void session.signOut()}>Sign out</button>
         </div>
       </header>
