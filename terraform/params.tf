@@ -1,7 +1,9 @@
-# The box's .env, which deploy/deploy.sh writes on every deploy from these two
+# The box's .env, which deploy/deploy.sh writes on every deploy from these
 # parameters, so a replaced box needs nothing pasted in by hand:
 #   /<name>/settings           non-secret settings, from the variables below
 #   /<name>/connection-string  SecureString, with a password Terraform generates
+#   /<name>/tiles-signing-key  SecureString, only with tiles_require_login
+#                              (tile_signing.tf)
 #
 # The password must also be set on the rocktalk_api role itself; docs/deploy.md
 # has the command. Letters and digits only, so it needs no escaping in the URL.
@@ -22,7 +24,7 @@ locals {
     # client they must be for.
     AUTH_ISSUER   = "https://${aws_cognito_user_pool.users.endpoint}"
     AUTH_AUDIENCE = aws_cognito_user_pool_client.web.id
-  }, var.extra_api_env)
+  }, local.tiles_signing_settings, var.extra_api_env)
 }
 
 resource "aws_ssm_parameter" "settings" {

@@ -14,13 +14,15 @@ from typing import get_args
 
 from pydantic import TypeAdapter
 
-from api.models import DescriptionSource, FeaturesAt, Report, UnitExtent, UnitFeatureCollection
+from api.models import (
+    DataRelease, DescriptionSource, FeaturesAt, Report, UnitExtent, UnitFeatureCollection,
+)
 from api.search import DESCRIPTION_SOURCES
 
 
 ROOT = Path(__file__).resolve().parent.parent
 SPEC = json.loads((ROOT / "docs" / "openapi.json").read_text())
-PUBLIC = {"/healthz"}
+PUBLIC = {"/api/healthz", "/api/readyz"}
 
 
 def _operations():
@@ -35,6 +37,13 @@ def test_committed_spec_is_current():
     r = subprocess.run([sys.executable, "-m", "rocktalk.api.openapi", "--check"],
                        cwd=ROOT, capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_every_path_is_under_api():
+    """The web app takes / (#191). The old paths are served, outside the spec."""
+    assert SPEC["paths"]
+    for path in SPEC["paths"]:
+        assert path.startswith("/api/"), path
 
 
 def test_every_response_is_typed():
@@ -62,7 +71,28 @@ def test_data_endpoints_document_both_credentials():
 def test_operation_ids_are_function_names():
     ids = {op["operationId"] for _, _, op in _operations()}
     assert {"report", "features_at", "search_units", "unit_features", "unit_extent",
-            "me", "healthz"} <= ids
+            "me", "data_release", "healthz", "readyz"} <= ids
+
+
+def test_data_responses_name_their_release():
+    """#192: every data endpoint says which data release answered it."""
+    schemas = SPEC["components"]["schemas"]
+    for path, method, op in _operations():
+        # /session/tiles hands out tile cookies (#184) and /me says who you are
+        # (#188): not data.
+        if path in PUBLIC or path in {"/api/release", "/api/session/tiles", "/api/me"}:
+            continue
+        ref = op["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
+        model = schemas[ref.rsplit("/", 1)[1]]
+        assert "release" in model["properties"], path
+        assert "release" in model["required"], path
+
+
+def test_release_endpoint():
+    op = SPEC["paths"]["/api/release"]["get"]
+    assert op["security"] == [{"HTTPBearer": []}, {"APIKeyHeader": []}]
+    props = SPEC["components"]["schemas"]["DataRelease"]["properties"]
+    assert {"id", "snapshot_at", "current_since", "datasets", "map_units", "features"} <= set(props)
 
 
 def test_tiles_left_out():
@@ -113,7 +143,7 @@ def test_report_summary_has_no_features_key():
     """/report is served with response_model_exclude_unset: without
     geometry=true a dataset has no `features` key at all."""
     payload = {"bbox": [-113.7, 45.5, -113.4, 45.8], "geometry": False,
-               "datasets": [REPORT_DATASET]}
+               "datasets": [REPORT_DATASET], "release": "20261122-153000"}
     assert _roundtrip(Report, payload, exclude_unset=True) == payload
 
 
@@ -129,7 +159,7 @@ def test_report_passes_through_unchanged():
              "attrs": {"nested": {"a": [1, 2]}},
              "geometry": {"type": "GeometryCollection", "geometries": [POLYGON]}},
         ],
-    }]}
+    }], "release": None}
     out = _roundtrip(Report, payload, exclude_unset=True)
     assert out == payload
     assert list(out["datasets"][0]) == list(payload["datasets"][0])   # key order kept
@@ -140,7 +170,8 @@ def test_unit_features_pass_through_unchanged():
                "dataset_id": DATASET["id"], "unit_code": "Qal", "truncated": False,
                "features": [{"type": "Feature", "geometry": POLYGON, "properties": {
                    "unit_id": DATASET["id"], "dataset_id": DATASET["id"], "unit_code": "Qal",
-                   "source_layer": "MapUnitPolys", "attrs": {"MapUnit": "Qal"}}}]}
+                   "source_layer": "MapUnitPolys", "attrs": {"MapUnit": "Qal"}}}],
+               "release": "20261122-153000"}
     assert _roundtrip(UnitFeatureCollection, payload) == payload
 
 
@@ -156,12 +187,22 @@ def test_features_at_pass_through_unchanged():
     }, {
         "dataset": {**DATASET, "unit_column": None}, "source_layer": None, "unit_code": None,
         "unit": None, "distance": 0.00004, "attrs": {},
-    }]}
+    }], "release": "20261122-153000"}
     assert _roundtrip(FeaturesAt, payload) == payload
 
 
 def test_unit_extent_pass_through_unchanged():
     for bbox in ([-113.6, 45.6, -113.5, 45.7], None):
         payload = {"unit_id": DATASET["id"], "dataset_id": DATASET["id"], "unit_code": "Qal",
-                   "feature_count": 0 if bbox is None else 4, "bbox": bbox}
+                   "feature_count": 0 if bbox is None else 4, "bbox": bbox,
+                   "release": "20261122-153000"}
         assert _roundtrip(UnitExtent, payload) == payload
+
+
+def test_data_release_pass_through_unchanged():
+    payload = {"id": "20261122-153000", "snapshot_at": "2026-11-22T15:30:00Z",
+               "current_since": "2026-11-22T16:10:04.512000Z", "datasets": 1518,
+               "map_units": 70210, "features": 3080000}
+    assert _roundtrip(DataRelease, payload) == payload
+    live = {k: None for k in payload}   # before any release is published
+    assert _roundtrip(DataRelease, live) == live

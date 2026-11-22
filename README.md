@@ -8,9 +8,18 @@ data, downloads the GIS files, and reads every map's units and their
 descriptions. An API then answers "what do the maps say about this area?"
 for any bounding box, with each source reported in its own vocabulary.
 
-The API is live at **https://rocktalk.gtfscast.com**. The `/map` page (draw
-a box, see the report) and the `/docs` pages are open; data endpoints need a
+The API is live at **https://rocktalk.gtfscast.com/api**. The `/map` page (draw
+a box, see the report) and the `/api/docs` pages are open; data endpoints need a
 login token (`rocktalk/login.py`) or an API key.
+
+## Support RockTalk
+
+RockTalk is free to use, and nothing in it is sold. The maps belong to the
+USGS and the state surveys that published them, and every result cites its
+source map. Hosting (the API server, the map tiles and the data store) is
+paid for by sponsors: if RockTalk is useful to you, please consider
+[sponsoring it on GitHub](https://github.com/sponsors/ankoure). Limits on
+the heavier features (large reports and exports) grow as sponsorship does.
 
 ## How it works
 
@@ -41,6 +50,7 @@ stopped and rerun.
 | 8 | Units | `tag_unit_columns.py`, `extract_pdf_dmu.py`, `kgs_legend.py`, `vgs_legend.py`, `csd_units.py`, `extract_fgs_ofr80.py` | Unit columns for unrecognised layouts; unit descriptions from PDFs, scans and Word documents |
 | 9 | Harmonise | `harmonize_units.py` | GeMS GeoMaterial lithology and ICS age (Ma) per unit |
 | 10 | Triage | `triage_status.py` | `record_triage`: every record ends with a download or a reason it has none |
+| | Terms | `source_terms.py` | `dataset_terms`: each dataset's use terms (public domain, attribution, restricted, unknown) from its metadata and its publisher's website; see `docs/data_terms.md` |
 | 11 | Tiles | `build_tiles.py` | `tiles/features.pmtiles` in S3: the vector tiles the `/map` page draws |
 | | Serve | `rocktalk/api/` | `GET /report`, `GET /units`, the `/map` page |
 
@@ -72,6 +82,7 @@ rocktalk/                 pipeline scripts (see the table above)
   curated_links/          hand-researched links, one CSV per publisher
   migrations/             numbered SQL migrations for existing databases
   schema.sql              full schema for a fresh database
+web/                      the signed-in web app: login and the map (web/README.md)
 tests/                    pytest suite; fixtures/ holds saved pages and sample tables
 docs/                     design plan, runbook, deployment, per-source notes
 Dockerfile, compose.yaml  API image and its Caddy front end
@@ -147,19 +158,26 @@ uv run python rocktalk/triage_status.py rollup
 uv run python rocktalk/triage_status.py report
 uv run python rocktalk/unit_coverage.py
 
-uv run python rocktalk/build_tiles.py --upload
+uv run python rocktalk/batch_run.py submit --name publish -- python rocktalk/publish_release.py publish
 ```
 
-`build_tiles.py` rebuilds the map's tiles from every ingested dataset and,
-with `--upload`, replaces `s3://$BUCKET_NAME/tiles/features.pmtiles`, which
-the API serves to the `/map` page. Nothing runs it automatically: run it
-after an ingest batch or a `harmonize_units.py` run (the map's colours come
-from the harmonised units). Parquets come through the shared S3 cache
-(`rocktalk/s3_cache.py`), so a rebuild downloads only those whose ETag
-changed. A full build needs
-tippecanoe, a few CPU cores and tens of GB of scratch disk, so run it on a
-workstation. To try a small area without touching the served tiles, build to
-a local file and point the API at it:
+The API doesn't read the tables and parquets these scripts write. It serves
+a published data release (#192, docs/deploy.md "Data releases"), so their
+work reaches the API and the map only when `publish_release.py publish`
+runs. That command:
+
+- snapshots the tables the API reads into a `release_<id>` schema;
+- copies the parquets to keys nothing overwrites;
+- builds that release's tiles with `build_tiles.py --schema`;
+- makes the release current.
+
+`publish_release.py switch <id>` serves another release, or rolls back.
+Nothing runs `publish` automatically: run it after an ingest batch or a
+`harmonize_units.py` run (the map's colours come from the harmonised units).
+The tile build needs tippecanoe, a few CPU cores and tens of GB of scratch
+disk, and reads every parquet, so run it on the batch runner. To try a small
+area without publishing, build tiles to a local file and point the API at
+it:
 
 ```sh
 uv run python rocktalk/build_tiles.py --bbox -73.6,41.2,-69.9,42.9 --out ma.pmtiles
@@ -200,16 +218,22 @@ backend with `--llm-backend`:
 
 ## API
 
+Every endpoint is under `/api`; the web app (#191) takes the rest of the site.
+The old paths without `/api` still answer while clients move over, but they
+aren't in the spec.
+
 | Endpoint | Returns |
 |---|---|
-| `GET /report?minx=&miny=&maxx=&maxy=` | Every dataset that intersects the bbox, with its features (unit label, attributes, geometry). Boxes larger than `REPORT_MAX_AREA_KM2` (1,000 km² by default) are rejected |
-| `GET /units?q=` | Full-text search over unit descriptions, filtered by bbox, GeoMaterial or source |
-| `GET /units/{id}/features` | One unit's polygons as GeoJSON |
-| `GET /coverage` | Unit-code join coverage per dataset. Served only with `ENABLE_COVERAGE_ENDPOINT=1` |
-| `GET /me` | Who the request's login token or API key belongs to |
+| `GET /api/report?minx=&miny=&maxx=&maxy=` | Every dataset that intersects the bbox, with its features (unit label, attributes, geometry). Boxes larger than `REPORT_MAX_AREA_KM2` (1,000 km² by default) are rejected |
+| `GET /api/units?q=` | Full-text search over unit descriptions, filtered by bbox, GeoMaterial or source |
+| `GET /api/units/{id}/features` | One unit's polygons as GeoJSON |
+| `GET /api/coverage` | Unit-code join coverage per dataset. Served only with `ENABLE_COVERAGE_ENDPOINT=1` |
+| `GET /api/me` | Who the request's login token or API key belongs to |
 | `GET /map` | MapLibre page: draw a box, see the report |
-| `GET /tiles/features.pmtiles` | The map's vector tiles, answered as HTTP range requests (built by `build_tiles.py`) |
-| `GET /healthz`, `/docs`, `/redoc`, `/openapi.json` | Health check and the OpenAPI spec |
+| `GET /tiles/features.pmtiles` | The map's vector tiles, answered as HTTP range requests (built by `build_tiles.py`). At the root, not under `/api` |
+| `POST /api/session/tiles` | Where the tiles need a login, the signed CloudFront cookies that tile requests need (docs/deploy.md, "Tiles behind a login"); otherwise 204 |
+| `GET /api/healthz`, `/api/readyz` | Liveness (the process is up), and readiness (Postgres and S3 answer; 503 if not). Both also answer at the root; Route 53 watches `/readyz` and emails when it fails |
+| `GET /api/docs`, `/api/redoc`, `/api/openapi.json` | The OpenAPI spec |
 
 Data endpoints need either a login token, as `Authorization: Bearer <token>`
 (users log in through Amazon Cognito; `rocktalk/login.py` prints a token),
@@ -219,7 +243,7 @@ creates their account. To run the API locally:
 ```sh
 uv run python rocktalk/api_keys.py create "laptop"    # prints the key once
 uv run uvicorn rocktalk.api.main:app --reload
-curl -H "X-API-Key: $KEY" 'http://localhost:8000/report?minx=-111.95&miny=33.40&maxx=-111.85&maxy=33.49'
+curl -H "X-API-Key: $KEY" 'http://localhost:8000/api/report?minx=-111.95&miny=33.40&maxx=-111.85&maxy=33.49'
 ```
 
 `api_keys.py list` and `api_keys.py revoke` manage existing keys. After
@@ -263,6 +287,7 @@ large sample files and are skipped unless you point them at a local copy:
 - [`docs/bbox_report_app_plan.md`](docs/bbox_report_app_plan.md): architecture and design decisions
 - [`docs/next_steps.md`](docs/next_steps.md): setup checklist and pipeline runbook
 - [`docs/deploy.md`](docs/deploy.md): deploying and operating the API
+- [`docs/report_outputs.md`](docs/report_outputs.md): report exports (GeoPackage, GeoJSON, shapefile) and the summary page
 - [`docs/sources/`](docs/sources/): per-publisher notes and runbooks
 - [`docs/openapi.json`](docs/openapi.json): the API's OpenAPI spec
 - [`docs/prompts/file_dataset_issues.md`](docs/prompts/file_dataset_issues.md): the prompt used to file per-source triage issues
