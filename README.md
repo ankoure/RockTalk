@@ -12,6 +12,15 @@ The API is live at **https://rocktalk.gtfscast.com**. The `/map` page (draw
 a box, see the report) and the `/docs` pages are open; data endpoints need an
 API key.
 
+## Support RockTalk
+
+RockTalk is free to use, and nothing in it is sold. The maps belong to the
+USGS and the state surveys that published them, and every result cites its
+source map. Hosting (the API server, the map tiles and the data store) is
+paid for by sponsors: if RockTalk is useful to you, please consider
+[sponsoring it on GitHub](https://github.com/sponsors/ankoure). Limits on
+the heavier features (large reports and exports) grow as sponsorship does.
+
 ## How it works
 
 Two stores divide the work:
