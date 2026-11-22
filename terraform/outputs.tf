@@ -60,3 +60,23 @@ output "report_worker_function" {
 output "report_worker_repository_url" {
   value = aws_ecr_repository.worker.repository_url
 }
+
+output "auth_issuer" {
+  value       = "https://${aws_cognito_user_pool.users.endpoint}"
+  description = "The user pool's issuer URL: AUTH_ISSUER for the API and rocktalk/login.py."
+}
+
+output "auth_client_id" {
+  value       = aws_cognito_user_pool_client.web.id
+  description = "The app client: AUTH_AUDIENCE for the API, AUTH_CLIENT_ID for rocktalk/login.py."
+}
+
+output "auth_login_url" {
+  value       = "${local.auth_domain_url}/login?client_id=${aws_cognito_user_pool_client.web.id}&response_type=code&redirect_uri=${urlencode(var.auth_callback_urls[0])}"
+  description = "The managed login page, to look at. Logging in for real goes through rocktalk/login.py or the web app, which add PKCE."
+}
+
+output "google_redirect_uri" {
+  value       = "${local.auth_domain_url}/oauth2/idpresponse"
+  description = "Add this to the Google OAuth client's authorized redirect URIs, and its https://<domain> part to the client's authorized JavaScript origins."
+}

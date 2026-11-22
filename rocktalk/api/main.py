@@ -36,6 +36,7 @@ GET /units/{id}/features?bbox=|minx..maxy
 GET /units/{id}/extent -> the bounding box of those polygons
 
 GET /map -> static MapLibre page: tiles, plus /report, /units and /features/at.
+GET /me -> who the request's login token or API key belongs to.
 
 GET /release -> the data release being served (#192).
 
@@ -54,10 +55,12 @@ every data response the X-Data-Release header. Before any release has been
 published, the API reads the pipeline's tables as it always did. API keys,
 /coverage and /readyz always read the pipeline's schema.
 
-Auth: every endpoint except /healthz, /readyz and /map (and the /api/docs pages) needs an
-API key in the X-API-Key header (rocktalk/api/auth.py; keys from
-rocktalk/api_keys.py). Data endpoints go on the `api` router, which requires
-one; the app refuses to start if any other route lacks it.
+Auth: every endpoint except /healthz, /readyz and /map (and the /api/docs pages)
+needs a login token (`Authorization: Bearer`, from the identity provider) or an
+API key (X-API-Key, from rocktalk/api_keys.py); rocktalk/api/auth.py checks both.
+A user's first request with a token creates their app_user row. Data
+endpoints go on the `api` router, which requires credentials; the app refuses
+to start if any other route lacks them.
 
 GET /coverage[?dataset_id=] -> per-dataset unit-code join coverage (#7).
     Only served with ENABLE_COVERAGE_ENDPOINT=1.
@@ -70,10 +73,11 @@ endpoint (tests/test_openapi.py fails until you do).
 Postgres and DuckDB are set up when the app starts (lifespan), not at import,
 so the app and its spec load without a database or credentials.
 
-Deployment settings (env, see docs/deploy.md): DUCKDB_MEMORY_LIMIT,
-REPORT_MAX_AREA_KM2, REPORT_SUMMARY_MAX_AREA_KM2, ENABLE_COVERAGE_ENDPOINT,
-TILES_KEY, TILES_PATH, TILES_KEY_PAIR_ID, TILES_SIGNING_KEY, TILES_COOKIE_RESOURCE,
-TILES_COOKIE_TTL_S, DATA_RELEASE; FEATURES_BASE_URL for development.
+Deployment settings (env, see docs/deploy.md): AUTH_ISSUER, AUTH_AUDIENCE,
+DUCKDB_MEMORY_LIMIT, REPORT_MAX_AREA_KM2, REPORT_SUMMARY_MAX_AREA_KM2,
+ENABLE_COVERAGE_ENDPOINT, TILES_KEY, TILES_PATH, TILES_KEY_PAIR_ID,
+TILES_SIGNING_KEY, TILES_COOKIE_RESOURCE, TILES_COOKIE_TTL_S, DATA_RELEASE;
+FEATURES_BASE_URL for development.
 """
 
 from __future__ import annotations
@@ -83,6 +87,7 @@ import os
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
+from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -101,7 +106,10 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.pool import NullPool
 
-from rocktalk.api.auth import LOOKUP_SQL, ApiKeys, require_api_key, unprotected_routes
+from rocktalk.api.auth import (
+    LOOKUP_SQL, USER_CREATE_SQL, USER_LOOKUP_SQL, ApiKeys, Principal, TokenVerifier, Users,
+    require_principal, unprotected_routes,
+)
 from rocktalk.api.catalog import catalog, code_units, dataset_info, unit_info
 from rocktalk.api.features import (
     CoveringCache, FeatureFile, build_features_at_sql, build_unit_extent_sql, nearest_per_file,
@@ -109,7 +117,7 @@ from rocktalk.api.features import (
 )
 from rocktalk.api.models import (
     Classification, Coverage, DataRelease, DescriptionSource, Error, FeaturesAt, Health,
-    Ready, Report, TileSession, UnitExtent, UnitFeatureCollection, UnitSearchResults,
+    Me, Ready, Report, TileSession, UnitExtent, UnitFeatureCollection, UnitSearchResults,
 )
 from rocktalk.api.queries import COVERAGE_SQL
 from rocktalk.api.ready import POSTGRES_CHECK_SQL, Readiness
@@ -167,6 +175,12 @@ FEATURES_BASE_URL = (os.getenv("FEATURES_BASE_URL") or "").rstrip("/") or None
 # minute of Postgres time on the full corpus, so it is off unless asked for.
 ENABLE_COVERAGE_ENDPOINT = (os.getenv("ENABLE_COVERAGE_ENDPOINT", "").strip().lower()
                             in ("1", "true", "yes"))
+# Login tokens (#188): the identity provider's issuer URL, exactly as its
+# tokens' `iss` has it, and the app client ids a token may be for
+# (comma-separated). Terraform sets both from the Cognito user pool
+# (terraform/auth.tf). Without AUTH_ISSUER only API keys are accepted.
+AUTH_ISSUER = (os.getenv("AUTH_ISSUER") or "").strip() or None
+AUTH_AUDIENCE = [a.strip() for a in (os.getenv("AUTH_AUDIENCE") or "").split(",") if a.strip()]
 # Signs the cookies for /tiles/* when CloudFront serves the tiles and they
 # need a login (rocktalk/api/tile_cookies.py, #184). None: they don't.
 tile_signer = signer_from_env()
@@ -265,9 +279,28 @@ def _feature_url(key: str) -> str:
     return f"{FEATURES_BASE_URL or f's3://{BUCKET}'}/{key}"
 
 
-def _lookup_key(key_hash: str) -> str | None:
+def _lookup_key(key_hash: str) -> Principal | None:
     with engine.connect() as conn:
-        return conn.execute(text(LOOKUP_SQL), {"key_hash": key_hash}).scalar()
+        row = conn.execute(text(LOOKUP_SQL), {"key_hash": key_hash}).mappings().first()
+    return Principal(**row) if row else None
+
+
+def _lookup_user(issuer: str, subject: str) -> Principal | None:
+    with engine.connect() as conn:
+        row = conn.execute(text(USER_LOOKUP_SQL),
+                           {"issuer": issuer, "subject": subject}).mappings().first()
+    return Principal(**row) if row else None
+
+
+def _create_user(issuer: str, subject: str, email: str | None) -> Principal:
+    ident = {"issuer": issuer, "subject": subject}
+    with engine.begin() as conn:
+        # rocktalk_api's transactions are read-only unless they say otherwise
+        # (deploy/api_role.sql), and app_user is the one table it may insert into.
+        conn.execute(text("SET TRANSACTION READ WRITE"))
+        conn.execute(text(USER_CREATE_SQL), {**ident, "email": email})
+        row = conn.execute(text(USER_LOOKUP_SQL), ident).mappings().one()
+    return Principal(**row)
 
 
 def _lookup_release() -> Release:
@@ -323,12 +356,17 @@ geological surveys: what the maps in a bounding box hold, the features at a
 point, and full-text search over map unit descriptions.
 
 Coordinates are EPSG:4326 longitude/latitude in degrees, and geometries are
-GeoJSON. Every endpoint except `/api/healthz` and `/api/readyz` needs an API
-key in the `X-API-Key` header.
+GeoJSON.
+
+Every endpoint except `/api/healthz` and `/api/readyz` needs credentials:
+either a login token, as `Authorization: Bearer <access token>` from
+RockTalk's login, or an API key in the `X-API-Key` header. A user's first
+request with a token creates their account; `/api/me` says who the
+credentials belong to.
 
 The polygons themselves are served as vector tiles: a PMTiles archive at
-`/tiles/features.pmtiles`, read with HTTP range requests (and the same API
-key). Its `geology` layer has every polygon with `dataset_id`, `unit_code`,
+`/tiles/features.pmtiles`, read with HTTP range requests (and the same
+credentials). Its `geology` layer has every polygon with `dataset_id`, `unit_code`,
 `classification`, `geomaterial_key` (GeMS GeoMaterial hierarchy key),
 `age_min_ma` and `age_max_ma`; its `datasets` layer has each map's outline.
 Where the tiles need a login, call `POST /api/session/tiles` first: it sets
@@ -345,6 +383,7 @@ TAGS = [
     {"name": "features", "description": "The features at a point"},
     {"name": "units", "description": "Search map unit descriptions, and fetch a unit's polygons"},
     {"name": "coverage", "description": "How well feature unit codes join to map units (#7)"},
+    {"name": "account", "description": "Who the credentials belong to"},
     {"name": "tiles", "description": "Access to the map's vector tiles"},
     {"name": "release", "description": "Which published snapshot of the data is served"},
     {"name": "health"},
@@ -375,16 +414,25 @@ app = FastAPI(
     swagger_ui_oauth2_redirect_url=f"{API_PREFIX}/docs/oauth2-redirect",
 )
 app.state.api_keys = ApiKeys(_lookup_key)
+# Fetches nothing until the first token arrives, so the app and its spec still
+# load offline.
+app.state.tokens = TokenVerifier(AUTH_ISSUER, AUTH_AUDIENCE) if AUTH_ISSUER else None
+app.state.users = Users(_lookup_user, _create_user)
 app.state.release = CurrentRelease(_lookup_release, ttl=float(os.getenv("RELEASE_TTL_S")
                                                               or RELEASE_TTL_S))
 
-# Every data endpoint goes on `api`, which requires an API key. Only these
-# paths may go without one; startup fails if any other route does.
+# Every data endpoint goes on `api`, which requires a login token or an API
+# key. Only these paths may go without; startup fails if any other route does.
 PUBLIC_PATHS = {f"{API_PREFIX}/healthz", "/healthz", f"{API_PREFIX}/readyz", "/readyz",
                 "/map", *OLD_DOCS_PATHS}
 api = APIRouter(
-    dependencies=[Security(require_api_key)],
-    responses={401: {"model": Error, "description": "Missing, invalid or revoked API key"}},
+    dependencies=[Security(require_principal)],
+    responses={401: {"model": Error, "description":
+                     "Missing credentials, an invalid or expired login token, "
+                     "or an invalid or revoked API key"},
+               503: {"model": Error, "description":
+                     "The identity provider's signing keys can't be fetched, so login "
+                     "tokens can't be checked. API keys still work."}},
 )
 
 BAD_REQUEST = {400: {"model": Error, "description": "Invalid bounding box"}}
@@ -776,6 +824,41 @@ def map_tiles(range_header: str | None = Header(None, alias="Range"),
                     headers=headers)
 
 
+@api.get("/me", response_model=Me, tags=["account"], summary="Who the credentials belong to")
+def me(principal: Principal = Depends(require_principal)):
+    """The user a login token belongs to, or the API key that was sent and its
+    owner, if it has one. The first request with a user's token creates their
+    account, so this is also how a new user signs in to the API."""
+    return asdict(principal)
+
+
+@api.post(
+    "/session/tiles", response_model=TileSession, tags=["tiles"],
+    summary="Cookies for the map tiles",
+    responses={204: {"description": "The tiles need no cookies here"}},
+)
+def tile_session(response: Response):
+    """Where the map tiles need a login, CloudFront answers 403 to any tile
+    request without three signed cookies: `CloudFront-Policy`,
+    `CloudFront-Signature` and `CloudFront-Key-Pair-Id`. This sets them, for
+    path `/tiles/` on this domain, so a browser sends them with the map's
+    range requests by itself. Other clients can send the `cookies` from the
+    response in a `Cookie` header.
+
+    The cookies can't be revoked: they work until `expires_at`, a few hours
+    away. Call again before then.
+
+    A 204 means the tiles need no cookies here: they are public, or the API
+    serves them with your key."""
+    if tile_signer is None:
+        return Response(status_code=204)
+    c = tile_signer.sign()
+    set_cookies(response, c)
+    response.headers["Cache-Control"] = "no-store"
+    return {"expires_at": datetime.fromtimestamp(c.expires, UTC), "resource": c.resource,
+            "cookies": c.values}
+
+
 @api.get("/release", response_model=DataRelease, tags=["release"],
          summary="The data release being served")
 def data_release(rel: Release = Depends(current_release)):
@@ -821,33 +904,6 @@ for _router in (api, public):
 def _redirect_to_prefix(request: Request) -> RedirectResponse:
     return RedirectResponse(API_PREFIX + request.url.path, status_code=308)
 
-@api.post(
-    "/session/tiles", response_model=TileSession, tags=["tiles"],
-    summary="Cookies for the map tiles",
-    responses={204: {"description": "The tiles need no cookies here"}},
-)
-def tile_session(response: Response):
-    """Where the map tiles need a login, CloudFront answers 403 to any tile
-    request without three signed cookies: `CloudFront-Policy`,
-    `CloudFront-Signature` and `CloudFront-Key-Pair-Id`. This sets them, for
-    path `/tiles/` on this domain, so a browser sends them with the map's
-    range requests by itself. Other clients can send the `cookies` from the
-    response in a `Cookie` header.
-
-    The cookies can't be revoked: they work until `expires_at`, a few hours
-    away. Call again before then.
-
-    A 204 means the tiles need no cookies here: they are public, or the API
-    serves them with your key."""
-    if tile_signer is None:
-        return Response(status_code=204)
-    c = tile_signer.sign()
-    set_cookies(response, c)
-    response.headers["Cache-Control"] = "no-store"
-    return {"expires_at": datetime.fromtimestamp(c.expires, UTC), "resource": c.resource,
-            "cookies": c.values}
-
-
 
 for _path in sorted(OLD_DOCS_PATHS):
     app.get(_path, include_in_schema=False)(_redirect_to_prefix)
@@ -864,5 +920,5 @@ def map_page():
 
 
 if _open := unprotected_routes(app.routes, PUBLIC_PATHS):
-    raise RuntimeError(f"routes without API-key auth: {', '.join(_open)}. "
+    raise RuntimeError(f"routes without auth: {', '.join(_open)}. "
                        "Put them on the `api` router, or add them to PUBLIC_PATHS.")

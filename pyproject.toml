@@ -29,6 +29,8 @@ dependencies = [
     "fastapi",
     "uvicorn[standard]",
     "duckdb",
+    # Login tokens: verifies the identity provider's JWTs (rocktalk/api/auth.py, #188)
+    "pyjwt[crypto]>=2.10",
     # Signs the map tiles' CloudFront cookies (rocktalk/api/tile_cookies.py, #184)
     "cryptography",
     # PDF DMU extraction (#6). OCR uses the `ocr` group below plus the
@@ -69,6 +71,8 @@ api = [
     "python-dotenv",
     # The tile cookies' signatures (rocktalk/api/tile_cookies.py, #184)
     "cryptography",
+    # Login tokens: verifies the identity provider's JWTs (rocktalk/api/auth.py, #188)
+    "pyjwt[crypto]>=2.10",
 ]
 
 # OCR for scanned map sheets and pamphlets (extract_pdf_dmu.py, #6):
