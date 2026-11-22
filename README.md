@@ -72,6 +72,7 @@ rocktalk/                 pipeline scripts (see the table above)
   curated_links/          hand-researched links, one CSV per publisher
   migrations/             numbered SQL migrations for existing databases
   schema.sql              full schema for a fresh database
+web/                      the signed-in web app: login and the map (web/README.md)
 tests/                    pytest suite; fixtures/ holds saved pages and sample tables
 docs/                     design plan, runbook, deployment, per-source notes
 Dockerfile, compose.yaml  API image and its Caddy front end
