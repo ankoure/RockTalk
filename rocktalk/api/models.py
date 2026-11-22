@@ -63,6 +63,15 @@ class Health(BaseModel):
     ok: bool
 
 
+class Ready(BaseModel):
+    """Whether the API can reach what its data endpoints need."""
+
+    ok: bool = Field(description="True when every check passed")
+    checks: dict[str, bool] = Field(
+        description="Each check and whether it passed: `postgres` (log in and read the "
+                    "API's tables) and `s3` (read the data bucket)")
+
+
 class DatasetInfo(BaseModel):
     """A published map: one row of the dataset catalog."""
 

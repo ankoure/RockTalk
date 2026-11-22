@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "RockTalk",
-    "description": "Geologic map data from the USGS National Geologic Map Database and state\ngeological surveys: what the maps in a bounding box hold, the features at a\npoint, and full-text search over map unit descriptions.\n\nCoordinates are EPSG:4326 longitude/latitude in degrees, and geometries are\nGeoJSON. Every endpoint except `/healthz` needs an API key in the\n`X-API-Key` header.\n\nThe polygons themselves are served as vector tiles: a PMTiles archive at\n`/tiles/features.pmtiles`, read with HTTP range requests (and the same API\nkey). Its `geology` layer has every polygon with `dataset_id`, `unit_code`,\n`classification`, `geomaterial_key` (GeMS GeoMaterial hierarchy key),\n`age_min_ma` and `age_max_ma`; its `datasets` layer has each map's outline.\n",
+    "description": "Geologic map data from the USGS National Geologic Map Database and state\ngeological surveys: what the maps in a bounding box hold, the features at a\npoint, and full-text search over map unit descriptions.\n\nCoordinates are EPSG:4326 longitude/latitude in degrees, and geometries are\nGeoJSON. Every endpoint except `/healthz` and `/readyz` needs an API key in\nthe `X-API-Key` header.\n\nThe polygons themselves are served as vector tiles: a PMTiles archive at\n`/tiles/features.pmtiles`, read with HTTP range requests (and the same API\nkey). Its `geology` layer has every polygon with `dataset_id`, `unit_code`,\n`classification`, `geomaterial_key` (GeMS GeoMaterial hierarchy key),\n`age_min_ma` and `age_max_ma`; its `datasets` layer has each map's outline.\n",
     "version": "0.1.0"
   },
   "paths": {
@@ -828,6 +828,38 @@
           }
         }
       }
+    },
+    "/readyz": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Readiness check",
+        "description": "Checks that the API can reach Postgres and S3, which every data\nendpoint needs, and answers 503 if either fails. Results are reused for\n10 seconds. Needs no API key.",
+        "operationId": "readyz",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ready"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A check failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ready"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1223,6 +1255,30 @@
           "ok"
         ],
         "title": "Health"
+      },
+      "Ready": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "description": "True when every check passed"
+          },
+          "checks": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "type": "object",
+            "title": "Checks",
+            "description": "Each check and whether it passed: `postgres` (log in and read the API's tables) and `s3` (read the data bucket)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok",
+          "checks"
+        ],
+        "title": "Ready",
+        "description": "Whether the API can reach what its data endpoints need."
       },
       "Report": {
         "properties": {
