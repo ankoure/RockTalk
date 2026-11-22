@@ -21,6 +21,10 @@ terraform {
       source  = "hashicorp/dns"
       version = "~> 3.4"
     }
+    tls = {
+      source  = "hashicorp/tls"
+      version = "~> 4.0"
+    }
   }
   # State is local (terraform.tfstate, gitignored), as in the rail-archiver
   # repo. It holds the API's generated database password, so keep it private.
@@ -29,6 +33,22 @@ terraform {
 provider "aws" {
   region = var.region
   # Creating the IAM roles needs more than PowerUserAccess; use the admin profile.
+  profile = var.aws_profile
+
+  default_tags {
+    tags = {
+      project   = local.project
+      managedby = "terraform"
+    }
+  }
+}
+
+# Route 53 health-check metrics, and CloudFront's (#183), exist only in
+# us-east-1, so alarms on them, and the SNS topic they notify, are created
+# there whatever var.region says (monitoring.tf).
+provider "aws" {
+  alias   = "us_east_1"
+  region  = "us-east-1"
   profile = var.aws_profile
 
   default_tags {
