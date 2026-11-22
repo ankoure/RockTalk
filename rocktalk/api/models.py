@@ -12,6 +12,7 @@ Kept free of env / DB setup so tests can import it directly.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, RootModel
@@ -28,6 +29,12 @@ DescriptionSource = Literal[
 UUIDStr = Annotated[str, Field(json_schema_extra={"format": "uuid"})]
 Bbox = Annotated[tuple[float, float, float, float],
                  Field(description="minx, miny, maxx, maxy in EPSG:4326 degrees")]
+
+# Every data response says which data release answered it (#192).
+ReleaseId = Annotated[str | None, Field(
+    description="The data release that answered (see `/release`). Null while the API "
+                "reads the pipeline's tables, before any release has been published.",
+    examples=["20261122-153000"])]
 
 # Attribute values straight from the source data. Unparseable attrs come
 # back as {"_raw": <the stored string>}.
@@ -63,6 +70,21 @@ class Health(BaseModel):
     ok: bool
 
 
+class DataRelease(BaseModel):
+    """The published snapshot of the data that the API serves. It changes
+    only when a new release is published or an old one is restored, never
+    while the pipeline works."""
+
+    id: str | None = Field(
+        description="The release's id, which data responses give as `release`. Null while "
+                    "the API reads the pipeline's tables, before any release has been published.",
+        examples=["20261122-153000"])
+    snapshot_at: datetime | None = Field(
+        description="When the release's tables were read from the pipeline")
+    current_since: datetime | None = Field(description="When it became the served release")
+    datasets: int | None = Field(description="Datasets in the release")
+    map_units: int | None = Field(description="Map unit descriptions in the release")
+    features: int | None = Field(description="Polygons and other features in the release")
 class Ready(BaseModel):
     """Whether the API can reach what its data endpoints need."""
 
@@ -133,6 +155,7 @@ class Report(BaseModel):
     geometry: bool = Field(description="Whether `features` were asked for")
     datasets: list[ReportDataset] = Field(
         description="Datasets with at least one feature in the bbox, most features first")
+    release: ReleaseId
 
 
 # ------------------------------------------------------------- /features/at
@@ -175,6 +198,7 @@ class FeaturesAt(BaseModel):
     features: list[FeatureHere] = Field(
         description="Per dataset, the features that contain the point, or else the nearest "
                     "within the tolerance. In the order of `dataset_id` when it is given.")
+    release: ReleaseId
 
 
 # ------------------------------------------------------------------- /units
@@ -224,6 +248,7 @@ class UnitSearchResults(BaseModel):
     limit: int
     offset: int
     units: list[Unit]
+    release: ReleaseId
 
 
 class UnitFeatureProperties(BaseModel):
@@ -249,6 +274,7 @@ class UnitFeatureCollection(BaseModel):
     unit_code: str
     truncated: bool = Field(description="True when `limit` cut the features short")
     features: list[UnitFeature]
+    release: ReleaseId
 
 
 class UnitExtent(BaseModel):
@@ -257,6 +283,7 @@ class UnitExtent(BaseModel):
     unit_code: str
     feature_count: int = Field(description="Polygons carrying the unit's codes")
     bbox: Bbox | None = Field(description="Their extent; null when there are none")
+    release: ReleaseId
 
 
 # ---------------------------------------------------------------- /coverage
