@@ -2,21 +2,25 @@
 #
 # Scripts run on a workstation read the data bucket over the internet, at
 # $0.09/GB (docs/deploy.md, "S3 egress"); on an instance in us-east-1 the same
-# reads are free. This is one on-demand instance, stopped while idle:
+# reads are free. There is no standing instance, only a launch template:
 #
-# - rocktalk/batch_run.py finds it by its Application tag, starts it, ships
-#   the current checkout's code through s3://<bucket>/batch/jobs/<id>/, and
-#   runs a command there under systemd (deploy/batch/*.sh).
-# - It powers itself off after var.batch_idle_minutes without a job.
+# - rocktalk/batch_run.py finds a running box by its Application tag, or
+#   launches one from this template, ships the current checkout's code through
+#   s3://<bucket>/batch/jobs/<id>/, and runs a command there under systemd
+#   (deploy/batch/*.sh).
+# - The box powers itself off after var.batch_idle_minutes without a job, and
+#   powering off terminates it: its disk goes with it, so an idle runner costs
+#   nothing. Each box runs the current first-boot script and Ubuntu image.
+# - review/, the one folder jobs share, outlives the boxes in
+#   s3://<bucket>/batch/state/review/ (batch_user_data.sh).
+# - It reaches Postgres over the Crunchy Bridge VPC peering (Crunchy's
+#   internal i. host), whose firewall allows the whole default VPC, so its
+#   public address needn't be allowed and can change. It has one only for
+#   downloads (PyPI, apt), and AWS bills it only while the box exists.
 # - Shell access is through SSM sessions only; there is no inbound rule.
-# - Its Elastic IP has to be allowed once in the Crunchy Bridge firewall, as
-#   the API box's is.
 # - Its database password isn't in Terraform. /rocktalk-batch/connection-string
 #   is put by hand (docs/deploy.md, "Batch runner"): a managed SecureString's
 #   value would be copied into the local state on every refresh.
-#
-# Standing cost while stopped: the EBS volume (100 GB gp3, $8/month) and the
-# Elastic IP ($3.65/month). Running: the instance's hourly price.
 
 locals {
   batch_name         = "${local.project}-batch"
@@ -28,13 +32,13 @@ locals {
     ROCKTALK_S3_CACHE    = "/srv/rocktalk/s3-cache"
     ROCKTALK_S3_CACHE_GB = "40"
     TMPDIR               = "/srv/rocktalk/tmp"
+    # The host deploy/batch/run-job.sh puts in CONNECTION_STRING: Crunchy
+    # Bridge's internal name for the cluster, the public one with i. in place
+    # of p., which resolves to its address across the peering. The parameter
+    # itself keeps the public host, because rocktalk/pull_env.py writes every
+    # workstation's .env from it, and workstations are outside the VPC.
+    DB_HOST = replace(var.db_host, "/^p\\./", "i.")
   }, var.extra_batch_env)
-}
-
-# Canonical's current Ubuntu 24.04 arm64 image (SSM agent preinstalled), for
-# the same apt tippecanoe, tesseract and GDAL as the workstation.
-data "aws_ssm_parameter" "ubuntu_noble_arm64" {
-  name = "/aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id"
 }
 
 resource "aws_security_group" "batch" {
@@ -74,8 +78,9 @@ data "aws_iam_policy_document" "batch" {
   }
   statement {
     # Parquets (ingest_features.py, sort_feature_parquets.py), tiles
-    # (build_tiles.py --upload), and the jobs' logs and outputs. Not the raw
-    # downloads: download_worker.py runs on the workstation.
+    # (build_tiles.py --upload), the jobs' logs and outputs, and review/
+    # between boxes (batch/state/review/). Not the raw downloads:
+    # download_worker.py runs on the workstation.
     sid     = "WriteParquetsTilesAndJobs"
     actions = ["s3:PutObject", "s3:AbortMultipartUpload"]
     resources = [
@@ -110,22 +115,45 @@ resource "aws_ssm_parameter" "batch_settings" {
   value       = join("\n", [for k, v in local.batch_settings : "${k}=${v}"])
 }
 
-resource "aws_instance" "batch" {
-  ami                                  = data.aws_ssm_parameter.ubuntu_noble_arm64.insecure_value
+# What batch_run.py launches. Launching passes the runner's role to EC2, which
+# PowerUserAccess can't do: aws_iam_policy.batch_launch below allows it.
+resource "aws_launch_template" "batch" {
+  name        = local.batch_name
+  description = "The RockTalk batch runner; rocktalk/batch_run.py launches it."
+  # Canonical's current Ubuntu 24.04 arm64 image (SSM agent preinstalled), for
+  # the same apt tippecanoe, tesseract and GDAL as the workstation. Looked up
+  # at each launch, so every box starts patched.
+  image_id                             = "resolve:ssm:/aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id"
   instance_type                        = var.batch_instance_type
-  subnet_id                            = data.aws_subnet.api.id
-  vpc_security_group_ids               = [aws_security_group.batch.id]
-  iam_instance_profile                 = aws_iam_instance_profile.batch.name
-  instance_initiated_shutdown_behavior = "stop" # the idle timer's poweroff stops it
-  user_data = templatefile("${path.module}/batch_user_data.sh", {
+  instance_initiated_shutdown_behavior = "terminate" # the idle timer's poweroff ends it
+  update_default_version               = true        # batch_run.py launches $Default
+  user_data = base64encode(templatefile("${path.module}/batch_user_data.sh", {
     uv_version   = var.uv_version
     idle_minutes = var.batch_idle_minutes
-  })
+    bucket       = var.data_bucket
+    region       = var.region
+  }))
 
-  root_block_device {
-    volume_size = var.batch_root_volume_gb
-    volume_type = "gp3"
-    encrypted   = true
+  iam_instance_profile {
+    name = aws_iam_instance_profile.batch.name
+  }
+
+  network_interfaces {
+    device_index                = 0
+    subnet_id                   = data.aws_subnet.api.id
+    security_groups             = [aws_security_group.batch.id]
+    associate_public_ip_address = true # for downloads; billed only while the box exists
+    delete_on_termination       = true
+  }
+
+  block_device_mappings {
+    device_name = "/dev/sda1" # the root device of Canonical's images
+    ebs {
+      volume_size           = var.batch_root_volume_gb
+      volume_type           = "gp3"
+      encrypted             = true
+      delete_on_termination = true
+    }
   }
 
   metadata_options {
@@ -134,29 +162,47 @@ resource "aws_instance" "batch" {
     http_put_response_hop_limit = 1          # no containers here
   }
 
-  lifecycle {
-    # As for the API box: a new AMI or an edit to the first-boot script
-    # mustn't replace the runner on the next apply. Replace it on purpose:
-    #   terraform apply -replace=aws_instance.batch
-    ignore_changes = [ami, user_data]
-  }
-
-  tags = {
-    Name = local.batch_name
-    # rocktalk/batch_run.py finds the runner by this tag. The deploy role can
-    # only command Application=<var.name> boxes, so it can't run jobs here.
-    Application = local.batch_name
+  # The provider's default_tags don't reach what a template launches; the
+  # cost budget counts the box and its disk by the project tag.
+  dynamic "tag_specifications" {
+    for_each = ["instance", "volume", "network-interface"]
+    content {
+      resource_type = tag_specifications.value
+      tags = {
+        Name    = local.batch_name
+        project = local.project
+        # rocktalk/batch_run.py finds the runner by this tag. The deploy role
+        # can only command Application=<var.name> boxes, so it can't run jobs
+        # here.
+        Application = local.batch_name
+      }
+    }
   }
 }
 
-# Separate from the instance, so replacing the runner keeps the address the
-# Crunchy Bridge firewall allows.
-resource "aws_eip" "batch" {
-  domain = "vpc"
-  tags   = { Name = local.batch_name }
+# Lets the IAM users in var.batch_launch_users launch the runner with its
+# role. It's the one permission batch_run.py needs that PowerUserAccess lacks.
+data "aws_iam_policy_document" "batch_launch" {
+  statement {
+    sid       = "PassTheRunnersRole"
+    actions   = ["iam:PassRole"]
+    resources = [aws_iam_role.batch.arn]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["ec2.amazonaws.com"]
+    }
+  }
 }
 
-resource "aws_eip_association" "batch" {
-  instance_id   = aws_instance.batch.id
-  allocation_id = aws_eip.batch.id
+resource "aws_iam_policy" "batch_launch" {
+  name        = "${local.batch_name}-launch"
+  description = "rocktalk/batch_run.py: launch the batch runner with its role (on top of PowerUserAccess)"
+  policy      = data.aws_iam_policy_document.batch_launch.json
+}
+
+resource "aws_iam_user_policy_attachment" "batch_launch" {
+  for_each   = toset(var.batch_launch_users)
+  user       = each.value
+  policy_arn = aws_iam_policy.batch_launch.arn
 }
