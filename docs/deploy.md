@@ -818,7 +818,7 @@ The API has two health endpoints, and neither needs a key:
 | Endpoint | What it checks | Used by |
 |---|---|---|
 | `/healthz` | That the process is up. It touches nothing else | Docker's health check, which `deploy.sh`'s `up --wait` and Caddy's start wait on. A database outage doesn't restart the container or fail a deploy |
-| `/readyz` | **postgres:** a new connection logs in as `rocktalk_api` and reads `api_key`, as every authenticated request does. **s3:** the instance role reads the tile archive's metadata (`HeadObject` on `TILES_KEY`) | Route 53. It answers 503 if either check fails, and the body names it: `{"ok": false, "checks": {"postgres": false, "s3": true}}` |
+| `/readyz` | **postgres:** a new connection logs in as `rocktalk_api` and runs the API key and login token lookups every authenticated request starts with (`READINESS_PROBES` in `rocktalk/api/auth.py`), with values that match nothing. So it also fails when the code needs a migration that hasn't been applied: on 2026-11-22 the key lookup joined `app_user` before migration 022 was live, and every API key got a 500 while a check that read only `api_key` passed. **s3:** the instance role reads the tile archive's metadata (`HeadObject` on `TILES_KEY`) | Route 53. It answers 503 if either check fails, and the body names it: `{"ok": false, "checks": {"postgres": false, "s3": true}}` |
 
 `/readyz` (`rocktalk/api/ready.py`) reuses its result for 10 s however many
 checkers ask, so Postgres and S3 see one probe every 10 s. Each check gets
