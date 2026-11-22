@@ -1,7 +1,7 @@
 # Deploying the API
 
 The bbox report API (`rocktalk/api`) is served at https://rocktalk.gtfscast.com
-from one EC2 instance (t4g.medium, Amazon Linux 2023, arm64) in us-east-1,
+from one EC2 instance (t4g.small, Amazon Linux 2023, arm64) in us-east-1,
 behind Caddy. Every data endpoint wants an API key in the `X-API-Key` header
 (see [API keys](#api-keys)). Only `/healthz`, the `/map` page and the `/docs`
 pages are open, and they serve no data.
@@ -41,20 +41,20 @@ The API reads the same `.env` as the scripts (`.env.example`), plus these:
 
 | Variable | Default | Notes |
 |---|---|---|
-| `DUCKDB_MEMORY_LIMIT` | 80% of RAM | Terraform sets `1GB` (`duckdb_memory_limit`) |
-| `REPORT_MAX_AREA_KM2` | `1000` | Largest bbox `/report?geometry=true` accepts. `0` turns the cap off |
+| `DUCKDB_MEMORY_LIMIT` | 80% of RAM | Terraform sets `512MB` (`duckdb_memory_limit`) |
+| `REPORT_MAX_AREA_KM2` | `1000` | Largest bbox `/report?geometry=true` accepts. `0` turns the cap off. Terraform sets `500` (`report_max_area_km2`) to fit the 2 GB box |
 | `REPORT_SUMMARY_MAX_AREA_KM2` | `250000` | Largest bbox `/report` accepts without geometry (counts and unit codes only). `0` turns the cap off |
 | `TILES_KEY` | `tiles/features.pmtiles` | The PMTiles archive in the bucket that `/tiles/features.pmtiles` serves |
 | `TILES_PATH` | (unset) | Serve a local archive instead, for development |
 | `FEATURES_BASE_URL` | `s3://$BUCKET_NAME` | Read the feature parquets from elsewhere, e.g. a local directory laid out like the bucket, for development |
 | `ENABLE_COVERAGE_ENDPOINT` | off | `GET /coverage` costs about a minute of Postgres time, and `rocktalk_api`'s 30 s statement timeout stops it anyway |
 | `SITE_ADDRESS` | (required by compose) | The API's domain name (`domain_name` in Terraform); Caddy gets its certificate |
-| `API_MEM_LIMIT` | `3g` | The container's memory cap. Over it, Docker kills the API and restarts it |
+| `API_MEM_LIMIT` | `1536m` | The container's memory cap. Over it, Docker kills the API and restarts it |
 
 On the box, `deploy.sh` rewrites `.env` on every deploy, so don't edit it
 there. To change a setting, set it in Terraform, apply, and deploy:
-`duckdb_memory_limit`, or anything else through `extra_api_env`, e.g.
-`extra_api_env = { REPORT_MAX_AREA_KM2 = "500" }`.
+`duckdb_memory_limit`, `report_max_area_km2`, or anything else through
+`extra_api_env`, e.g. `extra_api_env = { REPORT_SUMMARY_MAX_AREA_KM2 = "100000" }`.
 
 Locally, wrap any `.env` value that contains `$` in single quotes; Compose
 expands `$` in unquoted values.
@@ -172,6 +172,7 @@ the API turns it down, and keeps it in that browser.
   3. Run the workflow.
 
   The Elastic IP and DNS record stay. Caddy gets a new certificate.
+- **Resizing the box:** change `instance_type` and apply. Terraform stops the instance, changes its type and starts it again, so the API is down for a minute or two. The Elastic IP, disk and certificates stay, and Docker restarts the stack at boot. Then run the workflow, so `.env` picks up any settings the apply changed.
 - **Migrations:** run them from your own machine as the admin role, as before.
 - **Running the stack locally:** `docker compose up --build`, with `SITE_ADDRESS=:8080` in a local `.env`, builds the image from the repo.
 
@@ -275,7 +276,7 @@ Expected AWS spend, at us-east-1 on-demand prices:
 
 | Item | Per month |
 |---|---|
-| EC2, t4g.medium | $24.50 |
+| EC2, t4g.small | $12.26 |
 | Public IPv4 address (the Elastic IP) | $3.65 |
 | EBS, 30 GB gp3 | $2.40 |
 | S3, about 200 GB of downloads, parquets and tiles | about $4.50, plus requests |
@@ -283,7 +284,7 @@ Expected AWS spend, at us-east-1 on-demand prices:
 | Data out to the internet (map tiles, reports) | $0.09/GB beyond the 100 GB a month the whole account gets free |
 | S3 data out to a workstation (scripts reading the bucket; see [S3 egress](#s3-egress)) | $0.09/GB; capped at 25 GB, about $2.25, a day. 726 GB (about $65) on 2026-11-18/19, before the cap |
 | [Batch runner](#batch-runner), stopped while idle: 100 GB gp3 and an Elastic IP | $11.65, plus about $0.65 an hour while a job runs |
-| **Total** | **about $48**, plus runner hours and workstation egress |
+| **Total** | **about $36**, plus runner hours and workstation egress |
 
 Outside AWS, and not in the budget:
 
@@ -430,6 +431,55 @@ EXPLAIN ANALYZE and exits 1 above that. On 2026-11-19, with 28k units in
 1,169 ingested datasets and another heavy query running, p95 was 264 ms and
 the slowest search (`sand`, 6,000 matches) 381 ms. Broad terms grow with the
 corpus, so re-run it after big loads.
+
+### Interactive endpoints and memory, 2026-11-22 (#193)
+
+What sizes the box. The latencies were measured from a workstation against
+the live t4g.medium, over a warm connection; they include the 20 ms round
+trip. The script built its sample through the API: 25 searches, then 40
+units with features (one per dataset), each unit's extent, a click at the
+extent's centre with the map's zoom-12 tolerance, and a 6 × 6 km `/report`
+around it. Each request ran twice. "First" is the box's first read of that
+parquet; "repeat" comes from DuckDB's cache.
+
+| Endpoint | n | First p50 / p95 | Repeat p50 / p95 |
+|---|---|---|---|
+| `/features/at` with `dataset_id`, as the map sends it | 40 | 63 / 160 ms | 60 / 78 ms |
+| `/features/at`, every dataset at the point | 40 | 342 / 739 ms | 196 / 261 ms |
+| `/units/{id}/extent` | 40 | 168 / 341 ms | 49 / 77 ms |
+| `/report`, 6 × 6 km | 40 | 209 / 340 ms | 198 / 268 ms |
+| `/units` | 25 | 828 / 2,646 ms | 287 / 2,677 ms |
+
+`/units` is slow in Postgres, not on the box: `bench_unit_search.py` the same
+day gave p50 790 ms and p95 3.4 s (`sand` 3.0 s, `sand or gravel` 3.3 s,
+`alluvium` 2.5 s), against 264 ms on 2026-11-19. Broad terms have outgrown
+#11's 500 ms target (#201), and no choice of host changes that.
+
+CPU doesn't size the box: from 2026-11-19 to 11-21 it averaged 1%, and the
+CPU credit balance sat at its 576 maximum. A t4g.small has the same 2 vCPU,
+20% baseline and 24 credits an hour as a t4g.medium. Memory does. Peak RSS
+of the API process, run locally against S3 and Crunchy Bridge with
+`DUCKDB_MEMORY_LIMIT=512MB`:
+
+| After | Peak RSS |
+|---|---|
+| Startup | 224 MB |
+| The first click | 568 MB |
+| The interactive requests above (20 units) | 759 MB |
+| `/report` over Massachusetts, counts only (34 KB) | 942 MB |
+| `/report?geometry=true` over Boston: 97, 219 and 456 km² (6, 10 and 56 MB) | 571, 690 and 858 MB |
+| `/report?geometry=true` over Boston, 975 km² (90 MB, 11,109 features) | 1,248 MB |
+
+So a 2 GB t4g.small holds the API under a 1536m container cap, with
+`report_max_area_km2` at 500. (The 1.6 GB peak in the first table was the
+whole Docker container's usage, not the process's RSS, so the two aren't
+directly comparable.)
+
+Cold start, for the Lambda option: importing the app takes 0.4 s, and DuckDB
+with spatial 0.1 s. Spawned locally, uvicorn answered `/healthz` after 1.8 s.
+The first click then took another 4.0 s over the home link (the first
+Postgres TLS connection alone is 0.4 to 0.7 s), and the second took 0.5 s.
+A real Lambda cold start needs the VPC set up first (#196).
 
 The image is 496 MB compressed. It carries every pipeline dependency (the
 venv is 1 GB); an `api` dependency group would slim it down and speed up the
