@@ -230,6 +230,7 @@ aren't in the spec.
 | `GET /api/coverage` | Unit-code join coverage per dataset. Served only with `ENABLE_COVERAGE_ENDPOINT=1` |
 | `GET /map` | MapLibre page: draw a box, see the report |
 | `GET /tiles/features.pmtiles` | The map's vector tiles, answered as HTTP range requests (built by `build_tiles.py`). At the root, not under `/api` |
+| `POST /api/session/tiles` | Where the tiles need a login, the signed CloudFront cookies that tile requests need (docs/deploy.md, "Tiles behind a login"); otherwise 204 |
 | `GET /api/healthz`, `/api/readyz` | Liveness (the process is up), and readiness (Postgres and S3 answer; 503 if not). Both also answer at the root; Route 53 watches `/readyz` and emails when it fails |
 | `GET /api/docs`, `/api/redoc`, `/api/openapi.json` | The OpenAPI spec |
 
