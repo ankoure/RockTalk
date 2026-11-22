@@ -42,3 +42,16 @@ services:
 volumes:
   caddy_data:
   caddy_config:
+
+# A fixed subnet that clashes with nothing the box has to reach. Docker's
+# default pool gave this network 172.18.0.0/16, which overlaps the Crunchy
+# Bridge network peered with the VPC (172.18.0.0/20), so the host routed the
+# database's private address (the i.<cluster> host) into the Docker bridge
+# instead of over the peering (#196). Keep it clear of 172.18.0.0/20, the VPC
+# (172.31.0.0/16) and the other peered network (172.26.0.0/16). Changing it
+# makes `docker compose up` recreate the network and both containers.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.89.0.0/24

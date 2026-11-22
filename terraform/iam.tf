@@ -1,4 +1,4 @@
-# --- Instance role: SSM sessions/commands, parquets, ECR pulls, .env ------ #
+# --- Instance role: SSM sessions/commands, parquets + tiles, ECR pulls, .env #
 
 data "aws_iam_policy_document" "ec2_assume" {
   statement {
@@ -22,11 +22,15 @@ resource "aws_iam_role_policy_attachment" "instance_ssm" {
 
 data "aws_iam_policy_document" "instance" {
   statement {
-    sid     = "ReadFeatureParquets"
+    sid     = "ReadFeatureParquetsAndTiles"
     actions = ["s3:GetObject"]
-    # Not tiles/: CloudFront serves the map's tiles from the bucket itself
-    # (cdn.tf), so the API's /tiles route reads nothing in production.
-    resources = ["arn:aws:s3:::${var.data_bucket}/features/*"]
+    # tiles/: the map's PMTiles archives. CloudFront serves them to the map
+    # (cdn.tf, #183), but /readyz reads the archive's metadata as its S3 check
+    # (api/ready.py, #194), and the API's /tiles routes read them in development.
+    resources = [
+      "arn:aws:s3:::${var.data_bucket}/features/*",
+      "arn:aws:s3:::${var.data_bucket}/tiles/*",
+    ]
   }
   statement {
     sid       = "EcrSignIn"
@@ -104,7 +108,7 @@ data "aws_iam_policy_document" "github_assume" {
 
 resource "aws_iam_role" "deploy" {
   name                 = "${var.name}-deploy"
-  description          = "deploy-api.yml in ${var.github_repository}: push to ECR, restart the box over SSM"
+  description          = "deploy-api.yml in ${var.github_repository}: push to ECR, restart the box over SSM, update the report worker"
   assume_role_policy   = data.aws_iam_policy_document.github_assume.json
   max_session_duration = 3600
 }
@@ -126,7 +130,14 @@ data "aws_iam_policy_document" "deploy" {
       "ecr:PutImage",
       "ecr:UploadLayerPart",
     ]
-    resources = [aws_ecr_repository.api.arn]
+    resources = [aws_ecr_repository.api.arn, aws_ecr_repository.worker.arn]
+  }
+  statement {
+    # The report worker (report_worker.tf): point it at the image just pushed.
+    # By ARN, so this can be applied before the function exists.
+    sid       = "UpdateTheReportWorker"
+    actions   = ["lambda:UpdateFunctionCode", "lambda:GetFunction", "lambda:GetFunctionConfiguration"]
+    resources = [local.worker_function_arn]
   }
   statement {
     sid       = "FindTheBox"

@@ -4,25 +4,32 @@ The bbox report API (`rocktalk/api`) is served at https://rocktalk.gtfscast.com
 through CloudFront (see [CloudFront](#cloudfront)). CloudFront serves the
 map's tiles from the S3 bucket, and forwards everything else to one EC2
 instance (t4g.medium, Amazon Linux 2023, arm64) in us-east-1, behind Caddy.
-Every data endpoint wants an API key in the `X-API-Key` header (see
-[API keys](#api-keys)). Only `/healthz`, the `/map` page, the `/docs` pages
-and the tiles are open. The tiles hold each polygon's unit code,
-classification, GeoMaterial key and age; the attributes and descriptions stay
-behind the key.
+Every data endpoint wants either a login token (`Authorization: Bearer`, see
+[Login](#login)) or an API key in the `X-API-Key` header (see
+[API keys](#api-keys)). Only `/healthz`, `/readyz`, the `/map` page, the
+`/api/docs` pages and the tiles are open. The tiles hold each polygon's unit
+code, classification, GeoMaterial key and age; the attributes and
+descriptions stay behind the login. The API is under `/api` (#191); the old
+paths without it still answer, outside the spec, while clients move over.
 
 | Piece | Where |
 |---|---|
 | AWS resources: the CloudFront distribution and its certificate, the instance, its Elastic IP and security group, the DNS records, the ECR repository, the instance and deploy roles, and the box's settings | `terraform/`, with local state |
 | CDN | `terraform/cdn.tf`: a CloudFront distribution for rocktalk.gtfscast.com. `/tiles/*` comes from the bucket, cached; everything else goes to the box at origin.rocktalk.gtfscast.com, uncached (see [CloudFront](#cloudfront)) |
 | Build and deploy | `.github/workflows/deploy-api.yml`. On a push to `main`, it builds the arm64 image, pushes it to ECR and runs `deploy/deploy.sh` on the box over SSM |
-| Postgres | Crunchy Bridge, AWS us-east-1. The API connects as the read-only `rocktalk_api` role (`deploy/api_role.sql`); Terraform generates its password |
+| Postgres | Crunchy Bridge, AWS us-east-1, peered with the default VPC (see [Database network](#database-network)). The API connects as the read-only `rocktalk_api` role (`deploy/api_role.sql`); Terraform generates its password |
+| Login | `terraform/auth.tf`: an Amazon Cognito user pool with its managed login pages and one app client. The API checks the pool's tokens (see [Login](#login)) |
 | Feature parquets | The S3 bucket, us-east-1. The API reads it with the instance's IAM role |
-| Map tiles | `tiles/features.pmtiles` in the same bucket, built by `rocktalk/build_tiles.py` and served by CloudFront (see [Map tiles](#map-tiles)) |
-| Batch runner | `terraform/batch_runner.tf`: an instance in us-east-1, stopped while idle, for corpus-wide pipeline passes; `rocktalk/batch_run.py` runs jobs on it (see [Batch runner](#batch-runner)) |
+| Data releases | What the API serves: a `release_<id>` schema, parquet copies under `features/published/`, and `tiles/<id>/features.pmtiles`, made by `rocktalk/publish_release.py` on the batch runner (see [Data releases](#data-releases)) |
+| Map tiles | Each release's own archive, built by `rocktalk/build_tiles.py` and served by CloudFront (see [Map tiles](#map-tiles)) |
+| Batch runner | `terraform/batch_runner.tf`: a launch template for an instance in us-east-1, launched for corpus-wide pipeline passes and terminated once idle; `rocktalk/batch_run.py` runs jobs on it (see [Batch runner](#batch-runner)) |
+| Uptime alerts | `terraform/monitoring.tf`: a Route 53 health check on `/readyz` and an alarm that emails through SNS when it fails (see [Monitoring](#monitoring)) |
 | Cost alerts | `terraform/cost_monitoring.tf`: a monthly budget and anomaly detection on spend tagged `project=rocktalk`, emailed through SNS; `rocktalk/cost_report.py` to look (see [Costs](#costs)) |
+| Report worker | `terraform/report_worker.tf`: a Lambda function, fed by an SQS queue, that runs report jobs too big to answer inline (#186). It reaches Postgres over the Crunchy Bridge VPC peering (see [Report worker](#report-worker)) |
 
-The box, Postgres and the bucket are all in us-east-1, so the API's reads
-cost nothing in data transfer and never cross the internet. Scripts on a
+The box, Postgres and the bucket are all in us-east-1. The API's bucket
+reads cost nothing in data transfer, and it reaches Postgres over a VPC
+peering, not the internet (see [Database network](#database-network)). Scripts on a
 workstation are another matter: everything they read from the bucket is
 internet egress (see [S3 egress](#s3-egress)). There's no SSH: shell access
 is through SSM sessions.
@@ -32,10 +39,11 @@ is through SSM sessions.
 1. The workflow builds the `linux/arm64` image under QEMU and pushes `rocktalk-api:<short sha>` and `:latest` to ECR. It assumes the deploy role through GitHub's OIDC provider, and the role trusts only workflows on `main`. The match is on this repo's OIDC subject, which is in GitHub's immutable form: `repo:ankoure@50218177/RockTalk@771699367`, with owner and repo IDs, not `repo:ankoure/RockTalk`. Terraform has it as `github_oidc_subject_prefix`.
 2. It finds the running instance tagged `Application=rocktalk-api`. Over SSM RunCommand, it sends `compose.yaml`, `deploy/Caddyfile` and `deploy/deploy.sh` from the same commit to `/opt/rocktalk`.
 3. `deploy.sh` runs as root on the box:
-   - It writes `/opt/rocktalk/.env` from Parameter Store: `/rocktalk-api/settings`, `/rocktalk-api/connection-string` and `/rocktalk-api/origin-verify`. A missing parameter stops the deploy.
+   - It writes `/opt/rocktalk/.env` from Parameter Store: `/rocktalk-api/settings`, `/rocktalk-api/connection-string` and `/rocktalk-api/origin-verify`, plus `/rocktalk-api/tiles-signing-key` when the tiles need a login ([Tiles behind a login](#tiles-behind-a-login)). A missing parameter stops the deploy.
    - It pulls the image. The ECR credential helper signs in with the instance role, so there's no `docker login`.
    - It runs `docker compose up --wait` and fails unless the API's health check passes.
    - It deletes older API images.
+4. Once the repo variable `REPORT_WORKER_FUNCTION` is set, a second job builds the [report worker](#report-worker)'s image (`Dockerfile.worker`), pushes it to its own repository and points the Lambda function at it.
 
 Each deploy replaces the API container and restarts Caddy, so expect about
 15 s of downtime.
@@ -46,11 +54,19 @@ The API reads the same `.env` as the scripts (`.env.example`), plus these:
 
 | Variable | Default | Notes |
 |---|---|---|
+| `AUTH_ISSUER` | (unset) | The Cognito user pool's issuer URL, which Terraform sets (`auth.tf`). Unset: the API refuses login tokens and takes only API keys |
+| `AUTH_AUDIENCE` | (unset) | The app client id(s) a login token must be for, comma-separated. Terraform sets the `rocktalk-web` client's |
 | `DUCKDB_MEMORY_LIMIT` | 80% of RAM | Terraform sets `1GB` (`duckdb_memory_limit`) |
 | `REPORT_MAX_AREA_KM2` | `1000` | Largest bbox `/report?geometry=true` accepts. `0` turns the cap off |
 | `REPORT_SUMMARY_MAX_AREA_KM2` | `250000` | Largest bbox `/report` accepts without geometry (counts and unit codes only). `0` turns the cap off |
-| `TILES_KEY` | `tiles/features.pmtiles` | The PMTiles archive in the bucket that the API's `/tiles/features.pmtiles` serves. Only for development: in production CloudFront serves `/tiles/*` |
+| `DATA_RELEASE` | (unset) | Which [data release](#data-releases) to serve. Unset serves the current one; `live` serves the pipeline's own tables, to look at unpublished work in development; a release id serves that release |
+| `RELEASE_TTL_S` | `30` | How long the API keeps its answer to "which release is current". A switch reaches every request within this many seconds |
+| `TILES_KEY` | `tiles/features.pmtiles` | The archive of the pipeline's own tables, which `GET /api/release` points the map at while no release is current, and the API's `/tiles/features.pmtiles` serves in development. In production CloudFront serves `/tiles/*` |
 | `TILES_PATH` | (unset) | Serve a local archive instead, for development |
+| `TILES_KEY_PAIR_ID` | (unset) | The CloudFront public key's ID. With `TILES_SIGNING_KEY` and `TILES_COOKIE_RESOURCE`, `POST /session/tiles` signs cookies for the tiles ([Tiles behind a login](#tiles-behind-a-login)). Terraform sets all three when `tiles_require_login` is on. Setting only some of them stops the API at startup |
+| `TILES_SIGNING_KEY` | (unset) | The key's RSA private key, as base64 of the PEM |
+| `TILES_COOKIE_RESOURCE` | (unset) | The URLs the cookies open: `https://<domain_name>/tiles/*` |
+| `TILES_COOKIE_TTL_S` | `43200` | How long the cookies last: 12 hours |
 | `FEATURES_BASE_URL` | `s3://$BUCKET_NAME` | Read the feature parquets from elsewhere, e.g. a local directory laid out like the bucket, for development |
 | `ENABLE_COVERAGE_ENDPOINT` | off | `GET /coverage` costs about a minute of Postgres time, and `rocktalk_api`'s 30 s statement timeout stops it anyway |
 | `SITE_ADDRESS` | (required by compose) | The box's own name, origin.rocktalk.gtfscast.com (`origin.<domain_name>` in Terraform); Caddy gets its certificate for it. `:8080` for a local stack |
@@ -74,13 +90,15 @@ Terraform creates IAM roles, which PowerUserAccess can't.
 
 ```sh
 aws login --profile admin
-cp terraform/terraform.tfvars.example terraform/terraform.tfvars   # fill in data_bucket, db_host from .env, and cost_alert_email
+cp terraform/terraform.tfvars.example terraform/terraform.tfvars   # fill in data_bucket, db_host (the i. host), and cost_alert_email
 terraform -chdir=terraform init
 terraform -chdir=terraform apply
 ```
 
-AWS then emails `cost_alert_email` to confirm its subscription to the cost
-alerts. Click the link, or no alert is delivered (see [Costs](#costs)).
+AWS then emails `cost_alert_email` twice, to confirm its subscriptions to the
+cost alerts and to the uptime alerts (or `ops_alert_email`, if set, for the
+second). Click both links, or no alert is delivered (see [Monitoring](#monitoring)
+and [Costs](#costs)).
 
 The new box runs its first-boot setup (`terraform/user_data.sh`): Docker, the
 compose plugin, the ECR credential helper and 2 GiB of swap. It takes a few
@@ -113,15 +131,19 @@ ALTER ROLE rocktalk_api PASSWORD :'pw';
 SQL
 ```
 
-The role is read-only (`default_transaction_read_only`, SELECT grants only).
-It cancels any query that runs past 30 s, and it can read tables that later
-migrations create, whether `postgres` or `rocktalk_pipeline` runs them.
+The role is read-only (`default_transaction_read_only`, SELECT grants), with
+one exception: it may insert a new user's `app_user` row (migration 022),
+in a transaction it opens as READ WRITE for that. It cancels any query that
+runs past 30 s, and it can read tables that later migrations create,
+whether `postgres` or `rocktalk_pipeline` runs them.
 The password goes to psql as a variable and is never printed.
 
 **`rocktalk_pipeline`**, for the scripts, batch runner jobs and agent
 sessions. It owns the `rocktalk` schema and everything in it, so it reads,
-writes and runs migrations there. It isn't a superuser: it can't create roles
-or extensions, change server settings, or alter anything outside `rocktalk`.
+writes and runs migrations there. It may also create schemas: each
+[data release](#data-releases) is a schema of its own. It isn't a superuser:
+it can't create roles or extensions, change server settings, or alter
+anything outside the schemas it owns.
 `/rocktalk-batch/connection-string` holds its connection string, and
 `rocktalk/pull_env.py` copies it into the shared `.env`.
 
@@ -138,12 +160,16 @@ password is the same two steps. The SQL is safe to re-run. Each table's
 change of owner takes a brief exclusive lock, so run it while no job is
 writing.
 
-Apply `rocktalk/migrations/016_api_key.sql` too if the database predates it;
-fresh databases get the `api_key` table from `schema.sql`.
+If the database predates them, apply `rocktalk/migrations/016_api_key.sql`
+and `022_app_user.sql` too. Fresh databases get `api_key` and `app_user`
+from `schema.sql`.
 
-If the Crunchy Bridge cluster only accepts listed IPs, add the box's address
-(`terraform -chdir=terraform output -raw public_ip`, as a /32) to its
-firewall rules.
+The Crunchy Bridge firewall has to let the box in. With `db_host` set to the
+internal `i.` host, the box connects over the peering from its private
+address, which the firewall's `172.31.0.0/16` entry covers. With the public
+`p.` host, add the box's Elastic IP instead
+(`terraform -chdir=terraform output -raw public_ip`, as a /32). See
+[Database network](#database-network).
 
 ### 3. GitHub and the first deploy
 
@@ -157,8 +183,8 @@ Caddy gets its certificate for origin.rocktalk.gtfscast.com within a minute
 of starting. Then:
 
 ```sh
-curl https://rocktalk.gtfscast.com/healthz
-curl -H "X-API-Key: $KEY" 'https://rocktalk.gtfscast.com/report?minx=-111.95&miny=33.40&maxx=-111.85&maxy=33.49'
+curl https://rocktalk.gtfscast.com/api/healthz
+curl -H "X-API-Key: $KEY" 'https://rocktalk.gtfscast.com/api/report?minx=-111.95&miny=33.40&maxx=-111.85&maxy=33.49'
 curl -s -o /dev/null -w '%{http_code}\n' https://origin.rocktalk.gtfscast.com/healthz   # 403: not through CloudFront
 ```
 
@@ -187,22 +213,111 @@ the API turns it down, and keeps it in that browser.
 
   The Elastic IP and DNS records stay. Caddy gets a new certificate.
 - **Rotating the origin secret** (`X-Origin-Verify`): run `terraform -chdir=terraform apply -replace=random_password.origin_verify`, then deploy. CloudFront sends the new value as soon as the apply finishes, so the site answers 403 until the deploy has restarted Caddy.
-- **Migrations:** run them from your own machine as the admin role, as before.
+- **Migrations:** run them from your own machine as the admin role, as before. The API reads the current [data release](#data-releases), not the tables a migration changes, so it keeps answering while one runs. A migration that changes what the API reads reaches it with the next release.
+- **Publishing the pipeline's work:** the API serves a [data release](#data-releases). New ingests, extractions and harmonize runs show up only after `publish_release.py publish`.
 - **Running the stack locally:** `docker compose up --build`, with `SITE_ADDRESS=:8080` in a local `.env`, builds the image from the repo.
+
+## Database network
+
+Crunchy Bridge's network for the cluster is peered with the default VPC, where
+the API box and the batch runner run. Clients inside the VPC reach Postgres
+over the peering, by a private address. Clients outside it, like a
+workstation, go over the internet through the Crunchy Bridge firewall.
+
+| | |
+|---|---|
+| Peering | `pcx-098af527123f52318`, Name tag `CrunchyBridge`, active. Crunchy Bridge's dashboard lists it under Team Settings → Networks |
+| Crunchy's side | VPC `vpc-0830f3d0cb2dbacc7`, 172.18.0.0/20, in Crunchy Data's AWS account (454431949291) |
+| Our side | The default VPC `vpc-0d474a04a17e62760`, 172.31.0.0/16. It accepted the peering |
+| Routes | 172.18.0.0/20 → the peering in both of the VPC's route tables: the main one, `rtb-0d83bae648edd7cd0`, which the default subnets (and so the box and the runner) use; and `rtb-02064b41163e59483` (`RDS-Pvt-rt`), for the six private `RDS-Pvt-subnet-*` subnets, which have no internet route |
+| DNS option | Off on our side (`AllowDnsResolutionFromRemoteVpc`). Not needed: public DNS already resolves the internal host to its private address |
+
+Both were made by hand, before Terraform. `terraform/db_network.tf` doesn't
+own them, because the VPC and its route tables are shared with other
+projects, and a `terraform destroy` here mustn't remove them. Instead, two
+`check` blocks read them, and every plan and apply warns if the peering stops
+being active or the box's subnet loses its route to it.
+
+**Hostnames.** The cluster has two:
+
+| Host | Resolves to | Use from |
+|---|---|---|
+| `i.<cluster>.db.postgresbridge.com` (internal) | 172.18.0.4 | The VPC: the API box (`db_host` in Terraform) and the batch runner, once each has moved (see Status below). Postgres sees the client's private 172.31.x address |
+| `p.<cluster>.db.postgresbridge.com` (public) | A public 52.73.x address | Anywhere else: workstations, and the `CONNECTION_STRING` in `.env`. Postgres sees the client's public address |
+
+**Firewall.** The Crunchy Bridge firewall applies to peered traffic too. On
+2026-11-22 it allowed:
+- **`172.31.0.0/16`:** the whole default VPC. That includes gtfs-rt-rater and rail-archiver-poller, which share the VPC. Narrowing it means listing every RockTalk client: the box (`172.31.34.7`), the runner's subnet (after #195 each launch gets a new address), and the subnets of any VPC-attached Lambda (#186, #193).
+- **The two Elastic IPs:** 34.196.161.51 (the box) and 54.87.154.3 (the runner), for connections by the `p.` host. Remove each one once its client has moved to the `i.` host.
+- **Residential /32s, for workstations:** these stay, since a workstation isn't in the VPC.
+- **Three broad entries nobody has identified yet:** `3.239.230.0/24` (AWS), `35.223.83.0/24` (Google Cloud) and `172.26.9.0/24`, which falls in the second peering's range (below).
+
+**TLS.** The connection strings have no `sslmode`, so libpq's default,
+`prefer`, applies: the connection is encrypted, but the server's certificate
+isn't verified. That holds over the peering too. Before setting
+`sslmode=verify-full`, check that the certificate names the `i.` host.
+
+**Docker on the box.** Docker's default address pool hands out /16s from
+172.17.0.0 up. Unpinned, the compose network got 172.18.0.0/16, which
+overlaps Crunchy's 172.18.0.0/20. The host then routed the database's
+address into the Docker bridge, and connections by the `i.` host failed with
+"No route to host". `compose.yaml` pins the network to 10.89.0.0/24 (#197).
+Pin any other Docker network on the box clear of 172.18.0.0/20 and the
+VPC's 172.31.0.0/16 the same way. To check, run this on the box:
+`ip route get 172.18.0.4` must name `ens5`, not a `br-…` interface.
+
+**Status, 2026-11-22.**
+- **The API box** still connects by the `p.` host, from its Elastic IP. To move it, once #197 has deployed:
+  1. On the box, check that `ip route get 172.18.0.4` goes out `ens5`.
+  2. In the main checkout's `terraform/terraform.tfvars`, set `db_host` to the `i.` host. Then run `terraform apply`, which rewrites `/rocktalk-api/connection-string`.
+  3. Reload the box's `.env`: send `cd /opt/rocktalk && bash deploy/deploy.sh us-east-1 /rocktalk-api "$(sed -n 's/^API_IMAGE=//p' .env)"` over SSM RunCommand. It takes about 40 s.
+  4. As the admin role, check that `rocktalk_api` arrives from 172.31.34.7: `SELECT usename, client_addr FROM pg_stat_activity WHERE usename = 'rocktalk_api'`.
+  5. After a day without trouble, remove 34.196.161.51 from the Crunchy Bridge firewall.
+- **The batch runner** has no Docker, and the peering works from it as it is: a test job on 2026-11-22 connected by the `i.` host as client 172.31.42.13. It still connects by the `p.` host, from its Elastic IP. PR #200 (#195) moves it onto the peering and drops the Elastic IP:
+  - `/rocktalk-batch/settings` gets `DB_HOST`, which is `db_host` with `p.` turned into `i.`, so it needs nothing more when `db_host` switches.
+  - `run-job.sh` puts `DB_HOST` into each job's connection string.
+  - `/rocktalk-batch/connection-string` stays on the `p.` host, because `rocktalk/pull_env.py` copies it to workstations.
+  - 54.87.154.3 comes off the Crunchy Bridge firewall once #200 is applied, as step 5 of its rollout.
+
+**Cost.** The peering itself is free. Traffic over it is free within one
+Availability Zone and costs $0.01/GB each way between zones. The box is in
+us-east-1a, and Crunchy's zone isn't shown. The database traffic is small,
+so the savings come from what the peering lets go: the runner's Elastic IP
+($3.65 a month, #195). It also lets a Lambda reach Postgres from inside the
+VPC (#186) without a NAT for a fixed, allowlisted address.
+
+**The second peering.** The main route table also routes 172.26.0.0/16 to
+`pcx-0403798d667e8687e`. Its requester is VPC `vpc-0f4b6d999de563394` in AWS
+account 744404320565, which isn't one of ours. It has no Name tag, and our
+side lets that VPC resolve our instances' public DNS names to private
+addresses. CloudTrail's 90 days show no events for
+it, so it is older than that. RockTalk doesn't use it. Its owner isn't known
+yet.
 
 ## Map tiles
 
 The map draws geology from one PMTiles archive, not from the API's JSON
 (#101). `rocktalk/build_tiles.py` builds it from every ingested dataset's
-parquet and map units, with tippecanoe. `--upload` puts it at
+parquet and map units, with tippecanoe. It needs tippecanoe, a few CPU cores
+and tens of GB of scratch disk, so it runs on the batch runner or a
+workstation, never on the box. Runtime and size are in `docs/next_steps.md`.
+
+Each [data release](#data-releases) has its own archive,
+`tiles/<release>/features.pmtiles`, built from the release's own tables and
+parquets (`build_tiles.py --schema release_<id>`). `publish_release.py`
+builds and uploads it, and `GET /api/release` points the map at the current
+release's as `tiles_url`. So a rebuild never replaces the archive an open
+map is reading.
+
+`build_tiles.py --upload` on its own still writes
 `s3://$BUCKET_NAME/tiles/features.pmtiles`, then invalidates CloudFront's
-cached copy. Build it on the [batch runner](#batch-runner) or a workstation:
-it needs tippecanoe, a few CPU cores and tens of GB of scratch disk. Don't
-build it on the box. Runtime and size are in `docs/next_steps.md`.
+cached copy. The map reads that archive only while no release is current
+(`TILES_KEY`). To look at a build without publishing it, write it locally
+and point `TILES_PATH` at it.
 
 ```sh
-uv run python rocktalk/batch_run.py submit --name tiles -- python rocktalk/build_tiles.py --upload
-uv run python rocktalk/build_tiles.py --upload     # on a workstation
+uv run python rocktalk/build_tiles.py --bbox -73.6,41.2,-69.9,42.9 --out ma.pmtiles
+TILES_PATH=ma.pmtiles uv run uvicorn rocktalk.api.main:app
 ```
 
 The parquets come through the shared S3 cache (see [S3 egress](#s3-egress)),
@@ -210,16 +325,16 @@ so a rebuild downloads only the datasets whose parquet changed, and none that
 `ingest_features.py` wrote from the same machine.
 
 How the map gets the tiles:
-- **From CloudFront, without a key.** The map reads `/tiles/features.pmtiles` on its own origin with HTTP range requests. CloudFront's `/tiles/*` behavior reads the bucket through origin access control, and the bucket policy lets only this distribution read `tiles/*` (`terraform/cdn.tf`). The bucket stays private. CloudFront answers range requests from its cached copy, so a repeat request shows `X-Cache: Hit from cloudfront`.
+- **From CloudFront, without credentials.** The map asks `GET /api/release` for the current release's `tiles_url`, `/tiles/<release>/features.pmtiles`, and reads it on its own origin with HTTP range requests. A path under `/tiles/` is the bucket key of the same name. CloudFront's `/tiles/*` behavior reads the bucket through origin access control, and the bucket policy lets only this distribution read `tiles/*` (`terraform/cdn.tf`). The bucket stays private. CloudFront answers range requests from its cached copy, so a repeat request shows `X-Cache: Hit from cloudfront`.
 - **No compression.** The cache policy, `Managed-CachingOptimizedForUncompressedObjects`, caches without compressing: the archive's tiles are gzipped already, and re-encoding a byte range would break it.
-- **How long it's cached.** The archive is uploaded with `Cache-Control: public, max-age=300, s-maxage=86400` (`CACHE_CONTROL` in `rocktalk/api/tiles.py`). CloudFront keeps it a day, browsers five minutes.
-- **After a rebuild.** `--upload` invalidates `/tiles/features.pmtiles` in the distribution that `TILES_DISTRIBUTION_ID` names. The batch runner's settings have it (`/rocktalk-batch/settings`), and `uv run python rocktalk/pull_env.py pull` copies it to a workstation. The edge drops the old copy within a few minutes, and browsers check again after five. The first 1,000 invalidation paths a month are free, and each upload uses one. Without `TILES_DISTRIBUTION_ID`, `build_tiles.py` warns, and CloudFront keeps serving the old archive for up to a day. If the invalidation fails, it prints the `aws cloudfront create-invalidation` command and exits 1.
-- **A map left open across a rebuild.** The new archive has a new ETag. The map's pmtiles client notices and starts over, rather than mixing old and new tiles.
-- **Before any build is uploaded,** the bucket answers 403, not 404 (CloudFront may read `tiles/*` but not list it). The map says the tiles haven't been built.
+- **How long it's cached.** Archives are uploaded with `Cache-Control: public, max-age=300, s-maxage=86400` (`CACHE_CONTROL` in `rocktalk/api/tiles.py`), by `build_tiles.py` and by `publish_release.py --tiles-from`. CloudFront keeps one a day, browsers five minutes.
+- **After a release is published or switched.** The new release's archive has a new path, so nothing needs invalidating. A map that's open keeps reading the release it started with, until it's reloaded. `publish_release.py prune` deletes old releases' archives; a map still open on one of those then fails, and a reload fixes it.
+- **After `build_tiles.py --upload`.** It overwrites `tiles/features.pmtiles`, so it invalidates that path in the distribution that `TILES_DISTRIBUTION_ID` names. The batch runner's settings have it (`/rocktalk-batch/settings`), and `uv run python rocktalk/pull_env.py pull` copies it to a workstation. The edge drops the old copy within a few minutes, and browsers check again after five. The first 1,000 invalidation paths a month are free, and each upload uses one. Without `TILES_DISTRIBUTION_ID`, `build_tiles.py` warns, and CloudFront keeps serving the old archive for up to a day. If the invalidation fails, it prints the `aws cloudfront create-invalidation` command and exits 1. The pmtiles client notices the new ETag and starts over, rather than mixing old and new tiles.
+- **Before an archive is uploaded,** the bucket answers 403, not 404 (CloudFront may read `tiles/*` but not list it). The map says the tiles haven't been built.
 
-The API's own `GET /tiles/features.pmtiles` is for development:
-- It answers the same range requests from a local archive (`TILES_PATH`) or from the bucket, and wants no key either.
-- In production CloudFront never sends it a tiles request, so the instance role no longer reads `tiles/*` (`terraform/iam.tf`).
+The API's own `GET /tiles/<release>/features.pmtiles` and `/tiles/features.pmtiles` are for development:
+- They answer the same paths and range requests from a local archive (`TILES_PATH`) or from the bucket, and want no credentials either.
+- In production CloudFront never sends them a tiles request. The instance role still reads `tiles/*`, because `/readyz` checks S3 by reading the archive's metadata (`terraform/iam.tf`).
 - Caddy doesn't compress `/tiles/*`, for the same reason as above.
 
 ## CloudFront
@@ -269,24 +384,387 @@ transfer past 1 TB a month costs $0.085/GB. The $5 anomaly alert (see
 [Costs](#costs)) catches a sustained pull within about a day. The plan's
 included WAF rules could also rate-limit it (#189).
 
+## Login
+
+Users log in through Amazon Cognito (#188). `terraform/auth.tf` makes three things:
+- the user pool `rocktalk-users`;
+- its managed login pages, at `https://<auth_domain_prefix>.auth.us-east-1.amazoncognito.com`;
+- one public app client, `rocktalk-web`.
+
+The pages handle sign-up with email verification, login, password reset and,
+once it's set up, Google sign-in. RockTalk never sees or stores a password.
+
+The client logs in with the OAuth authorization code flow and PKCE, so it
+has no secret. Its access tokens are JWTs that last an hour. The API
+(`rocktalk/api/auth.py`) checks each one:
+- the signature, against the pool's published signing keys, cached for an hour and refetched when the pool rotates them;
+- the issuer;
+- the app client;
+- the expiry.
+
+It refuses ID tokens.
+
+Terraform gives the API `AUTH_ISSUER` and `AUTH_AUDIENCE`. Without
+`AUTH_ISSUER`, the API answers tokens with a 401 and takes only API keys.
+
+A user's first request with a token creates their `app_user` row. The row is
+keyed by the token's issuer and subject, and the email comes from the pool's
+userinfo endpoint. `GET /api/me` says who a token or key belongs to.
+
+**Why Cognito.** At 0–10,000 monthly active users, Cognito, Clerk, Auth0 and
+WorkOS all cost nothing. All four have hosted login pages, Google sign-in,
+and JWTs with a JWKS endpoint. Cognito won because it's already in this AWS
+account and in the Terraform this repo runs. That means no other vendor
+account, contract or bill, and the existing `project=rocktalk` cost alerts
+cover it.
+
+Past 10,000 MAU, the Essentials tier costs $0.015 per MAU. Lite costs
+$0.0055 but has only the classic hosted UI, and the tier can be changed in
+place.
+
+The lock-in is that Cognito can't export password hashes, so leaving it
+means a password reset for everyone who doesn't sign in with Google. The API
+side is plain OIDC: another provider is two settings. Revisit WorkOS if #181
+settles on organizations with SSO.
+
+### Setting it up
+
+1. Apply Terraform. It creates the pool, its client, login domain and
+   branding, and adds `AUTH_ISSUER` and `AUTH_AUDIENCE` to
+   `/rocktalk-api/settings`. If the domain prefix is taken, set
+   `auth_domain_prefix` in `terraform.tfvars`.
+   ```sh
+   terraform -chdir=terraform apply
+   ```
+2. Apply the migration as `rocktalk_pipeline` **before** deploying code that
+   needs it. The API's key check joins `app_user`.
+   ```sh
+   psql "$CONNECTION_STRING" -v ON_ERROR_STOP=1 -f rocktalk/migrations/022_app_user.sql
+   ```
+3. Deploy. The box picks up the new settings and starts accepting tokens.
+4. For Google sign-in:
+   1. Create an OAuth client in Google Cloud: APIs & Services → Credentials → OAuth client ID → Web application.
+   2. Under authorized JavaScript origins, add `https://<auth_domain_prefix>.auth.us-east-1.amazoncognito.com`.
+   3. Under authorized redirect URIs, add the `google_redirect_uri` output.
+   4. Put the client's id and secret in `terraform.tfvars` as `google_client_id` and `google_client_secret`.
+   5. Apply again. The login page then offers Google.
+
+### Logging in from a terminal
+
+Until the web app exists (#191), use `rocktalk/login.py`. It opens the login
+page, catches the redirect on `http://localhost:8765/callback`, and prints an
+access token:
+
+```sh
+export AUTH_ISSUER="$(terraform -chdir=terraform output -raw auth_issuer)"
+export AUTH_CLIENT_ID="$(terraform -chdir=terraform output -raw auth_client_id)"
+TOKEN=$(uv run python rocktalk/login.py)
+curl -H "Authorization: Bearer $TOKEN" https://rocktalk.gtfscast.com/api/me
+```
+
+The web app's callback URL goes in `auth_callback_urls`, beside the
+localhost one.
+
+### Known gaps
+
+- Signing up with a password and then with Google under the same email
+  makes two Cognito users, and so two `app_user` rows. Linking them takes a
+  pre-sign-up Lambda trigger.
+- Cognito's own sender allows 50 emails a day: sign-up codes and password
+  resets. Past that, switch `email_configuration` to SES.
+- `app_user.email` is captured when the row is made. Changing it in Cognito
+  doesn't update it.
+- A token stays valid until it expires, so a session revoked in Cognito can
+  keep working against the API for up to an hour.
+
+## Tiles behind a login
+
+Off: the tiles are public. RockTalk is funded by sponsors and keeps the
+tiles open (decided 2026-11-22); the attributes and descriptions stay behind
+the login. The switch below stays, for if that changes (#184). It works only
+through CloudFront (#183).
+
+How it works:
+
+- CloudFront's `/tiles/*` behavior trusts a key group (`terraform/tile_signing.tf`). It answers 403 to any tile request without valid signed cookies, at the edge, so no tile traffic reaches the API.
+- `POST /api/session/tiles` needs an API key, like every data endpoint. It sets three cookies for path `/tiles/` on the site's domain: `CloudFront-Policy`, `CloudFront-Signature` and `CloudFront-Key-Pair-Id`. The policy allows `https://<domain_name>/tiles/*` for 12 hours (`TILES_COOKIE_TTL_S`). The cookies are `Secure`, `HttpOnly` and `SameSite=Strict`.
+- The browser sends them with every range request the map makes, because the tiles are on the same domain. That needs no CORS.
+- The map asks for cookies when it loads, and again when a quarter of their life is left.
+- If CloudFront refuses a tile anyway, the map gets new cookies and asks once more, without a page reload. That happens after a laptop sleeps past the expiry, or after a key rotation.
+- A cookie can't be revoked. After an API key is revoked, its cookies keep opening the tiles until they expire, up to 12 hours later.
+- Other clients can use a cookie jar, or the `cookies` in the JSON answer:
+
+  ```sh
+  cookie=$(curl -s -X POST -H "X-API-Key: $KEY" https://rocktalk.gtfscast.com/api/session/tiles \
+    | jq -r '.cookies | to_entries | map("\(.key)=\(.value)") | join("; ")')
+  curl -s -H "Cookie: $cookie" -H "Range: bytes=0-16383" -o header.bin \
+    https://rocktalk.gtfscast.com/tiles/features.pmtiles
+  ```
+
+To turn it on:
+
+1. Set `tiles_require_login = true` in `terraform.tfvars` and apply. That makes:
+   - the key pair;
+   - the CloudFront public key and key group;
+   - `/rocktalk-api/tiles-signing-key`.
+
+   It also adds `TILES_KEY_PAIR_ID` and `TILES_COOKIE_RESOURCE` to the settings.
+2. Deploy right away. `deploy.sh` adds `TILES_SIGNING_KEY` to `.env`, as base64 of the PEM, when the settings have `TILES_KEY_PAIR_ID`. Until the deploy, the API answers `POST /api/session/tiles` with 204, so the map can't get cookies and its tiles fail.
+3. Check that a request without cookies is refused, and that the map still draws:
+
+   ```sh
+   curl -s -o /dev/null -w '%{http_code}\n' -H "Range: bytes=0-0" \
+     https://rocktalk.gtfscast.com/tiles/features.pmtiles   # 403
+   ```
+
+To turn it off, set it back to `false`, apply, and deploy. The map then gets
+a 204 and loads the tiles without cookies.
+
+To rotate the key, run `terraform -chdir=terraform apply -replace='tls_private_key.tiles[0]'`
+and deploy right after. Until the deploy, the API signs with the old key,
+which is no longer in the key group, so tiles fail. Open maps recover by
+themselves after the deploy.
+
+The private key is in the Terraform state, as the database password is, and
+in Parameter Store. The instance role reads it with the rest of
+`/rocktalk-api/*`. Public keys and key groups cost nothing, the parameter is
+a free standard one, and signing a set of cookies takes about a millisecond.
+
+Locally, signing stays off unless the three settings are set. With no
+CloudFront in front, nothing checks the cookies anyway.
+
+## Data releases
+
+The API doesn't read what the pipeline is writing. It reads a **data
+release**, a published snapshot that never changes (#192). Ingests, re-ingests,
+extraction and harmonize runs, corpus-wide coverage scans and migrations all
+work on the `rocktalk` schema and the parquets under `features/dataset_id=*/`.
+The API answers from the release meanwhile. It neither slows down nor changes
+its answers until the next release is made current.
+
+A release is three things, all made by `rocktalk/publish_release.py`:
+
+| Part | Where | What |
+|---|---|---|
+| Tables | schema `release_<id>` | Copies of the tables the API reads, from one REPEATABLE READ snapshot: the ingested `dataset` rows, their `map_unit` and `feature_unit_codes` rows, `map_unit_best` as a table, and the `map_unit_source_rank` function, with the same indexes. Also `parquet_manifest`, which lists the release's parquets |
+| Parquets | `features/published/dataset_id=<id>/<etag>.parquet` | A copy of each dataset's parquet, made inside S3, so there's no egress. The key is the source's ETag, so a later re-ingest gets a new key and never overwrites a release's copy. A parquet an earlier release already copied is shared, not copied again. The release's `dataset.s3_feature_key` points at its copies |
+| Tiles | `tiles/<id>/features.pmtiles` | Built from the release's own tables and parquets |
+
+`rocktalk.data_release` (migration 023) lists the releases: their status
+(`building`, `ready`, `failed` or `pruned`), when each was snapshotted and
+served, row counts, and the commit that built it. The one with `is_current`
+is served. For each transaction, the API puts that release's schema in front
+of its `search_path`. `api_key`, `data_release` and pg_trgm's functions
+still come from `rocktalk`, because a release doesn't hold them. The API
+re-reads the current release every 30 s (`RELEASE_TTL_S`). Each request
+resolves it once, so a switch can't land in the middle of a request.
+
+Every JSON response carries the release that answered it (`release`), and
+`GET /release` describes the one being served. Before any release has been
+published, the API reads the `rocktalk` tables directly, as it did before
+#192, and `release` is null. `/coverage` always reads `rocktalk`: it's a tool
+for the pipeline.
+
+### Publishing
+
+Run it on the [batch runner](#batch-runner). The tile build reads every
+parquet, which is free there and about 6 GB of egress from a workstation.
+
+```sh
+uv run python rocktalk/batch_run.py submit --name publish -- python rocktalk/publish_release.py publish
+uv run python rocktalk/publish_release.py list
+```
+
+`publish` does, in order:
+
+1. It records a `building` row.
+2. It snapshots the tables into `release_<id>`.
+3. It copies the parquets that changed since the last release.
+4. It checks that the pipeline didn't change a released dataset meanwhile.
+5. It builds and uploads the tiles.
+6. It checks again, then grants `rocktalk_api` read access, marks the release `ready` and makes it current.
+
+Options:
+
+- `--no-switch` publishes without serving.
+- `--tiles-from current` reuses the current release's archive instead of building one. That's for a release whose units changed but not their colours, because the colours come from each unit's harmonised lithology.
+- `--allow-failures` publishes tiles without the datasets `build_tiles.py` couldn't read.
+
+**When the pipeline is busy.** A dataset re-ingested or retagged while
+`publish` runs would pair one version's parquet with another's rows. So the
+publish fails and names those datasets:
+
+- its row's status, key, feature count, unit column or `ingested_at` changed after the snapshot;
+- or its parquet was written after the snapshot.
+
+The failed release's schema is dropped, and its row says why. Publish again
+once that work is done. The parquets already copied are reused, so a retry
+costs only the tile build.
+
+### Switching and rolling back
+
+```sh
+uv run python rocktalk/publish_release.py switch 20261122-153000
+```
+
+`switch` checks that the release has every table the API reads, that
+`rocktalk_api` can read them, and that its tiles exist. Then it moves
+`is_current`, and the API serves the release within 30 s. Rolling back is
+the same command with an older release; `switch` prints the one to go back
+to.
+
+### Pruning
+
+Each kept release costs the following:
+
+| What | Cost |
+|---|---|
+| Postgres | About 250 MB, against the Crunchy Bridge plan's disk. Measured 2026-11-22: the ingested datasets' 68k map units are 91 MB plus 53 MB of indexes, `map_unit_best` as a table 74 MB, and `feature_unit_codes` 13 MB. The whole database was 309 MB |
+| Tiles in S3 | About 1.2 GB, $0.03 a month |
+| Parquets | Only those that changed since the release before it |
+
+`prune` keeps the current release, the `--keep` newest others (default 2),
+and any switched away from in the last hour. That covers an API process
+still serving it, and a quick rollback. It drops the other releases'
+schemas and tiles, and deletes parquet copies no kept release lists. Their
+rows stay, marked `pruned`, because reports record the release that
+answered them (#185). It refuses to run while a publish is running. Run it
+from a workstation, because the batch runner's role can't delete objects:
+
+```sh
+uv run python rocktalk/publish_release.py prune --dry-run
+uv run python rocktalk/publish_release.py prune --keep 2
+```
+
+### Setting up
+
+Once per database:
+
+1. As `postgres`, run `deploy/pipeline_role.sql` again. It now grants `rocktalk_pipeline` CREATE on the database, for the release schemas:
+
+   ```sh
+   psql "$ADMIN_CONNECTION_STRING" -v ON_ERROR_STOP=1 -f deploy/pipeline_role.sql
+   ```
+
+2. Apply `rocktalk/migrations/023_data_release.sql`, as `rocktalk_pipeline` or `postgres`.
+3. Deploy the API. It keeps serving the `rocktalk` tables until a release is current.
+4. Publish the first release. The `publish` command makes it current when it finishes.
+
+The batch runner's role can already copy objects within `features/*` and
+`tiles/*`. The API's instance role can already read both, so Terraform
+doesn't change.
+
+### Checked
+
+On 2026-11-22, the API was run against a release in a local
+`postgis/postgis:16-3.4` copy of the schema, as `rocktalk_api`, with
+`publish_release.py` copying to a local folder. Another session held ACCESS
+EXCLUSIVE locks on `rocktalk.dataset`, `map_unit` and `feature_unit_codes`,
+as a migration would. Under that lock:
+
+- `/release`, `/units` (also fuzzy), `/report`, `/features/at`, `/units/{id}/features` and `/units/{id}/extent` all answered from the release, in 0.06 s together.
+- The same `/units` call with `DATA_RELEASE=live` waited until the lock was released.
+
+The same run checked:
+
+- a second publish of unchanged data copies no parquets;
+- switching and rolling back;
+- a re-ingest committed mid-publish fails the publish, and its schema is dropped;
+- `prune` keeps and drops the releases described above.
+
 ## API keys
 
-Keys are created on your own machine, with the admin `CONNECTION_STRING`.
+Keys are for programs: scripts, notebooks, other services. People log in
+(see [Login](#login)).
+
+Keys are created on your own machine, with the pipeline `CONNECTION_STRING`.
 Local development and the server share the database, so one key works
 against both:
 
 ```sh
 uv run python rocktalk/api_keys.py create "laptop"    # prints the key, once
+uv run python rocktalk/api_keys.py create "ada's notebook" --user ada@example.org
 uv run python rocktalk/api_keys.py list
 uv run python rocktalk/api_keys.py revoke rt_AbC123  # prefix from `list`, or the id
 ```
 
+- `--user` gives the key an owner, by email or `app_user` id, and requests with it count as that user's. The user must have logged in once. A key without an owner belongs to no one. Users will make their own keys in the web app (#191).
 - Only a key's SHA-256 hash is stored, so a lost key can't be recovered; revoke it and create another.
 - The API caches each key check for 60 s, so a revoked key stops working within a minute.
-- A request without a valid key gets a 401.
+- A request without a valid token or key gets a 401. If it sends both, only the token is checked.
 - The `/map` page keeps its key in the browser's localStorage. The "API key" button replaces the key, and saving an empty field forgets it.
-- Interactive docs are at `/docs`. Use "Authorize" there to send a key.
-- The OpenAPI spec is at `/openapi.json`. The repo keeps a copy in `docs/openapi.json` for client generation; regenerate it with `uv run python -m rocktalk.api.openapi` when an endpoint changes.
+- Interactive docs are at `/api/docs`. Use "Authorize" there to send a token or a key. `/docs` redirects there.
+- The OpenAPI spec is at `/api/openapi.json`. The repo keeps a copy in `docs/openapi.json` for client generation; regenerate it with `uv run python -m rocktalk.api.openapi` when an endpoint changes.
+
+## Monitoring
+
+`terraform/monitoring.tf` watches the API from outside, as a customer would
+reach it:
+
+- **Health check.** Route 53 fetches `https://rocktalk.gtfscast.com/readyz` every 30 s from three regions (us-east-1, us-west-2 and eu-west-1). A checker calls the API unhealthy after three failures in a row. A failure is no connection within 4 s, no response within 2 s after that, or any status other than 2xx or 3xx.
+- **Alarm** `rocktalk-api-down`. It fires on the first minute the check is unhealthy and emails the SNS topic `rocktalk-ops-alerts`. It emails again when the check recovers. An outage reaches the inbox in about 3–4 minutes. A deploy's ~15 s restart is too short to trip it.
+- **Who gets it.** The topic emails `ops_alert_email`, or `cost_alert_email` if that isn't set. As with the cost alerts, nothing is delivered until AWS's confirmation email has been clicked.
+
+The check resolves the domain name, so once CloudFront serves it (#183) the
+check goes through CloudFront without changes. The API sends `/readyz` with
+`Cache-Control: no-store`, so the CloudFront behavior that covers it must not
+cache it either.
+
+The API has two health endpoints, and neither needs a key:
+
+| Endpoint | What it checks | Used by |
+|---|---|---|
+| `/healthz` | That the process is up. It touches nothing else | Docker's health check, which `deploy.sh`'s `up --wait` and Caddy's start wait on. A database outage doesn't restart the container or fail a deploy |
+| `/readyz` | **postgres:** a new connection logs in as `rocktalk_api` and reads `api_key`, as every authenticated request does. **s3:** the instance role reads the tile archive's metadata (`HeadObject` on `TILES_KEY`) | Route 53. It answers 503 if either check fails, and the body names it: `{"ok": false, "checks": {"postgres": false, "s3": true}}` |
+
+`/readyz` (`rocktalk/api/ready.py`) reuses its result for 10 s however many
+checkers ask, so Postgres and S3 see one probe every 10 s. Each check gets
+1.5 s, since Route 53 waits about 2 s for an answer. A check that runs over
+counts as failed, and isn't started again while the first one still hangs.
+The API logs why a check failed: `sudo docker compose logs api | grep readyz`.
+The role has no `s3:ListBucket`, so a missing tile archive answers 403 like a
+credentials problem and fails the `s3` check too. The map would be broken
+anyway.
+
+When the alarm fires:
+
+| What's wrong | What you see |
+|---|---|
+| The box is down or unreachable | `curl` times out. Check `aws ec2 describe-instance-status` |
+| The API container stopped or keeps crashing | Caddy answers 502. In a session: `cd /opt/rocktalk && sudo docker compose ps`, then `logs api` |
+| Postgres is down, or `rocktalk_api`'s password or grants changed | `"postgres": false` |
+| S3, the instance role, or the tile archive | `"s3": false` |
+
+To check the whole path (#194's acceptance test), stop the API container in a
+session and wait for the email:
+
+```sh
+cd /opt/rocktalk && sudo docker compose stop api   # ALARM email within about 5 minutes
+sudo docker compose start api                      # OK email a few minutes later
+```
+
+To look at the check and the alarm, or send a test email:
+
+```sh
+aws route53 get-health-check-status --output text \
+  --health-check-id "$(terraform -chdir=terraform output -raw health_check_id)" \
+  --query 'HealthCheckObservations[].[Region,StatusReport.Status]'
+aws cloudwatch describe-alarms --region us-east-1 --alarm-names rocktalk-api-down \
+  --query 'MetricAlarms[].[StateValue,StateReason]' --output text
+aws sns publish --region us-east-1 --subject "RockTalk ops alert test" --message test \
+  --topic-arn "$(terraform -chdir=terraform output -raw ops_alerts_topic_arn)"
+```
+
+Not watched yet:
+
+- **Report jobs** (#185, #186), which don't exist yet. When they do, add alarms in `monitoring.tf` on the same topic (`aws_sns_topic.ops_alerts`): the dead-letter queue holding any message (`ApproximateNumberOfMessagesVisible` > 0), the worker's errors (Lambda `Errors` > 0), and its `Duration` nearing the function's timeout. A job the on-box worker marks failed needs a metric of its own.
+- **CloudFront's 5xx rate** (#183): `5xxErrorRate` in `AWS/CloudFront`, with the dimensions `DistributionId` and `Region = Global`. CloudFront publishes it only in us-east-1, so create the alarm with the `aws.us_east_1` provider, like the topic.
+- **The box's memory and disk**: see [Not done yet](#not-done-yet).
+
+The health check costs $1.00 a month for HTTPS. The basic check is one of the
+50 Route 53 gives free for AWS endpoints, or $0.50 past them. The alarm costs
+$0.10 a month, or nothing within CloudWatch's 10 free alarms, which the whole
+account shares.
 
 ## Costs
 
@@ -346,9 +824,12 @@ Expected AWS spend, at us-east-1 on-demand prices:
 | ECR, up to 20 images | under $1 |
 | CloudFront: everything visitors get (map tiles, reports) | $0 within the always-free tier's 1 TB and 10M requests a month, then $0.085/GB; or $0 flat on the Free plan (see [CloudFront pricing](#cloudfront-pricing)) |
 | Route 53 alias records, the ACM certificate, the first 1,000 invalidation paths | $0 |
+| Cognito user pool (Essentials) | $0 up to 10,000 monthly active users, then $0.015 each |
 | S3 data out to a workstation (scripts reading the bucket; see [S3 egress](#s3-egress)) | $0.09/GB; capped at 25 GB, about $2.25, a day. 726 GB (about $65) on 2026-11-18/19, before the cap |
-| [Batch runner](#batch-runner), stopped while idle: 100 GB gp3 and an Elastic IP | $11.65, plus about $0.65 an hour while a job runs |
-| **Total** | **about $48**, plus runner hours and workstation egress |
+| [Batch runner](#batch-runner) | $0 while idle; about $0.67 an hour while a box is up (instance, disk and public IPv4). Until 2026-11-22 a stopped instance with a 100 GB disk and an Elastic IP: $11.65 a month idle |
+| [Report worker](#report-worker): Lambda, SQS, its subnets and S3 gateway endpoint | nothing while idle, plus ECR storage (cents); a job costs about $0.0005 per 10 s at 4 GB |
+| [Uptime monitoring](#monitoring): HTTPS on the Route 53 health check, and its alarm | $1.10 |
+| **Total** | **about $37**, plus runner hours and workstation egress |
 
 Outside AWS, and not in the budget:
 
@@ -376,12 +857,16 @@ uv run python rocktalk/s3_cache.py prune    # evict down to 90% of the cap now
 
 An API run on a workstation reads parquets and tiles from S3 too. Mirror
 them into the cache first, and point the API at the mirror. `sync` lists the
-prefixes once and downloads only what changed:
+prefixes once and downloads only what changed. The current
+[release](#data-releases) reads its parquet copies under
+`features/published/` and its own tiles; with `DATA_RELEASE=live` it reads
+the pipeline's parquets, `features/dataset_id=*`, instead:
 
 ```sh
-uv run python rocktalk/s3_cache.py sync features/ tiles/   # prints the two settings below
+uv run python rocktalk/publish_release.py list                     # the current release's id
+uv run python rocktalk/s3_cache.py sync features/published/ tiles/<id>/
 FEATURES_BASE_URL=~/.cache/rocktalk-s3/objects/$BUCKET_NAME \
-TILES_PATH=~/.cache/rocktalk-s3/objects/$BUCKET_NAME/tiles/features.pmtiles \
+TILES_PATH=~/.cache/rocktalk-s3/objects/$BUCKET_NAME/tiles/<id>/features.pmtiles \
   uv run uvicorn rocktalk.api.main:app
 ```
 
@@ -402,51 +887,60 @@ rm -r ~/.cache/rocktalk-parquet    # the cache keeps its own links
 
 ## Batch runner
 
-Corpus-wide passes run on an instance in us-east-1
-(`terraform/batch_runner.tf`), where reading the bucket costs nothing. It is
-stopped while idle. `rocktalk/batch_run.py` does the rest:
+Corpus-wide passes run on an instance in us-east-1, where reading the bucket
+costs nothing. No instance stands by: `terraform/batch_runner.tf` keeps a
+launch template, and `rocktalk/batch_run.py` does the rest:
 
-1. Starts it.
+1. Launches a box from the template, unless one is already running.
 2. Ships the checkout's code through `s3://$BUCKET_NAME/batch/jobs/<id>/`.
 3. Runs the command under systemd as user `rocktalk`.
 4. Follows the log.
 
 The box powers itself off 20 minutes after its last job
-(`batch_idle_minutes`).
+(`batch_idle_minutes`), and powering off terminates it, disk and all. Jobs
+submitted within those 20 minutes reuse it; the next one after that waits a
+few minutes for a new box's first boot.
 
 ```sh
 uv run python rocktalk/batch_run.py submit -- python rocktalk/extract_pdf_dmu.py --all --no-ocr
 cd rocktalk && uv run python batch_run.py submit --name utah -- \
     python ingest_features.py --reingest --publisher '%Utah%' --shard 0/4
 uv run python rocktalk/batch_run.py list
+uv run python rocktalk/batch_run.py status        # the box, if one is up, and the latest jobs
 uv run python rocktalk/batch_run.py logs <id> -f
 uv run python rocktalk/batch_run.py fetch <id>    # its review/ outputs, into review/batch/<id>/
 uv run python rocktalk/batch_run.py journal <id>  # its systemd journal, if its log never reached S3
-uv run python rocktalk/batch_run.py stop          # now, rather than after the idle timer
+uv run python rocktalk/batch_run.py stop          # terminate the box now, not after the idle timer
 ```
 
 `submit` gives up following a job that hasn't written its `status.json` to
 S3 within 15 minutes. That happens when the box can't reach S3 or Parameter
-Store; `journal` reads the job's journal over SSM instead.
+Store; `journal` reads the job's journal over SSM instead, while the box is
+still up.
 
 - **What a job runs.**
   - **The code:** the checkout's tracked files as they are on disk, uncommitted changes included. Untracked `.py` and `.sql` files under `rocktalk/` and `tests/` go along too. Nothing ignored is shipped, and no untracked file that looks like a secret.
   - **Where:** the same folder relative to the checkout as on the workstation, after `uv sync --frozen --group ocr`.
-  - **Settings:** a `.env` built from Parameter Store. `/rocktalk-batch/settings` comes from Terraform (`BUCKET_NAME`, `ROCKTALK_IN_AWS=1`, the cache folder); `/rocktalk-batch/connection-string` is the database. S3 is read with the instance role.
+  - **Settings:** a `.env` built from Parameter Store. `/rocktalk-batch/settings` comes from Terraform (`BUCKET_NAME`, `ROCKTALK_IN_AWS=1`, the cache folder, `DB_HOST`); `/rocktalk-batch/connection-string` is the database. S3 is read with the instance role.
+- **The database, over the VPC peering.** Each box gets a new public address, used only for downloads (PyPI, apt), so the Crunchy Bridge firewall can't list it. The runner reaches Postgres privately instead, through the default VPC's peering with Crunchy Bridge, which the firewall allows as 172.31.0.0/16:
+  - `run-job.sh` puts `DB_HOST` in place of the connection string's host. That's Crunchy's internal name for the cluster, the public `p.` host with `i.` instead, which Terraform derives from `db_host`.
+  - `/rocktalk-batch/connection-string` itself keeps the public host, because `rocktalk/pull_env.py` writes every workstation's `.env` from it.
+  - A checkout from before this change has a `run-job.sh` that would connect to the public host from an address the firewall doesn't allow. `submit` refuses such a checkout; merge main into it.
 - **What stays.**
-  - `review/` is one folder on the runner that every job shares, so `extract_pdf_dmu.py --all` resumes from its run log. `fetch` brings a job's new `review/` files back.
-  - The S3 cache (40 GB) keeps archives from one job to the next.
-  - Job folders are deleted after 7 days.
+  - `review/` is one folder that every job shares, so `extract_pdf_dmu.py --all` resumes from its run log. Between boxes it lives in `s3://$BUCKET_NAME/batch/state/review/`. A box copies it down at boot, before any job starts, and back up after each job and as it shuts down. Nothing there is ever deleted. `fetch` brings a job's new `review/` files back.
+  - Nothing else outlives a box. The S3 cache (40 GB) keeps archives from one job to the next on the same box; a new box reads them again, which costs nothing in us-east-1.
+- **Every box is new.** Each one runs the current first-boot script (`terraform/batch_user_data.sh`) and Canonical's current Ubuntu 24.04 image, looked up at launch. An edit to either reaches the next box after `terraform apply`; no box needs fixing by hand.
 - **Scoping.** The runner works on the same live database as every session. Scope runs with `--publisher`, `--dataset-id` and `--shard` as you would locally.
+- **Two boxes.** Two submits at the same moment can each launch a box. Each runs its own job and terminates when idle. Later submits use the oldest running one. Both write `review/` to S3, and the later copy of a file wins.
 - **LLM passes** (`--llm-backend claude-code`) need the workstation's Claude Code login. Run the rules-only pass on the runner, `fetch` its run log, then run the LLM locally with `--llm auto --run-log review/batch/<id>/review/pdf_dmu_runs.jsonl`. Only the datasets that still need it are read, through the cache.
-- **Cost.** The `m7g.4xlarge` (16 vCPU, 64 GB) costs about $0.65 an hour while it runs. Stopped, the 100 GB disk and the Elastic IP cost about $11.65 a month. It carries the project tag, so it counts in the budget.
+- **Cost.** Nothing while idle: no instance, disk or address exists between batches. While a box is up, about $0.67 an hour: $0.65 for the `m7g.4xlarge` (16 vCPU, 64 GB), and about $0.01 for its 100 GB disk and $0.005 for its public IPv4 address, both of which go when the box does. Boxes, disks and network interfaces carry the project tag (the template's `tag_specifications`), so they count in the budget.
 
 One-time setup, from the main checkout's Terraform state. Creating the role
-needs the admin profile.
+and the launch policy needs the admin profile.
 
-1. Run `terraform -chdir=terraform apply -var aws_profile=admin`. It adds the instance, its role, security group and Elastic IP, and `/rocktalk-batch/settings`. The first boot takes about a minute; it installs tesseract, tippecanoe, GDAL, AWS CLI v2, uv and Python 3.13. The aws CLI comes from AWS's own package, not the snap, because snaps refuse users whose home is outside `/home`.
-2. Allow `terraform -chdir=terraform output -raw batch_public_ip` (/32) in the Crunchy Bridge firewall, as for the API box.
-3. Store the pipeline's connection string (`rocktalk_pipeline`'s; see [Database roles](#2-database-roles)) where the runner reads it, without it appearing on a command line:
+1. Add the IAM users who run `batch_run.py` to `batch_launch_users` in `terraform.tfvars`, e.g. `["KourePowerUser"]`. Launching passes the runner's role to EC2 (`iam:PassRole`), which PowerUserAccess doesn't allow; these users get the `rocktalk-batch-launch` policy for it.
+2. Run `terraform -chdir=terraform apply -var aws_profile=admin`. It adds the launch template, the runner's role and security group, the launch policy, and `/rocktalk-batch/settings`. A box's first boot takes a few minutes; it installs tesseract, tippecanoe, GDAL, AWS CLI v2, uv and Python 3.13. The aws CLI comes from AWS's own package, not the snap, because snaps refuse users whose home is outside `/home`.
+3. Store the pipeline's connection string (`rocktalk_pipeline`'s; see [Database roles](#2-database-roles)), with its public host, where the runner reads it, without it appearing on a command line:
 
    ```sh
    (umask 077; sed -n 's/^CONNECTION_STRING=//p' .env | tr -d '\n' > /tmp/rocktalk-cs)
@@ -456,9 +950,104 @@ needs the admin profile.
    ```
 
    Terraform doesn't manage this parameter. If it managed a SecureString, it would copy the value into the local state on every refresh.
-4. Check it: `uv run python rocktalk/batch_run.py submit --name check -- python rocktalk/batch_run.py check`. On the runner, `check` reports `ROCKTALK_IN_AWS`, the tools (tippecanoe, tesseract, ogr2ogr, ocrmypdf, aws), a database query, and an S3 read through the cache that charges nothing to the egress ledger. It exits 1 if any of them fails.
+4. Check it: `uv run python rocktalk/batch_run.py submit --name check -- python rocktalk/batch_run.py check`. On the runner, `check` reports `ROCKTALK_IN_AWS`, the tools (tippecanoe, tesseract, ogr2ogr, ocrmypdf, aws), a database query with the address it came from (`over the VPC peering` for a 172.31.x address), and an S3 read through the cache that charges nothing to the egress ledger. It exits 1 if any of them fails.
 
-Set up on 2026-11-20: instance `i-03662448ab0b6424f`, Elastic IP 54.87.154.3, allowed in the Crunchy Bridge firewall.
+History. The runner was set up on 2026-11-20 as a standing instance
+(`i-03662448ab0b6424f`), stopped while idle, with Elastic IP 54.87.154.3 in
+the Crunchy Bridge firewall. Stopped, it still billed $11.65 a month: $8 for
+its 100 GB disk and $3.65 for the address. Measured on 2026-11-22 (#195): in
+its first two days it had run for about an hour, for three test jobs. Its
+disk held 4.0 GB (the OS and tools about 3 GB, job folders 1.1 GB), its S3
+cache 80 KB, and `review/` nothing. The same day it reached Postgres over the
+peering from 172.31.42.13 through the `i.` host, with TLS. That made the
+address unnecessary, so the runner became a launch template.
+
+## Report worker
+
+Reports too big to answer inline run as jobs (#185, #186). A job is a
+message on the SQS queue `rocktalk-report-jobs`. The Lambda function
+`rocktalk-report-worker` takes one message at a time and runs the same code
+as `GET /report` (`rocktalk/api/bbox_report.py`). It writes two objects:
+
+- `s3://$BUCKET_NAME/reports/<id>/result.json.gz`: the document `/report` would return, gzipped;
+- `reports/<id>/status.json`: `running`, then `done` or `failed`, with timings, the error, what the report read (files, datasets, features, peak memory) and which worker ran it.
+
+The API doesn't submit jobs yet; that, and the `report` table, are #185.
+Until then, `rocktalk/report_jobs.py` submits them:
+
+```sh
+uv run python rocktalk/report_jobs.py submit --bbox -73.5,41.2,-69.9,42.9   # waits, prints the status
+uv run python rocktalk/report_jobs.py status <id>
+uv run python rocktalk/report_jobs.py fetch <id> -o report.json
+uv run python rocktalk/report_jobs.py compare     # the fixed test boxes, as jobs and through /report
+```
+
+`compare` runs each test box both as a job and through the deployed API's
+`/report`, then checks the two documents are the same. The test boxes are
+small, small with geometry, county (1° over Phoenix) and state
+(Massachusetts). It deletes its jobs' objects afterwards.
+
+How it's put together (`terraform/report_worker.tf`, `Dockerfile.worker`,
+`rocktalk/api/lambda_worker.py`):
+
+- **Image:** a container image, arm64, from AWS's Lambda Python 3.13 base. DuckDB and its spatial, httpfs and aws extensions are over the 250 MB limit for zip packages. The image installs only `pyproject.toml`'s `worker` dependency group. The extensions are installed at build time into `/opt/duckdb/extensions`, and DuckDB's home and spill directories are under `/tmp`, the only writable path on Lambda. Autoinstall is off, so a missing extension fails at once.
+- **Network:** two private subnets of its own in the default VPC (172.31.112.0/24 and 172.31.113.0/24). Their route table sends Crunchy Bridge's 172.18.0.0/20 over the peering `pcx-098af527123f52318` (#196) and S3 through a gateway endpoint, and has no internet route. So the function reaches Postgres and the bucket and nothing else, and needs no NAT. The default subnets' routes are unchanged. The Docker network clash that keeps the API box off the peering (#196) doesn't affect Lambda.
+- **Database:** the read-only `rocktalk_api` role, through Crunchy's internal host: `i.` in place of `p.`. It resolves only inside the VPC (to 172.18.0.4), and the Crunchy firewall already allows 172.31.0.0/16. The connection string is in the function's environment, encrypted at rest with the `aws/lambda` key. Reading it from Parameter Store would need an SSM interface endpoint (about $7.30 a month per subnet).
+- **S3:** the function's role reads `features/*` and reads and writes `reports/*`, nothing else. Its credentials are the ones Lambda puts in the environment, which `configure_s3`'s `credential_chain` picks up; each status records which provider was used.
+- **Queue:** batch size 1. A job that fails twice goes to `rocktalk-report-jobs-dlq` (`report_worker_max_attempts`), and the retry comes after the visibility timeout, the function's timeout plus 60 s. Bad parameters aren't retried, and neither is a job that runs out of time: the worker stops DuckDB 20 s before Lambda's limit and marks the job failed. Delivery is at least once, so a job can run twice; the second run writes the same result over the first.
+- **Concurrency:** reserved concurrency and the queue's maximum concurrency are both `report_worker_concurrency` (2). That caps cost and Postgres connections, and keeps SQS from being throttled: a throttled receive counts toward the dead-letter queue. So don't invoke the function directly while jobs are running.
+- **Settings:** 4 GB of memory (`report_worker_memory_mb`), of which DuckDB gets 70%. The timeout is 15 minutes (`report_worker_timeout_s`). Jobs have their own area caps: none for summaries, and 10,000 km² with geometry (`REPORT_JOB_SUMMARY_MAX_AREA_KM2`, `REPORT_JOB_MAX_AREA_KM2`). Set these, or `DUCKDB_THREADS`, through `extra_report_worker_env`.
+- **Logs:** `/aws/lambda/rocktalk-report-worker`, kept 30 days. Each job logs one `job {...}` line with its status, seconds and metrics. Lambda's `REPORT` lines have the billed duration, the peak memory and, on a cold start, the init duration.
+
+### First-time setup
+
+Terraform needs the admin profile for the roles. The function is created
+from the `:latest` image, so the image has to be pushed first:
+
+1. Create the repository and the deploy role's new permissions:
+   ```sh
+   terraform -chdir=terraform apply -var aws_profile=admin \
+     -target=aws_ecr_repository.worker -target=aws_iam_role_policy.deploy
+   ```
+2. Turn on the workflow's worker job, and run it. It pushes the image, and says the function doesn't exist yet:
+   ```sh
+   gh variable set REPORT_WORKER_FUNCTION --body rocktalk-report-worker
+   gh workflow run deploy-api.yml && gh run watch
+   ```
+3. Create the rest: the subnets, route table, S3 endpoint, security group, queues, role and function:
+   ```sh
+   terraform -chdir=terraform apply -var aws_profile=admin
+   ```
+4. Check it: `uv run python rocktalk/report_jobs.py compare`. Every box should say `same`.
+
+From then on, a merge to `main` that changes the image deploys it. To
+roll back, point the function at an older tag:
+`aws lambda update-function-code --function-name rocktalk-report-worker --image-uri <report_worker_repository_url>:<short sha>`.
+
+Jobs that land in the dead-letter queue stay 14 days. Each one's `status.json`
+says `failed`, with the error, unless the run never got that far. The function's logs have the traceback.
+
+### Running it locally
+
+The image runs on a workstation under the Lambda runtime interface emulator
+that's in AWS's base image. Give it the database's public (`p.`) host and AWS
+credentials in the environment, as Lambda would:
+
+```sh
+docker build -f Dockerfile.worker -t rocktalk-report-worker .
+docker run --rm --read-only --tmpfs /tmp --memory 4g -p 127.0.0.1:9000:8080 \
+  --env-file worker.env -e AWS_LAMBDA_FUNCTION_MEMORY_SIZE=4096 -e AWS_LAMBDA_FUNCTION_TIMEOUT=900 \
+  rocktalk-report-worker
+uv run python rocktalk/report_jobs.py compare --boxes small,county \
+  --invoke-url http://127.0.0.1:9000/2015-03-31/functions/function/invocations
+```
+
+`worker.env` holds `CONNECTION_STRING`, `BUCKET_NAME`, `AWS_REGION`,
+`DUCKDB_MEMORY_LIMIT`, and `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` (`aws
+configure export-credentials --format env-no-export`). Write it outside the
+repo, mode 600, without quotes around values: `--env-file` keeps them. The
+parquets then come over the internet, so it counts as egress (see
+[S3 egress](#s3-egress)): the county box reads tens of MB.
 
 ## Measured
 
@@ -496,14 +1085,42 @@ EXPLAIN ANALYZE and exits 1 above that. On 2026-11-19, with 28k units in
 the slowest search (`sand`, 6,000 matches) 381 ms. Broad terms grow with the
 corpus, so re-run it after big loads.
 
-The image is 496 MB compressed. It carries every pipeline dependency (the
-venv is 1 GB); an `api` dependency group would slim it down and speed up the
-QEMU build.
+The API image was 496 MB compressed when it carried every pipeline
+dependency (a 1 GB venv). Since #186 it installs only `pyproject.toml`'s
+`api` group: the venv is 186 MB and the image about 190 MB compressed. The
+report worker's image is about 315 MB compressed, about half of it AWS's
+Lambda base image, which Lambda caches. The rest is the `worker` group (154 MB on disk) and DuckDB's
+extensions (197 MB).
+
+### Report worker
+
+Measured on 2026-11-22 with the worker image on a workstation, under the
+Lambda emulator with 4 GB and a read-only filesystem, reading S3 and Crunchy
+Bridge over a home connection. Every job's document was the same as the
+deployed API's `/report` for the same box (`report_jobs.py compare`).
+
+| Box | Job | Read | Peak memory | Result | Deployed `/report` |
+|---|---|---|---|---|---|
+| small, Phoenix (93 km²) | 2.6 s, cold (setup 0.3 s) | 3 files, 8 features | 364 MB | 1.2 KB | 0.25 s |
+| small, with geometry | 2.2 s | 3 files, 8 features | 575 MB | 2.4 MB | 1.0 s |
+| county, 1° over Phoenix | 7.1 s | 40 files, 25,150 features | 824 MB | 44 KB | 1.0 s |
+| state, Massachusetts | 6.4 s | 14 files, 170,705 features | 1.7 GB | 10 KB | 2.7 s |
+
+On Lambda the reads are in-region and Postgres goes over the peering, so jobs should be closer to the API's times.
+Cold start and cost per report on Lambda itself aren't measured yet: the
+function isn't deployed. Measure them with `report_jobs.py compare` after
+the first-time setup, from the jobs' statuses and the function's `REPORT` log lines. Then fill in this table:
+
+| On Lambda (4 GB, arm64) | Cold start (init + setup) | small | county | state | Cost per state report |
+|---|---|---|---|---|---|
+| | | | | | |
 
 ## Not done yet
 
-- **Uptime monitoring.** Nothing watches `/healthz` or the box, and nothing alerts when the API is down. Only costs are watched (see [Costs](#costs)).
-- **Per-key usage.** The access log doesn't record which key made a request, and keys have no quotas.
+- **Alarms on report jobs and CloudFront.** The uptime check covers the box, the API, Postgres and S3, and goes through CloudFront (see [Monitoring](#monitoring)). Nothing alarms on report jobs (#185, #186) or on CloudFront's own 5xx rate yet.
+- **The box's memory and disk.** Nothing publishes them (it would take the CloudWatch agent), so a full disk or an OOM loop shows only once it breaks `/readyz`.
+- **Per-user usage.** The access log doesn't record which user or key made a request, and there are no quotas (#189).
 - **Rate limiting.** Stock Caddy has none (it needs the `caddy-ratelimit` plugin and a custom build), so the bbox cap is the only guard on load. A WAF rate-based rule on the distribution would do it at the edge, for the API and the tiles. It's included on the flat-rate Free plan, and costs extra off it (see [CloudFront pricing](#cloudfront-pricing), #189).
 - **Faster builds.** The arm64 image builds under QEMU on an x86 runner, as rail-archiver's does; an arm64 runner would be faster.
-- **Tile builds are manual.** Nothing rebuilds `features.pmtiles` after an ingest batch or a harmonize run; run `rocktalk/build_tiles.py --upload` by hand.
+- **Report job alerts.** Nothing alerts when a report job lands in the dead-letter queue (#194).
+- **Publishing is manual.** Nothing publishes a [data release](#data-releases) after an ingest batch or a harmonize run; run `publish_release.py publish` on the batch runner by hand.

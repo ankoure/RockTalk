@@ -152,6 +152,9 @@ resource "aws_cloudfront_distribution" "site" {
     cached_methods         = ["GET", "HEAD"]
     cache_policy_id        = data.aws_cloudfront_cache_policy.tiles.id
     compress               = false
+    # Empty, so the tiles are public. With tiles_require_login, a tile
+    # request needs cookies signed by this group (tile_signing.tf, #184).
+    trusted_key_groups = local.tiles_key_group_ids
   }
 
   restrictions {

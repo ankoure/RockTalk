@@ -47,12 +47,51 @@ output "cost_alerts_topic_arn" {
   description = "SNS topic the cost budget and anomaly alerts publish to. `aws sns publish` a test message to check the email arrives."
 }
 
-output "batch_instance_id" {
-  value       = aws_instance.batch.id
-  description = "The batch runner (rocktalk/batch_run.py finds it by tag). Shell: aws ssm start-session --target <this>"
+output "ops_alerts_topic_arn" {
+  value       = aws_sns_topic.ops_alerts.arn
+  description = "SNS topic (us-east-1) the uptime alarm publishes to, and future report-job and CloudFront alarms should. `aws sns publish` a test message to check the email arrives."
 }
 
-output "batch_public_ip" {
-  value       = aws_eip.batch.public_ip
-  description = "The batch runner's Elastic IP. Allow it (/32) in the Crunchy Bridge firewall, as for the API box."
+output "health_check_id" {
+  value       = aws_route53_health_check.api.id
+  description = "Route 53 health check on /readyz. Its status: aws route53 get-health-check-status --health-check-id <this>"
+}
+
+output "batch_launch_template" {
+  value       = aws_launch_template.batch.name
+  description = "What rocktalk/batch_run.py launches the batch runner from; it terminates itself when idle. Shell on a running one: aws ssm start-session --target <instance id from batch_run.py status>"
+}
+
+output "report_queue_url" {
+  value       = aws_sqs_queue.report_jobs.url
+  description = "Where report jobs go (rocktalk/report_jobs.py finds it by name)."
+}
+
+output "report_worker_function" {
+  value       = aws_lambda_function.worker.function_name
+  description = "Set as the GitHub repo variable REPORT_WORKER_FUNCTION, and deploy-api.yml deploys the worker too."
+}
+
+output "report_worker_repository_url" {
+  value = aws_ecr_repository.worker.repository_url
+}
+
+output "auth_issuer" {
+  value       = "https://${aws_cognito_user_pool.users.endpoint}"
+  description = "The user pool's issuer URL: AUTH_ISSUER for the API and rocktalk/login.py."
+}
+
+output "auth_client_id" {
+  value       = aws_cognito_user_pool_client.web.id
+  description = "The app client: AUTH_AUDIENCE for the API, AUTH_CLIENT_ID for rocktalk/login.py."
+}
+
+output "auth_login_url" {
+  value       = "${local.auth_domain_url}/login?client_id=${aws_cognito_user_pool_client.web.id}&response_type=code&redirect_uri=${urlencode(var.auth_callback_urls[0])}"
+  description = "The managed login page, to look at. Logging in for real goes through rocktalk/login.py or the web app, which add PKCE."
+}
+
+output "google_redirect_uri" {
+  value       = "${local.auth_domain_url}/oauth2/idpresponse"
+  description = "Add this to the Google OAuth client's authorized redirect URIs, and its https://<domain> part to the client's authorized JavaScript origins."
 }

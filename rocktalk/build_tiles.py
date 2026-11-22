@@ -3,10 +3,12 @@
 The map draws geology from one PMTiles archive instead of GeoJSON from the
 API. This script reads each ingested dataset's feature parquet (S3) and its
 map units (Postgres), writes the polygons as GeoJSONSeq with a few
-properties, and has tippecanoe build ``features.pmtiles``. ``--upload`` puts
-it at ``s3://$BUCKET_NAME/tiles/features.pmtiles``. CloudFront serves it from
-there at ``/tiles/features.pmtiles`` (terraform/cdn.tf), so after uploading
-it invalidates CloudFront's cached copy in the distribution
+properties, and has tippecanoe build ``features.pmtiles``. Each data release
+has its own archive, ``tiles/<release>/features.pmtiles``, which
+``publish_release.py`` builds with this script; ``--upload`` alone puts it at
+``s3://$BUCKET_NAME/tiles/features.pmtiles``, for while no release is current.
+CloudFront serves the bucket's ``tiles/*`` at the same paths (terraform/cdn.tf),
+so after uploading it invalidates CloudFront's cached copy in the distribution
 ``TILES_DISTRIBUTION_ID`` names. The batch runner's settings have it, and
 rocktalk/pull_env.py copies it to a workstation.
 
@@ -40,7 +42,7 @@ not per-feature ``tippecanoe`` members: tippecanoe 2.49 keeps one polygon per
 tile when the features carry such a member, even ``{"minzoom": 0}``.
 
 The tiles carry no source attributes; clicking the map asks the API
-(``/features/at``). Rebuild after an ingest batch, and after
+(``/features/at``). Publish a release after an ingest batch, and after
 ``harmonize_units.py`` (the colours come from it). The corpus only grows, so
 every build is a full one.
 
@@ -49,9 +51,15 @@ tippecanoe is a system binary, not a Python dependency:
 
 Run:
     uv run python rocktalk/build_tiles.py                          # everything
-    uv run python rocktalk/build_tiles.py --upload                 # ... and replace the served tiles
+    uv run python rocktalk/build_tiles.py --upload                 # ... to tiles/features.pmtiles
     uv run python rocktalk/build_tiles.py --bbox -73.6,41.2,-69.9,42.9 --out ma.pmtiles
     uv run python rocktalk/build_tiles.py --publisher '%Utah%'
+    uv run python rocktalk/build_tiles.py --schema release_20261122_153000 --out r.pmtiles
+
+``--schema`` reads a data release's tables instead of the pipeline's (#192),
+and so its copies of the parquets. ``publish_release.py`` builds each
+release's tiles that way; the served tiles come from there, not from
+``--upload``.
 
 Parquets come through the shared S3 cache (s3_cache.py): each is downloaded
 once for every worktree and revalidated by ETag, so a rebuild only fetches
@@ -86,11 +94,13 @@ import pyarrow as pa
 import shapely
 from shapely.geometry import mapping
 from dotenv import load_dotenv
-from sqlalchemy import bindparam, create_engine, text
+from sqlalchemy import bindparam, create_engine, event, text
 
 import s3_cache
 import unit_codes
+from api.catalog import scale_denominator
 from api.features import STRIP_CHARS, json_path
+from api.releases import SEARCH_PATH_SQL
 from api.search import FeatureCode, code_units
 from api.tiles import CACHE_CONTROL
 
@@ -119,23 +129,6 @@ POLYGON_TYPES = ("POLYGON", "MULTIPOLYGON")
 
 
 # --------------------------------------------------------------- scales, zooms
-
-def scale_denominator(map_scale: str | None, title: str | None = None) -> int | None:
-    """``1:24,000`` or ``24000`` -> 24000. Falls back to a scale in the
-    title ("Surface geology, 1:100,000--GIS data"). None if neither has one."""
-    for s in (map_scale, title):
-        m = re.search(r"1\s*:\s*(\d[\d,]*)", s or "")
-        if m:
-            n = int(m.group(1).replace(",", ""))
-            if 1_000 <= n <= 50_000_000:
-                return n
-    m = re.fullmatch(r"\s*(\d[\d,]*)\s*", map_scale or "")
-    if m:
-        n = int(m.group(1).replace(",", ""))
-        if 1_000 <= n <= 50_000_000:
-            return n
-    return None
-
 
 def minzoom_for_scale(denominator: int | None, max_zoom: int = MAX_ZOOM) -> int:
     """The first zoom a map at this scale is drawn at: ZOOMS_BEFORE_NATIVE
@@ -185,6 +178,24 @@ SELECT dataset_id::text AS dataset_id, unit_code_norm, geomaterial_std_hkey,
  ORDER BY dataset_id, unit_code_norm, coalesce(octet_length(description), 0) = 0,
           map_unit_source_rank(description_source)
 """
+
+
+def use_schema(engine, schema: str) -> None:
+    """Every connection of ``engine`` reads ``schema``'s tables first: a data
+    release's (#192). Raises on the first connection if it doesn't exist."""
+    @event.listens_for(engine, "connect")
+    def _search_path(dbapi_conn, _record):
+        cur = dbapi_conn.cursor()
+        try:
+            # Plain DB-API: the driver's own paramstyle, not SQLAlchemy's.
+            cur.execute(SEARCH_PATH_SQL.replace(":schema", "%(schema)s")
+                        .replace(":is_local", "%(is_local)s"),
+                        {"schema": schema, "is_local": False})
+            if cur.fetchone() is None:
+                raise SystemExit(f"--schema {schema}: no such schema")
+        finally:
+            cur.close()
+        dbapi_conn.commit()
 
 
 def load_catalog(engine, args) -> list[Dataset]:
@@ -472,8 +483,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, default=Path("features.pmtiles"),
                     help="the archive to write (default ./features.pmtiles)")
     ap.add_argument("--upload", action="store_true",
-                    help=f"upload it to s3://$BUCKET_NAME/{TILES_KEY}, where CloudFront serves it "
-                         "from, and invalidate CloudFront's copy ($TILES_DISTRIBUTION_ID)")
+                    help=f"upload it to s3://$BUCKET_NAME/{TILES_KEY} (served while no data "
+                         "release is current), or to --tiles-key, and invalidate CloudFront's "
+                         "copy ($TILES_DISTRIBUTION_ID)")
     ap.add_argument("--tiles-key", default=TILES_KEY, help="the S3 key --upload writes")
     ap.add_argument("--allow-failures", action="store_true",
                     help="upload even if some datasets couldn't be read (they're left out)")
@@ -490,6 +502,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--publisher", help="only datasets whose publisher matches (ILIKE)")
     ap.add_argument("--bbox", type=_bbox, help="only datasets overlapping minx,miny,maxx,maxy")
     ap.add_argument("--duckdb-memory", default="2GB", help="memory limit per dataset read")
+    ap.add_argument("--schema", help="read this data release's tables (release_<id>) instead "
+                                     "of the pipeline's; publish_release.py passes it")
     args = ap.parse_args(argv)
 
     connection = os.getenv("CONNECTION_STRING")
@@ -503,6 +517,8 @@ def main(argv: list[str] | None = None) -> int:
     session = boto3.Session(profile_name=profile) if profile else boto3.Session()
     s3 = session.client("s3", config=BotoConfig(max_pool_connections=4 * max(1, args.jobs)))
     engine = create_engine(connection)
+    if args.schema:
+        use_schema(engine, args.schema)
     duckdb.connect().execute("INSTALL spatial")
 
     t_start = time.monotonic()
@@ -552,7 +568,8 @@ def main(argv: list[str] | None = None) -> int:
 
     n_features = sum(r.features for r in ok)
     built_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    description = json.dumps({"built_at": built_at, "datasets": len(ok), "features": n_features})
+    description = json.dumps({"built_at": built_at, "datasets": len(ok), "features": n_features}
+                             | ({"schema": args.schema} if args.schema else {}))
     log.info("tippecanoe: %d features from %d datasets (%.1f GB of GeoJSONSeq)",
              n_features, len(ok), geology.stat().st_size / 1e9)
     args.out.parent.mkdir(parents=True, exist_ok=True)
