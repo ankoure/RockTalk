@@ -13,6 +13,9 @@ replaced by fakes. The Lambda side (marking rows as the job runs) is in
 tests/test_report_jobs.py.
 """
 
+import gzip
+import io
+import json
 import os
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -274,10 +277,18 @@ def test_reports_are_visible_to_their_owner_only(store, clock):
 class FakeS3:
     def __init__(self):
         self.signed = []
+        self.objects = {}      # key -> bytes, as stored (gzipped)
 
     def generate_presigned_url(self, op, Params, ExpiresIn):
         self.signed.append((op, Params, ExpiresIn))
         return f"https://s3.example/{Params['Key']}?sig=x"
+
+    def get_object(self, Bucket, Key):
+        from botocore.response import StreamingBody
+        if Key not in self.objects:
+            raise ConnectionError("S3 unreachable")
+        data = self.objects[Key]
+        return {"Body": StreamingBody(io.BytesIO(data), len(data))}
 
 
 class FakeSQS:
@@ -296,6 +307,13 @@ def test_presigned_links(clock):
     assert url == "https://s3.example/reports/k?sig=x" and expires == clock() + timedelta(
         seconds=600)
     assert s3.signed == [("get_object", {"Bucket": "b", "Key": "reports/k"}, 600)]
+
+
+def test_presigned_links_can_name_the_download(clock):
+    s3 = FakeS3()
+    S3Results(s3, "b", clock=clock).url("reports/k", "rocktalk-report-k.json")
+    (_, params, _), = s3.signed
+    assert params["ResponseContentDisposition"] == 'attachment; filename="rocktalk-report-k.json"'
 
 
 def test_presigned_links_are_sigv4():
@@ -360,7 +378,6 @@ def test_post_queues_and_points_to_the_job(client, sqs):
     assert r.headers["location"].endswith(f"/api/reports/{job['id']}")
     (url, body), = sqs.sent
     assert url == "https://sqs/queue"
-    import json
     assert json.loads(body) == {"id": job["id"], "kind": "report", "params": BOX, "release": REL}
     again = client.post("/api/reports", json=BODY, headers=KA)
     assert again.status_code == 200 and again.json()["id"] == job["id"]
@@ -449,6 +466,9 @@ def test_done_report_has_a_download_link(client, store, clock):
     assert got["status"] == "done" and got["result_bytes"] == 321
     assert got["download_url"] == f"https://s3.example/reports/{job['id']}/result.json.gz?sig=x"
     assert (got["queue_seconds"], got["run_seconds"]) == (3.0, 4.0)
+    (_, params, _), = client.app.state.report_results.client.signed
+    assert params["ResponseContentDisposition"] == (
+        f'attachment; filename="rocktalk-report-{job["id"]}.json"')
 
 
 def test_failed_report_shows_its_error(client, store):
@@ -457,3 +477,51 @@ def test_failed_report_shows_its_error(client, store):
     got = client.get(f"/api/reports/{job['id']}", headers=KA).json()
     assert got["status"] == "failed" and "no longer exists" in got["error"]
     assert got["download_url"] is None
+
+
+RESULT = {"bbox": [BOX["minx"], BOX["miny"], BOX["maxx"], BOX["maxy"]], "geometry": False,
+          "datasets": [], "release": REL}
+
+
+def _finish(client, store, job, result=RESULT):
+    """Finish a job as the worker does: the gzipped result in S3, the row done."""
+    key = f"reports/{job['id']}/result.json.gz"
+    data = gzip.compress(json.dumps(result).encode())
+    client.app.state.report_results.client.objects[key] = data
+    store.mark_running(job["id"], 1)
+    store.mark_done(job["id"], key, len(data))
+
+
+def test_result_is_relayed_gzipped(client, store):
+    job = client.post("/api/reports", json=BODY, headers=KA).json()
+    _finish(client, store, job)
+    r = client.get(f"/api/reports/{job['id']}/result", headers=KA)
+    assert r.status_code == 200, r.text
+    assert r.headers["content-encoding"] == "gzip"
+    assert r.headers["content-type"] == "application/json"
+    assert "private" in r.headers["cache-control"]
+    assert r.json() == RESULT      # httpx undoes the gzip, as a browser does
+
+
+def test_result_before_its_done_is_409(client, store):
+    job = client.post("/api/reports", json=BODY, headers=KA).json()
+    r = client.get(f"/api/reports/{job['id']}/result", headers=KA)
+    assert r.status_code == 409 and "queued" in r.json()["detail"]
+    store.mark_failed(job["id"], "boom")
+    assert client.get(f"/api/reports/{job['id']}/result", headers=KA).status_code == 409
+
+
+def test_result_is_the_owners_only(client, store):
+    job = client.post("/api/reports", json=BODY, headers=KA).json()
+    _finish(client, store, job)
+    assert client.get(f"/api/reports/{job['id']}/result", headers=KB).status_code == 404
+    assert client.get(f"/api/reports/{job['id']}/result").status_code == 401
+    assert client.get("/api/reports/not-a-uuid/result", headers=KA).status_code == 404
+
+
+def test_result_missing_from_s3_is_502(client, store):
+    job = client.post("/api/reports", json=BODY, headers=KA).json()
+    store.mark_running(job["id"], 1)
+    store.mark_done(job["id"], f"reports/{job['id']}/result.json.gz", 10)
+    r = client.get(f"/api/reports/{job['id']}/result", headers=KA)
+    assert r.status_code == 502 and "try again" in r.json()["detail"]

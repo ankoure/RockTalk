@@ -11,6 +11,7 @@ export function Layout() {
         <NavLink to="/explore" className="brand">RockTalk</NavLink>
         <nav aria-label="Main">
           <NavLink to="/explore">Explore</NavLink>
+          <NavLink to="/reports">Reports</NavLink>
           <NavLink to="/account">Account</NavLink>
         </nav>
         <div className="who">
