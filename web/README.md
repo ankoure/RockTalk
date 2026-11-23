@@ -69,6 +69,37 @@ Terraform), builds, and uploads to the bucket CloudFront serves the site from
 (`terraform/web.tf`). By hand: `gh workflow run web.yml`, or `AWS_PROFILE=admin ./deploy.sh`.
 `docs/deploy.md`, "Web app", has the rest.
 
+### On Vercel
+
+`vercel.json` makes the same build deployable to Vercel, for rocktalk.andrewkoure.com.
+- Vercel serves the app's files.
+- It passes `/api/*` and `/tiles/*` through to rocktalk.gtfscast.com (CloudFront). The browser
+  still sees one origin, so the app needs no changes and the API no CORS.
+- Paths without a file extension get `index.html`, as on CloudFront (`terraform/web_pages.js`).
+  A missing file is a 404.
+
+Setting it up, once:
+1. Apply Terraform. `web_other_origins` lets Cognito send people back to
+   `https://rocktalk.andrewkoure.com/callback` and `/`. Without it, sign-in stops at Cognito with
+   `redirect_mismatch`.
+2. Import the repo in Vercel with **Root Directory** `web`. `vercel.json` sets the rest.
+3. Add the `VITE_` lines of `/rocktalk-api/web-settings` (the command under "Signing in" prints
+   them) under Settings → Environment Variables, for Production and Preview. A build without
+   them fails.
+4. Add rocktalk.andrewkoure.com to the project. andrewkoure.com's DNS is on Vercel already.
+
+Vercel then deploys each push that changes `web/` (`ignoreCommand`). `deploy.sh` keeps
+uploading to S3 too, so rocktalk.gtfscast.com keeps working.
+
+Limits:
+- Preview deployments can't sign in. Their URLs change, and Cognito takes only exact callback
+  URLs.
+- API and tile bytes pass through Vercel and count against its bandwidth. Vercel doesn't cache
+  them (`x-vercel-enable-rewrite-caching: 0`); CloudFront still caches the tiles.
+- A deploy replaces the previous build's hashed files. A tab left open across a deploy can get a
+  404 for the map's worker, unless Skew Protection (Pro plan) is on. `deploy.sh` keeps old files
+  in S3, so CloudFront doesn't have this problem.
+
 ## How it talks to the API
 
 - **`src/auth/session.ts`** holds the login: sign-in, sign-up, the callback, renewal and
