@@ -1,16 +1,24 @@
 // Explore: the geologic map. Draw a box for the maps in it, search unit
 // descriptions, click a polygon for its unit and attributes. A port of the
 // old /map page (rocktalk/api/static/map.html) onto the signed-in app.
+//
+// A box's results can be saved as a report (#185), which runs in the
+// background and is kept under Reports. Links in: `?report=<id>` shows a done
+// report on the map, `?draw=1` starts drawing a box.
 
 import type { LngLat, MapGeoJSONFeature, MapMouseEvent } from 'maplibre-gl';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
 
-import { AuthError, apiJson, apiUrl } from '../api/client';
+import { ApiError, AuthError, apiJson, apiUrl } from '../api/client';
 import type {
-  BBox, FeaturesAt, Report, ReportDataset, ReportUnit, UnitExtent, UnitSearchResults,
+  BBox, FeaturesAt, Report, ReportDataset, ReportJob, ReportUnit, UnitExtent, UnitSearchResults,
 } from '../api/types';
 import { useSession } from '../auth/AuthProvider';
 import { SMALL_SCREEN, TOUCH, useMediaQuery, useStoredState } from '../hooks';
+import { getReport, getResult } from '../reports/api';
+import { boxOf, whenText } from '../reports/format';
+import { SaveReport } from '../reports/SaveReport';
 import { DESCRIPTION_SOURCES, MACHINE_SOURCES } from './bits';
 import { hitsOf } from './hits';
 import { startBoxDraw } from './draw';
@@ -22,11 +30,16 @@ import {
 } from './style';
 import { showBox, useGeologyMap, zoomTo, type MapHandlers } from './useGeologyMap';
 
+/** The box and filter a report is for. */
+interface Asked { box: BBox; classification: string }
+
 type Panel =
   | { kind: 'idle'; note?: string }
   | { kind: 'busy'; text: string }
-  | { kind: 'error'; text: string }
-  | { kind: 'report'; data: Report; activeRow: string | null }
+  /** `asked`: a box /report refused (too big, say), which a report job may take. */
+  | { kind: 'error'; text: string; asked?: Asked }
+  /** `job`: a saved report's result, rather than /report's. */
+  | { kind: 'report'; data: Report; activeRow: string | null; asked: Asked; job?: ReportJob }
   | { kind: 'units'; data: UnitSearchResults; active: number | null };
 
 interface PopupState { id: number; lngLat: LngLat; content: PopupContent }
@@ -57,6 +70,7 @@ export function ExplorePage() {
   // MapLibre ignores the first size its ResizeObserver reports.
   const [panelOpen, setPanelOpen] = useState(() => !window.matchMedia(SMALL_SCREEN).matches);
   const [optsOpen, setOptsOpen] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const handlers = useRef<MapHandlers>({});
   const { map, mapReady, layersReady, styleVersion, tiles } =
@@ -102,12 +116,39 @@ export function ExplorePage() {
       const data = await apiJson<Report>(session, apiUrl('/api/report', {
         minx: box[0], miny: box[1], maxx: box[2], maxy: box[3], classification: cls,
       }), { signal: ac.signal });
-      setPanel({ kind: 'report', data, activeRow: null });
+      setPanel({ kind: 'report', data, activeRow: null, asked: { box, classification: cls } });
+      setReportIds(data.datasets.map((d) => d.id));
+    } catch (e) {
+      // A 400 is a box /report won't summarise here, most often one over its
+      // area cap; a report job has none without polygons.
+      if (e instanceof ApiError && !(e instanceof AuthError) && e.status === 400) {
+        setPanel({ kind: 'error', text: e.message, asked: { box, classification: cls } });
+      } else {
+        failed(e);
+      }
+    }
+  }, [session]);
+
+  /** A saved report's result on the map: its box, its filter, its maps. */
+  const openSaved = useCallback(async (id: string) => {
+    const ac = begin('Loading the report…');
+    setHits(new Map());
+    try {
+      const job = await getReport(session, id, ac.signal);
+      if (job.status !== 'done') throw new Error(`That report is ${job.status}, so there's nothing to show yet.`);
+      const data = await getResult(session, id, ac.signal);
+      const box = boxOf(job.params);
+      const cls = job.params.classification ?? '';
+      setBbox(box);
+      setClassification(cls);
+      setQuery('');
+      if (map) zoomTo(map, box);
+      setPanel({ kind: 'report', data, activeRow: null, asked: { box, classification: cls }, job });
       setReportIds(data.datasets.map((d) => d.id));
     } catch (e) {
       failed(e);
     }
-  }, [session]);
+  }, [session, map]);
 
   const runSearch = useCallback(async (q: string, box: BBox | null, noMachine: boolean) => {
     const ac = begin('Searching…');
@@ -132,8 +173,7 @@ export function ExplorePage() {
     else if (bbox) void runReport(bbox, classification);
   };
 
-  const toggleDraw = () => {
-    if (stopDrawing.current) { stopDrawing.current(); return; }
+  const startDraw = () => {
     if (!map || !mapReady) return;
     setPopup(null);
     setDrawing(true);
@@ -156,6 +196,22 @@ export function ExplorePage() {
       },
     });
   };
+
+  const toggleDraw = () => {
+    if (stopDrawing.current) stopDrawing.current();
+    else startDraw();
+  };
+
+  // Links from the report pages, once the map can show them.
+  const reportParam = searchParams.get('report');
+  const drawParam = searchParams.get('draw');
+  useEffect(() => {
+    if (!map || !mapReady || (!reportParam && !drawParam)) return;
+    setSearchParams({}, { replace: true });
+    if (reportParam) void openSaved(reportParam);
+    else if (!stopDrawing.current) startDraw();
+    // Not on openSaved or startDraw (new each render): only when a link arrives.
+  }, [map, mapReady, reportParam, drawParam]);
 
   const clear = () => {
     stopDrawing.current?.();
@@ -235,10 +291,23 @@ export function ExplorePage() {
   switch (panel.kind) {
     case 'idle': body = <IdlePanel tiles={tiles} note={panel.note} />; break;
     case 'busy': body = <div className="empty">{panel.text}</div>; break;
-    case 'error': body = <div className="empty">Error: {panel.text}</div>; break;
+    case 'error':
+      body = <>
+        <div className="empty spaced-below">Error: {panel.text}</div>
+        {panel.asked && (
+          <SaveReport key={askedKey(panel.asked)} box={panel.asked.box} classification={panel.asked.classification}
+                      note="Or save it as a report: without polygons, reports take a box of any size. It runs in the background and is kept under Reports." />
+        )}
+      </>;
+      break;
     case 'report':
-      body = <ReportPanel data={panel.data} activeRow={panel.activeRow} onRow={onRow}
-                          onZoom={(d) => map && zoomTo(map, d.extent, minzoomFor(d))} />;
+      body = <>
+        {panel.job
+          ? <SavedHeader job={panel.job} />
+          : <SaveReport key={askedKey(panel.asked)} box={panel.asked.box} classification={panel.asked.classification} />}
+        <ReportPanel data={panel.data} activeRow={panel.activeRow} onRow={onRow}
+                     onZoom={(d) => map && zoomTo(map, d.extent, minzoomFor(d))} />
+      </>;
       break;
     case 'units':
       body = <UnitsPanel data={panel.data} active={panel.active} onFocus={(i) => void focusUnit(i)} />;
@@ -324,6 +393,21 @@ export function ExplorePage() {
         </button>
       )}
       <div className="panel" id="panel">{body}</div>
+    </div>
+  );
+}
+
+const askedKey = (a: Asked) => `${a.box.join(',')}|${a.classification}`;
+
+/** Above a saved report's result: which report it is. */
+function SavedHeader({ job }: { job: ReportJob }) {
+  return (
+    <div className="save-report">
+      <div className="save-row">
+        <b>Saved report</b>
+        <span className="meta">from {whenText(job.created_at)}</span>
+        <Link to={`/reports/${job.id}`}>Details</Link>
+      </div>
     </div>
   );
 }
