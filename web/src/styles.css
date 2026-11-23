@@ -81,8 +81,8 @@ button.link:hover { text-decoration: underline; }
 .ds .count { color: #0a6; font-weight: 600; }
 .ds table.units { border-collapse: collapse; width: 100%; margin-top: 4px; font-size: 12px; }
 .ds table.units td { padding: 1px 4px; border-bottom: 1px solid #f3f3f3; vertical-align: top; }
-.ds table.units tr { cursor: pointer; }
-.ds table.units tr:hover td, .ds table.units tr.active td { background: #fff1e0; }
+.ds table.units.pickable tr { cursor: pointer; }
+.ds table.units.pickable tr:hover td, .ds table.units tr.active td { background: #fff1e0; }
 .ds table.units td.n { text-align: right; color: #666; white-space: nowrap; }
 .chip { display: inline-block; padding: 1px 6px; border-radius: 10px; background: #eef; font-size: 11px; margin-right: 4px; }
 .code { background: #f1f1f1; padding: 0 4px; border-radius: 3px; }
@@ -95,6 +95,56 @@ button.link:hover { text-decoration: underline; }
 .badge.trusted { background: #2b8a3e; }
 .badge.derived { background: #e67700; }
 .badge.machine { background: #c92a2a; }
+
+/* ---------------------------------------------------------------- reports */
+.page-wide { max-width: 760px; }
+.page-head { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
+.page-head h1 { margin: 0; }
+.page-head .button { margin-left: auto; }
+a.button { display: inline-flex; align-items: center; padding: 6px 10px; border: 1px solid #bbb; border-radius: 4px;
+           background: #fff; color: inherit; text-decoration: none; }
+a.button.primary { background: #1d232a; border-color: #1d232a; color: #fff; }
+a.button:hover { border-color: #1d232a; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
+.actions button, .actions .button { margin: 0; }
+.actions button.primary { padding: 6px 12px; border-radius: 4px; }
+.inline-error { color: #c92a2a; font-size: 12px; }
+
+.status { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 10px;
+          font-size: 11px; font-weight: 600; white-space: nowrap; }
+.status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.status.queued { background: #f1f3f5; color: #495057; }
+.status.running { background: #e7f0ff; color: #1c5bb8; }
+.status.running::before { animation: status-pulse 1.2s ease-in-out infinite; }
+.status.done { background: #e6f4ea; color: #2b8a3e; }
+.status.failed { background: #fdecec; color: #c92a2a; }
+@keyframes status-pulse { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .status.running::before { animation: none; } }
+
+/* Each row is a subgrid of the list, so the columns line up down the page. */
+.report-list { list-style: none; padding: 0; margin: 16px 0 12px; display: grid;
+               grid-template-columns: minmax(0, 1fr) auto auto auto; row-gap: 8px; }
+.report-row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center;
+              column-gap: 12px; padding: 10px 12px; border: 1px solid #ddd; border-radius: 4px; background: #fff; }
+.report-row:hover { border-color: #e67700; }
+.report-link { display: flex; flex-direction: column; gap: 2px; min-width: 0; color: inherit; text-decoration: none; }
+.report-link .where { font-weight: 600; }
+.report-link:hover .where { text-decoration: underline; }
+.report-link .meta, .report-row .when { margin: 0; }
+.report-row .when { white-space: nowrap; }
+.report-row .row-action button { margin: 0; padding: 4px 8px; font-size: 12px; }
+.empty-state { border: 1px dashed #ccc; border-radius: 6px; padding: 16px; background: #fafafa; margin-top: 16px; }
+.empty-state p { margin: 0 0 6px; }
+.empty-state p:last-child { margin: 0; }
+.report-result { margin-top: 16px; font-size: 13px; }
+
+/* Explore's panel: saving a box as a report, above its results. */
+.save-report { border: 1px solid #ddd; border-radius: 4px; background: #fff; padding: 8px; margin-bottom: 10px; }
+.save-report .save-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.save-report .save-row button { margin: 0; }
+.save-report button.primary { padding: 6px 12px; border-radius: 4px; }
+.save-report label.opt { margin-left: 0; }
+.save-report .meta, .save-report .notice { margin: 6px 0 0; }
 
 /* Above the toolbar, which otherwise covers a popup opened near the top. */
 .maplibregl-popup { z-index: 11; }
@@ -120,7 +170,8 @@ button.link:hover { text-decoration: underline; }
    hides it to give the map the screen, and the filters fold away behind
    "Options". */
 @media (max-width: 700px) {
-  .topbar .who .email { display: none; }
+  /* Room for the nav: the Account page has Sign out. */
+  .topbar .who { display: none; }
   .explore { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto auto; }
   .mapwrap { display: flex; flex-direction: column; }
   .map { flex: 1; min-height: 0; height: auto; }
@@ -143,12 +194,17 @@ button.link:hover { text-decoration: underline; }
      first pan; keep the legend above it meanwhile. */
   .mapwrap:has(.maplibregl-compact-show) .legend { bottom: 84px; }
   .basemap-ctrl select { max-width: 9em; }
+  .report-list { display: block; }
+  .report-row { display: flex; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 8px; }
+  .report-link { flex: 1 1 100%; }
+  .report-row .row-action { margin-left: auto; }
 }
 
 /* Touch screens: bigger targets, and 16px fields, which iOS Safari otherwise
    zooms into when they get focus. */
 @media (pointer: coarse) {
-  .toolbar button, .toolbar select, .panel button, .panel-toggle { min-height: 40px; }
+  .toolbar button, .toolbar select, .panel button, .panel-toggle, .actions button, a.button,
+  .report-row button { min-height: 40px; }
   .tb-search input[type="search"], .toolbar select, .basemap-ctrl select { font-size: 16px; }
   label.opt input { width: 18px; height: 18px; vertical-align: middle; }
   .ds table.units td { padding: 8px 4px; }

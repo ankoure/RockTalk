@@ -12,6 +12,8 @@ import { AccountPage } from './pages/AccountPage';
 import { CallbackPage } from './pages/CallbackPage';
 import { LandingPage } from './pages/LandingPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { ReportPage } from './reports/ReportPage';
+import { ReportsPage } from './reports/ReportsPage';
 import './styles.css';
 
 const router = createBrowserRouter([
@@ -23,6 +25,8 @@ const router = createBrowserRouter([
     element: <RequireAuth><Layout /></RequireAuth>,
     children: [
       { path: '/explore', element: <ExplorePage /> },
+      { path: '/reports', element: <ReportsPage /> },
+      { path: '/reports/:id', element: <ReportPage /> },
       { path: '/account', element: <AccountPage /> },
     ],
   },

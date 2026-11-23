@@ -254,6 +254,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/reports/{report_id}/result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A done report's result
+         * @description The JSON `GET /report` returns for the report's parameters: what
+         *     `download_url` links to, through the API instead, for browsers on
+         *     this site (the link is on another origin). It is sent gzipped, with
+         *     `Content-Encoding: gzip`, whatever the request's `Accept-Encoding`.
+         */
+        get: operations["get_report_result"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/healthz": {
         parameters: {
             query?: never;
@@ -770,7 +793,7 @@ export interface components {
             result_bytes: number | null;
             /**
              * Download Url
-             * @description Only when `done`: a presigned link to the result, the JSON `GET /report` returns for these parameters, served gzipped (`Content-Encoding: gzip`). It needs no API key and expires at `download_expires_at`; ask for the report again for a fresh one.
+             * @description Only when `done`: a presigned link to the result, the JSON `GET /report` returns for these parameters, served gzipped (`Content-Encoding: gzip`) as an attachment named `rocktalk-report-<id>.json`. It needs no API key and expires at `download_expires_at`; ask for the report again for a fresh one. `GET /reports/{id}/result` serves the same through the API.
              */
             download_url: string | null;
             /** Download Expires At */
@@ -1760,6 +1783,83 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    get_report_result: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The `id` from `POST /reports` */
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The report, gzipped (`Content-Encoding: gzip`) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Report"];
+                };
+            };
+            /** @description Missing credentials, an invalid or expired login token, or an invalid or revoked API key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description No such report, or someone else's */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The report isn't done */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The result couldn't be read */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
             /** @description The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work. */
