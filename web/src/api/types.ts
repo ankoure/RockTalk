@@ -18,5 +18,10 @@ export type Classification = DatasetInfo['classification'];
 
 export type BBox = [number, number, number, number];
 
+export type ReportJob = S['ReportJob'];
+export type ReportJobList = S['ReportJobList'];
+export type ReportRequest = S['ReportRequest'];
+export type ReportStatus = ReportJob['status'];
+
 export type Me = S['Me'];
 export type TileSession = S['TileSession'];

@@ -8,11 +8,17 @@ landing page, so nobody pastes an API key or a token into the browser.
 | Page | Path | What it does |
 |---|---|---|
 | Landing | `/` | Create a free account or sign in. The only public page. |
-| Explore | `/explore` | The geologic map, ported from the old `/map` page (which redirects here). Draw a box to list the maps in it, search unit descriptions, or click a polygon for its unit and attributes. |
+| Explore | `/explore` | The geologic map, ported from the old `/map` page (which redirects here). Draw a box to list the maps in it, search unit descriptions, or click a polygon for its unit and attributes. A box's results can be saved as a report. `?draw=1` starts drawing a box; `?report=<id>` shows a saved report on the map. |
+| Reports | `/reports` | Your saved reports, newest first, with their status and a download for the done ones. "New report" opens Explore ready to draw. |
+| Report | `/reports/<id>` | One report: its box and options, its progress while it runs, then what it found, a download, and "View on the map". A failed one can be run again. |
 | Account | `/account` | Who you're signed in as. Usage limits and API keys for scripts come with #189. |
 | Callback | `/callback` | Where the identity provider sends you back after sign-up or login. |
 
-The report flow and "My reports" come with #185.
+**Reports** are #185's report jobs. Explore saves the box (and its classification filter, and
+"include every polygon") with `POST /api/reports`. The pages ask for the job's status every few
+seconds while it is queued or running. Downloads ask for a fresh presigned link first, because the
+links expire after 15 minutes. The result is shown in the app through `GET /api/reports/{id}/result`
+(the presigned link is on S3's origin, which has no CORS rule), up to 5 MB gzipped.
 
 ## Develop
 

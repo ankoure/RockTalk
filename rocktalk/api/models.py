@@ -208,8 +208,10 @@ class ReportJob(BaseModel):
     download_url: str | None = Field(
         description="Only when `done`: a presigned link to the result, the JSON "
                     "`GET /report` returns for these parameters, served gzipped "
-                    "(`Content-Encoding: gzip`). It needs no API key and expires at "
-                    "`download_expires_at`; ask for the report again for a fresh one.")
+                    "(`Content-Encoding: gzip`) as an attachment named "
+                    "`rocktalk-report-<id>.json`. It needs no API key and expires at "
+                    "`download_expires_at`; ask for the report again for a fresh one. "
+                    "`GET /reports/{id}/result` serves the same through the API.")
     download_expires_at: datetime | None
 
 
