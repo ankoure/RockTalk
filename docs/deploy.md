@@ -904,7 +904,8 @@ How a job runs:
    features counted and peak memory. A job SQS will retry goes back to
    `queued`, with the error.
 4. `GET /api/reports/{id}` reads the row, and signs a download link once
-   it's done.
+   it's done. `GET /api/reports/{id}/result` sends the same file through the
+   API, for the web app.
 
 - **Identical reports:** resubmitting a report you have queued or running
   returns that job. A done report, from anyone, is reused: the new row points
@@ -933,7 +934,13 @@ How a job runs:
   `REPORT_URL_EXPIRES_S` (15 min), or less if the role's credentials expire
   first. `GET /api/reports/{id}` signs a fresh one each time. The file is
   served with `Content-Encoding: gzip`: browsers and HTTP libraries unpack
-  it, and `curl` needs `--compressed`.
+  it, and `curl` needs `--compressed`. The link asks S3 to send it as an
+  attachment named `rocktalk-report-<id>.json`, so a browser saves it.
+- **The web app** shows a report's result by reading
+  `GET /api/reports/{id}/result`, which streams the same gzipped bytes from
+  S3. It can't fetch the presigned link: that's on S3's origin, and the
+  bucket has no CORS rule. The app only does this for results up to 5 MB
+  gzipped; bigger ones are downloaded instead.
 - **Permissions:** the instance role reads `reports/*` (`ReportResults` in
   `terraform/iam.tf`), to sign the links, and sends to the queue
   (`QueueReportJobs`). `rocktalk_api`, which the API and the worker both use,
