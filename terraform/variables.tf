@@ -217,6 +217,12 @@ variable "auth_logout_urls" {
   description = "Where the logout endpoint may send a user afterwards, besides the site's own / (auth.tf). The default is the web app's dev server."
 }
 
+variable "web_other_origins" {
+  type        = list(string)
+  default     = ["https://rocktalk.andrewkoure.com"]
+  description = "Other hosts that serve the web app besides domain_name, such as its Vercel project (web/vercel.json, which passes /api and /tiles through to domain_name). Cognito may send people back to each one's /callback and / (auth.tf). No trailing slash. Vercel's preview URLs change with each deploy, so they can't sign in."
+}
+
 variable "google_client_id" {
   type        = string
   default     = ""
