@@ -5,6 +5,10 @@
                              an identical report is queued, running or done
     GET  /api/reports/{id}   its status, timings and any error; when done, a
                              presigned link to the result in S3
+    GET  /api/reports/{id}/result
+                             a done report's result, read from S3 by the API:
+                             for the web app, which can't fetch the presigned
+                             link (the bucket has no CORS rule)
     GET  /api/reports        the caller's reports, newest first
 
 How a job runs:
@@ -16,7 +20,9 @@ How a job runs:
    answer, by bbox_report.build_report. It writes the JSON, gzipped, to
    ``s3://$BUCKET_NAME/reports/<id>/result.json.gz`` and updates the row.
 3. GET /reports/{id} reads the row, and signs a short-lived link to the
-   result once it's done.
+   result once it's done. The link saves the file as
+   rocktalk-report-<id>.json (download_name). GET /reports/{id}/result
+   relays the same gzipped bytes through the API.
 
 SQS retries a job that failed unexpectedly (REPORT_JOB_MAX_ATTEMPTS), then
 dead-letters it. Results are kept: a report is something its owner comes
@@ -40,10 +46,11 @@ from datetime import datetime, timedelta
 from botocore.config import Config as BotoConfig
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi import Path as PathParam
+from fastapi.responses import StreamingResponse
 
 from .auth import Principal, require_principal
 from .bbox_report import ReportError, ReportParams, check_area
-from .models import Error, ReportJob, ReportJobList, ReportRequest
+from .models import Error, Report, ReportJob, ReportJobList, ReportRequest
 from .report_job import KIND_REPORT, Caps
 from .report_store import Owner, utcnow
 
@@ -69,15 +76,22 @@ class S3Results:
         self.url_expires_s = url_expires_s
         self.clock = clock
 
-    def url(self, key: str) -> tuple[str, datetime]:
+    def url(self, key: str, filename: str | None = None) -> tuple[str, datetime]:
         """A presigned GET for the key, and when it expires. Signed with the
         instance role's temporary credentials, so it can lapse sooner if
-        those do."""
+        those do. With a ``filename``, S3 answers it as an attachment of that
+        name, so a browser saves the file instead of showing the JSON."""
         expires = self.clock() + timedelta(seconds=self.url_expires_s)
+        params = {"Bucket": self.bucket, "Key": key}
+        if filename:
+            params["ResponseContentDisposition"] = f'attachment; filename="{filename}"'
         url = self.client.generate_presigned_url(
-            "get_object", Params={"Bucket": self.bucket, "Key": key},
-            ExpiresIn=self.url_expires_s)
+            "get_object", Params=params, ExpiresIn=self.url_expires_s)
         return url, expires
+
+    def open(self, key: str):
+        """The object's body, to stream: the bytes as stored (gzipped)."""
+        return self.client.get_object(Bucket=self.bucket, Key=key)["Body"]
 
 
 class ReportQueue:
@@ -111,12 +125,18 @@ def check_request(p: ReportRequest, caps: Caps) -> None:
         raise HTTPException(400, str(e)) from None
 
 
+def download_name(report_id: str) -> str:
+    """What a downloaded result is saved as. The object is stored gzipped,
+    but served with Content-Encoding: gzip, so browsers save the JSON."""
+    return f"rocktalk-report-{report_id}.json"
+
+
 def job_view(row: dict, results: S3Results) -> dict:
     """A report row as ReportJob: timings, and a fresh link when done."""
     created, started, finished = row["created_at"], row["started_at"], row["finished_at"]
     url = expires = None
     if row["status"] == "done" and row["result_key"]:
-        url, expires = results.url(row["result_key"])
+        url, expires = results.url(row["result_key"], download_name(row["id"]))
     return {
         "id": row["id"], "kind": row["kind"], "status": row["status"],
         "params": row["params"], "release": row["data_release"],
@@ -187,19 +207,9 @@ def make_router(current_release: Callable) -> APIRouter:
         response.headers["Location"] = str(request.url_for("get_report", report_id=row["id"]))
         return job_view(row, state.report_results)
 
-    @router.get(
-        "/reports/{report_id}", response_model=ReportJob, summary="A report job's status",
-        responses=NOT_FOUND,
-    )
-    def get_report(
-        request: Request,
-        report_id: str = PathParam(..., description="The `id` from `POST /reports`",
-                                   json_schema_extra={"format": "uuid"}),
-        principal: Principal = Depends(require_principal),
-    ):
-        """Its status, timings and any error, and once it's done, a presigned
-        link to download the result. The link expires within minutes; ask
-        again for a new one."""
+    def owned_row(request: Request, report_id: str, principal: Principal) -> dict:
+        """The caller's report, or 404: for someone else's too, so ids can't
+        be probed."""
         try:
             uuid.UUID(report_id)
         except ValueError:
@@ -207,7 +217,60 @@ def make_router(current_release: Callable) -> APIRouter:
         row = request.app.state.reports.get(report_id, owner_of(principal).id)
         if row is None:
             raise HTTPException(404, "report not found")
-        return job_view(row, request.app.state.report_results)
+        return row
+
+    def report_id_param():
+        return PathParam(..., description="The `id` from `POST /reports`",
+                         json_schema_extra={"format": "uuid"})
+
+    @router.get(
+        "/reports/{report_id}", response_model=ReportJob, summary="A report job's status",
+        responses=NOT_FOUND,
+    )
+    def get_report(
+        request: Request,
+        report_id: str = report_id_param(),
+        principal: Principal = Depends(require_principal),
+    ):
+        """Its status, timings and any error, and once it's done, a presigned
+        link to download the result. The link expires within minutes; ask
+        again for a new one."""
+        return job_view(owned_row(request, report_id, principal),
+                        request.app.state.report_results)
+
+    @router.get(
+        "/reports/{report_id}/result", response_model=Report,
+        summary="A done report's result",
+        responses={**NOT_FOUND,
+                   200: {"description": "The report, gzipped (`Content-Encoding: gzip`)"},
+                   409: {"model": Error, "description": "The report isn't done"},
+                   502: {"model": Error, "description": "The result couldn't be read"}},
+    )
+    def get_report_result(
+        request: Request,
+        report_id: str = report_id_param(),
+        principal: Principal = Depends(require_principal),
+    ):
+        """The JSON `GET /report` returns for the report's parameters: what
+        `download_url` links to, through the API instead, for browsers on
+        this site (the link is on another origin). It is sent gzipped, with
+        `Content-Encoding: gzip`, whatever the request's `Accept-Encoding`."""
+        row = owned_row(request, report_id, principal)
+        if row["status"] != "done" or not row["result_key"]:
+            raise HTTPException(409, f"the report is {row['status']}, not done")
+        try:
+            body = request.app.state.report_results.open(row["result_key"])
+        except Exception:
+            raise HTTPException(502, "couldn't read the report's result; try again") from None
+
+        def chunks():
+            try:
+                yield from body.iter_chunks(64 * 1024)
+            finally:
+                body.close()
+        # A result doesn't change once written, but it is the caller's own.
+        return StreamingResponse(chunks(), media_type="application/json", headers={
+            "Content-Encoding": "gzip", "Cache-Control": "private, max-age=3600"})
 
     @router.get("/reports", response_model=ReportJobList, summary="Your report jobs")
     def list_reports(

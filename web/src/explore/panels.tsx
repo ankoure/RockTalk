@@ -33,12 +33,13 @@ export function IdlePanel({ tiles, note }: { tiles: TilesState; note?: string })
 
 function UnitRows({ d, units, offset, active, onRow }: {
   d: ReportDataset; units: ReportUnit[]; offset: number; active: string | null;
-  onRow(d: ReportDataset, u: ReportUnit, key: string): void;
+  onRow?(d: ReportDataset, u: ReportUnit, key: string): void;
 }) {
-  return <table className="units"><tbody>{units.map((u, j) => {
+  return <table className={`units${onRow ? ' pickable' : ''}`}><tbody>{units.map((u, j) => {
     const key = `${d.id}:${j + offset}`;
     return (
-      <tr key={key} className={active === key ? 'active' : undefined} onClick={() => onRow(d, u, key)}>
+      <tr key={key} className={active === key ? 'active' : undefined}
+          onClick={onRow && (() => onRow(d, u, key))}>
         <td><span className="code">{u.unit_code}</span></td>
         <td>{u.name || ''}</td>
         <td className="n">{u.feature_count.toLocaleString()}</td>
@@ -47,26 +48,33 @@ function UnitRows({ d, units, offset, active, onRow }: {
   })}</tbody></table>;
 }
 
-export function ReportPanel({ data, activeRow, onZoom, onRow }: {
-  data: Report; activeRow: string | null;
-  onZoom(d: ReportDataset): void;
-  onRow(d: ReportDataset, u: ReportUnit, key: string): void;
+/** A box's report. On the map, `onZoom` and `onRow` make the titles zoom to
+ *  their map and the units highlight; without them (the report page), the
+ *  list is only to read. */
+export function ReportPanel({ data, activeRow = null, onZoom, onRow }: {
+  data: Report; activeRow?: string | null;
+  onZoom?(d: ReportDataset): void;
+  onRow?(d: ReportDataset, u: ReportUnit, key: string): void;
 }) {
   const ds = data.datasets;
   if (!ds.length) return <div className="empty">No maps intersect this box.</div>;
   const total = ds.reduce((n, d) => n + d.feature_count_in_bbox, 0);
   return <>
     <div className="meta spaced-below">
-      {plural(ds.length, 'map')}, {plural(total, 'polygon')} in this box. Click a unit to highlight
-      it, a title to zoom to the map, or the map for a polygon's attributes.
+      {plural(ds.length, 'map')}, {plural(total, 'polygon')} in this box.
+      {onRow && ' Click a unit to highlight it, a title to zoom to the map, or the map for a '
+        + 'polygon\'s attributes.'}
     </div>
     {ds.map((d) => {
       const head = d.units.slice(0, UNITS_SHOWN), rest = d.units.slice(UNITS_SHOWN);
+      const title = d.title || '(untitled)';
       return (
         <div className="ds" key={d.id}>
-          <h3><button type="button" className="link zoom" title="Zoom to this map" onClick={() => onZoom(d)}>
-            {d.title || '(untitled)'}
-          </button></h3>
+          <h3>{onZoom
+            ? <button type="button" className="link zoom" title="Zoom to this map" onClick={() => onZoom(d)}>
+                {title}
+              </button>
+            : title}</h3>
           <div className="meta">
             <Chip>{d.classification}</Chip>
             {d.map_scale && <Chip>{scaleText(d.map_scale)}</Chip>}
