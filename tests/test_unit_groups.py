@@ -66,8 +66,9 @@ def _ds(i):
             "classification": "surficial", "source_url": None}
 
 
-QEL = Group(4, "same_text", tuple(
-    Member(f"d{i}", "Qel", _ds(i), has_parquet=True, unit_column="MapUnit")
+QEL = Group(4, "same_unit", tuple(
+    Member(f"d{i}", "Qel", _ds(i), has_parquet=True, unit_column="MapUnit",
+           text_variant=1 if i < 3 else 2)
     for i in (1, 2, 3)), label_unit_id="u1", label_code_norm="Qel", label_name="Loess")
 
 
@@ -78,7 +79,7 @@ def test_group_dict_lists_the_unit_on_every_map_with_its_codes():
     info = {("d1", "Qel"): {"id": "u1", "unit_code_raw": "Qel", "name": "Loess"},
             ("d3", "Qel"): {"id": "u3", "unit_code_raw": "Qel ", "name": "Loess"}}
     g = group_dict(QEL, codes, info, first=("d3", "Qel"))
-    assert (g["id"], g["kind"], g["member_count"]) == (4, "same_text", 3)
+    assert (g["id"], g["kind"], g["member_count"], g["text_variants"]) == (4, "same_unit", 3, 2)
     assert g["label"] == {"unit_id": "u1", "unit_code_norm": "Qel", "name": "Loess"}
     d3, d1, d2 = g["members"]                 # the asked-for one first, then by title
     assert (d3["unit_id"], d3["feature_count"], d3["feature_codes"]) == ("u3", None, ["Qel"])
@@ -87,6 +88,7 @@ def test_group_dict_lists_the_unit_on_every_map_with_its_codes():
         (["Qel", "Qel?"], 6, True)
     assert (d2["unit_id"], d2["feature_codes"], d2["has_features"]) == (None, [], False)
     assert d1["dataset"] == _ds(1)
+    assert [m["text_variant"] for m in g["members"]] == [2, 1, 1]
 
 
 def test_unit_groups_get():

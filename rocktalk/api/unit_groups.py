@@ -64,7 +64,7 @@ SELECT m.dataset_id::text AS dataset_id, m.unit_code_norm, m.group_id
 # each group's label: the row that names the whole group (#221), if it's
 # in an ingested dataset too.
 MEMBERS_SQL = """
-SELECT m.group_id, g.kind, m.dataset_id::text AS dataset_id, m.unit_code_norm,
+SELECT m.group_id, g.kind, m.dataset_id::text AS dataset_id, m.unit_code_norm, m.text_variant,
        d.title, d.authors, d.publisher, d.series, d.publication_date, d.map_scale,
        d.classification, d.source_url,
        d.s3_feature_key IS NOT NULL AS has_parquet, d.unit_column,
@@ -156,6 +156,7 @@ class Member:
     dataset: Mapping[str, Any]   # the map's citation fields (catalog.DATASET_INFO_KEYS)
     has_parquet: bool = False
     unit_column: str | None = None
+    text_variant: int | None = None   # members with the same text share it (#220)
 
 
 @dataclass(frozen=True)
@@ -206,7 +207,8 @@ def load_groups(conn, group_ids: Iterable[int]) -> dict[int, Group]:
             members=tuple(Member(
                 dataset_id=r["dataset_id"], unit_code_norm=r["unit_code_norm"],
                 dataset={"id": r["dataset_id"], **{k: r[k] for k in DATASET_KEYS}},
-                has_parquet=r["has_parquet"], unit_column=r["unit_column"]) for r in rows),
+                has_parquet=r["has_parquet"], unit_column=r["unit_column"],
+                text_variant=r["text_variant"]) for r in rows),
             label_unit_id=first["label_unit_id"], label_code_norm=first["label_code_norm"],
             label_name=first["label_name"])
     return out
@@ -297,6 +299,7 @@ def group_dict(group: Group, codes: Mapping, info: Mapping, first: Key | None = 
             "has_features": found is not None and n != 0,
             "feature_count": n,
             "feature_codes": list(found.raw_codes) if found else [],
+            "text_variant": m.text_variant,
             "dataset": dict(m.dataset),
         })
     if first is not None:
@@ -305,5 +308,6 @@ def group_dict(group: Group, codes: Mapping, info: Mapping, first: Key | None = 
     if group.label_unit_id:
         label = {"unit_id": group.label_unit_id, "unit_code_norm": group.label_code_norm,
                  "name": group.label_name}
+    variants = {m.text_variant for m in group.members if m.text_variant is not None}
     return {"id": group.id, "kind": group.kind, "member_count": len(members),
-            "label": label, "members": members}
+            "text_variants": max(len(variants), 1), "label": label, "members": members}

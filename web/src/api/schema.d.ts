@@ -1193,6 +1193,11 @@ export interface components {
              * @description Maps the unit is on: the length of `members`
              */
             member_count: number;
+            /**
+             * Text Variants
+             * @description How many different texts its maps describe it with: 1 when they carry copies of one description. A `/units` hit shows the text that matched best; each map's own is on that map (`/features/at`, or `collapse=false`).
+             */
+            text_variants: number;
             /** @description The row chosen to name the group, when one has been */
             label: components["schemas"]["UnitGroupLabel"] | null;
             /**
@@ -1250,6 +1255,11 @@ export interface components {
              * @description The codes those polygons carry. The map tiles' `unit_code` property holds the same values: filter on `dataset_id` and these to draw it.
              */
             feature_codes: string[];
+            /**
+             * Text Variant
+             * @description Which of the group's texts this map has: maps whose descriptions are copies of one text share the number
+             */
+            text_variant: number | null;
             dataset: components["schemas"]["DatasetInfo"];
         };
         /** UnitSearchResults */
