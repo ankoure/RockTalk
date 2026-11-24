@@ -72,3 +72,4 @@ Every step below writes to the live DB. Scope each one to CGS rows: other source
 3. Download the two new pending files (the GMC zip and the SR 217 gdb).
 4. Reset RGM 1–4, 96750 and 115626 to `status='pending', attempts=0`, then ingest them.
 5. `harmonize_units.py run --dataset-id <id>` for each, then roll up `record_status` for the CGS records only. Expect 29 downloaded, 91 `login_required` and 1 `blocked`.
+6. Rebuild the unit groups (#220, `docs/unit_groups.md`): `group_units.py run --publisher 'California Geological Survey'`, then `canonical_units.py run --publisher 'California Geological Survey'` (#221).
