@@ -51,7 +51,8 @@ stopped and rerun.
 | 7 | Ingest | `ingest_features.py` | GeoParquet per dataset; bbox and feature count; `map_unit` rows from description tables and sidecar files |
 | 8 | Units | `tag_unit_columns.py`, `extract_pdf_dmu.py`, `kgs_legend.py`, `vgs_legend.py`, `csd_units.py`, `extract_fgs_ofr80.py` | Unit columns for unrecognised layouts; unit descriptions from PDFs, scans and Word documents |
 | 9 | Harmonise | `harmonize_units.py` | GeMS GeoMaterial lithology and ICS age (Ma) per unit |
-| | Canonical text | `canonical_units.py` | One canonical description per text variant of a unit group (#219, after `group_units.py`): `unit_text_variant`, `map_unit_canonical` |
+| | Unit groups | `group_units.py` | One publisher's occurrences of the same unit across neighboring sheets, grouped (#220): `unit_group`, `unit_group_member` |
+| | Canonical text | `canonical_units.py` | One canonical description per text variant of a unit group (#221): `unit_text_variant`, `map_unit_canonical` |
 | 10 | Triage | `triage_status.py` | `record_triage`: every record ends with a download or a reason it has none |
 | | Terms | `source_terms.py` | `dataset_terms`: each dataset's use terms (public domain, attribution, restricted, unknown) from its metadata and its publisher's website; see `docs/data_terms.md` |
 | 11 | Tiles | `build_tiles.py` | `tiles/features.pmtiles` in S3: the vector tiles the web app's map draws |
@@ -156,7 +157,8 @@ uv run python rocktalk/ingest_features.py
 uv run python rocktalk/tag_unit_columns.py
 uv run --group ocr python rocktalk/extract_pdf_dmu.py --all
 uv run python rocktalk/harmonize_units.py run
-uv run python rocktalk/canonical_units.py run --all  # after group_units.py (#220)
+uv run python rocktalk/group_units.py run --all
+uv run python rocktalk/canonical_units.py run --all
 
 uv run python rocktalk/triage_status.py rollup
 uv run python rocktalk/triage_status.py report
