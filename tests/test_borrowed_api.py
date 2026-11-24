@@ -57,7 +57,8 @@ def test_a_code_with_no_row_takes_everything_from_the_lender():
         "full_name": u["full_name"], "age": u["age_text"], "geomaterial": u["geomaterial"],
         "geomaterial_std": u["geomaterial_std"], "description": u["description"],
         "description_source": u["description_source"],
-        "description_from": u["description_from"]}).description_from.via == "group"
+        "description_from": u["description_from"],
+        "group": None}).description_from.via == "group"
 
 
 def test_is_described():
@@ -159,7 +160,7 @@ def test_report_still_takes_a_three_item_unit_lookup():
                            "id": "u", "name": "Alluvium"}}))
     assert out["datasets"][0]["units"][0] == {"unit_code": "Qal", "feature_count": 1,
                                               "unit_id": "u", "unit_code_norm": "Qal",
-                                              "name": "Alluvium"}
+                                              "name": "Alluvium", "group_id": None}
 
 
 def test_search_hit_model_takes_description_from():

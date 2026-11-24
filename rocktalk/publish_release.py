@@ -10,7 +10,11 @@ release instead (rocktalk/api/releases.py), which this script makes:
    feature unit codes and borrowed descriptions (#224), ``map_unit_best`` as
    a table, and ``map_unit_source_rank``. Indexes, defaults and checks come along
    (``CREATE TABLE ... (LIKE ... INCLUDING ALL)``); generated columns
-   (``map_unit.description_tsv``) are copied as stored values.
+   (``map_unit.description_tsv``) are copied as stored values. Unit groups
+   (#220, #221) come too when the pipeline has them: ``unit_group_member``
+   for the released datasets, the groups those leave with two or more
+   members (``member_count`` recounted), and the ``map_unit_canonical``
+   view as a table (``copy_unit_groups``).
 2. **Parquets.** Each dataset's parquet is copied within S3 to
    ``features/published/dataset_id=<id>/<etag>.parquet``, a key nothing
    overwrites, and the release's ``dataset.s3_feature_key`` points there. A
@@ -77,8 +81,8 @@ from dotenv import load_dotenv
 from sqlalchemy import Connection, Engine, create_engine, text
 
 from api.releases import (
-    SERVED_TABLES, check_release_id, new_release_id, published_parquet_key, schema_for,
-    tiles_key_for,
+    GROUP_TABLES, SERVED_TABLES, check_release_id, new_release_id, published_parquet_key,
+    schema_for, tiles_key_for,
 )
 from api.tiles import CACHE_CONTROL
 
@@ -159,6 +163,60 @@ def function_ddl(definition: str, src: str, dst: str) -> str:
     return f"CREATE FUNCTION {dst}." + definition[len(head):]
 
 
+def table_exists(conn: Connection, qualified: str) -> bool:
+    return conn.execute(text("SELECT to_regclass(:t) IS NOT NULL"), {"t": qualified}).scalar()
+
+
+def copy_unit_groups(conn: Connection, src: str, dst: str) -> dict[str, int]:
+    """Copy the pipeline's unit groups into the release, on the snapshot's
+    connection, if it has them (migration 026; the canonical view, 027).
+
+    Only members in the release's datasets are kept, and a group needs two
+    of them to be one: the rest are dropped, and each group's member_count
+    is recounted. Ids stay the pipeline's (the tiles carry them). The
+    canonical view becomes a table of the remaining members' rows."""
+    if not (table_exists(conn, f"{src}.unit_group")
+            and table_exists(conn, f"{src}.unit_group_member")):
+        log.info("no unit groups in %s (migration 026): the release has none", src)
+        return {}
+    counts = {}
+    # INCLUDING ALL brings the indexes: the key, and the one by group_id.
+    conn.execute(text(f"CREATE TABLE {dst}.unit_group_member "
+                      f"(LIKE {src}.unit_group_member INCLUDING ALL EXCLUDING GENERATED)"))
+    cols = insertable_columns(conn, f"{dst}.unit_group_member")
+    conn.execute(text(
+        f"INSERT INTO {dst}.unit_group_member ({cols}) SELECT {cols} FROM {src}.unit_group_member "
+        f"WHERE dataset_id IN (SELECT id FROM {dst}.dataset)"))
+    conn.execute(text(f"""
+        DELETE FROM {dst}.unit_group_member
+         WHERE group_id IN (SELECT group_id FROM {dst}.unit_group_member
+                             GROUP BY group_id HAVING count(*) < 2)"""))
+    # A release never makes groups, so the id is a plain column here.
+    conn.execute(text(f"CREATE TABLE {dst}.unit_group (LIKE {src}.unit_group "
+                      "INCLUDING ALL EXCLUDING IDENTITY EXCLUDING GENERATED)"))
+    cols = insertable_columns(conn, f"{dst}.unit_group")
+    counts["unit_group"] = conn.execute(text(
+        f"INSERT INTO {dst}.unit_group ({cols}) SELECT {cols} FROM {src}.unit_group "
+        f"WHERE id IN (SELECT group_id FROM {dst}.unit_group_member)")).rowcount
+    conn.execute(text(f"""
+        UPDATE {dst}.unit_group g SET member_count = c.n
+          FROM (SELECT group_id, count(*) AS n FROM {dst}.unit_group_member GROUP BY group_id) c
+         WHERE c.group_id = g.id AND g.member_count IS DISTINCT FROM c.n"""))
+    counts["unit_group_member"] = conn.execute(text(
+        f"SELECT count(*) FROM {dst}.unit_group_member")).scalar()
+    if table_exists(conn, f"{src}.map_unit_canonical"):
+        counts["map_unit_canonical"] = conn.execute(text(f"""
+            CREATE TABLE {dst}.map_unit_canonical AS
+            SELECT c.* FROM {src}.map_unit_canonical c
+              JOIN {dst}.unit_group_member m USING (dataset_id, unit_code_norm)""")).rowcount
+        conn.execute(text(f"CREATE UNIQUE INDEX ON {dst}.map_unit_canonical "
+                          "(dataset_id, unit_code_norm)"))
+    else:
+        log.info("no map_unit_canonical in %s (migration 027): groups without canonical text",
+                 src)
+    return counts
+
+
 def snapshot_tables(engine: Engine, dst: str) -> Snapshot:
     """Create schema ``dst`` with copies of the tables the API reads, all
     from one snapshot of the database."""
@@ -187,6 +245,7 @@ def snapshot_tables(engine: Engine, dst: str) -> Snapshot:
                 f"WHERE dataset_id IN (SELECT id FROM {dst}.dataset)")).rowcount
             conn.execute(text(
                 f"CREATE UNIQUE INDEX ON {dst}.map_unit_best (dataset_id, unit_code_norm)"))
+            counts.update(copy_unit_groups(conn, src, dst))
             for sig in COPIED_FUNCTIONS:
                 ddl = conn.execute(text("SELECT pg_get_functiondef(CAST(:f AS regprocedure))"),
                                    {"f": f"{src}.{sig}"}).scalar()
@@ -356,25 +415,39 @@ def check_unchanged(engine: Engine, snap: Snapshot, parquets: list[Parquet], s3,
 
 
 def schema_problems(conn: Connection, schema: str) -> list[str]:
-    """What a release schema lacks that the API needs."""
+    """What a release schema lacks that the API needs. The unit group
+    tables are optional (a release from before them is served without
+    groups), but unit_group and unit_group_member come as a pair."""
     problems = []
     for t in SERVED_TABLES:
-        if conn.execute(text("SELECT to_regclass(:t)"), {"t": f"{schema}.{t}"}).scalar() is None:
+        if not table_exists(conn, f"{schema}.{t}"):
             problems.append(f"no table {schema}.{t}")
     for sig in COPIED_FUNCTIONS:
         if conn.execute(text("SELECT to_regprocedure(:f)"),
                         {"f": f"{schema}.{sig}"}).scalar() is None:
             problems.append(f"no function {schema}.{sig}")
+    groups = [t for t in GROUP_TABLES if table_exists(conn, f"{schema}.{t}")]
+    problems += group_table_problems(schema, groups)
     if problems:
         return problems
     for role in READER_ROLES:
         if not conn.execute(text("SELECT 1 FROM pg_roles WHERE rolname = :r"), {"r": role}).first():
             continue
-        for t in SERVED_TABLES:
+        for t in (*SERVED_TABLES, *groups):
             if not conn.execute(text("SELECT has_table_privilege(:r, :t, 'SELECT')"),
                                 {"r": role, "t": f"{schema}.{t}"}).scalar():
                 problems.append(f"{role} can't read {schema}.{t}")
     return problems
+
+
+def group_table_problems(schema: str, present: Iterable[str]) -> list[str]:
+    """A release's unit group tables (``present``) must be none of them, or
+    unit_group and unit_group_member at least."""
+    present = set(present)
+    if present and not {"unit_group", "unit_group_member"} <= present:
+        missing = sorted({"unit_group", "unit_group_member"} - present)
+        return [f"{schema} has {', '.join(sorted(present))} but no {', '.join(missing)}"]
+    return []
 
 
 def grant_readers(engine: Engine, schema: str) -> None:
@@ -521,6 +594,9 @@ def publish(engine: Engine, s3, bucket: str, args) -> int:
             "map_unit_best": snap.counts["map_unit_best"],
             "feature_unit_codes": snap.counts["feature_unit_codes"],
             "borrowed_descriptions": snap.counts["unit_description_borrow"],
+            "unit_groups": snap.counts.get("unit_group"),
+            "unit_group_members": snap.counts.get("unit_group_member"),
+            "map_unit_canonical": snap.counts.get("map_unit_canonical"),
             "features": snap.counts["features"],
             "parquets": len(parquets),
             "parquet_bytes": sum(p.size for p in parquets),

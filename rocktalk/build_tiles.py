@@ -24,7 +24,13 @@ Layers:
     - ``geomaterial_key``: the GeMS GeoMaterial hierarchy key of the unit
       the code belongs to (``01.01.01.04`` is glacial till), from
       ``harmonize_units.py`` (#12);
-    - ``age_min_ma`` / ``age_max_ma``: its harmonised age interval.
+    - ``age_min_ma`` / ``age_max_ma``: its harmonised age interval;
+    - ``unit_group``: the unit group of that unit (#222), when one publisher
+      mapped it on several neighbouring maps: the group's id in the
+      release, so a filter on it draws the unit on every map at once.
+      ``/units`` and ``/features/at`` give it as ``group.id``. A grouped
+      unit's lithology and age are its text's canonical values
+      (``map_unit_canonical``, #221), so copies of one text colour alike.
 
     - ``minzoom``: the first zoom its map is drawn at, set by the map's
       scale (``minzoom_for_scale``): 1:24,000 quads from z10, 1:100,000
@@ -99,10 +105,12 @@ from sqlalchemy import bindparam, create_engine, event, text
 import s3_cache
 import unit_codes
 from api.catalog import scale_denominator
-from api.features import STRIP_CHARS, json_path
+from api.features import code_sql, unit_keys
+from api.features import sql_literal as _lit
 from api.releases import SEARCH_PATH_SQL
 from api.search import FeatureCode, code_units
 from api.tiles import CACHE_CONTROL
+from api.unit_groups import group_tables
 
 
 load_dotenv()
@@ -158,6 +166,7 @@ class UnitStyle:
     geomaterial_key: str | None
     age_min_ma: float | None
     age_max_ma: float | None
+    group: int | None = None
 
 
 CATALOG_SQL = """
@@ -177,6 +186,26 @@ SELECT dataset_id::text AS dataset_id, unit_code_norm, geomaterial_std_hkey,
  WHERE unit_code_norm IS NOT NULL AND dataset_id IN :ids
  ORDER BY dataset_id, unit_code_norm, coalesce(octet_length(description), 0) = 0,
           map_unit_source_rank(description_source)
+"""
+
+
+# The unit group of each unit of some datasets (#220), for groups with two
+# or more members in ingested datasets: in a release, every group there;
+# in the pipeline, a group whose other members aren't ingested is no group.
+GROUPS_SQL = """
+SELECT m.dataset_id::text AS dataset_id, m.unit_code_norm, m.group_id
+  FROM unit_group_member m
+ WHERE m.dataset_id IN :ids
+   AND (SELECT count(*) FROM unit_group_member o
+          JOIN dataset d ON d.id = o.dataset_id AND d.status = 'ingested'
+         WHERE o.group_id = m.group_id) >= 2
+"""
+# A grouped unit's harmonised values, resolved for its text (#221).
+CANONICAL_SQL = """
+SELECT dataset_id::text AS dataset_id, unit_code_norm, geomaterial_std_hkey,
+       age_min_ma, age_max_ma
+  FROM map_unit_canonical
+ WHERE dataset_id IN :ids
 """
 
 
@@ -233,14 +262,37 @@ def load_unit_styles(engine, dataset_ids: list[str]) -> dict[str, dict[str, Unit
         return out
     q = text(UNITS_SQL).bindparams(bindparam("ids", expanding=True))
     with engine.connect() as conn:
+        tables = group_tables(conn)
         for i in range(0, len(dataset_ids), 500):
-            for r in conn.execute(q, {"ids": dataset_ids[i:i + 500]}).mappings():
+            chunk = {"ids": dataset_ids[i:i + 500]}
+            for r in conn.execute(q, chunk).mappings():
                 st = out[r["dataset_id"]].setdefault(r["unit_code_norm"], UnitStyle(None, None, None))
                 if st.geomaterial_key is None:
                     st.geomaterial_key = r["geomaterial_std_hkey"]
                 if st.age_min_ma is None and st.age_max_ma is None:
                     st.age_min_ma, st.age_max_ma = r["age_min_ma"], r["age_max_ma"]
+            if tables.groups:
+                gq = text(GROUPS_SQL).bindparams(bindparam("ids", expanding=True))
+                for r in conn.execute(gq, chunk).mappings():
+                    st = out[r["dataset_id"]].get(r["unit_code_norm"])
+                    if st is not None:
+                        st.group = r["group_id"]
+            if tables.canonical:
+                cq = text(CANONICAL_SQL).bindparams(bindparam("ids", expanding=True))
+                for r in conn.execute(cq, chunk).mappings():
+                    st = out[r["dataset_id"]].get(r["unit_code_norm"])
+                    if st is not None and st.group is not None:
+                        apply_canonical(st, r)
     return out
+
+
+def apply_canonical(st: UnitStyle, r) -> None:
+    """A grouped unit's style from its text's resolved values (#221), where
+    those have one; its own otherwise."""
+    if r["geomaterial_std_hkey"] is not None:
+        st.geomaterial_key = r["geomaterial_std_hkey"]
+    if r["age_min_ma"] is not None or r["age_max_ma"] is not None:
+        st.age_min_ma, st.age_max_ma = r["age_min_ma"], r["age_max_ma"]
 
 
 def code_styles(raw_codes: list[str], styles: dict[str, UnitStyle]) -> dict[str, UnitStyle]:
@@ -257,39 +309,6 @@ def code_styles(raw_codes: list[str], styles: dict[str, UnitStyle]) -> dict[str,
 
 
 # ---------------------------------------------------------- one dataset's rows
-
-def _lit(v) -> str:
-    """A SQL literal. COPY statements take no parameters."""
-    if v is None:
-        return "NULL"
-    if isinstance(v, (int, float)):
-        return repr(v)
-    return "'" + str(v).replace("'", "''") + "'"
-
-
-def unit_keys(con, path: str, unit_column: str | None) -> list[str]:
-    """The attrs keys that hold the unit column. The ingester matches the
-    column name without regard to case, and one-shapefile-per-unit datasets
-    can spell it differently per layer, so every case variant is read,
-    the exact name first."""
-    if not unit_column:
-        return []
-    keys = [k for (k,) in con.execute(
-        "SELECT DISTINCT unnest(json_keys(attrs)) FROM read_parquet(?)", [path]).fetchall()]
-    want = unit_column.lower()
-    return sorted((k for k in keys if k.lower() == want), key=lambda k: k != unit_column)
-
-
-def code_sql(keys: list[str]) -> str:
-    """The feature's unit code, as api.features.unit_code_sql gives it,
-    from the first of ``keys`` that has a value."""
-    if not keys:
-        return "CAST(NULL AS VARCHAR)"
-    vals = [f"json_extract_string(attrs, {_lit(json_path(k))})" for k in keys]
-    v = vals[0] if len(vals) == 1 else f"coalesce({', '.join(vals)})"
-    return (rf"nullif(regexp_replace(trim({v}, {_lit(STRIP_CHARS)}), "
-            rf"'^(-?[0-9]+)\.0$', '\1'), '')")
-
 
 @dataclass
 class Built:
@@ -334,6 +353,7 @@ def _build_dataset(d: Dataset, path: Path, styles: dict[str, UnitStyle], out: Pa
             "gm": pa.array([s.geomaterial_key for s in by_code.values()], pa.string()),
             "amin": pa.array([s.age_min_ma for s in by_code.values()], pa.float64()),
             "amax": pa.array([s.age_max_ma for s in by_code.values()], pa.float64()),
+            "grp": pa.array([s.group for s in by_code.values()], pa.int32()),
         }))
         types = ", ".join(map(_lit, POLYGON_TYPES))
         res.features = con.execute(f"""
@@ -341,7 +361,7 @@ COPY (
     SELECT 'Feature' AS type,
            {{'dataset_id': {_lit(d.id)}, 'unit_code': f.code,
              'classification': {_lit(d.classification)}, 'geomaterial_key': s.gm,
-             'age_min_ma': s.amin, 'age_max_ma': s.amax,
+             'age_min_ma': s.amin, 'age_max_ma': s.amax, 'unit_group': s.grp,
              'minzoom': {d.minzoom}}} AS properties,
            ST_AsGeoJSON(ST_Force2D(f.geom)) AS geometry  -- tippecanoe drops Z, with a warning
       FROM (SELECT {code} AS code, geom FROM read_parquet({src})
