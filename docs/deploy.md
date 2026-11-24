@@ -656,7 +656,7 @@ A release is three things, all made by `rocktalk/publish_release.py`:
 
 | Part | Where | What |
 |---|---|---|
-| Tables | schema `release_<id>` | Copies of the tables the API reads, from one REPEATABLE READ snapshot: the ingested `dataset` rows, their `map_unit` and `feature_unit_codes` rows, `map_unit_best` as a table, and the `map_unit_source_rank` function, with the same indexes. Also `parquet_manifest`, which lists the release's parquets |
+| Tables | schema `release_<id>` | Copies of the tables the API reads, from one REPEATABLE READ snapshot: the ingested `dataset` rows, their `map_unit` and `feature_unit_codes` rows, `map_unit_best` as a table, and the `map_unit_source_rank` function, with the same indexes. Unit groups when the pipeline has them (#220, #221): `unit_group_member` for the released datasets, the `unit_group`s left with two or more members (`member_count` recounted), and `map_unit_canonical` as a table. Also `parquet_manifest`, which lists the release's parquets |
 | Parquets | `features/published/dataset_id=<id>/<etag>.parquet` | A copy of each dataset's parquet, made inside S3, so there's no egress. The key is the source's ETag, so a later re-ingest gets a new key and never overwrites a release's copy. A parquet an earlier release already copied is shared, not copied again. The release's `dataset.s3_feature_key` points at its copies |
 | Tiles | `tiles/<id>/features.pmtiles` | Built from the release's own tables and parquets |
 
@@ -668,6 +668,15 @@ of its `search_path`. `api_key`, `data_release` and pg_trgm's functions
 still come from `rocktalk`, because a release doesn't hold them. The API
 re-reads the current release every 30 s (`RELEASE_TTL_S`). Each request
 resolves it once, so a switch can't land in the middle of a request.
+
+A release published before the unit group migrations (026, 027) has no group
+tables. It's still served, without groups: one `/units` hit per map, no
+`unit_groups` in reports, no `unit_group` in its tiles. The API checks which
+group tables sit in the same schema as `map_unit` (`api/unit_groups.py`),
+because Postgres would otherwise find the pipeline's next on the
+`search_path` and pair them with the old release's units. Publish a new
+release after a `group_units.py` run to serve its groups; group ids hold
+within one release.
 
 Every JSON response carries the release that answered it (`release`), and
 `GET /release` describes the one being served. Before any release has been
