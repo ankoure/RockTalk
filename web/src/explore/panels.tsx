@@ -179,6 +179,14 @@ function UnitCard({ u, active, onClick }: { u: Unit; active: boolean; onClick():
           {others.map((m) => m.dataset.title || '(untitled)').join(', ')}
         </div>
       )}
+      {/* A unit each map describes in its own words (#220's same_unit): only
+          the best match's text shows here. */}
+      {u.group && u.group.text_variants > 1 && (
+        <div className="meta also">
+          Its maps describe it in {u.group.text_variants} different texts; this is the one that
+          matched. Click the unit on another map for that map&rsquo;s own.
+        </div>
+      )}
     </div>
   );
 }
