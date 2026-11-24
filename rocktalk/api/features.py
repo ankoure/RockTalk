@@ -56,6 +56,39 @@ def unit_code_sql(unit_column: str | None) -> tuple[str, list]:
             r"'^(-?[0-9]+)\.0$', '\1'), '')", [json_path(unit_column), STRIP_CHARS])
 
 
+def sql_literal(v) -> str:
+    """A SQL literal, for statements that take no parameters (COPY)."""
+    if v is None:
+        return "NULL"
+    if isinstance(v, (int, float)):
+        return repr(v)
+    return "'" + str(v).replace("'", "''") + "'"
+
+
+def unit_keys(con, path: str, unit_column: str | None) -> list[str]:
+    """The attrs keys of one parquet that hold the unit column. The ingester
+    matches the column name without regard to case, and
+    one-shapefile-per-unit datasets can spell it differently per layer, so
+    every case variant is read, the exact name first."""
+    if not unit_column:
+        return []
+    keys = [k for (k,) in con.execute(
+        "SELECT DISTINCT unnest(json_keys(attrs)) FROM read_parquet(?)", [path]).fetchall()]
+    want = unit_column.lower()
+    return sorted((k for k in keys if k.lower() == want), key=lambda k: k != unit_column)
+
+
+def code_sql(keys: list[str]) -> str:
+    """The feature's unit code, as ``unit_code_sql`` gives it, from the
+    first of ``keys`` (``unit_keys``) that has a value."""
+    if not keys:
+        return "CAST(NULL AS VARCHAR)"
+    vals = [f"json_extract_string(attrs, {sql_literal(json_path(k))})" for k in keys]
+    v = vals[0] if len(vals) == 1 else f"coalesce({', '.join(vals)})"
+    return (rf"nullif(regexp_replace(trim({v}, {sql_literal(STRIP_CHARS)}), "
+            rf"'^(-?[0-9]+)\.0$', '\1'), '')")
+
+
 def intersects_sql(box: Box, has_covering: bool) -> tuple[str, list]:
     """WHERE terms for features intersecting ``box``. With the covering
     column, its four comparisons go first: DuckDB pushes them into the scan
