@@ -41,6 +41,7 @@
      "id": 1,
      "kind": "same_text",
      "member_count": 4,
+     "text_variants": 2,
      "label": {
       "unit_id": "a0000000-0000-0000-0000-000000000012",
       "unit_code_norm": "Qel",
@@ -58,6 +59,7 @@
         "Qel",
         "Qel?"
        ],
+       "text_variant": 1,
        "dataset": {
         "id": "d0000000-0000-0000-0000-000000000012",
         "title": "OF-22-12D",
@@ -80,6 +82,7 @@
        "feature_codes": [
         "Qel"
        ],
+       "text_variant": 1,
        "dataset": {
         "id": "d0000000-0000-0000-0000-000000000015",
         "title": "OF-22-15D",
@@ -102,6 +105,7 @@
        "feature_codes": [
         "Qel"
        ],
+       "text_variant": 1,
        "dataset": {
         "id": "d0000000-0000-0000-0000-000000000017",
         "title": "OF-22-17D",
@@ -124,6 +128,7 @@
        "feature_codes": [
         "Qel"
        ],
+       "text_variant": 2,
        "dataset": {
         "id": "d0000000-0000-0000-0000-000000000018",
         "title": "OF-22-18D",
@@ -472,6 +477,7 @@
       "id": 1,
       "kind": "same_text",
       "member_count": 4,
+      "text_variants": 2,
       "label": {
        "unit_id": "a0000000-0000-0000-0000-000000000012",
        "unit_code_norm": "Qel",
@@ -488,6 +494,7 @@
         "feature_codes": [
          "Qel"
         ],
+        "text_variant": 2,
         "dataset": {
          "id": "d0000000-0000-0000-0000-000000000018",
          "title": "OF-22-18D",
@@ -511,6 +518,7 @@
          "Qel",
          "Qel?"
         ],
+        "text_variant": 1,
         "dataset": {
          "id": "d0000000-0000-0000-0000-000000000012",
          "title": "OF-22-12D",
@@ -533,6 +541,7 @@
         "feature_codes": [
          "Qel"
         ],
+        "text_variant": 1,
         "dataset": {
          "id": "d0000000-0000-0000-0000-000000000015",
          "title": "OF-22-15D",
@@ -555,6 +564,7 @@
         "feature_codes": [
          "Qel"
         ],
+        "text_variant": 1,
         "dataset": {
          "id": "d0000000-0000-0000-0000-000000000017",
          "title": "OF-22-17D",

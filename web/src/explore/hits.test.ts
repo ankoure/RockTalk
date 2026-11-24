@@ -10,11 +10,12 @@ const ds = (id: string) => ({
 
 const member = (id: string, codes: string[], count: number | null): UnitGroupMember => ({
   unit_id: `u-${id}`, unit_code: 'Qel', unit_code_norm: 'Qel', name: 'Loess',
-  has_features: codes.length > 0, feature_count: count, feature_codes: codes, dataset: ds(id),
+  has_features: codes.length > 0, feature_count: count, feature_codes: codes, text_variant: 1,
+  dataset: ds(id),
 });
 
 const QEL: UnitGroup = {
-  id: 4, kind: 'same_text', member_count: 3, label: null,
+  id: 4, kind: 'same_text', member_count: 3, text_variants: 1, label: null,
   members: [member('12', ['Qel', 'Qel?'], 4), member('15', [], 0), member('17', ['Qel'], null)],
 };
 

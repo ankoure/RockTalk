@@ -137,6 +137,9 @@ class UnitGroupMember(BaseModel):
     feature_codes: list[str] = Field(
         description="The codes those polygons carry. The map tiles' `unit_code` property "
                     "holds the same values: filter on `dataset_id` and these to draw it.")
+    text_variant: int | None = Field(
+        description="Which of the group's texts this map has: maps whose descriptions are "
+                    "copies of one text share the number")
     dataset: DatasetInfo
 
 
@@ -158,6 +161,11 @@ class UnitGroup(BaseModel):
                                 "between releases.")
     kind: GroupKind | None
     member_count: int = Field(description="Maps the unit is on: the length of `members`")
+    text_variants: int = Field(
+        description="How many different texts its maps describe it with: 1 when they carry "
+                    "copies of one description. A `/units` hit shows the text that matched "
+                    "best; each map's own is on that map (`/features/at`, or "
+                    "`collapse=false`).")
     label: UnitGroupLabel | None = Field(
         description="The row chosen to name the group, when one has been")
     members: list[UnitGroupMember] = Field(description="The unit on each map, this one first")

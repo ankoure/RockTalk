@@ -24,6 +24,8 @@ describe('unit groups in the panels (#222)', () => {
     expect((t.match(/Qel/g) ?? []).length).toBe(1);
     expect(t).toContain('Also on 3 neighbouring maps: OF-22-15D, OF-22-17D, OF-22-18D');
     expect(t).toContain('15 polygons');                  // summed over the four sheets
+    // 18D words it differently from the other three (two texts).
+    expect(t).toContain('Its maps describe it in 2 different texts; this is the one that matched.');
     expect(t).toContain('4 units match “loess”; the 3 with polygons are highlighted');   // Qel, and the Qo pair (codes not indexed)
   });
 
