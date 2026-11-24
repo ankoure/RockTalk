@@ -99,7 +99,8 @@ from sqlalchemy import bindparam, create_engine, event, text
 import s3_cache
 import unit_codes
 from api.catalog import scale_denominator
-from api.features import STRIP_CHARS, json_path
+from api.features import code_sql, unit_keys
+from api.features import sql_literal as _lit
 from api.releases import SEARCH_PATH_SQL
 from api.search import FeatureCode, code_units
 from api.tiles import CACHE_CONTROL
@@ -257,39 +258,6 @@ def code_styles(raw_codes: list[str], styles: dict[str, UnitStyle]) -> dict[str,
 
 
 # ---------------------------------------------------------- one dataset's rows
-
-def _lit(v) -> str:
-    """A SQL literal. COPY statements take no parameters."""
-    if v is None:
-        return "NULL"
-    if isinstance(v, (int, float)):
-        return repr(v)
-    return "'" + str(v).replace("'", "''") + "'"
-
-
-def unit_keys(con, path: str, unit_column: str | None) -> list[str]:
-    """The attrs keys that hold the unit column. The ingester matches the
-    column name without regard to case, and one-shapefile-per-unit datasets
-    can spell it differently per layer, so every case variant is read,
-    the exact name first."""
-    if not unit_column:
-        return []
-    keys = [k for (k,) in con.execute(
-        "SELECT DISTINCT unnest(json_keys(attrs)) FROM read_parquet(?)", [path]).fetchall()]
-    want = unit_column.lower()
-    return sorted((k for k in keys if k.lower() == want), key=lambda k: k != unit_column)
-
-
-def code_sql(keys: list[str]) -> str:
-    """The feature's unit code, as api.features.unit_code_sql gives it,
-    from the first of ``keys`` that has a value."""
-    if not keys:
-        return "CAST(NULL AS VARCHAR)"
-    vals = [f"json_extract_string(attrs, {_lit(json_path(k))})" for k in keys]
-    v = vals[0] if len(vals) == 1 else f"coalesce({', '.join(vals)})"
-    return (rf"nullif(regexp_replace(trim({v}, {_lit(STRIP_CHARS)}), "
-            rf"'^(-?[0-9]+)\.0$', '\1'), '')")
-
 
 @dataclass
 class Built:
