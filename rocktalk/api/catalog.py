@@ -10,6 +10,8 @@ from __future__ import annotations
 import logging
 import re
 from collections import defaultdict
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import Any
 
 from sqlalchemy import text
@@ -73,6 +75,117 @@ def unit_info(conn, dataset_ids: list[str], norms: list[str] | None = None,
     sql = UNIT_INFO_SQL.format(extra=extra, norms=norms_clause)
     return {(r["dataset_id"], r["unit_code_norm"]): r
             for r in conn.execute(text(sql), params).mappings()}
+
+
+# ------------------------------------------------- borrowed descriptions
+
+# A code with no description of its own on its sheet can borrow the same
+# unit's from a neighboring sheet by the same publisher (#224, migration
+# 030): unit_description_borrow points it at the lending map_unit row. Keyed
+# like feature_unit_codes, so the join gives every raw code of the norm.
+# Lenders without text (a re-extraction emptied one) lend nothing.
+BORROWED_SQL = """
+SELECT b.dataset_id::text AS dataset_id, b.unit_code_norm, f.unit_code_raw, b.evidence,
+       mu.id::text AS unit_id, mu.unit_code_norm AS lender_unit_code_norm,
+       mu.name, mu.full_name, mu.age_text, mu.age_min_ma, mu.age_max_ma,
+       mu.geomaterial, mu.geomaterial_std, mu.geomaterial_std_hkey,
+       mu.description, mu.description_source,
+       d.id::text AS lender_dataset_id, d.title, d.authors, d.publisher, d.series,
+       d.publication_date, d.map_scale, d.classification, d.source_url
+  FROM unit_description_borrow b
+  JOIN map_unit mu ON mu.id = b.map_unit_id
+  JOIN dataset d ON d.id = mu.dataset_id AND d.status = 'ingested'
+  LEFT JOIN feature_unit_codes f
+         ON f.dataset_id = b.dataset_id AND f.unit_code_norm = b.unit_code_norm
+ WHERE b.dataset_id = ANY(CAST(:ids AS uuid[]))
+   AND coalesce(octet_length(mu.description), 0) > 0
+"""
+# Whether the schema being read holds the table. current_schema() is the
+# first schema of the search_path that exists: the release's (#192), else
+# the pipeline's. A release published before migration 030 has no table of
+# its own, and an unqualified name would fall through to the pipeline's
+# rows, so it must borrow nothing rather than mix in live data.
+BORROW_TABLE_SQL = (
+    "SELECT to_regclass(quote_ident(current_schema()) || '.unit_description_borrow') IS NOT NULL")
+
+
+@dataclass(frozen=True)
+class Borrowed:
+    """Borrowed descriptions of some datasets, by (dataset_id, raw feature
+    code) and by (dataset_id, unit_code_norm): BORROWED_SQL rows."""
+
+    by_code: Mapping[tuple[str, str], Mapping] = field(default_factory=dict)
+    by_norm: Mapping[tuple[str, str], Mapping] = field(default_factory=dict)
+
+    def for_code(self, dataset_id: str, raw: str | None) -> Mapping | None:
+        return self.by_code.get((dataset_id, raw)) if raw is not None else None
+
+
+NO_BORROWED = Borrowed()
+
+
+def borrowed_descriptions(conn, dataset_ids: list[str]) -> Borrowed:
+    """The borrowed descriptions of these datasets' codes (#224). Callers
+    use one only where the code's own unit has no description: the table
+    holds codes that had none when borrow_descriptions.py ran, and a later
+    re-ingest may have given the sheet its own."""
+    if not dataset_ids or not conn.execute(text(BORROW_TABLE_SQL)).scalar():
+        return NO_BORROWED
+    by_code: dict[tuple[str, str], Mapping] = {}
+    by_norm: dict[tuple[str, str], Mapping] = {}
+    for r in conn.execute(text(BORROWED_SQL), {"ids": sorted(set(dataset_ids))}).mappings():
+        by_norm[(r["dataset_id"], r["unit_code_norm"])] = r
+        if r["unit_code_raw"] is not None:
+            by_code[(r["dataset_id"], r["unit_code_raw"])] = r
+    return Borrowed(by_code, by_norm)
+
+
+def sheet_label(series: str | None, title: str | None) -> str:
+    """How a borrowed description names the sheet it's from: the series and
+    number ('Open-File Report 22-15D') when there is one, else the title. A
+    bracketed page count ('Open-File Report 669DM [43 p., 2 pl]') is
+    dropped."""
+    s = (series or "").split("[")[0].strip()
+    return s or (title or "").strip() or "an untitled map"
+
+
+def description_from(b: Mapping) -> dict:
+    """models.DescriptionFrom for a BORROWED_SQL row."""
+    return {
+        "unit_id": b["unit_id"],
+        "unit_code_norm": b["lender_unit_code_norm"],
+        "via": b["evidence"],
+        "dataset": {k: b["lender_dataset_id" if k == "id" else k] for k in DATASET_INFO_KEYS},
+        "label": f"Description from {sheet_label(b['series'], b['title'])}, a neighboring map",
+    }
+
+
+def is_described(u: Mapping | None) -> bool:
+    """Whether a UNIT_INFO_SQL row has a description of its own."""
+    return bool(u and u.get("described"))
+
+
+def with_borrowed(own: Mapping | None, b: Mapping | None) -> dict | None:
+    """A code's unit as UNIT_INFO_SQL names its columns (``age_text``, not
+    ``age``), with a borrowed description when its own row has none.
+
+    The text, its source and ``description_from`` are the lender's. Name,
+    age and lithology stay the sheet's own where it has them, and are the
+    lender's where it doesn't (a code with no row at all takes all of
+    them, and has no ``id``). None when there's neither a row nor a borrow."""
+    if b is None or is_described(own):
+        if own is None:
+            return None
+        return {**own, "description_from": None}
+    own = own or {}
+    out = {k: own.get(k) or b[k] for k in (
+        "name", "full_name", "age_text", "age_min_ma", "age_max_ma", "geomaterial",
+        "geomaterial_std", "geomaterial_std_hkey")}
+    return {**own, **out,
+            "id": own.get("id"),
+            "unit_code_norm": own.get("unit_code_norm") or b["unit_code_norm"],
+            "description": b["description"], "description_source": b["description_source"],
+            "description_from": description_from(b)}
 
 
 # Datasets whose polygons exports may redistribute (#182, docs/data_terms.md):

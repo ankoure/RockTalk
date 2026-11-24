@@ -409,6 +409,40 @@ export interface components {
             source_url: string | null;
         };
         /**
+         * DescriptionFrom
+         * @description Where a borrowed description comes from (#224). The sheet has no
+         *     description of its own for this code, so it shows the same unit's from
+         *     a neighboring map by the same publisher. Borrowing needs evidence beyond
+         *     a shared code, which neighboring maps sometimes reuse for different
+         *     units: see `via`.
+         */
+        DescriptionFrom: {
+            /**
+             * Unit Id
+             * Format: uuid
+             * @description The lending unit, on the other map: a `/units` id
+             */
+            unit_id: string;
+            /**
+             * Unit Code Norm
+             * @description Its normalised code
+             */
+            unit_code_norm: string;
+            /**
+             * Via
+             * @description The evidence that it's the same unit. `group`: the sheet names the unit, and the name agrees with the other map's, so both are in one unit group. `seam`: the sheet doesn't name it, but its polygons continue across the shared map edge into the same code on the touching map.
+             * @enum {string}
+             */
+            via: "group" | "seam";
+            /** @description The map the description is from */
+            dataset: components["schemas"]["DatasetInfo"];
+            /**
+             * Label
+             * @description A caption to show with the text, e.g. `Description from Open-File Report 22-15D, a neighboring map`
+             */
+            label: string;
+        };
+        /**
          * Error
          * @description What every 4xx except 422 returns.
          */
@@ -429,7 +463,7 @@ export interface components {
              * @description `attrs[unit_column]`, as `/report` gives it
              */
             unit_code: string | null;
-            /** @description The map unit the code belongs to; null when none has it. For a composite label, the unit `/report` gives as its `unit_id` */
+            /** @description The map unit the code belongs to; null when none has it and no neighboring map's description is borrowed for it. For a composite label, the unit `/report` gives as its `unit_id` */
             unit: components["schemas"]["FeatureUnit"] | null;
             /**
              * Distance
@@ -446,14 +480,16 @@ export interface components {
         };
         /**
          * FeatureUnit
-         * @description The map unit a feature belongs to, with its best description.
+         * @description The map unit a feature belongs to, with its best description. When
+         *     the sheet has none for the code, the same unit's description on a
+         *     neighboring map, labelled by `description_from`.
          */
         FeatureUnit: {
             /**
              * Id
-             * Format: uuid
+             * @description The unit's id on this map, as `/units` gives it. Null when this map has no row for the code, so everything here is borrowed (`description_from`).
              */
-            id: string;
+            id: string | null;
             /** Unit Code Norm */
             unit_code_norm: string;
             /** Name */
@@ -479,9 +515,12 @@ export interface components {
             description: string | null;
             /**
              * Description Source
+             * @description Where the description came from: the other map's source when it's borrowed
              * @enum {string}
              */
             description_source: "gems_dmu" | "lookup_table" | "attribute" | "fgdc_metadata" | "pdf_text" | "doc_text" | "pdf_ocr" | "llm_extracted" | "manual";
+            /** @description Set when the description is borrowed from the same unit on a neighboring map. Name, age and lithology are then this map's own where it has them, and the other map's where it doesn't. */
+            description_from?: components["schemas"]["DescriptionFrom"] | null;
         };
         /** FeaturesAt */
         FeaturesAt: {
@@ -875,9 +914,11 @@ export interface components {
             unit_code_norm: string | null;
             /**
              * Name
-             * @description That unit's name
+             * @description That unit's name. When the sheet doesn't name it and `description_from` is set, the other map's name.
              */
             name: string | null;
+            /** @description Set when the sheet has no description for this code and borrows the same unit's from a neighboring map. Null when it has its own, or has none at all. */
+            description_from?: components["schemas"]["DescriptionFrom"] | null;
         };
         /**
          * TileSession
@@ -950,15 +991,17 @@ export interface components {
             rank: number;
             /**
              * Snippet Html
-             * @description Up to two fragments of the description around the matched terms, HTML-escaped, with matches wrapped in `<mark>`
+             * @description Up to two fragments of the description around the matched terms, HTML-escaped, with matches wrapped in `<mark>`. For a borrowed description (`description_from`), its start, HTML-escaped.
              */
             snippet_html: string | null;
             /**
              * Description Source
-             * @description Where the description came from. When a unit has several, only the most trusted one is searched.
+             * @description Where the description came from. When a unit has several, only the most trusted one is searched. For a borrowed description, the other map's source.
              * @enum {string}
              */
             description_source: "gems_dmu" | "lookup_table" | "attribute" | "fgdc_metadata" | "pdf_text" | "doc_text" | "pdf_ocr" | "llm_extracted" | "manual";
+            /** @description Set when this map has no description for the unit (it was found by its name) and borrows the same unit's from a neighboring map. */
+            description_from?: components["schemas"]["DescriptionFrom"] | null;
             /**
              * Extraction Confidence
              * @description 0 to 1, for machine-extracted descriptions. Null for curated sources.

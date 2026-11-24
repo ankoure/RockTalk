@@ -40,7 +40,8 @@ log = logging.getLogger("unit_coverage")
 
 COLUMNS = ("dataset_id", "title", "codes_in_features", "codes_matched",
            "codes_with_description", "match_rate", "description_rate",
-           "features", "features_matched", "codes_matched_fallback", "unmatched_codes")
+           "features", "features_matched", "codes_matched_fallback", "unmatched_codes",
+           "codes_described_via_group", "description_rate_with_groups")
 
 
 
@@ -248,13 +249,18 @@ def _pct(v) -> str:
 
 
 def format_table(rows: list[dict], unmatched: bool = False) -> str:
-    head = f"{'dataset_id':36}  {'codes':>5}  {'matched':>13}  {'described':>13}  {'features':>9}  title"
+    # "+borrowed": codes described only by a neighboring sheet's same unit
+    # (#224), and the description rate counting them. Native rates exclude them.
+    head = (f"{'dataset_id':36}  {'codes':>5}  {'matched':>13}  {'described':>13}  "
+            f"{'+borrowed':>13}  {'features':>9}  title")
     lines = [head, "-" * len(head)]
     for r in rows:
         lines.append(
             f"{r['dataset_id']:36}  {r['codes_in_features']:>5}  "
             f"{r['codes_matched']:>4} {_pct(r['match_rate']):>8}  "
             f"{r['codes_with_description']:>4} {_pct(r['description_rate']):>8}  "
+            f"{r.get('codes_described_via_group') or 0:>4} "
+            f"{_pct(r.get('description_rate_with_groups')):>8}  "
             f"{r['features']:>9}  {(r.get('title') or '')[:60]}")
         if unmatched and r["unmatched_codes"]:
             lines.append(f"{'':38}unmatched: {', '.join(r['unmatched_codes'])}")

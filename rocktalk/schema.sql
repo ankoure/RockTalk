@@ -401,6 +401,42 @@ CREATE TABLE feature_unit_codes (
 CREATE INDEX idx_feature_unit_codes_norm
     ON feature_unit_codes(dataset_id, unit_code_norm);
 
+-- Borrowed descriptions (#224): a code with no description of its own
+-- borrows the same unit's from a neighboring sheet, on group (#220) or
+-- seam (#223) evidence. Written by borrow_descriptions.py; migration 030.
+CREATE TABLE unit_description_borrow (
+    dataset_id UUID NOT NULL REFERENCES Dataset(id) ON DELETE CASCADE,
+    unit_code_norm VARCHAR(255) NOT NULL,      -- feature_unit_codes.unit_code_norm
+    map_unit_id UUID NOT NULL                  -- the row whose text is served
+        REFERENCES map_unit(id) ON DELETE CASCADE,
+    donor_dataset_id UUID NOT NULL             -- the occurrence that links them:
+        REFERENCES Dataset(id) ON DELETE CASCADE,  -- the group member or the seam
+    donor_unit_code_norm VARCHAR(255) NOT NULL,     -- neighbor
+    evidence VARCHAR(16) NOT NULL CHECK (evidence IN ('group', 'seam')),
+    score REAL,                                -- seam: the smaller of the two shares
+    group_id INTEGER,                          -- unit_group.id (#220) at run time; no
+                                               -- FK, since a rerun rebuilds groups
+    method_version SMALLINT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (dataset_id, unit_code_norm),
+    CHECK (donor_dataset_id <> dataset_id)
+);
+CREATE INDEX idx_unit_description_borrow_map_unit
+    ON unit_description_borrow(map_unit_id);
+CREATE INDEX idx_unit_description_borrow_donor
+    ON unit_description_borrow(donor_dataset_id);
+
+CREATE TABLE unit_description_borrow_verdict (
+    dataset_id UUID NOT NULL REFERENCES Dataset(id) ON DELETE CASCADE,
+    unit_code_norm VARCHAR(255) NOT NULL,
+    lender_dataset_id UUID NOT NULL REFERENCES Dataset(id) ON DELETE CASCADE,
+    lender_unit_code_norm VARCHAR(255) NOT NULL,
+    verdict VARCHAR(8) NOT NULL CHECK (verdict IN ('right', 'wrong')),
+    note TEXT,
+    reviewed_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (dataset_id, unit_code_norm, lender_dataset_id, lender_unit_code_norm)
+);
+
 CREATE VIEW feature_unit_match AS
 SELECT f.dataset_id,
        f.unit_code_raw,
@@ -410,7 +446,9 @@ SELECT f.dataset_id,
        m.map_unit_id,
        m.match_method,
        m.matched_code,
-       coalesce(m.described, FALSE) AS has_description
+       coalesce(m.described, FALSE) AS has_description,
+       b.map_unit_id AS borrowed_map_unit_id,
+       b.evidence AS borrowed_via
   FROM feature_unit_codes f
   LEFT JOIN LATERAL (
       SELECT mu.id AS map_unit_id, mu.unit_code_norm AS matched_code,
@@ -435,7 +473,19 @@ SELECT f.dataset_id,
                           AND m2.unit_code_fold = k.key) = 1))
        ORDER BY described DESC, k.rank, k.part
        LIMIT 1
-  ) m ON TRUE;
+  ) m ON TRUE
+  -- Last: a code with no description of its own borrows one, if the lender
+  -- row still has text (#224). One primary-key lookup per undescribed code.
+  LEFT JOIN LATERAL (
+      SELECT bd.map_unit_id, bd.evidence
+        FROM unit_description_borrow bd
+        JOIN map_unit lu ON lu.id = bd.map_unit_id
+       WHERE NOT coalesce(m.described, FALSE)
+         AND bd.dataset_id = f.dataset_id
+         AND bd.unit_code_norm = f.unit_code_norm
+         AND coalesce(octet_length(lu.description), 0) > 0
+         AND coalesce(lu.paragraph_style, '') NOT ILIKE 'heading%'
+  ) b ON TRUE;
 
 CREATE VIEW unit_join_coverage AS
 SELECT fm.dataset_id,
@@ -450,7 +500,14 @@ SELECT fm.dataset_id,
        coalesce(sum(fm.n_features) FILTER (WHERE fm.map_unit_id IS NOT NULL), 0)  AS features_matched,
        count(DISTINCT fm.unit_code_norm) FILTER (WHERE fm.match_method <> 'exact') AS codes_matched_fallback,
        array_agg(DISTINCT fm.unit_code_norm ORDER BY fm.unit_code_norm)
-           FILTER (WHERE fm.map_unit_id IS NULL)                                  AS unmatched_codes
+           FILTER (WHERE fm.map_unit_id IS NULL)                                  AS unmatched_codes,
+       count(DISTINCT fm.unit_code_norm)
+           FILTER (WHERE NOT fm.has_description
+                     AND fm.borrowed_map_unit_id IS NOT NULL)                     AS codes_described_via_group,
+       round(count(DISTINCT fm.unit_code_norm)
+                 FILTER (WHERE fm.has_description
+                            OR fm.borrowed_map_unit_id IS NOT NULL)::numeric
+             / nullif(count(DISTINCT fm.unit_code_norm), 0), 4)                   AS description_rate_with_groups
   FROM feature_unit_match fm
  GROUP BY fm.dataset_id;
 
@@ -715,8 +772,10 @@ COMMENT ON VIEW dataset_file IS 'Dataset -> FileReference via seed page -> Link 
 COMMENT ON TABLE map_unit IS 'Map unit descriptions per dataset, one row per (unit, description source)';
 COMMENT ON VIEW map_unit_best IS 'Best map_unit row per (dataset, unit): described rows first, then by description_source priority';
 COMMENT ON TABLE feature_unit_codes IS 'Distinct unit codes per dataset feature parquet, normalised (issue #7)';
-COMMENT ON VIEW feature_unit_match IS 'Best map_unit_best match per feature unit code: a described match first, then exact, fold, component';
-COMMENT ON VIEW unit_join_coverage IS 'Per-dataset unit-code join coverage: the acceptance metric (issue #7)';
+COMMENT ON VIEW feature_unit_match IS 'Best map_unit_best match per feature unit code: a described match first, then exact, fold, component; then a borrowed description (#224)';
+COMMENT ON VIEW unit_join_coverage IS 'Per-dataset unit-code join coverage: the acceptance metric (issue #7); borrowed descriptions counted apart (#224)';
+COMMENT ON TABLE unit_description_borrow IS 'Codes with no description of their own that borrow the same unit''s from a neighboring sheet (#224)';
+COMMENT ON TABLE unit_description_borrow_verdict IS 'Reviewers'' right / wrong calls on borrowed descriptions (#224)';
 COMMENT ON TABLE record_status IS 'Per-record triage status: auto roll-up or manual (issue #9)';
 COMMENT ON VIEW record_triage IS 'Every ngmdb_item with file counts and triage status';
 COMMENT ON TABLE api_key IS 'API keys for the bbox report API, stored as SHA-256 hashes';
