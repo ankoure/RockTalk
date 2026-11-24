@@ -65,7 +65,10 @@ Run:
     uv run python rocktalk/seam_match.py run --dry-run --csv review/seam_match.csv
     uv run python rocktalk/seam_match.py report [--matches-csv review/seam_match.csv]
     uv run python rocktalk/seam_match.py review --out review/seam_review.csv
-    uv run python rocktalk/seam_match.py evaluate [--labels review/group_sample.csv]
+    uv run python rocktalk/seam_match.py evaluate
+    uv run python rocktalk/group_units.py evaluate --scored-out review/group_scored.csv   # #220
+    uv run python rocktalk/seam_match.py evaluate --labels rocktalk/unit_group_labels.csv \\
+        --scored review/group_scored.csv
 
 ``report``, ``review`` and ``evaluate`` read the seam tables, or a dry run's
 CSVs with ``--matches-csv``. ``evaluate`` without labels crosses the seam
@@ -1066,27 +1069,40 @@ def _norm_name(s: str | None) -> str:
     return " ".join((s or "").lower().split())
 
 
-def read_labels(path: Path) -> list[dict]:
-    """A labelled sample of occurrence pairs: columns dataset_id_a,
-    unit_code_norm_a, dataset_id_b, unit_code_norm_b (#220's
-    unit_pair_verdict names; dataset_a/code_a/... also work), a label
-    column ``label`` or ``verdict`` (same_text / same_unit / different_unit),
-    and optionally ``predicted``: the link #220's rules make without the
-    seam (identical / near_duplicate / same_unit, blank for none)."""
+def read_labels(path: Path, scored: Path | None = None) -> list[dict]:
+    """A labelled sample of occurrence pairs (#220's
+    ``rocktalk/unit_group_labels.csv``): columns dataset_id_a,
+    unit_code_norm_a, dataset_id_b, unit_code_norm_b (dataset_a/code_a/...
+    also work) and ``label`` or ``verdict`` (same_text / same_unit /
+    different_unit).
+
+    What #220's rules decide without the seam comes from a ``predicted``
+    column (identical / near_duplicate / same_unit, blank for none), or
+    from ``scored``: ``group_units.py evaluate --scored-out``, joined on
+    pair_id, where a pair the grouping keeps apart predicts nothing."""
+    decided: dict[str, str] = {}
+    if scored:
+        with open(scored, newline="", encoding="utf-8-sig") as fh:
+            for r in csv.DictReader(fh):
+                decided[r["pair_id"]] = ("" if r.get("outcome") == "apart"
+                                         else (r.get("link") or "grouped"))
     out = []
     with open(path, newline="", encoding="utf-8-sig") as fh:
         for r in csv.DictReader(fh):
             label = (r.get("label") or r.get("verdict") or "").strip()
             if not label:
                 continue
+            predicted = decided.get(r.get("pair_id") or "", r.get("predicted") or "")
             out.append({
                 "d1": r.get("dataset_id_a") or r.get("dataset_a"),
                 "c1": r.get("unit_code_norm_a") or r.get("code_a"),
                 "d2": r.get("dataset_id_b") or r.get("dataset_b"),
                 "c2": r.get("unit_code_norm_b") or r.get("code_b"),
-                "label": label, "predicted": (r.get("predicted") or "").strip() or None,
+                "label": label, "predicted": predicted.strip() or None,
                 "publisher": r.get("publisher"),
             })
+    if scored and not any(r["predicted"] for r in out):
+        raise SystemExit(f"no pair_id of {path} is in {scored}")
     return out
 
 
@@ -1173,7 +1189,7 @@ def cmd_evaluate(args) -> dict:
         idx = load_index(args, conn)
         out: dict = {"seam_pairs": len(idx.pairs) // 2}
         if args.labels:
-            out["labels"] = evaluate_labels(idx, read_labels(args.labels))
+            out["labels"] = evaluate_labels(idx, read_labels(args.labels, args.scored))
         else:
             out["neighbors"] = evaluate_neighbors(conn, idx)
     return out
@@ -1220,6 +1236,9 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("evaluate", help="seam evidence against labels or text similarity")
     p.add_argument("--labels", type=Path, help="a labelled sample of occurrence pairs (#220)")
+    p.add_argument("--scored", type=Path,
+                   help="with --labels: group_units.py evaluate --scored-out, for what the "
+                        "rules decide without the seam")
     source_flags(p)
     p.set_defaults(func=cmd_evaluate)
 
