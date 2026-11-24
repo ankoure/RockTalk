@@ -27,10 +27,10 @@ release instead (rocktalk/api/releases.py), which this script makes:
    copied are reused. The check runs again after the tile build.
 4. **Tiles.** ``build_tiles.py --schema`` builds the archive from the
    release's own tables and parquets, to ``tiles/<id>/features.pmtiles``.
-5. **Record and switch.** The ``data_release`` row (migration 023) becomes
-   'ready', ``rocktalk_api`` gets read access to the schema, and, unless
-   ``--no-switch``, the release becomes the current one. The API notices
-   within RELEASE_TTL_S (30 s).
+5. **Record and switch.** The release's tables are vacuumed and analysed,
+   ``rocktalk_api`` gets read access to the schema, the ``data_release`` row
+   (migration 023) becomes 'ready', and, unless ``--no-switch``, the release
+   becomes the current one. The API notices within RELEASE_TTL_S (30 s).
 
 A failed publish drops its schema and leaves its row 'failed', with the
 reason in ``notes``.
@@ -450,6 +450,18 @@ def group_table_problems(schema: str, present: Iterable[str]) -> list[str]:
     return []
 
 
+def vacuum_release(engine: Engine, schema: str) -> None:
+    """VACUUM (ANALYZE) every table in the release's schema. A new table has
+    no statistics for the planner and no visibility map until autovacuum
+    gets to it; without the map, GET /units's check for a better row of a
+    unit reads the table, not only the index on no_description (#201)."""
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+        tables = conn.execute(text("SELECT tablename FROM pg_tables WHERE schemaname = :s"),
+                              {"s": schema}).scalars().all()
+        for table in tables:
+            conn.execute(text(f"VACUUM (ANALYZE) {_ident(schema)}.{_ident(table)}"))
+
+
 def grant_readers(engine: Engine, schema: str) -> None:
     with engine.begin() as conn:
         for role in READER_ROLES:
@@ -583,6 +595,7 @@ def publish(engine: Engine, s3, bucket: str, args) -> int:
         # before the snapshot may only have committed since.
         check_unchanged(engine, snap, parquets, s3, bucket)
 
+        vacuum_release(engine, dst)
         grant_readers(engine, dst)
         with engine.connect() as conn:
             problems = schema_problems(conn, dst)
