@@ -170,3 +170,4 @@ Every step writes to the live DB. Scope each one to CGS rows.
 5. Run `tag_unit_columns.py`, then `--review` for Leadville South (`MAP_LABEL`) and Jones Hill (`fmt`).
 6. Run `extract_pdf_dmu.py --needs-descriptions --publisher 'Colorado Geological Survey'` (OCR is optional; the plates have text).
 7. Run `harmonize_units.py run --dataset-id <id>` for each dataset with new rows. Then `triage_status.py rollup --publisher 'Colorado Geological Survey'` and `unit_coverage.py`.
+8. Rebuild the unit groups (#220, `docs/unit_groups.md`): `group_units.py run --publisher 'Colorado Geological Survey'`, then `canonical_units.py run --publisher 'Colorado Geological Survey'` (#221).
