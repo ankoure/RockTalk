@@ -741,7 +741,8 @@ def search_units(
         texts = {}
         if tables.canonical and keys:
             own = {(r["dataset_id"], r["unit_code_norm"]): r["id"] for r in rows}
-            other = {k: c for k, c in canonical_units(conn, keys).items() if c != own[k]}
+            other = {k: c for k, c in canonical_units(conn, keys, tables.numbers_differ).items()
+                     if c != own[k]}
             if other:   # the canonical copy is another row: its snippet, for the same query
                 snip_sql, snip_params = build_snippets_sql(search, other.values())
                 by_id = {t["id"]: t for t in conn.execute(text(snip_sql), snip_params).mappings()}
