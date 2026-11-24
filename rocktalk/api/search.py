@@ -3,19 +3,22 @@
 Kept free of env / DB / S3 setup so tests can import it directly; the
 endpoints in ``main.py`` wire these to Postgres and DuckDB.
 
-GET /units runs one Postgres query (``build_units_sql``):
-  1. ``description_tsv @@ websearch_to_tsquery`` hits the GIN index on
-     ``map_unit`` (migration 011);
+GET /units first resolves the search's tsquery (``build_tsquery_sql``):
+``websearch_to_tsquery``, widened by ``ts_rewrite`` with geologic synonyms
+and spelling variants (``SYNONYM_GROUPS``) unless the caller turns that
+off. Then it runs one Postgres query (``build_units_sql``) with that
+tsquery as a value:
+  1. ``description_tsv @@ tsquery`` hits the GIN index on ``map_unit``
+     (migration 011);
   2. a NOT EXISTS against a row ``map_unit_best`` would rank higher for the
      same (dataset, unit) (a described row, then a more trusted
      ``description_source``) keeps only what it would pick, without
-     materialising DISTINCT ON over the whole table;
+     materialising DISTINCT ON over the whole table. With migration 031
+     it reads only ``idx_map_unit_best`` (``no_description``);
   3. the bbox filter on ``dataset`` (``idx_dataset_bbox``);
   4. rank + LIMIT in an inner query, so ``ts_headline`` (which re-parses the
      description) only runs on the rows returned.
 
-Before step 1, ``ts_rewrite`` widens the query with geologic synonyms and
-spelling variants (``SYNONYM_GROUPS``) unless the caller turns that off.
 After it, ``FEATURE_CODES_SQL`` and ``UNIT_CODES_SQL`` fetch the feature
 unit codes of the datasets on the page (``feature_unit_codes``, #7), and
 ``match_feature_codes`` decides which polygons belong to each unit.
@@ -167,32 +170,64 @@ def _tsquery_sql(s: UnitSearch, params: dict) -> str:
     return tsquery
 
 
-def build_units_sql(s: UnitSearch, groups: bool = False) -> tuple[str, dict]:
-    """SQL + bind params for GET /units.
+def build_tsquery_sql(s: UnitSearch) -> tuple[str, dict]:
+    """SQL + bind params whose one row's ``tsquery`` is the search's tsquery
+    as text, which ``build_units_sql`` and ``build_snippets_sql`` take.
+
+    The search runs in two steps so that Postgres plans it knowing the
+    query (#201). ``ts_rewrite`` is volatile, so given the tsquery as an
+    expression the planner can't estimate the matches: it assumed 361 for
+    'sand' (16,600 matched) and chose nested loops that took 3 s. Given the
+    value, it estimates from description_tsv's statistics and switches to
+    hash joins on a broad term.
+
+    The statement also sets ``plan_cache_mode`` for the rest of the
+    transaction. psycopg prepares a statement once it has run five times,
+    and Postgres may then plan it once for any value, blind again."""
+    params: dict = {"q": s.q}
+    return ("SELECT set_config('plan_cache_mode', 'force_custom_plan', true),"
+            f" ({_tsquery_sql(s, params)})::text AS tsquery"), params
+
+
+def build_units_sql(s: UnitSearch, tsquery: str, groups: bool = False,
+                    no_description: bool = False) -> tuple[str, dict]:
+    """SQL + bind params for GET /units. ``tsquery`` is the search's
+    tsquery as ``build_tsquery_sql`` gave it.
 
     ``groups`` says the data has unit groups (``unit_groups.group_tables``):
     each hit then carries its ``group_id``, and with ``s.collapse`` a group
     is one hit, its best-ranked member, so ``limit`` and ``offset`` count
     units rather than copies of them. The members' DISTINCT ON sorts every
     match, where the plain search only keeps the top ``limit``; for a broad
-    term that's tens of thousands of narrow rows."""
-    params: dict = {"q": s.q, "limit": s.limit, "offset": s.offset}
+    term that's tens of thousands of narrow rows.
+
+    ``no_description`` says ``map_unit`` has that column (migration 031).
+    The check for a better row of the same unit then reads only
+    ``idx_map_unit_best``. Without it, the check reads each sibling row
+    from the table, which cost 2 of the 3 s 'sand' took on live (#201)."""
+    params: dict = {"tsq": tsquery, "limit": s.limit, "offset": s.offset}
+    if no_description:
+        better = """(b.no_description, map_unit_source_rank(b.description_source))
+                     < (mu.no_description, map_unit_source_rank(mu.description_source))"""
+    else:
+        # octet_length() reads the stored length without detoasting the text.
+        better = """(coalesce(octet_length(b.description), 0) = 0,
+                        map_unit_source_rank(b.description_source))
+                     < (coalesce(octet_length(mu.description), 0) = 0,
+                        map_unit_source_rank(mu.description_source))"""
     where = [
         "mu.unit_code_norm IS NOT NULL",
         "d.status = 'ingested'",
         # map_unit_best's order (migration 018): described first, then source.
-        # octet_length() reads the stored length without detoasting the text.
-        """NOT EXISTS (
+        f"""NOT EXISTS (
                 SELECT 1 FROM map_unit b
                  WHERE b.dataset_id = mu.dataset_id
                    AND b.unit_code_norm = mu.unit_code_norm
-                   AND (coalesce(octet_length(b.description), 0) = 0,
-                        map_unit_source_rank(b.description_source))
-                     < (coalesce(octet_length(mu.description), 0) = 0,
-                        map_unit_source_rank(mu.description_source)))""",
+                   AND {better})""",
     ]
 
     if s.fuzzy:
+        params["q"] = s.q
         # Typo-tolerant formation names ("Morison Fm") via pg_trgm's %
         # operator (GIN-indexed); OR'd so the planner can BitmapOr both indexes.
         where.append("(mu.description_tsv @@ tq.q OR mu.name % :q)")
@@ -223,7 +258,6 @@ def build_units_sql(s: UnitSearch, groups: bool = False) -> tuple[str, dict]:
         where.append("(mu.extraction_confidence IS NULL"
                      " OR mu.extraction_confidence >= :min_confidence)")
 
-    tsquery = _tsquery_sql(s, params)
     params["hl_opts"] = HEADLINE_OPTIONS
     conditions = "\n       AND ".join(where)
     unit_cols = """mu.id, mu.dataset_id, mu.unit_code_raw, mu.unit_code_norm,
@@ -274,7 +308,7 @@ hits AS (
      LIMIT :limit OFFSET :offset
 )"""
     sql = f"""
-WITH tq AS (SELECT {tsquery} AS q),
+WITH tq AS NOT MATERIALIZED (SELECT CAST(:tsq AS tsquery) AS q),
 {hits}
 SELECT h.id::text AS id, h.dataset_id::text AS dataset_id,
        h.unit_code_raw, h.unit_code_norm, h.name, h.full_name, h.age_text,
@@ -293,14 +327,13 @@ SELECT h.id::text AS id, h.dataset_id::text AS dataset_id,
     return sql, params
 
 
-def build_snippets_sql(s: UnitSearch, unit_ids: Iterable[str]) -> tuple[str, dict]:
+def build_snippets_sql(tsquery: str, unit_ids: Iterable[str]) -> tuple[str, dict]:
     """SQL + bind params for the snippets of some other rows, for the same
-    query: a grouped hit shows its text's canonical copy (#221), which can
-    be another map's row."""
-    params: dict = {"q": s.q, "ids": sorted(set(unit_ids)), "hl_opts": HEADLINE_OPTIONS}
-    tsquery = _tsquery_sql(s, params)
-    return f"""
-WITH tq AS (SELECT {tsquery} AS q)
+    query (``tsquery`` from ``build_tsquery_sql``): a grouped hit shows its
+    text's canonical copy (#221), which can be another map's row."""
+    params: dict = {"tsq": tsquery, "ids": sorted(set(unit_ids)), "hl_opts": HEADLINE_OPTIONS}
+    return """
+WITH tq AS NOT MATERIALIZED (SELECT CAST(:tsq AS tsquery) AS q)
 SELECT mu.id::text AS id, mu.description_source, mu.extraction_confidence,
        ts_headline('english', coalesce(mu.description, ''), tq.q, :hl_opts) AS snippet
   FROM map_unit mu
