@@ -19,6 +19,7 @@ from shapely import wkt as shapely_wkt
 
 import feature_parquet
 from api import outputs
+from api.catalog import NO_BORROWED, Borrowed
 from api.features import CoveringCache, FeatureFile
 from api.unit_groups import NO_GROUPS, Group, GroupTables, Member, UnitGroups
 
@@ -132,6 +133,8 @@ def fake_db(monkeypatch):
         k: v for k, v in UNITS.items() if k[0] in ids})
     # Both maps' terms allow exports (#182) unless a test says otherwise.
     monkeypatch.setattr(outputs, "exportable_ids", lambda conn, ids: set(ids))
+    # No borrowed descriptions (#224) unless a test says otherwise.
+    monkeypatch.setattr(outputs, "borrowed_descriptions", lambda conn, ids: NO_BORROWED)
     # No unit groups (#222) unless a test adds them.
     monkeypatch.setattr(outputs, "group_tables", lambda conn: NO_GROUPS)
 
@@ -480,3 +483,49 @@ def test_lithology_colours_match_the_web_app():
     rows = re.findall(r"\['([\d.]+)',\s*'(#[0-9a-f]{6})',\s*'([^']+)'\]", block)
     assert tuple(rows) == outputs.LITHOLOGY
     assert re.search(rf"export const NO_DATA = '{outputs.NO_DATA}'", style)
+
+
+# ------------------------------------------------- borrowed descriptions (#224)
+
+LENDER = {
+    "dataset_id": "d1", "unit_code_norm": "Xx", "unit_code_raw": "Xx", "evidence": "seam",
+    "unit_id": "d9-Xx", "lender_unit_code_norm": "Xx", "name": "Loess", "full_name": None,
+    "age_text": "Holocene", "age_min_ma": 0.0, "age_max_ma": 0.0117, "geomaterial": "silt",
+    "geomaterial_std": "Loess", "geomaterial_std_hkey": "01.04.01",
+    "description": "Wind-blown silt.", "description_source": "gems_dmu",
+    "lender_dataset_id": "d9", "title": "OF-22-15D Digital Compilation", "authors": None,
+    "publisher": "Test Geological Survey", "series": "Open-File Report 22-15D",
+    "publication_date": "2023", "map_scale": "1:100,000", "classification": "surficial",
+    "source_url": None,
+}
+
+
+def test_a_borrowed_description_is_exported_and_labelled(tmp_path, parquets, fake_db,
+                                                         monkeypatch):
+    # Xx has no row on map 1; a neighboring map describes the same unit.
+    monkeypatch.setattr(outputs, "borrowed_descriptions", lambda conn, ids: Borrowed(
+        {("d1", "Xx"): LENDER}, {("d1", "Xx"): LENDER}))
+    con = _duck()
+    _build(con, tmp_path, parquets)
+    out = tmp_path / "out"
+    xx = con.execute(f"""
+        SELECT unit_id, unit_name, description, description_source, description_from
+          FROM ST_Read('{out}/geology.gpkg', layer='geology')
+         WHERE unit_code = 'Xx'""").fetchone()
+    assert xx == (None, "Loess", "Wind-blown silt.", "gems_dmu", "Open-File Report 22-15D")
+    qal = con.execute(f"""
+        SELECT description_from FROM ST_Read('{out}/geology.gpkg', layer='geology')
+         WHERE unit_code = 'Qal'""").fetchone()
+    assert qal == (None,)  # its own description: nothing borrowed
+
+    s = json.loads((out / "summary.json").read_text())
+    [u] = [u for u in s["maps"][0]["units"] if u["unit_code"] == "Xx"]
+    assert (u["unit_id"], u["name"], u["description_from"]) == \
+        (None, "Loess", "Open-File Report 22-15D")
+    assert u["colour"] != outputs.NO_DATA
+    html = (out / "summary.html").read_text()
+    assert "Borrowed from Open-File Report 22-15D, a neighboring map by the same publisher" in html
+
+
+def test_shapefile_readme_lists_description_from(built, tmp_path):
+    assert "descr_from" in outputs.shapefile_readme()
