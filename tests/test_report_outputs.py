@@ -20,6 +20,7 @@ from shapely import wkt as shapely_wkt
 import feature_parquet
 from api import outputs
 from api.features import CoveringCache, FeatureFile
+from api.unit_groups import NO_GROUPS, Group, GroupTables, Member, UnitGroups
 
 BOX = (0.0, 0.0, 2.0, 2.0)
 LONG = "Granite, pink, coarse. " * 20  # 460 characters: past a shapefile's 254
@@ -131,6 +132,28 @@ def fake_db(monkeypatch):
         k: v for k, v in UNITS.items() if k[0] in ids})
     # Both maps' terms allow exports (#182) unless a test says otherwise.
     monkeypatch.setattr(outputs, "exportable_ids", lambda conn, ids: set(ids))
+    # No unit groups (#222) unless a test adds them.
+    monkeypatch.setattr(outputs, "group_tables", lambda conn: NO_GROUPS)
+
+
+@pytest.fixture
+def grouped(monkeypatch, fake_db):
+    """Map 1's Qal and map 2's Kg are one unit (a unit group, #222), labelled
+    by map 1's row, with a canonical text."""
+    group = Group(5, "same_text", (Member("d1", "Qal", {"id": "d1"}),
+                                   Member("d2", "Kg", {"id": "d2"})),
+                  label_unit_id="d1-Qal", label_code_norm="Qal", label_name="Alluvium")
+    asked = []
+
+    def lookup(conn, keys, tables=None):
+        asked.append(set(keys))
+        return UnitGroups({k: 5 for k in group.keys}, {5: group})
+
+    monkeypatch.setattr(outputs, "group_tables", lambda conn: GroupTables(True, True))
+    monkeypatch.setattr(outputs, "lookup_groups", lookup)
+    monkeypatch.setattr(outputs, "canonical_descriptions",
+                        lambda conn, keys: {k: "Canonical text." for k in keys})
+    return asked
 
 
 WHEN = datetime(2026, 11, 22, 12, 0, tzinfo=timezone.utc)
@@ -311,6 +334,57 @@ def test_summary_page_escapes_and_draws(built):
     assert re.search(r"<text [^>]*>Qal</text>", svg1)
     # the table lists the units largest first
     assert svg1.index("<code>Qal</code>") < svg1.index("<code>Xx</code>")
+
+
+def test_ungrouped_units_have_no_group(built):
+    con, result, out = built
+    rows = con.execute(f"""SELECT count(*), count(unit_group), count(canonical_description)
+                             FROM ST_Read('{out}/geology.gpkg', layer='geology')""").fetchone()
+    assert rows == (6, 0, 0)
+    assert result.summary["unit_groups"] == []
+    assert "Units on several maps" not in (out / "summary.html").read_text()
+
+
+def test_a_unit_on_two_maps_is_summed_once(tmp_path, parquets, grouped):
+    con = _duck()
+    result = _build(con, tmp_path, parquets)
+    out = tmp_path / "out"
+    assert grouped == [{("d1", "Qal"), ("d2", "Kg"), ("d2", "Tb")}]   # map 1's Tb only touches
+    # The exports carry the group and its canonical text on both maps' polygons.
+    rows = con.execute(f"""SELECT dataset_id, unit_code, unit_group, canonical_description
+                             FROM ST_Read('{out}/geology.gpkg', layer='geology')
+                            WHERE unit_group IS NOT NULL ORDER BY 1, 2""").fetchall()
+    assert rows == [("d1", "Qal", 5, "Canonical text."), ("d1", "Qal?", 5, "Canonical text."),
+                    ("d2", "Kg", 5, "Canonical text.")]
+    fc = json.loads((out / "geology.geojson").read_text())
+    assert {f["properties"].get("unit_group") for f in fc["features"]} == {5, None}
+    # The summary lists it once, its area summed: 1.25 + 2 square degrees.
+    (g,) = result.summary["unit_groups"]
+    assert (g["group_id"], g["unit_code"], g["name"]) == (5, "Qal", "Alluvium")
+    assert [m["dataset_id"] for m in g["maps"]] == ["d2", "d1"]   # largest first
+    assert g["feature_count"] == 3
+    assert g["area_km2"] == pytest.approx(sum(m["area_km2"] for m in g["maps"]))
+    assert g["share_of_area"] == pytest.approx(3.25 / 4, rel=0.01)
+    page = (out / "summary.html").read_text()
+    assert "Units on several maps (1)" in page
+    section = page[page.index("Units on several maps"):page.index('id="map-1"')]
+    assert '<a href="#map-2">2</a>, <a href="#map-1">1</a>' in section
+
+
+def test_summarize_groups_names_by_the_largest_map_without_a_label():
+    maps = [{"dataset_id": "a", "title": "A", "units": [
+                {"group_id": 1, "unit_code": "Qel", "name": "Loess", "colour": "#f1e3bd",
+                 "area_km2": 2.0, "feature_count": 3}]},
+            {"dataset_id": "b", "title": "B", "units": [
+                {"group_id": 1, "unit_code": "Qe", "name": "Eolian", "colour": "#f1e3bd",
+                 "area_km2": 5.0, "feature_count": 1},
+                {"group_id": 2, "unit_code": "Qa", "name": None, "colour": "#fff4a6",
+                 "area_km2": 9.0, "feature_count": 1}]}]
+    (g,) = outputs.summarize_groups(maps, 10.0, {})     # group 2: on one map, left out
+    assert (g["unit_code"], g["name"], g["area_km2"], g["share_of_area"]) == \
+        ("Qe", "Eolian", 7.0, 0.7)
+    (g,) = outputs.summarize_groups(maps, 10.0, {1: ("Qel", "Loess")})
+    assert (g["unit_code"], g["name"]) == ("Qel", "Loess")
 
 
 def test_classification_filters_the_maps(tmp_path, parquets, fake_db):

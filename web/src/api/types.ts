@@ -13,6 +13,9 @@ export type DatasetInfo = S['DatasetInfo'];
 export type UnitSearchResults = S['UnitSearchResults'];
 export type Unit = S['Unit'];
 export type UnitExtent = S['UnitExtent'];
+export type UnitGroup = S['UnitGroup'];
+export type UnitGroupMember = S['UnitGroupMember'];
+export type ReportUnitGroup = S['ReportUnitGroup'];
 export type DescriptionSource = Unit['description_source'];
 export type Classification = DatasetInfo['classification'];
 

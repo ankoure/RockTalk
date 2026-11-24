@@ -7,12 +7,13 @@
 // report on the map, `?draw=1` starts drawing a box.
 
 import type { LngLat, MapGeoJSONFeature, MapMouseEvent } from 'maplibre-gl';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 
 import { ApiError, AuthError, apiJson, apiUrl } from '../api/client';
 import type {
-  BBox, FeaturesAt, Report, ReportDataset, ReportJob, ReportUnit, UnitExtent, UnitSearchResults,
+  BBox, FeaturesAt, Report, ReportDataset, ReportJob, ReportUnit, ReportUnitGroup, UnitExtent,
+  UnitSearchResults,
 } from '../api/types';
 import { useSession } from '../auth/AuthProvider';
 import { SMALL_SCREEN, TOUCH, useMediaQuery, useStoredState } from '../hooks';
@@ -20,7 +21,7 @@ import { getReport, getResult } from '../reports/api';
 import { boxOf, whenText } from '../reports/format';
 import { SaveReport } from '../reports/SaveReport';
 import { DESCRIPTION_SOURCES, MACHINE_SOURCES } from './bits';
-import { hitsOf } from './hits';
+import { groupTargets, hitsOf, mergeHits, unitTargets } from './hits';
 import { startBoxDraw } from './draw';
 import { minzoomFor } from './format';
 import { MapPopup, PopupBody, type OutlineProps, type PopupContent } from './MapPopup';
@@ -42,7 +43,19 @@ type Panel =
   | { kind: 'report'; data: Report; activeRow: string | null; asked: Asked; job?: ReportJob }
   | { kind: 'units'; data: UnitSearchResults; active: number | null };
 
-interface PopupState { id: number; lngLat: LngLat; content: PopupContent }
+/** `group`, from the clicked polygon's tile, and `groupHits`, from the
+ *  answer's first unit, highlight that unit on every map it's on (#222)
+ *  while the popup is open. */
+interface PopupState {
+  id: number; lngLat: LngLat; content: PopupContent; group: number | null; groupHits?: Hits;
+}
+
+/** The (sub)set of maps a report's unit group covers, as hits. */
+const reportGroupHits = (g: ReportUnitGroup): Hits =>
+  hitsOf(g.maps.map((m) => ({ dataset_id: m.dataset_id, feature_codes: m.unit_codes })));
+
+/** How many maps a unit's extent is fetched for when zooming to it. */
+const MAX_EXTENTS = 12;
 
 const CLASSIFICATIONS = ['surficial', 'bedrock', 'mixed', 'other'];
 
@@ -85,9 +98,14 @@ export function ExplorePage() {
   latest.current = { query, classification, hideMachine, bbox, hits };
 
   // The layers follow the view.
+  const popupGroup = popup?.group ?? null;
+  const popupHits = popup?.groupHits;
+  const shownHits = useMemo(() => mergeHits(hits, popupHits), [hits, popupHits]);
   useEffect(() => {
-    if (map && layersReady) applyStyle(map, { scheme, classification, reportIds, hits });
-  }, [map, layersReady, styleVersion, scheme, classification, reportIds, hits]);
+    if (map && layersReady) {
+      applyStyle(map, { scheme, classification, reportIds, hits: shownHits, group: popupGroup });
+    }
+  }, [map, layersReady, styleVersion, scheme, classification, reportIds, shownHits, popupGroup]);
 
   // The dashed outline follows the box (except mid-drag).
   useEffect(() => {
@@ -160,8 +178,7 @@ export function ExplorePage() {
         source: noMachine ? DESCRIPTION_SOURCES.filter((s) => !MACHINE_SOURCES.has(s)) : undefined,
       }), { signal: ac.signal });
       setPanel({ kind: 'units', data, active: null });
-      setHits(hitsOf(data.units.filter((u) => u.has_features)
-        .map((u) => ({ dataset_id: u.dataset.id, feature_codes: u.feature_codes }))));
+      setHits(hitsOf(data.units.flatMap(unitTargets)));
     } catch (e) {
       failed(e);
     }
@@ -223,28 +240,44 @@ export function ExplorePage() {
     setPanel({ kind: 'idle' });
   };
 
+  // A unit on several maps lights up on each of them in the box (#222).
   const onRow = (d: ReportDataset, u: ReportUnit, key: string) => {
     if (panel.kind !== 'report') return;
     const on = panel.activeRow !== key;
     setPanel({ ...panel, activeRow: on ? key : null });
-    setHits(on ? hitsOf([{ dataset_id: d.id, feature_codes: [u.unit_code] }]) : new Map());
+    const g = u.group_id != null ? panel.data.unit_groups?.find((x) => x.group_id === u.group_id) : undefined;
+    setHits(!on ? new Map() : g ? reportGroupHits(g) : hitsOf([{ dataset_id: d.id, feature_codes: [u.unit_code] }]));
     if (on && map && map.getZoom() < minzoomFor(d)) map.easeTo({ center: map.getCenter(), zoom: minzoomFor(d) });
   };
 
-  // One unit: highlight it alone, and zoom to its polygons' extent.
+  const onGroup = (g: ReportUnitGroup, key: string) => {
+    if (panel.kind !== 'report') return;
+    const on = panel.activeRow !== key;
+    setPanel({ ...panel, activeRow: on ? key : null });
+    setHits(on ? reportGroupHits(g) : new Map());
+  };
+
+  // One unit: highlight it alone, on every map it's on, and zoom to its
+  // polygons' extent there.
   const focusUnit = async (i: number) => {
     if (panel.kind !== 'units') return;
     const u = panel.data.units[i];
     setPanel({ ...panel, active: i });
     setPopup(null);
-    setHits(hitsOf(u.has_features ? [{ dataset_id: u.dataset.id, feature_codes: u.feature_codes }] : []));
-    if (!u.has_features || !map) return;
-    try {
-      const ext = await apiJson<UnitExtent>(session, apiUrl(`/api/units/${encodeURIComponent(u.id)}/extent`));
-      if (ext.bbox) zoomTo(map, ext.bbox, minzoomFor(u.dataset));
-    } catch {
-      // no zoom; the highlight still shows
-    }
+    const targets = unitTargets(u);
+    setHits(hitsOf(targets));
+    if (!targets.length || !map) return;
+    const ids = u.group
+      ? u.group.members.filter((m) => m.has_features && m.unit_id).map((m) => m.unit_id as string)
+      : [u.id];
+    const exts = await Promise.all(ids.slice(0, MAX_EXTENTS).map((id) =>
+      apiJson<UnitExtent>(session, apiUrl(`/api/units/${encodeURIComponent(id)}/extent`))
+        .catch(() => null)));   // no zoom to that map; the highlight still shows
+    const boxes = exts.map((e) => e?.bbox).filter((b): b is BBox => !!b);
+    if (!boxes.length) return;
+    const all: BBox = [Math.min(...boxes.map((b) => b[0])), Math.min(...boxes.map((b) => b[1])),
+                       Math.max(...boxes.map((b) => b[2])), Math.max(...boxes.map((b) => b[3]))];
+    zoomTo(map, all, minzoomFor(u.dataset));
   };
 
   // Clicking asks the API for the features of the maps drawn under the
@@ -255,8 +288,11 @@ export function ExplorePage() {
     if (drawingNow.current || !map || !map.getLayer(L.fill)) return;
     const rendered: MapGeoJSONFeature[] = map.queryRenderedFeatures(e.point, {
       layers: [L.hitFill, L.fill, L.outlineFill] });
-    const ids = [...new Set(rendered.filter((f) => f.layer.id !== L.outlineFill)
-      .map((f) => String(f.properties.dataset_id)))];
+    const polys = rendered.filter((f) => f.layer.id !== L.outlineFill);
+    const ids = [...new Set(polys.map((f) => String(f.properties.dataset_id)))];
+    // The top polygon's unit, on every map of its group (#222).
+    const top = polys[0]?.properties.unit_group;
+    const group = top == null || top === '' ? null : Number(top);
     const seq = ++clickSeq.current;
     const lngLat = e.lngLat;
     if (!ids.length) {
@@ -264,10 +300,11 @@ export function ExplorePage() {
       const outlines = rendered.filter((f) => f.layer.id === L.outlineFill)
         .map((f) => f.properties as OutlineProps)
         .filter((p) => !seen.has(p.dataset_id) && !!seen.add(p.dataset_id));
-      setPopup(outlines.length ? { id: seq, lngLat, content: { kind: 'outlines', items: outlines } } : null);
+      setPopup(outlines.length
+        ? { id: seq, lngLat, content: { kind: 'outlines', items: outlines }, group: null } : null);
       return;
     }
-    setPopup({ id: seq, lngLat, content: { kind: 'loading' } });
+    setPopup({ id: seq, lngLat, content: { kind: 'loading' }, group });
     try {
       const data = await apiJson<FeaturesAt>(session, apiUrl('/api/features/at', {
         lon: lngLat.lng.toFixed(6), lat: lngLat.lat.toFixed(6),
@@ -276,15 +313,20 @@ export function ExplorePage() {
         tolerance: Math.min(0.01, (3 * 360) / (512 * 2 ** map.getZoom())).toPrecision(3),
         dataset_id: ids,
       }));
-      if (seq === clickSeq.current) setPopup({ id: seq, lngLat, content: { kind: 'features', data } });
+      // Tiles built before groups have no unit_group: the answer's codes do it.
+      const g = data.features[0]?.unit?.group;
+      if (seq === clickSeq.current) {
+        setPopup({ id: seq, lngLat, content: { kind: 'features', data }, group,
+                   groupHits: g ? hitsOf(groupTargets(g)) : undefined });
+      }
     } catch (err) {
       if (seq !== clickSeq.current) return;
       if (err instanceof AuthError) { setPopup(null); return; }
-      setPopup({ id: seq, lngLat, content: { kind: 'error', message: (err as Error).message } });
+      setPopup({ id: seq, lngLat, content: { kind: 'error', message: (err as Error).message }, group });
     }
   };
 
-  const isHit = (ds: string, code: string | null) => !!code && !!hits.get(ds)?.has(code);
+  const isHit = (ds: string, code: string | null) => !!code && !!shownHits.get(ds)?.has(code);
   const legend = legendRows(scheme);
 
   let body;
@@ -305,7 +347,7 @@ export function ExplorePage() {
         {panel.job
           ? <SavedHeader job={panel.job} />
           : <SaveReport key={askedKey(panel.asked)} box={panel.asked.box} classification={panel.asked.classification} />}
-        <ReportPanel data={panel.data} activeRow={panel.activeRow} onRow={onRow}
+        <ReportPanel data={panel.data} activeRow={panel.activeRow} onRow={onRow} onGroup={onGroup}
                      onZoom={(d) => map && zoomTo(map, d.extent, minzoomFor(d))} />
       </>;
       break;
