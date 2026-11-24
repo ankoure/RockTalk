@@ -1657,6 +1657,49 @@
         "title": "DatasetInfo",
         "description": "A published map: one row of the dataset catalog."
       },
+      "DescriptionFrom": {
+        "properties": {
+          "unit_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Unit Id",
+            "description": "The lending unit, on the other map: a `/units` id"
+          },
+          "unit_code_norm": {
+            "type": "string",
+            "title": "Unit Code Norm",
+            "description": "Its normalised code"
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "group",
+              "seam"
+            ],
+            "title": "Via",
+            "description": "The evidence that it's the same unit. `group`: the sheet names the unit, and the name agrees with the other map's, so both are in one unit group. `seam`: the sheet doesn't name it, but its polygons continue across the shared map edge into the same code on the touching map."
+          },
+          "dataset": {
+            "$ref": "#/components/schemas/DatasetInfo",
+            "description": "The map the description is from"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "description": "A caption to show with the text, e.g. `Description from Open-File Report 22-15D, a neighboring map`"
+          }
+        },
+        "type": "object",
+        "required": [
+          "unit_id",
+          "unit_code_norm",
+          "via",
+          "dataset",
+          "label"
+        ],
+        "title": "DescriptionFrom",
+        "description": "Where a borrowed description comes from (#224). The sheet has no\ndescription of its own for this code, so it shows the same unit's from\na neighboring map by the same publisher. Borrowing needs evidence beyond\na shared code, which neighboring maps sometimes reuse for different\nunits: see `via`."
+      },
       "Error": {
         "properties": {
           "detail": {
@@ -1709,7 +1752,7 @@
                 "type": "null"
               }
             ],
-            "description": "The map unit the code belongs to; null when none has it. For a composite label, the unit `/report` gives as its `unit_id`"
+            "description": "The map unit the code belongs to; null when none has it and no neighboring map's description is borrowed for it. For a composite label, the unit `/report` gives as its `unit_id`"
           },
           "distance": {
             "type": "number",
@@ -1737,9 +1780,17 @@
       "FeatureUnit": {
         "properties": {
           "id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Id"
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id",
+            "description": "The unit's id on this map, as `/units` gives it. Null when this map has no row for the code, so everything here is borrowed (`description_from`)."
           },
           "unit_code_norm": {
             "type": "string",
@@ -1827,7 +1878,19 @@
               "llm_extracted",
               "manual"
             ],
-            "title": "Description Source"
+            "title": "Description Source",
+            "description": "Where the description came from: the other map's source when it's borrowed"
+          },
+          "description_from": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DescriptionFrom"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the description is borrowed from the same unit on a neighboring map. Name, age and lithology are then this map's own where it has them, and the other map's where it doesn't."
           }
         },
         "type": "object",
@@ -1843,7 +1906,7 @@
           "description_source"
         ],
         "title": "FeatureUnit",
-        "description": "The map unit a feature belongs to, with its best description."
+        "description": "The map unit a feature belongs to, with its best description. When\nthe sheet has none for the code, the same unit's description on a\nneighboring map, labelled by `description_from`."
       },
       "FeaturesAt": {
         "properties": {
@@ -2778,7 +2841,18 @@
               }
             ],
             "title": "Name",
-            "description": "That unit's name"
+            "description": "That unit's name. When the sheet doesn't name it and `description_from` is set, the other map's name."
+          },
+          "description_from": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DescriptionFrom"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the sheet has no description for this code and borrows the same unit's from a neighboring map. Null when it has its own, or has none at all."
           }
         },
         "type": "object",
@@ -2920,7 +2994,7 @@
               }
             ],
             "title": "Snippet Html",
-            "description": "Up to two fragments of the description around the matched terms, HTML-escaped, with matches wrapped in `<mark>`"
+            "description": "Up to two fragments of the description around the matched terms, HTML-escaped, with matches wrapped in `<mark>`. For a borrowed description (`description_from`), its start, HTML-escaped."
           },
           "description_source": {
             "type": "string",
@@ -2936,7 +3010,18 @@
               "manual"
             ],
             "title": "Description Source",
-            "description": "Where the description came from. When a unit has several, only the most trusted one is searched."
+            "description": "Where the description came from. When a unit has several, only the most trusted one is searched. For a borrowed description, the other map's source."
+          },
+          "description_from": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DescriptionFrom"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when this map has no description for the unit (it was found by its name) and borrows the same unit's from a neighboring map."
           },
           "extraction_confidence": {
             "anyOf": [

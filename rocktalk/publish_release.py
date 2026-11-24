@@ -6,9 +6,9 @@ release instead (rocktalk/api/releases.py), which this script makes:
 
 1. **Tables.** The tables the API reads are copied into a new schema,
    ``release_<id>``, in one REPEATABLE READ transaction so that they agree
-   with each other. The release holds the ingested datasets, their map units
-   and feature unit codes, ``map_unit_best`` as a table, and
-   ``map_unit_source_rank``. Indexes, defaults and checks come along
+   with each other. The release holds the ingested datasets, their map units,
+   feature unit codes and borrowed descriptions (#224), ``map_unit_best`` as
+   a table, and ``map_unit_source_rank``. Indexes, defaults and checks come along
    (``CREATE TABLE ... (LIKE ... INCLUDING ALL)``); generated columns
    (``map_unit.description_tsv``) are copied as stored values.
 2. **Parquets.** Each dataset's parquet is copied within S3 to
@@ -96,6 +96,12 @@ COPIED_TABLES = (
     ("dataset", "status = 'ingested'"),
     ("map_unit", "dataset_id IN (SELECT id FROM {dst}.dataset)"),
     ("feature_unit_codes", "dataset_id IN (SELECT id FROM {dst}.dataset)"),
+    # Borrowed descriptions (#224, migration 030), whose lending row is in
+    # the release too. The API borrows only from a release that has this
+    # table (catalog.BORROW_TABLE_SQL), so older releases keep serving.
+    ("unit_description_borrow",
+     "dataset_id IN (SELECT id FROM {dst}.dataset) "
+     "AND map_unit_id IN (SELECT id FROM {dst}.map_unit)"),
 )
 # Functions the API's queries call by name. The release keeps its own copy,
 # so a migration that changes the pipeline's can't change a release's answers.
@@ -514,6 +520,7 @@ def publish(engine: Engine, s3, bucket: str, args) -> int:
             "map_units": snap.counts["map_unit"],
             "map_unit_best": snap.counts["map_unit_best"],
             "feature_unit_codes": snap.counts["feature_unit_codes"],
+            "borrowed_descriptions": snap.counts["unit_description_borrow"],
             "features": snap.counts["features"],
             "parquets": len(parquets),
             "parquet_bytes": sum(p.size for p in parquets),

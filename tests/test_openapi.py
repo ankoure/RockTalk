@@ -184,11 +184,23 @@ def test_features_at_pass_through_unchanged():
         "unit": {"id": DATASET["id"], "unit_code_norm": "Qal", "name": "Alluvium",
                  "full_name": None, "age": "Holocene", "geomaterial": "sand",
                  "geomaterial_std": "Alluvial sediment", "description": "Sand and gravel.",
-                 "description_source": "gems_dmu"},
+                 "description_source": "gems_dmu", "description_from": None},
         "distance": 0.0, "attrs": {"MapUnit": "Qal?"},
     }, {
         "dataset": {**DATASET, "unit_column": None}, "source_layer": None, "unit_code": None,
         "unit": None, "distance": 0.00004, "attrs": {},
+    }, {
+        # No row for Qel on this map: everything is borrowed from a neighbor (#224).
+        "dataset": {**DATASET, "unit_column": "MapUnit"},
+        "source_layer": "MapUnitPolys", "unit_code": "Qel",
+        "unit": {"id": None, "unit_code_norm": "Qel", "name": "Loess", "full_name": None,
+                 "age": "Holocene", "geomaterial": None, "geomaterial_std": None,
+                 "description": "Wind-blown silt.", "description_source": "gems_dmu",
+                 "description_from": {
+                     "unit_id": DATASET["id"], "unit_code_norm": "Qel", "via": "seam",
+                     "dataset": DATASET,
+                     "label": "Description from Open-File Report 22-15D, a neighboring map"}},
+        "distance": 0.0, "attrs": {"MapUnit": "Qel"},
     }], "release": "20261122-153000"}
     assert _roundtrip(FeaturesAt, payload) == payload
 

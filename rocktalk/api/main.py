@@ -119,7 +119,10 @@ from rocktalk.api.auth import (
     LOOKUP_SQL, READINESS_PROBES, USER_CREATE_SQL, USER_LOOKUP_SQL, ApiKeys, Principal,
     TokenVerifier, Users, require_principal, unprotected_routes,
 )
-from rocktalk.api.catalog import catalog, code_units, dataset_info, unit_info
+from rocktalk.api.catalog import (
+    borrowed_descriptions, catalog, code_units, dataset_info, description_from, unit_info,
+    with_borrowed,
+)
 from rocktalk.api.features import (
     CoveringCache, FeatureFile, build_features_at_sql, build_unit_extent_sql, nearest_per_file,
     query_feature_files,
@@ -143,7 +146,8 @@ from rocktalk.api.bbox_report import (
 from rocktalk.api.search import (
     FEATURE_CODES_SQL, MAX_LIMIT, UNIT_CODES_SQL, UNIT_DETAIL_COLUMNS, UNIT_LOOKUP_SQL,
     FeatureCode, UnitSearch, build_features_sql, build_units_sql,
-    group_feature_codes, locate_unit_features, parse_bbox, snippet_html, units_of_code,
+    group_feature_codes, locate_unit_features, parse_bbox, snippet_html, text_snippet_html,
+    units_of_code,
 )
 from rocktalk.api.tile_cookies import set_cookies, signer_from_env
 from rocktalk.api.tiles import (
@@ -600,12 +604,16 @@ def features_at(
                  for url, rs in nearest.items() for _, _, _, code, _ in rs}
         info = unit_info(conn, ids, [us[0] for us in units.values() if us],
                          extra=UNIT_DETAIL_COLUMNS)
+        borrowed = borrowed_descriptions(conn, ids)
 
     for url in by_url:  # catalog order
         r = by_url[url]
         for _, layer, attrs, code, distance in nearest.get(url, []):
             us = units[(r["id"], code)]
-            u = info.get((r["id"], us[0])) if us else None
+            # A code with no description here may borrow the same unit's
+            # from a neighboring map (#224).
+            u = with_borrowed(info.get((r["id"], us[0])) if us else None,
+                              borrowed.for_code(r["id"], code))
             out["features"].append({
                 "dataset": {**dataset_info(r), "unit_column": r["unit_column"]},
                 "source_layer": layer,
@@ -616,6 +624,7 @@ def features_at(
                     "geomaterial": u["geomaterial"], "geomaterial_std": u["geomaterial_std"],
                     "description": u["description"],
                     "description_source": u["description_source"],
+                    "description_from": u["description_from"],
                 } if u else None,
                 "distance": float(distance),
                 "attrs": parse_attrs(attrs),
@@ -696,6 +705,10 @@ def search_units(
     with _db(rel) as conn:
         rows = conn.execute(text(sql), params).mappings().all()
         codes = _feature_codes(conn, [r["dataset_id"] for r in rows])
+        # A hit found by its name, with no description here, may borrow
+        # the same unit's from a neighboring map (#224).
+        borrowed = borrowed_descriptions(
+            conn, [r["dataset_id"] for r in rows if not r["described"]])
 
     units = []
     for r in rows:
@@ -703,6 +716,8 @@ def search_units(
                                      has_parquet=r["has_parquet"],
                                      dataset_unit_column=r["unit_column"])
         feature_count = found.count if found else 0
+        b = None if r["described"] else borrowed.by_norm.get((r["dataset_id"],
+                                                               r["unit_code_norm"]))
         units.append({
             "id": r["id"],
             "unit_code": r["unit_code_raw"],
@@ -713,8 +728,10 @@ def search_units(
             "geomaterial": r["geomaterial"],
             "geomaterial_std": r["geomaterial_std"],
             "rank": float(r["rank"]),
-            "snippet_html": snippet_html(r["snippet"]),
-            "description_source": r["description_source"],
+            "snippet_html": (text_snippet_html(b["description"]) if b
+                             else snippet_html(r["snippet"])),
+            "description_source": b["description_source"] if b else r["description_source"],
+            "description_from": description_from(b) if b else None,
             "extraction_confidence": r["extraction_confidence"],
             "has_features": found is not None and feature_count != 0,
             "feature_count": feature_count,

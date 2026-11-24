@@ -67,7 +67,8 @@ from typing import Any
 import pyarrow as pa
 
 from .catalog import (
-    DATASET_INFO_KEYS, catalog, code_units, exportable_ids, scale_denominator, unit_info,
+    DATASET_INFO_KEYS, borrowed_descriptions, catalog, code_units, exportable_ids,
+    scale_denominator, sheet_label, unit_info, with_borrowed,
 )
 from .features import (
     Box, CoveringCache, FeatureFile, intersects_sql, query_feature_files, union_all, unit_code_sql,
@@ -121,6 +122,9 @@ class MapUnit:
     geomaterial_key: str | None = None    # its hierarchy key
     description: str | None = None
     description_source: str | None = None
+    # The map a borrowed description is from (#224): this map has none for
+    # the unit, so it shows the same unit's from a neighboring map.
+    description_from: str | None = None
 
 
 MAP_SCHEMA = pa.schema([
@@ -136,6 +140,7 @@ UNIT_SCHEMA = pa.schema([
     ("age", pa.string()), ("age_min_ma", pa.float64()), ("age_max_ma", pa.float64()),
     ("lithology", pa.string()), ("geomaterial", pa.string()), ("geomaterial_key", pa.string()),
     ("description", pa.string()), ("description_source", pa.string()),
+    ("description_from", pa.string()),
 ])
 
 
@@ -243,6 +248,7 @@ EXPORT_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("geomaterial", "geomateria", "u.geomaterial"),
     ("description", "descr", "u.description"),
     ("description_source", "descr_src", "u.description_source"),
+    ("description_from", "descr_from", "u.description_from"),
     ("map_title", "map_title", "m.title"),
     ("map_authors", "map_author", "m.authors"),
     ("map_publisher", "map_publ", "m.publisher"),
@@ -264,6 +270,9 @@ EXPORT_COLUMN_NOTES = {
     "lithology": "the source's own lithology term",
     "geomaterial": "lithology harmonised to the GeMS GeoMaterial vocabulary",
     "description_source": "where the description came from (see summary.html)",
+    "description_from": "set when this map has no description for the unit: the neighboring "
+                        "map by the same publisher whose description of the same unit is "
+                        "shown instead",
     "source_attrs": "the polygon's attributes in the source data, as JSON",
     "area_km2": "area of the polygon inside the box, km² (WGS84 ellipsoid)",
 }
@@ -439,6 +448,7 @@ class UnitSummary:
     geomaterial_key: str | None = None
     description: str | None = None
     description_source: str | None = None
+    description_from: str | None = None   # a neighboring map's, borrowed (#224)
     area_km2: float = 0.0
     feature_count: int = 0
     share_of_area: float = 0.0    # of the box
@@ -467,8 +477,10 @@ def summarize(box: Box, area_km2: float, maps: Sequence[SourceMap], units: Itera
         groups: dict[tuple, UnitSummary] = {}
         for _, code, n, area in rows:
             u = unit_by.get((m.url, code)) if code is not None else None
-            if u is not None and u.unit_id:
-                key: tuple = ("unit", u.unit_id)
+            if u is not None and (u.unit_id or u.description_from):
+                # A code with no row here can still borrow a description (#224).
+                key: tuple = (("unit", u.unit_id) if u.unit_id
+                              else ("borrowed", u.unit_code_norm))
                 if key not in groups:
                     groups[key] = UnitSummary(
                         unit_code=u.unit_code_norm or code, unit_id=u.unit_id, name=u.name,
@@ -476,6 +488,7 @@ def summarize(box: Box, area_km2: float, maps: Sequence[SourceMap], units: Itera
                         age_max_ma=u.age_max_ma, lithology=u.lithology,
                         geomaterial=u.geomaterial, geomaterial_key=u.geomaterial_key,
                         description=u.description, description_source=u.description_source,
+                        description_from=u.description_from,
                         colour=lithology_colour(u.geomaterial_key))
             else:
                 key = ("code", code)
@@ -823,12 +836,15 @@ def _map_section(i: int, m: dict, svg: str | None) -> str:
                      if f]
             src = u.get("description_source")
             badge = (' <span class="badge">machine-read</span>' if src in MACHINE_SOURCES else "")
+            borrowed = (f' Borrowed from {_esc(u["description_from"])}, a neighboring map by the '
+                        "same publisher: this map has no description of the unit."
+                        if u.get("description_from") else "")
             out.append(
                 f'<div class="unit"><strong>{_unit_heading(u)}</strong>'
                 + (f'<div class="meta">{_esc(" · ".join(facts))}</div>' if facts else "")
                 + f'<p class="desc">{_esc(u["description"].strip())}</p>'
-                + (f'<div class="note">From {_esc(SOURCE_LABELS.get(src, src))}.{badge}</div>'
-                   if src else "")
+                + (f'<div class="note">From {_esc(SOURCE_LABELS.get(src, src))}.{borrowed}'
+                   f'{badge}</div>' if src else "")
                 + "</div>")
     out.append("</section>")
     return "\n".join(out)
@@ -890,21 +906,29 @@ def lookup_units(conn, maps: Sequence[SourceMap],
         return []
     code_map, norms = code_units(conn, ids)
     info = unit_info(conn, ids, extra=UNIT_COLUMNS)
+    borrowed = borrowed_descriptions(conn, ids)
     out = []
     for url, code in codes:
         ds = by_url[url].id
         us = units_of_code(code_map, ds, code, norms.get(ds, set()))
-        r = info.get((ds, us[0])) if us else None
+        own = info.get((ds, us[0])) if us else None
+        # A code with no description here may borrow the same unit's from
+        # a neighboring map (#224); the unit id stays this map's.
+        r = with_borrowed(own, borrowed.for_code(ds, code))
         if r is None:
             out.append(MapUnit(url=url, unit_code=code))
             continue
+        lender = r["description_from"]
         out.append(MapUnit(
-            url=url, unit_code=code, unit_id=r["id"], unit_code_norm=r["unit_code_norm"],
+            url=url, unit_code=code, unit_id=own["id"] if own else None,
+            unit_code_norm=r["unit_code_norm"],
             name=r["name"], full_name=r["full_name"], age=r["age_text"],
             age_min_ma=_float(r["age_min_ma"]), age_max_ma=_float(r["age_max_ma"]),
             lithology=r["geomaterial"], geomaterial=r["geomaterial_std"],
             geomaterial_key=r["geomaterial_std_hkey"], description=r["description"],
-            description_source=r["description_source"]))
+            description_source=r["description_source"],
+            description_from=(sheet_label(lender["dataset"]["series"], lender["dataset"]["title"])
+                              if lender else None)))
     return out
 
 

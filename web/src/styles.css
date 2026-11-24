@@ -78,6 +78,9 @@ button.link { background: none; border: 0; padding: 0; margin: 0; font: inherit;
               text-align: left; cursor: pointer; }
 button.link:hover { text-decoration: underline; }
 .meta { color: #555; font-size: 12px; margin-bottom: 4px; }
+/* A description borrowed from the same unit on a neighboring map (#224). */
+.meta.borrowed { font-style: italic; }
+sup.borrowed { color: #777; margin-left: 2px; }
 .ds .count { color: #0a6; font-weight: 600; }
 .ds table.units { border-collapse: collapse; width: 100%; margin-top: 4px; font-size: 12px; }
 .ds table.units td { padding: 1px 4px; border-bottom: 1px solid #f3f3f3; vertical-align: top; }
