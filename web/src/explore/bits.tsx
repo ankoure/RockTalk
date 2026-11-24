@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 
-import type { DescriptionSource } from '../api/types';
+import type { DescriptionFrom, DescriptionSource } from '../api/types';
 import { safeUrl, scaleText, yearOf } from './format';
 
 const SOURCE_BADGE: Record<DescriptionSource, [label: string, kind: 'trusted' | 'derived' | 'machine']> = {
@@ -49,4 +49,21 @@ export function DatasetMeta({ d, sourceLayer }: {
                  d.classification || '', sourceLayer ? `layer ${sourceLayer}` : ''].filter(Boolean);
   const link = safeUrl(d.source_url);
   return <>{parts.join(' · ')}{link && <>{parts.length ? ' · ' : ''}<SourceLink url={link} /></>}</>;
+}
+
+const BORROWED_VIA: Record<DescriptionFrom['via'], string> = {
+  group: "this map names the unit, and the name agrees with the other map's",
+  seam: 'its polygons continue across the shared map edge into the same code',
+};
+
+/** "Description from Open-File Report 22-15D, a neighboring map" (#224): this
+ * map has no description of its own for the unit, so the API shows the same
+ * unit's from a neighboring map by the same publisher. */
+export function BorrowedNote({ from }: { from: DescriptionFrom | null | undefined }) {
+  if (!from) return null;
+  return (
+    <div className="meta borrowed" title={`The same unit: ${BORROWED_VIA[from.via] ?? from.via}`}>
+      {from.label}{safeUrl(from.dataset.source_url) && <> · <SourceLink url={from.dataset.source_url} /></>}
+    </div>
+  );
 }

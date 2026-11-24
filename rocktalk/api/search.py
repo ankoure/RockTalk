@@ -228,7 +228,9 @@ def build_units_sql(s: UnitSearch, groups: bool = False) -> tuple[str, dict]:
     conditions = "\n       AND ".join(where)
     unit_cols = """mu.id, mu.dataset_id, mu.unit_code_raw, mu.unit_code_norm,
            mu.name, mu.full_name, mu.age_text, mu.geomaterial, mu.geomaterial_std,
-           mu.description, mu.description_source, mu.extraction_confidence"""
+           mu.description, mu.description_source, mu.extraction_confidence,
+           (coalesce(octet_length(mu.description), 0) > 0
+            AND coalesce(mu.paragraph_style, '') NOT ILIKE 'heading%') AS described"""
     if groups and s.collapse:
         # A group's best-ranked member stands for it. An ungrouped unit is
         # its own group: NULL group_ids are equal to DISTINCT ON, so the
@@ -277,7 +279,7 @@ WITH tq AS (SELECT {tsquery} AS q),
 SELECT h.id::text AS id, h.dataset_id::text AS dataset_id,
        h.unit_code_raw, h.unit_code_norm, h.name, h.full_name, h.age_text,
        h.geomaterial, h.geomaterial_std, h.description_source, h.extraction_confidence,
-       h.rank, h.group_id,
+       h.described, h.rank, h.group_id,
        ts_headline('english', coalesce(h.description, ''), tq.q,
                    :hl_opts) AS snippet,
        d.title, d.authors, d.publisher, d.series, d.publication_date,
@@ -318,10 +320,14 @@ SELECT mu.id::text AS id, mu.dataset_id::text AS dataset_id,
 
 
 # The best row of each unit of some datasets (map_unit_best's order,
-# migration 018), for naming the units of features. {extra} adds columns;
-# {norms} restricts to some codes.
+# migration 018), for naming the units of features. `described` is
+# UNIT_CODES_SQL's test: a unit without one may borrow a neighboring
+# sheet's description (#224). {extra} adds columns; {norms} restricts to
+# some codes.
 UNIT_INFO_SQL = """
-SELECT id::text AS id, dataset_id::text AS dataset_id, unit_code_norm, name{extra}
+SELECT id::text AS id, dataset_id::text AS dataset_id, unit_code_norm, name,
+       (coalesce(octet_length(description), 0) > 0
+        AND coalesce(paragraph_style, '') NOT ILIKE 'heading%') AS described{extra}
   FROM map_unit_best
  WHERE dataset_id = ANY(CAST(:ids AS uuid[])){norms}
 """
@@ -335,6 +341,19 @@ def snippet_html(snippet: str | None) -> str | None:
         return None
     s = html.escape(snippet, quote=True)
     return s.replace(HL_START, "<mark>").replace(HL_STOP, "</mark>")
+
+
+def text_snippet_html(text: str | None, max_chars: int = 240) -> str | None:
+    """The start of a description, cut at a word and HTML-escaped: the
+    snippet of a borrowed description (#224), which the query's terms
+    didn't match, so there is nothing to mark."""
+    words = " ".join((text or "").split())
+    if not words:
+        return None
+    if len(words) > max_chars:
+        cut = words[:max_chars].rsplit(" ", 1)[0] or words[:max_chars]
+        words = cut.rstrip(" ,;:.") + " …"
+    return html.escape(words, quote=True)
 
 
 # ------------------------------------------------- which polygons are a unit's

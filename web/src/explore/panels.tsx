@@ -5,7 +5,7 @@
 import type {
   Report, ReportDataset, ReportUnit, ReportUnitGroup, Unit, UnitSearchResults,
 } from '../api/types';
-import { Chip, DatasetMeta, SourceBadge, SourceLink } from './bits';
+import { BorrowedNote, Chip, DatasetMeta, SourceBadge, SourceLink } from './bits';
 import { plural, scaleText } from './format';
 import { unitFeatureCount, unitTargets } from './hits';
 import type { TilesState } from './useGeologyMap';
@@ -47,8 +47,8 @@ function UnitRows({ d, units, offset, active, onRow, mapsOf }: {
       <tr key={key} className={active === key ? 'active' : undefined}
           onClick={onRow && (() => onRow(d, u, key))}>
         <td><span className="code">{u.unit_code}</span></td>
-        <td>
-          {u.name || ''}
+        <td title={u.description_from?.label}>
+          {u.name || ''}{u.description_from && <sup className="borrowed">†</sup>}
           {maps > 1 && <span className="also" title="The same unit on other maps in this box">
             {' '}· on {maps} maps</span>}
         </td>
@@ -172,6 +172,7 @@ function UnitCard({ u, active, onClick }: { u: Unit; active: boolean; onClick():
       </div>
       {/* The API escapes the description and adds only <mark> (search.py, snippet_html). */}
       {u.snippet_html && <div className="snippet" dangerouslySetInnerHTML={{ __html: u.snippet_html }} />}
+      <BorrowedNote from={u.description_from} />
       <div className="meta">{d.title || '(untitled)'}{' · '}<DatasetMeta d={d} /></div>
       {others.length > 0 && (
         <div className="meta also" title={others.map((m) => m.dataset.title || '(untitled)').join('\n')}>

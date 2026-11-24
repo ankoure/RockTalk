@@ -114,6 +114,27 @@ class DatasetInfo(BaseModel):
     source_url: str | None = Field(description="The publication's page at its publisher")
 
 
+class DescriptionFrom(BaseModel):
+    """Where a borrowed description comes from (#224). The sheet has no
+    description of its own for this code, so it shows the same unit's from
+    a neighboring map by the same publisher. Borrowing needs evidence beyond
+    a shared code, which neighboring maps sometimes reuse for different
+    units: see `via`."""
+
+    unit_id: UUIDStr = Field(description="The lending unit, on the other map: a `/units` id")
+    unit_code_norm: str = Field(description="Its normalised code")
+    via: Literal["group", "seam"] = Field(
+        description="The evidence that it's the same unit. `group`: the sheet names the "
+                    "unit, and the name agrees with the other map's, so both are in one "
+                    "unit group. `seam`: the sheet doesn't name it, but its polygons "
+                    "continue across the shared map edge into the same code on the "
+                    "touching map.")
+    dataset: DatasetInfo = Field(description="The map the description is from")
+    label: str = Field(
+        description="A caption to show with the text, e.g. `Description from Open-File "
+                    "Report 22-15D, a neighboring map`")
+
+
 # -------------------------------------------------------------- unit groups
 
 GroupKind = Annotated[str, Field(
@@ -196,7 +217,13 @@ class ReportUnit(BaseModel):
                     "first of its parts that is described, else its own undescribed row, "
                     "else its first part.")
     unit_code_norm: str | None = Field(description="That unit's normalised code")
-    name: str | None = Field(description="That unit's name")
+    name: str | None = Field(
+        description="That unit's name. When the sheet doesn't name it and `description_from` "
+                    "is set, the other map's name.")
+    description_from: DescriptionFrom | None = Field(
+        None, description="Set when the sheet has no description for this code and borrows "
+                          "the same unit's from a neighboring map. Null when it has its own, "
+                          "or has none at all.")
     group_id: int | None = Field(
         None, description="The unit group that unit is in: `unit_groups` has it once, with "
                           "its features on every map in the bbox. Null when it's on one map.")
@@ -321,9 +348,14 @@ class ReportDatasetInfo(DatasetInfo):
 
 
 class FeatureUnit(BaseModel):
-    """The map unit a feature belongs to, with its best description."""
+    """The map unit a feature belongs to, with its best description. When
+    the sheet has none for the code, the same unit's description on a
+    neighboring map, labelled by `description_from`."""
 
-    id: UUIDStr
+    id: UUIDStr | None = Field(
+        description="The unit's id on this map, as `/units` gives it. Null when this map "
+                    "has no row for the code, so everything here is borrowed "
+                    "(`description_from`).")
     unit_code_norm: str
     name: str | None
     full_name: str | None
@@ -332,7 +364,13 @@ class FeatureUnit(BaseModel):
     geomaterial_std: str | None = Field(
         description="The GeMS GeoMaterialDict term the unit's lithology was harmonised to")
     description: str | None
-    description_source: DescriptionSource
+    description_source: DescriptionSource = Field(
+        description="Where the description came from: the other map's source when it's "
+                    "borrowed")
+    description_from: DescriptionFrom | None = Field(
+        None, description="Set when the description is borrowed from the same unit on a "
+                          "neighboring map. Name, age and lithology are then this map's own "
+                          "where it has them, and the other map's where it doesn't.")
     group: UnitGroup | None = Field(
         description="The same unit on neighbouring maps; null when it's on this map only")
 
@@ -342,8 +380,9 @@ class FeatureHere(BaseModel):
     source_layer: str | None = Field(description="Layer the feature came from in the source data")
     unit_code: str | None = Field(description="`attrs[unit_column]`, as `/report` gives it")
     unit: FeatureUnit | None = Field(
-        description="The map unit the code belongs to; null when none has it. For a "
-                    "composite label, the unit `/report` gives as its `unit_id`")
+        description="The map unit the code belongs to; null when none has it and no "
+                    "neighboring map's description is borrowed for it. For a composite "
+                    "label, the unit `/report` gives as its `unit_id`")
     distance: float = Field(description="Degrees from the point to the feature: 0 inside it")
     attrs: Attrs
 
@@ -379,10 +418,15 @@ class Unit(BaseModel):
     rank: float = Field(description="Relevance score; results are sorted by it, highest first")
     snippet_html: str | None = Field(
         description="Up to two fragments of the description around the matched terms, "
-                    "HTML-escaped, with matches wrapped in `<mark>`")
+                    "HTML-escaped, with matches wrapped in `<mark>`. For a borrowed "
+                    "description (`description_from`), its start, HTML-escaped.")
     description_source: DescriptionSource = Field(
         description="Where the description came from. When a unit has several, "
-                    "only the most trusted one is searched.")
+                    "only the most trusted one is searched. For a borrowed description, "
+                    "the other map's source.")
+    description_from: DescriptionFrom | None = Field(
+        None, description="Set when this map has no description for the unit (it was found "
+                          "by its name) and borrows the same unit's from a neighboring map.")
     extraction_confidence: float | None = Field(
         description="0 to 1, for machine-extracted descriptions. Null for curated sources.")
     has_features: bool = Field(
@@ -470,6 +514,11 @@ class DatasetCoverage(BaseModel):
     codes_matched_fallback: int = Field(
         description="Codes matched only after case-folding or splitting a composite label")
     unmatched_codes: list[str]
+    codes_described_via_group: int = Field(
+        description="Codes with no description of their own that borrow the same unit's "
+                    "from a neighboring map (#224). Not in codes_with_description.")
+    description_rate_with_groups: float | None = Field(
+        description="(codes_with_description + codes_described_via_group) / codes_in_features")
 
 
 class Coverage(BaseModel):
