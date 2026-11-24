@@ -64,6 +64,11 @@ export interface paths {
          *     from ingested datasets are searched, and only the most trusted
          *     description of each. With a bbox, only datasets whose extent overlaps
          *     it.
+         *
+         *     A unit that one publisher mapped on several neighbouring maps is one hit
+         *     (unless `collapse=false`): the map whose unit matched best, with the
+         *     unit's other maps in `group`. Its snippet comes from the cleanest copy
+         *     of its description (`text_unit_id`).
          */
         get: operations["search_units"];
         put?: never;
@@ -482,6 +487,8 @@ export interface components {
              * @enum {string}
              */
             description_source: "gems_dmu" | "lookup_table" | "attribute" | "fgdc_metadata" | "pdf_text" | "doc_text" | "pdf_ocr" | "llm_extracted" | "manual";
+            /** @description The same unit on neighbouring maps; null when it's on this map only */
+            group: components["schemas"]["UnitGroup"] | null;
         };
         /** FeaturesAt */
         FeaturesAt: {
@@ -593,6 +600,11 @@ export interface components {
              * @description Datasets with at least one feature in the bbox, most features first
              */
             datasets: components["schemas"]["ReportDataset"][];
+            /**
+             * Unit Groups
+             * @description The units in the bbox that are mapped on several maps (unit groups), each once, most features first. The same units are in `datasets`, split by map, with their `group_id`.
+             */
+            unit_groups?: components["schemas"]["ReportUnitGroup"][];
             /**
              * Release
              * @description The data release that answered (see `/release`). Null while the API reads the pipeline's tables, before any release has been published.
@@ -729,6 +741,33 @@ export interface components {
                 [key: string]: unknown;
             };
             geometry: components["schemas"]["Geometry"] | null;
+        };
+        /**
+         * ReportGroupMap
+         * @description A group's unit on one map in the bbox.
+         */
+        ReportGroupMap: {
+            /**
+             * Dataset Id
+             * Format: uuid
+             */
+            dataset_id: string;
+            /** Title */
+            title: string | null;
+            /** Unit Id */
+            unit_id: string | null;
+            /** Unit Code Norm */
+            unit_code_norm: string;
+            /**
+             * Unit Codes
+             * @description The codes its features carry here
+             */
+            unit_codes: string[];
+            /**
+             * Feature Count
+             * @description Its features that intersect the bbox
+             */
+            feature_count: number;
         };
         /**
          * ReportJob
@@ -878,6 +917,45 @@ export interface components {
              * @description That unit's name
              */
             name: string | null;
+            /**
+             * Group Id
+             * @description The unit group that unit is in: `unit_groups` has it once, with its features on every map in the bbox. Null when it's on one map.
+             */
+            group_id?: number | null;
+        };
+        /**
+         * ReportUnitGroup
+         * @description One unit mapped on several neighbouring maps, counted once.
+         */
+        ReportUnitGroup: {
+            /** Group Id */
+            group_id: number;
+            /** Kind */
+            kind: string | null;
+            /**
+             * Unit Id
+             * @description The unit that names the group: its chosen label, else the member with the most features in the bbox
+             */
+            unit_id: string | null;
+            /** Unit Code Norm */
+            unit_code_norm: string;
+            /** Name */
+            name: string | null;
+            /**
+             * Member Count
+             * @description Maps the unit is on in all, in the bbox or not
+             */
+            member_count: number;
+            /**
+             * Feature Count
+             * @description Its features in the bbox, summed over its maps
+             */
+            feature_count: number;
+            /**
+             * Maps
+             * @description Its maps with features in the bbox, most features first
+             */
+            maps: components["schemas"]["ReportGroupMap"][];
         };
         /**
          * TileSession
@@ -980,6 +1058,14 @@ export interface components {
              */
             feature_count: number | null;
             dataset: components["schemas"]["DatasetInfo"];
+            /**
+             * Text Unit Id
+             * Format: uuid
+             * @description The unit whose description `snippet_html`, `description_source` and `extraction_confidence` are from: for a unit mapped on several maps with copies of one text, the cleanest copy, which can be another map's; else `id`
+             */
+            text_unit_id: string;
+            /** @description The same unit on neighbouring maps; null when it's on this map only. With `collapse`, the group is this one hit: the member that matched best, listed first in `members`. */
+            group: components["schemas"]["UnitGroup"] | null;
         };
         /** UnitExtent */
         UnitExtent: {
@@ -1087,6 +1173,95 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /**
+         * UnitGroup
+         * @description One map unit that a publisher mapped on several neighbouring maps: the
+         *     same code, and the same text or the same named unit, on adjoining or
+         *     overlapping sheets. The tiles' `unit_group` property holds `id`, so a
+         *     filter on it draws the unit on every map at once.
+         */
+        UnitGroup: {
+            /**
+             * Id
+             * @description The group's id in this data release. Ids can change between releases.
+             */
+            id: number;
+            /** Kind */
+            kind: string | null;
+            /**
+             * Member Count
+             * @description Maps the unit is on: the length of `members`
+             */
+            member_count: number;
+            /**
+             * Text Variants
+             * @description How many different texts its maps describe it with: 1 when they carry copies of one description. A `/units` hit shows the text that matched best; each map's own is on that map (`/features/at`, or `collapse=false`).
+             */
+            text_variants: number;
+            /** @description The row chosen to name the group, when one has been */
+            label: components["schemas"]["UnitGroupLabel"] | null;
+            /**
+             * Members
+             * @description The unit on each map, this one first
+             */
+            members: components["schemas"]["UnitGroupMember"][];
+        };
+        /**
+         * UnitGroupLabel
+         * @description The row that names the whole group.
+         */
+        UnitGroupLabel: {
+            /**
+             * Unit Id
+             * Format: uuid
+             */
+            unit_id: string;
+            /** Unit Code Norm */
+            unit_code_norm: string;
+            /** Name */
+            name: string | null;
+        };
+        /**
+         * UnitGroupMember
+         * @description The unit on one map of its group.
+         */
+        UnitGroupMember: {
+            /**
+             * Unit Id
+             * @description Its id, as `/units` gives it
+             */
+            unit_id: string | null;
+            /**
+             * Unit Code
+             * @description Its code exactly as this map gives it
+             */
+            unit_code: string | null;
+            /** Unit Code Norm */
+            unit_code_norm: string;
+            /** Name */
+            name: string | null;
+            /**
+             * Has Features
+             * @description Whether this map has polygons of the unit
+             */
+            has_features: boolean;
+            /**
+             * Feature Count
+             * @description How many polygons on this map carry the unit's code. Null when the map's codes haven't been indexed.
+             */
+            feature_count: number | null;
+            /**
+             * Feature Codes
+             * @description The codes those polygons carry. The map tiles' `unit_code` property holds the same values: filter on `dataset_id` and these to draw it.
+             */
+            feature_codes: string[];
+            /**
+             * Text Variant
+             * @description Which of the group's texts this map has: maps whose descriptions are copies of one text share the number
+             */
+            text_variant: number | null;
+            dataset: components["schemas"]["DatasetInfo"];
+        };
         /** UnitSearchResults */
         UnitSearchResults: {
             /** Q */
@@ -1098,6 +1273,11 @@ export interface components {
                 number,
                 number
             ] | null;
+            /**
+             * Collapse
+             * @description Whether a unit on several maps is one hit
+             */
+            collapse: boolean;
             /** Limit */
             limit: number;
             /** Offset */
@@ -1288,6 +1468,8 @@ export interface operations {
                 fuzzy?: boolean;
                 /** @description Also match geologic synonyms and spelling variants: alluvium and alluvial, till and diamicton, gray and grey. False matches only the words given. */
                 synonyms?: boolean;
+                /** @description One hit per unit: a unit that a publisher mapped on several neighbouring maps comes back once, with the others in `group`. False lists the unit on each map as its own hit. */
+                collapse?: boolean;
                 limit?: number;
                 offset?: number;
             };

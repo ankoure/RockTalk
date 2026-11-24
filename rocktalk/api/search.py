@@ -155,10 +155,27 @@ class UnitSearch:
     synonyms: bool = True
     limit: int = 50
     offset: int = 0
+    collapse: bool = True   # one hit per unit group (#222), where the data has groups
 
 
-def build_units_sql(s: UnitSearch) -> tuple[str, dict]:
-    """SQL + bind params for GET /units."""
+def _tsquery_sql(s: UnitSearch, params: dict) -> str:
+    """The query's tsquery, widened with synonyms unless they're off."""
+    tsquery = "websearch_to_tsquery('english', :q)"
+    if s.synonyms:
+        params.update(syn_token=SYNONYM_TOKEN_SQL, syn_group=SYNONYM_GROUP_SQL)
+        tsquery = f"ts_rewrite(ts_rewrite({tsquery}, :syn_token), :syn_group)"
+    return tsquery
+
+
+def build_units_sql(s: UnitSearch, groups: bool = False) -> tuple[str, dict]:
+    """SQL + bind params for GET /units.
+
+    ``groups`` says the data has unit groups (``unit_groups.group_tables``):
+    each hit then carries its ``group_id``, and with ``s.collapse`` a group
+    is one hit, its best-ranked member, so ``limit`` and ``offset`` count
+    units rather than copies of them. The members' DISTINCT ON sorts every
+    match, where the plain search only keeps the top ``limit``; for a broad
+    term that's tens of thousands of narrow rows."""
     params: dict = {"q": s.q, "limit": s.limit, "offset": s.offset}
     where = [
         "mu.unit_code_norm IS NOT NULL",
@@ -206,31 +223,61 @@ def build_units_sql(s: UnitSearch) -> tuple[str, dict]:
         where.append("(mu.extraction_confidence IS NULL"
                      " OR mu.extraction_confidence >= :min_confidence)")
 
-    tsquery = "websearch_to_tsquery('english', :q)"
-    if s.synonyms:
-        params.update(syn_token=SYNONYM_TOKEN_SQL, syn_group=SYNONYM_GROUP_SQL)
-        tsquery = f"ts_rewrite(ts_rewrite({tsquery}, :syn_token), :syn_group)"
-
+    tsquery = _tsquery_sql(s, params)
     params["hl_opts"] = HEADLINE_OPTIONS
     conditions = "\n       AND ".join(where)
-    sql = f"""
-WITH tq AS (SELECT {tsquery} AS q),
-hits AS (
-    SELECT mu.id, mu.dataset_id, mu.unit_code_raw, mu.unit_code_norm,
+    unit_cols = """mu.id, mu.dataset_id, mu.unit_code_raw, mu.unit_code_norm,
            mu.name, mu.full_name, mu.age_text, mu.geomaterial, mu.geomaterial_std,
-           mu.description, mu.description_source, mu.extraction_confidence,
-           {score} AS rank
+           mu.description, mu.description_source, mu.extraction_confidence"""
+    if groups and s.collapse:
+        # A group's best-ranked member stands for it. An ungrouped unit is
+        # its own group: NULL group_ids are equal to DISTINCT ON, so the
+        # second key keeps them apart.
+        hits = f"""matches AS (
+    SELECT mu.id, mu.dataset_id, mu.unit_code_norm, gm.group_id, {score} AS rank
       FROM map_unit mu
       JOIN dataset d ON d.id = mu.dataset_id
+      LEFT JOIN unit_group_member gm
+             ON gm.dataset_id = mu.dataset_id AND gm.unit_code_norm = mu.unit_code_norm
+     CROSS JOIN tq
+     WHERE {conditions}
+),
+best AS (
+    SELECT DISTINCT ON (group_id, CASE WHEN group_id IS NULL THEN id END) *
+      FROM matches
+     ORDER BY group_id, CASE WHEN group_id IS NULL THEN id END,
+              rank DESC, dataset_id, unit_code_norm
+),
+hits AS (
+    SELECT {unit_cols}, b.rank, b.group_id
+      FROM (SELECT * FROM best ORDER BY rank DESC, dataset_id, unit_code_norm
+             LIMIT :limit OFFSET :offset) b
+      JOIN map_unit mu ON mu.id = b.id
+)"""
+    else:
+        group_col, group_join = "NULL::integer", ""
+        if groups:
+            group_col = "gm.group_id"
+            group_join = """
+      LEFT JOIN unit_group_member gm
+             ON gm.dataset_id = mu.dataset_id AND gm.unit_code_norm = mu.unit_code_norm"""
+        hits = f"""hits AS (
+    SELECT {unit_cols},
+           {score} AS rank, {group_col} AS group_id
+      FROM map_unit mu
+      JOIN dataset d ON d.id = mu.dataset_id{group_join}
      CROSS JOIN tq
      WHERE {conditions}
      ORDER BY rank DESC, mu.dataset_id, mu.unit_code_norm
      LIMIT :limit OFFSET :offset
-)
+)"""
+    sql = f"""
+WITH tq AS (SELECT {tsquery} AS q),
+{hits}
 SELECT h.id::text AS id, h.dataset_id::text AS dataset_id,
        h.unit_code_raw, h.unit_code_norm, h.name, h.full_name, h.age_text,
        h.geomaterial, h.geomaterial_std, h.description_source, h.extraction_confidence,
-       h.rank,
+       h.rank, h.group_id,
        ts_headline('english', coalesce(h.description, ''), tq.q,
                    :hl_opts) AS snippet,
        d.title, d.authors, d.publisher, d.series, d.publication_date,
@@ -242,6 +289,22 @@ SELECT h.id::text AS id, h.dataset_id::text AS dataset_id,
  ORDER BY h.rank DESC, h.dataset_id, h.unit_code_norm
 """
     return sql, params
+
+
+def build_snippets_sql(s: UnitSearch, unit_ids: Iterable[str]) -> tuple[str, dict]:
+    """SQL + bind params for the snippets of some other rows, for the same
+    query: a grouped hit shows its text's canonical copy (#221), which can
+    be another map's row."""
+    params: dict = {"q": s.q, "ids": sorted(set(unit_ids)), "hl_opts": HEADLINE_OPTIONS}
+    tsquery = _tsquery_sql(s, params)
+    return f"""
+WITH tq AS (SELECT {tsquery} AS q)
+SELECT mu.id::text AS id, mu.description_source, mu.extraction_confidence,
+       ts_headline('english', coalesce(mu.description, ''), tq.q, :hl_opts) AS snippet
+  FROM map_unit mu
+ CROSS JOIN tq
+ WHERE mu.id = ANY(CAST(:ids AS uuid[]))
+""", params
 
 
 UNIT_LOOKUP_SQL = """

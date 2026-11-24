@@ -16,7 +16,10 @@ from sqlalchemy import text
 from sqlalchemy.exc import ProgrammingError
 
 from .queries import CATALOG_SQL, CLASSIFICATION_CLAUSE, DATASET_CLAUSE
-from .search import FEATURE_CODES_SQL, UNIT_CODES_SQL, UNIT_INFO_SQL, group_code_units
+from .search import (
+    FEATURE_CODES_SQL, UNIT_CODES_SQL, UNIT_INFO_SQL, FeatureCode, group_code_units,
+    group_feature_codes,
+)
 
 Box = tuple[float, float, float, float]
 
@@ -56,6 +59,17 @@ def code_units(conn, dataset_ids: list[str]):
     for r in unit_rows:
         norms[r["dataset_id"]].add(r["unit_code_norm"])
     return group_code_units(feature_rows, unit_rows), norms
+
+
+def feature_codes(conn, dataset_ids: list[str]) -> dict[str, dict[str, list[FeatureCode]]]:
+    """search.group_feature_codes for these datasets: where each unit's
+    polygons are."""
+    if not dataset_ids:
+        return {}
+    p = {"ids": sorted(set(dataset_ids))}
+    feature_rows = conn.execute(text(FEATURE_CODES_SQL), p).mappings().all()
+    unit_rows = conn.execute(text(UNIT_CODES_SQL), p).mappings().all()
+    return group_feature_codes(feature_rows, unit_rows)
 
 
 def unit_info(conn, dataset_ids: list[str], norms: list[str] | None = None,
