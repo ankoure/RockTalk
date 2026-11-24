@@ -238,6 +238,26 @@ A dry run (local copies, read-only, `--no-ocr`, `map_unit_best` ordered as in mi
 - [ ] Review: `run --dry-run --pairs-csv review/unit_pairs.csv` lists every candidate pair with its link and outcome. Write verdicts (`same_text`, `same_unit`, `different_unit`, `clear`) into a CSV keyed on both occurrences, load them with `group_units.py apply-review`, and rerun the publisher.
 - [ ] Evaluation: `group_units.py evaluate` scores `rocktalk/unit_group_labels.csv`; `group_units.py sample` draws a fresh stratified sample into `review/`.
 
+### Canonical descriptions per unit group (#221)
+
+A unit group (#220) joins one map unit's occurrences across neighboring sheets. Members whose texts are the same or nearly the same share a text variant. `rocktalk/canonical_units.py` picks one copy per variant to stand for it, using the rules in `rocktalk/canonical.py`:
+
+1. a reviewer's choice;
+2. source tier: structured tables (GeMS DMU, lookup table, attribute, FGDC), then PDF text, then OCR;
+3. text quality: junk words (run together by PDF extraction, misread by OCR) against a word list of the structured descriptions, defects (broken hyphenation, soft hyphens, a lost `±`, `i50` for `150`, a heading left in), a start or end cut mid-sentence, and length against the longest copy;
+4. the medoid;
+5. the newest publication.
+
+Copies still tied are the same text, and the lowest dataset id wins. Each pick records its reason. A `same_unit` group keeps each variant's own text, and one variant's canonical row labels the group (`unit_group.canonical_map_unit_id`). `map_unit` is never changed. `map_unit_canonical` gives each grouped occurrence its own row, its variant's canonical row, and one set of harmonised values: the canonical row's, unless the member's own value is `source` or `manual`.
+
+- [ ] Existing DBs, after 026: `psql "$CONNECTION_STRING" -f rocktalk/migrations/027_unit_canonical.sql` (fresh DBs get it from `schema.sql`).
+- [ ] `uv run python rocktalk/canonical_units.py run --all` straight after `group_units.py run`, then `report`. Acceptance: `coverage.multi_copy_without_pick` is 0, so every variant with two or more copies has a pick and a reason.
+- [ ] Keep it current: a re-ingest nulls the picks' `map_unit` ids, and a `group_units.py run --publisher P` rebuild drops that publisher's picks. Until the next run, the view falls back to each occurrence's own row. Rerun `canonical_units.py run --publisher P` after `group_units.py`, scoped the same way. `report` counts stale picks (`picks_stale`).
+- [ ] Conflict report: `report --conflicts-csv review/canonical_conflicts.csv`. It lists groups whose members' lithology (`geomaterial_std`, and two hierarchy levels as `lithology_coarse`) or age intervals disagree, by publisher. `*_in_variant` counts disagreements inside one text variant. Those are copies of one text that `harmonize_units.py` labelled differently, and the `resolved_*` columns show how many remain after the shared values. The only remaining ones should be members' own `source` or `manual` values.
+- [ ] Review: `review --out review/canonical_review.csv` lists the copies of every variant whose copies differ, canonical first. To choose another copy, put `x` in `manual_canonical`, or `-` to clear a choice. Then run `apply-review review/canonical_review.csv`, which stores the choice per occurrence (`unit_canonical_choice`) and re-picks those groups.
+- [ ] Hand check: `sample --n 50` draws variants whose copies differ, 30% OCR, 50% PDF, 20% structured. Mark `pick_ok` y or n on each canonical row (is it the cleanest, most complete copy?), then run `evaluate review/canonical_sample.csv`. Target: ≥ 0.90. The rules were tuned on neighbor pairs at similarity ≥ 0.8 from the live DB on 2026-11-24, before #220's groups existed. The first tuning round scored 47/50, the held-out round 39/45, and an untouched sample of PDF and structured variants 39/40. Every OCR variant whose copies differ (25) was used in tuning.
+- `numbers_differ` marks variants whose copies state different numbers (591 of 3,082 candidate variants, e.g. UGS `Qmc` "30 feet" vs "20 feet"). The canonical text may not fit every sheet there.
+
 ## 6. API + map (steps 7–8)
 
 - [ ] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/016_api_key.sql` (`api_key`; fresh DBs get it from `schema.sql`)
