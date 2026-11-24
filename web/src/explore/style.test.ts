@@ -55,6 +55,14 @@ describe('filters', () => {
     expect(hitFilter(new Map())).toEqual(['boolean', false]);
   });
 
+  it('highlights a unit group on every map by the tiles\' unit_group', () => {
+    expect(hitFilter(new Map(), 7)).toEqual(['any', ['==', ['get', 'unit_group'], 7]]);
+    const hits = hitsOf([{ dataset_id: 'a', feature_codes: ['Qel'] }]);
+    expect(hitFilter(hits, 7)).toEqual(['any',
+      ['all', ['==', ['get', 'dataset_id'], 'a'], ['in', ['get', 'unit_code'], ['literal', ['Qel']]]],
+      ['==', ['get', 'unit_group'], 7]]);
+  });
+
   it('limits to a classification', () => {
     expect(withClass('', ['boolean', true])).toEqual(['boolean', true]);
     expect(withClass('surficial', ['boolean', true]))

@@ -10,7 +10,8 @@ formats (``FORMATS``) into a directory, and the job uploads that directory:
    the box to the box, measures it, and keeps it in a temp table
    (``report_feature``). The parquets are read once, whatever the formats.
 3. Postgres: the map unit of each unit code found, by the rules ``/report``
-   uses (``search.units_of_code``).
+   uses (``search.units_of_code``), and its unit group, where one publisher
+   mapped it on several neighbouring maps (#222, ``unit_groups``).
 4. Each format is written from the temp table.
 
 Exports redistribute the data, so the GeoPackage, GeoJSON and shapefile hold
@@ -25,7 +26,9 @@ Formats:
 - ``gpkg``: the default export, a GeoPackage with one layer, ``geology``.
   Each polygon is cut to the box and carries its unit (code, name, age,
   lithology, description), its source map and its area in the box
-  (``EXPORT_COLUMNS``).
+  (``EXPORT_COLUMNS``). A unit on several maps also carries its group
+  (``unit_group``) and the canonical copy of its text
+  (``canonical_description``), so it can be dissolved across sheet edges.
 - ``geojson``: the same layer as RFC 7946 GeoJSON.
 - ``shp``: the same layer as a zipped shapefile. A shapefile cuts field names
   to 10 characters and text to 254 (a finding in #1). So the columns get
@@ -36,6 +39,8 @@ Formats:
   the citation, a map image of its units in the box, and the units ordered
   by share of the box, with their descriptions, ages and lithology. Maps
   that overlap are summarised separately, so no area is counted twice.
+  Then each unit that is on several of those maps, once, with its area
+  and polygons summed over them (``unit_groups``).
 
 Polygons, not lines: parquets can hold a map's contacts too, and those are
 dropped. Areas are geodesic (``ST_Area_Spheroid``, WGS84). That needs the
@@ -73,6 +78,7 @@ from .features import (
     Box, CoveringCache, FeatureFile, intersects_sql, query_feature_files, union_all, unit_code_sql,
 )
 from .search import units_of_code
+from .unit_groups import canonical_descriptions, group_tables, lookup_groups
 
 FORMATS = ("gpkg", "geojson", "shp", "summary")
 DEFAULT_FORMATS = ("gpkg", "summary")
@@ -121,6 +127,10 @@ class MapUnit:
     geomaterial_key: str | None = None    # its hierarchy key
     description: str | None = None
     description_source: str | None = None
+    group_id: int | None = None           # its unit group (#222): the unit on several maps
+    group_code: str | None = None         # the group's label, when one was chosen (#221)
+    group_name: str | None = None
+    canonical_description: str | None = None   # its text's canonical copy (#221)
 
 
 MAP_SCHEMA = pa.schema([
@@ -136,6 +146,7 @@ UNIT_SCHEMA = pa.schema([
     ("age", pa.string()), ("age_min_ma", pa.float64()), ("age_max_ma", pa.float64()),
     ("lithology", pa.string()), ("geomaterial", pa.string()), ("geomaterial_key", pa.string()),
     ("description", pa.string()), ("description_source", pa.string()),
+    ("group_id", pa.int32()), ("canonical_description", pa.string()),
 ])
 
 
@@ -243,6 +254,8 @@ EXPORT_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("geomaterial", "geomateria", "u.geomaterial"),
     ("description", "descr", "u.description"),
     ("description_source", "descr_src", "u.description_source"),
+    ("unit_group", "unit_group", "u.group_id"),
+    ("canonical_description", "canon_desc", "u.canonical_description"),
     ("map_title", "map_title", "m.title"),
     ("map_authors", "map_author", "m.authors"),
     ("map_publisher", "map_publ", "m.publisher"),
@@ -264,6 +277,8 @@ EXPORT_COLUMN_NOTES = {
     "lithology": "the source's own lithology term",
     "geomaterial": "lithology harmonised to the GeMS GeoMaterial vocabulary",
     "description_source": "where the description came from (see summary.html)",
+    "unit_group": "the same unit on neighbouring maps share this number (in this release)",
+    "canonical_description": "for a unit on several maps, the cleanest copy of its text",
     "source_attrs": "the polygon's attributes in the source data, as JSON",
     "area_km2": "area of the polygon inside the box, km² (WGS84 ellipsoid)",
 }
@@ -444,6 +459,7 @@ class UnitSummary:
     share_of_area: float = 0.0    # of the box
     share_of_map: float = 0.0     # of what this map maps in the box
     colour: str = NO_DATA
+    group_id: int | None = None   # its unit group (#222)
 
 
 def summarize(box: Box, area_km2: float, maps: Sequence[SourceMap], units: Iterable[MapUnit],
@@ -476,7 +492,7 @@ def summarize(box: Box, area_km2: float, maps: Sequence[SourceMap], units: Itera
                         age_max_ma=u.age_max_ma, lithology=u.lithology,
                         geomaterial=u.geomaterial, geomaterial_key=u.geomaterial_key,
                         description=u.description, description_source=u.description_source,
-                        colour=lithology_colour(u.geomaterial_key))
+                        colour=lithology_colour(u.geomaterial_key), group_id=u.group_id)
             else:
                 key = ("code", code)
                 groups.setdefault(key, UnitSummary(unit_code=code))
@@ -504,13 +520,49 @@ def summarize(box: Box, area_km2: float, maps: Sequence[SourceMap], units: Itera
         })
     # Most detailed first; maps of no known scale last. Then the most of the box.
     out.sort(key=lambda d: (d["scale_denominator"] or math.inf, -d["area_km2"], d["title"] or ""))
+    labels = {u.group_id: (u.group_code, u.group_name) for u in unit_by.values()
+              if u.group_id is not None and u.group_code}
     return {
         "bbox": list(box),
         "area_km2": round(area_km2, 6),
         "classification": classification,
         "generated_at": (generated_at or datetime.now(timezone.utc)).isoformat(timespec="seconds"),
         "maps": out,
+        "unit_groups": summarize_groups(out, area_km2, labels),
     }
+
+
+def summarize_groups(maps: list[dict], area_km2: float,
+                     labels: dict[int, tuple[str | None, str | None]]) -> list[dict]:
+    """Each unit group among the maps' units, once: its maps in the box, and
+    its area and polygons summed over them, largest first. Named by its
+    chosen label (``labels``: group id -> code, name), else by the map where
+    it covers the most. Groups on one map in the box are left out: that map
+    already lists them."""
+    by_group: dict[int, list[tuple[dict, dict]]] = defaultdict(list)
+    for m in maps:
+        for u in m["units"]:
+            if u.get("group_id") is not None:
+                by_group[u["group_id"]].append((m, u))
+    out = []
+    for gid, rows in by_group.items():
+        if len({m["dataset_id"] for m, _ in rows}) < 2:
+            continue
+        rows.sort(key=lambda mu: -mu[1]["area_km2"])
+        top = rows[0][1]
+        code, name = labels.get(gid) or (top["unit_code"], top.get("name") or top.get("full_name"))
+        area = sum(u["area_km2"] for _, u in rows)
+        out.append({
+            "group_id": gid, "unit_code": code, "name": name, "colour": top["colour"],
+            "area_km2": round(area, 6),
+            "share_of_area": round(area / area_km2, 6) if area_km2 else 0.0,
+            "feature_count": sum(u["feature_count"] for _, u in rows),
+            "maps": [{"dataset_id": m["dataset_id"], "title": m["title"],
+                      "unit_code": u["unit_code"], "area_km2": u["area_km2"],
+                      "feature_count": u["feature_count"]} for m, u in rows],
+        })
+    out.sort(key=lambda g: (-g["area_km2"], g["unit_code"] or ""))
+    return out
 
 
 def _rounded(d: dict) -> dict:
@@ -759,6 +811,8 @@ def render_summary_html(summary: dict, svgs: dict[str, str] | None = None) -> st
                 f'<td class="num">{fmt_share(m["share_of_area"])}</td>'
                 f'<td class="num">{len(m["units"])}</td></tr>')
         out.append("</tbody></table>")
+        out += _groups_section(summary.get("unit_groups") or [],
+                               {m["dataset_id"]: i for i, m in enumerate(maps, 1)})
     for i, m in enumerate(maps, 1):
         out.append(_map_section(i, m, svgs.get(m["dataset_id"])))
     out += [
@@ -777,6 +831,31 @@ def render_summary_html(summary: dict, svgs: dict[str, str] | None = None) -> st
         "</footer></body></html>",
     ]
     return "\n".join(out) + "\n"
+
+
+def _groups_section(groups: list[dict], number: dict[str, int]) -> list[str]:
+    """The units on several of the maps, each once (``summarize_groups``)."""
+    if not groups:
+        return []
+    out = [
+        f"<h2>Units on several maps ({len(groups)})</h2>",
+        '<p class="note">Each is one unit that its publisher mapped on neighbouring maps, '
+        "with its area summed over them. Where those maps overlap, the overlap counts under "
+        "each.</p>",
+        '<table><thead><tr><th></th><th>Code</th><th>Unit</th><th>Maps</th>'
+        '<th class="num">km²</th><th class="num">Of box</th></tr></thead><tbody>',
+    ]
+    for g in groups:
+        on = ", ".join(f'<a href="#map-{number[m["dataset_id"]]}">{number[m["dataset_id"]]}</a>'
+                       for m in g["maps"] if m["dataset_id"] in number)
+        out.append(
+            f'<tr><td><span class="sw" style="background:{g["colour"]}"></span></td>'
+            f'<td><code>{_esc(g["unit_code"] or "–")}</code></td><td>{_esc(g["name"] or "")}</td>'
+            f"<td>{on}</td>"
+            f'<td class="num">{fmt_area(g["area_km2"])}</td>'
+            f'<td class="num">{fmt_share(g["share_of_area"])}</td></tr>')
+    out.append("</tbody></table>")
+    return out
 
 
 def _map_section(i: int, m: dict, svg: str | None) -> str:
@@ -890,21 +969,34 @@ def lookup_units(conn, maps: Sequence[SourceMap],
         return []
     code_map, norms = code_units(conn, ids)
     info = unit_info(conn, ids, extra=UNIT_COLUMNS)
+    unit_of = {(url, code): units_of_code(code_map, by_url[url].id, code,
+                                          norms.get(by_url[url].id, set()))
+               for url, code in codes}
+    named = {(by_url[url].id, us[0]) for (url, _), us in unit_of.items() if us}
+    tables = group_tables(conn)
+    groups = lookup_groups(conn, named, tables)
+    canonical = (canonical_descriptions(conn, groups.group_of) if tables.canonical else {})
     out = []
     for url, code in codes:
         ds = by_url[url].id
-        us = units_of_code(code_map, ds, code, norms.get(ds, set()))
+        us = unit_of[(url, code)]
         r = info.get((ds, us[0])) if us else None
         if r is None:
             out.append(MapUnit(url=url, unit_code=code))
             continue
+        key = (ds, us[0])
+        g = groups.get(key)
         out.append(MapUnit(
             url=url, unit_code=code, unit_id=r["id"], unit_code_norm=r["unit_code_norm"],
             name=r["name"], full_name=r["full_name"], age=r["age_text"],
             age_min_ma=_float(r["age_min_ma"]), age_max_ma=_float(r["age_max_ma"]),
             lithology=r["geomaterial"], geomaterial=r["geomaterial_std"],
             geomaterial_key=r["geomaterial_std_hkey"], description=r["description"],
-            description_source=r["description_source"]))
+            description_source=r["description_source"],
+            group_id=g.id if g else None,
+            group_code=g.label_code_norm if g else None,
+            group_name=g.label_name if g else None,
+            canonical_description=canonical.get(key)))
     return out
 
 

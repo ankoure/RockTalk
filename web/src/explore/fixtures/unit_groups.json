@@ -1,0 +1,581 @@
+{
+ "units": {
+  "q": "loess",
+  "bbox": null,
+  "collapse": true,
+  "limit": 50,
+  "offset": 0,
+  "units": [
+   {
+    "id": "a0000000-0000-0000-0000-000000000012",
+    "unit_code": "Qel",
+    "unit_code_norm": "Qel",
+    "name": "Loess",
+    "full_name": null,
+    "age": null,
+    "geomaterial": null,
+    "geomaterial_std": null,
+    "rank": 0.54545456,
+    "snippet_html": "Eolian silt (<mark>loess</mark>) on uplands. The unit is comprised of tan silt near the Yampa River",
+    "description_source": "gems_dmu",
+    "extraction_confidence": null,
+    "has_features": true,
+    "feature_codes": [
+     "Qel",
+     "Qel?"
+    ],
+    "feature_count": 4,
+    "dataset": {
+     "id": "d0000000-0000-0000-0000-000000000012",
+     "title": "OF-22-12D",
+     "authors": null,
+     "publisher": "Colorado Geological Survey",
+     "series": "OF-22-12D",
+     "publication_date": null,
+     "map_scale": "1:100,000",
+     "classification": "surficial",
+     "source_url": null
+    },
+    "text_unit_id": "a0000000-0000-0000-0000-000000000012",
+    "group": {
+     "id": 1,
+     "kind": "same_text",
+     "member_count": 4,
+     "label": {
+      "unit_id": "a0000000-0000-0000-0000-000000000012",
+      "unit_code_norm": "Qel",
+      "name": "Loess"
+     },
+     "members": [
+      {
+       "unit_id": "a0000000-0000-0000-0000-000000000012",
+       "unit_code": "Qel",
+       "unit_code_norm": "Qel",
+       "name": "Loess",
+       "has_features": true,
+       "feature_count": 4,
+       "feature_codes": [
+        "Qel",
+        "Qel?"
+       ],
+       "dataset": {
+        "id": "d0000000-0000-0000-0000-000000000012",
+        "title": "OF-22-12D",
+        "authors": null,
+        "publisher": "Colorado Geological Survey",
+        "series": "OF-22-12D",
+        "publication_date": null,
+        "map_scale": "1:100,000",
+        "classification": "surficial",
+        "source_url": null
+       }
+      },
+      {
+       "unit_id": "a0000000-0000-0000-0000-000000000015",
+       "unit_code": "Qel",
+       "unit_code_norm": "Qel",
+       "name": "Loess",
+       "has_features": true,
+       "feature_count": 2,
+       "feature_codes": [
+        "Qel"
+       ],
+       "dataset": {
+        "id": "d0000000-0000-0000-0000-000000000015",
+        "title": "OF-22-15D",
+        "authors": null,
+        "publisher": "Colorado Geological Survey",
+        "series": "OF-22-15D",
+        "publication_date": null,
+        "map_scale": "1:100,000",
+        "classification": "surficial",
+        "source_url": null
+       }
+      },
+      {
+       "unit_id": "a0000000-0000-0000-0000-000000000017",
+       "unit_code": "Qel",
+       "unit_code_norm": "Qel",
+       "name": "Loess",
+       "has_features": true,
+       "feature_count": 4,
+       "feature_codes": [
+        "Qel"
+       ],
+       "dataset": {
+        "id": "d0000000-0000-0000-0000-000000000017",
+        "title": "OF-22-17D",
+        "authors": null,
+        "publisher": "Colorado Geological Survey",
+        "series": "OF-22-17D",
+        "publication_date": null,
+        "map_scale": "1:100,000",
+        "classification": "surficial",
+        "source_url": null
+       }
+      },
+      {
+       "unit_id": "a0000000-0000-0000-0000-000000000018",
+       "unit_code": "Qel ",
+       "unit_code_norm": "Qel",
+       "name": "Loess deposits",
+       "has_features": true,
+       "feature_count": 5,
+       "feature_codes": [
+        "Qel"
+       ],
+       "dataset": {
+        "id": "d0000000-0000-0000-0000-000000000018",
+        "title": "OF-22-18D",
+        "authors": null,
+        "publisher": "Colorado Geological Survey",
+        "series": "OF-22-18D",
+        "publication_date": null,
+        "map_scale": "1:100,000",
+        "classification": "surficial",
+        "source_url": null
+       }
+      }
+     ]
+    }
+   },
+   {
+    "id": "a0000000-0000-0000-0000-000000001017",
+    "unit_code": "Qa",
+    "unit_code_norm": "Qa",
+    "name": "Alluvium",
+    "full_name": null,
+    "age": null,
+    "geomaterial": null,
+    "geomaterial_std": null,
+    "rank": 0.16666667,
+    "snippet_html": "Sand and gravel, with <mark>loess</mark> caps",
+    "description_source": "gems_dmu",
+    "extraction_confidence": null,
+    "has_features": false,
+    "feature_codes": [],
+    "feature_count": 0,
+    "dataset": {
+     "id": "d0000000-0000-0000-0000-000000000017",
+     "title": "OF-22-17D",
+     "authors": null,
+     "publisher": "Colorado Geological Survey",
+     "series": "OF-22-17D",
+     "publication_date": null,
+     "map_scale": "1:100,000",
+     "classification": "surficial",
+     "source_url": null
+    },
+    "text_unit_id": "a0000000-0000-0000-0000-000000001017",
+    "group": null
+   },
+   {
+    "id": "a0000000-0000-0000-0000-0000000000a1",
+    "unit_code": "Qo",
+    "unit_code_norm": "Qo",
+    "name": "Very high old alluvial fan deposits",
+    "full_name": null,
+    "age": null,
+    "geomaterial": null,
+    "geomaterial_std": null,
+    "rank": 0.16666667,
+    "snippet_html": "alluvial fans, <mark>loess</mark> veneer",
+    "description_source": "gems_dmu",
+    "extraction_confidence": null,
+    "has_features": true,
+    "feature_codes": [
+     "Qo"
+    ],
+    "feature_count": null,
+    "dataset": {
+     "id": "d0000000-0000-0000-0000-0000000000a1",
+     "title": "DGM-138",
+     "authors": null,
+     "publisher": "AZGS",
+     "series": "DGM-138",
+     "publication_date": null,
+     "map_scale": "1:24,000",
+     "classification": "surficial",
+     "source_url": null
+    },
+    "text_unit_id": "a0000000-0000-0000-0000-0000000000a1",
+    "group": null
+   },
+   {
+    "id": "a0000000-0000-0000-0000-0000000000a2",
+    "unit_code": "Qo",
+    "unit_code_norm": "Qo",
+    "name": "Old alluvial fan deposits",
+    "full_name": null,
+    "age": null,
+    "geomaterial": null,
+    "geomaterial_std": null,
+    "rank": 0.16666667,
+    "snippet_html": "alluvial fans with <mark>loess</mark>",
+    "description_source": "gems_dmu",
+    "extraction_confidence": null,
+    "has_features": true,
+    "feature_codes": [
+     "Qo"
+    ],
+    "feature_count": null,
+    "dataset": {
+     "id": "d0000000-0000-0000-0000-0000000000a2",
+     "title": "DGM-139",
+     "authors": null,
+     "publisher": "AZGS",
+     "series": "DGM-139",
+     "publication_date": null,
+     "map_scale": "1:24,000",
+     "classification": "surficial",
+     "source_url": null
+    },
+    "text_unit_id": "a0000000-0000-0000-0000-0000000000a2",
+    "group": null
+   }
+  ],
+  "release": "20261124-110000"
+ },
+ "report": {
+  "bbox": [
+   -108.5,
+   39.5,
+   -105.5,
+   41.5
+  ],
+  "geometry": false,
+  "datasets": [
+   {
+    "id": "d0000000-0000-0000-0000-000000000017",
+    "title": "OF-22-17D",
+    "authors": null,
+    "publisher": "Colorado Geological Survey",
+    "series": "OF-22-17D",
+    "publication_date": null,
+    "map_scale": "1:100,000",
+    "classification": "surficial",
+    "source_url": null,
+    "unit_column": "MapUnit",
+    "extent": [
+     -108.0,
+     40.0,
+     -107.0,
+     40.5
+    ],
+    "feature_count": 10,
+    "feature_count_in_bbox": 5,
+    "units": [
+     {
+      "unit_code": "Qel",
+      "feature_count": 4,
+      "unit_id": "a0000000-0000-0000-0000-000000000017",
+      "unit_code_norm": "Qel",
+      "name": "Loess",
+      "group_id": 1
+     },
+     {
+      "unit_code": "Qa",
+      "feature_count": 1,
+      "unit_id": null,
+      "unit_code_norm": null,
+      "name": null,
+      "group_id": null
+     }
+    ]
+   },
+   {
+    "id": "d0000000-0000-0000-0000-000000000018",
+    "title": "OF-22-18D",
+    "authors": null,
+    "publisher": "Colorado Geological Survey",
+    "series": "OF-22-18D",
+    "publication_date": null,
+    "map_scale": "1:100,000",
+    "classification": "surficial",
+    "source_url": null,
+    "unit_column": "MapUnit",
+    "extent": [
+     -107.0,
+     40.0,
+     -106.0,
+     40.5
+    ],
+    "feature_count": 10,
+    "feature_count_in_bbox": 5,
+    "units": [
+     {
+      "unit_code": "Qel",
+      "feature_count": 5,
+      "unit_id": "a0000000-0000-0000-0000-000000000018",
+      "unit_code_norm": "Qel",
+      "name": "Loess deposits",
+      "group_id": 1
+     }
+    ]
+   },
+   {
+    "id": "d0000000-0000-0000-0000-000000000012",
+    "title": "OF-22-12D",
+    "authors": null,
+    "publisher": "Colorado Geological Survey",
+    "series": "OF-22-12D",
+    "publication_date": null,
+    "map_scale": "1:100,000",
+    "classification": "surficial",
+    "source_url": null,
+    "unit_column": "MapUnit",
+    "extent": [
+     -108.0,
+     40.5,
+     -107.0,
+     41.0
+    ],
+    "feature_count": 10,
+    "feature_count_in_bbox": 4,
+    "units": [
+     {
+      "unit_code": "Qel",
+      "feature_count": 3,
+      "unit_id": "a0000000-0000-0000-0000-000000000012",
+      "unit_code_norm": "Qel",
+      "name": "Loess",
+      "group_id": 1
+     },
+     {
+      "unit_code": "Qel?",
+      "feature_count": 1,
+      "unit_id": "a0000000-0000-0000-0000-000000000012",
+      "unit_code_norm": "Qel",
+      "name": "Loess",
+      "group_id": 1
+     }
+    ]
+   },
+   {
+    "id": "d0000000-0000-0000-0000-000000000015",
+    "title": "OF-22-15D",
+    "authors": null,
+    "publisher": "Colorado Geological Survey",
+    "series": "OF-22-15D",
+    "publication_date": null,
+    "map_scale": "1:100,000",
+    "classification": "surficial",
+    "source_url": null,
+    "unit_column": "MapUnit",
+    "extent": [
+     -107.0,
+     40.5,
+     -106.0,
+     41.0
+    ],
+    "feature_count": 10,
+    "feature_count_in_bbox": 2,
+    "units": [
+     {
+      "unit_code": "Qel",
+      "feature_count": 2,
+      "unit_id": "a0000000-0000-0000-0000-000000000015",
+      "unit_code_norm": "Qel",
+      "name": "Loess",
+      "group_id": 1
+     }
+    ]
+   }
+  ],
+  "unit_groups": [
+   {
+    "group_id": 1,
+    "kind": "same_text",
+    "unit_id": "a0000000-0000-0000-0000-000000000012",
+    "unit_code_norm": "Qel",
+    "name": "Loess",
+    "member_count": 4,
+    "feature_count": 15,
+    "maps": [
+     {
+      "dataset_id": "d0000000-0000-0000-0000-000000000018",
+      "title": "OF-22-18D",
+      "unit_id": "a0000000-0000-0000-0000-000000000018",
+      "unit_code_norm": "Qel",
+      "unit_codes": [
+       "Qel"
+      ],
+      "feature_count": 5
+     },
+     {
+      "dataset_id": "d0000000-0000-0000-0000-000000000012",
+      "title": "OF-22-12D",
+      "unit_id": "a0000000-0000-0000-0000-000000000012",
+      "unit_code_norm": "Qel",
+      "unit_codes": [
+       "Qel",
+       "Qel?"
+      ],
+      "feature_count": 4
+     },
+     {
+      "dataset_id": "d0000000-0000-0000-0000-000000000017",
+      "title": "OF-22-17D",
+      "unit_id": "a0000000-0000-0000-0000-000000000017",
+      "unit_code_norm": "Qel",
+      "unit_codes": [
+       "Qel"
+      ],
+      "feature_count": 4
+     },
+     {
+      "dataset_id": "d0000000-0000-0000-0000-000000000015",
+      "title": "OF-22-15D",
+      "unit_id": "a0000000-0000-0000-0000-000000000015",
+      "unit_code_norm": "Qel",
+      "unit_codes": [
+       "Qel"
+      ],
+      "feature_count": 2
+     }
+    ]
+   }
+  ],
+  "release": "20261124-110000"
+ },
+ "features_at": {
+  "lon": -106.85,
+  "lat": 40.15,
+  "tolerance": 0.0,
+  "features": [
+   {
+    "dataset": {
+     "id": "d0000000-0000-0000-0000-000000000018",
+     "title": "OF-22-18D",
+     "authors": null,
+     "publisher": "Colorado Geological Survey",
+     "series": "OF-22-18D",
+     "publication_date": null,
+     "map_scale": "1:100,000",
+     "classification": "surficial",
+     "source_url": null,
+     "unit_column": "MapUnit"
+    },
+    "source_layer": "MapUnitPolys",
+    "unit_code": "Qel",
+    "unit": {
+     "id": "a0000000-0000-0000-0000-000000000018",
+     "unit_code_norm": "Qel",
+     "name": "Loess deposits",
+     "full_name": null,
+     "age": null,
+     "geomaterial": null,
+     "geomaterial_std": null,
+     "description": "Eolian silt (loess). Soil surveys map it as Wyo loam.",
+     "description_source": "gems_dmu",
+     "group": {
+      "id": 1,
+      "kind": "same_text",
+      "member_count": 4,
+      "label": {
+       "unit_id": "a0000000-0000-0000-0000-000000000012",
+       "unit_code_norm": "Qel",
+       "name": "Loess"
+      },
+      "members": [
+       {
+        "unit_id": "a0000000-0000-0000-0000-000000000018",
+        "unit_code": "Qel ",
+        "unit_code_norm": "Qel",
+        "name": "Loess deposits",
+        "has_features": true,
+        "feature_count": 5,
+        "feature_codes": [
+         "Qel"
+        ],
+        "dataset": {
+         "id": "d0000000-0000-0000-0000-000000000018",
+         "title": "OF-22-18D",
+         "authors": null,
+         "publisher": "Colorado Geological Survey",
+         "series": "OF-22-18D",
+         "publication_date": null,
+         "map_scale": "1:100,000",
+         "classification": "surficial",
+         "source_url": null
+        }
+       },
+       {
+        "unit_id": "a0000000-0000-0000-0000-000000000012",
+        "unit_code": "Qel",
+        "unit_code_norm": "Qel",
+        "name": "Loess",
+        "has_features": true,
+        "feature_count": 4,
+        "feature_codes": [
+         "Qel",
+         "Qel?"
+        ],
+        "dataset": {
+         "id": "d0000000-0000-0000-0000-000000000012",
+         "title": "OF-22-12D",
+         "authors": null,
+         "publisher": "Colorado Geological Survey",
+         "series": "OF-22-12D",
+         "publication_date": null,
+         "map_scale": "1:100,000",
+         "classification": "surficial",
+         "source_url": null
+        }
+       },
+       {
+        "unit_id": "a0000000-0000-0000-0000-000000000015",
+        "unit_code": "Qel",
+        "unit_code_norm": "Qel",
+        "name": "Loess",
+        "has_features": true,
+        "feature_count": 2,
+        "feature_codes": [
+         "Qel"
+        ],
+        "dataset": {
+         "id": "d0000000-0000-0000-0000-000000000015",
+         "title": "OF-22-15D",
+         "authors": null,
+         "publisher": "Colorado Geological Survey",
+         "series": "OF-22-15D",
+         "publication_date": null,
+         "map_scale": "1:100,000",
+         "classification": "surficial",
+         "source_url": null
+        }
+       },
+       {
+        "unit_id": "a0000000-0000-0000-0000-000000000017",
+        "unit_code": "Qel",
+        "unit_code_norm": "Qel",
+        "name": "Loess",
+        "has_features": true,
+        "feature_count": 4,
+        "feature_codes": [
+         "Qel"
+        ],
+        "dataset": {
+         "id": "d0000000-0000-0000-0000-000000000017",
+         "title": "OF-22-17D",
+         "authors": null,
+         "publisher": "Colorado Geological Survey",
+         "series": "OF-22-17D",
+         "publication_date": null,
+         "map_scale": "1:100,000",
+         "classification": "surficial",
+         "source_url": null
+        }
+       }
+      ]
+     }
+    },
+    "distance": 0.0,
+    "attrs": {
+     "MapUnit": "Qel"
+    }
+   }
+  ],
+  "release": "20261124-110000"
+ }
+}
