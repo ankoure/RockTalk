@@ -975,7 +975,8 @@ def lookup_units(conn, maps: Sequence[SourceMap],
     named = {(by_url[url].id, us[0]) for (url, _), us in unit_of.items() if us}
     tables = group_tables(conn)
     groups = lookup_groups(conn, named, tables)
-    canonical = (canonical_descriptions(conn, groups.group_of) if tables.canonical else {})
+    canonical = (canonical_descriptions(conn, groups.group_of, tables.numbers_differ)
+                 if tables.canonical else {})
     out = []
     for url, code in codes:
         ds = by_url[url].id

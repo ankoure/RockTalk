@@ -152,7 +152,7 @@ def grouped(monkeypatch, fake_db):
     monkeypatch.setattr(outputs, "group_tables", lambda conn: GroupTables(True, True))
     monkeypatch.setattr(outputs, "lookup_groups", lookup)
     monkeypatch.setattr(outputs, "canonical_descriptions",
-                        lambda conn, keys: {k: "Canonical text." for k in keys})
+                        lambda conn, keys, numbers_differ=False: {k: "Canonical text." for k in keys})
     return asked
 
 
