@@ -24,6 +24,8 @@ such as contacts, are left out.
 | `age`, `age_min_ma`, `age_max_ma` | same | The source's age text, and the harmonised interval in Ma (#12) |
 | `lithology`, `geomaterial` | `lithology`, `geomateria` | The source's lithology, and the GeMS GeoMaterial it was harmonised to |
 | `description`, `description_source` | `descr`, `descr_src` | The unit's description, in full, and where it came from |
+| `unit_group` | `unit_group` | For a unit its publisher mapped on several neighbouring maps (#222), a number those maps' polygons share, so the unit can be dissolved across sheet edges. Ids hold within one data release; empty for a unit on one map |
+| `canonical_description` | `canon_desc` | For such a unit, the cleanest copy of its text (#221), which can be another map's; empty otherwise |
 | `map_title`, `map_authors`, `map_publisher`, `map_series`, `map_date`, `map_scale`, `map_classification`, `map_url` | `map_title`, `map_author`, `map_publ`, `map_series`, `map_date`, `map_scale`, `map_class`, `map_url` | The source map's citation fields |
 | `source_layer`, `source_attrs` | `src_layer`, `src_attrs` | The polygon's layer and attributes in the source data (JSON) |
 | `area_km2` | `area_km2` | The polygon's area inside the box, on the WGS84 ellipsoid |
@@ -67,8 +69,14 @@ box, most detailed (largest scale) first. Each section has:
 
 Overlapping maps are summarised separately, so no ground is counted twice
 within a section. `summary.json` holds the same data. Its units also carry
-the raw codes that make them up (`Qal` and `Qal?` count as unit `Qal`) and
-`share_of_map`.
+the raw codes that make them up (`Qal` and `Qal?` count as unit `Qal`),
+`share_of_map` and `group_id`.
+
+Before the sections, *Units on several maps* lists each unit that its
+publisher mapped on two or more of the maps in the box (a unit group, #222),
+once: its maps, and its area and polygons summed over them
+(`summary.json`'s `unit_groups`). Where those maps overlap, the overlap
+counts under each.
 
 There is no PDF. A browser prints the page to one; a server-side PDF would
 need a renderer such as WeasyPrint, along with its system libraries in the

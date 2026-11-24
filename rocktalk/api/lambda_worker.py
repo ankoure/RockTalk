@@ -54,7 +54,9 @@ from typing import Any
 from sqlalchemy import Connection, text
 
 from .features import CoveringCache, FeatureFile, query_feature_files
-from .bbox_report import ReportError, ReportParams, ReportStats, build_report, db_units
+from .bbox_report import (
+    ReportError, ReportParams, ReportStats, build_report, db_groups, db_units,
+)
 from .catalog import catalog
 from .releases import SEARCH_PATH_SQL, schema_for
 from .report_job import Job, JobTimeout, caps_from_env, run_job
@@ -116,7 +118,8 @@ class State:
         return build_report(
             params.box, classification=params.classification, geometry=params.geometry,
             catalog=rows, query_files=self.query_files, feature_url=self.feature_url,
-            units=db_units(lambda: self.db(release)), release=release, stats=stats)
+            units=db_units(lambda: self.db(release)), groups=db_groups(lambda: self.db(release)),
+            release=release, stats=stats)
 
 
 def duckdb_config() -> dict:
