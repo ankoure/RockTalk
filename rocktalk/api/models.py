@@ -114,6 +114,63 @@ class DatasetInfo(BaseModel):
     source_url: str | None = Field(description="The publication's page at its publisher")
 
 
+# -------------------------------------------------------------- unit groups
+
+GroupKind = Annotated[str, Field(
+    description="How the members are one unit: `same_text`, copies of one description "
+                "(editorial edits, PDF or OCR variants); or `same_unit`, one unit that each "
+                "map describes in its own words",
+    examples=["same_text"])]
+
+
+class UnitGroupMember(BaseModel):
+    """The unit on one map of its group."""
+
+    unit_id: UUIDStr | None = Field(description="Its id, as `/units` gives it")
+    unit_code: str | None = Field(description="Its code exactly as this map gives it")
+    unit_code_norm: str
+    name: str | None
+    has_features: bool = Field(description="Whether this map has polygons of the unit")
+    feature_count: int | None = Field(
+        description="How many polygons on this map carry the unit's code. Null when the "
+                    "map's codes haven't been indexed.")
+    feature_codes: list[str] = Field(
+        description="The codes those polygons carry. The map tiles' `unit_code` property "
+                    "holds the same values: filter on `dataset_id` and these to draw it.")
+    text_variant: int | None = Field(
+        description="Which of the group's texts this map has: maps whose descriptions are "
+                    "copies of one text share the number")
+    dataset: DatasetInfo
+
+
+class UnitGroupLabel(BaseModel):
+    """The row that names the whole group."""
+
+    unit_id: UUIDStr
+    unit_code_norm: str
+    name: str | None
+
+
+class UnitGroup(BaseModel):
+    """One map unit that a publisher mapped on several neighbouring maps: the
+    same code, and the same text or the same named unit, on adjoining or
+    overlapping sheets. The tiles' `unit_group` property holds `id`, so a
+    filter on it draws the unit on every map at once."""
+
+    id: int = Field(description="The group's id in this data release. Ids can change "
+                                "between releases.")
+    kind: GroupKind | None
+    member_count: int = Field(description="Maps the unit is on: the length of `members`")
+    text_variants: int = Field(
+        description="How many different texts its maps describe it with: 1 when they carry "
+                    "copies of one description. A `/units` hit shows the text that matched "
+                    "best; each map's own is on that map (`/features/at`, or "
+                    "`collapse=false`).")
+    label: UnitGroupLabel | None = Field(
+        description="The row chosen to name the group, when one has been")
+    members: list[UnitGroupMember] = Field(description="The unit on each map, this one first")
+
+
 # ------------------------------------------------------------------ /report
 
 class ReportFeature(BaseModel):
@@ -140,6 +197,36 @@ class ReportUnit(BaseModel):
                     "else its first part.")
     unit_code_norm: str | None = Field(description="That unit's normalised code")
     name: str | None = Field(description="That unit's name")
+    group_id: int | None = Field(
+        None, description="The unit group that unit is in: `unit_groups` has it once, with "
+                          "its features on every map in the bbox. Null when it's on one map.")
+
+
+class ReportGroupMap(BaseModel):
+    """A group's unit on one map in the bbox."""
+
+    dataset_id: UUIDStr
+    title: str | None
+    unit_id: UUIDStr | None
+    unit_code_norm: str
+    unit_codes: list[str] = Field(description="The codes its features carry here")
+    feature_count: int = Field(description="Its features that intersect the bbox")
+
+
+class ReportUnitGroup(BaseModel):
+    """One unit mapped on several neighbouring maps, counted once."""
+
+    group_id: int
+    kind: GroupKind | None
+    unit_id: UUIDStr | None = Field(
+        description="The unit that names the group: its chosen label, else the member with "
+                    "the most features in the bbox")
+    unit_code_norm: str
+    name: str | None
+    member_count: int = Field(description="Maps the unit is on in all, in the bbox or not")
+    feature_count: int = Field(description="Its features in the bbox, summed over its maps")
+    maps: list[ReportGroupMap] = Field(
+        description="Its maps with features in the bbox, most features first")
 
 
 class ReportDataset(DatasetInfo):
@@ -160,6 +247,11 @@ class Report(BaseModel):
     geometry: bool = Field(description="Whether `features` were asked for")
     datasets: list[ReportDataset] = Field(
         description="Datasets with at least one feature in the bbox, most features first")
+    unit_groups: list[ReportUnitGroup] = Field(
+        default_factory=list,
+        description="The units in the bbox that are mapped on several maps (unit groups), "
+                    "each once, most features first. The same units are in `datasets`, "
+                    "split by map, with their `group_id`.")
     release: ReleaseId
 
 
@@ -241,6 +333,8 @@ class FeatureUnit(BaseModel):
         description="The GeMS GeoMaterialDict term the unit's lithology was harmonised to")
     description: str | None
     description_source: DescriptionSource
+    group: UnitGroup | None = Field(
+        description="The same unit on neighbouring maps; null when it's on this map only")
 
 
 class FeatureHere(BaseModel):
@@ -303,11 +397,21 @@ class Unit(BaseModel):
                     "Null when the dataset's codes haven't been indexed, so only "
                     "`/units/{unit_id}/features` can tell.")
     dataset: DatasetInfo
+    text_unit_id: UUIDStr = Field(
+        description="The unit whose description `snippet_html`, `description_source` and "
+                    "`extraction_confidence` are from: for a unit mapped on several maps "
+                    "with copies of one text, the cleanest copy, which can be another map's; "
+                    "else `id`")
+    group: UnitGroup | None = Field(
+        description="The same unit on neighbouring maps; null when it's on this map only. "
+                    "With `collapse`, the group is this one hit: the member that matched "
+                    "best, listed first in `members`.")
 
 
 class UnitSearchResults(BaseModel):
     q: str
     bbox: Bbox | None
+    collapse: bool = Field(description="Whether a unit on several maps is one hit")
     limit: int
     offset: int
     units: list[Unit]

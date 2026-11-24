@@ -84,6 +84,8 @@ button.link:hover { text-decoration: underline; }
 .ds table.units.pickable tr { cursor: pointer; }
 .ds table.units.pickable tr:hover td, .ds table.units tr.active td { background: #fff1e0; }
 .ds table.units td.n { text-align: right; color: #666; white-space: nowrap; }
+.ds.groups { border-color: #e9c48f; background: #fffaf2; }
+.also { color: #666; }
 .chip { display: inline-block; padding: 1px 6px; border-radius: 10px; background: #eef; font-size: 11px; margin-right: 4px; }
 .code { background: #f1f1f1; padding: 0 4px; border-radius: 3px; }
 .unit { border: 1px solid #ddd; border-radius: 4px; padding: 8px; margin-bottom: 8px; background: #fff; cursor: pointer; }
