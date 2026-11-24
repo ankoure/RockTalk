@@ -92,6 +92,7 @@ function AttrsTable({ attrs, unitColumn }: { attrs: Record<string, unknown>; uni
 
 function FeatureSection({ f, open, hit }: { f: FeatureHere; open: boolean; hit: boolean }) {
   const d = f.dataset, u = f.unit;
+  const others = u?.group ? u.group.members.filter((m) => m.dataset.id !== d.id) : [];
   const name = u ? u.name || u.full_name || '' : '';
   const title = d.title || '(untitled)';
   const lithology = u && (u.geomaterial_std || u.geomaterial);
@@ -113,6 +114,12 @@ function FeatureSection({ f, open, hit }: { f: FeatureHere; open: boolean; hit: 
         </div>
       )}
       {desc && <div className="desc">{desc}</div>}
+      {others.length > 0 && (
+        <div className="meta also">
+          Also on {plural(others.length, 'neighbouring map')}
+          {open ? ', highlighted' : ''}: {others.map((m) => m.dataset.title || '(untitled)').join(', ')}
+        </div>
+      )}
       <details className="attrs-box" open={!u}>
         <summary>Source attributes ({Object.keys(f.attrs || {}).length})</summary>
         <AttrsTable attrs={f.attrs} unitColumn={d.unit_column} />

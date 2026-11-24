@@ -866,6 +866,59 @@ SELECT m.dataset_id,
        ) h;
 
 -- ==========================
+-- seam_pair / seam_match Tables, seam_match_directed View
+-- Map units facing each other across the shared edge of two touching sheets
+-- from one publisher (#223, migrations/028_seam_match.sql), written by
+-- seam_match.py. Each pair once, dataset_a::text < dataset_b::text; codes are
+-- unit_code_norm. share_a: the fraction of code_a's seam edge on sheet A
+-- (edge_a_m) that faces code_b on sheet B; share_b the same from B's side.
+-- ==========================
+CREATE TABLE seam_pair (
+    dataset_a UUID NOT NULL REFERENCES Dataset(id) ON DELETE CASCADE,
+    dataset_b UUID NOT NULL REFERENCES Dataset(id) ON DELETE CASCADE,
+    publisher VARCHAR(512) NOT NULL,
+    scale_a INTEGER,                         -- scale denominators, NULL if unstated
+    scale_b INTEGER,
+    tolerance_m REAL NOT NULL,               -- as used: a steady offset between the outlines is added
+    offset_m REAL,                           -- median gap between the outlines along the seam
+    edge_length_m REAL NOT NULL,             -- the bboxes' shared edge
+    seam_length_a_m REAL NOT NULL,           -- each footprint's edge facing the other; 0: they don't meet
+    seam_length_b_m REAL NOT NULL,
+    method_version SMALLINT NOT NULL,        -- seam_match.METHOD_VERSION
+    computed_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (dataset_a, dataset_b),
+    CHECK (dataset_a::text < dataset_b::text)
+);
+CREATE INDEX idx_seam_pair_b ON seam_pair(dataset_b);
+CREATE INDEX idx_seam_pair_publisher ON seam_pair(publisher);
+
+CREATE TABLE seam_match (
+    dataset_a UUID NOT NULL,
+    code_a VARCHAR(255) NOT NULL,
+    dataset_b UUID NOT NULL,
+    code_b VARCHAR(255) NOT NULL,
+    shared_length_m REAL NOT NULL CHECK (shared_length_m >= 0),
+    share_a REAL NOT NULL CHECK (share_a BETWEEN 0 AND 1),
+    share_b REAL NOT NULL CHECK (share_b BETWEEN 0 AND 1),
+    edge_a_m REAL NOT NULL,
+    edge_b_m REAL NOT NULL,
+    PRIMARY KEY (dataset_a, code_a, dataset_b, code_b),
+    FOREIGN KEY (dataset_a, dataset_b) REFERENCES seam_pair(dataset_a, dataset_b) ON DELETE CASCADE
+);
+CREATE INDEX idx_seam_match_b ON seam_match(dataset_b, code_b);
+
+CREATE VIEW seam_match_directed AS
+SELECT dataset_a AS dataset_id, code_a AS unit_code_norm,
+       dataset_b AS other_dataset_id, code_b AS other_unit_code_norm,
+       shared_length_m, share_a AS share, share_b AS other_share,
+       edge_a_m AS edge_m, edge_b_m AS other_edge_m
+  FROM seam_match
+UNION ALL
+SELECT dataset_b, code_b, dataset_a, code_a,
+       shared_length_m, share_b, share_a, edge_b_m, edge_a_m
+  FROM seam_match;
+
+-- ==========================
 -- Completed Schema
 -- ==========================
 COMMENT ON TABLE CrawlRun IS 'Logs each individual crawl session';
@@ -897,3 +950,6 @@ COMMENT ON TABLE unit_pair_verdict IS 'Reviewed verdicts on pairs of occurrences
 COMMENT ON TABLE unit_text_variant IS 'The canonical copy of each unit group text variant, and why it was picked (#221)';
 COMMENT ON TABLE unit_canonical_choice IS 'Reviewer picks: this occurrence stands for its text variant (#221)';
 COMMENT ON VIEW map_unit_canonical IS 'Per grouped occurrence: own best row, its text variant''s canonical row, and the variant''s shared harmonised values (#221)';
+COMMENT ON TABLE seam_pair IS 'Touching sheet pairs from one publisher whose seam was computed (#223)';
+COMMENT ON TABLE seam_match IS 'Map units facing each other across a shared sheet edge, with the share of each one''s seam edge (#223)';
+COMMENT ON VIEW seam_match_directed IS 'seam_match in both directions';
