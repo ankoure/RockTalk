@@ -7,7 +7,10 @@ features themselves.
 1. Postgres: the candidate datasets, whose extent overlaps the box (``catalog``).
 2. DuckDB over their parquets: features per unit code in the box
    (``features.build_report_counts_sql``).
-3. Postgres again: name the codes that turned up (``db_units``).
+3. Postgres again: name the codes that turned up (``db_units``), and find
+   the units among them that are mapped on several maps (``db_groups``,
+   #222). ``unit_groups`` lists each such unit once, its features summed
+   over the maps in the box; the per-dataset lists keep them split by map.
 
 The Postgres helpers are catalog.py's, shared with /features/at and the
 report outputs. Each takes a connection, so the caller decides which tables
@@ -35,6 +38,7 @@ from .catalog import code_units, dataset_info, unit_info
 from .features import Box, FeatureFile, build_report_counts_sql, build_report_features_sql
 from .models import Classification
 from .search import bbox_area_km2, units_of_code
+from .unit_groups import Key, UnitGroups, lookup_groups
 
 
 # Runs a features.py builder over some parquets (features.query_feature_files).
@@ -43,6 +47,8 @@ QueryFiles = Callable[[list[FeatureFile], Callable[[list[FeatureFile]], tuple[st
 # Names the unit codes of these datasets: (group_code_units, each dataset's
 # unit_code_norms, map_unit_best rows by (dataset_id, unit_code_norm)).
 UnitLookup = Callable[[list[str]], tuple[dict, dict[str, set[str]], dict[tuple[str, str], Any]]]
+# The unit groups of some (dataset_id, unit_code_norm) occurrences.
+GroupLookup = Callable[[set[Key]], UnitGroups]
 
 CLASSIFICATIONS = get_args(Classification)
 
@@ -127,6 +133,15 @@ def db_units(connect: Callable[[], AbstractContextManager[Connection]]) -> UnitL
     return lookup
 
 
+def db_groups(connect: Callable[[], AbstractContextManager[Connection]]) -> GroupLookup:
+    """The GroupLookup build_report finds unit groups with, from the
+    database; none for data that has no groups (``unit_groups.group_tables``)."""
+    def lookup(keys: set[Key]) -> UnitGroups:
+        with connect() as conn:
+            return lookup_groups(conn, keys)
+    return lookup
+
+
 # ----------------------------------------------------------------- the report
 
 def parse_attrs(attrs) -> dict:
@@ -149,6 +164,7 @@ class ReportStats:
 def build_report(box: Box, *, classification: str | None, geometry: bool,
                  catalog: Callable[[Box, str | None], list], query_files: QueryFiles,
                  feature_url: Callable[[str], str], units: UnitLookup,
+                 groups: GroupLookup | None = None,
                  release: str | None = None, stats: ReportStats | None = None,
                  clock: Callable[[], float] | None = None) -> dict:
     """The report GET /report returns, as a dict for models.Report. No area
@@ -157,14 +173,15 @@ def build_report(box: Box, *, classification: str | None, geometry: bool,
     ``catalog(box, classification)`` gives the candidate dataset rows
     (``CATALOG_SQL``'s columns), ``query_files`` runs DuckDB over their
     parquets, ``feature_url`` turns an ``s3_feature_key`` into what DuckDB
-    reads, and ``units`` names the codes. ``release`` is the data release
-    those read (models.Report's ``release``), None for the pipeline's tables."""
+    reads, ``units`` names the codes, and ``groups``, if given, finds the
+    units mapped on several maps. ``release`` is the data release those read
+    (models.Report's ``release``), None for the pipeline's tables."""
     clock = clock or time.perf_counter
     stats = stats if stats is not None else ReportStats()
     t0 = clock()
 
     out: dict[str, Any] = {"bbox": list(box), "geometry": geometry, "datasets": [],
-                           "release": release}
+                           "unit_groups": [], "release": release}
     rows = catalog(box, classification)
     stats.seconds["catalog"] = round(clock() - t0, 3)
     if not rows:
@@ -190,6 +207,11 @@ def build_report(box: Box, *, classification: str | None, geometry: bool,
     t = clock()
     hit_ids = [by_url[u]["id"] for u in counts]
     code_units_, norms, info = units(hit_ids) if hit_ids else ({}, {}, {})
+    unit_of = {(url, code): units_of_code(code_units_, by_url[url]["id"], code,
+                                          norms.get(by_url[url]["id"], set()))
+               for url, by_code in counts.items() for code in by_code if code is not None}
+    named = {(by_url[url]["id"], us[0]) for (url, _), us in unit_of.items() if us}
+    unit_groups = groups(named) if groups is not None and named else UnitGroups()
     stats.seconds["units"] = round(clock() - t, 3)
 
     for url, by_code in counts.items():
@@ -197,12 +219,14 @@ def build_report(box: Box, *, classification: str | None, geometry: bool,
         unit_rows = []
         for code, n in sorted(((c, n) for c, n in by_code.items() if c is not None),
                               key=lambda cn: (-cn[1], cn[0])):
-            us = units_of_code(code_units_, r["id"], code, norms.get(r["id"], set()))
+            us = unit_of[(url, code)]
             u = info.get((r["id"], us[0])) if us else None
             unit_rows.append({"unit_code": code, "feature_count": n,
                               "unit_id": u["id"] if u else None,
                               "unit_code_norm": us[0] if us else None,
-                              "name": u["name"] if u else None})
+                              "name": u["name"] if u else None,
+                              "group_id": unit_groups.group_of.get((r["id"], us[0])) if us
+                              else None})
         d = {
             **dataset_info(r),
             "unit_column": r["unit_column"],
@@ -221,5 +245,40 @@ def build_report(box: Box, *, classification: str | None, geometry: bool,
             } for layer, attrs, geom_json in features[url]]
         out["datasets"].append(d)
     out["datasets"].sort(key=lambda d: (-d["feature_count_in_bbox"], d["title"] or ""))
+    out["unit_groups"] = report_groups(out["datasets"], unit_groups)
     stats.seconds["total"] = round(clock() - t0, 3)
+    return out
+
+
+def report_groups(datasets: list[dict], unit_groups: UnitGroups) -> list[dict]:
+    """models.ReportUnitGroup for each unit group among the report's units:
+    the group once, with its features on every map in the box summed."""
+    by_group: dict[int, dict] = {}
+    for d in datasets:
+        for u in d["units"]:
+            gid = u.get("group_id")
+            if gid is None:
+                continue
+            maps = by_group.setdefault(gid, {})
+            m = maps.setdefault(d["id"], {
+                "dataset_id": d["id"], "title": d["title"], "unit_id": u["unit_id"],
+                "unit_code_norm": u["unit_code_norm"], "unit_codes": [], "feature_count": 0,
+                "name": u["name"]})
+            m["unit_codes"].append(u["unit_code"])
+            m["feature_count"] += u["feature_count"]
+    out = []
+    for gid, maps in by_group.items():
+        g = unit_groups.groups[gid]
+        ordered = sorted(maps.values(), key=lambda m: (-m["feature_count"], m["title"] or ""))
+        top = ordered[0]
+        label = ((g.label_unit_id, g.label_code_norm, g.label_name) if g.label_unit_id
+                 else (top["unit_id"], top["unit_code_norm"], top["name"]))
+        out.append({
+            "group_id": gid, "kind": g.kind,
+            "unit_id": label[0], "unit_code_norm": label[1], "name": label[2],
+            "member_count": len(g.members),
+            "feature_count": sum(m["feature_count"] for m in ordered),
+            "maps": [{k: v for k, v in m.items() if k != "name"} for m in ordered],
+        })
+    out.sort(key=lambda g: (-g["feature_count"], g["unit_code_norm"] or ""))
     return out

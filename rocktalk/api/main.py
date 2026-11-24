@@ -10,7 +10,8 @@ in production CloudFront serves it from S3 (#183), and the app asks for it
 there in development too.
 
 GET /report?minx=&miny=&maxx=&maxy=&classification=&geometry=
-    -> { bbox, datasets: [ { id, title, ..., feature_count_in_bbox, units: [...] } ] }
+    -> { bbox, datasets: [ { id, title, ..., feature_count_in_bbox, units: [...] } ],
+         unit_groups: [ the units on several of those maps, each once ] }
     Counts and unit codes, no geometry, unless geometry=true (then a much
     smaller area cap applies).
 
@@ -37,8 +38,9 @@ POST /session/tiles -> sets the signed cookies CloudFront wants on /tiles/*
     when the tiles need a login (rocktalk/api/tile_cookies.py, #184); 204 when
     they don't, which is the default: the tiles are public.
 
-GET /units?q=&bbox=|minx..maxy&geomaterial=&source=&min_confidence=&fuzzy=&synonyms=&limit=
-    -> full-text search over map unit descriptions (issue #11)
+GET /units?q=&bbox=|minx..maxy&geomaterial=&source=&min_confidence=&fuzzy=&synonyms=&collapse=&limit=
+    -> full-text search over map unit descriptions (issue #11); a unit mapped
+       on several neighbouring maps is one hit, with the others in `group` (#222)
 GET /units/{id}/features?bbox=|minx..maxy
     -> GeoJSON FeatureCollection of that unit's polygons (DuckDB over parquet,
        filtered by the feature codes feature_unit_codes ties to the unit, #7)
@@ -119,7 +121,7 @@ from rocktalk.api.auth import (
     LOOKUP_SQL, READINESS_PROBES, USER_CREATE_SQL, USER_LOOKUP_SQL, ApiKeys, Principal,
     TokenVerifier, Users, require_principal, unprotected_routes,
 )
-from rocktalk.api.catalog import catalog, code_units, dataset_info, unit_info
+from rocktalk.api.catalog import catalog, code_units, dataset_info, feature_codes, unit_info
 from rocktalk.api.features import (
     CoveringCache, FeatureFile, build_features_at_sql, build_unit_extent_sql, nearest_per_file,
     query_feature_files,
@@ -138,12 +140,16 @@ from rocktalk.api.releases import (
     CurrentRelease, Release, ReleaseMissing, check_release_id, release_from_row, tiles_key_for,
 )
 from rocktalk.api.bbox_report import (
-    ReportError, build_report, check_area, db_units, parse_attrs, validate_bbox,
+    ReportError, build_report, check_area, db_groups, db_units, parse_attrs, validate_bbox,
 )
 from rocktalk.api.search import (
-    FEATURE_CODES_SQL, MAX_LIMIT, UNIT_CODES_SQL, UNIT_DETAIL_COLUMNS, UNIT_LOOKUP_SQL,
-    FeatureCode, UnitSearch, build_features_sql, build_units_sql,
-    group_feature_codes, locate_unit_features, parse_bbox, snippet_html, units_of_code,
+    MAX_LIMIT, UNIT_DETAIL_COLUMNS, UNIT_LOOKUP_SQL, UnitSearch, build_features_sql,
+    build_snippets_sql, build_units_sql, locate_unit_features, parse_bbox, snippet_html,
+    units_of_code,
+)
+from rocktalk.api.unit_groups import (
+    GroupTables, GroupTablesCache, canonical_units, group_dict, load_groups, lookup_groups,
+    member_details,
 )
 from rocktalk.api.tile_cookies import set_cookies, signer_from_env
 from rocktalk.api.tiles import (
@@ -386,6 +392,15 @@ def _db(rel: Release) -> Iterator[Connection]:
         yield conn
 
 
+# Which unit-group tables each data release has (rocktalk/api/unit_groups.py).
+_group_tables = GroupTablesCache(ttl=RELEASE_TTL_S)
+
+
+def _groups_in(rel: Release, conn: Connection) -> GroupTables:
+    """The group tables `rel` has, on a connection `_db(rel)` opened."""
+    return _group_tables.get(rel.id, conn)
+
+
 DESCRIPTION = """\
 Geologic map data from the USGS National Geologic Map Database and state
 geological surveys: what the maps in a bounding box hold, the features at a
@@ -410,7 +425,12 @@ The polygons themselves are served as vector tiles: a PMTiles archive at
 release's as `tiles_url`), read with HTTP range requests and no credentials.
 Its `geology` layer has every polygon with `dataset_id`, `unit_code`,
 `classification`, `geomaterial_key` (GeMS GeoMaterial hierarchy key),
-`age_min_ma` and `age_max_ma`; its `datasets` layer has each map's outline.
+`age_min_ma`, `age_max_ma` and, for a unit its publisher mapped on several
+neighbouring maps, `unit_group` (`/units`' and `/features/at`'s `group.id`);
+its `datasets` layer has each map's outline.
+
+A unit mapped on several neighbouring maps (a unit group) is one `/units`
+hit, and `/report` lists it once in `unit_groups`, its features summed.
 Where the tiles need a login, call `POST /api/session/tiles` first: it sets
 the signed cookies the range requests need.
 
@@ -540,7 +560,8 @@ def report(
     return build_report(box, classification=classification, geometry=geometry,
                         catalog=lambda b, cls: _catalog(rel, b, classification=cls),
                         query_files=_query_files, feature_url=_feature_url,
-                        units=db_units(lambda: _db(rel)), release=rel.id)
+                        units=db_units(lambda: _db(rel)), groups=db_groups(lambda: _db(rel)),
+                        release=rel.id)
 
 
 @api.get(
@@ -600,6 +621,9 @@ def features_at(
                  for url, rs in nearest.items() for _, _, _, code, _ in rs}
         info = unit_info(conn, ids, [us[0] for us in units.values() if us],
                          extra=UNIT_DETAIL_COLUMNS)
+        named = {(ds, us[0]) for (ds, _), us in units.items() if us}
+        groups = lookup_groups(conn, named, _groups_in(rel, conn))
+        codes, members = member_details(conn, groups.groups.values())
 
     for url in by_url:  # catalog order
         r = by_url[url]
@@ -616,11 +640,17 @@ def features_at(
                     "geomaterial": u["geomaterial"], "geomaterial_std": u["geomaterial_std"],
                     "description": u["description"],
                     "description_source": u["description_source"],
+                    "group": _group_of(groups, codes, members, (r["id"], us[0])),
                 } if u else None,
                 "distance": float(distance),
                 "attrs": parse_attrs(attrs),
             })
     return out
+
+
+def _group_of(groups, codes, members, key):
+    g = groups.get(key)
+    return group_dict(g, codes, members, first=key) if g else None
 
 
 def coverage(dataset_id: list[str] | None = Query(
@@ -678,6 +708,10 @@ def search_units(
                                              "variants: alluvium and alluvial, till and "
                                              "diamicton, gray and grey. False matches only "
                                              "the words given."),
+    collapse: bool = Query(True, description="One hit per unit: a unit that a publisher "
+                                             "mapped on several neighbouring maps comes back "
+                                             "once, with the others in `group`. False lists "
+                                             "the unit on each map as its own hit."),
     limit: int = Query(50, ge=1, le=MAX_LIMIT),
     offset: int = Query(0, ge=0),
     rel: Release = Depends(current_release),
@@ -685,24 +719,49 @@ def search_units(
     """Units whose descriptions match `q`, most relevant first. Only units
     from ingested datasets are searched, and only the most trusted
     description of each. With a bbox, only datasets whose extent overlaps
-    it."""
+    it.
+
+    A unit that one publisher mapped on several neighbouring maps is one hit
+    (unless `collapse=false`): the map whose unit matched best, with the
+    unit's other maps in `group`. Its snippet comes from the cleanest copy
+    of its description (`text_unit_id`)."""
     box = _bbox_or_400(bbox, minx, miny, maxx, maxy)
 
-    sql, params = build_units_sql(UnitSearch(
+    search = UnitSearch(
         q=q, bbox=box, geomaterial=geomaterial, sources=source,
         min_confidence=min_confidence, fuzzy=fuzzy, synonyms=synonyms,
-        limit=limit, offset=offset,
-    ))
+        limit=limit, offset=offset, collapse=collapse,
+    )
     with _db(rel) as conn:
+        tables = _groups_in(rel, conn)
+        sql, params = build_units_sql(search, groups=tables.groups)
         rows = conn.execute(text(sql), params).mappings().all()
-        codes = _feature_codes(conn, [r["dataset_id"] for r in rows])
+        groups = load_groups(conn, {r["group_id"] for r in rows if r["group_id"] is not None})
+        keys = [(r["dataset_id"], r["unit_code_norm"]) for r in rows if r["group_id"] in groups]
+        texts = {}
+        if tables.canonical and keys:
+            own = {(r["dataset_id"], r["unit_code_norm"]): r["id"] for r in rows}
+            other = {k: c for k, c in canonical_units(conn, keys, tables.numbers_differ).items()
+                     if c != own[k]}
+            if other:   # the canonical copy is another row: its snippet, for the same query
+                snip_sql, snip_params = build_snippets_sql(search, other.values())
+                by_id = {t["id"]: t for t in conn.execute(text(snip_sql), snip_params).mappings()}
+                texts = {k: by_id[c] for k, c in other.items() if c in by_id}
+        codes, members = member_details(conn, groups.values())
+        codes = {**codes, **feature_codes(conn, [r["dataset_id"] for r in rows
+                                                 if r["dataset_id"] not in codes])}
 
     units = []
     for r in rows:
+        key = (r["dataset_id"], r["unit_code_norm"])
         found = locate_unit_features(codes, r["dataset_id"], r["unit_code_norm"],
                                      has_parquet=r["has_parquet"],
                                      dataset_unit_column=r["unit_column"])
         feature_count = found.count if found else 0
+        t = texts.get(key) or {"id": r["id"], "snippet": r["snippet"],
+                               "description_source": r["description_source"],
+                               "extraction_confidence": r["extraction_confidence"]}
+        g = groups.get(r["group_id"]) if r["group_id"] is not None else None
         units.append({
             "id": r["id"],
             "unit_code": r["unit_code_raw"],
@@ -713,9 +772,11 @@ def search_units(
             "geomaterial": r["geomaterial"],
             "geomaterial_std": r["geomaterial_std"],
             "rank": float(r["rank"]),
-            "snippet_html": snippet_html(r["snippet"]),
-            "description_source": r["description_source"],
-            "extraction_confidence": r["extraction_confidence"],
+            "snippet_html": snippet_html(t["snippet"]),
+            "description_source": t["description_source"],
+            "extraction_confidence": t["extraction_confidence"],
+            "text_unit_id": t["id"],
+            "group": group_dict(g, codes, members, first=key) if g else None,
             "has_features": found is not None and feature_count != 0,
             "feature_count": feature_count,
             "feature_codes": list(found.raw_codes) if found else [],
@@ -731,18 +792,8 @@ def search_units(
                 "source_url": r["source_url"],
             },
         })
-    return {"q": q, "bbox": list(box) if box else None,
+    return {"q": q, "bbox": list(box) if box else None, "collapse": collapse,
             "limit": limit, "offset": offset, "units": units, "release": rel.id}
-
-
-def _feature_codes(conn, dataset_ids: list[str]) -> dict[str, dict[str, list[FeatureCode]]]:
-    """search.group_feature_codes for these datasets."""
-    if not dataset_ids:
-        return {}
-    p = {"ids": sorted(set(dataset_ids))}
-    feature_rows = conn.execute(text(FEATURE_CODES_SQL), p).mappings().all()
-    unit_rows = conn.execute(text(UNIT_CODES_SQL), p).mappings().all()
-    return group_feature_codes(feature_rows, unit_rows)
 
 
 @api.get(
@@ -812,7 +863,7 @@ def _unit_and_codes(rel: Release, unit_id: str):
             raise HTTPException(404, "unit not found")
         if not u["has_parquet"]:
             raise HTTPException(409, "dataset has no ingested features")
-        found = locate_unit_features(_feature_codes(conn, [u["dataset_id"]]),
+        found = locate_unit_features(feature_codes(conn, [u["dataset_id"]]),
                                      u["dataset_id"], u["unit_code_norm"],
                                      has_parquet=True, dataset_unit_column=u["unit_column"])
     if found is None:
