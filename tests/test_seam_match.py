@@ -393,3 +393,15 @@ def test_load_index_from_csv_filters_publisher(tmp_path):
     idx = sm.load_index(Args, conn=None)
     assert set(idx.pairs) == {("a", "b"), ("b", "a")}
     assert [m["code_a"] for m in idx.matches] == ["Qa"]
+
+
+def test_read_labels_takes_predictions_from_group_units_scored_out(tmp_path):
+    labels, scored = tmp_path / "labels.csv", tmp_path / "scored.csv"
+    labels.write_text("pair_id,dataset_id_a,unit_code_norm_a,dataset_id_b,unit_code_norm_b,label\n"
+                      "p1,a,Qa,b,Qa,same_text\np2,a,Qo,b,Qo,different_unit\np3,a,Qt,b,Qt,same_unit\n")
+    scored.write_text("pair_id,label,found,stratum,link,outcome,publisher\n"
+                      "p1,same_text,True,x,identical,same_variant,P\n"
+                      "p2,different_unit,True,x,,apart,P\n"
+                      "p3,same_unit,True,x,,same_group,P\n")
+    got = {r["c1"]: r["predicted"] for r in sm.read_labels(labels, scored)}
+    assert got == {"Qa": "identical", "Qo": None, "Qt": "grouped"}
