@@ -190,6 +190,18 @@ def test_code_styles_follow_unit_search_rules():
                    "TB": styles["TB"]}   # 'tb' folds to two units; 'Zz' to none
 
 
+def test_a_grouped_unit_takes_its_texts_canonical_values():
+    """#221's view resolves a grouped unit's lithology and age for its text;
+    a value it doesn't have keeps the unit's own."""
+    st = build_tiles.UnitStyle("01.01", 1.0, 2.0, group=3)
+    build_tiles.apply_canonical(st, {"geomaterial_std_hkey": "01.01.01.06",
+                                     "age_min_ma": None, "age_max_ma": None})
+    assert (st.geomaterial_key, st.age_min_ma, st.age_max_ma) == ("01.01.01.06", 1.0, 2.0)
+    build_tiles.apply_canonical(st, {"geomaterial_std_hkey": None,
+                                     "age_min_ma": 0.0, "age_max_ma": 0.13})
+    assert (st.geomaterial_key, st.age_min_ma, st.age_max_ma) == ("01.01.01.06", 0.0, 0.13)
+
+
 # -------------------------------------------------------- one dataset
 
 def _square(x, y, size=1.0):
@@ -221,7 +233,7 @@ def _dataset(minzoom=10):
 
 def test_build_dataset(dataset_parquet, tmp_path):
     S = build_tiles.UnitStyle
-    styles = {"Qal": S("01.01.01.03", 0.0, 0.0117), "12": S(None, 66.0, 145.0)}
+    styles = {"Qal": S("01.01.01.03", 0.0, 0.0117, group=7), "12": S(None, 66.0, 145.0)}
     out = tmp_path / "d1.geojsonl"
     res = build_tiles.build_dataset(_dataset(), dataset_parquet, styles, out, "1GB")
     assert res.error is None and res.features == 4
@@ -230,9 +242,10 @@ def test_build_dataset(dataset_parquet, tmp_path):
                    key=lambda p: (p["unit_code"] is None, p["unit_code"] or ""))
     assert props[0] == {"dataset_id": "d1", "unit_code": "12", "classification": "bedrock",
                         "geomaterial_key": None, "age_min_ma": 66.0, "age_max_ma": 145.0,
-                        "minzoom": 10}
+                        "unit_group": None, "minzoom": 10}
     assert [p["unit_code"] for p in props] == ["12", "Qal", "Tb", None]
     assert props[1]["geomaterial_key"] == "01.01.01.03"
+    assert props[1]["unit_group"] == 7         # Qal's unit group (#222)
     o = res.outline
     assert o["properties"]["minzoom"] == 10 and "tippecanoe" not in o
     assert o["geometry"]["type"] == "Polygon"
