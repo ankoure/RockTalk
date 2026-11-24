@@ -32,7 +32,7 @@ class FakeConn:
 def test_group_tables_cache_keeps_a_releases_answer():
     clock = [0.0]
     cache = GroupTablesCache(ttl=30, clock=lambda: clock[0])
-    conn = FakeConn([(True, False), (False, False)])
+    conn = FakeConn([(True, False, False), (False, False, False)])
     assert cache.get("20261124-120000", conn) == GroupTables(True, False)
     clock[0] = 1e6                           # a release never changes
     assert cache.get("20261124-120000", conn) == GroupTables(True, False)
@@ -43,18 +43,20 @@ def test_group_tables_cache_asks_again_for_the_pipelines_tables():
     """The pipeline's tables gain the groups with a migration."""
     clock = [0.0]
     cache = GroupTablesCache(ttl=30, clock=lambda: clock[0])
-    conn = FakeConn([(False, False), (True, True)])
+    conn = FakeConn([(False, False, False), (True, True, False)])
     assert cache.get(None, conn) == NO_GROUPS
     clock[0] = 10
     assert cache.get(None, conn) == NO_GROUPS
     clock[0] = 31
-    assert cache.get(None, conn) == GroupTables(True, True)
+    assert cache.get(None, conn) == GroupTables(True, True, False)
     assert conn.calls == 2
 
 
 def test_canonical_without_groups_is_no_canonical():
     from api.unit_groups import group_tables
-    assert group_tables(FakeConn([(False, True)])) == NO_GROUPS
+    assert group_tables(FakeConn([(False, True, True)])) == NO_GROUPS
+    assert group_tables(FakeConn([(True, False, True)])) == GroupTables(True, False, False)
+    assert group_tables(FakeConn([(True, True, True)])) == GroupTables(True, True, True)
     assert group_tables(FakeConn([None])) == NO_GROUPS          # no map_unit at all
 
 

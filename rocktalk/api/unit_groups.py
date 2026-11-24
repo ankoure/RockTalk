@@ -42,7 +42,10 @@ from .search import locate_unit_features
 GROUP_TABLES_SQL = """
 SELECT coalesce(g.relnamespace = mu.relnamespace AND m.relnamespace = mu.relnamespace, FALSE)
            AS groups,
-       coalesce(c.relnamespace = mu.relnamespace, FALSE) AS canonical
+       coalesce(c.relnamespace = mu.relnamespace, FALSE) AS canonical,
+       EXISTS (SELECT 1 FROM pg_attribute a
+                WHERE a.attrelid = c.oid AND a.attname = 'numbers_differ' AND NOT a.attisdropped)
+           AS numbers_differ
   FROM pg_class mu
   LEFT JOIN pg_class g ON g.oid = to_regclass('unit_group')
   LEFT JOIN pg_class m ON m.oid = to_regclass('unit_group_member')
@@ -78,20 +81,23 @@ SELECT m.group_id, g.kind, m.dataset_id::text AS dataset_id, m.unit_code_norm,
 
 # The canonical row of some occurrences' text (#221). The view falls back
 # to the occurrence's own best row, so an occurrence with no row here isn't
-# grouped.
+# grouped. {differ} leaves out variants whose copies state different
+# numbers ("30 feet" on one sheet, "20 feet" on the next): there each
+# sheet's own text stands.
 CANONICAL_SQL = """
 SELECT c.dataset_id::text AS dataset_id, c.unit_code_norm,
        c.canonical_map_unit_id::text AS canonical_unit_id
   FROM map_unit_canonical c
- WHERE c.dataset_id = ANY(CAST(:ids AS uuid[])) AND c.unit_code_norm = ANY(:norms)
+ WHERE c.dataset_id = ANY(CAST(:ids AS uuid[])) AND c.unit_code_norm = ANY(:norms){differ}
 """
+NOT_DIFFERING = " AND NOT c.numbers_differ"
 
 # The canonical text itself, for exports.
 CANONICAL_TEXT_SQL = """
 SELECT c.dataset_id::text AS dataset_id, c.unit_code_norm, mu.description
   FROM map_unit_canonical c
   JOIN map_unit mu ON mu.id = c.canonical_map_unit_id
- WHERE c.dataset_id = ANY(CAST(:ids AS uuid[])) AND c.unit_code_norm = ANY(:norms)
+ WHERE c.dataset_id = ANY(CAST(:ids AS uuid[])) AND c.unit_code_norm = ANY(:norms){differ}
 """
 
 Key = tuple[str, str]   # (dataset_id, unit_code_norm): one occurrence of a unit
@@ -103,6 +109,7 @@ class GroupTables:
 
     groups: bool = False      # unit_group and unit_group_member (#220)
     canonical: bool = False   # map_unit_canonical (#221)
+    numbers_differ: bool = False   # ... with its numbers_differ column
 
 
 NO_GROUPS = GroupTables()
@@ -112,7 +119,9 @@ def group_tables(conn) -> GroupTables:
     row = conn.execute(text(GROUP_TABLES_SQL)).first()
     if row is None:     # no map_unit at all
         return NO_GROUPS
-    return GroupTables(groups=bool(row[0]), canonical=bool(row[0]) and bool(row[1]))
+    canonical = bool(row[0]) and bool(row[1])
+    return GroupTables(groups=bool(row[0]), canonical=canonical,
+                       numbers_differ=canonical and bool(row[2]))
 
 
 class GroupTablesCache:
@@ -203,25 +212,31 @@ def load_groups(conn, group_ids: Iterable[int]) -> dict[int, Group]:
     return out
 
 
-def canonical_units(conn, keys: Iterable[Key]) -> dict[Key, str]:
+def canonical_units(conn, keys: Iterable[Key], numbers_differ: bool = False) -> dict[Key, str]:
     """The canonical row (a ``map_unit`` id) of each of these occurrences'
-    text, for those that are grouped."""
+    text, for those that are grouped, except where the copies state
+    different numbers (when the view says, ``numbers_differ``)."""
     keys = set(keys)
     if not keys:
         return {}
-    rows = conn.execute(text(CANONICAL_SQL), {"ids": sorted({k[0] for k in keys}),
-                                             "norms": sorted({k[1] for k in keys})}).mappings()
+    sql = CANONICAL_SQL.format(differ=NOT_DIFFERING if numbers_differ else "")
+    rows = conn.execute(text(sql), {"ids": sorted({k[0] for k in keys}),
+                                    "norms": sorted({k[1] for k in keys})}).mappings()
     return {(r["dataset_id"], r["unit_code_norm"]): r["canonical_unit_id"] for r in rows
             if (r["dataset_id"], r["unit_code_norm"]) in keys and r["canonical_unit_id"]}
 
 
-def canonical_descriptions(conn, keys: Iterable[Key]) -> dict[Key, str | None]:
-    """The canonical text (#221) of each of these occurrences that's grouped."""
+def canonical_descriptions(conn, keys: Iterable[Key],
+                           numbers_differ: bool = False) -> dict[Key, str | None]:
+    """The canonical text (#221) of each of these occurrences that's grouped,
+    except where its copies state different numbers (when the view says,
+    ``numbers_differ``)."""
     keys = set(keys)
     if not keys:
         return {}
-    rows = conn.execute(text(CANONICAL_TEXT_SQL), {"ids": sorted({k[0] for k in keys}),
-                                                  "norms": sorted({k[1] for k in keys})}).mappings()
+    sql = CANONICAL_TEXT_SQL.format(differ=NOT_DIFFERING if numbers_differ else "")
+    rows = conn.execute(text(sql), {"ids": sorted({k[0] for k in keys}),
+                                    "norms": sorted({k[1] for k in keys})}).mappings()
     return {(r["dataset_id"], r["unit_code_norm"]): r["description"] for r in rows
             if (r["dataset_id"], r["unit_code_norm"]) in keys}
 
