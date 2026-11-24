@@ -228,6 +228,16 @@ A dry run (local copies, read-only, `--no-ocr`, `map_unit_best` ordered as in mi
   - GeoMaterial is granular enough for surficial units. It has till (sandy/silty/clayey), ice-contact/outwash (coarse/fine), loess and dune sand.
   - Anthropogenic units (fill, mine waste, disturbed ground) map to `"Made" or human-engineered land`, with age "Historical" (0.0005–0 Ma by convention).
 
+### Unit groups across neighboring sheets (issue #220)
+
+`rocktalk/group_units.py` groups one publisher's occurrences of the same unit across neighboring sheets: same code, nearby bbox, and identical or near-identical text or agreeing names, never the code alone. `docs/unit_groups.md` has the rules, the labeled sample and the results.
+
+- [ ] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/026_unit_group.sql` (`unit_group`, `unit_group_member`, `unit_pair_verdict`; fresh DBs get them from `schema.sql`)
+- [ ] `uv run python rocktalk/group_units.py run --all` (about a minute), then `group_units.py report`
+- [ ] After any re-ingest, new PDF/OCR rows or a harmonize pass: `group_units.py run --publisher P` (or `--dataset-id`), then #221's `canonical_units.py run --publisher P`. This is the last step of every per-source "Applying to the live DB" list.
+- [ ] Review: `run --dry-run --pairs-csv review/unit_pairs.csv` lists every candidate pair with its link and outcome. Write verdicts (`same_text`, `same_unit`, `different_unit`, `clear`) into a CSV keyed on both occurrences, load them with `group_units.py apply-review`, and rerun the publisher.
+- [ ] Evaluation: `group_units.py evaluate` scores `rocktalk/unit_group_labels.csv`; `group_units.py sample` draws a fresh stratified sample into `review/`.
+
 ### Canonical descriptions per unit group (#221)
 
 A unit group (#220) joins one map unit's occurrences across neighboring sheets. Members whose texts are the same or nearly the same share a text variant. `rocktalk/canonical_units.py` picks one copy per variant to stand for it, using the rules in `rocktalk/canonical.py`:
