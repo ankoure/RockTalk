@@ -31,7 +31,9 @@ from typing import Any, get_args
 
 from sqlalchemy import Connection
 
-from .catalog import code_units, dataset_info, unit_info
+from .catalog import (
+    NO_BORROWED, borrowed_descriptions, code_units, dataset_info, unit_info, with_borrowed,
+)
 from .features import Box, FeatureFile, build_report_counts_sql, build_report_features_sql
 from .models import Classification
 from .search import bbox_area_km2, units_of_code
@@ -41,8 +43,10 @@ from .search import bbox_area_km2, units_of_code
 QueryFiles = Callable[[list[FeatureFile], Callable[[list[FeatureFile]], tuple[str, list]]],
                       list[tuple]]
 # Names the unit codes of these datasets: (group_code_units, each dataset's
-# unit_code_norms, map_unit_best rows by (dataset_id, unit_code_norm)).
-UnitLookup = Callable[[list[str]], tuple[dict, dict[str, set[str]], dict[tuple[str, str], Any]]]
+# unit_code_norms, map_unit_best rows by (dataset_id, unit_code_norm)), and
+# optionally a fourth item, the codes' borrowed descriptions (catalog.Borrowed,
+# #224).
+UnitLookup = Callable[[list[str]], tuple]
 
 CLASSIFICATIONS = get_args(Classification)
 
@@ -123,7 +127,8 @@ def db_units(connect: Callable[[], AbstractContextManager[Connection]]) -> UnitL
     def lookup(dataset_ids: list[str]):
         with connect() as conn:
             units, norms = code_units(conn, dataset_ids)
-            return units, norms, unit_info(conn, dataset_ids)
+            return (units, norms, unit_info(conn, dataset_ids),
+                    borrowed_descriptions(conn, dataset_ids))
     return lookup
 
 
@@ -189,7 +194,9 @@ def build_report(box: Box, *, classification: str | None, geometry: bool,
 
     t = clock()
     hit_ids = [by_url[u]["id"] for u in counts]
-    code_units_, norms, info = units(hit_ids) if hit_ids else ({}, {}, {})
+    looked = units(hit_ids) if hit_ids else ({}, {}, {})
+    code_units_, norms, info = looked[:3]
+    borrowed = looked[3] if len(looked) > 3 else NO_BORROWED
     stats.seconds["units"] = round(clock() - t, 3)
 
     for url, by_code in counts.items():
@@ -198,11 +205,17 @@ def build_report(box: Box, *, classification: str | None, geometry: bool,
         for code, n in sorted(((c, n) for c, n in by_code.items() if c is not None),
                               key=lambda cn: (-cn[1], cn[0])):
             us = units_of_code(code_units_, r["id"], code, norms.get(r["id"], set()))
-            u = info.get((r["id"], us[0])) if us else None
-            unit_rows.append({"unit_code": code, "feature_count": n,
-                              "unit_id": u["id"] if u else None,
-                              "unit_code_norm": us[0] if us else None,
-                              "name": u["name"] if u else None})
+            own = info.get((r["id"], us[0])) if us else None
+            # A code with no description here may borrow the same unit's
+            # from a neighboring map (#224); the id stays this map's.
+            u = with_borrowed(own, borrowed.for_code(r["id"], code))
+            row = {"unit_code": code, "feature_count": n,
+                   "unit_id": own["id"] if own else None,
+                   "unit_code_norm": us[0] if us else None,
+                   "name": u["name"] if u else None}
+            if u and u["description_from"]:
+                row["description_from"] = u["description_from"]
+            unit_rows.append(row)
         d = {
             **dataset_info(r),
             "unit_column": r["unit_column"],

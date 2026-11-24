@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom';
 
 import type { FeatureHere, FeaturesAt } from '../api/types';
 import { attrText, plural, scaleText } from './format';
-import { Chip, DatasetMeta, SourceBadge } from './bits';
+import { BorrowedNote, Chip, DatasetMeta, SourceBadge } from './bits';
 
 const MAX_DESC = 600;
 
@@ -113,6 +113,7 @@ function FeatureSection({ f, open, hit }: { f: FeatureHere; open: boolean; hit: 
         </div>
       )}
       {desc && <div className="desc">{desc}</div>}
+      {desc && <BorrowedNote from={u?.description_from} />}
       <details className="attrs-box" open={!u}>
         <summary>Source attributes ({Object.keys(f.attrs || {}).length})</summary>
         <AttrsTable attrs={f.attrs} unitColumn={d.unit_column} />

@@ -10,6 +10,7 @@ export type ReportUnit = S['ReportUnit'];
 export type FeaturesAt = S['FeaturesAt'];
 export type FeatureHere = S['FeatureHere'];
 export type DatasetInfo = S['DatasetInfo'];
+export type DescriptionFrom = S['DescriptionFrom'];
 export type UnitSearchResults = S['UnitSearchResults'];
 export type Unit = S['Unit'];
 export type UnitExtent = S['UnitExtent'];

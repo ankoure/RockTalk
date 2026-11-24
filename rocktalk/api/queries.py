@@ -26,7 +26,9 @@ SELECT c.dataset_id::text AS dataset_id, d.title, c.codes_in_features,
        c.codes_matched, c.codes_with_description,
        c.match_rate::float AS match_rate, c.description_rate::float AS description_rate,
        c.features, c.features_matched, c.codes_matched_fallback,
-       coalesce(c.unmatched_codes, '{{}}') AS unmatched_codes
+       coalesce(c.unmatched_codes, '{{}}') AS unmatched_codes,
+       c.codes_described_via_group,
+       c.description_rate_with_groups::float AS description_rate_with_groups
   FROM unit_join_coverage c
   JOIN dataset d ON d.id = c.dataset_id
  {where}
