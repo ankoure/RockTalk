@@ -184,7 +184,7 @@ def test_features_at_pass_through_unchanged():
         "unit": {"id": DATASET["id"], "unit_code_norm": "Qal", "name": "Alluvium",
                  "full_name": None, "age": "Holocene", "geomaterial": "sand",
                  "geomaterial_std": "Alluvial sediment", "description": "Sand and gravel.",
-                 "description_source": "gems_dmu"},
+                 "description_source": "gems_dmu", "group": None},
         "distance": 0.0, "attrs": {"MapUnit": "Qal?"},
     }, {
         "dataset": {**DATASET, "unit_column": None}, "source_layer": None, "unit_code": None,

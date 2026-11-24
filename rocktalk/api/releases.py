@@ -42,6 +42,12 @@ log = logging.getLogger(__name__)
 # The data tables the API reads. Each release schema holds all of them;
 # publish_release.py checks this before a release can become current.
 SERVED_TABLES = ("dataset", "map_unit", "map_unit_best", "feature_unit_codes")
+# Unit groups (#220, #221; served since #222), which a release holds when the
+# pipeline had them as it was published: unit_group and unit_group_member go
+# together, map_unit_canonical (the view, copied as a table) can follow.
+# A release published before their migrations has none and is still served,
+# without groups (api/unit_groups.py checks which a release has).
+GROUP_TABLES = ("unit_group", "unit_group_member", "map_unit_canonical")
 
 SCHEMA_PREFIX = "release_"
 RELEASE_ID = re.compile(r"\d{8}-\d{6}")
