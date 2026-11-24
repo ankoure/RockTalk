@@ -9,6 +9,9 @@ Everything runs in a read-only transaction.
     uv run python rocktalk/bench_unit_search.py
     uv run python rocktalk/bench_unit_search.py --runs 5 --max-p95-ms 500
 
+It runs the query the API would: where the data has unit groups (#222),
+each group is one hit (``--no-collapse`` times the plain search instead).
+
 Exits 1 when the p95 over all runs is above ``--max-p95-ms``. Broad terms
 (sand, gravel, clay) are the slow ones: their cost grows with the number of
 matching units, so re-run this as the corpus grows. Another heavy query on
@@ -28,6 +31,7 @@ from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
 from api.search import UnitSearch, build_units_sql
+from api.unit_groups import group_tables
 
 # USGS I-1420 (NK-14), the Platte River 4° x 6° quadrangle.
 PLATTE = (-102.0, 40.0, -96.0, 44.0)
@@ -57,6 +61,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--runs", type=int, default=3, help="times to run each search")
     ap.add_argument("--max-p95-ms", type=float, default=500.0)
+    ap.add_argument("--no-collapse", action="store_true",
+                    help="don't collapse unit groups to one hit, as /units?collapse=false")
     args = ap.parse_args(argv)
 
     load_dotenv()
@@ -64,8 +70,12 @@ def main(argv: list[str] | None = None) -> int:
     times: list[float] = []
     with engine.connect() as conn:
         conn.execute(text("SET TRANSACTION READ ONLY"))
+        groups = group_tables(conn).groups
+        print(f"unit groups: {'yes' if groups else 'none'}"
+              + (f", collapsed: {'no' if args.no_collapse else 'yes'}" if groups else "") + "\n")
         for search in SEARCHES:
-            sql, params = build_units_sql(UnitSearch(**search))
+            sql, params = build_units_sql(UnitSearch(**search, collapse=not args.no_collapse),
+                                          groups=groups)
             runs = []
             for _ in range(args.runs):
                 plan = conn.execute(text("EXPLAIN (ANALYZE, FORMAT JSON) " + sql),
