@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "RockTalk",
-    "description": "Geologic map data from the USGS National Geologic Map Database and state\ngeological surveys: what the maps in a bounding box hold, the features at a\npoint, and full-text search over map unit descriptions.\n\nCoordinates are EPSG:4326 longitude/latitude in degrees, and geometries are\nGeoJSON.\n\nEvery endpoint except `/api/healthz` and `/api/readyz` needs credentials:\neither a login token, as `Authorization: Bearer <access token>` from\nRockTalk's login, or an API key in the `X-API-Key` header. A user's first\nrequest with a token creates their account; `/api/me` says who the\ncredentials belong to.\n\n`/report` answers inline. A report you want to keep, or one too big to wait\nfor, goes to `POST /reports`: poll `GET /reports/{id}` until it's done, then\ndownload the result from its `download_url`, a short-lived link that needs no\ncredentials.\n\nThe polygons themselves are served as vector tiles: a PMTiles archive at\n`/tiles/<release>/features.pmtiles` (`GET /api/release` gives the current\nrelease's as `tiles_url`), read with HTTP range requests and no credentials.\nIts `geology` layer has every polygon with `dataset_id`, `unit_code`,\n`classification`, `geomaterial_key` (GeMS GeoMaterial hierarchy key),\n`age_min_ma` and `age_max_ma`; its `datasets` layer has each map's outline.\nWhere the tiles need a login, call `POST /api/session/tiles` first: it sets\nthe signed cookies the range requests need.\n\nAnswers come from a published release of the data, which changes only when a\nnew one is published. Every JSON response names the release that answered\nin its `release` field, the tiles have it in their path, and `/release`\ndescribes it.\n",
+    "description": "Geologic map data from the USGS National Geologic Map Database and state\ngeological surveys: what the maps in a bounding box hold, the features at a\npoint, and full-text search over map unit descriptions.\n\nCoordinates are EPSG:4326 longitude/latitude in degrees, and geometries are\nGeoJSON.\n\nEvery endpoint except `/api/healthz` and `/api/readyz` needs credentials:\neither a login token, as `Authorization: Bearer <access token>` from\nRockTalk's login, or an API key in the `X-API-Key` header. A user's first\nrequest with a token creates their account; `/api/me` says who the\ncredentials belong to.\n\n`/report` answers inline. A report you want to keep, or one too big to wait\nfor, goes to `POST /reports`: poll `GET /reports/{id}` until it's done, then\ndownload the result from its `download_url`, a short-lived link that needs no\ncredentials.\n\nThe polygons themselves are served as vector tiles: a PMTiles archive at\n`/tiles/<release>/features.pmtiles` (`GET /api/release` gives the current\nrelease's as `tiles_url`), read with HTTP range requests and no credentials.\nIts `geology` layer has every polygon with `dataset_id`, `unit_code`,\n`classification`, `geomaterial_key` (GeMS GeoMaterial hierarchy key),\n`age_min_ma`, `age_max_ma` and, for a unit its publisher mapped on several\nneighbouring maps, `unit_group` (`/units`' and `/features/at`'s `group.id`);\nits `datasets` layer has each map's outline.\n\nA unit mapped on several neighbouring maps (a unit group) is one `/units`\nhit, and `/report` lists it once in `unit_groups`, its features summed.\nWhere the tiles need a login, call `POST /api/session/tiles` first: it sets\nthe signed cookies the range requests need.\n\nAnswers come from a published release of the data, which changes only when a\nnew one is published. Every JSON response names the release that answered\nin its `release` field, the tiles have it in their path, and `/release`\ndescribes it.\n",
     "version": "0.1.0"
   },
   "paths": {
@@ -301,7 +301,7 @@
           "units"
         ],
         "summary": "Search map unit descriptions",
-        "description": "Units whose descriptions match `q`, most relevant first. Only units\nfrom ingested datasets are searched, and only the most trusted\ndescription of each. With a bbox, only datasets whose extent overlaps\nit.",
+        "description": "Units whose descriptions match `q`, most relevant first. Only units\nfrom ingested datasets are searched, and only the most trusted\ndescription of each. With a bbox, only datasets whose extent overlaps\nit.\n\nA unit that one publisher mapped on several neighbouring maps is one hit\n(unless `collapse=false`): the map whose unit matched best, with the\nunit's other maps in `group`. Its snippet comes from the cleanest copy\nof its description (`text_unit_id`).",
         "operationId": "search_units",
         "security": [
           {
@@ -501,6 +501,18 @@
               "title": "Synonyms"
             },
             "description": "Also match geologic synonyms and spelling variants: alluvium and alluvial, till and diamicton, gray and grey. False matches only the words given."
+          },
+          {
+            "name": "collapse",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "One hit per unit: a unit that a publisher mapped on several neighbouring maps comes back once, with the others in `group`. False lists the unit on each map as its own hit.",
+              "default": true,
+              "title": "Collapse"
+            },
+            "description": "One hit per unit: a unit that a publisher mapped on several neighbouring maps comes back once, with the others in `group`. False lists the unit on each map as its own hit."
           },
           {
             "name": "limit",
@@ -1828,6 +1840,17 @@
               "manual"
             ],
             "title": "Description Source"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnitGroup"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The same unit on neighbouring maps; null when it's on this map only"
           }
         },
         "type": "object",
@@ -1840,7 +1863,8 @@
           "geomaterial",
           "geomaterial_std",
           "description",
-          "description_source"
+          "description_source",
+          "group"
         ],
         "title": "FeatureUnit",
         "description": "The map unit a feature belongs to, with its best description."
@@ -2074,6 +2098,14 @@
             "type": "array",
             "title": "Datasets",
             "description": "Datasets with at least one feature in the bbox, most features first"
+          },
+          "unit_groups": {
+            "items": {
+              "$ref": "#/components/schemas/ReportUnitGroup"
+            },
+            "type": "array",
+            "title": "Unit Groups",
+            "description": "The units in the bbox that are mapped on several maps (unit groups), each once, most features first. The same units are in `datasets`, split by map, with their `group_id`."
           },
           "release": {
             "anyOf": [
@@ -2472,6 +2504,66 @@
         ],
         "title": "ReportFeature"
       },
+      "ReportGroupMap": {
+        "properties": {
+          "dataset_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Dataset Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "unit_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Id"
+          },
+          "unit_code_norm": {
+            "type": "string",
+            "title": "Unit Code Norm"
+          },
+          "unit_codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unit Codes",
+            "description": "The codes its features carry here"
+          },
+          "feature_count": {
+            "type": "integer",
+            "title": "Feature Count",
+            "description": "Its features that intersect the bbox"
+          }
+        },
+        "type": "object",
+        "required": [
+          "dataset_id",
+          "title",
+          "unit_id",
+          "unit_code_norm",
+          "unit_codes",
+          "feature_count"
+        ],
+        "title": "ReportGroupMap",
+        "description": "A group's unit on one map in the bbox."
+      },
       "ReportJob": {
         "properties": {
           "id": {
@@ -2779,6 +2871,18 @@
             ],
             "title": "Name",
             "description": "That unit's name"
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id",
+            "description": "The unit group that unit is in: `unit_groups` has it once, with its features on every map in the bbox. Null when it's on one map."
           }
         },
         "type": "object",
@@ -2791,6 +2895,88 @@
         ],
         "title": "ReportUnit",
         "description": "One unit code among a dataset's features in the bbox."
+      },
+      "ReportUnitGroup": {
+        "properties": {
+          "group_id": {
+            "type": "integer",
+            "title": "Group Id"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "How the members are one unit: `same_text`, copies of one description (editorial edits, PDF or OCR variants); or `same_unit`, one unit that each map describes in its own words",
+                "examples": [
+                  "same_text"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "unit_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Id",
+            "description": "The unit that names the group: its chosen label, else the member with the most features in the bbox"
+          },
+          "unit_code_norm": {
+            "type": "string",
+            "title": "Unit Code Norm"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "member_count": {
+            "type": "integer",
+            "title": "Member Count",
+            "description": "Maps the unit is on in all, in the bbox or not"
+          },
+          "feature_count": {
+            "type": "integer",
+            "title": "Feature Count",
+            "description": "Its features in the bbox, summed over its maps"
+          },
+          "maps": {
+            "items": {
+              "$ref": "#/components/schemas/ReportGroupMap"
+            },
+            "type": "array",
+            "title": "Maps",
+            "description": "Its maps with features in the bbox, most features first"
+          }
+        },
+        "type": "object",
+        "required": [
+          "group_id",
+          "kind",
+          "unit_id",
+          "unit_code_norm",
+          "name",
+          "member_count",
+          "feature_count",
+          "maps"
+        ],
+        "title": "ReportUnitGroup",
+        "description": "One unit mapped on several neighbouring maps, counted once."
       },
       "TileSession": {
         "properties": {
@@ -2977,6 +3163,23 @@
           },
           "dataset": {
             "$ref": "#/components/schemas/DatasetInfo"
+          },
+          "text_unit_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Text Unit Id",
+            "description": "The unit whose description `snippet_html`, `description_source` and `extraction_confidence` are from: for a unit mapped on several maps with copies of one text, the cleanest copy, which can be another map's; else `id`"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnitGroup"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The same unit on neighbouring maps; null when it's on this map only. With `collapse`, the group is this one hit: the member that matched best, listed first in `members`."
           }
         },
         "type": "object",
@@ -2996,7 +3199,9 @@
           "has_features",
           "feature_codes",
           "feature_count",
-          "dataset"
+          "dataset",
+          "text_unit_id",
+          "group"
         ],
         "title": "Unit",
         "description": "A map unit from a dataset's description of map units, with the best\ndescription available for it."
@@ -3213,6 +3418,181 @@
         ],
         "title": "UnitFeatureProperties"
       },
+      "UnitGroup": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id",
+            "description": "The group's id in this data release. Ids can change between releases."
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "How the members are one unit: `same_text`, copies of one description (editorial edits, PDF or OCR variants); or `same_unit`, one unit that each map describes in its own words",
+                "examples": [
+                  "same_text"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "member_count": {
+            "type": "integer",
+            "title": "Member Count",
+            "description": "Maps the unit is on: the length of `members`"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnitGroupLabel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The row chosen to name the group, when one has been"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/UnitGroupMember"
+            },
+            "type": "array",
+            "title": "Members",
+            "description": "The unit on each map, this one first"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "member_count",
+          "label",
+          "members"
+        ],
+        "title": "UnitGroup",
+        "description": "One map unit that a publisher mapped on several neighbouring maps: the\nsame code, and the same text or the same named unit, on adjoining or\noverlapping sheets. The tiles' `unit_group` property holds `id`, so a\nfilter on it draws the unit on every map at once."
+      },
+      "UnitGroupLabel": {
+        "properties": {
+          "unit_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Unit Id"
+          },
+          "unit_code_norm": {
+            "type": "string",
+            "title": "Unit Code Norm"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "unit_id",
+          "unit_code_norm",
+          "name"
+        ],
+        "title": "UnitGroupLabel",
+        "description": "The row that names the whole group."
+      },
+      "UnitGroupMember": {
+        "properties": {
+          "unit_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Id",
+            "description": "Its id, as `/units` gives it"
+          },
+          "unit_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Code",
+            "description": "Its code exactly as this map gives it"
+          },
+          "unit_code_norm": {
+            "type": "string",
+            "title": "Unit Code Norm"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "has_features": {
+            "type": "boolean",
+            "title": "Has Features",
+            "description": "Whether this map has polygons of the unit"
+          },
+          "feature_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feature Count",
+            "description": "How many polygons on this map carry the unit's code. Null when the map's codes haven't been indexed."
+          },
+          "feature_codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Feature Codes",
+            "description": "The codes those polygons carry. The map tiles' `unit_code` property holds the same values: filter on `dataset_id` and these to draw it."
+          },
+          "dataset": {
+            "$ref": "#/components/schemas/DatasetInfo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "unit_id",
+          "unit_code",
+          "unit_code_norm",
+          "name",
+          "has_features",
+          "feature_count",
+          "feature_codes",
+          "dataset"
+        ],
+        "title": "UnitGroupMember",
+        "description": "The unit on one map of its group."
+      },
       "UnitSearchResults": {
         "properties": {
           "q": {
@@ -3246,6 +3626,11 @@
               }
             ],
             "title": "Bbox"
+          },
+          "collapse": {
+            "type": "boolean",
+            "title": "Collapse",
+            "description": "Whether a unit on several maps is one hit"
           },
           "limit": {
             "type": "integer",
@@ -3282,6 +3667,7 @@
         "required": [
           "q",
           "bbox",
+          "collapse",
           "limit",
           "offset",
           "units",

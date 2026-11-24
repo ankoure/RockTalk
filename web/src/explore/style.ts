@@ -151,12 +151,16 @@ export interface StyleView {
   /** Datasets in the drawn box's report. */
   reportIds: string[];
   hits: Hits;
+  /** A unit group (#222) to highlight on every map: the tiles' `unit_group`
+   *  of a clicked polygon, so it always matches the archive drawn. */
+  group?: number | null;
 }
 
-export function hitFilter(hits: Hits): FilterSpecification {
-  if (!hits.size) return ['boolean', false];
-  return ['any', ...[...hits].map(([ds, codes]): Expr =>
-    ['all', ['==', ['get', 'dataset_id'], ds], ['in', ['get', 'unit_code'], ['literal', [...codes]]]])];
+export function hitFilter(hits: Hits, group: number | null = null): FilterSpecification {
+  const parts: Expr[] = [...hits].map(([ds, codes]): Expr =>
+    ['all', ['==', ['get', 'dataset_id'], ds], ['in', ['get', 'unit_code'], ['literal', [...codes]]]]);
+  if (group != null) parts.push(['==', ['get', 'unit_group'], group]);
+  return parts.length ? ['any', ...parts] : ['boolean', false];
 }
 
 export function withClass(classification: string, f: FilterSpecification): FilterSpecification {
@@ -167,8 +171,9 @@ export function withClass(classification: string, f: FilterSpecification): Filte
 export function applyStyle(map: MapLibreMap, view: StyleView) {
   if (!map.getLayer(L.fill)) return;
   const report: Expr = ['in', ['get', 'dataset_id'], ['literal', view.reportIds]];
+  const group = view.group ?? null;
   let opacity: number | Expr = baseOpacity(view.scheme);
-  if (view.hits.size) opacity = 0.25;
+  if (view.hits.size || group != null) opacity = 0.25;
   else if (view.reportIds.length) opacity = ['case', report, opacity, 0.15];
   map.setPaintProperty(L.fill, 'fill-color', fillColour(view.scheme));
   map.setPaintProperty(L.fill, 'fill-opacity', opacity);
@@ -178,8 +183,8 @@ export function applyStyle(map: MapLibreMap, view: StyleView) {
   map.setPaintProperty(L.outlineLine, 'line-color',
     ['case', hitDatasets, '#e67700', report, '#0066cc', '#4a5a6b']);
   map.setPaintProperty(L.outlineLine, 'line-width', ['case', ['any', hitDatasets, report], 2.2, 1.1]);
-  map.setFilter(L.hitFill, withClass(view.classification, hitFilter(view.hits)));
-  map.setFilter(L.hitLine, withClass(view.classification, hitFilter(view.hits)));
+  map.setFilter(L.hitFill, withClass(view.classification, hitFilter(view.hits, group)));
+  map.setFilter(L.hitLine, withClass(view.classification, hitFilter(view.hits, group)));
 }
 
 export function addGeologyLayers(map: MapLibreMap, tilesUrl: string) {

@@ -14,7 +14,8 @@ import pytest
 from api.search import (
     EARTH_RADIUS_KM, HEADLINE_OPTIONS, HL_START, HL_STOP, SYNONYM_GROUP_SQL,
     SYNONYM_GROUPS, SYNONYM_TOKEN_SQL, FeatureCode, UnitFeatures, UnitSearch,
-    _synonym_rule_sql, bbox_area_km2, build_features_sql, build_units_sql, code_units,
+    _synonym_rule_sql, bbox_area_km2, build_features_sql, build_snippets_sql, build_units_sql,
+    code_units,
     group_code_units, units_of_code,
     group_feature_codes, json_path, locate_unit_features, match_feature_codes,
     parse_bbox, snippet_html,
@@ -136,6 +137,48 @@ def test_units_sql_headline_only_on_limited_rows():
     limit = sql.index("LIMIT :limit")
     headline = sql.index("ts_headline")
     assert hits < limit < headline
+
+
+def test_units_sql_without_groups_reads_no_group_table():
+    """Data from before unit groups (#222): the query is as it was."""
+    sql, _ = build_units_sql(UnitSearch(q="loess"))
+    assert "unit_group" not in sql and "NULL::integer AS group_id" in _norm(sql)
+
+
+def test_units_sql_collapses_groups():
+    sql, params = build_units_sql(UnitSearch(q="loess", bbox=(-108, 40, -106, 41)), groups=True)
+    s = _norm(sql)
+    assert ("LEFT JOIN unit_group_member gm ON gm.dataset_id = mu.dataset_id"
+            " AND gm.unit_code_norm = mu.unit_code_norm") in s
+    # One row per group, its best match; an ungrouped unit is its own.
+    assert "SELECT DISTINCT ON (group_id, CASE WHEN group_id IS NULL THEN id END) *" in s
+    assert ("ORDER BY group_id, CASE WHEN group_id IS NULL THEN id END, rank DESC,"
+            " dataset_id, unit_code_norm") in s
+    # limit and offset count the collapsed hits, and the headline runs after.
+    best, limit, headline = (sql.index("best AS ("), sql.index("LIMIT :limit"),
+                             sql.index("ts_headline"))
+    assert best < limit < headline
+    assert "d.bbox_minx <= :maxx" in s
+    assert set(re.findall(r"(?<!:):(\w+)", sql)) <= set(params)
+
+
+def test_units_sql_with_groups_but_not_collapsed():
+    sql, params = build_units_sql(UnitSearch(q="loess", collapse=False), groups=True)
+    s = _norm(sql)
+    assert "DISTINCT ON" not in s and "gm.group_id AS group_id" in s
+    assert "LEFT JOIN unit_group_member gm" in s
+    assert set(re.findall(r"(?<!:):(\w+)", sql)) <= set(params)
+
+
+def test_snippets_sql_uses_the_same_query():
+    s1, p1 = build_units_sql(UnitSearch(q="loess", synonyms=False))
+    s2, p2 = build_snippets_sql(UnitSearch(q="loess", synonyms=False), ["b", "a", "b"])
+    assert "WITH tq AS (SELECT websearch_to_tsquery('english', :q) AS q)" in _norm(s2)
+    assert p2["ids"] == ["a", "b"] and p2["hl_opts"] == p1["hl_opts"]
+    assert "syn_token" not in p2
+    _, p3 = build_snippets_sql(UnitSearch(q="loess"), ["a"])
+    assert p3["syn_group"] == SYNONYM_GROUP_SQL
+    assert set(re.findall(r"(?<!:):(\w+)", s2)) <= set(p2)
 
 
 # --------------------------------------------------------------- snippet_html

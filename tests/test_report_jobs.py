@@ -19,8 +19,10 @@ from api import lambda_worker, report_store
 from api.features import CoveringCache, query_feature_files
 from api.models import Report
 from api.bbox_report import (
-    ReportError, ReportParams, ReportStats, build_report, check_area, validate_bbox,
+    ReportError, ReportParams, ReportStats, build_report, check_area, report_groups,
+    validate_bbox,
 )
+from api.unit_groups import Group, Member, UnitGroups
 from api.report_job import (
     Caps, JobTimeout, encode_result, result_key, run_job, status_key,
 )
@@ -146,12 +148,67 @@ def world(tmp_path):
         return query_feature_files(files, build, lambda s, p: con.execute(s, p).fetchall(),
                                    cache)
 
-    def run(box, geometry=False, classification=None, stats=None):
+    def run(box, geometry=False, classification=None, stats=None, groups=None):
         return build_report(box, classification=classification, geometry=geometry,
                             catalog=catalog, query_files=query_files,
-                            feature_url=lambda k: str(tmp_path / k), units=units, stats=stats)
+                            feature_url=lambda k: str(tmp_path / k), units=units,
+                            groups=groups, stats=stats)
     run.calls = calls
     return run
+
+
+def _group(gid, keys, label=None, kind="same_text"):
+    members = tuple(Member(ds, norm, {"id": ds, "title": f"map {ds[-1]}"}) for ds, norm in keys)
+    lab = dict(zip(("label_unit_id", "label_code_norm", "label_name"), label or ()))
+    return Group(gid, kind, members, **lab)
+
+
+def test_report_lists_a_group_once(world):
+    """Qal on A and Kd on B are one unit (as Qel is on CGS OF-22's four
+    sheets): unit_groups has it once, its features summed (#222)."""
+    asked = []
+
+    def groups(keys):
+        asked.append(keys)
+        g = _group(7, [(DS_A, "Qal"), (DS_B, "Kd"), (DS_C, "Qal")])
+        return UnitGroups({(DS_A, "Qal"): 7, (DS_B, "Kd"): 7}, {7: g})
+
+    out = world((0, 0, 2, 2), groups=groups)
+    assert asked == [{(DS_A, "Qal"), (DS_A, "Tb")}]   # B's Kd has no unit row here
+    a, b = out["datasets"]
+    assert [u["group_id"] for u in a["units"]] == [7, None, None]
+    (g,) = out["unit_groups"]
+    assert g == {
+        "group_id": 7, "kind": "same_text", "unit_id": "u-qal", "unit_code_norm": "Qal",
+        "name": "Alluvium", "member_count": 3, "feature_count": 2,
+        "maps": [{"dataset_id": DS_A, "title": "Alpha quad", "unit_id": "u-qal",
+                  "unit_code_norm": "Qal", "unit_codes": ["Qal"], "feature_count": 2}],
+    }
+    Report.model_validate(out)
+
+
+def test_report_groups_sum_over_maps():
+    """report_groups on its own: a unit on two maps, named by its label."""
+    ds = [{"id": "a", "title": "A", "units": [
+              {"unit_code": "Qel", "feature_count": 3, "unit_id": "ua", "unit_code_norm": "Qel",
+               "name": "Loess", "group_id": 1},
+              {"unit_code": "Qel?", "feature_count": 1, "unit_id": "ua", "unit_code_norm": "Qel",
+               "name": "Loess", "group_id": 1},
+              {"unit_code": "Qa", "feature_count": 9, "unit_id": "uq", "unit_code_norm": "Qa",
+               "name": "Alluvium", "group_id": None}]},
+          {"id": "b", "title": "B", "units": [
+              {"unit_code": "Qel", "feature_count": 5, "unit_id": "ub", "unit_code_norm": "Qel",
+               "name": "Eolian loess", "group_id": 1}]}]
+    unit_groups = UnitGroups({}, {1: _group(1, [("a", "Qel"), ("b", "Qel"), ("c", "Qel"),
+                                               ("d", "Qel")])})
+    (g,) = report_groups(ds, unit_groups)
+    assert (g["feature_count"], g["member_count"], g["unit_id"], g["name"]) == \
+        (9, 4, "ub", "Eolian loess")          # no label: the map with the most features
+    assert [(m["dataset_id"], m["unit_codes"], m["feature_count"]) for m in g["maps"]] == \
+        [("b", ["Qel"], 5), ("a", ["Qel", "Qel?"], 4)]
+    unit_groups.groups[1] = _group(1, [("a", "Qel"), ("b", "Qel")], ("ua", "Qel", "Loess"))
+    (g,) = report_groups(ds, unit_groups)
+    assert (g["unit_id"], g["name"], g["member_count"]) == ("ua", "Loess", 2)
 
 
 def test_report_counts_and_names_units(world):
@@ -163,12 +220,13 @@ def test_report_counts_and_names_units(world):
         (DS_A, 4, DS_B, 1)
     assert a["units"] == [
         {"unit_code": "Qal", "feature_count": 2, "unit_id": "u-qal", "unit_code_norm": "Qal",
-         "name": "Alluvium"},
+         "name": "Alluvium", "group_id": None},
         {"unit_code": "12", "feature_count": 1, "unit_id": None, "unit_code_norm": None,
-         "name": None},
+         "name": None, "group_id": None},
         {"unit_code": "Tb", "feature_count": 1, "unit_id": "u-tb", "unit_code_norm": "Tb",
-         "name": "Basalt"},
+         "name": "Basalt", "group_id": None},
     ]
+    assert out["unit_groups"] == []
     assert a["extent"] == [0.0, 0.0, 22.0, 22.0] and a["feature_count"] == 6
     assert "features" not in a
     assert (stats.files, stats.datasets, stats.features) == (3, 2, 5)
@@ -190,7 +248,7 @@ def test_report_with_geometry(world):
 def test_empty_box_skips_duckdb_and_units(world):
     out = world((100, 10, 101, 11))
     assert out == {"bbox": [100, 10, 101, 11], "geometry": False, "datasets": [],
-                   "release": None}
+                   "unit_groups": [], "release": None}
     assert world.calls["units"] == []
 
 
