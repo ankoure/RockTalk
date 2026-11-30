@@ -1,0 +1,255 @@
+<View>
+  <Header value="$header" size="5"/>
+  <Text name="context" value="$context"/>
+  <Labels name="label" toName="text">
+      <Label value="AGE" background="#7b61ff" hotkey="a"/>
+      <Label value="THICKNESS" background="#e5484d" hotkey="t"/>
+      <Label value="DEPOSITION" background="#12a594" hotkey="d"/>
+      <Label value="LITHOLOGY" background="#f76b15" hotkey="l"/>
+      <Label value="CLAST" background="#ab4aba" hotkey="c"/>
+      <Label value="CONSOLIDATION" background="#3e63dd" hotkey="o"/>
+      <Label value="HAZARD" background="#ffc53d" hotkey="h"/>
+      <Label value="PART" background="#8d8d86" hotkey="p"/>
+  </Labels>
+  <Text name="text" value="$text" granularity="word"/>
+  <Relations name="rel" toName="text">
+    <Relation value="applies_to"/>
+  </Relations>
+  <View style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px">
+    <View visibleWhen="region-selected" whenTagName="label" whenLabelValue="AGE">
+      <Header value="age certainty" size="6"/>
+      <Choices name="age_certainty" toName="text" perRegion="true" choice="single" showInline="true">
+        <Choice value="stated"/>
+        <Choice value="queried"/>
+        <Choice value="inferred"/>
+      </Choices>
+    </View>
+    <View visibleWhen="region-selected" whenTagName="label" whenLabelValue="AGE">
+      <Header value="age method" size="6"/>
+      <Choices name="age_method" toName="text" perRegion="true" choice="single" showInline="true">
+        <Choice value="radiocarbon"/>
+        <Choice value="K-Ar"/>
+        <Choice value="Ar-Ar"/>
+        <Choice value="U-Pb"/>
+        <Choice value="U-series"/>
+        <Choice value="luminescence"/>
+        <Choice value="cosmogenic"/>
+        <Choice value="tephra"/>
+        <Choice value="soil development"/>
+        <Choice value="correlation"/>
+        <Choice value="unstated"/>
+      </Choices>
+    </View>
+    <View visibleWhen="region-selected" whenTagName="label" whenLabelValue="THICKNESS">
+      <Header value="thickness kind" size="6"/>
+      <Choices name="thickness_kind" toName="text" perRegion="true" choice="single" showInline="true">
+        <Choice value="total"/>
+        <Choice value="typical"/>
+        <Choice value="local"/>
+        <Choice value="exposed"/>
+        <Choice value="maximum"/>
+      </Choices>
+    </View>
+    <View visibleWhen="region-selected" whenTagName="label" whenLabelValue="DEPOSITION">
+      <Header value="environment" size="6"/>
+      <Choices name="environment" toName="text" perRegion="true" choice="multiple" showInline="true">
+        <Choice value="fluvial"/>
+        <Choice value="alluvial fan"/>
+        <Choice value="debris flow"/>
+        <Choice value="lacustrine"/>
+        <Choice value="playa"/>
+        <Choice value="paludal"/>
+        <Choice value="spring"/>
+        <Choice value="eolian"/>
+        <Choice value="glacial: till"/>
+        <Choice value="glacial: ice-contact"/>
+        <Choice value="glacial: outwash"/>
+        <Choice value="glacial: glaciolacustrine"/>
+        <Choice value="glacial: glaciomarine"/>
+        <Choice value="glacial"/>
+        <Choice value="colluvial"/>
+        <Choice value="mass wasting"/>
+        <Choice value="residual"/>
+        <Choice value="deltaic"/>
+        <Choice value="estuarine"/>
+        <Choice value="shoreline"/>
+        <Choice value="tidal"/>
+        <Choice value="marginal marine"/>
+        <Choice value="marine"/>
+        <Choice value="nonmarine"/>
+        <Choice value="volcanic"/>
+        <Choice value="anthropogenic"/>
+      </Choices>
+    </View>
+    <View visibleWhen="region-selected" whenTagName="label" whenLabelValue="DEPOSITION">
+      <Header value="basis" size="6"/>
+      <Choices name="basis" toName="text" perRegion="true" choice="single" showInline="true">
+        <Choice value="stated"/>
+        <Choice value="inferred"/>
+      </Choices>
+    </View>
+    <View visibleWhen="region-selected" whenTagName="label" whenLabelValue="LITHOLOGY">
+      <Header value="role" size="6"/>
+      <Choices name="role" toName="text" perRegion="true" choice="single" showInline="true">
+        <Choice value="dominant"/>
+        <Choice value="subordinate"/>
+        <Choice value="interbedded"/>
+        <Choice value="lens"/>
+        <Choice value="matrix"/>
+      </Choices>
+    </View>
+    <View visibleWhen="region-selected" whenTagName="label" whenLabelValue="HAZARD">
+      <Header value="hazard type" size="6"/>
+      <Choices name="hazard_type" toName="text" perRegion="true" choice="single" showInline="true">
+        <Choice value="flooding"/>
+        <Choice value="collapse"/>
+        <Choice value="swelling"/>
+        <Choice value="landslide"/>
+        <Choice value="liquefaction"/>
+        <Choice value="subsidence"/>
+        <Choice value="other"/>
+      </Choices>
+    </View>
+  </View>
+  <Header value="Dominant GeoMaterial" size="6"/>
+  <Taxonomy name="geomaterial" toName="text" maxUsages="1" leafsOnly="false">
+      <Choice value="Sedimentary material">
+        <Choice value="Sediment">
+          <Choice value="Clastic sediment">
+            <Choice value="Sand and gravel of unspecified origin"/>
+            <Choice value="Silt and clay of unspecified origin"/>
+            <Choice value="Alluvial sediment">
+              <Choice value="Alluvial sediment, mostly coarse-grained"/>
+              <Choice value="Alluvial sediment, mostly fine-grained"/>
+            </Choice>
+            <Choice value="Glacial till">
+              <Choice value="Glacial till, mostly sandy"/>
+              <Choice value="Glacial till, mostly silty"/>
+              <Choice value="Glacial till, mostly clayey"/>
+            </Choice>
+            <Choice value="Ice-contact and ice-marginal sediment">
+              <Choice value="Ice-contact and ice-marginal sediment, mostly coarse-grained"/>
+              <Choice value="Ice-contact and ice-marginal sediment, mostly fine-grained"/>
+            </Choice>
+            <Choice value="Eolian sediment">
+              <Choice value="Dune sand"/>
+              <Choice value="Loess"/>
+            </Choice>
+            <Choice value="Lacustrine sediment">
+              <Choice value="Lacustrine sediment, mostly coarse-grained"/>
+              <Choice value="Lacustrine sediment, mostly fine-grained"/>
+            </Choice>
+            <Choice value="Playa sediment"/>
+            <Choice value="Coastal zone sediment">
+              <Choice value="Coastal zone sediment, mostly coarse-grained"/>
+              <Choice value="Coastal zone sediment, mostly fine-grained"/>
+            </Choice>
+            <Choice value="Marine sediment">
+              <Choice value="Marine sediment, mostly coarse-grained"/>
+              <Choice value="Marine sediment, mostly fine-grained"/>
+            </Choice>
+            <Choice value="Mass movement sediment">
+              <Choice value="Colluvium and other widespread mass-movement sediment"/>
+              <Choice value="Debris flows, landslides, and other localized mass-movement sediment"/>
+            </Choice>
+          </Choice>
+          <Choice value="Residual material"/>
+          <Choice value="Carbonate sediment"/>
+          <Choice value="Peat and muck"/>
+        </Choice>
+        <Choice value="Sedimentary rock">
+          <Choice value="Clastic sedimentary rock">
+            <Choice value="Conglomerate"/>
+            <Choice value="Sandstone"/>
+            <Choice value="Mostly sandstone"/>
+            <Choice value="Sandstone and mudstone"/>
+            <Choice value="Mudstone"/>
+            <Choice value="Mostly mudstone"/>
+          </Choice>
+          <Choice value="Carbonate rock">
+            <Choice value="Limestone"/>
+            <Choice value="Dolomite"/>
+          </Choice>
+          <Choice value="Mostly carbonate rock"/>
+          <Choice value="Chert"/>
+          <Choice value="Evaporitic rock"/>
+          <Choice value="Iron-rich sedimentary rock"/>
+          <Choice value="Coal and lignite"/>
+        </Choice>
+      </Choice>
+      <Choice value="Sedimentary and extrusive igneous material"/>
+      <Choice value="Igneous rock">
+        <Choice value="Extrusive igneous material">
+          <Choice value="Volcaniclastic (fragmental) material">
+            <Choice value="Pyroclastic flows">
+              <Choice value="Felsic-composition pyroclastic flows"/>
+              <Choice value="Intermediate-composition pyroclastic flows"/>
+              <Choice value="Mafic-composition pyroclastic flows"/>
+            </Choice>
+            <Choice value="Air-fall tephra">
+              <Choice value="Felsic-composition air-fall tephra"/>
+              <Choice value="Intermediate-composition air-fall tephra"/>
+              <Choice value="Mafic-composition air-fall tephra"/>
+            </Choice>
+          </Choice>
+          <Choice value="Lava flows">
+            <Choice value="Felsic-composition lava flows"/>
+            <Choice value="Intermediate-composition lava flows"/>
+            <Choice value="Mafic-composition lava flows"/>
+          </Choice>
+          <Choice value="Volcanic mass flow"/>
+        </Choice>
+        <Choice value="Intrusive igneous rock">
+          <Choice value="Coarse-grained intrusive igneous rock">
+            <Choice value="Coarse-grained, felsic-composition intrusive igneous rock"/>
+            <Choice value="Coarse-grained, intermediate-composition intrusive igneous rock"/>
+            <Choice value="Coarse-grained, mafic-composition intrusive igneous rock"/>
+            <Choice value="Ultramafic intrusive igneous rock"/>
+          </Choice>
+          <Choice value="Fine-grained intrusive igneous rock">
+            <Choice value="Fine-grained, felsic-composition intrusive igneous rock"/>
+            <Choice value="Fine-grained, intermediate-composition intrusive igneous rock"/>
+            <Choice value="Fine-grained, mafic-composition intrusive igneous rock"/>
+          </Choice>
+          <Choice value="Exotic-composition intrusive igneous rock"/>
+        </Choice>
+      </Choice>
+      <Choice value="Igneous and metamorphic rock"/>
+      <Choice value="Metamorphic rock">
+        <Choice value="Regional metamorphic rock, of unspecified origin">
+          <Choice value="Lower-grade metamorphic rock, of unspecified origin"/>
+          <Choice value="Medium and high-grade regional metamorphic rock, of unspecified origin"/>
+          <Choice value="Contact-metamorphic rock"/>
+          <Choice value="Deformation-related metamorphic rock"/>
+        </Choice>
+        <Choice value="Metasedimentary rock">
+          <Choice value="Slate and phyllite, of sedimentary-rock origin"/>
+          <Choice value="Schist and gneiss, of sedimentary-rock origin"/>
+          <Choice value="Meta-carbonate rock"/>
+          <Choice value="Quartzite"/>
+        </Choice>
+        <Choice value="Metaigneous rock">
+          <Choice value="Meta-ultramafic rock"/>
+          <Choice value="Meta-mafic rock"/>
+          <Choice value="Meta-felsic and intermediate rock"/>
+          <Choice value="Meta-volcaniclastic rock"/>
+        </Choice>
+      </Choice>
+      <Choice value="Other materials">
+        <Choice value="Rock and sediment"/>
+        <Choice value="Rock"/>
+        <Choice value='"Made" or human-engineered land'/>
+        <Choice value="Water or ice"/>
+        <Choice value="Unmapped area"/>
+      </Choice>
+  </Taxonomy>
+  <Header value="Flags" size="6"/>
+  <Choices name="flags" toName="text" choice="multiple" showInline="true">
+      <Choice value="not a unit description"/>
+      <Choice value="fields swapped"/>
+      <Choice value="OCR garbage"/>
+      <Choice value="several units in one text"/>
+      <Choice value="needs a second look"/>
+  </Choices>
+  <TextArea name="note" toName="text" rows="2" maxSubmissions="1" placeholder="Note"/>
+</View>
