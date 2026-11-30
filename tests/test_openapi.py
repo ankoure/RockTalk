@@ -22,7 +22,7 @@ from api.search import DESCRIPTION_SOURCES
 
 ROOT = Path(__file__).resolve().parent.parent
 SPEC = json.loads((ROOT / "docs" / "openapi.json").read_text())
-PUBLIC = {"/api/healthz", "/api/readyz"}
+PUBLIC = {"/api/healthz", "/api/readyz", "/api/release"}
 
 
 def _operations():
@@ -91,8 +91,9 @@ def test_data_responses_name_their_release():
 
 
 def test_release_endpoint():
+    """Public: the map finds its tiles here before anyone signs in."""
     op = SPEC["paths"]["/api/release"]["get"]
-    assert op["security"] == [{"HTTPBearer": []}, {"APIKeyHeader": []}]
+    assert "security" not in op
     props = SPEC["components"]["schemas"]["DataRelease"]["properties"]
     assert {"id", "snapshot_at", "current_since", "datasets", "map_units", "features",
             "tiles_url"} <= set(props)

@@ -8,11 +8,12 @@ data, downloads the GIS files, and reads every map's units and their
 descriptions. An API then answers "what do the maps say about this area?"
 for any bounding box, with each source reported in its own vocabulary.
 
-The site is live at **https://rocktalk.gtfscast.com**: create a free account
-there to explore the map (draw a box, see the report; click a polygon; search
-unit descriptions). The API is at **https://rocktalk.gtfscast.com/api**; its
-`/api/docs` pages are open, and data endpoints need a login token
-(`rocktalk/login.py`) or an API key.
+The site is live at **https://rocktalk.gtfscast.com**: anyone can explore the
+map and click a polygon for its unit; a free account adds a box's report,
+saved reports to download, and search across unit descriptions. The API is at
+**https://rocktalk.gtfscast.com/api**; its `/api/docs` pages and `/api/release`
+are open, and data endpoints need a login token (`rocktalk/login.py`) or an
+API key.
 
 ## Support RockTalk
 
@@ -86,7 +87,7 @@ rocktalk/                 pipeline scripts (see the table above)
   curated_links/          hand-researched links, one CSV per publisher
   migrations/             numbered SQL migrations for existing databases
   schema.sql              full schema for a fresh database
-web/                      the signed-in web app: login and the map (web/README.md)
+web/                      the web app: the public map, and login for reports and search (web/README.md)
 tests/                    pytest suite; fixtures/ holds saved pages and sample tables
 docs/                     design plan, runbook, deployment, per-source notes
 Dockerfile, compose.yaml  API image and its Caddy front end
