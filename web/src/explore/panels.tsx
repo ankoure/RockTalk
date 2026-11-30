@@ -32,7 +32,8 @@ export function IdlePanel({ tiles, note, signedIn = true, prompt }: {
     {prompt}
     <div className="meta spaced">
       Each map is drawn from a zoom set by its scale (1:24,000 quads from zoom 10); below that its
-      outline shows where it is.
+      outline shows where it is. Where maps overlap, turn one off under Maps, at the top right, to
+      see the one beneath.
     </div>
     {info?.features != null && (
       <div className="meta spaced">

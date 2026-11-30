@@ -19,6 +19,25 @@ export function useStoredState<T extends string>(key: string, initial: T,
   return [value, set];
 }
 
+/** A set of strings kept in sessionStorage under `key`: for as long as the
+ *  tab is open, through a sign-in's round trip, and no longer. */
+export function useSessionSet(key: string): [ReadonlySet<string>, (next: ReadonlySet<string>) => void] {
+  const [value, setValue] = useState<ReadonlySet<string>>(() => {
+    try {
+      const saved = JSON.parse(window.sessionStorage.getItem(key) ?? '[]');
+      if (Array.isArray(saved)) return new Set(saved.filter((v) => typeof v === 'string'));
+    } catch {
+      // storage refused, or not ours
+    }
+    return new Set();
+  });
+  const set = useCallback((next: ReadonlySet<string>) => {
+    setValue(next);
+    try { window.sessionStorage.setItem(key, JSON.stringify([...next])); } catch { /* not kept */ }
+  }, [key]);
+  return [value, set];
+}
+
 export function useMediaQuery(query: string): boolean {
   return useSyncExternalStore(
     (onChange) => {

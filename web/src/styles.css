@@ -71,6 +71,37 @@ label.opt { font-size: 12px; margin-left: 4px; }
 .legend .row { display: flex; align-items: center; gap: 6px; margin: 1px 0; }
 .legend .sw { width: 14px; height: 10px; border: 1px solid rgba(0,0,0,.25); flex: none; }
 
+/* The Maps control (MapsControl.tsx), under the basemap picker. */
+.maps-ctrl { font-size: 12px; max-width: min(320px, calc(100vw - 80px)); background: #fff; border-radius: 4px;
+             box-shadow: 0 0 0 2px rgba(0,0,0,.1); }
+.maps-ctrl summary { cursor: pointer; padding: 5px 8px; font-weight: 600; white-space: nowrap; }
+.maps-ctrl .maps-hidden { font-weight: 400; color: #b35c00; }
+.maps-ctrl .maps-body { padding: 0 8px 8px; width: min(300px, calc(100vw - 96px)); }
+.maps-ctrl .maps-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.maps-ctrl .maps-head .meta { margin: 0; }
+.maps-ctrl .maps-bulk { margin-left: auto; display: flex; gap: 8px; white-space: nowrap; }
+.maps-ctrl .link-button { background: none; border: 0; padding: 0; margin: 0; color: #0b5cad; cursor: pointer;
+                          font: inherit; text-decoration: underline; }
+.maps-ctrl .link-button:disabled { color: #999; cursor: default; text-decoration: none; }
+.maps-ctrl .maps-filter { width: 100%; box-sizing: border-box; margin: 6px 0 2px; padding: 4px 6px; font: inherit; }
+.maps-ctrl .maps-list { list-style: none; margin: 4px 0 0; padding: 0 2px 0 0; max-height: min(50vh, 420px);
+                        overflow: auto; }
+.maps-ctrl .maps-row { display: flex; align-items: center; gap: 4px; padding: 3px 0; border-top: 1px solid #f1f1f1; }
+.maps-ctrl .maps-row:hover { background: #f1f6fd; }
+.maps-ctrl .maps-row label { display: flex; align-items: center; gap: 5px; flex: 1; min-width: 0; cursor: pointer; }
+.maps-ctrl .maps-row input { margin: 0; flex: none; }
+/* Two lines: many titles start alike ("Quaternary geologic map of the …"). */
+.maps-ctrl .maps-title { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+                         line-clamp: 2; line-height: 1.3; overflow-wrap: anywhere; }
+.maps-ctrl .chip { flex: none; margin: 0; }
+.maps-ctrl .off .maps-title { color: #888; text-decoration: line-through; }
+.maps-ctrl .maps-only { flex: none; margin: 0; padding: 0 5px; font-size: 11px; color: #555; background: #fff;
+                        border: 1px solid #ccc; border-radius: 3px; opacity: 0; }
+.maps-ctrl .maps-row:hover .maps-only, .maps-ctrl .maps-only:focus-visible { opacity: 1; }
+.maps-ctrl .maps-sub { margin: 6px 0 2px; color: #666; font-size: 11px; font-style: italic; }
+.maps-ctrl .maps-elsewhere { margin: 6px 0 0; }
+.maps-ctrl .meta { margin: 4px 0 0; }
+
 .panel-toggle { display: none; }
 .empty { color: #666; }
 .spaced { margin-top: 8px; }
@@ -238,4 +269,10 @@ a.button:hover { border-color: #1d232a; }
   .maplibregl-popup-close-button { font-size: 22px; width: 36px; height: 36px; }
   .pop summary { padding: 4px 32px 4px 0; }
   .pop button.zoom-ds { min-height: 36px; padding: 4px 10px; font-size: 13px; }
+  .maps-ctrl summary { padding: 9px 10px; font-size: 14px; }
+  .maps-ctrl .maps-row { min-height: 40px; }
+  .maps-ctrl .maps-row input { width: 18px; height: 18px; }
+  .maps-ctrl .maps-only { opacity: 1; min-height: 32px; padding: 0 8px; font-size: 13px; }
+  .maps-ctrl .maps-filter { font-size: 16px; }
+  .maps-ctrl .maps-bulk .link-button { min-height: 32px; }
 }
