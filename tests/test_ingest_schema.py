@@ -497,6 +497,8 @@ def test_fallback_picks_one_hinted_polygon_layer(tmp_path):
     ("hydro_polygons", True), ("sec_grid_clip", True), ("kavik_Q_units", False),
     ("Hydrostratigraphic_Units", False), ("hydrogeology_poly", False),
     ("rdf2024-19-border-webmercator", True), ("Pringle_Map_Border_1", True),
+    # Michigan GS Colon quad map package: a world MGRS grid, 40,935 cells
+    ("Colon_MGRSREgion", True), ("Colon_Litho", False),
     # cultural / hydrographic / boundary layers with no geology hint
     ("lake_openwpy3", True), ("counties", True), ("cnty_outln", True),
     ("Local_Roads", True), ("State_lines", True), ("chis_bdry_counpy2", True),
@@ -522,7 +524,7 @@ def test_reference_names(name, expected):
     ("sgnt_pg", 3), ("Luna Surface Geology", 3), ("sgknrpg_PAL", 3), ("sgpgcd_PAL", 3),
     ("ocknpg_PAL", 0),
     ("Bedrock Geology", 2), ("bedrock_polygons_chis", 2), ("bgpg_PAL", 2),
-    ("GeologicUnits", 2), ("MapUnitArea", 2), ("ftmogeo", 2),
+    ("GeologicUnits", 2), ("MapUnitArea", 2), ("ftmogeo", 2), ("Colon_Litho", 2),
     ("Pgr_polygon", 1), ("Qal_PAL", 1),
     # Vermont GS: the unit polygons are a layer named 'contacts'
     ("contacts", 2), ("contacts_PAL", 2), ("aquifer_shallow_unconfine", 2),
@@ -536,6 +538,13 @@ def test_reference_names(name, expected):
 ])
 def test_name_hint(name, hint):
     assert ds.name_hint(name) == hint
+
+
+def test_vt_family_prefers_map_unit_over_a_sparse_unit_column():
+    # Michigan GS Duck Lake quad: SurficialUnits carries UNIT, UNIT_1, MAP_UNIT.
+    fam = ds.FAMILY_BY_NAME["vt_surficial"]
+    assert fam.unit_column_in(["UNIT", "UNIT_1", "MAP_UNIT", "muname"]) == "MAP_UNIT"
+    assert fam.unit_column_in(["UNIT", "MAJOR_UNIT"]) == "UNIT"
 
 
 def _layer(name, geom="MultiPolygon", n=10, path=Path("x")):
