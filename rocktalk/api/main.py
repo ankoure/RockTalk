@@ -34,6 +34,9 @@ GET /tiles/<release>/features.pmtiles, /tiles/features.pmtiles (Range
     serves /tiles/* from the bucket and never asks the API; these routes
     answer the same paths, from a local archive or the bucket, for
     development (rocktalk/api/tiles.py). No credentials. Not in the OpenAPI spec.
+GET /tiles/<release>/{datasets,vocab}.json, /tiles/<release>/units/<dataset>.json
+    (and the same without <release>) -> the static files beside the archive
+    (docs/tile_schema.md), likewise public, likewise for development.
 POST /session/tiles -> sets the signed cookies CloudFront wants on /tiles/*
     when the tiles need a login (rocktalk/api/tile_cookies.py, #184); 204 when
     they don't, which is the default: the tiles are public.
@@ -97,6 +100,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
@@ -140,7 +144,8 @@ from rocktalk.api.report_store import ReportStore
 from rocktalk.api.reports import ReportQueue, S3Results, make_router, s3_client
 from rocktalk.api.releases import (
     BY_ID_SQL, CURRENT_SQL, LIVE, RELEASE_TTL_S, SEARCH_PATH_SQL, TABLE_EXISTS_SQL,
-    CurrentRelease, Release, ReleaseMissing, check_release_id, release_from_row, tiles_key_for,
+    STATIC_FILES, UNITS_DIR, CurrentRelease, Release, ReleaseMissing, check_release_id,
+    release_from_row, tiles_key_for,
 )
 from rocktalk.api.bbox_report import (
     ReportError, build_report, check_area, db_groups, db_units, parse_attrs, validate_bbox,
@@ -156,8 +161,8 @@ from rocktalk.api.unit_groups import (
 )
 from rocktalk.api.tile_cookies import set_cookies, signer_from_env
 from rocktalk.api.tiles import (
-    DEFAULT_TILES_KEY, RangeNotSatisfiable, Tilesets, TilesNotFound, parse_range, response_headers,
-    tilesets_from_env,
+    CACHE_CONTROL, DEFAULT_TILES_KEY, MAX_RANGE_BYTES, RangeNotSatisfiable, Tilesets,
+    TilesNotFound, parse_range, response_headers, tilesets_from_env,
 )
 from rocktalk.duckdb_s3 import configure_s3
 
@@ -498,6 +503,8 @@ app.state.report_queue = None
 # The tiles are public, as CloudFront serves them (#183).
 PUBLIC_PATHS = {f"{API_PREFIX}/healthz", "/healthz", f"{API_PREFIX}/readyz", "/readyz",
                 "/tiles/features.pmtiles", "/tiles/{release_id}/features.pmtiles",
+                "/tiles/units/{dataset_id}.json", "/tiles/{name}.json",
+                "/tiles/{release_id}/units/{dataset_id}.json", "/tiles/{release_id}/{name}.json",
                 *OLD_DOCS_PATHS}
 api = APIRouter(
     dependencies=[Security(require_principal)],
@@ -588,8 +595,9 @@ def features_at(
     rel: Release = Depends(current_release),
 ):
     """Each dataset's features that hold the point, with their source
-    attributes and the map unit they belong to. This is what clicking the
-    map shows; the tiles carry no attributes."""
+    attributes and the map unit they belong to. The tiles carry each unit's
+    keyword fields (and its description, where the source's terms allow),
+    but not the source attributes: this gives those."""
     for d in dataset_id:
         try:
             uuid.UUID(d)
@@ -933,6 +941,64 @@ def release_tiles(release_id: str, range_header: str | None = Header(None, alias
     except ValueError:
         raise HTTPException(404, "no such data release") from None
     return _tiles_response(release_id, range_header)
+
+
+# The static files beside an archive (docs/tile_schema.md): the same, for
+# development. The units route comes first: "/tiles/units/x.json" would
+# otherwise read as release "units".
+_DATASET_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+
+@app.get("/tiles/units/{dataset_id}.json", include_in_schema=False)
+def map_units_file(dataset_id: str):
+    return _static_response(None, _units_name(dataset_id))
+
+
+@app.get("/tiles/{name}.json", include_in_schema=False)
+def map_static_file(name: str):
+    return _static_response(None, _static_name(name))
+
+
+@app.get("/tiles/{release_id}/units/{dataset_id}.json", include_in_schema=False)
+def release_units_file(release_id: str, dataset_id: str):
+    return _static_response(_release_id(release_id), _units_name(dataset_id))
+
+
+@app.get("/tiles/{release_id}/{name}.json", include_in_schema=False)
+def release_static_file(release_id: str, name: str):
+    return _static_response(_release_id(release_id), _static_name(name))
+
+
+def _release_id(release_id: str) -> str:
+    try:
+        return check_release_id(release_id)
+    except ValueError:
+        raise HTTPException(404, "no such data release") from None
+
+
+def _units_name(dataset_id: str) -> str:
+    if not _DATASET_ID.fullmatch(dataset_id):
+        raise HTTPException(404, "no such dataset")
+    return f"{UNITS_DIR}/{dataset_id}.json"
+
+
+def _static_name(name: str) -> str:
+    if f"{name}.json" not in STATIC_FILES:
+        raise HTTPException(404, "no such file beside the map tiles")
+    return f"{name}.json"
+
+
+def _static_response(release_id: str | None, name: str) -> Response:
+    try:
+        chunk = tilesets.static_file(tiles_key_for(release_id) if release_id else None,
+                                     name).read(0, MAX_RANGE_BYTES - 1)
+    except (TilesNotFound, RangeNotSatisfiable):
+        raise HTTPException(404, f"no {name} beside these map tiles (built before it, or "
+                                 "not built)") from None
+    headers = {"Cache-Control": CACHE_CONTROL} | ({"ETag": chunk.etag} if chunk.etag else {})
+    if chunk.data[:2] == b"\x1f\x8b":   # uploaded gzipped (build_tiles.upload_files)
+        headers["Content-Encoding"] = "gzip"
+    return Response(chunk.data, media_type="application/json", headers=headers)
 
 
 def _tiles_response(release_id: str | None, range_header: str | None) -> Response:
