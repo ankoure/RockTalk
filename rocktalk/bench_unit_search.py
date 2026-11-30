@@ -1,10 +1,17 @@
 """Time GET /units's query on the live corpus (#11 acceptance: p95 < 500 ms).
 
-Runs a fixed set of searches through ``api.search.build_units_sql`` with
-EXPLAIN ANALYZE, so the times are Postgres's own planning + execution,
-without the network or the API process. Each search runs ``--runs`` times;
-the first is often slower while the pages it needs are read into cache.
-Everything runs in a read-only transaction.
+Runs a fixed set of searches the way GET /units does (``build_tsquery_sql``,
+then ``build_units_sql``) with EXPLAIN ANALYZE, so the times are Postgres's
+own planning + execution of the search, without the network or the API
+process. Each search runs ``--runs`` times; the first is often slower while
+the pages it needs are read into cache. Everything runs in a read-only
+transaction.
+
+``read`` is the pages the fastest run found outside Postgres's shared
+buffers, and ``io`` the time it waited for them, summed over parallel
+workers (with track_io_timing on, as it is on Crunchy Bridge). On a small plan most of a broad search's time
+is that wait (#201), so a run on a machine whose memory holds the whole
+table says little about the live one: compare pages read instead.
 
     uv run python rocktalk/bench_unit_search.py
     uv run python rocktalk/bench_unit_search.py --runs 5 --max-p95-ms 500
@@ -30,7 +37,7 @@ import sys
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
-from api.search import UnitSearch, build_units_sql
+from api.search import UnitSearch, build_tsquery_sql, build_units_sql
 from api.unit_groups import group_tables
 
 # USGS I-1420 (NK-14), the Platte River 4° x 6° quadrangle.
@@ -70,21 +77,29 @@ def main(argv: list[str] | None = None) -> int:
     times: list[float] = []
     with engine.connect() as conn:
         conn.execute(text("SET TRANSACTION READ ONLY"))
-        groups = group_tables(conn).groups
+        tables = group_tables(conn)
+        groups = tables.groups
         print(f"unit groups: {'yes' if groups else 'none'}"
-              + (f", collapsed: {'no' if args.no_collapse else 'yes'}" if groups else "") + "\n")
+              + (f", collapsed: {'no' if args.no_collapse else 'yes'}" if groups else "")
+              + f"; no_description (migration 031): {'yes' if tables.no_description else 'no'}\n")
         for search in SEARCHES:
-            sql, params = build_units_sql(UnitSearch(**search, collapse=not args.no_collapse),
-                                          groups=groups)
+            s = UnitSearch(**search, collapse=not args.no_collapse)
+            tsq_sql, tsq_params = build_tsquery_sql(s)
+            tsquery = conn.execute(text(tsq_sql), tsq_params).one().tsquery
+            sql, params = build_units_sql(s, tsquery, groups=groups,
+                                          no_description=tables.no_description)
             runs = []
             for _ in range(args.runs):
-                plan = conn.execute(text("EXPLAIN (ANALYZE, FORMAT JSON) " + sql),
+                plan = conn.execute(text("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + sql),
                                     params).scalar()[0]
-                runs.append(plan["Planning Time"] + plan["Execution Time"])
-            rows = plan["Plan"]["Actual Rows"]
-            times += runs
-            print(f"{json.dumps(search):58s} {rows:4d} rows  "
-                  f"min {min(runs):7.1f}  max {max(runs):7.1f} ms")
+                runs.append((plan["Planning Time"] + plan["Execution Time"], plan["Plan"]))
+            best = min(runs, key=lambda r: r[0])[1]
+            ms = [t for t, _ in runs]
+            times += ms
+            print(f"{json.dumps(search):58s} {best['Actual Rows']:4d} rows  "
+                  f"min {min(ms):7.1f}  max {max(ms):7.1f} ms  "
+                  f"read {best.get('Shared Read Blocks', 0):6d}  "
+                  f"io {best.get('I/O Read Time', 0):6.0f} ms")
     p50, p95 = percentile(times, 50), percentile(times, 95)
     print(f"\n{len(times)} runs: p50 {p50:.1f} ms, p95 {p95:.1f} ms, max {max(times):.1f} ms")
     if p95 > args.max_p95_ms:

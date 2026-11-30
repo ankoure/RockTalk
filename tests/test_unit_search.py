@@ -14,8 +14,8 @@ import pytest
 from api.search import (
     EARTH_RADIUS_KM, HEADLINE_OPTIONS, HL_START, HL_STOP, SYNONYM_GROUP_SQL,
     SYNONYM_GROUPS, SYNONYM_TOKEN_SQL, FeatureCode, UnitFeatures, UnitSearch,
-    _synonym_rule_sql, bbox_area_km2, build_features_sql, build_snippets_sql, build_units_sql,
-    code_units,
+    _synonym_rule_sql, bbox_area_km2, build_features_sql, build_snippets_sql, build_tsquery_sql,
+    build_units_sql, code_units,
     group_code_units, units_of_code,
     group_feature_codes, json_path, locate_unit_features, match_feature_codes,
     parse_bbox, snippet_html,
@@ -77,10 +77,38 @@ def _norm(sql):
     return re.sub(r"\s+", " ", sql)
 
 
-def test_units_sql_minimal():
-    sql, params = build_units_sql(UnitSearch(q="loess"))
+TSQ = "'loess' | 'loessial' | 'loessal'"  # a tsquery as build_tsquery_sql gives it
+
+
+def test_tsquery_sql():
+    """The search's tsquery is resolved first, so the search can bind it as
+    a value the planner estimates from (#201)."""
+    sql, params = build_tsquery_sql(UnitSearch(q="loess"))
     s = _norm(sql)
-    assert "websearch_to_tsquery('english', :q)" in s
+    # Synonyms on by default: member -> group token, then token -> group.
+    assert ("ts_rewrite(ts_rewrite(websearch_to_tsquery('english', :q), :syn_token),"
+            " :syn_group))::text AS tsquery") in s
+    assert params == {"q": "loess", "syn_token": SYNONYM_TOKEN_SQL,
+                      "syn_group": SYNONYM_GROUP_SQL}
+    # A prepared statement keeps its custom plans, for the rest of the
+    # transaction only.
+    assert "set_config('plan_cache_mode', 'force_custom_plan', true)" in s
+    assert set(re.findall(r"(?<!:):(\w+)", sql)) <= set(params)
+
+
+def test_tsquery_sql_without_synonyms():
+    sql, params = build_tsquery_sql(UnitSearch(q="loess", synonyms=False))
+    assert "ts_rewrite" not in sql and params == {"q": "loess"}
+    assert "(websearch_to_tsquery('english', :q))::text AS tsquery" in _norm(sql)
+
+
+def test_units_sql_minimal():
+    sql, params = build_units_sql(UnitSearch(q="loess"), TSQ)
+    s = _norm(sql)
+    # The tsquery is a bound value, inlined where it's used rather than
+    # computed once in a CTE the planner can't see into.
+    assert "WITH tq AS NOT MATERIALIZED (SELECT CAST(:tsq AS tsquery) AS q)" in s
+    assert "websearch_to_tsquery" not in s and "ts_rewrite" not in s
     assert "mu.description_tsv @@ tq.q" in s
     # Best row only, in map_unit_best's order: described first, then source
     # rank (migration 018), so an undescribed GRI <park>unit row doesn't hide
@@ -90,24 +118,32 @@ def test_units_sql_minimal():
             " map_unit_source_rank(b.description_source))"
             " < (coalesce(octet_length(mu.description), 0) = 0,"
             " map_unit_source_rank(mu.description_source))") in s
+    assert "no_description" not in s
     assert "bbox_minx" not in s and "% :q" not in s
-    # Synonyms on by default: member -> group token, then token -> group.
-    assert ("ts_rewrite(ts_rewrite(websearch_to_tsquery('english', :q), :syn_token),"
-            " :syn_group)") in s
-    assert params == {"q": "loess", "limit": 50, "offset": 0, "hl_opts": HEADLINE_OPTIONS,
-                      "syn_token": SYNONYM_TOKEN_SQL, "syn_group": SYNONYM_GROUP_SQL}
+    assert params == {"tsq": TSQ, "limit": 50, "offset": 0, "hl_opts": HEADLINE_OPTIONS}
     # Every bind in the SQL has a value.
     assert set(re.findall(r"(?<!:):(\w+)", sql)) <= set(params)
 
 
-def test_units_sql_without_synonyms():
-    sql, params = build_units_sql(UnitSearch(q="loess", synonyms=False))
-    assert "ts_rewrite" not in sql and "syn_token" not in params
-    assert "WITH tq AS (SELECT websearch_to_tsquery('english', :q) AS q)" in _norm(sql)
+def test_units_sql_reads_no_description_where_it_exists():
+    """Migration 031 (#201): the better-row check compares the stored key,
+    which idx_map_unit_best holds, rather than each sibling's text length."""
+    for groups, collapse in ((False, True), (True, True), (True, False)):
+        sql, params = build_units_sql(UnitSearch(q="loess", collapse=collapse), TSQ,
+                                      groups=groups, no_description=True)
+        s = _norm(sql)
+        assert ("NOT EXISTS ( SELECT 1 FROM map_unit b WHERE b.dataset_id = mu.dataset_id"
+                " AND b.unit_code_norm = mu.unit_code_norm"
+                " AND (b.no_description, map_unit_source_rank(b.description_source))"
+                " < (mu.no_description, map_unit_source_rank(mu.description_source)))") in s
+        assert "octet_length(b.description)" not in s
+        # The hit's own `described` still reads its text, for the 50 returned.
+        assert "coalesce(octet_length(mu.description), 0) > 0" in s
+        assert set(re.findall(r"(?<!:):(\w+)", sql)) <= set(params)
 
 
 def test_units_sql_bbox_overlap():
-    sql, params = build_units_sql(UnitSearch(q="loess", bbox=(-104, 40, -98, 44)))
+    sql, params = build_units_sql(UnitSearch(q="loess", bbox=(-104, 40, -98, 44)), TSQ)
     s = _norm(sql)
     for clause in ("d.bbox_minx <= :maxx", "d.bbox_maxx >= :minx",
                    "d.bbox_miny <= :maxy", "d.bbox_maxy >= :miny"):
@@ -118,21 +154,22 @@ def test_units_sql_bbox_overlap():
 def test_units_sql_all_filters():
     sql, params = build_units_sql(UnitSearch(
         q="till", geomaterial="100%_sand", sources=["gems_dmu", "pdf_text"],
-        min_confidence=0.7, fuzzy=True, limit=10, offset=20))
+        min_confidence=0.7, fuzzy=True, limit=10, offset=20), "'till'")
     s = _norm(sql)
     assert "(mu.geomaterial ILIKE :geomaterial OR mu.geomaterial_std ILIKE :geomaterial)" in s
     assert params["geomaterial"] == r"%100\%\_sand%"
     assert "mu.description_source IN (:src0, :src1)" in s
     assert (params["src0"], params["src1"]) == ("gems_dmu", "pdf_text")
     assert ":min_confidence" in s and "extraction_confidence IS NULL" in s
+    # Fuzzy matches the name against the words as typed.
     assert "(mu.description_tsv @@ tq.q OR mu.name % :q)" in s
-    assert "similarity(mu.name, :q)" in s
+    assert "similarity(mu.name, :q)" in s and params["q"] == "till"
     assert (params["limit"], params["offset"]) == (10, 20)
     assert set(re.findall(r"(?<!:):(\w+)", sql)) <= set(params)
 
 
 def test_units_sql_headline_only_on_limited_rows():
-    sql, _ = build_units_sql(UnitSearch(q="lahar"))
+    sql, _ = build_units_sql(UnitSearch(q="lahar"), "'lahar'")
     hits = sql.index("hits AS (")
     limit = sql.index("LIMIT :limit")
     headline = sql.index("ts_headline")
@@ -141,12 +178,13 @@ def test_units_sql_headline_only_on_limited_rows():
 
 def test_units_sql_without_groups_reads_no_group_table():
     """Data from before unit groups (#222): the query is as it was."""
-    sql, _ = build_units_sql(UnitSearch(q="loess"))
+    sql, _ = build_units_sql(UnitSearch(q="loess"), TSQ)
     assert "unit_group" not in sql and "NULL::integer AS group_id" in _norm(sql)
 
 
 def test_units_sql_collapses_groups():
-    sql, params = build_units_sql(UnitSearch(q="loess", bbox=(-108, 40, -106, 41)), groups=True)
+    sql, params = build_units_sql(UnitSearch(q="loess", bbox=(-108, 40, -106, 41)), TSQ,
+                                  groups=True)
     s = _norm(sql)
     assert ("LEFT JOIN unit_group_member gm ON gm.dataset_id = mu.dataset_id"
             " AND gm.unit_code_norm = mu.unit_code_norm") in s
@@ -163,7 +201,7 @@ def test_units_sql_collapses_groups():
 
 
 def test_units_sql_with_groups_but_not_collapsed():
-    sql, params = build_units_sql(UnitSearch(q="loess", collapse=False), groups=True)
+    sql, params = build_units_sql(UnitSearch(q="loess", collapse=False), TSQ, groups=True)
     s = _norm(sql)
     assert "DISTINCT ON" not in s and "gm.group_id AS group_id" in s
     assert "LEFT JOIN unit_group_member gm" in s
@@ -171,13 +209,11 @@ def test_units_sql_with_groups_but_not_collapsed():
 
 
 def test_snippets_sql_uses_the_same_query():
-    s1, p1 = build_units_sql(UnitSearch(q="loess", synonyms=False))
-    s2, p2 = build_snippets_sql(UnitSearch(q="loess", synonyms=False), ["b", "a", "b"])
-    assert "WITH tq AS (SELECT websearch_to_tsquery('english', :q) AS q)" in _norm(s2)
+    _, p1 = build_units_sql(UnitSearch(q="loess"), TSQ)
+    s2, p2 = build_snippets_sql(TSQ, ["b", "a", "b"])
+    assert "WITH tq AS NOT MATERIALIZED (SELECT CAST(:tsq AS tsquery) AS q)" in _norm(s2)
     assert p2["ids"] == ["a", "b"] and p2["hl_opts"] == p1["hl_opts"]
-    assert "syn_token" not in p2
-    _, p3 = build_snippets_sql(UnitSearch(q="loess"), ["a"])
-    assert p3["syn_group"] == SYNONYM_GROUP_SQL
+    assert p2["tsq"] == p1["tsq"] == TSQ
     assert set(re.findall(r"(?<!:):(\w+)", s2)) <= set(p2)
 
 

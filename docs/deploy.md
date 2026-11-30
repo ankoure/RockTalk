@@ -1307,10 +1307,13 @@ one yet, because the web app has no job flow to send big boxes to (#191).
 `/units`'s query on its own, in Postgres, is what #11's acceptance (p95 under
 500 ms on the full corpus) is about. `uv run python
 rocktalk/bench_unit_search.py` times it on a fixed set of searches with
-EXPLAIN ANALYZE and exits 1 above that. On 2026-11-19, with 28k units in
-1,169 ingested datasets and another heavy query running, p95 was 264 ms and
-the slowest search (`sand`, 6,000 matches) 381 ms. Broad terms grow with the
-corpus, so re-run it after big loads.
+EXPLAIN ANALYZE and exits 1 above that. It also prints the pages each search
+read from outside shared buffers, and how long it waited for them. On
+2026-11-19, with 28k units in 1,169 ingested datasets and another heavy
+query running, p95 was 264 ms and the slowest search (`sand`, 6,000
+matches) 381 ms. Broad terms grow with the corpus, so re-run it after big
+loads. For what it found at 72k units, see [`/units` on broad
+terms](#units-on-broad-terms-2026-11-24-201).
 
 ### Interactive endpoints and memory, 2026-11-22 (#193)
 
@@ -1332,8 +1335,9 @@ parquet; "repeat" comes from DuckDB's cache.
 
 `/units` is slow in Postgres, not on the box: `bench_unit_search.py` the same
 day gave p50 790 ms and p95 3.4 s (`sand` 3.0 s, `sand or gravel` 3.3 s,
-`alluvium` 2.5 s), against 264 ms on 2026-11-19. Broad terms have outgrown
-#11's 500 ms target (#201), and no choice of host changes that.
+`alluvium` 2.5 s), against 264 ms on 2026-11-19. Broad terms had outgrown
+#11's 500 ms target, and no choice of host changes that. #201 fixed it in
+Postgres: see [`/units` on broad terms](#units-on-broad-terms-2026-11-24-201).
 
 CPU doesn't size the box: from 2026-11-19 to 11-21 it averaged 1%, and the
 CPU credit balance sat at its 576 maximum. A t4g.small has the same 2 vCPU,
@@ -1367,6 +1371,64 @@ dependency (a 1 GB venv). Since #186 it installs only `pyproject.toml`'s
 report worker's image is about 315 MB compressed, about half of it AWS's
 Lambda base image, which Lambda caches. The rest is the `worker` group (154 MB on disk) and DuckDB's
 extensions (197 MB).
+
+### `/units` on broad terms, 2026-11-24 (#201)
+
+The database's plan has 27 MB of shared buffers for a 327 MB database, so a
+search that touches many pages reads most of them from disk. Pages read in
+physical order cost about 0.01 ms each, and random ones about 0.4 ms.
+`sand` matches 16,600 rows, and EXPLAIN (ANALYZE, BUFFERS) put 2.7 s of its
+3.0 s in reads:
+
+- **The planner couldn't see the query.** The tsquery came from
+  `ts_rewrite`, which is volatile, in a CTE, so the planner assumed 361
+  matches. It chose nested loops: one index probe per match into `dataset`,
+  `unit_group_member` and `map_unit`.
+- **The better-row check read the table.** To keep only the row
+  `map_unit_best` would pick, the search checks whether the same unit has a
+  better row. That needs each sibling's description length, so it read
+  3,800 pages at random: 2.0 s.
+- **Ranking read TOAST.** `ts_rank_cd` needs each match's tsvector, and a
+  long description's was stored out of line: 1.4 s.
+
+What changed:
+
+- `/units` resolves the tsquery first, in a statement of its own
+  (`search.build_tsquery_sql`), and binds the result as a value. The
+  planner then estimates the matches from `description_tsv`'s statistics
+  (16,765 for `sand`) and uses hash joins and parallel workers. The same
+  statement sets `plan_cache_mode = force_custom_plan` for the transaction,
+  because psycopg prepares a statement it has run five times and Postgres
+  may then plan it once for every value.
+- Migration 031 stores `no_description`, `map_unit_best`'s first sort key,
+  in `map_unit`, and indexes it with the source (`idx_map_unit_best`). The
+  check then reads only that index. It also keeps `description_tsv` in the
+  row (`STORAGE MAIN`). The API checks for the column, so it reads data
+  without it the old way.
+- `publish_release.py` vacuums and analyses a release's tables before
+  switching to it. A release then has its statistics, and the visibility map
+  that lets the check skip the table, from the start.
+
+`bench_unit_search.py` against the live database. Each search is the fastest
+of 3 runs; p50 and p95 are over all 69 runs:
+
+| | p50 | p95 | `sand` | `sand or gravel` | `sand` over the Platte |
+|---|---|---|---|---|---|
+| Before, 2026-11-22 | 790 ms | 3,393 ms | 3,033 ms | 3,327 ms | 457 ms |
+| Before, 2026-11-24 | 337 ms | 1,849 ms | 1,582 ms | 1,793 ms | 432 ms |
+| tsquery as a value, without 031 | 177 ms | 708 ms | 662 ms | 675 ms | 24 ms |
+
+The two "before" runs differ by a factor of two, most likely in how much of
+the table the OS cache held at the time.
+
+Migration 031 isn't on the live database yet. On a local copy of the live
+tables, with the same 27 MB of shared buffers, it cut `sand`'s random reads
+from about 6,000 (3,800 for the check, about 2,300 for TOAST) to about 120.
+Its remaining 8,300 pages are one bitmap heap scan, in physical order. The
+local machine's cache holds the whole table, so its times show only the
+CPU: `sand` took 162 ms before and 120 ms after. A comparison of 32
+searches returned the same rows, ranks, groups and snippets before and
+after, from the old code and the new.
 
 ### Report worker
 

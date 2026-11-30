@@ -339,6 +339,11 @@ CREATE TABLE map_unit (
     age_evidence TEXT,
     harmonized_at TIMESTAMP,
     geomaterial_llm_at TIMESTAMP,         -- last LLM answer (migration 015)
+    -- map_unit_best's first sort key, stored for idx_map_unit_best so that
+    -- GET /units's "is there a better row" check reads only the index
+    -- (migration 031, #201).
+    no_description BOOLEAN
+        GENERATED ALWAYS AS (coalesce(octet_length(description), 0) = 0) STORED,
     CONSTRAINT map_unit_age_order_check
         CHECK (age_min_ma IS NULL OR age_max_ma IS NULL OR age_min_ma <= age_max_ma)
 );
@@ -352,6 +357,12 @@ CREATE INDEX idx_map_unit_dataset ON map_unit(dataset_id);
 CREATE INDEX idx_map_unit_geomaterial_std ON map_unit(geomaterial_std);
 CREATE INDEX idx_map_unit_age ON map_unit(age_max_ma, age_min_ma);
 CREATE INDEX idx_map_unit_dataset_fold ON map_unit(dataset_id, unit_code_fold);
+CREATE INDEX idx_map_unit_best
+    ON map_unit (dataset_id, unit_code_norm, no_description, description_source);
+
+-- Ranking a search reads every match's tsvector: keep it in the row, not in
+-- TOAST, where each was a page read of its own (migration 031, #201).
+ALTER TABLE map_unit ALTER COLUMN description_tsv SET STORAGE MAIN;
 
 -- Description-source priority; lower is more trusted. Shared by
 -- map_unit_best and the GET /units search (#11).
@@ -988,6 +999,7 @@ COMMENT ON TABLE Dataset IS 'Catalog of ingestable geospatial datasets derived f
 COMMENT ON TABLE catalog_match IS 'Per-record match of a seed page to one entry of a shared catalog page';
 COMMENT ON VIEW dataset_file IS 'Dataset -> FileReference via seed page -> Link -> destination page -> page_filereference (or catalog_match for shared catalog pages)';
 COMMENT ON TABLE map_unit IS 'Map unit descriptions per dataset, one row per (unit, description source)';
+COMMENT ON COLUMN map_unit.no_description IS 'No description text: map_unit_best''s first sort key, stored for idx_map_unit_best (migration 031)';
 COMMENT ON VIEW map_unit_best IS 'Best map_unit row per (dataset, unit): described rows first, then by description_source priority';
 COMMENT ON TABLE feature_unit_codes IS 'Distinct unit codes per dataset feature parquet, normalised (issue #7)';
 COMMENT ON VIEW feature_unit_match IS 'Best map_unit_best match per feature unit code: a described match first, then exact, fold, component; then a borrowed description (#224)';
