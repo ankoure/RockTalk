@@ -93,15 +93,15 @@ def _tokens(name: str) -> str:
 _B, _E = r"(?:^|_|\d)", r"(?:_|\d|$)"
 
 # Reference layers shipped next to a geologic map that are never its map
-# units: PLS grids, well/borehole data (MN County Well Index, Quaternary
-# data index), cross sections, hyperlink hotspots, annotation and labels,
-# and the sheet's correlation chart, legend or explanation drawn in map
+# units: PLS and MGRS grids, well/borehole data (MN County Well Index,
+# Quaternary data index), cross sections, hyperlink hotspots, annotation and
+# labels, and the sheet's correlation chart, legend or explanation drawn in map
 # coordinates (OF 97-97's alq_corr.e00, "Correlation table for the units",
 # with the map's PTYPE codes on its boxes).
 # Matched against layer names and container (gdb, e00, ...) names.
 _REFERENCE = re.compile(
     rf"{_B}(?:"
-    r"plss?|sectpy\w*|twpshp\w*|town_?range|sections?|sec_?grid\w*"
+    r"plss?|sectpy\w*|twpshp\w*|town_?range|sections?|sec_?grid\w*|mgrs\w*"
     r"|cwi|qdi|wwpt"
     r"|xs(?=[_\d])|xsec\w*|xsln|x_sec|lixpy\w*|cross_?sections?"   # not 'Xs' (a unit symbol)
     r"|links?|anno\w*|labels?|index\w*|footprints?"
@@ -147,7 +147,7 @@ _SURFICIAL_HINT = re.compile(
     r"|(?:^|_)sg[a-z]{0,4}(?:pg|nt|py|_?poly)|(?:^|_)sg(?:_|$)"
 )
 _GEOLOGY_HINT = re.compile(
-    r"mapunit|geolog|geol|geo_?unit|glg|formation|bedrock|lithol|unit"
+    r"mapunit|geolog|geol|geo_?unit|glg|formation|bedrock|litho|unit"
     r"|aquifer|aqsys|hydrostrat|contact"
     r"|geo(?:_|$|p$|poly)"           # ftmogeo, omgeop, geo_poly; not George, geophys
     r"|(?:^|_)bg[a-z]{0,4}(?:pg|nt|py|_?poly)|(?:^|_)bg(?:_|$)"
@@ -297,9 +297,12 @@ _VT_POLY = re.compile(
 )
 # Unit-code columns of the Vermont releases, preferred first: MapUnit
 # before Label (Groton and Stowe carry both, with the same values), UNIT
-# before MAJOR_UNIT (Wallingford; UNIT is finer).
+# before MAJOR_UNIT (Wallingford; UNIT is finer). The layer name also
+# matches Michigan GS's Duck Lake quad package, whose SurficialUnits is a
+# soils overlay: MAP_UNIT holds the legend codes, UNIT is blank on 450 of
+# 508 polygons. No Vermont release has a MAP_UNIT column.
 _VT_UNIT_COLUMNS = ("Lithcode", "Lith", "SurfUnit", "UnitCode", "Unit_Code", "MapUnit",
-                    "UNIT", "Label", "VALUE_")
+                    "Map_Unit", "UNIT", "Label", "VALUE_")
 
 # Order matters: the first family whose signature matches wins.
 FAMILIES: tuple[Family, ...] = (
