@@ -18,13 +18,17 @@ export type FetchAt = (datasetId: string) => Promise<FeatureHere | null>;
 
 /** What a click opened: an outline (a map drawn from a deeper zoom), the
  *  units under the point from the tiles and their files (docs/tile_schema.md),
- *  the API's features where an archive has no files, or an error. */
+ *  the API's features where an archive has no files, or an error.
+ *  `signIn` is there when signed out: what only the API has (the source
+ *  attributes, a description kept behind the sign-in) offers it instead, and
+ *  an archive without files has nothing to show without it. */
 export type PopupContent =
   | { kind: 'loading' }
   | { kind: 'outlines'; items: OutlineProps[] }
   | { kind: 'tile'; items: TileItem[]; datasets: Record<string, DatasetEntry>; vocab: Vocab | null;
-      fetchAt: FetchAt }
+      fetchAt: FetchAt; signIn?: () => void }
   | { kind: 'features'; data: FeaturesAt }
+  | { kind: 'signin'; signIn: () => void }
   | { kind: 'error'; message: string };
 
 export interface OutlineProps {
@@ -151,11 +155,12 @@ type AtState =
 /** One map's unit from the tiles and its files, with the API asked only
  *  for what they don't carry: the source attributes, and a description the
  *  source's terms keep behind the sign-in. */
-function TileSection({ item, open, hit, datasets, vocab, fetchAt }: {
+function TileSection({ item, open, hit, datasets, vocab, fetchAt, signIn }: {
   item: TileItem; open: boolean; hit: boolean; datasets: Record<string, DatasetEntry>;
-  vocab: Vocab | null; fetchAt: FetchAt;
+  vocab: Vocab | null; fetchAt: FetchAt; signIn?: () => void;
 }) {
-  const [at, setAt] = useState<AtState>({ status: 'idle' });
+  // Signed out, nothing is asked of the API: it would only refuse.
+  const [at, setAt] = useState<AtState>({ status: signIn ? 'signin' : 'idle' });
   const load = () => {
     if (at.status !== 'idle') return;
     setAt({ status: 'loading' });
@@ -212,7 +217,10 @@ function TileSection({ item, open, hit, datasets, vocab, fetchAt }: {
       )}
       {desc && <div className="desc">{desc}</div>}
       {behindSignIn && !desc && (at.status === 'signin'
-        ? <div className="meta">This source’s terms keep its description behind the sign-in.</div>
+        ? <div className="meta">
+            This source’s terms keep its description behind the sign-in.
+            {signIn && <>{' '}<SignInLink signIn={signIn}>Sign in to read it</SignInLink>.</>}
+          </div>
         : <button type="button" className="link-button" onClick={load} disabled={at.status === 'loading'}>
             {at.status === 'loading' ? 'Loading the description…' : 'Show the description'}
           </button>)}
@@ -231,7 +239,11 @@ function TileSection({ item, open, hit, datasets, vocab, fetchAt }: {
       <details className="attrs-box" onToggle={(e) => { if (e.currentTarget.open) load(); }}>
         <summary>Source attributes</summary>
         {at.status === 'loading' && <div className="meta">Loading…</div>}
-        {at.status === 'signin' && <div className="meta">Sign in to see the source attributes.</div>}
+        {at.status === 'signin' && (
+          <div className="meta">
+            {signIn ? <SignInLink signIn={signIn}>Sign in</SignInLink> : 'Sign in'} to see the source attributes.
+          </div>
+        )}
         {at.status === 'error' && <div className="meta">Error: {at.message}</div>}
         {at.status === 'done' && (at.f
           ? <AttrsTable attrs={at.f.attrs} unitColumn={at.f.dataset.unit_column} />
@@ -239,6 +251,11 @@ function TileSection({ item, open, hit, datasets, vocab, fetchAt }: {
       </details>
     </details>
   );
+}
+
+/** Free accounts: a link-styled button, since it leaves the page. */
+function SignInLink({ signIn, children }: { signIn(): void; children: ReactNode }) {
+  return <button type="button" className="link-button" onClick={signIn}>{children}</button>;
 }
 
 export function PopupBody({ content, isHit, onZoomIn }: {
@@ -251,6 +268,13 @@ export function PopupBody({ content, isHit, onZoomIn }: {
       return <div className="meta">Loading…</div>;
     case 'error':
       return <div className="meta">Error: {content.message}</div>;
+    case 'signin':
+      return (
+        <div className="meta">
+          This map’s units come from the API here.{' '}
+          <SignInLink signIn={content.signIn}>Sign in to see them</SignInLink> (it’s free).
+        </div>
+      );
     case 'outlines':
       return <>{content.items.map((o) => (
         <details open key={o.dataset_id}>
@@ -269,7 +293,8 @@ export function PopupBody({ content, isHit, onZoomIn }: {
         {items.length > 1 && <div className="meta">{items.length} maps here</div>}
         {items.map((it, i) => (
           <TileSection key={it.datasetId} item={it} open={i === 0} hit={isHit(it.datasetId, it.unitCode)}
-                       datasets={content.datasets} vocab={content.vocab} fetchAt={content.fetchAt} />
+                       datasets={content.datasets} vocab={content.vocab} fetchAt={content.fetchAt}
+                       signIn={content.signIn} />
         ))}
       </>;
     }

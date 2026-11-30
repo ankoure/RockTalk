@@ -2,6 +2,8 @@
 // report, and unit search results. Every map is cited by title, authors,
 // publisher, date and source page wherever its data shows (#182).
 
+import type { ReactNode } from 'react';
+
 import type {
   Report, ReportDataset, ReportUnit, ReportUnitGroup, Unit, UnitSearchResults,
 } from '../api/types';
@@ -12,15 +14,22 @@ import type { TilesState } from './useGeologyMap';
 
 const UNITS_SHOWN = 12;
 
-export function IdlePanel({ tiles, note }: { tiles: TilesState; note?: string }) {
+/** Before anything is asked. Signed out, `prompt` says what an account adds. */
+export function IdlePanel({ tiles, note, signedIn = true, prompt }: {
+  tiles: TilesState; note?: string; signedIn?: boolean; prompt?: ReactNode;
+}) {
   const info = tiles.status === 'ready' ? tiles.info : null;
   return <>
     {tiles.status === 'error' && <div className="empty notice">{tiles.message}</div>}
     {note && <div className="empty notice">{note}</div>}
     <div className="empty">
-      Draw a bounding box to list the maps in it, search unit descriptions, or click a polygon for
-      its unit and attributes.
+      {signedIn
+        ? 'Draw a bounding box to list the maps in it, search unit descriptions, or click a polygon '
+          + 'for its unit and attributes.'
+        : 'Click a polygon for its unit: its name, age and lithology, and its description where '
+          + 'the source’s terms allow.'}
     </div>
+    {prompt}
     <div className="meta spaced">
       Each map is drawn from a zoom set by its scale (1:24,000 quads from zoom 10); below that its
       outline shows where it is.

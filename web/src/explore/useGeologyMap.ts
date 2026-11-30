@@ -16,6 +16,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { AuthError, apiFetch, apiUrl } from '../api/client';
 import type { BBox } from '../api/types';
 import type { Session } from '../auth/session';
+import { parseMapView } from './links';
 import { AuthedSource, TileCookies, releaseTilesPath, statusOf } from './tiles';
 import { BASEMAPS, BOX_LAYER, BOX_SRC, L, addGeologyLayers, keepOverlays } from './style';
 
@@ -100,6 +101,10 @@ export function useGeologyMap(container: RefObject<HTMLDivElement | null>, sessi
   const [styleVersion, setStyleVersion] = useState(0);
   const [tiles, setTiles] = useState<TilesState>({ status: 'loading' });
   const basemapRef = useRef(basemap);
+  // The view in the link the page opened with. Kept here because removing a
+  // map takes it out of the URL (as React's development mode does, making
+  // the map twice).
+  const startView = useRef(parseMapView(window.location.hash));
   const setBasemapRef = useRef(setBasemap);
   setBasemapRef.current = setBasemap;
 
@@ -109,8 +114,11 @@ export function useGeologyMap(container: RefObject<HTMLDivElement | null>, sessi
     const m = new MapLibreMap({
       container: container.current,
       style: BASEMAPS[basemapRef.current].style,
-      center: [-98, 39],
-      zoom: 3,
+      center: startView.current?.center ?? [-98, 39],
+      zoom: startView.current?.zoom ?? 3,
+      // The view in the URL (#map=zoom/lat/lon): kept through signing in
+      // (links.ts), and a link to a place can be shared.
+      hash: 'map',
     });
     const loaded = new Promise<void>((resolve) => m.once('load', () => resolve()));
     m.once('load', () => {
@@ -139,15 +147,20 @@ export function useGeologyMap(container: RefObject<HTMLDivElement | null>, sessi
     // where CloudFront wants them (#184), then the archive's header, then the
     // layers once the basemap has loaded. A release's archive never changes,
     // so the map keeps the one it started with until it's reloaded.
-    const cookies = new TileCookies(() => apiFetch(session, apiUrl('/api/session/tiles'),
-                                                   { method: 'POST' }));
+    // /api/release and the tiles are public. Signed out there are no cookies
+    // to be had, so none are asked for: tiles that want a sign-in (#184's
+    // switch, off) say so below.
+    const signedIn = session.getState().status === 'signedIn';
+    const cookies = new TileCookies(() => (signedIn
+      ? apiFetch(session, apiUrl('/api/session/tiles'), { method: 'POST' })
+      : Promise.resolve(new Response(null, { status: 204 }))));
     (async () => {
       let tilesUrl: string;
       try {
         tilesUrl = window.location.origin
           + await releaseTilesPath(() => apiFetch(session, apiUrl('/api/release')));
       } catch (err) {
-        if (cancelled || err instanceof AuthError) return; // signed out: the page goes away
+        if (cancelled) return;
         setTiles({ status: 'error',
                    message: `The map tiles could not be found: ${(err as Error).message ?? err}` });
         return;
@@ -158,8 +171,8 @@ export function useGeologyMap(container: RefObject<HTMLDivElement | null>, sessi
       try {
         await cookies.start();
       } catch (err) {
-        if (err instanceof AuthError) return; // signed out: the page goes away
-        console.warn('tile cookies:', err); // the tiles may not need them
+        // The tiles may not need them; a sign-in that ended is the page's to say.
+        if (!(err instanceof AuthError)) console.warn('tile cookies:', err);
       }
       try {
         await archive.getHeader();
@@ -167,7 +180,11 @@ export function useGeologyMap(container: RefObject<HTMLDivElement | null>, sessi
         if (cancelled) return;
         const status = statusOf(err);
         if (status === 401) {
-          session.expire('The map tiles refused your sign-in: it has expired or isn’t valid. Sign in again.');
+          // Explore stays, signed out: the header offers the sign-in.
+          if (signedIn) session.expire('The map tiles refused your sign-in: it has expired or isn’t valid.');
+          setTiles({ status: 'error', message: signedIn
+            ? 'The map tiles refused your sign-in: it has expired or isn’t valid. Sign in again to see them.'
+            : 'The map tiles need a sign-in here: sign in to see them.' });
           return;
         }
         // CloudFront answers 403 for an archive that isn't in the bucket: it
