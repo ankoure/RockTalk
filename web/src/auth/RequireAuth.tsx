@@ -3,8 +3,8 @@ import { Navigate, useLocation } from 'react-router';
 
 import { useSessionState } from './AuthProvider';
 
-/** Every page but the landing page needs a signed-in user (#181): send anyone
- *  else to sign in, and back here afterwards. */
+/** Reports and the account need a signed-in user (#181; the map doesn't):
+ *  send anyone else to sign in, and back here afterwards. */
 export function RequireAuth({ children }: { children: ReactNode }) {
   const { status } = useSessionState();
   const location = useLocation();

@@ -1,21 +1,29 @@
 // Explore: the geologic map. Draw a box for the maps in it, search unit
 // descriptions, click a polygon for its unit and attributes. A port of the
-// old /map page (rocktalk/api/static/map.html) onto the signed-in app.
+// old /map page (rocktalk/api/static/map.html) onto the app.
+//
+// Anyone can look: the tiles, and the static files a click reads, are
+// public. A box's report, unit search and what a click asks the API for
+// (source attributes, descriptions kept behind the sign-in, #182) need a free
+// account; signed out, each asks for one and comes back to the same thing
+// after (links.ts).
 //
 // A box's results can be saved as a report (#185), which runs in the
 // background and is kept under Reports. Links in: `?report=<id>` shows a done
-// report on the map, `?draw=1` starts drawing a box.
+// report on the map, `?draw=1` starts drawing a box, `?box=w,s,e,n` (with
+// `classification`) runs a box's report and `?q=` a search.
 
 import type { LngLat, MapGeoJSONFeature, MapMouseEvent } from 'maplibre-gl';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 
 import { ApiError, AuthError, apiJson, apiUrl } from '../api/client';
 import type {
   BBox, FeaturesAt, Report, ReportDataset, ReportJob, ReportUnit, ReportUnitGroup, UnitExtent,
   UnitSearchResults,
 } from '../api/types';
-import { useSession } from '../auth/AuthProvider';
+import { useSession, useSessionState } from '../auth/AuthProvider';
+import { SignInPrompt, useSignIn } from '../auth/SignIn';
 import { SMALL_SCREEN, TOUCH, useMediaQuery, useStoredState } from '../hooks';
 import { getReport, getResult } from '../reports/api';
 import { boxOf, whenText } from '../reports/format';
@@ -23,6 +31,7 @@ import { SaveReport } from '../reports/SaveReport';
 import { DESCRIPTION_SOURCES, MACHINE_SOURCES } from './bits';
 import { groupTargets, hitsOf, mergeHits, unitTargets } from './hits';
 import { startBoxDraw } from './draw';
+import { exploreLink, parseBox, parseMapView, viewHash, type ExploreAsk } from './links';
 import { minzoomFor } from './format';
 import { MapPopup, PopupBody, type FetchAt, type OutlineProps, type PopupContent } from './MapPopup';
 import { IdlePanel, ReportPanel, UnitsPanel } from './panels';
@@ -35,8 +44,22 @@ import { showBox, useGeologyMap, zoomTo, type MapHandlers } from './useGeologyMa
 /** The box and filter a report is for. */
 interface Asked { box: BBox; classification: string }
 
+/** What the panel asks an account for. */
+type SignInNeed = 'report' | 'search' | 'saved' | 'expired';
+
+const SIGN_IN_FOR: Record<SignInNeed, string> = {
+  report: 'Sign in to see what the maps in this box hold, and to save it as a report to download. '
+    + 'An account is free, and this box runs as soon as you’re back.',
+  search: 'Sign in to search the maps’ unit descriptions. An account is free, and this search runs '
+    + 'as soon as you’re back.',
+  saved: 'Reports are kept in your account. Sign in to see this one.',
+  expired: 'Your sign-in has ended. Sign in again to carry on.',
+};
+
 type Panel =
   | { kind: 'idle'; note?: string }
+  /** `returnTo`: the link back to what was asked, with the map's view then. */
+  | { kind: 'signin'; need: SignInNeed; returnTo: () => string }
   | { kind: 'busy'; text: string }
   /** `asked`: a box /report refused (too big, say), which a report job may take. */
   | { kind: 'error'; text: string; asked?: Asked }
@@ -64,6 +87,15 @@ const aborted = (e: unknown) => (e as Error)?.name === 'AbortError';
 
 export function ExplorePage() {
   const session = useSession();
+  const signedIn = useSessionState().status === 'signedIn';
+  // For the map's handlers and the draw callbacks, made before a sign-in ends.
+  const signedInRef = useRef(signedIn);
+  signedInRef.current = signedIn;
+  const { go: goSignIn } = useSignIn();
+  const navigate = useNavigate();
+  // A view in the link (back from signing in, or shared): the map opens
+  // there, so a box in the link needn't be zoomed to.
+  const viewFromLink = useRef(parseMapView(window.location.hash) != null);
   const container = useRef<HTMLDivElement>(null);
   const [basemap, setBasemap] = useStoredState<string>('rocktalk.basemap', DEFAULT_BASEMAP, (v) => v in BASEMAPS);
   const [scheme, setScheme] = useStoredState<ColourScheme>(
@@ -84,11 +116,20 @@ export function ExplorePage() {
   // MapLibre ignores the first size its ResizeObserver reports.
   const [panelOpen, setPanelOpen] = useState(() => !window.matchMedia(SMALL_SCREEN).matches);
   const [optsOpen, setOptsOpen] = useState(false);
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
 
   const handlers = useRef<MapHandlers>({});
   const { map, mapReady, layersReady, styleVersion, tiles } =
     useGeologyMap(container, session, basemap, setBasemap, handlers);
+  const mapRef = useRef(map);
+  mapRef.current = map;
+  /** A link back to `ask` at the map's view now, for after signing in. */
+  const linkBack = (ask: ExploreAsk) => () => {
+    const m = mapRef.current;
+    const c = m?.getCenter();
+    return exploreLink(ask, m && c ? viewHash({ zoom: m.getZoom(), center: [c.lng, c.lat] })
+                                   : window.location.hash);
+  };
   // The static files beside the archive (docs/tile_schema.md): what a click
   // shows, with no API call. Fetched once the tiles are, so the first click
   // finds them.
@@ -132,12 +173,26 @@ export function ExplorePage() {
     setPopup(null);
     return ac;
   };
-  const failed = (e: unknown) => {
-    if (aborted(e) || e instanceof AuthError) return; // AuthError: signed out, the page goes away
+  /** Signed out: say what an account is for, and come back to `returnTo`. */
+  const askSignIn = (need: SignInNeed, returnTo: () => string) => {
+    request.current?.abort();
+    setPanelOpen(true);
+    setPopup(null);
+    setReportIds([]);
+    setHits(new Map());
+    setPanel({ kind: 'signin', need, returnTo });
+  };
+  /** `again`: the link that asks for the same thing, for after signing in again. */
+  const failed = (e: unknown, again: () => string) => {
+    if (aborted(e)) return;
+    // The sign-in ended mid-request, and couldn't be renewed.
+    if (e instanceof AuthError) { askSignIn('expired', again); return; }
     setPanel({ kind: 'error', text: (e as Error).message ?? String(e) });
   };
 
   const runReport = useCallback(async (box: BBox, cls: string) => {
+    const again = linkBack({ box, classification: cls });
+    if (!signedInRef.current) { askSignIn('report', again); return; }
     const ac = begin('Loading…');
     setHits(new Map());
     try {
@@ -152,13 +207,15 @@ export function ExplorePage() {
       if (e instanceof ApiError && !(e instanceof AuthError) && e.status === 400) {
         setPanel({ kind: 'error', text: e.message, asked: { box, classification: cls } });
       } else {
-        failed(e);
+        failed(e, again);
       }
     }
   }, [session]);
 
   /** A saved report's result on the map: its box, its filter, its maps. */
   const openSaved = useCallback(async (id: string) => {
+    const again = linkBack({ report: id });
+    if (!signedInRef.current) { askSignIn('saved', again); return; }
     const ac = begin('Loading the report…');
     setHits(new Map());
     try {
@@ -174,11 +231,13 @@ export function ExplorePage() {
       setPanel({ kind: 'report', data, activeRow: null, asked: { box, classification: cls }, job });
       setReportIds(data.datasets.map((d) => d.id));
     } catch (e) {
-      failed(e);
+      failed(e, again);
     }
   }, [session, map]);
 
   const runSearch = useCallback(async (q: string, box: BBox | null, noMachine: boolean) => {
+    const again = linkBack({ q, box });
+    if (!signedInRef.current) { askSignIn('search', again); return; }
     const ac = begin('Searching…');
     setReportIds([]);
     setHits(new Map());
@@ -190,7 +249,7 @@ export function ExplorePage() {
       setPanel({ kind: 'units', data, active: null });
       setHits(hitsOf(data.units.flatMap(unitTargets)));
     } catch (e) {
-      failed(e);
+      failed(e, again);
     }
   }, [session]);
 
@@ -229,16 +288,30 @@ export function ExplorePage() {
     else startDraw();
   };
 
-  // Links from the report pages, once the map can show them.
+  // Links in (links.ts), once the map can show them: from the report pages,
+  // and back from signing in.
   const reportParam = searchParams.get('report');
   const drawParam = searchParams.get('draw');
+  const boxParam = searchParams.get('box');
+  const qParam = searchParams.get('q');
+  const clsParam = searchParams.get('classification');
   useEffect(() => {
-    if (!map || !mapReady || (!reportParam && !drawParam)) return;
-    setSearchParams({}, { replace: true });
-    if (reportParam) void openSaved(reportParam);
-    else if (!stopDrawing.current) startDraw();
-    // Not on openSaved or startDraw (new each render): only when a link arrives.
-  }, [map, mapReady, reportParam, drawParam]);
+    if (!map || !mapReady || (!reportParam && !drawParam && !boxParam && !qParam)) return;
+    // Done with the link; the map's view stays in the hash.
+    navigate({ search: '', hash: window.location.hash }, { replace: true });
+    if (reportParam) { void openSaved(reportParam); return; }
+    if (drawParam) { if (!stopDrawing.current) startDraw(); return; }
+    const box = parseBox(boxParam);
+    const cls = clsParam && CLASSIFICATIONS.includes(clsParam) ? clsParam : '';
+    const q = (qParam ?? '').trim();
+    setBbox(box);
+    setClassification(cls);
+    setQuery(q);
+    if (box && !viewFromLink.current) zoomTo(map, box);
+    if (q) void runSearch(q, box, hideMachine);
+    else if (box) void runReport(box, cls);
+    // Not on openSaved, startDraw and the rest (new each render): only when a link arrives.
+  }, [map, mapReady, reportParam, drawParam, boxParam, qParam, clsParam]);
 
   const clear = () => {
     stopDrawing.current?.();
@@ -316,6 +389,8 @@ export function ExplorePage() {
       return;
     }
     setPopup({ id: seq, lngLat, content: { kind: 'loading' }, group });
+    // Signed out, what only the API has asks for an account instead.
+    const signIn = signedInRef.current ? undefined : () => goSignIn('signIn', linkBack({})());
     const at = (datasetIds: string[]) => apiJson<FeaturesAt>(session, apiUrl('/api/features/at', {
       lon: lngLat.lng.toFixed(6), lat: lngLat.lat.toFixed(6),
       // 3 pixels: the tiles are simplified, so a click near an edge can
@@ -334,13 +409,17 @@ export function ExplorePage() {
           };
           if (seq === clickSeq.current) {
             setPopup({ id: seq, lngLat, group,
-                       content: { kind: 'tile', items, datasets: datasets ?? {}, vocab, fetchAt } });
+                       content: { kind: 'tile', items, datasets: datasets ?? {}, vocab, fetchAt, signIn } });
           }
           return;
         }
       } catch (err) {
         console.warn('unit files:', err); // the API answers instead
       }
+    }
+    if (signIn) {
+      setPopup({ id: seq, lngLat, content: { kind: 'signin', signIn }, group });
+      return;
     }
     try {
       const data = await at(ids);
@@ -362,7 +441,17 @@ export function ExplorePage() {
 
   let body;
   switch (panel.kind) {
-    case 'idle': body = <IdlePanel tiles={tiles} note={panel.note} />; break;
+    case 'idle':
+      body = <IdlePanel tiles={tiles} note={panel.note} signedIn={signedIn} prompt={!signedIn && (
+        <SignInPrompt className="spaced">
+          A free account lets you draw a box for a report of the maps in it, search unit
+          descriptions, and keep reports to download.
+        </SignInPrompt>
+      )} />;
+      break;
+    case 'signin':
+      body = <SignInPrompt returnTo={panel.returnTo}>{SIGN_IN_FOR[panel.need]}</SignInPrompt>;
+      break;
     case 'busy': body = <div className="empty">{panel.text}</div>; break;
     case 'error':
       body = <>

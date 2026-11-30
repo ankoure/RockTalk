@@ -80,17 +80,16 @@ RELEASE_SCRIPT = """
 import json, sys
 from fastapi.testclient import TestClient
 from rocktalk.api import main
-from rocktalk.api.auth import Principal, require_principal
 from rocktalk.api.releases import LIVE, Release
 from rocktalk.api.tiles import Tilesets
 main.tilesets = Tilesets(None, None, sys.argv[1])   # what lifespan sets, on a local file
-main.app.dependency_overrides[require_principal] = lambda: Principal(api_key_id="k")
 client = TestClient(main.app)
 out = {}
 rel = Release("20261122-153000", "release_20261122_153000", "tiles/20261122-153000/features.pmtiles")
 for r in (rel, LIVE):
     main.app.dependency_overrides[main.current_release] = lambda r=r: r
-    out[str(r.id)] = client.get("/api/release").json()["tiles_url"]
+    got = client.get("/api/release")   # no credentials: the map reads it signed out
+    out[str(r.id)] = got.json()["tiles_url"] if got.status_code == 200 else got.status_code
 main.app.dependency_overrides.clear()
 r = client.get("/tiles/20261122-153000/features.pmtiles", headers={"Range": "bytes=0-3"})
 out["range"] = [r.status_code, r.content.decode(), r.headers.get("x-data-release"),
@@ -102,7 +101,7 @@ print(json.dumps(out))
 def test_release_points_the_map_at_its_tiles(tmp_path):
     """#183/#192: GET /api/release gives the current release's tiles path, the
     pipeline's own archive while none is current, and the tiles route answers
-    that path with no credentials."""
+    that path. Neither needs credentials, so the map works signed out."""
     archive = tmp_path / "features.pmtiles"
     archive.write_bytes(b"PMTi" + b"\0" * 60)
     r = subprocess.run([sys.executable, "-c", RELEASE_SCRIPT, str(archive)], cwd=ROOT,
