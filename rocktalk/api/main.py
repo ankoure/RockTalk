@@ -153,8 +153,8 @@ from rocktalk.api.bbox_report import (
 )
 from rocktalk.api.search import (
     MAX_LIMIT, UNIT_DETAIL_COLUMNS, UNIT_LOOKUP_SQL, UnitSearch, build_features_sql,
-    build_snippets_sql, build_units_sql, locate_unit_features, parse_bbox, snippet_html,
-    text_snippet_html, units_of_code,
+    build_snippets_sql, build_tsquery_sql, build_units_sql, locate_unit_features, parse_bbox,
+    snippet_html, text_snippet_html, units_of_code,
 )
 from rocktalk.api.unit_groups import (
     GroupTables, GroupTablesCache, canonical_units, group_dict, load_groups, lookup_groups,
@@ -754,7 +754,10 @@ def search_units(
     )
     with _db(rel) as conn:
         tables = _groups_in(rel, conn)
-        sql, params = build_units_sql(search, groups=tables.groups)
+        tsq_sql, tsq_params = build_tsquery_sql(search)
+        tsquery = conn.execute(text(tsq_sql), tsq_params).one().tsquery
+        sql, params = build_units_sql(search, tsquery, groups=tables.groups,
+                                      no_description=tables.no_description)
         rows = conn.execute(text(sql), params).mappings().all()
         groups = load_groups(conn, {r["group_id"] for r in rows if r["group_id"] is not None})
         keys = [(r["dataset_id"], r["unit_code_norm"]) for r in rows if r["group_id"] in groups]
@@ -764,7 +767,7 @@ def search_units(
             other = {k: c for k, c in canonical_units(conn, keys, tables.numbers_differ).items()
                      if c != own[k]}
             if other:   # the canonical copy is another row: its snippet, for the same query
-                snip_sql, snip_params = build_snippets_sql(search, other.values())
+                snip_sql, snip_params = build_snippets_sql(tsquery, other.values())
                 by_id = {t["id"]: t for t in conn.execute(text(snip_sql), snip_params).mappings()}
                 texts = {k: by_id[c] for k, c in other.items() if c in by_id}
         codes, members = member_details(conn, groups.values())

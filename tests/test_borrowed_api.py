@@ -108,7 +108,7 @@ def test_borrowed_sql_reads_only_lenders_with_text_from_ingested_maps():
 
 def test_unit_info_and_search_say_whether_a_unit_is_described():
     assert "AS described" in UNIT_INFO_SQL
-    sql, _ = build_units_sql(UnitSearch(q="loess"))
+    sql, _ = build_units_sql(UnitSearch(q="loess"), "'loess'")
     assert "AS described" in sql and "h.described" in sql
 
 
