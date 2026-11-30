@@ -2,13 +2,17 @@
 
 The site at rocktalk.gtfscast.com (#191). It's a static build (Vite, React and TypeScript) that
 calls the API under `/api` and reads the map tiles from `/tiles`, both on the same origin.
-Everything except the landing page needs a login (#181). People make a free account on the
-landing page, so nobody pastes an API key or a token into the browser.
+Anyone can explore the map: pan, zoom, and click a polygon for its unit, from the public tiles and
+their static files (docs/tile_schema.md). A box's report, unit search, saved reports and what the
+API holds behind the sign-in (source attributes, restricted descriptions) need a free account
+(#181). Where Explore needs one it says what for, offers "Create a free account" and "Sign in", and
+comes back to the same box or search, at the same view. Nobody pastes an API key or a token into
+the browser.
 
 | Page | Path | What it does |
 |---|---|---|
-| Landing | `/` | Create a free account or sign in. The only public page. |
-| Explore | `/explore` | The geologic map, ported from the old `/map` page (which redirects here). Draw a box to list the maps in it, search unit descriptions, or click a polygon for its unit and attributes. A box's results can be saved as a report. `?draw=1` starts drawing a box; `?report=<id>` shows a saved report on the map. |
+| Landing | `/` | Explore the map, create a free account, or sign in. Signed in, it goes straight to Explore. Pages that need an account send you here to sign in first. |
+| Explore | `/explore` | The geologic map, ported from the old `/map` page (which redirects here). Draw a box to list the maps in it, search unit descriptions, or click a polygon for its unit and attributes. A box's results can be saved as a report. Public; signed out, Draw box and Search ask for an account. `?draw=1` starts drawing a box; `?report=<id>` shows a saved report on the map; `?box=w,s,e,n` (with `&classification=`) runs a box's report and `?q=` a search, which is how sign-in comes back to them (`src/explore/links.ts`). The view is in the hash, `#map=zoom/lat/lon`. |
 | Reports | `/reports` | Your saved reports, newest first, with their status and a download for the done ones. "New report" opens Explore ready to draw. |
 | Report | `/reports/<id>` | One report: its box and options, its progress while it runs, then what it found, a download, and "View on the map". A failed one can be run again. |
 | Account | `/account` | Who you're signed in as. Usage limits and API keys for scripts come with #189. |

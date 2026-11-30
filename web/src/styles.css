@@ -17,7 +17,8 @@ code, .code { font-family: ui-monospace, monospace; }
 .topbar nav a { color: #444; text-decoration: none; padding: 4px 2px; border-bottom: 2px solid transparent; }
 .topbar nav a.active { color: #111; border-bottom-color: #e67700; }
 .topbar .who { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 13px; color: #555; }
-.topbar .who button { margin: 0; padding: 4px 8px; }
+.topbar .who button { margin: 0; padding: 4px 10px; border-radius: 4px; }
+.topbar .who .inline-error { max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shell-main { flex: 1; min-height: 0; overflow: auto; }
 
 .page-message { padding: 24px; color: #555; }
@@ -31,10 +32,13 @@ code, .code { font-family: ui-monospace, monospace; }
 .landing { max-width: 560px; margin: 0 auto; padding: 12vh 20px 24px; }
 .landing h1 { font-size: 32px; margin: 0 0 12px; }
 .landing .lede { font-size: 17px; line-height: 1.5; color: #333; margin: 0 0 24px; }
-button.primary { background: #1d232a; color: #fff; border: 0; border-radius: 6px; padding: 10px 16px; margin: 0; }
+button.primary { background: #1d232a; color: #fff; border: 1px solid #1d232a; border-radius: 6px; padding: 10px 16px; margin: 0; }
+/* Beside a primary button: the same size, outlined, not the browser's own. */
+button.secondary { background: #fff; color: inherit; border: 1px solid #bbb; border-radius: 6px; }
+button.secondary:hover:not(:disabled) { border-color: #1d232a; }
 button:disabled { cursor: progress; opacity: .6; }
 .landing .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
-.landing .actions button { margin: 0; padding: 10px 16px; border-radius: 6px; }
+.landing .actions button, .landing .actions .button { margin: 0; padding: 10px 16px; border-radius: 6px; }
 .landing-footer { margin-top: 40px; padding-top: 12px; border-top: 1px solid #eee; font-size: 13px; color: #555; }
 
 /* ---------------------------------------------------------------- explore */
@@ -151,6 +155,14 @@ a.button:hover { border-color: #1d232a; }
 .save-report label.opt { margin-left: 0; }
 .save-report .meta, .save-report .notice { margin: 6px 0 0; }
 
+/* What an account is for, where the map needs one (auth/SignIn.tsx). */
+.signin-prompt { border: 1px solid #ddd; border-left: 3px solid #e67700; border-radius: 4px; background: #fff;
+                 padding: 10px; margin-bottom: 10px; }
+.signin-prompt .signin-text { margin: 0 0 8px; line-height: 1.45; color: #333; }
+.signin-prompt .save-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.signin-prompt button { margin: 0; padding: 6px 12px; border-radius: 4px; }
+.signin-prompt .notice { margin: 8px 0 0; }
+
 /* Above the toolbar, which otherwise covers a popup opened near the top. */
 .maplibregl-popup { z-index: 11; }
 .maplibregl-popup-content { padding: 10px 12px; font-size: 12px; }
@@ -182,8 +194,10 @@ a.button:hover { border-color: #1d232a; }
    hides it to give the map the screen, and the filters fold away behind
    "Options". */
 @media (max-width: 700px) {
-  /* Room for the nav: the Account page has Sign out. */
-  .topbar .who { display: none; }
+  /* Room for the nav: the Account page has Sign out. Signed out, Sign in
+     stays (Cognito's page links to sign-up). */
+  .topbar .who.signed-in { display: none; }
+  .topbar .who .signup, .topbar .who .inline-error { display: none; }
   .explore { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto auto; }
   .mapwrap { display: flex; flex-direction: column; }
   .map { flex: 1; min-height: 0; height: auto; }
@@ -217,6 +231,7 @@ a.button:hover { border-color: #1d232a; }
 @media (pointer: coarse) {
   .toolbar button, .toolbar select, .panel button, .panel-toggle, .actions button, a.button,
   .report-row button { min-height: 40px; }
+  .topbar .who button { min-height: 36px; }
   .tb-search input[type="search"], .toolbar select, .basemap-ctrl select { font-size: 16px; }
   label.opt input { width: 18px; height: 18px; vertical-align: middle; }
   .ds table.units td { padding: 8px 4px; }
