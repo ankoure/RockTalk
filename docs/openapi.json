@@ -164,7 +164,7 @@
           "features"
         ],
         "summary": "The features at a point",
-        "description": "Each dataset's features that hold the point, with their source\nattributes and the map unit they belong to. This is what clicking the\nmap shows; the tiles carry no attributes.",
+        "description": "Each dataset's features that hold the point, with their source\nattributes and the map unit they belong to. The tiles carry each unit's\nkeyword fields (and its description, where the source's terms allow),\nbut not the source attributes: this gives those.",
         "operationId": "features_at",
         "security": [
           {

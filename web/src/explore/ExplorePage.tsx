@@ -24,11 +24,12 @@ import { DESCRIPTION_SOURCES, MACHINE_SOURCES } from './bits';
 import { groupTargets, hitsOf, mergeHits, unitTargets } from './hits';
 import { startBoxDraw } from './draw';
 import { minzoomFor } from './format';
-import { MapPopup, PopupBody, type OutlineProps, type PopupContent } from './MapPopup';
+import { MapPopup, PopupBody, type FetchAt, type OutlineProps, type PopupContent } from './MapPopup';
 import { IdlePanel, ReportPanel, UnitsPanel } from './panels';
 import {
   BASEMAPS, COLOUR_SCHEMES, DEFAULT_BASEMAP, L, applyStyle, legendRows, type ColourScheme, type Hits,
 } from './style';
+import { tileItems, UnitFiles } from './unitFiles';
 import { showBox, useGeologyMap, zoomTo, type MapHandlers } from './useGeologyMap';
 
 /** The box and filter a report is for. */
@@ -88,6 +89,15 @@ export function ExplorePage() {
   const handlers = useRef<MapHandlers>({});
   const { map, mapReady, layersReady, styleVersion, tiles } =
     useGeologyMap(container, session, basemap, setBasemap, handlers);
+  // The static files beside the archive (docs/tile_schema.md): what a click
+  // shows, with no API call. Fetched once the tiles are, so the first click
+  // finds them.
+  const tilesUrl = tiles.status === 'ready' ? tiles.url : null;
+  const unitFiles = useMemo(() => (tilesUrl ? new UnitFiles(tilesUrl) : null), [tilesUrl]);
+  useEffect(() => {
+    unitFiles?.datasets().catch(() => undefined);
+    unitFiles?.vocab().catch(() => undefined);
+  }, [unitFiles]);
 
   const stopDrawing = useRef<(() => void) | null>(null);
   const drawingNow = useRef(false);
@@ -280,9 +290,10 @@ export function ExplorePage() {
     zoomTo(map, all, minzoomFor(u.dataset));
   };
 
-  // Clicking asks the API for the features of the maps drawn under the
-  // point: the tiles carry no attributes. Overlapping maps (a quad on a
-  // county atlas) all show up, top layer first.
+  // Clicking shows the unit of each map drawn under the point, top layer
+  // first (a quad on a county atlas): from the tiles and their static files
+  // where the archive has them, and the API asked only for the source
+  // attributes. An archive built before the files: the API's features.
   handlers.current.isDrawing = () => drawingNow.current;
   handlers.current.onClick = async (e: MapMouseEvent) => {
     if (drawingNow.current || !map || !map.getLayer(L.fill)) return;
@@ -305,14 +316,34 @@ export function ExplorePage() {
       return;
     }
     setPopup({ id: seq, lngLat, content: { kind: 'loading' }, group });
+    const at = (datasetIds: string[]) => apiJson<FeaturesAt>(session, apiUrl('/api/features/at', {
+      lon: lngLat.lng.toFixed(6), lat: lngLat.lat.toFixed(6),
+      // 3 pixels: the tiles are simplified, so a click near an edge can
+      // miss the real polygon.
+      tolerance: Math.min(0.01, (3 * 360) / (512 * 2 ** map.getZoom())).toPrecision(3),
+      dataset_id: datasetIds,
+    }));
+    if (unitFiles) {
+      try {
+        const items = await tileItems(unitFiles, polys);
+        if (items) {
+          const [datasets, vocab] = await Promise.all([unitFiles.datasets(), unitFiles.vocab()]);
+          const fetchAt: FetchAt = async (id) => {
+            const data = await at([id]);
+            return data.features.find((f) => f.dataset.id === id) ?? null;
+          };
+          if (seq === clickSeq.current) {
+            setPopup({ id: seq, lngLat, group,
+                       content: { kind: 'tile', items, datasets: datasets ?? {}, vocab, fetchAt } });
+          }
+          return;
+        }
+      } catch (err) {
+        console.warn('unit files:', err); // the API answers instead
+      }
+    }
     try {
-      const data = await apiJson<FeaturesAt>(session, apiUrl('/api/features/at', {
-        lon: lngLat.lng.toFixed(6), lat: lngLat.lat.toFixed(6),
-        // 3 pixels: the tiles are simplified, so a click near an edge can
-        // miss the real polygon.
-        tolerance: Math.min(0.01, (3 * 360) / (512 * 2 ** map.getZoom())).toPrecision(3),
-        dataset_id: ids,
-      }));
+      const data = await at(ids);
       // Tiles built before groups have no unit_group: the answer's codes do it.
       const g = data.features[0]?.unit?.group;
       if (seq === clickSeq.current) {
