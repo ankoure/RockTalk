@@ -103,7 +103,17 @@ function AttrsTable({ attrs, unitColumn }: { attrs: Record<string, unknown>; uni
   </>;
 }
 
-function FeatureSection({ f, open, hit }: { f: FeatureHere; open: boolean; hit: boolean }) {
+/** Turns a map off from the popup (MapsControl.tsx has the rest). */
+function OffButton({ onOff }: { onOff?(): void }) {
+  return onOff
+    ? <>{' · '}<button type="button" className="link-button" title="Hide this map: turn it back on under Maps"
+                       onClick={onOff}>turn this map off</button></>
+    : null;
+}
+
+function FeatureSection({ f, open, hit, onOff }: {
+  f: FeatureHere; open: boolean; hit: boolean; onOff?(): void;
+}) {
   const d = f.dataset, u = f.unit;
   const others = u?.group ? u.group.members.filter((m) => m.dataset.id !== d.id) : [];
   const name = u ? u.name || u.full_name || '' : '';
@@ -118,7 +128,10 @@ function FeatureSection({ f, open, hit }: { f: FeatureHere; open: boolean; hit: 
         {name || title}
       </summary>
       {name && <div className="meta">{title}</div>}
-      <div className="meta"><DatasetMeta d={d} sourceLayer={f.source_layer} />{f.distance > 0 ? ' · nearest polygon' : ''}</div>
+      <div className="meta">
+        <DatasetMeta d={d} sourceLayer={f.source_layer} />{f.distance > 0 ? ' · nearest polygon' : ''}
+        <OffButton onOff={onOff} />
+      </div>
       {u && (u.age || lithology || u.description_source) && (
         <div className="meta">
           {u.age && <Chip title="age">{u.age}</Chip>}
@@ -155,9 +168,9 @@ type AtState =
 /** One map's unit from the tiles and its files, with the API asked only
  *  for what they don't carry: the source attributes, and a description the
  *  source's terms keep behind the sign-in. */
-function TileSection({ item, open, hit, datasets, vocab, fetchAt, signIn }: {
+function TileSection({ item, open, hit, datasets, vocab, fetchAt, signIn, onOff }: {
   item: TileItem; open: boolean; hit: boolean; datasets: Record<string, DatasetEntry>;
-  vocab: Vocab | null; fetchAt: FetchAt; signIn?: () => void;
+  vocab: Vocab | null; fetchAt: FetchAt; signIn?: () => void; onOff?(): void;
 }) {
   // Signed out, nothing is asked of the API: it would only refuse.
   const [at, setAt] = useState<AtState>({ status: signIn ? 'signin' : 'idle' });
@@ -196,10 +209,11 @@ function TileSection({ item, open, hit, datasets, vocab, fetchAt, signIn }: {
         {name || title}
       </summary>
       {name && <div className="meta">{title}</div>}
-      {d && (
+      {(d || onOff) && (
         <div className="meta">
-          <DatasetMeta d={{ map_scale: d.source_map_scale ?? null, publication_date: d.publication_date ?? null,
-                            classification: d.classification ?? '', source_url: d.website_url ?? null }} />
+          {d && <DatasetMeta d={{ map_scale: d.source_map_scale ?? null, publication_date: d.publication_date ?? null,
+                                  classification: d.classification ?? '', source_url: d.website_url ?? null }} />}
+          <OffButton onOff={onOff} />
         </div>
       )}
       {(age || lithology || u?.description_source) && (
@@ -258,11 +272,14 @@ function SignInLink({ signIn, children }: { signIn(): void; children: ReactNode 
   return <button type="button" className="link-button" onClick={signIn}>{children}</button>;
 }
 
-export function PopupBody({ content, isHit, onZoomIn }: {
+export function PopupBody({ content, isHit, onZoomIn, onOff }: {
   content: PopupContent;
   isHit(datasetId: string, code: string | null): boolean;
   onZoomIn(zoom: number): void;
+  /** Turns a map off (MapsControl.tsx). */
+  onOff?(datasetId: string): void;
 }) {
+  const off = (id: string) => (onOff ? () => onOff(id) : undefined);
   switch (content.kind) {
     case 'loading':
       return <div className="meta">Loading…</div>;
@@ -282,6 +299,7 @@ export function PopupBody({ content, isHit, onZoomIn }: {
           <div className="meta">
             {o.map_scale ? `${scaleText(o.map_scale)} · ` : ''}
             {plural(o.feature_count || 0, 'polygon')}, drawn from zoom {o.minzoom}
+            <OffButton onOff={off(o.dataset_id)} />
           </div>
           <button type="button" className="zoom-ds" onClick={() => onZoomIn(o.minzoom)}>Zoom in</button>
         </details>
@@ -294,7 +312,7 @@ export function PopupBody({ content, isHit, onZoomIn }: {
         {items.map((it, i) => (
           <TileSection key={it.datasetId} item={it} open={i === 0} hit={isHit(it.datasetId, it.unitCode)}
                        datasets={content.datasets} vocab={content.vocab} fetchAt={content.fetchAt}
-                       signIn={content.signIn} />
+                       signIn={content.signIn} onOff={off(it.datasetId)} />
         ))}
       </>;
     }
@@ -305,7 +323,7 @@ export function PopupBody({ content, isHit, onZoomIn }: {
         {fs.length > 1 && <div className="meta">{fs.length} features here</div>}
         {fs.map((f, i) => (
           <FeatureSection key={`${f.dataset.id}-${i}`} f={f} open={i === 0}
-                          hit={isHit(f.dataset.id, f.unit_code)} />
+                          hit={isHit(f.dataset.id, f.unit_code)} onOff={off(f.dataset.id)} />
         ))}
       </>;
     }
