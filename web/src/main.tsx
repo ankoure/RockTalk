@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { createBrowserRouter, Navigate } from 'react-router';
+import { createBrowserRouter, Navigate, Outlet } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 
 import { AuthProvider } from './auth/AuthProvider';
@@ -22,12 +22,18 @@ const router = createBrowserRouter([
   // Where the map was before the web app (#191).
   { path: '/map', element: <Navigate to="/explore" replace /> },
   {
-    element: <RequireAuth><Layout /></RequireAuth>,
+    element: <Layout />,
     children: [
+      // Anyone can explore the map; it asks for an account where one's needed.
       { path: '/explore', element: <ExplorePage /> },
-      { path: '/reports', element: <ReportsPage /> },
-      { path: '/reports/:id', element: <ReportPage /> },
-      { path: '/account', element: <AccountPage /> },
+      {
+        element: <RequireAuth><Outlet /></RequireAuth>,
+        children: [
+          { path: '/reports', element: <ReportsPage /> },
+          { path: '/reports/:id', element: <ReportPage /> },
+          { path: '/account', element: <AccountPage /> },
+        ],
+      },
     ],
   },
   { path: '*', element: <NotFoundPage /> },

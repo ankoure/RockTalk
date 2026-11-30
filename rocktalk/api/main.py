@@ -52,6 +52,7 @@ GET /units/{id}/extent -> the bounding box of those polygons
 GET /me -> who the request's login token or API key belongs to.
 
 GET /release -> the data release being served (#192), and where its tiles are.
+    Public, like the tiles: the map reads it before anyone signs in.
 
 GET /healthz -> liveness: the process is up (Docker's health check uses it)
 GET /readyz -> readiness: Postgres and S3 answer, 503 if not (rocktalk/api/ready.py);
@@ -500,8 +501,10 @@ app.state.report_queue = None
 
 # Every data endpoint goes on `api`, which requires a login token or an API
 # key. Only these paths may go without; startup fails if any other route does.
-# The tiles are public, as CloudFront serves them (#183).
+# The tiles are public, as CloudFront serves them (#183), and so is /release,
+# which says where they are: anyone can explore the map without signing in.
 PUBLIC_PATHS = {f"{API_PREFIX}/healthz", "/healthz", f"{API_PREFIX}/readyz", "/readyz",
+                f"{API_PREFIX}/release", "/release",
                 "/tiles/features.pmtiles", "/tiles/{release_id}/features.pmtiles",
                 "/tiles/units/{dataset_id}.json", "/tiles/{name}.json",
                 "/tiles/{release_id}/units/{dataset_id}.json", "/tiles/{release_id}/{name}.json",
@@ -1054,24 +1057,27 @@ def tile_session(response: Response):
             "cookies": c.values}
 
 
-@api.get("/release", response_model=DataRelease, tags=["release"],
-         summary="The data release being served")
+# Endpoints that need no key. Like `api`, served under API_PREFIX and at the
+# old paths; health checks on the box itself keep using /healthz.
+public = APIRouter()
+
+
+@public.get("/release", response_model=DataRelease, tags=["release"],
+            summary="The data release being served")
 def data_release(rel: Release = Depends(current_release)):
     """Every data endpoint answers from one published snapshot of the data,
     a release, and says which in its `release` field. The pipeline's work
     reaches the API only when a new release is published.
 
     The map's tiles for the release are at `tiles_url`. Each release has its
-    own, so a map should read this first, and again to pick up a new release."""
+    own, so a map should read this first, and again to pick up a new release.
+
+    Needs no credentials: the map, its tiles and their static files are
+    public, and this is how a map finds them."""
     return {"id": rel.id, "snapshot_at": rel.snapshot_at, "current_since": rel.current_since,
             "datasets": rel.stats.get("datasets"), "map_units": rel.stats.get("map_units"),
             "features": rel.stats.get("features"),
             "tiles_url": "/" + (rel.tiles_key or TILES_KEY)}
-
-
-# Endpoints that need no key. Like `api`, served under API_PREFIX and at the
-# old paths; health checks on the box itself keep using /healthz.
-public = APIRouter()
 
 
 @public.get("/healthz", response_model=Health, tags=["health"], summary="Liveness check")

@@ -180,31 +180,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/release": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * The data release being served
-         * @description Every data endpoint answers from one published snapshot of the data,
-         *     a release, and says which in its `release` field. The pipeline's work
-         *     reaches the API only when a new release is published.
-         *
-         *     The map's tiles for the release are at `tiles_url`. Each release has its
-         *     own, so a map should read this first, and again to pick up a new release.
-         */
-        get: operations["data_release"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/reports": {
         parameters: {
             query?: never;
@@ -275,6 +250,34 @@ export interface paths {
          *     `Content-Encoding: gzip`, whatever the request's `Accept-Encoding`.
          */
         get: operations["get_report_result"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The data release being served
+         * @description Every data endpoint answers from one published snapshot of the data,
+         *     a release, and says which in its `release` field. The pipeline's work
+         *     reaches the API only when a new release is published.
+         *
+         *     The map's tiles for the release are at `tiles_url`. Each release has its
+         *     own, so a map should read this first, and again to pick up a new release.
+         *
+         *     Needs no credentials: the map, its tiles and their static files are
+         *     public, and this is how a map finds them.
+         */
+        get: operations["data_release"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1806,44 +1809,6 @@ export interface operations {
             };
         };
     };
-    data_release: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DataRelease"];
-                };
-            };
-            /** @description Missing credentials, an invalid or expired login token, or an invalid or revoked API key */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
     list_reports: {
         parameters: {
             query?: {
@@ -2095,6 +2060,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    data_release: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataRelease"];
                 };
             };
         };

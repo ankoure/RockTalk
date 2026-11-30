@@ -987,56 +987,6 @@
         ]
       }
     },
-    "/api/release": {
-      "get": {
-        "tags": [
-          "release"
-        ],
-        "summary": "The data release being served",
-        "description": "Every data endpoint answers from one published snapshot of the data,\na release, and says which in its `release` field. The pipeline's work\nreaches the API only when a new release is published.\n\nThe map's tiles for the release are at `tiles_url`. Each release has its\nown, so a map should read this first, and again to pick up a new release.",
-        "operationId": "data_release",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DataRelease"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing credentials, an invalid or expired login token, or an invalid or revoked API key",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The identity provider's signing keys can't be fetched, so login tokens can't be checked. API keys still work.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          },
-          {
-            "APIKeyHeader": []
-          }
-        ]
-      }
-    },
     "/api/reports": {
       "post": {
         "tags": [
@@ -1391,6 +1341,28 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/release": {
+      "get": {
+        "tags": [
+          "release"
+        ],
+        "summary": "The data release being served",
+        "description": "Every data endpoint answers from one published snapshot of the data,\na release, and says which in its `release` field. The pipeline's work\nreaches the API only when a new release is published.\n\nThe map's tiles for the release are at `tiles_url`. Each release has its\nown, so a map should read this first, and again to pick up a new release.\n\nNeeds no credentials: the map, its tiles and their static files are\npublic, and this is how a map finds them.",
+        "operationId": "data_release",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataRelease"
                 }
               }
             }
