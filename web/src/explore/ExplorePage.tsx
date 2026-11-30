@@ -12,6 +12,9 @@
 // background and is kept under Reports. Links in: `?report=<id>` shows a done
 // report on the map, `?draw=1` starts drawing a box, `?box=w,s,e,n` (with
 // `classification`) runs a box's report and `?q=` a search.
+//
+// Maps can be turned off (MapsControl.tsx): from the list of the maps in
+// view, or from a polygon's popup.
 
 import type { LngLat, MapGeoJSONFeature, MapMouseEvent } from 'maplibre-gl';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -24,7 +27,7 @@ import type {
 } from '../api/types';
 import { useSession, useSessionState } from '../auth/AuthProvider';
 import { SignInPrompt, useSignIn } from '../auth/SignIn';
-import { SMALL_SCREEN, TOUCH, useMediaQuery, useStoredState } from '../hooks';
+import { SMALL_SCREEN, TOUCH, useMediaQuery, useSessionSet, useStoredState } from '../hooks';
 import { getReport, getResult } from '../reports/api';
 import { boxOf, whenText } from '../reports/format';
 import { SaveReport } from '../reports/SaveReport';
@@ -34,11 +37,12 @@ import { startBoxDraw } from './draw';
 import { exploreLink, parseBox, parseMapView, viewHash, type ExploreAsk } from './links';
 import { minzoomFor } from './format';
 import { MapPopup, PopupBody, type FetchAt, type OutlineProps, type PopupContent } from './MapPopup';
+import { MapsControl } from './MapsControl';
 import { IdlePanel, ReportPanel, UnitsPanel } from './panels';
 import {
   BASEMAPS, COLOUR_SCHEMES, DEFAULT_BASEMAP, L, applyStyle, legendRows, type ColourScheme, type Hits,
 } from './style';
-import { tileItems, UnitFiles } from './unitFiles';
+import { tileItems, UnitFiles, type DatasetEntry } from './unitFiles';
 import { showBox, useGeologyMap, zoomTo, type MapHandlers } from './useGeologyMap';
 
 /** The box and filter a report is for. */
@@ -109,6 +113,9 @@ export function ExplorePage() {
   const [reportIds, setReportIds] = useState<string[]>([]);
   const [hits, setHits] = useState<Hits>(() => new Map());
   const [popup, setPopup] = useState<PopupState | null>(null);
+  // Maps turned off, for this tab: through a sign-in, but not to the next visit.
+  const [hidden, setHidden] = useSessionSet('rocktalk.hiddenMaps');
+  const hiddenIds = useMemo(() => [...hidden], [hidden]);
   const small = useMediaQuery(SMALL_SCREEN);
   const touch = useMediaQuery(TOUCH);
   // On a phone the panel sits under the map and starts hidden, so the map
@@ -135,9 +142,13 @@ export function ExplorePage() {
   // finds them.
   const tilesUrl = tiles.status === 'ready' ? tiles.url : null;
   const unitFiles = useMemo(() => (tilesUrl ? new UnitFiles(tilesUrl) : null), [tilesUrl]);
+  // Every map's title, for the Maps control.
+  const [datasetIndex, setDatasetIndex] = useState<Record<string, DatasetEntry> | null>(null);
   useEffect(() => {
-    unitFiles?.datasets().catch(() => undefined);
+    let gone = false;
+    unitFiles?.datasets().then((d) => { if (!gone) setDatasetIndex(d); }, () => undefined);
     unitFiles?.vocab().catch(() => undefined);
+    return () => { gone = true; };
   }, [unitFiles]);
 
   const stopDrawing = useRef<(() => void) | null>(null);
@@ -154,9 +165,10 @@ export function ExplorePage() {
   const shownHits = useMemo(() => mergeHits(hits, popupHits), [hits, popupHits]);
   useEffect(() => {
     if (map && layersReady) {
-      applyStyle(map, { scheme, classification, reportIds, hits: shownHits, group: popupGroup });
+      applyStyle(map, { scheme, classification, reportIds, hits: shownHits, group: popupGroup,
+                        hidden: hiddenIds });
     }
-  }, [map, layersReady, styleVersion, scheme, classification, reportIds, shownHits, popupGroup]);
+  }, [map, layersReady, styleVersion, scheme, classification, reportIds, shownHits, popupGroup, hiddenIds]);
 
   // The dashed outline follows the box (except mid-drag).
   useEffect(() => {
@@ -538,11 +550,16 @@ export function ExplorePage() {
           </div>
         )}
         <div className="map" ref={container} />
+        <MapsControl map={map} ready={layersReady} classification={classification} datasets={datasetIndex}
+                     hidden={hidden} setHidden={setHidden} />
         {map && popup && (
           <MapPopup key={popup.id} map={map} lngLat={popup.lngLat} fitKey={popup.content}
                     onClose={() => setPopup(null)}>
             <PopupBody content={popup.content} isHit={isHit} onZoomIn={(z) => {
               map.easeTo({ center: popup.lngLat, zoom: Math.max(map.getZoom(), z) });
+              setPopup(null);
+            }} onOff={(id) => {
+              setHidden(new Set([...hidden, id]));
               setPopup(null);
             }} />
           </MapPopup>

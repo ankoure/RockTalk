@@ -140,6 +140,8 @@ export const L = {
   outlineFill: 'datasets-fill', outlineLine: 'datasets-line',
   fill: 'geology-fill', line: 'geology-line',
   hitFill: 'hit-fill', hitLine: 'hit-line',
+  // A map from the Maps control's list, while the pointer is on its row.
+  peekFill: 'peek-fill', peekOutline: 'peek-outline',
 } as const;
 
 /** dataset_id -> the unit codes highlighted in it. */
@@ -154,6 +156,8 @@ export interface StyleView {
   /** A unit group (#222) to highlight on every map: the tiles' `unit_group`
    *  of a clicked polygon, so it always matches the archive drawn. */
   group?: number | null;
+  /** Maps turned off in the Maps control (MapsControl.tsx). */
+  hidden?: readonly string[];
 }
 
 export function hitFilter(hits: Hits, group: number | null = null): FilterSpecification {
@@ -161,6 +165,13 @@ export function hitFilter(hits: Hits, group: number | null = null): FilterSpecif
     ['all', ['==', ['get', 'dataset_id'], ds], ['in', ['get', 'unit_code'], ['literal', [...codes]]]]);
   if (group != null) parts.push(['==', ['get', 'unit_group'], group]);
   return parts.length ? ['any', ...parts] : ['boolean', false];
+}
+
+/** Leaves out the maps in `hidden`. A match, not an `in`: it looks a
+ *  polygon's map up rather than reading the whole list. */
+export function shownFilter(hidden: readonly string[] = []): FilterSpecification {
+  const ids = [...new Set(hidden)];
+  return ids.length ? ['match', ['get', 'dataset_id'], ids, false, true] : ['boolean', true];
 }
 
 export function withClass(classification: string, f: FilterSpecification): FilterSpecification {
@@ -177,14 +188,26 @@ export function applyStyle(map: MapLibreMap, view: StyleView) {
   else if (view.reportIds.length) opacity = ['case', report, opacity, 0.15];
   map.setPaintProperty(L.fill, 'fill-color', fillColour(view.scheme));
   map.setPaintProperty(L.fill, 'fill-opacity', opacity);
-  const all = withClass(view.classification, ['boolean', true]);
+  const shown = shownFilter(view.hidden);
+  const all = withClass(view.classification, shown);
   for (const id of [L.fill, L.line, L.outlineFill, L.outlineLine]) map.setFilter(id, all);
   const hitDatasets: Expr = ['in', ['get', 'dataset_id'], ['literal', [...view.hits.keys()]]];
   map.setPaintProperty(L.outlineLine, 'line-color',
     ['case', hitDatasets, '#e67700', report, '#0066cc', '#4a5a6b']);
   map.setPaintProperty(L.outlineLine, 'line-width', ['case', ['any', hitDatasets, report], 2.2, 1.1]);
-  map.setFilter(L.hitFill, withClass(view.classification, hitFilter(view.hits, group)));
-  map.setFilter(L.hitLine, withClass(view.classification, hitFilter(view.hits, group)));
+  const hit = view.hidden?.length ? ['all', shown, hitFilter(view.hits, group)] as FilterSpecification
+                                  : hitFilter(view.hits, group);
+  map.setFilter(L.hitFill, withClass(view.classification, hit));
+  map.setFilter(L.hitLine, withClass(view.classification, hit));
+}
+
+/** Outlines one map's polygons, or its outline below its minzoom (null: none).
+ *  A hidden map shows too: the row says where it is. */
+export function peekMap(map: MapLibreMap, datasetId: string | null) {
+  if (!map.getLayer(L.peekFill)) return;
+  const f: FilterSpecification = datasetId == null ? ['boolean', false] : ['==', ['get', 'dataset_id'], datasetId];
+  map.setFilter(L.peekFill, f);
+  map.setFilter(L.peekOutline, f);
 }
 
 export function addGeologyLayers(map: MapLibreMap, tilesUrl: string) {
@@ -213,6 +236,11 @@ export function addGeologyLayers(map: MapLibreMap, tilesUrl: string) {
                  filter: ['boolean', false], paint: { 'fill-color': '#e67700', 'fill-opacity': 0.6 } }, before);
   map.addLayer({ id: L.hitLine, type: 'line', source: GEO_SRC, 'source-layer': 'geology',
                  filter: ['boolean', false], paint: { 'line-color': '#a34f00', 'line-width': 1.2 } }, before);
+  const peek = { 'fill-color': '#1c7ed6', 'fill-opacity': 0.35, 'fill-outline-color': '#1864ab' };
+  map.addLayer({ id: L.peekFill, type: 'fill', source: GEO_SRC, 'source-layer': 'geology',
+                 filter: ['boolean', false], paint: peek }, before);
+  map.addLayer({ id: L.peekOutline, type: 'fill', source: GEO_SRC, 'source-layer': 'datasets',
+                 filter: ['boolean', false], paint: peek }, before);
 }
 
 /** setStyle() replaces every source and layer: carry the tiles and the box
