@@ -152,6 +152,14 @@ class FileTiles:
 DEFAULT_TILES_KEY = "tiles/features.pmtiles"
 
 
+def files_dir(archive: str | Path) -> Path:
+    """Where build_tiles.py writes a local archive's static files:
+    ``features.pmtiles`` -> ``features.files/`` beside it, laid out as the
+    bucket has them beside the archive's key."""
+    archive = Path(archive)
+    return archive.with_name(f"{archive.stem}.files")
+
+
 class Tilesets:
     """The archive to serve for a data release (#192): its own key in the
     bucket, or ``default_key`` when there is no release (the pipeline's
@@ -177,6 +185,15 @@ class Tilesets:
                 self._client = self._client_factory()
             tiles = self._by_key.setdefault(key, S3Tiles(self._client, self.bucket, key))
         return tiles
+
+    def static_file(self, key: str | None, name: str):
+        """A static file beside the archive (``datasets.json``,
+        ``units/<id>.json``): from the local archive's ``files_dir``, or
+        the key beside the archive's. Read it whole with ``read``."""
+        if self._file is not None:
+            return FileTiles(files_dir(self._file.path) / name)
+        from .releases import files_key
+        return self.for_key(files_key(key or self.default_key, name))
 
 
 def tilesets_from_env(s3_client_factory, bucket: str | None) -> Tilesets:
