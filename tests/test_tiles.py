@@ -1,6 +1,7 @@
 """The map's vector tiles (#101): the build (rocktalk/build_tiles.py) and the
 range requests the API answers for them (rocktalk/api/tiles.py)."""
 
+import gzip
 import json
 import shutil
 import subprocess
@@ -11,6 +12,7 @@ from shapely import wkt as shapely_wkt
 
 import build_tiles
 import feature_parquet
+import tile_schema
 from api.tiles import (
     CACHE_CONTROL, MAX_RANGE_BYTES, FileTiles, RangeNotSatisfiable, S3Tiles, TilesNotFound,
     parse_range, response_headers,
@@ -242,13 +244,138 @@ def test_build_dataset(dataset_parquet, tmp_path):
                    key=lambda p: (p["unit_code"] is None, p["unit_code"] or ""))
     assert props[0] == {"dataset_id": "d1", "unit_code": "12", "classification": "bedrock",
                         "geomaterial_key": None, "age_min_ma": 66.0, "age_max_ma": 145.0,
-                        "unit_group": None, "minzoom": 10}
+                        "unit_group": None, "minzoom": 10,
+                        "unit_kind": "bedrock"}    # no GeoMaterial: the map's classification
     assert [p["unit_code"] for p in props] == ["12", "Qal", "Tb", None]
     assert props[1]["geomaterial_key"] == "01.01.01.03"
     assert props[1]["unit_group"] == 7         # Qal's unit group (#222)
     o = res.outline
     assert o["properties"]["minzoom"] == 10 and "tippecanoe" not in o
     assert o["geometry"]["type"] == "Polygon"
+
+
+# The unit schema (docs/tile_schema.md): fields on each polygon, the units file.
+QAL_TEXT = {"id": "u1", "unit_code_norm": "Qal", "described": True, "name": "Alluvium",
+            "full_name": None, "age_text": "Holocene", "geomaterial": None,
+            "geomaterial_std": None, "description": "Loose sand and gravel: 2-10 ft thick",
+            "description_source": "gems_dmu"}
+# Tb has no description on this map; a neighbouring map lends one (#224).
+TB_UNDESCRIBED = {"id": "u2", "unit_code_norm": "Tb", "described": False, "name": None,
+                  "full_name": None, "age_text": None, "geomaterial": None,
+                  "geomaterial_std": None, "description": None, "description_source": "attribute"}
+TB_LENDER = {"dataset_id": "d1", "unit_code_norm": "Tb", "unit_code_raw": "Tb",
+             "evidence": "group", "unit_id": "u9", "lender_unit_code_norm": "Tb",
+             "name": "Basalt flows", "full_name": None, "age_text": "Tertiary",
+             "age_min_ma": None, "age_max_ma": None, "geomaterial": None,
+             "geomaterial_std": None, "geomaterial_std_hkey": None,
+             "description": "Dense black basalt flows", "description_source": "gems_dmu",
+             "lender_dataset_id": "d2", "title": "Next sheet", "authors": None,
+             "publisher": None, "series": None, "publication_date": None, "map_scale": None,
+             "classification": "bedrock", "source_url": None}
+
+
+def _texts(redistributable):
+    return build_tiles.UnitTexts(units={"Qal": QAL_TEXT, "Tb": TB_UNDESCRIBED},
+                                 borrowed={"Tb": TB_LENDER}, redistributable=redistributable)
+
+
+def _styles():
+    S = build_tiles.UnitStyle
+    return {"Qal": S("01.01.01.03", 0.0, 0.0117, group=7, age_max_name="Holocene",
+                     age_min_name="Holocene"),
+            "Tb": S("03.01.02", 20.0, 30.0)}
+
+
+def _props(out):
+    return {p["unit_code"]: p for p in (json.loads(line)["properties"]
+                                        for line in out.read_text().splitlines())}
+
+
+def test_build_dataset_writes_the_unit_schema(dataset_parquet, tmp_path):
+    out = tmp_path / "d1.geojsonl"
+    res = build_tiles.build_dataset(_dataset(), dataset_parquet, _styles(), out, "1GB",
+                                    _texts(True), groups={7: ["d1", "d9"]})
+    assert res.error is None and res.features == 4
+    p = _props(out)
+    assert {k: v for k, v in p["Qal"].items() if k in tile_schema.POLYGON_FIELDS} == {
+        "age": "Holocene", "unit_kind": "surficial", "genesis": "Alluvium",
+        "material": "Sand", "density": "Loose", "thickness_min_ft": 2.0,
+        "thickness_max_ft": 10.0, "fields_source": "rules-v2"}
+    assert p["Qal"]["unit_group"] == 7 and p["Qal"]["geomaterial_key"] == "01.01.01.03"
+    # Tb is described by its neighbour, as /features/at does.
+    assert p["Tb"]["unit_kind"] == "bedrock" and "density" not in p["Tb"]   # basalt: no sand
+    # The popup's text is in the units file, not on the polygons.
+    assert not any(k in q for q in p.values()
+                   for k in ("unit_name", "unit_description", "citation", "description"))
+    assert "fields_source" not in p[None]                  # no unit at all
+    u = res.units
+    assert set(u) == {"Qal", "Tb"}
+    assert u["Qal"]["description"] == "Loose sand and gravel - 2-10 ft thick"
+    assert u["Qal"]["group"] == {"id": 7, "datasets": ["d1", "d9"]}
+    assert u["Tb"]["name"] == "Basalt flows" and u["Tb"]["mentions"]["lithology"] == ["Basalt"]
+    assert u["Tb"]["description_from"]["dataset_id"] == "d2"
+
+
+def test_text_stays_out_for_maps_we_may_not_redistribute(dataset_parquet, tmp_path):
+    """The tiles and their files are public: only datasets exports may
+    include (#182) carry description text. Values read from it go everywhere."""
+    out = tmp_path / "d1.geojsonl"
+    res = build_tiles.build_dataset(_dataset(), dataset_parquet, _styles(), out, "1GB", _texts(False))
+    assert _props(out)["Qal"]["genesis"] == "Alluvium"
+    assert "description" not in res.units["Qal"] and "description" not in res.units["Tb"]
+    assert res.units["Qal"]["thickness"] == [{"min_ft": 2.0, "max_ft": 10.0}]
+
+
+def test_code_fields_prefer_a_described_unit():
+    """A composite label whose first unit has no description is labelled by
+    the described one, as /features/at does."""
+    texts = build_tiles.UnitTexts(units={
+        "Qal": {**TB_UNDESCRIBED, "unit_code_norm": "Qal", "name": "Undescribed"},
+        "Tb": {**QAL_TEXT, "unit_code_norm": "Tb", "name": "Described"}})
+    _, entries = build_tiles.code_fields(["Qal/Tb"], texts)
+    assert entries["Qal/Tb"]["name"] == "Described"
+    assert build_tiles.code_fields(["Qal/Tb"], None) == ({}, {})
+
+
+def test_the_static_files(tmp_path):
+    d = _dataset()
+    d.authors, d.publication_date, d.publisher, d.series = "Doe, J.", "2001", "USGS", "MF-1"
+    d.title, d.scale = "Geologic map of the Kearney quadrangle, Nebraska", 24000
+    files = build_tiles.files_dir(tmp_path / "features.pmtiles")
+    assert files == tmp_path / "features.files"
+    build_tiles.write_units(files, "d1", {"Qal": {"name": "Alluvium"}})
+    build_tiles.write_datasets(files, [d], {"d1": _texts(True)}, "2026-11-30T00:00:00Z")
+    units = json.loads((files / "units" / "d1.json").read_text())
+    assert units == {"dataset_id": "d1", "units": {"Qal": {"name": "Alluvium"}}}
+    ds = json.loads((files / "datasets.json").read_text())
+    assert ds["built_at"] == "2026-11-30T00:00:00Z" and ds["schema_version"] == 2
+    assert ds["datasets"]["d1"]["quadname"] == "Kearney, Nebraska"
+    assert ds["datasets"]["d1"]["text_public"] is True
+    assert json.loads((files / "vocab.json").read_text())["schema_version"] == 2
+    build_tiles.write_datasets(files, [d], {}, "t")      # no units at all
+    assert json.loads((files / "datasets.json").read_text())["datasets"]["d1"]["text_public"] is False
+
+    class S3:
+        def __init__(self):
+            self.put = {}
+
+        def put_object(self, Bucket, Key, Body, ContentType, ContentEncoding, CacheControl):
+            self.put[Key] = (gzip.decompress(Body), ContentType, ContentEncoding)
+
+    s3 = S3()
+    keys = build_tiles.upload_files(s3, "b", files, "tiles/20261130-000000/features.pmtiles", 2)
+    assert sorted(keys) == sorted(s3.put) == ["tiles/20261130-000000/datasets.json",
+                                              "tiles/20261130-000000/units/d1.json",
+                                              "tiles/20261130-000000/vocab.json"]
+    body, ctype, enc = s3.put["tiles/20261130-000000/units/d1.json"]
+    assert json.loads(body) == units and (ctype, enc) == ("application/json", "gzip")
+
+
+def test_group_members():
+    S = build_tiles.UnitStyle
+    styles = {"a": {"Qal": S(None, None, None, group=7)}, "b": {"Qa": S(None, None, None, group=7),
+                                                              "Tb": S(None, None, None)}}
+    assert build_tiles.group_members(styles) == {7: ["a", "b"]}
 
 
 def test_no_outline_for_maps_drawn_from_zoom_0(dataset_parquet, tmp_path):
