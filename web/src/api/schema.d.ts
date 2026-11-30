@@ -39,8 +39,9 @@ export interface paths {
         /**
          * The features at a point
          * @description Each dataset's features that hold the point, with their source
-         *     attributes and the map unit they belong to. This is what clicking the
-         *     map shows; the tiles carry no attributes.
+         *     attributes and the map unit they belong to. The tiles carry each unit's
+         *     keyword fields (and its description, where the source's terms allow),
+         *     but not the source attributes: this gives those.
          */
         get: operations["features_at"];
         put?: never;

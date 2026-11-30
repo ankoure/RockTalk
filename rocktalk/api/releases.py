@@ -111,6 +111,19 @@ def tiles_key_for(release_id: str) -> str:
     return f"tiles/{check_release_id(release_id)}/features.pmtiles"
 
 
+# The static files beside a tile archive (build_tiles.py, docs/tile_schema.md).
+STATIC_FILES = ("datasets.json", "vocab.json")
+UNITS_DIR = "units"
+
+
+def files_key(tiles_key: str, name: str) -> str:
+    """The key of a static file beside a tile archive: ``datasets.json``,
+    ``vocab.json`` or ``units/<dataset_id>.json`` next to
+    ``tiles/<release>/features.pmtiles``."""
+    head, _, _ = tiles_key.rpartition("/")
+    return f"{head}/{name}" if head else name
+
+
 def published_parquet_key(dataset_id: str, etag: str) -> str:
     """Where a release keeps its copy of a dataset's parquet. The key is the
     source object's ETag, so the same bytes are copied once and shared by

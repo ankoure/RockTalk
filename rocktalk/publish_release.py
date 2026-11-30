@@ -82,7 +82,7 @@ from sqlalchemy import Connection, Engine, create_engine, text
 
 from api.releases import (
     GROUP_TABLES, SERVED_TABLES, check_release_id, new_release_id, published_parquet_key,
-    schema_for, tiles_key_for,
+    STATIC_FILES, UNITS_DIR, files_key, schema_for, tiles_key_for,
 )
 from api.tiles import CACHE_CONTROL
 
@@ -490,12 +490,24 @@ def build_tiles(schema: str, tiles_key: str, workdir: Path, args) -> None:
 
 
 def copy_tiles(s3, bucket: str, source_key: str, tiles_key: str) -> None:
+    """Another archive as this release's, with its static files
+    (docs/tile_schema.md) if it has them. Archives built before them have
+    none: the map asks the API for those releases' units."""
     if object_size(s3, bucket, source_key) is None:
         raise PublishError(f"--tiles-from: no s3://{bucket}/{source_key}")
     log.info("copying tiles s3://%s/%s -> %s", bucket, source_key, tiles_key)
     s3.copy({"Bucket": bucket, "Key": source_key}, bucket, tiles_key,
             ExtraArgs={"ContentType": "application/vnd.pmtiles", "CacheControl": CACHE_CONTROL,
                        "MetadataDirective": "REPLACE"})
+    names = [n for n in STATIC_FILES if object_size(s3, bucket, files_key(source_key, n)) is not None]
+    units = files_key(source_key, UNITS_DIR + "/")
+    names += [k[len(files_key(source_key, "")):] for k in list_objects(s3, bucket, units)]
+    if not names:
+        log.warning("no static files beside s3://%s/%s: the copied archive is older than them",
+                    bucket, source_key)
+    for n in names:   # their headers as they are: gzipped JSON
+        s3.copy({"Bucket": bucket, "Key": files_key(source_key, n)}, bucket, files_key(tiles_key, n))
+    log.info("copied %d static files beside the archive", len(names))
 
 
 # -------------------------------------------------------------- the commands

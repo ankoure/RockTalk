@@ -31,6 +31,13 @@ Layers:
       ``/units`` and ``/features/at`` give it as ``group.id``. A grouped
       unit's lithology and age are its text's canonical values
       (``map_unit_canonical``, #221), so copies of one text colour alike.
+    - the unit's schema fields (docs/tile_schema.md, ``tile_schema.py``):
+      ``age`` (its harmonised interval by name), ``unit_kind``, the primary
+      value of each keyword field (``genesis``, ``material``, ``landform``,
+      ...), ``formation``, ``thickness_min_ft``/``thickness_max_ft``,
+      ``clast_max_ft`` and ``fields_source``. The unit is the one
+      ``/features/at`` gives for the code: its best row, with a neighboring
+      map's description where it has none (#224).
 
     - ``minzoom``: the first zoom its map is drawn at, set by the map's
       scale (``minzoom_for_scale``): 1:24,000 quads from z10, 1:100,000
@@ -43,13 +50,21 @@ Layers:
   only in the tiles below its dataset's ``minzoom``, so low zooms show where
   the detailed maps are without drawing their polygons.
 
+Beside the archive go the schema's static files (``features.files/``
+locally, ``api.tiles.files_dir``; beside the archive's key in the bucket,
+``api.releases.files_key``): ``datasets.json`` (every map, by
+``dataset_id``), ``units/<dataset_id>.json`` (each unit of a map, by the
+polygons' ``unit_code``: name, description where its terms allow, every
+value its text mentions) and ``vocab.json`` (the fields and their values).
+The map shows a unit from these without asking the API.
+
 Zoom ranges are a tippecanoe feature filter on ``minzoom`` (``zoom_filter``),
 not per-feature ``tippecanoe`` members: tippecanoe 2.49 keeps one polygon per
 tile when the features carry such a member, even ``{"minzoom": 0}``.
 
-The tiles carry no source attributes; clicking the map asks the API
-(``/features/at``). Publish a release after an ingest batch, and after
-``harmonize_units.py`` (the colours come from it). The corpus only grows, so
+The tiles carry each unit's fields but not the source's raw attributes,
+which ``/features/at`` still gives. Publish a release after an ingest batch,
+and after ``harmonize_units.py`` (the colours come from it). The corpus only grows, so
 every build is a full one.
 
 tippecanoe is a system binary, not a Python dependency:
@@ -77,6 +92,7 @@ the cache too. Serve a local build to the map with
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 import logging
 import math
@@ -91,6 +107,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import boto3
 import duckdb
@@ -103,13 +120,15 @@ from dotenv import load_dotenv
 from sqlalchemy import bindparam, create_engine, event, text
 
 import s3_cache
+import tile_schema
 import unit_codes
-from api.catalog import scale_denominator
+from api.catalog import (Borrowed, borrowed_descriptions, exportable_ids, scale_denominator,
+                         unit_info, with_borrowed)
 from api.features import code_sql, unit_keys
 from api.features import sql_literal as _lit
-from api.releases import SEARCH_PATH_SQL
-from api.search import FeatureCode, code_units
-from api.tiles import CACHE_CONTROL
+from api.releases import SEARCH_PATH_SQL, UNITS_DIR, files_key
+from api.search import UNIT_DETAIL_COLUMNS, FeatureCode, code_units
+from api.tiles import CACHE_CONTROL, files_dir
 from api.unit_groups import group_tables
 
 
@@ -159,6 +178,30 @@ class Dataset:
     bbox: tuple[float, float, float, float]
     feature_count: int | None
     minzoom: int = 0
+    authors: str | None = None
+    publisher: str | None = None
+    series: str | None = None
+    publication_date: str | None = None
+    source_url: str | None = None
+    scale: int | None = None       # the denominator, from map_scale or the title
+
+    def entry(self, text_public: bool) -> dict:
+        """The map's entry in datasets.json (tile_schema.dataset_entry)."""
+        return tile_schema.dataset_entry(vars(self), self.scale, text_public)
+
+
+@dataclass
+class UnitTexts:
+    """One dataset's units as ``/features/at`` shows them: map_unit_best
+    rows by unit_code_norm (api.catalog.unit_info, with the detail columns),
+    and descriptions borrowed from neighboring maps by raw feature code."""
+    units: dict[str, Any] = field(default_factory=dict)
+    borrowed: dict[str, Any] = field(default_factory=dict)
+    # Whether the dataset's terms let us redistribute its text (#182).
+    redistributable: bool = False
+
+    def described(self) -> set[str]:
+        return {n for n, u in self.units.items() if u.get("described")}
 
 
 @dataclass
@@ -167,11 +210,14 @@ class UnitStyle:
     age_min_ma: float | None
     age_max_ma: float | None
     group: int | None = None
+    age_max_name: str | None = None
+    age_min_name: str | None = None
 
 
 CATALOG_SQL = """
 SELECT id::text AS id, s3_feature_key, nullif(unit_column, '') AS unit_column, title,
-       map_scale, classification, bbox_minx, bbox_miny, bbox_maxx, bbox_maxy, feature_count
+       map_scale, classification, bbox_minx, bbox_miny, bbox_maxx, bbox_maxy, feature_count,
+       authors, publisher, series, publication_date, source_url
   FROM dataset
  WHERE status = 'ingested' AND s3_feature_key IS NOT NULL {where}
  ORDER BY id
@@ -181,7 +227,7 @@ SELECT id::text AS id, s3_feature_key, nullif(unit_column, '') AS unit_column, t
 # the best row's harmonised values, else the next row's.
 UNITS_SQL = """
 SELECT dataset_id::text AS dataset_id, unit_code_norm, geomaterial_std_hkey,
-       age_min_ma, age_max_ma
+       age_min_ma, age_max_ma, age_max_name, age_min_name
   FROM map_unit
  WHERE unit_code_norm IS NOT NULL AND dataset_id IN :ids
  ORDER BY dataset_id, unit_code_norm, coalesce(octet_length(description), 0) = 0,
@@ -203,7 +249,7 @@ SELECT m.dataset_id::text AS dataset_id, m.unit_code_norm, m.group_id
 # A grouped unit's harmonised values, resolved for its text (#221).
 CANONICAL_SQL = """
 SELECT dataset_id::text AS dataset_id, unit_code_norm, geomaterial_std_hkey,
-       age_min_ma, age_max_ma
+       age_min_ma, age_max_ma, age_max_name, age_min_name
   FROM map_unit_canonical
  WHERE dataset_id IN :ids
 """
@@ -248,8 +294,11 @@ def load_catalog(engine, args) -> list[Dataset]:
     for r in rows:
         d = Dataset(r["id"], r["s3_feature_key"], r["unit_column"], r["title"], r["map_scale"],
                     r["classification"], (r["bbox_minx"], r["bbox_miny"], r["bbox_maxx"], r["bbox_maxy"]),
-                    r["feature_count"])
-        d.minzoom = minzoom_for_scale(scale_denominator(d.map_scale, d.title), args.max_zoom)
+                    r["feature_count"], authors=r["authors"], publisher=r["publisher"],
+                    series=r["series"], publication_date=r["publication_date"],
+                    source_url=r["source_url"])
+        d.scale = scale_denominator(d.map_scale, d.title)
+        d.minzoom = minzoom_for_scale(d.scale, args.max_zoom)
         out.append(d)
     return out
 
@@ -271,6 +320,7 @@ def load_unit_styles(engine, dataset_ids: list[str]) -> dict[str, dict[str, Unit
                     st.geomaterial_key = r["geomaterial_std_hkey"]
                 if st.age_min_ma is None and st.age_max_ma is None:
                     st.age_min_ma, st.age_max_ma = r["age_min_ma"], r["age_max_ma"]
+                    st.age_max_name, st.age_min_name = r["age_max_name"], r["age_min_name"]
             if tables.groups:
                 gq = text(GROUPS_SQL).bindparams(bindparam("ids", expanding=True))
                 for r in conn.execute(gq, chunk).mappings():
@@ -293,19 +343,90 @@ def apply_canonical(st: UnitStyle, r) -> None:
         st.geomaterial_key = r["geomaterial_std_hkey"]
     if r["age_min_ma"] is not None or r["age_max_ma"] is not None:
         st.age_min_ma, st.age_max_ma = r["age_min_ma"], r["age_max_ma"]
+        st.age_max_name, st.age_min_name = r.get("age_max_name"), r.get("age_min_name")
 
 
-def code_styles(raw_codes: list[str], styles: dict[str, UnitStyle]) -> dict[str, UnitStyle]:
-    """Raw feature code -> the style of the unit it belongs to, by the
-    rules /units uses to find a unit's polygons (``api.search.code_units``):
-    the same normalised code, else another letter case, else the first part
-    of a composite label that is a unit."""
+def load_unit_texts(engine, dataset_ids: list[str], jobs: int | None = None
+                    ) -> dict[str, UnitTexts]:
+    """{dataset_id: UnitTexts}, with every text's keywords parsed
+    (tile_schema.prime), so writing the tiles only looks them up."""
+    out: dict[str, UnitTexts] = defaultdict(UnitTexts)
+    for i in range(0, len(dataset_ids), 500):
+        chunk = dataset_ids[i:i + 500]
+        with engine.connect() as conn:
+            for (ds, norm), r in unit_info(conn, chunk, extra=UNIT_DETAIL_COLUMNS).items():
+                out[ds].units[norm] = dict(r)
+            b: Borrowed = borrowed_descriptions(conn, chunk)
+            for (ds, raw), r in b.by_code.items():
+                out[ds].borrowed[raw] = dict(r)
+        with engine.connect() as conn:   # its own: a missing terms table aborts it
+            for ds in exportable_ids(conn, chunk):
+                out[ds].redistributable = True
+    t0 = time.monotonic()
+    n = tile_schema.prime((u for t in out.values()
+                           for u in [*t.units.values(), *t.borrowed.values()]), jobs)
+    log.info("parsed the schema fields of %d units (%.0f s)", n, time.monotonic() - t0)
+    return out
+
+
+def group_members(styles: dict[str, dict[str, UnitStyle]]) -> dict[int, list[str]]:
+    """Unit group id -> the datasets in the archive that map it (#222)."""
+    out: dict[int, set[str]] = defaultdict(set)
+    for ds, units in styles.items():
+        for st in units.values():
+            if st.group is not None:
+                out[st.group].add(ds)
+    return {g: sorted(v) for g, v in out.items()}
+
+
+def code_norms(raw_codes: list[str], unit_norms, described=()) -> dict[str, str]:
+    """Raw feature code -> the unit it belongs to, by the rules /units uses
+    to find a unit's polygons (``api.search.code_units``): the same
+    normalised code, else another letter case, else the first part of a
+    composite label that is a unit."""
     fcs = []
     for raw in raw_codes:
         u = unit_codes.parse_unit_code(raw)
         if u is not None:
             fcs.append(FeatureCode(raw=raw, norm=u.norm, components=tuple(u.components)))
-    return {raw: styles[units[0]] for raw, units in code_units(styles, fcs).items()}
+    return {raw: units[0] for raw, units in code_units(unit_norms, fcs, described).items()}
+
+
+def code_styles(raw_codes: list[str], styles: dict[str, UnitStyle]) -> dict[str, UnitStyle]:
+    """Raw feature code -> the style of the unit it belongs to (code_norms)."""
+    return {raw: styles[n] for raw, n in code_norms(raw_codes, styles).items()}
+
+
+def code_fields(raw_codes: list[str], texts: UnitTexts | None,
+                by_style: dict[str, UnitStyle] | None = None, classification: str | None = None,
+                groups: dict[int, list[str]] | None = None
+                ) -> tuple[dict[str, dict], dict[str, dict]]:
+    """Raw feature code -> (its polygons' schema fields, its entry in the
+    map's units file), for the unit ``/features/at`` shows: a described unit
+    before an undescribed one, and a neighboring map's description where the
+    code's own unit has none. ``by_style`` is code_styles' answer: the
+    harmonised age and GeoMaterial. Codes with no unit are left out."""
+    by_style = by_style or {}
+    texts = texts or UnitTexts()
+    norms = code_norms(raw_codes, texts.units, texts.described()) if texts.units else {}
+    polys: dict[str, dict] = {}
+    entries: dict[str, dict] = {}
+    for raw in raw_codes:
+        own = texts.units.get(norms[raw]) if raw in norms else None
+        u = with_borrowed(own, texts.borrowed.get(raw))
+        st = by_style.get(raw)
+        if u is None and st is None:
+            continue
+        f = tile_schema.unit_fields(u) if u else None
+        age = tile_schema.age_label(st.age_max_name, st.age_min_name) if st else None
+        kind = tile_schema.unit_kind(st.geomaterial_key if st else None, classification)
+        if props := tile_schema.polygon_properties(f, age, kind):
+            polys[raw] = props
+        if u is not None:
+            g = st.group if st else None
+            group = {"id": g, "datasets": groups.get(g, [])} if g is not None and groups else None
+            entries[raw] = tile_schema.unit_entry(u, f, texts.redistributable, group)
+    return polys, entries
 
 
 # ---------------------------------------------------------- one dataset's rows
@@ -319,22 +440,26 @@ class Built:
     outline: dict | None = None
     error: str | None = None
     seconds: float = 0.0
+    units: dict | None = None      # its units file's entries, by raw code
 
 
 def build_dataset(d: Dataset, path: Path, styles: dict[str, UnitStyle], out: Path,
-                  memory_limit: str) -> Built:
+                  memory_limit: str, texts: UnitTexts | None = None,
+                  groups: dict[int, list[str]] | None = None) -> Built:
     """Write ``d``'s polygons to ``out`` as GeoJSONSeq, and compute its outline.
     A dataset that runs out of memory (a few hold polygons of 100,000+
     vertices) is tried once more, single-threaded with four times the limit."""
-    res = _build_dataset(d, path, styles, out, memory_limit, threads=2)
+    res = _build_dataset(d, path, styles, out, memory_limit, texts, groups, threads=2)
     if res.error and "OutOfMemory" in res.error:
         n, unit = re.fullmatch(r"(\d+)\s*([A-Za-z]+)", memory_limit).groups()
-        res = _build_dataset(d, path, styles, out, f"{int(n) * 4}{unit}", threads=1)
+        res = _build_dataset(d, path, styles, out, f"{int(n) * 4}{unit}", texts, groups,
+                             threads=1)
     return res
 
 
 def _build_dataset(d: Dataset, path: Path, styles: dict[str, UnitStyle], out: Path,
-                   memory_limit: str, threads: int) -> Built:
+                   memory_limit: str, texts: UnitTexts | None,
+                   groups: dict[int, list[str]] | None, threads: int) -> Built:
     t0 = time.monotonic()
     res = Built(d)
     con = duckdb.connect(config={"memory_limit": memory_limit, "threads": threads,
@@ -347,22 +472,32 @@ def _build_dataset(d: Dataset, path: Path, styles: dict[str, UnitStyle], out: Pa
         raw = [c for (c,) in con.execute(
             f"SELECT DISTINCT {code} AS c FROM read_parquet({src}) WHERE c IS NOT NULL").fetchall()]
         by_code = code_styles(raw, styles)
+        fields, res.units = code_fields(raw, texts, by_code, d.classification, groups)
         res.codes, res.styled_codes = len(raw), len(by_code)
+        codes = sorted(set(by_code) | set(fields))
+        none = UnitStyle(None, None, None)
+        style = [by_code.get(c, none) for c in codes]
         con.register("code_style", pa.table({
-            "code": pa.array(list(by_code), pa.string()),
-            "gm": pa.array([s.geomaterial_key for s in by_code.values()], pa.string()),
-            "amin": pa.array([s.age_min_ma for s in by_code.values()], pa.float64()),
-            "amax": pa.array([s.age_max_ma for s in by_code.values()], pa.float64()),
-            "grp": pa.array([s.group for s in by_code.values()], pa.int32()),
+            "code": pa.array(codes, pa.string()),
+            "gm": pa.array([s.geomaterial_key for s in style], pa.string()),
+            "amin": pa.array([s.age_min_ma for s in style], pa.float64()),
+            "amax": pa.array([s.age_max_ma for s in style], pa.float64()),
+            "grp": pa.array([s.group for s in style], pa.int32()),
+            # The unit's schema fields, as a JSON object of those it has: a
+            # struct would write a null for each of the rest, on every polygon.
+            "fields": pa.array([json.dumps(fields[c]) if c in fields else None for c in codes],
+                               pa.string()),
         }))
         types = ", ".join(map(_lit, POLYGON_TYPES))
         res.features = con.execute(f"""
 COPY (
     SELECT 'Feature' AS type,
-           {{'dataset_id': {_lit(d.id)}, 'unit_code': f.code,
-             'classification': {_lit(d.classification)}, 'geomaterial_key': s.gm,
-             'age_min_ma': s.amin, 'age_max_ma': s.amax, 'unit_group': s.grp,
-             'minzoom': {d.minzoom}}} AS properties,
+           json_merge_patch(
+               to_json({{'dataset_id': {_lit(d.id)}, 'unit_code': f.code,
+                         'classification': {_lit(d.classification)}, 'geomaterial_key': s.gm,
+                         'age_min_ma': s.amin, 'age_max_ma': s.amax, 'unit_group': s.grp,
+                         'minzoom': {d.minzoom}}}),
+               coalesce(s.fields::JSON, '{{}}'::JSON)) AS properties,
            ST_AsGeoJSON(ST_Force2D(f.geom)) AS geometry  -- tippecanoe drops Z, with a warning
       FROM (SELECT {code} AS code, geom FROM read_parquet({src})
              WHERE geom IS NOT NULL AND NOT ST_IsEmpty(geom)
@@ -413,6 +548,46 @@ SELECT DISTINCT floor((ST_XMin(geom) - {x0!r}) / {cell!r})::BIGINT,
 
 
 # --------------------------------------------------------------- the parquets
+
+# --------------------------------------------------------------- static files
+
+def _write_json(path: Path, obj) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(obj, separators=(",", ":"), ensure_ascii=False))
+
+
+def write_units(files: Path, dataset_id: str, entries: dict) -> None:
+    """``units/<dataset_id>.json``: a map's units by raw code (tile_schema.unit_entry)."""
+    _write_json(files / UNITS_DIR / f"{dataset_id}.json",
+                {"dataset_id": dataset_id, "units": dict(sorted(entries.items()))})
+
+
+def write_datasets(files: Path, datasets: list[Dataset], texts: dict[str, UnitTexts],
+                   built_at: str) -> None:
+    """``datasets.json`` (every map, by dataset_id) and ``vocab.json``."""
+    entries = {d.id: d.entry(bool(texts.get(d.id) and texts[d.id].redistributable))
+               for d in sorted(datasets, key=lambda d: d.id)}
+    _write_json(files / "datasets.json", {"built_at": built_at,
+                                          "schema_version": tile_schema.SCHEMA_VERSION,
+                                          "datasets": entries})
+    _write_json(files / "vocab.json", tile_schema.vocab())
+
+
+def upload_files(s3, bucket: str, files: Path, tiles_key: str, jobs: int) -> list[str]:
+    """Every static file, beside the archive's key, gzipped: CloudFront
+    doesn't compress /tiles/* (the tiles are gzipped already), and browsers
+    undo ``Content-Encoding: gzip`` themselves. Returns the keys."""
+    paths = sorted(p for p in files.rglob("*.json"))
+    keys = [files_key(tiles_key, p.relative_to(files).as_posix()) for p in paths]
+
+    def put(path: Path, key: str) -> None:
+        s3.put_object(Bucket=bucket, Key=key, Body=gzip.compress(path.read_bytes(), mtime=0),
+                      ContentType="application/json", ContentEncoding="gzip",
+                      CacheControl=CACHE_CONTROL)
+    with ThreadPoolExecutor(max(1, jobs)) as pool:
+        list(pool.map(put, paths, keys))
+    return keys
+
 
 # ----------------------------------------------------------------- tippecanoe
 
@@ -547,6 +722,12 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("no ingested datasets match")
     styles = load_unit_styles(engine, [d.id for d in datasets])
     log.info("%d datasets, %d with harmonised units", len(datasets), len(styles))
+    texts = load_unit_texts(engine, [d.id for d in datasets])
+    log.info("%d datasets with unit texts, %d whose text may be public", len(texts),
+             sum(t.redistributable for t in texts.values()))
+    groups = group_members(styles)
+    files = files_dir(args.out)
+    shutil.rmtree(files, ignore_errors=True)   # a previous build's
 
     workdir = args.workdir or Path(tempfile.mkdtemp(prefix="build_tiles-"))
     cache = args.cache_dir or workdir / "parquet"
@@ -559,7 +740,7 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as e:  # not EgressCapExceeded, which ends the build
             return Built(d, error=f"download: {e}")
         return build_dataset(d, path, styles.get(d.id, {}), workdir / "geology" / f"{d.id}.geojsonl",
-                             args.duckdb_memory)
+                             args.duckdb_memory, texts.get(d.id), groups)
 
     results: list[Built] = []
     with ThreadPoolExecutor(max(1, args.jobs)) as pool:
@@ -567,6 +748,9 @@ def main(argv: list[str] | None = None) -> int:
         for i, fut in enumerate(as_completed(futures), 1):
             r = fut.result()
             results.append(r)
+            if r.units and not r.error:
+                write_units(files, r.dataset.id, r.units)
+            r.units = None
             if r.error:
                 log.warning("%s (%s): %s", r.dataset.id, r.dataset.title, r.error)
             if i % 100 == 0 or i == len(futures):
@@ -590,6 +774,10 @@ def main(argv: list[str] | None = None) -> int:
     built_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     description = json.dumps({"built_at": built_at, "datasets": len(ok), "features": n_features}
                              | ({"schema": args.schema} if args.schema else {}))
+    write_datasets(files, [r.dataset for r in ok], texts, built_at)
+    for r in results:   # a failed dataset's units file, if it wrote one
+        if r.error:
+            (files / UNITS_DIR / f"{r.dataset.id}.json").unlink(missing_ok=True)
     log.info("tippecanoe: %d features from %d datasets (%.1f GB of GeoJSONSeq)",
              n_features, len(ok), geology.stat().st_size / 1e9)
     args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -619,7 +807,11 @@ def main(argv: list[str] | None = None) -> int:
                        ExtraArgs={"ContentType": "application/vnd.pmtiles",
                                   "CacheControl": CACHE_CONTROL})
         log.info("uploaded s3://%s/%s (%.0f s)", bucket, args.tiles_key, time.monotonic() - t_tiles)
+        keys = upload_files(s3, bucket, files, args.tiles_key, 4 * max(1, args.jobs))
+        log.info("uploaded %d static files beside it", len(keys))
         cdn_failed = not refresh_cdn(session, args.tiles_key)
+        for k in ("datasets.json", "vocab.json", f"{UNITS_DIR}/*"):
+            cdn_failed = not refresh_cdn(session, files_key(args.tiles_key, k)) or cdn_failed
 
     if not args.keep:
         geology.unlink(missing_ok=True)

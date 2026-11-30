@@ -9,6 +9,7 @@ database or bucket: every request here is answered before either is used
 Range header).
 """
 
+import gzip
 import json
 import os
 import subprocess
@@ -114,3 +115,55 @@ def test_release_points_the_map_at_its_tiles(tmp_path):
     status, body, release, cache = got["range"]
     assert (status, body, release) == (206, "PMTi", "20261122-153000")
     assert cache.startswith("public")
+
+
+STATIC_SCRIPT = """
+import json, sys
+from fastapi.testclient import TestClient
+from rocktalk.api import main
+from rocktalk.api.tiles import Tilesets
+main.tilesets = Tilesets(None, None, sys.argv[1])   # what lifespan sets, on a local file
+client = TestClient(main.app)
+out = {}
+for path in json.loads(sys.argv[2]):
+    r = client.get(path)
+    out[path] = [r.status_code, r.headers.get("content-type"), r.headers.get("cache-control"),
+                 r.json() if r.status_code == 200 else None]
+print(json.dumps(out))
+"""
+
+DS = "22b4a773-7bf6-4a2d-b5ef-5cbb28cff2e2"
+DS2 = "92a9918f-b6ae-4267-b709-052a7f483465"
+
+
+def test_static_files_beside_the_tiles(tmp_path):
+    """docs/tile_schema.md: datasets.json, vocab.json and units/<id>.json sit
+    beside the archive; CloudFront serves them in production, and the API
+    answers the same paths, with no credentials, for development."""
+    archive = tmp_path / "features.pmtiles"
+    archive.write_bytes(b"PMTi")
+    files = tmp_path / "features.files"
+    (files / "units").mkdir(parents=True)
+    (files / "datasets.json").write_text('{"datasets": {}}')
+    (files / "vocab.json").write_text('{"schema_version": 2}')
+    (files / "units" / f"{DS}.json").write_text('{"units": {"Qal": {"name": "Alluvium"}}}')
+    # As the bucket holds them: gzipped, which the client undoes.
+    (files / "units" / f"{DS2}.json").write_bytes(gzip.compress(b'{"units": {}}'))
+    paths = [f"/tiles/20261122-153000/datasets.json", "/tiles/vocab.json",
+             f"/tiles/20261122-153000/units/{DS}.json", f"/tiles/units/{DS}.json",
+             "/tiles/20261122-153000/secrets.json", "/tiles/latest/datasets.json",
+             "/tiles/20261122-153000/units/not-a-uuid.json",
+             "/tiles/20261122-153000/units/00000000-0000-0000-0000-000000000000.json",
+             f"/tiles/units/{DS2}.json"]
+    r = subprocess.run([sys.executable, "-c", STATIC_SCRIPT, str(archive), json.dumps(paths)],
+                       cwd=ROOT, capture_output=True, text=True, timeout=120,
+                       env={**os.environ, "PYTHONPATH": str(ROOT)})
+    assert r.returncode == 0, r.stdout + r.stderr
+    got = json.loads(r.stdout.strip().splitlines()[-1])
+    assert got[paths[0]] == [200, "application/json", "public, max-age=300, s-maxage=86400",
+                             {"datasets": {}}]
+    assert got[paths[1]][3] == {"schema_version": 2}
+    assert got[paths[2]][3] == got[paths[3]][3] == {"units": {"Qal": {"name": "Alluvium"}}}
+    for p in paths[4:-1]:
+        assert got[p][0] == 404, p
+    assert got[paths[-1]][3] == {"units": {}}

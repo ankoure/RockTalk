@@ -167,6 +167,13 @@ a.button:hover { border-color: #1d232a; }
 .pop table { border-collapse: collapse; width: 100%; }
 .pop td { padding: 1px 4px; vertical-align: top; border-bottom: 1px solid #f3f3f3; }
 .pop td.k { color: #666; font-family: ui-monospace, monospace; white-space: nowrap; }
+/* A unit's schema fields, read from the tiles (docs/tile_schema.md). */
+.pop .unit-facts { margin: 4px 0; }
+.pop .unit-facts td.k { font-family: inherit; }
+.pop .cite { font-size: 11px; color: #777; }
+.pop .link-button { background: none; border: 0; padding: 0; margin: 2px 0 4px; color: #0b5cad;
+                    cursor: pointer; font: inherit; font-size: 12px; text-decoration: underline; }
+.pop .link-button:disabled { color: #777; cursor: default; text-decoration: none; }
 .pop td.v { word-break: break-word; }
 .pop tr.unitcol td { background: #fff6e5; font-weight: 600; }
 .pop button.zoom-ds { padding: 2px 6px; font-size: 11px; margin-top: 2px; }

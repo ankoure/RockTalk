@@ -28,7 +28,8 @@ export interface TilesInfo { built_at: string; datasets: number; features: numbe
 
 export type TilesState =
   | { status: 'loading' }
-  | { status: 'ready'; info: TilesInfo | null }
+  /** `url`: the archive's, beside which its static files sit (unitFiles.ts). */
+  | { status: 'ready'; info: TilesInfo | null; url: string }
   | { status: 'error'; message: string };
 
 export interface MapHandlers {
@@ -186,7 +187,7 @@ export function useGeologyMap(container: RefObject<HTMLDivElement | null>, sessi
       await loaded;
       if (cancelled) return;
       addGeologyLayers(m, tilesUrl);
-      setTiles({ status: 'ready', info });
+      setTiles({ status: 'ready', info, url: tilesUrl });
       setLayersReady(true);
     })();
 
