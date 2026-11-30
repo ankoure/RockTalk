@@ -183,7 +183,9 @@ Behind the sign-in (`/api/*`):
 - `/units` search;
 - the raw source attributes and restricted descriptions (`/features/at`).
 
-The web app asks `/features/at` only when a user opens "Source attributes", or asks for a description the files can't carry. The app itself still requires a sign-in; opening Explore to everyone is a separate change.
+Also public: `GET /api/release`, which says where the current release's tiles and files are.
+
+The web app asks `/features/at` only when a user opens "Source attributes", or asks for a description the files can't carry. Explore is open to everyone: signed out, it asks no `/api/*` endpoint but `/release`, and where a feature needs an account (a box's report, search, source attributes, a restricted description) it offers the sign-in instead.
 
 ## Hand labels (#241)
 

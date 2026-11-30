@@ -7,7 +7,9 @@ import { Link } from 'react-router';
 
 import { AuthError } from '../api/client';
 import type { BBox, ReportRequest } from '../api/types';
-import { useSession } from '../auth/AuthProvider';
+import { useSession, useSessionState } from '../auth/AuthProvider';
+import { SignInPrompt } from '../auth/SignIn';
+import { exploreLink } from '../explore/links';
 import { submitReport, type Submitted } from './api';
 import { DownloadButton, JobProgress, StatusChip } from './bits';
 import { JOB_GEOMETRY_MAX_KM2, areaText, bboxAreaKm2, isActive } from './format';
@@ -19,6 +21,7 @@ export function SaveReport({ box, classification, note }: {
   box: BBox; classification: string; note?: string;
 }) {
   const session = useSession();
+  const signedIn = useSessionState().status === 'signedIn';
   const [geometry, setGeometry] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -27,6 +30,14 @@ export function SaveReport({ box, classification, note }: {
   const polygonsTooBig = area > JOB_GEOMETRY_MAX_KM2;
 
   if (saved) return <SavedReport key={saved.job.id} saved={saved} />;
+  // Explore asks before showing a box's report; this is a sign-in that ended since.
+  if (!signedIn) {
+    return (
+      <SignInPrompt className="save-report" returnTo={() => exploreLink({ box, classification })}>
+        Sign in again to save this box as a report.
+      </SignInPrompt>
+    );
+  }
 
   const save = async () => {
     setSending(true);
