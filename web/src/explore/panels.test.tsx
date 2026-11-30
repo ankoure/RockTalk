@@ -53,4 +53,12 @@ describe('unit groups in the panels (#222)', () => {
     expect(text(html)).toContain(
       'Also on 3 neighbouring maps, highlighted: OF-22-12D, OF-22-15D, OF-22-17D');
   });
+
+  it('offers to turn a clicked map off, where the page can', () => {
+    const body = (onOff?: (id: string) => void) => text(renderToStaticMarkup(
+      <PopupBody content={{ kind: 'features', data: featuresAt }} isHit={() => false} onZoomIn={() => {}}
+                 onOff={onOff} />));
+    expect(body(() => {})).toContain('turn this map off');
+    expect(body()).not.toContain('turn this map off');
+  });
 });
