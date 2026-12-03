@@ -76,6 +76,7 @@ from descriptions.extract_pdf_dmu import (
     CodeSet,
     UnitRow,
     _codes_from_dataset,
+    _is_bold,
     write_map_units,
     write_review_queue,
 )
@@ -265,10 +266,6 @@ def _clip_rect(page: pymupdf.Page, clip) -> pymupdf.Rect:
         r.x0 + clip[2] * r.width,
         r.y0 + clip[3] * r.height,
     )
-
-
-def _is_bold(span) -> bool:
-    return "Bold" in span["font"] or bool(span["flags"] & 16)
 
 
 # A paragraph head: a bold run ending in a dash ("Loess—Deposits of ...").
