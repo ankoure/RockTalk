@@ -2417,6 +2417,54 @@ def test_pdf_members_extracts_pdfs_under_generated_names(tmp_path):
     assert not (tmp_path.parent / "evil.PDF").exists()
 
 
+def test_appledouble_members_are_not_pdfs(tmp_path):
+    """A zip made on a Mac holds __MACOSX/._<name>.pdf beside each PDF: a
+    resource fork named like a PDF, which pymupdf can't open."""
+    import zipfile
+    from s3_cache import ZipEntry
+
+    def entry(name):
+        return ZipEntry(index=0, filename=name, file_size=4096, compress_size=4096)
+    assert X.is_pdf_member(entry("OF-18-05/Plate 2.pdf"))
+    assert not X.is_pdf_member(entry("__MACOSX/OF-18-05/._Plate 2.pdf"))
+    assert not X.is_pdf_member(entry("OF-18-05/._Plate 2.pdf"))
+    z = tmp_path / "OF-18-05.zip"
+    with zipfile.ZipFile(z, "w") as zf:
+        zf.writestr("OF-18-05/Plate 2.pdf", b"%PDF-1.4 plate")
+        zf.writestr("__MACOSX/OF-18-05/._Plate 2.pdf", b"\0\5\26\7 resource fork")
+    out = tmp_path / "out"
+    out.mkdir()
+    assert [m for m, _ in X.pdf_members(z, out)] == ["OF-18-05/Plate 2.pdf"]
+
+
+def test_unreadable_candidate_without_ocr_is_its_own_error(tmp_path, monkeypatch):
+    """--no-ocr opens each candidate to see whether it needs OCR. A file
+    pymupdf can't open is that candidate's error; the dataset's other PDFs
+    are still read (it failed 50 of 52 Colorado GS datasets)."""
+    from contextlib import nullcontext
+    bad = tmp_path / "member_1.pdf"
+    bad.write_bytes(b"\0\5\26\7\0\2\0\0Mac OS X        ")
+    good = _three_pages(tmp_path, [200, 200, 200])
+    zip_ref = {"id": "z1", "storage_key": "k/OF-18-05.zip", "url": "u/OF-18-05.zip"}
+    monkeypatch.setattr(X, "_sibling_refs", lambda conn, did: [zip_ref])
+    monkeypatch.setattr(X, "_codes_from_dataset", lambda *a: None)
+    monkeypatch.setattr(X, "_reference_units", lambda conn, did: {})
+    monkeypatch.setattr(X, "zip_pdfs",
+                        lambda s3, bucket, ref, out: iter([("Readme.pdf", bad), ("Plate 1.pdf", good)]))
+    read = []
+    monkeypatch.setattr(X, "extract_file",
+                        lambda path, codes, **kw: read.append(path) or ([], {"description_source": None}))
+
+    class Engine:
+        def connect(self):
+            return nullcontext()
+    res = X.run_dataset("d1", review_csv=tmp_path / "review.csv", allow_ocr=False, dry_run=True,
+                        conn_info=(Engine(), None, "bucket"))
+    assert read == [good]
+    assert res["tried"][0]["member"] == "Readme.pdf" and "error" in res["tried"][0]
+    assert res["status"] == "no_units"
+
+
 def test_archive_refs_and_member_locator():
     refs = [{"storage_key": "k/a/Map.pdf", "url": "u/Map.pdf"},
             {"storage_key": "k/b/Wallingford_Town_Surficial.zip", "url": "u/W.zip"}]
