@@ -33,14 +33,53 @@ OREGON_LAMBERT = """
 @pytest.mark.parametrize(
     "text, epsg",
     [
-        (_xml("<gridsysn>UTM</gridsysn><utmzone>11</utmzone><horizdn>North American Datum of 1983</horizdn>"), 26911),
-        (_xml("<utmzone>10</utmzone><horizdn>World Geodetic System of 1984</horizdn>"), 32610),
-        (_xml(OREGON_LAMBERT.format(units="international feet", datum="North American Datum of 1983")), 2992),
-        (_xml(OREGON_LAMBERT.format(units="meters", datum="North American Datum of 1983")), 2991),
-        (_xml(OREGON_LAMBERT.format(units="international feet", datum="NAD83 HARN")), 2994),
-        (_xml("<geograph><latres>0.0001</latres></geograph><horizdn>North American Datum of 1927</horizdn>"), 4267),
+        (
+            _xml(
+                "<gridsysn>UTM</gridsysn><utmzone>11</utmzone><horizdn>North American Datum of 1983</horizdn>"
+            ),
+            26911,
+        ),
+        (
+            _xml(
+                "<utmzone>10</utmzone><horizdn>World Geodetic System of 1984</horizdn>"
+            ),
+            32610,
+        ),
+        (
+            _xml(
+                OREGON_LAMBERT.format(
+                    units="international feet", datum="North American Datum of 1983"
+                )
+            ),
+            2992,
+        ),
+        (
+            _xml(
+                OREGON_LAMBERT.format(
+                    units="meters", datum="North American Datum of 1983"
+                )
+            ),
+            2991,
+        ),
+        (
+            _xml(OREGON_LAMBERT.format(units="international feet", datum="NAD83 HARN")),
+            2994,
+        ),
+        (
+            _xml(
+                "<geograph><latres>0.0001</latres></geograph><horizdn>North American Datum of 1927</horizdn>"
+            ),
+            4267,
+        ),
         # Recognised projection family, but not Oregon's parameters.
-        (_xml(OREGON_LAMBERT.replace("45.5", "47.0").format(units="meters", datum="NAD83")), None),
+        (
+            _xml(
+                OREGON_LAMBERT.replace("45.5", "47.0").format(
+                    units="meters", datum="NAD83"
+                )
+            ),
+            None,
+        ),
         # UTM zone without a datum: refuse to guess.
         (_xml("<utmzone>10</utmzone>"), None),
         ("", None),
@@ -52,7 +91,9 @@ def test_crs_from_fgdc(text, epsg):
 
 def _write_layer(path, xy, crs=None):
     x, y = xy
-    gpd.GeoDataFrame({"UNIT": ["Qal"]}, geometry=[box(x, y, x + 10, y + 10)], crs=crs).to_file(path)
+    gpd.GeoDataFrame(
+        {"UNIT": ["Qal"]}, geometry=[box(x, y, x + 10, y + 10)], crs=crs
+    ).to_file(path)
 
 
 def test_prj_less_shapefiles_use_metadata_crs(tmp_path):
@@ -92,25 +133,27 @@ from rocktalk.fgdc_crs import crs_from_fgdc_params, fgdc_crs, find_metadata_crs
 
 # I-1420 (Quaternary Geologic Atlas) sheets: indented text with old Mac
 # CR-only line endings (chicago.txt, NK-16).
-I1420_ALBERS = "\r".join([
-    "Spatial_Reference_Information:",
-    "  Horizontal_Coordinate_System_Definition:",
-    "    Planar:",
-    "      Map_Projection:",
-    "        Map_Projection_Name: Albers Conical Equal Area",
-    "        Albers_Conical_Equal_Area:",
-    "          Standard_Parallel: 29.5",
-    "          Standard_Parallel: 45.5",
-    "          Longitude_of_Central_Meridian: -96",
-    "          Latitude_of_Projection_Origin: 23",
-    "          False_Easting: 0.00000",
-    "          False_Northing: 0.00000",
-    "      Planar_Coordinate_Information:",
-    "        Planar_Distance_Units: Meters",
-    "    Geodetic_Model:",
-    "      Horizontal_Datum_Name: North American Datum of 1983",
-    "      Ellipsoid_Name: GRS1980",
-])
+I1420_ALBERS = "\r".join(
+    [
+        "Spatial_Reference_Information:",
+        "  Horizontal_Coordinate_System_Definition:",
+        "    Planar:",
+        "      Map_Projection:",
+        "        Map_Projection_Name: Albers Conical Equal Area",
+        "        Albers_Conical_Equal_Area:",
+        "          Standard_Parallel: 29.5",
+        "          Standard_Parallel: 45.5",
+        "          Longitude_of_Central_Meridian: -96",
+        "          Latitude_of_Projection_Origin: 23",
+        "          False_Easting: 0.00000",
+        "          False_Northing: 0.00000",
+        "      Planar_Coordinate_Information:",
+        "        Planar_Distance_Units: Meters",
+        "    Geodetic_Model:",
+        "      Horizontal_Datum_Name: North American Datum of 1983",
+        "      Ellipsoid_Name: GRS1980",
+    ]
+)
 
 # SIM 2843 (sim2843.met): Transverse Mercator, not a UTM zone.
 SIM2843_TM = """
@@ -160,8 +203,9 @@ def test_albers_with_cr_line_endings_is_conus_albers():
     crs = crs_from_fgdc_params(I1420_ALBERS)
     assert crs is not None
     # Same as NAD83 / Conus Albers.
-    assert crs.equals(CRS.from_epsg(5070), ignore_axis_order=True) or \
-        _to_lonlat(crs, 0, 0) == pytest.approx(_to_lonlat(CRS.from_epsg(5070), 0, 0))
+    assert crs.equals(CRS.from_epsg(5070), ignore_axis_order=True) or _to_lonlat(
+        crs, 0, 0
+    ) == pytest.approx(_to_lonlat(CRS.from_epsg(5070), 0, 0))
     assert crs_from_fgdc(I1420_ALBERS) is None  # no EPSG code names it directly
     assert fgdc_crs(I1420_ALBERS) is not None
 
@@ -177,23 +221,36 @@ def test_state_plane_feet_false_easting_is_converted():
     crs = crs_from_fgdc_params(KITSAP_LCC)
     # The same point in EPSG:2285 (NAD83 / Washington North (ftUS)).
     x, y = 1_200_000, 230_000
-    assert _to_lonlat(crs, x, y) == pytest.approx(_to_lonlat(CRS.from_epsg(2285), x, y), abs=1e-6)
+    assert _to_lonlat(crs, x, y) == pytest.approx(
+        _to_lonlat(CRS.from_epsg(2285), x, y), abs=1e-6
+    )
 
 
-@pytest.mark.parametrize("text", [
-    SIM2843_TM.replace("Horizontal_Datum_Name: North American Datum of 1927", ""),  # no datum
-    SIM2843_TM.replace("Scale_Factor_at_Central_Meridian: 0.99960000", ""),  # missing k_0
-    I1420_ALBERS.replace("Standard_Parallel: 45.5", "Standard_Parallel: 45.5\r Standard_Parallel: 40"),
-    I1420_ALBERS.replace("Meters", "decimal degrees"),  # unknown units
-    "Map_Projection_Name: Space Oblique Mercator\nHorizontal_Datum_Name: NAD83",
-])
+@pytest.mark.parametrize(
+    "text",
+    [
+        SIM2843_TM.replace(
+            "Horizontal_Datum_Name: North American Datum of 1927", ""
+        ),  # no datum
+        SIM2843_TM.replace(
+            "Scale_Factor_at_Central_Meridian: 0.99960000", ""
+        ),  # missing k_0
+        I1420_ALBERS.replace(
+            "Standard_Parallel: 45.5", "Standard_Parallel: 45.5\r Standard_Parallel: 40"
+        ),
+        I1420_ALBERS.replace("Meters", "decimal degrees"),  # unknown units
+        "Map_Projection_Name: Space Oblique Mercator\nHorizontal_Datum_Name: NAD83",
+    ],
+)
 def test_params_refuse_to_guess(text):
     assert crs_from_fgdc_params(text) is None
 
 
 def test_datum_from_ellipsoid():
-    text = SIM2843_TM.replace("Horizontal_Datum_Name: North American Datum of 1927",
-                              "Ellipsoid_Name: Clarke 1866")
+    text = SIM2843_TM.replace(
+        "Horizontal_Datum_Name: North American Datum of 1927",
+        "Ellipsoid_Name: Clarke 1866",
+    )
     assert "North American Datum 1927" in crs_from_fgdc_params(text).to_wkt()
 
 
@@ -206,7 +263,9 @@ def test_find_metadata_crs_needs_agreement(tmp_path):
     assert crs is not None and where == "geo.met"
     # Two files in the archive that disagree, neither named after the layer.
     (tmp_path / "a" / "other.txt").write_text(KITSAP_LCC)
-    assert find_metadata_crs(tmp_path / "a", (tmp_path / "extra",), layer_name="polys") == (None, None)
+    assert find_metadata_crs(
+        tmp_path / "a", (tmp_path / "extra",), layer_name="polys"
+    ) == (None, None)
 
 
 def test_prj_less_shapefile_uses_standalone_metadata_file(tmp_path):
@@ -224,13 +283,16 @@ def test_prj_less_shapefile_uses_standalone_metadata_file(tmp_path):
 
     assert res.source_crs.startswith("+proj=aea") or res.source_crs == "EPSG:5070"
     minx, miny, _, _ = res.features.total_bounds
-    assert minx == pytest.approx(-88.0, abs=1e-3) and miny == pytest.approx(42.0, abs=1e-3)
+    assert minx == pytest.approx(-88.0, abs=1e-3) and miny == pytest.approx(
+        42.0, abs=1e-3
+    )
 
 
 def test_prj_less_shapefile_uses_sibling_e00_crs(tmp_path, monkeypatch):
     """SIM 2836: elgeoltp.shp has no .prj, elgeolt.e00 (same coverage) has
     a PRJ section. The .e00 reader is stubbed here."""
     import pyogrio
+
     utm16 = CRS.from_epsg(26716)
     _write_layer(tmp_path / "elgeoltp.shp", (250000, 3900000))
     (tmp_path / "elgeolt.e00").write_text("EXP  0 stub\n")
@@ -239,6 +301,7 @@ def test_prj_less_shapefile_uses_sibling_e00_crs(tmp_path, monkeypatch):
     def list_layers(path, *a, **k):
         if str(path).endswith(".e00"):
             import numpy as np
+
             return np.array([["ARC", "LineString"]], dtype=object)
         return real_list(path, *a, **k)
 
@@ -249,8 +312,14 @@ def test_prj_less_shapefile_uses_sibling_e00_crs(tmp_path, monkeypatch):
 
     monkeypatch.setattr(pyogrio, "list_layers", list_layers)
     monkeypatch.setattr(pyogrio, "read_info", read_info)
-    layer = ing.Layer(path=tmp_path / "elgeoltp.shp", layer=None, name="elgeoltp",
-                      geom_type="Polygon", fields=("UNIT",), feature_count=1)
+    layer = ing.Layer(
+        path=tmp_path / "elgeoltp.shp",
+        layer=None,
+        name="elgeoltp",
+        geom_type="Polygon",
+        fields=("UNIT",),
+        feature_count=1,
+    )
     crs, where = ing.recover_crs(layer, tmp_path)
     assert crs.to_epsg() == 26716 and where == "elgeolt.e00"
 
@@ -288,8 +357,14 @@ def test_prj_less_shapefile_uses_sibling_prj(tmp_path):
     x, y = Transformer.from_crs(4326, 5070, always_xy=True).transform(-76.0, 38.0)
     _write_layer(tmp_path / "geo_net_poly.shp", (x, y))
     _write_layer(tmp_path / "geo_lin_arc.shp", (x, y), crs="EPSG:5070")
-    layer = ing.Layer(path=tmp_path / "geo_net_poly.shp", layer=None, name="geo_net_poly",
-                      geom_type="Polygon", fields=("UNIT",), feature_count=1)
+    layer = ing.Layer(
+        path=tmp_path / "geo_net_poly.shp",
+        layer=None,
+        name="geo_net_poly",
+        geom_type="Polygon",
+        fields=("UNIT",),
+        feature_count=1,
+    )
     crs, where = ing.recover_crs(layer, tmp_path)
     assert crs.to_epsg() == 5070 and where == "geo_lin_arc.prj"
 
@@ -303,8 +378,14 @@ def test_prj_less_shapefile_uses_sibling_archive_metadata(tmp_path):
     x, y = Transformer.from_crs(4326, 5070, always_xy=True).transform(-76.0, 38.0)
     _write_layer(av / "geo_net_poly.shp", (x, y))
     (gis / "ches.met").write_text(I1420_ALBERS)
-    layer = ing.Layer(path=av / "geo_net_poly.shp", layer=None, name="geo_net_poly",
-                      geom_type="Polygon", fields=("UNIT",), feature_count=1)
+    layer = ing.Layer(
+        path=av / "geo_net_poly.shp",
+        layer=None,
+        name="geo_net_poly",
+        geom_type="Polygon",
+        fields=("UNIT",),
+        feature_count=1,
+    )
     assert ing.recover_crs(layer, av) == (None, None)
     crs, where = ing.recover_crs(layer, av, sibling_roots=(gis,))
     assert where == "FGDC metadata ches.met" and "aea" in crs.to_proj4()

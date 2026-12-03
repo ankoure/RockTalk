@@ -29,7 +29,10 @@ from pathlib import Path
 
 from sqlalchemy import Connection, text
 
-if __package__ in (None, ""):   # run as rocktalk/ops/api_keys.py: put rocktalk/ on the path
+if __package__ in (
+    None,
+    "",
+):  # run as rocktalk/ops/api_keys.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from api.auth import API_KEY_HEADER, SHOWN_PREFIX_LEN, hash_key, new_key
@@ -37,53 +40,86 @@ from api.auth import API_KEY_HEADER, SHOWN_PREFIX_LEN, hash_key, new_key
 
 def find_users(conn: Connection, ref: str) -> list[str]:
     """Ids of the app_users whose id is ``ref``, or whose email is (in any case)."""
-    return list(conn.execute(text(
-        "SELECT id::text FROM app_user WHERE id::text = lower(:ref) OR lower(email) = lower(:ref) "
-        "ORDER BY created_at"), {"ref": ref}).scalars())
+    return list(
+        conn.execute(
+            text(
+                "SELECT id::text FROM app_user WHERE id::text = lower(:ref) OR lower(email) = lower(:ref) "
+                "ORDER BY created_at"
+            ),
+            {"ref": ref},
+        ).scalars()
+    )
 
 
 def create(conn: Connection, name: str, user_id: str | None = None) -> str:
     """Store a new key for ``name``, owned by ``user_id`` if given, and return it."""
     key = new_key()
-    conn.execute(text("INSERT INTO api_key (name, key_prefix, key_hash, user_id) "
-                      "VALUES (:name, :prefix, :hash, CAST(:user_id AS uuid))"),
-                 {"name": name, "prefix": key[:SHOWN_PREFIX_LEN], "hash": hash_key(key),
-                  "user_id": user_id})
+    conn.execute(
+        text(
+            "INSERT INTO api_key (name, key_prefix, key_hash, user_id) "
+            "VALUES (:name, :prefix, :hash, CAST(:user_id AS uuid))"
+        ),
+        {
+            "name": name,
+            "prefix": key[:SHOWN_PREFIX_LEN],
+            "hash": hash_key(key),
+            "user_id": user_id,
+        },
+    )
     return key
 
 
 def list_keys(conn: Connection) -> list[dict]:
-    return [dict(r) for r in conn.execute(text(
-        "SELECT k.id::text AS id, k.key_prefix, k.name, k.created_at, k.revoked_at, "
-        "k.user_id::text AS user_id, u.email "
-        "FROM api_key k LEFT JOIN app_user u ON u.id = k.user_id "
-        "ORDER BY k.created_at")).mappings()]
+    return [
+        dict(r)
+        for r in conn.execute(
+            text(
+                "SELECT k.id::text AS id, k.key_prefix, k.name, k.created_at, k.revoked_at, "
+                "k.user_id::text AS user_id, u.email "
+                "FROM api_key k LEFT JOIN app_user u ON u.id = k.user_id "
+                "ORDER BY k.created_at"
+            )
+        ).mappings()
+    ]
 
 
 def revoke(conn: Connection, ref: str) -> list[str]:
     """Revoke the active key whose prefix or id is ``ref``, if exactly one
     matches. Returns the ids of the active keys that matched."""
-    ids = conn.execute(text(
-        "SELECT id::text FROM api_key "
-        "WHERE revoked_at IS NULL AND (key_prefix = :ref OR id::text = :ref)"),
-        {"ref": ref}).scalars().all()
+    ids = (
+        conn.execute(
+            text(
+                "SELECT id::text FROM api_key "
+                "WHERE revoked_at IS NULL AND (key_prefix = :ref OR id::text = :ref)"
+            ),
+            {"ref": ref},
+        )
+        .scalars()
+        .all()
+    )
     if len(ids) == 1:
-        conn.execute(text("UPDATE api_key SET revoked_at = NOW() WHERE id = CAST(:id AS uuid)"),
-                     {"id": ids[0]})
+        conn.execute(
+            text("UPDATE api_key SET revoked_at = NOW() WHERE id = CAST(:id AS uuid)"),
+            {"id": ids[0]},
+        )
     return list(ids)
 
 
 def main(argv=None):
     from dotenv import load_dotenv
     from sqlalchemy import create_engine
+
     load_dotenv()
 
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("create", help="create a key and print it (once)")
     p.add_argument("name", help="who or what the key is for")
-    p.add_argument("--user", help="the user who owns it: their email or app_user id. "
-                                  "They must have logged in once.")
+    p.add_argument(
+        "--user",
+        help="the user who owns it: their email or app_user id. "
+        "They must have logged in once.",
+    )
     sub.add_parser("list", help="list keys, revoked ones included")
     p = sub.add_parser("revoke", help="revoke a key")
     p.add_argument("ref", help="the key's prefix (from `list`) or its id")
@@ -100,28 +136,42 @@ def main(argv=None):
             if args.user:
                 ids = find_users(conn, args.user)
                 if not ids:
-                    raise SystemExit(f"no user {args.user!r}: they must log in once first")
+                    raise SystemExit(
+                        f"no user {args.user!r}: they must log in once first"
+                    )
                 if len(ids) > 1:
-                    raise SystemExit(f"{len(ids)} users have email {args.user!r}; "
-                                     f"give the id: {', '.join(ids)}")
+                    raise SystemExit(
+                        f"{len(ids)} users have email {args.user!r}; "
+                        f"give the id: {', '.join(ids)}"
+                    )
                 user_id = ids[0]
             key = create(conn, args.name, user_id)
             print(key)
-            print(f"\nThis is the only time the key is shown. Send it as the "
-                  f"{API_KEY_HEADER} header.")
+            print(
+                f"\nThis is the only time the key is shown. Send it as the "
+                f"{API_KEY_HEADER} header."
+            )
         elif args.cmd == "list":
             for k in list_keys(conn):
-                state = f"revoked {k['revoked_at']:%Y-%m-%d}" if k["revoked_at"] else "active"
+                state = (
+                    f"revoked {k['revoked_at']:%Y-%m-%d}"
+                    if k["revoked_at"]
+                    else "active"
+                )
                 owner = f"  [{k['email'] or k['user_id']}]" if k["user_id"] else ""
-                print(f"{k['key_prefix']:<12} {k['created_at']:%Y-%m-%d}  {state:<18}  "
-                      f"{k['name']}{owner}  ({k['id']})")
+                print(
+                    f"{k['key_prefix']:<12} {k['created_at']:%Y-%m-%d}  {state:<18}  "
+                    f"{k['name']}{owner}  ({k['id']})"
+                )
         else:
             ids = revoke(conn, args.ref)
             if not ids:
                 raise SystemExit(f"no active key with prefix or id {args.ref!r}")
             if len(ids) > 1:
-                raise SystemExit(f"{len(ids)} active keys have prefix {args.ref!r}; "
-                                 f"revoke by id: {', '.join(ids)}")
+                raise SystemExit(
+                    f"{len(ids)} active keys have prefix {args.ref!r}; "
+                    f"revoke by id: {', '.join(ids)}"
+                )
             print(f"revoked {ids[0]}. The API stops accepting it within a minute.")
 
 

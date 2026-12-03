@@ -67,7 +67,11 @@ def match_seed(seed, entries):
             return hits[0], "version_code", None
 
     if not seed.title:
-        return None, None, "record has no title and its series code is not in the catalog"
+        return (
+            None,
+            None,
+            "record has no title and its series code is not in the catalog",
+        )
     title = normalize_name(seed.title)
     if "quadrangle" not in title:
         return None, None, "title names no quadrangle"
@@ -79,10 +83,18 @@ def match_seed(seed, entries):
     if not cands:
         if named:
             years = sorted({e.year for e in named if e.year})
-            return None, None, (
-                f"catalog has the quad(s) only for year(s) {years}, record is {seed.year}"
+            return (
+                None,
+                None,
+                (
+                    f"catalog has the quad(s) only for year(s) {years}, record is {seed.year}"
+                ),
             )
-        return None, None, f"no catalog row for the quad(s) in the title (series code {code!r})"
+        return (
+            None,
+            None,
+            f"no catalog row for the quad(s) in the title (series code {code!r})",
+        )
 
     most = max(len(e.quads) for e in cands)
     best = [e for e in cands if len(e.quads) == most]
@@ -100,7 +112,9 @@ class MGSQuadrangleCatalogResolver(CatalogResolver):
 
     def matches(self, url: str) -> bool:
         p = urlparse(url)
-        return p.netloc.lower().endswith("mgs.md.gov") and p.path.lower() == _CATALOG_PATH
+        return (
+            p.netloc.lower().endswith("mgs.md.gov") and p.path.lower() == _CATALOG_PATH
+        )
 
     def fetch_entries(self, url):
         r = session().get(url, timeout=_TIMEOUT, allow_redirects=True)
@@ -120,8 +134,11 @@ class MGSQuadrangleCatalogResolver(CatalogResolver):
             key = entry_key(entry)
             if not entry.files:
                 matches.append(
-                    CatalogMatch(seed.seed_page_id, None,
-                                 reason=f"catalog row {key} has no downloadable files")
+                    CatalogMatch(
+                        seed.seed_page_id,
+                        None,
+                        reason=f"catalog row {key} has no downloadable files",
+                    )
                 )
                 continue
             matches.append(CatalogMatch(seed.seed_page_id, key, method=method))

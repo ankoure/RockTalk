@@ -93,7 +93,10 @@ from pyogrio.errors import DataSourceError
 from pyproj import CRS
 from sqlalchemy import create_engine, text
 
-if __package__ in (None, ""):   # run as rocktalk/ingest/ingest_features.py: put rocktalk/ on the path
+if __package__ in (
+    None,
+    "",
+):  # run as rocktalk/ingest/ingest_features.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ingest import detect_schema
@@ -105,7 +108,11 @@ from ingest import sidecars
 from units import unit_codes
 from ingest.backfill_datasets import classify
 from ingest.detect_schema import Layer, Selection, UnsupportedFormat
-from rocktalk.fgdc_crs import find_metadata_crs, metadata_crs_candidates, pick_metadata_crs
+from rocktalk.fgdc_crs import (
+    find_metadata_crs,
+    metadata_crs_candidates,
+    pick_metadata_crs,
+)
 from rocktalk.resolvers.dggs import publication_id
 
 
@@ -136,8 +143,23 @@ MAX_METADATA_BYTES = 2 * 1024**2
 # 'arcgis_service' row is not one: download_worker stored the layer as
 # GeoJSON (`.../arcgis_layer.geojson`), which inventories as a loose layer.
 DOCUMENT_TYPES = {
-    "pdf", "doc", "docx", "htm", "html", "txt", "jpg", "jpeg", "png", "gif",
-    "tif", "tiff", "sid", "jp2", "ecw", "met", "fgd",
+    "pdf",
+    "doc",
+    "docx",
+    "htm",
+    "html",
+    "txt",
+    "jpg",
+    "jpeg",
+    "png",
+    "gif",
+    "tif",
+    "tiff",
+    "sid",
+    "jp2",
+    "ecw",
+    "met",
+    "fgd",
 }
 
 
@@ -162,6 +184,7 @@ class IngestTimeout(Exception):
 # DB helpers
 # ---------------------------------------------------------------------------
 
+
 def _find_filereferences(conn, dataset_id):
     """Downloaded files reachable from the dataset's seed page.
 
@@ -169,7 +192,9 @@ def _find_filereferences(conn, dataset_id):
     attached to the destination pages it links to, so go through the
     dataset_file view (seed page -> link -> destination page -> file).
     """
-    return conn.execute(text("""
+    return (
+        conn.execute(
+            text("""
         SELECT fr.id, fr.url, fr.storage_key, fr.file_type, fr.checksum,
                fr.file_size, df.anchor_text
           FROM dataset_file df
@@ -178,15 +203,23 @@ def _find_filereferences(conn, dataset_id):
            AND fr.status = 'downloaded'
            AND fr.storage_key IS NOT NULL
          ORDER BY fr.file_size DESC NULLS LAST
-    """), {"did": dataset_id}).mappings().all()
+    """),
+            {"did": dataset_id},
+        )
+        .mappings()
+        .all()
+    )
 
 
 def _mark(conn, dataset_id, **fields):
     assigns = ", ".join(f"{k} = :{k}" for k in fields)
     params = {"id": dataset_id, **fields}
-    conn.execute(text(f"""
+    conn.execute(
+        text(f"""
         UPDATE dataset SET {assigns}, updated_at = NOW() WHERE id = :id
-    """), params)
+    """),
+        params,
+    )
 
 
 def _mark_skipped(conn, dataset_id, reason):
@@ -198,25 +231,37 @@ def _mark_failed(conn, dataset_id, err, attempts, final=False):
     final = final or attempts >= MAX_ATTEMPTS
     if final:
         _clear_ingest(conn, dataset_id)
-    conn.execute(text("""
+    conn.execute(
+        text("""
         UPDATE dataset
            SET status = :status,
                last_error = :err,
                updated_at = NOW()
          WHERE id = :id
-    """), {
-        "id": dataset_id,
-        "status": "failed" if final else "pending",
-        "err": str(err)[:4000],
-    })
+    """),
+        {
+            "id": dataset_id,
+            "status": "failed" if final else "pending",
+            "err": str(err)[:4000],
+        },
+    )
 
 
 def _unit_source(u: dict, family, default: str | None = None) -> str:
     return u.get("description_source") or default or family.description_source
 
 
-def _write_map_units(conn, dataset_id, ref_id, family, units, *,
-                     description_source=None, schema_family=None, plate_refs=None):
+def _write_map_units(
+    conn,
+    dataset_id,
+    ref_id,
+    family,
+    units,
+    *,
+    description_source=None,
+    schema_family=None,
+    plate_refs=None,
+):
     """Replace this dataset's map_unit rows from the description source(s)
     the units came from (the family's table source, or 'attribute').
 
@@ -225,12 +270,21 @@ def _write_map_units(conn, dataset_id, ref_id, family, units, *,
     ``plate`` (#133) came from file reference ``plate_refs[plate]``, not
     ``ref_id``.
     """
-    fam_name = schema_family if schema_family is not None else (family.name if family else None)
-    for src in dict.fromkeys(_unit_source(u, family, description_source) for u in units):
-        conn.execute(text("""
+    fam_name = (
+        schema_family
+        if schema_family is not None
+        else (family.name if family else None)
+    )
+    for src in dict.fromkeys(
+        _unit_source(u, family, description_source) for u in units
+    ):
+        conn.execute(
+            text("""
             DELETE FROM map_unit
              WHERE dataset_id = :did AND description_source = :src
-        """), {"did": dataset_id, "src": src})
+        """),
+            {"did": dataset_id, "src": src},
+        )
     seen: set[tuple[str, str]] = set()
     for u in units:
         code = u["unit_code_norm"]
@@ -238,11 +292,16 @@ def _write_map_units(conn, dataset_id, ref_id, family, units, *,
         if code is not None:
             if (code, src) in seen:  # unique (dataset, code, source): keep the first
                 loc = u["source_locator"]
-                log.warning("dataset=%s duplicate unit %r in %s; keeping first",
-                            dataset_id, code, loc.get("table") or loc.get("layer") or loc)
+                log.warning(
+                    "dataset=%s duplicate unit %r in %s; keeping first",
+                    dataset_id,
+                    code,
+                    loc.get("table") or loc.get("layer") or loc,
+                )
                 continue
             seen.add((code, src))
-        conn.execute(text("""
+        conn.execute(
+            text("""
             INSERT INTO map_unit (
                 dataset_id, unit_code_raw, unit_code_norm, unit_code_fold, name, full_name,
                 age_text, description, hierarchy_key, paragraph_style,
@@ -257,31 +316,50 @@ def _write_map_units(conn, dataset_id, ref_id, family, units, *,
                 :extraction_confidence,
                 :schema_family
             )
-        """), {
-            **{k: u.get(k) for k in (
-                "unit_code_raw", "unit_code_norm", "unit_code_fold", "name", "full_name", "age_text",
-                "description", "hierarchy_key", "paragraph_style", "geomaterial",
-                "geomaterial_confidence")},
-            "dataset_id": dataset_id,
-            "description_source": src,
-            "source_filereference_id": (plate_refs[u["plate"]]
-                                        if plate_refs and "plate" in u else ref_id),
-            "source_locator": json.dumps(u["source_locator"]),
-            "extraction_confidence": u.get("extraction_confidence", 1.0),
-            "schema_family": fam_name,
-        })
+        """),
+            {
+                **{
+                    k: u.get(k)
+                    for k in (
+                        "unit_code_raw",
+                        "unit_code_norm",
+                        "unit_code_fold",
+                        "name",
+                        "full_name",
+                        "age_text",
+                        "description",
+                        "hierarchy_key",
+                        "paragraph_style",
+                        "geomaterial",
+                        "geomaterial_confidence",
+                    )
+                },
+                "dataset_id": dataset_id,
+                "description_source": src,
+                "source_filereference_id": (
+                    plate_refs[u["plate"]] if plate_refs and "plate" in u else ref_id
+                ),
+                "source_locator": json.dumps(u["source_locator"]),
+                "extraction_confidence": u.get("extraction_confidence", 1.0),
+                "schema_family": fam_name,
+            },
+        )
 
 
 def _write_archive_members(conn, ref_id, members):
     """Replace a FileReference's member manifest (#5)."""
-    conn.execute(text("DELETE FROM archive_member WHERE filereference_id = :id"),
-                 {"id": ref_id})
+    conn.execute(
+        text("DELETE FROM archive_member WHERE filereference_id = :id"), {"id": ref_id}
+    )
     for m in members:
-        conn.execute(text("""
+        conn.execute(
+            text("""
             INSERT INTO archive_member (filereference_id, path, size, kind, source)
             VALUES (:id, :path, :size, :kind, 'local')
             ON CONFLICT (filereference_id, path) DO NOTHING
-        """), {"id": ref_id, "path": m.path[:2048], "size": m.size, "kind": m.kind})
+        """),
+            {"id": ref_id, "path": m.path[:2048], "size": m.size, "kind": m.kind},
+        )
 
 
 def feature_unit_codes(attrs, unit_column: str) -> list[dict]:
@@ -315,18 +393,28 @@ def feature_unit_codes(attrs, unit_column: str) -> list[dict]:
         u = unit_codes.parse_unit_code(raw)
         if u is None:
             continue
-        out.append({"unit_code_raw": raw[:255], "unit_code_norm": u.norm[:255],
-                    "unit_code_fold": u.fold[:255], "queried": u.queried,
-                    "components": list(u.components), "n_features": n})
+        out.append(
+            {
+                "unit_code_raw": raw[:255],
+                "unit_code_norm": u.norm[:255],
+                "unit_code_fold": u.fold[:255],
+                "queried": u.queried,
+                "components": list(u.components),
+                "n_features": n,
+            }
+        )
     return out
 
 
 def _write_feature_unit_codes(conn, dataset_id, unit_column, codes):
     """Replace this dataset's feature_unit_codes rows."""
-    conn.execute(text("DELETE FROM feature_unit_codes WHERE dataset_id = :did"),
-                 {"did": dataset_id})
+    conn.execute(
+        text("DELETE FROM feature_unit_codes WHERE dataset_id = :did"),
+        {"did": dataset_id},
+    )
     for c in codes:
-        conn.execute(text("""
+        conn.execute(
+            text("""
             INSERT INTO feature_unit_codes (
                 dataset_id, unit_code_raw, unit_code_norm, unit_code_fold,
                 queried, components, unit_column, n_features
@@ -334,7 +422,9 @@ def _write_feature_unit_codes(conn, dataset_id, unit_column, codes):
                 :dataset_id, :unit_code_raw, :unit_code_norm, :unit_code_fold,
                 :queried, :components, :unit_column, :n_features
             )
-        """), {**c, "dataset_id": dataset_id, "unit_column": unit_column})
+        """),
+            {**c, "dataset_id": dataset_id, "unit_column": unit_column},
+        )
 
 
 # map_unit sources this ingester writes (family table, polygon attributes,
@@ -349,13 +439,16 @@ def _drop_maps(conn, dataset_id, keep=()) -> None:
     a ``source_layer``; their map_unit and feature_unit_codes rows go with
     them (ON DELETE CASCADE). Their parquets stay in S3, unreferenced, like
     the ones _clear_ingest drops the key of."""
-    conn.execute(text("""
+    conn.execute(
+        text("""
         DELETE FROM dataset m
          USING dataset c
          WHERE c.id = :id AND c.source_layer IS NULL
            AND m.source_page_id = c.source_page_id AND m.source_layer IS NOT NULL
            AND m.id <> ALL(CAST(:keep AS uuid[]))
-    """), {"id": dataset_id, "keep": [str(k) for k in keep]})
+    """),
+        {"id": dataset_id, "keep": [str(k) for k in keep]},
+    )
 
 
 def _clear_ingest(conn, dataset_id, keep_maps=()) -> None:
@@ -371,19 +464,27 @@ def _clear_ingest(conn, dataset_id, keep_maps=()) -> None:
     may be a reviewed setting, and it is only read for ingested datasets.
     A first attempt has nothing to clear.
     """
-    conn.execute(text("""
+    conn.execute(
+        text("""
         UPDATE dataset
            SET s3_feature_key = NULL, feature_count = NULL, source_crs = NULL,
                bbox_minx = NULL, bbox_miny = NULL, bbox_maxx = NULL, bbox_maxy = NULL,
                schema_family = NULL, ingested_at = NULL
          WHERE id = :id
-    """), {"id": dataset_id})
-    conn.execute(text("""
+    """),
+        {"id": dataset_id},
+    )
+    conn.execute(
+        text("""
         DELETE FROM map_unit
          WHERE dataset_id = :did AND description_source = ANY(CAST(:src AS text[]))
-    """), {"did": dataset_id, "src": list(INGESTER_SOURCES)})
-    conn.execute(text("DELETE FROM feature_unit_codes WHERE dataset_id = :did"),
-                 {"did": dataset_id})
+    """),
+        {"did": dataset_id, "src": list(INGESTER_SOURCES)},
+    )
+    conn.execute(
+        text("DELETE FROM feature_unit_codes WHERE dataset_id = :did"),
+        {"did": dataset_id},
+    )
     _drop_maps(conn, dataset_id, keep_maps)
 
 
@@ -398,37 +499,66 @@ def _write_unit_rows(conn, dataset_id, res: "IngestResult") -> None:
     """
     fam = res.selection.family
     ref_id = res.origin["id"]
-    plate_refs = ([p.group.origin["id"] for p in res.selection.all_plates]
-                  if res.selection.plates else None)
-    conn.execute(text("""
+    plate_refs = (
+        [p.group.origin["id"] for p in res.selection.all_plates]
+        if res.selection.plates
+        else None
+    )
+    conn.execute(
+        text("""
         DELETE FROM map_unit
          WHERE dataset_id = :did AND description_source = ANY(CAST(:src AS text[]))
-    """), {"did": dataset_id, "src": list(INGESTER_SOURCES)})
-    conn.execute(text("""
+    """),
+        {"did": dataset_id, "src": list(INGESTER_SOURCES)},
+    )
+    conn.execute(
+        text("""
         UPDATE dataset
            SET unit_column = CASE
                    WHEN unit_column = '' OR lower(unit_column) = ANY(CAST(:fields AS text[]))
                        THEN unit_column
                    ELSE CAST(:u AS varchar) END
          WHERE id = :id
-    """), {"u": res.unit_column, "id": dataset_id,
-           "fields": [f.lower() for f in res.selection.polygon.fields]})
+    """),
+        {
+            "u": res.unit_column,
+            "id": dataset_id,
+            "fields": [f.lower() for f in res.selection.polygon.fields],
+        },
+    )
     if fam and res.units:
-        _write_map_units(conn, dataset_id, ref_id, fam, res.units, plate_refs=plate_refs)
+        _write_map_units(
+            conn, dataset_id, ref_id, fam, res.units, plate_refs=plate_refs
+        )
     for sc in res.sidecars or []:
-        _write_map_units(conn, dataset_id, ref_id, fam, sc.units,
-                         description_source=sc.description_source,
-                         schema_family=fam.name if fam else None, plate_refs=plate_refs)
-    unit_col = conn.execute(text("SELECT unit_column FROM dataset WHERE id = :id"),
-                            {"id": dataset_id}).scalar()
-    polys = res.features[res.features["source_layer"].isin(res.selection.polygon_layer_names)]
-    _write_feature_unit_codes(conn, dataset_id, unit_col,
-                              feature_unit_codes(polys["attrs"], unit_col) if unit_col else [])
+        _write_map_units(
+            conn,
+            dataset_id,
+            ref_id,
+            fam,
+            sc.units,
+            description_source=sc.description_source,
+            schema_family=fam.name if fam else None,
+            plate_refs=plate_refs,
+        )
+    unit_col = conn.execute(
+        text("SELECT unit_column FROM dataset WHERE id = :id"), {"id": dataset_id}
+    ).scalar()
+    polys = res.features[
+        res.features["source_layer"].isin(res.selection.polygon_layer_names)
+    ]
+    _write_feature_unit_codes(
+        conn,
+        dataset_id,
+        unit_col,
+        feature_unit_codes(polys["attrs"], unit_col) if unit_col else [],
+    )
 
 
 # ---------------------------------------------------------------------------
 # Archives
 # ---------------------------------------------------------------------------
+
 
 def _download_from_s3(s3, bucket, key, dest_dir: Path) -> Path:
     """The object as ``dest_dir/<its name>``: a link into the shared S3 cache
@@ -442,8 +572,12 @@ def _member_target(name: str, out: Path) -> Path | None:
     """Where archive member ``name`` lands under resolved ``out``, or None
     (logged) when it would escape it: absolute, drive-letter or ``..`` paths."""
     parts = PurePosixPath(name.replace("\\", "/")).parts
-    if not parts or name.startswith(("/", "\\")) or ".." in parts \
-            or re.match(r"^[A-Za-z]:", parts[0]):
+    if (
+        not parts
+        or name.startswith(("/", "\\"))
+        or ".." in parts
+        or re.match(r"^[A-Za-z]:", parts[0])
+    ):
         log.warning("skipping unsafe archive member %r", name)
         return None
     target = (out / Path(*parts)).resolve()
@@ -554,8 +688,11 @@ def expand_archive(path: Path, out: Path, depth: int = 1) -> Path:
     # Sniff content, not the suffix: S3 keys inherit URL names, and e.g. the
     # AZGS collection endpoint serves a zip with no extension. KMZ/Office
     # files are zips too, but not archives of GIS data.
-    elif path.is_dir() or path.suffix.lower() in NON_ARCHIVE_ZIPS \
-            or not zipfile.is_zipfile(path):
+    elif (
+        path.is_dir()
+        or path.suffix.lower() in NON_ARCHIVE_ZIPS
+        or not zipfile.is_zipfile(path)
+    ):
         return path
     else:
         out.mkdir(parents=True, exist_ok=True)
@@ -565,7 +702,9 @@ def expand_archive(path: Path, out: Path, depth: int = 1) -> Path:
         if nested.suffix.lower() not in NESTED_ARCHIVE_SUFFIXES or not nested.is_file():
             continue
         if depth >= MAX_ZIP_DEPTH:
-            log.info("not expanding %s: nested deeper than %d", nested.name, MAX_ZIP_DEPTH)
+            log.info(
+                "not expanding %s: nested deeper than %d", nested.name, MAX_ZIP_DEPTH
+            )
             continue
         try:
             expand_archive(nested, nested.with_name(nested.stem + "_unz"), depth + 1)
@@ -597,7 +736,9 @@ def _is_document(ref) -> bool:
 def _is_metadata_file(ref) -> bool:
     """A stand-alone file that may be FGDC metadata (read for a CRS only)."""
     size = ref.get("file_size")
-    return ("." + _ref_type(ref)) in METADATA_SUFFIXES and (size is None or size <= MAX_METADATA_BYTES)
+    return ("." + _ref_type(ref)) in METADATA_SUFFIXES and (
+        size is None or size <= MAX_METADATA_BYTES
+    )
 
 
 def _download_metadata(s3, bucket, refs, dest: Path) -> tuple[Path, ...]:
@@ -662,7 +803,11 @@ def crs_from_metadata(xml_text: str) -> CRS | None:
         if (datum == "wgs84" and 1 <= z <= 60) or (datum != "wgs84" and 1 <= z <= 23):
             return CRS.from_epsg(base + z)
         return None
-    if re.search(r"<geograph\b", s, re.I) and not re.search(r"<planar>", s, re.I) and datum:
+    if (
+        re.search(r"<geograph\b", s, re.I)
+        and not re.search(r"<planar>", s, re.I)
+        and datum
+    ):
         return CRS.from_epsg({"nad83": 4269, "nad27": 4267, "wgs84": 4326}[datum])
     return None
 
@@ -672,8 +817,11 @@ def _agreed(found: dict, what: str) -> tuple[CRS | None, str | None]:
     if len(found) == 1:
         return next(iter(found.values()))
     if len(found) > 1:
-        log.warning("%s disagree on CRS (%s); not guessing", what,
-                    ", ".join(v[1] for v in found.values()))
+        log.warning(
+            "%s disagree on CRS (%s); not guessing",
+            what,
+            ", ".join(v[1] for v in found.values()),
+        )
     return None, None
 
 
@@ -686,9 +834,12 @@ def _coverage_crs(searches: list[Path], exclude: Path) -> tuple[CRS | None, str 
     (SIM 2836: elgeolt.e00 next to elgeoltp.shp).
     """
     import pyogrio
+
     sources = []
     for search in searches:
-        sources += sorted(p for p in search.rglob("*") if p.suffix.lower() == ".e00" and p.is_file())
+        sources += sorted(
+            p for p in search.rglob("*") if p.suffix.lower() == ".e00" and p.is_file()
+        )
         sources += sorted(p.parent for p in search.rglob("arc.adf"))
     found: dict[str, tuple[CRS, str]] = {}
     for src in sources[:50]:
@@ -696,7 +847,11 @@ def _coverage_crs(searches: list[Path], exclude: Path) -> tuple[CRS | None, str 
             continue
         try:
             layers = pyogrio.list_layers(src)
-            wkt = pyogrio.read_info(src, layer=layers[0][0])["crs"] if len(layers) else None
+            wkt = (
+                pyogrio.read_info(src, layer=layers[0][0])["crs"]
+                if len(layers)
+                else None
+            )
             crs = CRS.from_user_input(wkt) if wkt else None
         except Exception:
             continue
@@ -723,8 +878,12 @@ def _sibling_prj_crs(shp: Path) -> tuple[CRS | None, str | None]:
     return _agreed(found, "sibling .prj files")
 
 
-def recover_crs(layer: Layer, root: Path, metadata_dirs: tuple[Path, ...] = (),
-                sibling_roots: tuple[Path, ...] = ()) -> tuple[CRS | None, str | None]:
+def recover_crs(
+    layer: Layer,
+    root: Path,
+    metadata_dirs: tuple[Path, ...] = (),
+    sibling_roots: tuple[Path, ...] = (),
+) -> tuple[CRS | None, str | None]:
     """Look for a CRS in, in order: the layer's .shp.xml; the .prj files of
     the shapefiles next to it; the archive's XML metadata; its .e00 exports
     and coverages; its FGDC metadata; then the same in the publication's
@@ -777,8 +936,9 @@ def recover_crs(layer: Layer, root: Path, metadata_dirs: tuple[Path, ...] = (),
     crs, where = _coverage_crs(others, exclude=p)
     if crs is not None:
         return crs, where
-    crs, where = pick_metadata_crs(metadata_crs_candidates(*others, *metadata_dirs),
-                                   layer.name)
+    crs, where = pick_metadata_crs(
+        metadata_crs_candidates(*others, *metadata_dirs), layer.name
+    )
     if crs is not None:
         return crs, f"FGDC metadata {where}"
     return None, None
@@ -816,17 +976,23 @@ def _check_coordinates(gdf: gpd.GeoDataFrame, label: str) -> None:
 # Reading
 # ---------------------------------------------------------------------------
 
-def read_layer(layer: Layer, root: Path, metadata_dirs: tuple[Path, ...] = (),
-               sibling_roots: tuple[Path, ...] = ()) -> tuple[gpd.GeoDataFrame, CRS]:
+
+def read_layer(
+    layer: Layer,
+    root: Path,
+    metadata_dirs: tuple[Path, ...] = (),
+    sibling_roots: tuple[Path, ...] = (),
+) -> tuple[gpd.GeoDataFrame, CRS]:
     if e00_polygons.is_pal(layer.path, layer.layer):
-        gdf = e00_polygons.read_pal(layer.path)   # AVCE00's PAL reader takes hours (#88)
+        gdf = e00_polygons.read_pal(layer.path)  # AVCE00's PAL reader takes hours (#88)
     else:
         # GDAL accepts rings that don't close (it warns "Non closed ring
         # detected"), but GEOS refuses to build them, which failed the
         # whole dataset (AZGS Vulture Mountains Plate 2). "fix" closes
         # them; a geometry it can't fix comes back None and is dropped.
-        gdf = gpd.read_file(layer.path, layer=layer.layer, engine="pyogrio",
-                            on_invalid="fix")
+        gdf = gpd.read_file(
+            layer.path, layer=layer.layer, engine="pyogrio", on_invalid="fix"
+        )
     if gdf.crs is None:
         crs, where = recover_crs(layer, root, metadata_dirs, sibling_roots)
         if crs is None:
@@ -844,14 +1010,20 @@ def read_layer(layer: Layer, root: Path, metadata_dirs: tuple[Path, ...] = (),
                     f"(bounds {minx:.3f},{miny:.3f},{maxx:.3f},{maxy:.3f}) but {where} "
                     f"states a projected CRS ({_crs_label(crs)})"
                 )
-        log.info("CRS for %s recovered from %s: %s", layer.label(), where, _crs_label(crs))
+        log.info(
+            "CRS for %s recovered from %s: %s", layer.label(), where, _crs_label(crs)
+        )
         gdf = gdf.set_crs(crs)
     _check_coordinates(gdf, layer.label())
     return gdf, gdf.crs
 
 
-def read_unit_layers(sel: Selection, root: Path, metadata_dirs: tuple[Path, ...] = (),
-                     sibling_roots: tuple[Path, ...] = ()) -> tuple[gpd.GeoDataFrame, CRS, list]:
+def read_unit_layers(
+    sel: Selection,
+    root: Path,
+    metadata_dirs: tuple[Path, ...] = (),
+    sibling_roots: tuple[Path, ...] = (),
+) -> tuple[gpd.GeoDataFrame, CRS, list]:
     """Read a group's per-unit layers (#24) as one map-unit layer.
 
     Each layer's features get its unit code in ``UNIT_LAYER_COLUMN``.
@@ -881,11 +1053,17 @@ def _union(parts: list[gpd.GeoDataFrame], crs) -> gpd.GeoDataFrame:
         if gdf.geometry.name != "geometry":
             gdf = gdf.rename_geometry("geometry")
         out.append(gdf if gdf.crs == crs else gdf.to_crs(crs))
-    return gpd.GeoDataFrame(pd.concat(out, ignore_index=True), geometry="geometry", crs=crs)
+    return gpd.GeoDataFrame(
+        pd.concat(out, ignore_index=True), geometry="geometry", crs=crs
+    )
 
 
-def _read_plate(sel: Selection, root: Path, metadata_dirs: tuple[Path, ...] = (),
-                sibling_roots: tuple[Path, ...] = ()) -> tuple[gpd.GeoDataFrame, CRS, list]:
+def _read_plate(
+    sel: Selection,
+    root: Path,
+    metadata_dirs: tuple[Path, ...] = (),
+    sibling_roots: tuple[Path, ...] = (),
+) -> tuple[gpd.GeoDataFrame, CRS, list]:
     """One plate's map-unit polygons in their own CRS, that CRS, and its
     EPSG:4326 feature frames: the polygons, then the contacts if selected."""
     if sel.unit_layers:
@@ -914,8 +1092,11 @@ def _plate_units(sel: Selection, gdf: gpd.GeoDataFrame, root: Path) -> list[dict
         except ValueError:
             container = sel.polygon.path.name
         return read_dmu.units_from_attributes(
-            pd.DataFrame(gdf.drop(columns=gdf.geometry.name)), fam,
-            sel.polygon.name, container)
+            pd.DataFrame(gdf.drop(columns=gdf.geometry.name)),
+            fam,
+            sel.polygon.name,
+            container,
+        )
     return []
 
 
@@ -955,12 +1136,24 @@ def merge_plate_units(units: list[dict]) -> list[dict]:
         if kept["plate"] == plate:
             out.append(u)
         elif _description_length(u) > _description_length(kept):
-            log.info("unit %s: plate %d's description is longer than plate %d's; keeping it",
-                     code, plate, kept["plate"])
+            log.info(
+                "unit %s: plate %d's description is longer than plate %d's; keeping it",
+                code,
+                plate,
+                kept["plate"],
+            )
             out[i] = u
-        elif (u.get("description") or "").strip() != (kept.get("description") or "").strip():
-            log.info("unit %s: plate %d's description differs from plate %d's; keeping "
-                     "plate %d's (longer or first)", code, plate, kept["plate"], kept["plate"])
+        elif (u.get("description") or "").strip() != (
+            kept.get("description") or ""
+        ).strip():
+            log.info(
+                "unit %s: plate %d's description differs from plate %d's; keeping "
+                "plate %d's (longer or first)",
+                code,
+                plate,
+                kept["plate"],
+                kept["plate"],
+            )
     return out
 
 
@@ -971,23 +1164,30 @@ def _to_feature_frame(gdf: gpd.GeoDataFrame, source_layer: str) -> gpd.GeoDataFr
     # Attribute columns collapse into a JSON 'attrs' blob to keep a stable
     # parquet schema across datasets.
     attrs = gdf[non_geom].astype(object).where(gdf[non_geom].notna(), None)
-    return gpd.GeoDataFrame({
-        "source_layer": source_layer,
-        "attrs": [json.dumps(r, default=str) for r in attrs.to_dict(orient="records")],
-        "geom": gdf.geometry.values,
-    }, geometry="geom", crs=gdf.crs)
+    return gpd.GeoDataFrame(
+        {
+            "source_layer": source_layer,
+            "attrs": [
+                json.dumps(r, default=str) for r in attrs.to_dict(orient="records")
+            ],
+            "geom": gdf.geometry.values,
+        },
+        geometry="geom",
+        crs=gdf.crs,
+    )
 
 
 @dataclass
 class MapInfo:
     """One map of a multi-map container (#157), from the family's map table."""
-    scope: str                      # Family.map_scope ('product_id')
-    map_id: str                     # its value for this map (see _map_key)
+
+    scope: str  # Family.map_scope ('product_id')
+    map_id: str  # its value for this map (see _map_key)
     title: str | None = None
     label: str | None = None
-    publication_date: str | None = None   # year, like dataset.publication_date
-    map_scale: str | None = None          # '1:63,360'
-    citation: str | None = None           # URL of the map's own publication
+    publication_date: str | None = None  # year, like dataset.publication_date
+    map_scale: str | None = None  # '1:63,360'
+    citation: str | None = None  # URL of the map's own publication
 
     @property
     def source_layer(self) -> str:
@@ -1000,15 +1200,15 @@ class MapInfo:
 
 @dataclass
 class IngestResult:
-    features: gpd.GeoDataFrame      # EPSG:4326
+    features: gpd.GeoDataFrame  # EPSG:4326
     selection: Selection
     units: list[dict]
     source_crs: str
     unit_column: str | None
-    origin: object                  # FileReference row (or None for --local)
+    origin: object  # FileReference row (or None for --local)
     root: Path
-    sidecars: list = None           # sidecars.SidecarUnits found in `root`
-    note: str | None = None         # why an ingested dataset has no units
+    sidecars: list = None  # sidecars.SidecarUnits found in `root`
+    note: str | None = None  # why an ingested dataset has no units
     # A split multi-map container (#157): one result per map, each with its
     # features, its own unit table rows and its ``map_info``. The container's
     # own result keeps every feature and no units.
@@ -1016,9 +1216,12 @@ class IngestResult:
     map_info: MapInfo | None = None
 
 
-def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
-                   with_contacts: bool = False,
-                   metadata_dirs: tuple[Path, ...] = ()) -> IngestResult:
+def ingest_sources(
+    sources: list[tuple[object, Path]],
+    workdir: Path,
+    with_contacts: bool = False,
+    metadata_dirs: tuple[Path, ...] = (),
+) -> IngestResult:
     """Inventory expanded roots, select layers, read features and units.
 
     ``sources`` is a list of ``(origin, expanded_root)``. ``metadata_dirs``
@@ -1056,41 +1259,65 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
             raise unsupported
         if unopenable:
             raise unopenable
-        hidden = [f"{g.path.name} ({', '.join(g.unreadable)})" for g in groups if g.unreadable]
+        hidden = [
+            f"{g.path.name} ({', '.join(g.unreadable)})" for g in groups if g.unreadable
+        ]
         if hidden:  # the map units are most likely in the layers GDAL skipped
             raise UnsupportedFormat(
                 "no readable polygon map-unit layer; GDAL cannot read gdb tables stored "
-                f"with Esri Smart Data Compression (SDC): {'; '.join(hidden)}")
-        raise NoVectorSource("no polygon map-unit layer found among refs "
-                             "(point, line and reference layers are never selected)")
+                f"with Esri Smart Data Compression (SDC): {'; '.join(hidden)}"
+            )
+        raise NoVectorSource(
+            "no polygon map-unit layer found among refs "
+            "(point, line and reference layers are never selected)"
+        )
 
     root = roots[id(sel.group)]
     fam = sel.family
-    log.info("selected family=%s container=%s polygon=%s table=%s",
-             fam.name if fam else None, sel.group.path.name, sel.polygon_label(),
-             sel.unit_table.label() if sel.unit_table else None)
+    log.info(
+        "selected family=%s container=%s polygon=%s table=%s",
+        fam.name if fam else None,
+        sel.group.path.name,
+        sel.polygon_label(),
+        sel.unit_table.label() if sel.unit_table else None,
+    )
 
     # Each plate of the map (#133; usually just the one) is read from its
     # own archive root; ``gdf`` is their polygons in the first one's CRS.
     plate_roots = tuple(roots[id(p.group)] for p in sel.all_plates)
-    plates = [_read_plate(p, r, metadata_dirs, tuple(s for _, s in sources if s != r))
-              for p, r in zip(sel.all_plates, plate_roots)]
+    plates = [
+        _read_plate(p, r, metadata_dirs, tuple(s for _, s in sources if s != r))
+        for p, r in zip(sel.all_plates, plate_roots)
+    ]
     gdf, crs, _ = plates[0]
     if sel.plates:
         gdf = _union([g for g, _, _ in plates], crs)
-    features = gpd.GeoDataFrame(pd.concat([f for _, _, fs in plates for f in fs],
-                                          ignore_index=True),
-                                geometry="geom", crs="EPSG:4326")
+    features = gpd.GeoDataFrame(
+        pd.concat([f for _, _, fs in plates for f in fs], ignore_index=True),
+        geometry="geom",
+        crs="EPSG:4326",
+    )
     if features.empty:
         raise NoVectorSource(f"{sel.polygon_label()} has no non-empty geometries")
 
-    per_plate = [_plate_units(p, g, r)
-                 for p, r, (g, _, _) in zip(sel.all_plates, plate_roots, plates)]
-    if fam and fam.map_scope and not sel.plates \
-            and len({_map_key(u.get("map_id")) for u in per_plate[0]} - {None}) > 1:
+    per_plate = [
+        _plate_units(p, g, r)
+        for p, r, (g, _, _) in zip(sel.all_plates, plate_roots, plates)
+    ]
+    if (
+        fam
+        and fam.map_scope
+        and not sel.plates
+        and len({_map_key(u.get("map_id")) for u in per_plate[0]} - {None}) > 1
+    ):
         return split_maps(sel, features, per_plate[0], _crs_label(crs), root)
-    units = (merge_plate_units([{**u, "plate": k} for k, us in enumerate(per_plate) for u in us])
-             if sel.plates else per_plate[0])
+    units = (
+        merge_plate_units(
+            [{**u, "plate": k} for k, us in enumerate(per_plate) for u in us]
+        )
+        if sel.plates
+        else per_plate[0]
+    )
 
     unit_column = None
     if fam and fam.unit_column:
@@ -1100,24 +1327,39 @@ def ingest_sources(sources: list[tuple[object, Path]], workdir: Path,
     unit_column = dmu_unit_column(gdf, unit_column, units)
 
     found = find_sidecars(gdf, sel, units, unit_column, plate_roots)
-    if unit_column is not None and fam and sel.unit_table is not None \
-            and not _unit_codes(units):
+    if (
+        unit_column is not None
+        and fam
+        and sel.unit_table is not None
+        and not _unit_codes(units)
+    ):
         # The family's DMU is empty (Maryland GS's 2013 western Maryland gdb):
         # its unit column is only a guess, so a sidecar that describes
         # another column better decides it.
         alt = find_sidecars(gdf, sel, units, None, plate_roots)
         if alt and _best_coverage(alt) > _best_coverage(found):
             col = max(alt, key=lambda s: s.coverage).unit_column
-            log.info("empty %s; %s describes %s better than %s; using it",
-                     sel.unit_table.label(), max(alt, key=lambda s: s.coverage).path,
-                     col, unit_column)
+            log.info(
+                "empty %s; %s describes %s better than %s; using it",
+                sel.unit_table.label(),
+                max(alt, key=lambda s: s.coverage).path,
+                col,
+                unit_column,
+            )
             unit_column, found = col, [s for s in alt if s.unit_column == col]
     if unit_column is None and found:
         unit_column = found[0].unit_column  # they all describe the same column
 
-    return IngestResult(features=features, selection=sel, units=units,
-                        source_crs=_crs_label(crs), unit_column=unit_column,
-                        origin=sel.group.origin, root=root, sidecars=found)
+    return IngestResult(
+        features=features,
+        selection=sel,
+        units=units,
+        source_crs=_crs_label(crs),
+        unit_column=unit_column,
+        origin=sel.group.origin,
+        root=root,
+        sidecars=found,
+    )
 
 
 def _blank(v) -> bool:
@@ -1170,7 +1412,11 @@ def _feature_map_ids(attrs, column: str) -> list[str | None]:
                 a = json.loads(a)
             except ValueError:
                 a = None
-        key = next((k for k in a if k.lower() == want), None) if isinstance(a, dict) else None
+        key = (
+            next((k for k in a if k.lower() == want), None)
+            if isinstance(a, dict)
+            else None
+        )
         out.append(_map_key(a[key]) if key is not None else None)
     return out
 
@@ -1201,16 +1447,25 @@ def read_map_table(sel: Selection) -> dict[str, MapInfo]:
         key = _map_key(rec.get(scope))
         if key is None or key in out:
             continue
-        out[key] = MapInfo(scope=fam.map_scope, map_id=key,
-                           title=_text(get(rec, "title")), label=_text(get(rec, "label")),
-                           publication_date=_year(get(rec, "publication_date")),
-                           map_scale=_scale(get(rec, "map_scale")),
-                           citation=_text(get(rec, "citation")))
+        out[key] = MapInfo(
+            scope=fam.map_scope,
+            map_id=key,
+            title=_text(get(rec, "title")),
+            label=_text(get(rec, "label")),
+            publication_date=_year(get(rec, "publication_date")),
+            map_scale=_scale(get(rec, "map_scale")),
+            citation=_text(get(rec, "citation")),
+        )
     return out
 
 
-def split_maps(sel: Selection, features: gpd.GeoDataFrame, units: list[dict],
-               source_crs: str, root: Path) -> IngestResult:
+def split_maps(
+    sel: Selection,
+    features: gpd.GeoDataFrame,
+    units: list[dict],
+    source_crs: str,
+    root: Path,
+) -> IngestResult:
     """The result for a multi-map container (#157): in ``maps``, one result
     per map with the features whose ``map_scope`` value is that map's and
     the unit table rows of that map only, so each code joins to its own
@@ -1224,17 +1479,27 @@ def split_maps(sel: Selection, features: gpd.GeoDataFrame, units: list[dict],
     """
     fam = sel.family
     scope = fam.map_scope
-    base = dict(selection=sel, source_crs=source_crs, origin=sel.group.origin, root=root,
-                sidecars=[])
-    ids = pd.Series(_feature_map_ids(features["attrs"], scope), index=features.index,
-                    dtype=object)
+    base = dict(
+        selection=sel,
+        source_crs=source_crs,
+        origin=sel.group.origin,
+        root=root,
+        sidecars=[],
+    )
+    ids = pd.Series(
+        _feature_map_ids(features["attrs"], scope), index=features.index, dtype=object
+    )
     if ids.isna().all():
         n = len({_map_key(u.get("map_id")) for u in units} - {None})
-        note = (f"compilation of {n} maps ({sel.unit_table.label()}.{scope}), but "
-                f"{sel.polygon.label()} names no {scope}: unit codes repeat across maps, "
-                "not joined (#157)")
+        note = (
+            f"compilation of {n} maps ({sel.unit_table.label()}.{scope}), but "
+            f"{sel.polygon.label()} names no {scope}: unit codes repeat across maps, "
+            "not joined (#157)"
+        )
         log.warning("%s", note)
-        return IngestResult(features=features, units=[], unit_column="", note=note, **base)
+        return IngestResult(
+            features=features, units=[], unit_column="", note=note, **base
+        )
 
     info = read_map_table(sel)
     by_map: dict[str | None, list[dict]] = {}
@@ -1244,17 +1509,23 @@ def split_maps(sel: Selection, features: gpd.GeoDataFrame, units: list[dict],
     maps = []
     for key in sorted(set(ids.dropna())):
         part = features[(ids == key).to_numpy()].reset_index(drop=True)
-        maps.append(IngestResult(features=part, units=by_map.get(key, []),
-                                 unit_column=unit_column,
-                                 map_info=info.get(key) or MapInfo(scope=scope, map_id=key),
-                                 **base))
+        maps.append(
+            IngestResult(
+                features=part,
+                units=by_map.get(key, []),
+                unit_column=unit_column,
+                map_info=info.get(key) or MapInfo(scope=scope, map_id=key),
+                **base,
+            )
+        )
     unnamed = int(ids.isna().sum())
     note = f"split into {len(maps)} maps by {sel.polygon.label()}.{scope} (#157)"
     if unnamed:
         note += f"; {unnamed} features with no {scope} not ingested"
     log.info("%s", note)
-    return IngestResult(features=features, units=[], unit_column="", note=note, maps=maps,
-                        **base)
+    return IngestResult(
+        features=features, units=[], unit_column="", note=note, maps=maps, **base
+    )
 
 
 # A fresh interpreter per child: forking a worker that holds a DB connection
@@ -1294,7 +1565,9 @@ def run_with_timeout(fn, args: tuple, timeout: float, workdir: Path):
         out.unlink(missing_ok=True)
         raise IngestTimeout(f"timeout: no result after {timeout:g} s")
     if not out.exists():
-        raise RuntimeError(f"ingest subprocess exited with code {proc.exitcode} and no result")
+        raise RuntimeError(
+            f"ingest subprocess exited with code {proc.exitcode} and no result"
+        )
     status, value = pickle.loads(out.read_bytes())
     out.unlink()
     if status == "error":
@@ -1307,25 +1580,35 @@ def _origin_name(origin) -> str:
     return PurePosixPath(str(key)).name
 
 
-def ingest_sources_budgeted(sources: list[tuple[object, Path]], workdir: Path,
-                            with_contacts: bool = False,
-                            timeout: float | None = DEFAULT_TIMEOUT_S,
-                            metadata_dirs: tuple[Path, ...] = ()) -> IngestResult:
+def ingest_sources_budgeted(
+    sources: list[tuple[object, Path]],
+    workdir: Path,
+    with_contacts: bool = False,
+    timeout: float | None = DEFAULT_TIMEOUT_S,
+    metadata_dirs: tuple[Path, ...] = (),
+) -> IngestResult:
     """:func:`ingest_sources` in a child process, given ``timeout`` seconds.
 
     No budget (in-process) when ``timeout`` is falsy. Origins stay in this
     process: the child sees list indices.
     """
     if not timeout:
-        return ingest_sources(sources, workdir, with_contacts=with_contacts,
-                              metadata_dirs=metadata_dirs)
+        return ingest_sources(
+            sources, workdir, with_contacts=with_contacts, metadata_dirs=metadata_dirs
+        )
     origins = [o for o, _ in sources]
     indexed = [(i, root) for i, (_, root) in enumerate(sources)]
     try:
-        res = run_with_timeout(ingest_sources, (indexed, workdir, with_contacts, metadata_dirs),
-                               timeout, workdir)
+        res = run_with_timeout(
+            ingest_sources,
+            (indexed, workdir, with_contacts, metadata_dirs),
+            timeout,
+            workdir,
+        )
     except IngestTimeout as e:
-        raise IngestTimeout(f"{e} reading {', '.join(map(_origin_name, origins))}") from None
+        raise IngestTimeout(
+            f"{e} reading {', '.join(map(_origin_name, origins))}"
+        ) from None
     res.origin = origins[res.origin]
     for m in res.maps or ():  # a split container's maps (#157)
         m.origin = origins[m.origin]
@@ -1366,15 +1649,30 @@ def dmu_unit_column(gdf, unit_column: str | None, units: list[dict]) -> str | No
     if own >= sidecars.MIN_COVERAGE or not score:
         return unit_column
     best = max(score, key=score.get)
-    if best != unit_column and score[best] >= sidecars.MIN_COVERAGE and score[best] > own:
-        log.info("unit table describes %s (%.0f%% of its codes), not %s (%.0f%%); using %s",
-                 best, 100 * score[best], unit_column, 100 * own, best)
+    if (
+        best != unit_column
+        and score[best] >= sidecars.MIN_COVERAGE
+        and score[best] > own
+    ):
+        log.info(
+            "unit table describes %s (%.0f%% of its codes), not %s (%.0f%%); using %s",
+            best,
+            100 * score[best],
+            unit_column,
+            100 * own,
+            best,
+        )
         return best
     return unit_column
 
 
-def find_sidecars(gdf, sel: Selection, units: list[dict], unit_column: str | None,
-                  roots: tuple[Path, ...]) -> list:
+def find_sidecars(
+    gdf,
+    sel: Selection,
+    units: list[dict],
+    unit_column: str | None,
+    roots: tuple[Path, ...],
+) -> list:
     """Sidecar descriptions for the sources the family didn't already fill.
 
     A GeMS DMU or family lookup table wins over a sidecar of the same
@@ -1405,39 +1703,59 @@ def find_sidecars(gdf, sel: Selection, units: list[dict], unit_column: str | Non
             continue
         on_root = [p for p, r in zip(sel.all_plates, roots) if r == root]
         exclude = [p.unit_table.path for p in on_root if p.unit_table is not None]
-        for layer in [x for p in on_root for x in (p.polygon, *(u for _, u in p.unit_layers))]:
+        for layer in [
+            x for p in on_root for x in (p.polygon, *(u for _, u in p.unit_layers))
+        ]:
             if layer.path.is_file():
                 exclude += [layer.path.with_suffix(ext) for ext in (".dbf", ".DBF")]
         tables = ()
         if not units:  # loose tables are files, scanned anyway
-            tables = tuple(layer for p in on_root if p.group.kind != "loose"
-                           for layer in p.group.layers
-                           if layer.is_table and layer is not p.unit_table)
+            tables = tuple(
+                layer
+                for p in on_root
+                if p.group.kind != "loose"
+                for layer in p.group.layers
+                if layer.is_table and layer is not p.unit_table
+            )
         try:
-            res = sidecars.find_sidecar_units(root, gdf, unit_column=unit_column,
-                                              exclude=tuple(exclude), sources=wanted,
-                                              tables=tables)
+            res = sidecars.find_sidecar_units(
+                root,
+                gdf,
+                unit_column=unit_column,
+                exclude=tuple(exclude),
+                sources=wanted,
+                tables=tables,
+            )
         except Exception as e:  # never fail an ingest over an optional sidecar
             log.warning("sidecar search failed in %s: %s", root, e)
             continue
         if not sel.plates:
             return res
         unit_column = unit_column or (res[0].unit_column if res else None)
-        found += [dataclasses.replace(sc, units=[{**u, "plate": k} for u in sc.units])
-                  for sc in res]
+        found += [
+            dataclasses.replace(sc, units=[{**u, "plate": k} for u in sc.units])
+            for sc in res
+        ]
     by_source: dict[str, list] = {}
     for sc in found:
         by_source.setdefault(sc.description_source, []).append(sc)
-    return [scs[0] if len(scs) == 1 else dataclasses.replace(
-                scs[0], path=" + ".join(sc.path for sc in scs),
-                coverage=max(sc.coverage for sc in scs),
-                units=merge_plate_units([u for sc in scs for u in sc.units]))
-            for scs in by_source.values()]
+    return [
+        scs[0]
+        if len(scs) == 1
+        else dataclasses.replace(
+            scs[0],
+            path=" + ".join(sc.path for sc in scs),
+            coverage=max(sc.coverage for sc in scs),
+            units=merge_plate_units([u for sc in scs for u in sc.units]),
+        )
+        for scs in by_source.values()
+    ]
 
 
 # ---------------------------------------------------------------------------
 # Queue worker
 # ---------------------------------------------------------------------------
+
 
 def _upload_features(s3, bucket, dataset_id, res: IngestResult, workdir: Path) -> str:
     """Write the result's features as the dataset's GeoParquet, put it in S3
@@ -1452,18 +1770,29 @@ def _upload_features(s3, bucket, dataset_id, res: IngestResult, workdir: Path) -
     # The ETag of exactly these bytes, so the next tile build or coverage
     # refresh reads them from the cache instead of downloading them back.
     s3_cache.put_file(bucket, key, local, etag=put.get("ETag"))
-    log.info("uploaded s3://%s/%s (%d features, %d units)",
-             bucket, key, len(res.features), len(res.units))
+    log.info(
+        "uploaded s3://%s/%s (%d features, %d units)",
+        bucket,
+        key,
+        len(res.features),
+        len(res.units),
+    )
     return key
 
 
 def _feature_fields(res: IngestResult, s3_key: str) -> dict:
     """The dataset columns an ingest sets from its features."""
     minx, miny, maxx, maxy = res.features.total_bounds
-    return dict(bbox_minx=float(minx), bbox_miny=float(miny),
-                bbox_maxx=float(maxx), bbox_maxy=float(maxy),
-                feature_count=int(len(res.features)), source_crs=res.source_crs,
-                s3_feature_key=s3_key, ingested_at=datetime.now(timezone.utc))
+    return dict(
+        bbox_minx=float(minx),
+        bbox_miny=float(miny),
+        bbox_maxx=float(maxx),
+        bbox_maxy=float(maxy),
+        feature_count=int(len(res.features)),
+        source_crs=res.source_crs,
+        s3_feature_key=s3_key,
+        ingested_at=datetime.now(timezone.utc),
+    )
 
 
 def publication_key(url: str | None) -> str | None:
@@ -1504,7 +1833,9 @@ def own_records(conn, dataset_id, maps: list[IngestResult]) -> dict[str, str]:
     for r in conn.execute(text(RECORD_LINKS_SQL), {"id": dataset_id}).mappings():
         for map_id in want.get(publication_key(r["url"]), ()):
             n = re.search(r"proddesc_(\d+)", r["source_url"] or "")
-            out.setdefault(map_id, f"NGMDB {n.group(1)}" if n else f"dataset {r['dataset_id']}")
+            out.setdefault(
+                map_id, f"NGMDB {n.group(1)}" if n else f"dataset {r['dataset_id']}"
+            )
     return out
 
 
@@ -1544,7 +1875,9 @@ ON CONFLICT (id) DO UPDATE SET
 """
 
 
-def _write_split(engine, s3, bucket, dataset_id, res: IngestResult, workdir: Path) -> None:
+def _write_split(
+    engine, s3, bucket, dataset_id, res: IngestResult, workdir: Path
+) -> None:
     """Write a split container (#157): a dataset row per map, with its
     parquet, map_unit rows and feature_unit_codes, then the container row
     as status 'split' with no features of its own.
@@ -1556,17 +1889,26 @@ def _write_split(engine, s3, bucket, dataset_id, res: IngestResult, workdir: Pat
     (pdf_text, manual, ...), as for any re-ingested dataset.
     """
     with engine.connect() as conn:
-        parent = conn.execute(text("""
+        parent = (
+            conn.execute(
+                text("""
             SELECT source_page_id, source_url, title, authors, publisher, series,
                    publication_date, map_scale
               FROM dataset WHERE id = :id
-        """), {"id": dataset_id}).mappings().one()
+        """),
+                {"id": dataset_id},
+            )
+            .mappings()
+            .one()
+        )
         owned = own_records(conn, dataset_id, res.maps)
     note = res.note
     if owned:
-        note += (f"; {len(owned)} of them left to their own NGMDB records: "
-                 + ", ".join(f"{m.map_info.name()} ({owned[m.map_info.map_id]})"
-                             for m in res.maps if m.map_info.map_id in owned))
+        note += f"; {len(owned)} of them left to their own NGMDB records: " + ", ".join(
+            f"{m.map_info.name()} ({owned[m.map_info.map_id]})"
+            for m in res.maps
+            if m.map_info.map_id in owned
+        )
 
     fam = res.selection.family
     written = []
@@ -1579,32 +1921,54 @@ def _write_split(engine, s3, bucket, dataset_id, res: IngestResult, workdir: Pat
     with engine.begin() as conn:
         for mid, m, key in written:
             info = m.map_info
-            title = info.title or info.label or f"{parent['title']}: {info.source_layer}"
-            conn.execute(text(UPSERT_MAP_SQL), {
-                "id": mid, "source_page_id": parent["source_page_id"],
-                "source_url": parent["source_url"], "source_layer": info.source_layer,
-                "title": title[:1024], "authors": parent["authors"],
-                "publisher": parent["publisher"], "series": parent["series"],
-                "publication_date": info.publication_date or parent["publication_date"],
-                "map_scale": info.map_scale or parent["map_scale"],
-                "classification": classify(title, parent["series"]),
-                "schema_family": fam.name, **_feature_fields(m, key),
-            })
+            title = (
+                info.title or info.label or f"{parent['title']}: {info.source_layer}"
+            )
+            conn.execute(
+                text(UPSERT_MAP_SQL),
+                {
+                    "id": mid,
+                    "source_page_id": parent["source_page_id"],
+                    "source_url": parent["source_url"],
+                    "source_layer": info.source_layer,
+                    "title": title[:1024],
+                    "authors": parent["authors"],
+                    "publisher": parent["publisher"],
+                    "series": parent["series"],
+                    "publication_date": info.publication_date
+                    or parent["publication_date"],
+                    "map_scale": info.map_scale or parent["map_scale"],
+                    "classification": classify(title, parent["series"]),
+                    "schema_family": fam.name,
+                    **_feature_fields(m, key),
+                },
+            )
             _write_unit_rows(conn, mid, m)
         _clear_ingest(conn, dataset_id, keep_maps=[mid for mid, _, _ in written])
-        _mark(conn, dataset_id, status="split", schema_family=fam.name,
-              source_crs=res.source_crs, ingested_at=datetime.now(timezone.utc),
-              last_error=note)
+        _mark(
+            conn,
+            dataset_id,
+            status="split",
+            schema_family=fam.name,
+            source_crs=res.source_crs,
+            ingested_at=datetime.now(timezone.utc),
+            last_error=note,
+        )
     log.info("dataset=%s %s", dataset_id, note)
 
 
-def process_one(engine, s3, bucket, with_contacts: bool = False,
-                shard: tuple[int, int] | None = None,
-                timeout: float | None = DEFAULT_TIMEOUT_S,
-                publisher: str | None = None,
-                dataset_ids: list[str] | None = None,
-                ngmdb_ids: list[int] | None = None,
-                reingest: bool = False) -> bool:
+def process_one(
+    engine,
+    s3,
+    bucket,
+    with_contacts: bool = False,
+    shard: tuple[int, int] | None = None,
+    timeout: float | None = DEFAULT_TIMEOUT_S,
+    publisher: str | None = None,
+    dataset_ids: list[str] | None = None,
+    ngmdb_ids: list[int] | None = None,
+    reingest: bool = False,
+) -> bool:
     # The claim commits straight away and leaves status='pending', so SKIP
     # LOCKED does not keep two workers off the same row while it is being
     # processed. Parallel workers must each take a disjoint --shard instead.
@@ -1618,8 +1982,11 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
     # never claimed: re-ingesting the container rewrites it.
     if reingest and not dataset_ids:
         raise ValueError("reingest needs dataset_ids")
-    status_sql = ("status IN ('pending', 'ingested', 'failed', 'skipped', 'split')" if reingest
-                  else "status = 'pending'")
+    status_sql = (
+        "status IN ('pending', 'ingested', 'failed', 'skipped', 'split')"
+        if reingest
+        else "status = 'pending'"
+    )
     shard_sql, params = "", {}
     if shard is not None:
         shard_sql = "AND mod(abs(hashtext(id::text)::bigint), :shard_n) = :shard_k"
@@ -1632,10 +1999,12 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
         params["ids"] = list(dataset_ids)
     if ngmdb_ids:
         shard_sql += " AND source_url = ANY(:seed_urls)"
-        params["seed_urls"] = [f"https://ngmdb.usgs.gov/Prodesc/proddesc_{i}.htm"
-                               for i in ngmdb_ids]
+        params["seed_urls"] = [
+            f"https://ngmdb.usgs.gov/Prodesc/proddesc_{i}.htm" for i in ngmdb_ids
+        ]
     with engine.begin() as conn:
-        row = conn.execute(text(f"""
+        row = conn.execute(
+            text(f"""
             SELECT id, source_page_id, attempts, status
               FROM dataset
              WHERE {status_sql}
@@ -1644,24 +2013,32 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
              ORDER BY created_at
              FOR UPDATE SKIP LOCKED
              LIMIT 1
-        """), params).fetchone()
+        """),
+            params,
+        ).fetchone()
         if not row:
             return False
         dataset_id, page_id, attempts, status = row
         if reingest and status != "pending":
             attempts = 0
-            conn.execute(text("""
+            conn.execute(
+                text("""
                 UPDATE dataset
                    SET attempts = 0,
                        unit_column = CASE WHEN unit_column = '' THEN '' END
                  WHERE id = :id
-            """), {"id": dataset_id})
-        conn.execute(text("""
+            """),
+                {"id": dataset_id},
+            )
+        conn.execute(
+            text("""
             UPDATE dataset
                SET attempts = attempts + 1,
                    updated_at = NOW()
              WHERE id = :id
-        """), {"id": dataset_id})
+        """),
+            {"id": dataset_id},
+        )
         attempts += 1
         refs = _find_filereferences(conn, dataset_id)
 
@@ -1669,8 +2046,9 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
     refs = [r for r in refs if not _is_document(r)]
     if not refs:
         with engine.begin() as conn:
-            _mark_skipped(conn, dataset_id,
-                          "no downloaded non-document filereference for dataset")
+            _mark_skipped(
+                conn, dataset_id, "no downloaded non-document filereference for dataset"
+            )
         log.info("skipped %s: no files", dataset_id)
         return True
 
@@ -1679,7 +2057,9 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
         sources = []
         for i, ref in enumerate(refs):
             try:
-                local = _download_from_s3(s3, bucket, ref["storage_key"], workdir / f"dl_{i}")
+                local = _download_from_s3(
+                    s3, bucket, ref["storage_key"], workdir / f"dl_{i}"
+                )
                 sources.append((ref, expand_archive(local, workdir / f"ref_{i}")))
             except Exception as e:
                 log.warning("ref %s unreadable: %s", ref["id"], e)
@@ -1687,14 +2067,23 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
         try:
             with engine.begin() as conn:
                 for ref, root in sources:
-                    _write_archive_members(conn, ref["id"], sidecars.build_manifest(root))
+                    _write_archive_members(
+                        conn, ref["id"], sidecars.build_manifest(root)
+                    )
         except Exception as e:  # the manifest is analytics, not ingest
-            log.warning("archive manifest not written for dataset=%s: %s", dataset_id, e)
+            log.warning(
+                "archive manifest not written for dataset=%s: %s", dataset_id, e
+            )
 
         metadata_dirs = _download_metadata(s3, bucket, meta_refs, workdir / "metadata")
         try:
-            res = ingest_sources_budgeted(sources, workdir, with_contacts=with_contacts,
-                                          timeout=timeout, metadata_dirs=metadata_dirs)
+            res = ingest_sources_budgeted(
+                sources,
+                workdir,
+                with_contacts=with_contacts,
+                timeout=timeout,
+                metadata_dirs=metadata_dirs,
+            )
         except NoVectorSource as e:
             with engine.begin() as conn:
                 _mark_skipped(conn, dataset_id, str(e))
@@ -1708,8 +2097,14 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
         s3_key = _upload_features(s3, bucket, dataset_id, res, workdir)
         fam = res.selection.family
         with engine.begin() as conn:
-            _mark(conn, dataset_id, status="ingested", **_feature_fields(res, s3_key),
-                  schema_family=fam.name if fam else None, last_error=res.note)
+            _mark(
+                conn,
+                dataset_id,
+                status="ingested",
+                **_feature_fields(res, s3_key),
+                schema_family=fam.name if fam else None,
+                last_error=res.note,
+            )
             _write_unit_rows(conn, dataset_id, res)
             _drop_maps(conn, dataset_id)  # it was split by an earlier run
         return True
@@ -1719,8 +2114,13 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
         # and stop the run (it is a BaseException, so the handlers below
         # never see it).
         with engine.begin() as conn:
-            conn.execute(text("UPDATE dataset SET attempts = GREATEST(attempts - 1, 0) "
-                              "WHERE id = :id"), {"id": dataset_id})
+            conn.execute(
+                text(
+                    "UPDATE dataset SET attempts = GREATEST(attempts - 1, 0) "
+                    "WHERE id = :id"
+                ),
+                {"id": dataset_id},
+            )
         raise
     except (MissingCRS, UnsupportedFormat, IngestTimeout) as e:
         # Deterministic: retrying won't help.
@@ -1737,23 +2137,35 @@ def process_one(engine, s3, bucket, with_contacts: bool = False,
         shutil.rmtree(workdir, ignore_errors=True)
 
 
-def ingest_local(paths: list[Path], with_contacts: bool = False,
-                 timeout: float | None = None) -> IngestResult:
+def ingest_local(
+    paths: list[Path], with_contacts: bool = False, timeout: float | None = None
+) -> IngestResult:
     """Dry run on local archives/files: no DB, no S3."""
     workdir = Path(tempfile.mkdtemp(prefix="ingest_local_"))
     try:
-        meta = [Path(p) for p in paths if Path(p).is_file()
-                and Path(p).suffix.lower() in METADATA_SUFFIXES]
+        meta = [
+            Path(p)
+            for p in paths
+            if Path(p).is_file() and Path(p).suffix.lower() in METADATA_SUFFIXES
+        ]
         metadata_dirs = ()
         if meta:
             (workdir / "metadata").mkdir()
             for i, m in enumerate(meta):
                 shutil.copy(m, workdir / "metadata" / f"{i}_{m.name}")
             metadata_dirs = (workdir / "metadata",)
-        sources = [(str(p), expand_archive(Path(p), workdir / f"ref_{i}"))
-                   for i, p in enumerate(paths) if Path(p) not in meta]
-        return ingest_sources_budgeted(sources, workdir, with_contacts=with_contacts,
-                                       timeout=timeout, metadata_dirs=metadata_dirs)
+        sources = [
+            (str(p), expand_archive(Path(p), workdir / f"ref_{i}"))
+            for i, p in enumerate(paths)
+            if Path(p) not in meta
+        ]
+        return ingest_sources_budgeted(
+            sources,
+            workdir,
+            with_contacts=with_contacts,
+            timeout=timeout,
+            metadata_dirs=metadata_dirs,
+        )
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
 
@@ -1763,48 +2175,87 @@ def _print_local(res: IngestResult) -> None:
     units = local_units(res)
     layers = res.features["source_layer"].value_counts().to_dict()
     maps = [local_map(m) for m in res.maps] if res.maps is not None else None
-    print(json.dumps({
-        "origin": res.origin,
-        "schema_family": sel.family.name if sel.family else None,
-        "container": f"{sel.group.kind}:{sel.group.path.name}",
-        "polygon_layer": sel.polygon_label(),
-        # Every plate of the map (#133), the first one included.
-        "plates": [{"container": f"{p.group.kind}:{p.group.path.name}",
-                    "origin": p.group.origin, "polygon_layer": p.polygon.label(),
-                    "features": p.polygon.feature_count}
-                   for p in sel.all_plates] if sel.plates else None,
-        "unit_table": sel.unit_table.label() if sel.unit_table else None,
-        "unit_column": res.unit_column,
-        "source_crs": res.source_crs,
-        "features_by_layer": layers,
-        "bbox": [round(float(v), 6) for v in res.features.total_bounds],
-        # Family DMU / lookup rows plus sidecar rows, as process_one writes them.
-        "map_unit_rows": len(units),
-        "map_unit_headings": sum(1 for u in units if u["unit_code_norm"] is None),
-        "sidecars": [{
-            "description_source": sc.description_source, "path": sc.path, "kind": sc.kind,
-            "unit_column": sc.unit_column, "coverage": round(sc.coverage, 3),
-            "units": len(sc.units),
-            "longest_description": max((len(u["description"] or "") for u in sc.units),
-                                       default=0),
-        } for sc in res.sidecars or []],
-        "coverage": local_coverage(res),
-        "note": res.note,
-        # A split container (#157): each map as process_one would write it,
-        # but for the maps that are NGMDB records of their own (that check
-        # needs the database).
-        **({"maps_described_90": sum(1 for m in maps if (m["description_rate"] or 0) >= 0.9),
-            "maps": maps} if maps is not None else {}),
-    }, indent=2))
+    print(
+        json.dumps(
+            {
+                "origin": res.origin,
+                "schema_family": sel.family.name if sel.family else None,
+                "container": f"{sel.group.kind}:{sel.group.path.name}",
+                "polygon_layer": sel.polygon_label(),
+                # Every plate of the map (#133), the first one included.
+                "plates": [
+                    {
+                        "container": f"{p.group.kind}:{p.group.path.name}",
+                        "origin": p.group.origin,
+                        "polygon_layer": p.polygon.label(),
+                        "features": p.polygon.feature_count,
+                    }
+                    for p in sel.all_plates
+                ]
+                if sel.plates
+                else None,
+                "unit_table": sel.unit_table.label() if sel.unit_table else None,
+                "unit_column": res.unit_column,
+                "source_crs": res.source_crs,
+                "features_by_layer": layers,
+                "bbox": [round(float(v), 6) for v in res.features.total_bounds],
+                # Family DMU / lookup rows plus sidecar rows, as process_one writes them.
+                "map_unit_rows": len(units),
+                "map_unit_headings": sum(
+                    1 for u in units if u["unit_code_norm"] is None
+                ),
+                "sidecars": [
+                    {
+                        "description_source": sc.description_source,
+                        "path": sc.path,
+                        "kind": sc.kind,
+                        "unit_column": sc.unit_column,
+                        "coverage": round(sc.coverage, 3),
+                        "units": len(sc.units),
+                        "longest_description": max(
+                            (len(u["description"] or "") for u in sc.units), default=0
+                        ),
+                    }
+                    for sc in res.sidecars or []
+                ],
+                "coverage": local_coverage(res),
+                "note": res.note,
+                # A split container (#157): each map as process_one would write it,
+                # but for the maps that are NGMDB records of their own (that check
+                # needs the database).
+                **(
+                    {
+                        "maps_described_90": sum(
+                            1 for m in maps if (m["description_rate"] or 0) >= 0.9
+                        ),
+                        "maps": maps,
+                    }
+                    if maps is not None
+                    else {}
+                ),
+            },
+            indent=2,
+        )
+    )
 
 
 def local_map(m: IngestResult) -> dict:
     """One map of a split container, for the --local report."""
     cov = local_coverage(m) or {}
-    return {**dataclasses.asdict(m.map_info), "features": len(m.features),
-            "map_unit_rows": len(m.units),
-            **{k: cov.get(k) for k in ("codes_in_features", "codes_with_description",
-                                       "description_rate", "unmatched_codes")}}
+    return {
+        **dataclasses.asdict(m.map_info),
+        "features": len(m.features),
+        "map_unit_rows": len(m.units),
+        **{
+            k: cov.get(k)
+            for k in (
+                "codes_in_features",
+                "codes_with_description",
+                "description_rate",
+                "unmatched_codes",
+            )
+        },
+    }
 
 
 # map_unit_source_rank() (migration 011) for the sources an ingest writes.
@@ -1820,8 +2271,11 @@ def local_units(res: IngestResult) -> list[dict]:
     rows += [(u, sc.description_source) for sc in res.sidecars or [] for u in sc.units]
 
     def rank(row):
-        return (not row[0].get("description"),     # octet_length(description) = 0
-                _SOURCE_RANK.get(_unit_source(row[0], fam, row[1]), len(_SOURCE_RANK)))
+        return (
+            not row[0].get("description"),  # octet_length(description) = 0
+            _SOURCE_RANK.get(_unit_source(row[0], fam, row[1]), len(_SOURCE_RANK)),
+        )
+
     return [u for u, _ in sorted(rows, key=rank)]  # stable: source order kept
 
 
@@ -1830,9 +2284,13 @@ def local_coverage(res: IngestResult) -> dict | None:
     if not res.unit_column:
         return None
     from units import unit_coverage
-    polys = res.features[res.features["source_layer"].isin(res.selection.polygon_layer_names)]
-    return unit_coverage.compute_coverage(feature_unit_codes(polys["attrs"], res.unit_column),
-                                          local_units(res))
+
+    polys = res.features[
+        res.features["source_layer"].isin(res.selection.polygon_layer_names)
+    ]
+    return unit_coverage.compute_coverage(
+        feature_unit_codes(polys["attrs"], res.unit_column), local_units(res)
+    )
 
 
 def _parse_shard(value: str) -> tuple[int, int]:
@@ -1849,14 +2307,22 @@ def _warn_if_map(engine, dataset_id) -> None:
     """Say so when ``dataset_id`` is one map of a split container (#157),
     which is never claimed on its own."""
     with engine.connect() as conn:
-        container = conn.execute(text("""
+        container = conn.execute(
+            text("""
             SELECT c.id::text FROM dataset m
               JOIN dataset c ON c.source_page_id = m.source_page_id AND c.source_layer IS NULL
              WHERE m.id = CAST(:id AS uuid) AND m.source_layer IS NOT NULL
-        """), {"id": dataset_id}).scalar()
+        """),
+            {"id": dataset_id},
+        ).scalar()
     if container:
-        log.warning("dataset %s is one map of the split container %s (#157); "
-                    "re-ingest %s instead", dataset_id, container, container)
+        log.warning(
+            "dataset %s is one map of the split container %s (#157); "
+            "re-ingest %s instead",
+            dataset_id,
+            container,
+            container,
+        )
 
 
 def _reingest(engine, s3, bucket, args) -> int:
@@ -1868,15 +2334,23 @@ def _reingest(engine, s3, bucket, args) -> int:
     processed = 0
     for did in args.dataset_id:
         for _ in range(MAX_ATTEMPTS):
-            if not process_one(engine, s3, bucket, with_contacts=args.with_contacts,
-                               shard=args.shard, timeout=args.timeout,
-                               dataset_ids=[did], reingest=True):
+            if not process_one(
+                engine,
+                s3,
+                bucket,
+                with_contacts=args.with_contacts,
+                shard=args.shard,
+                timeout=args.timeout,
+                dataset_ids=[did],
+                reingest=True,
+            ):
                 _warn_if_map(engine, did)
                 break  # another shard's, a map of a split container, or not a dataset
             processed += 1
             with engine.connect() as conn:
-                status = conn.execute(text("SELECT status FROM dataset WHERE id = :id"),
-                                      {"id": did}).scalar()
+                status = conn.execute(
+                    text("SELECT status FROM dataset WHERE id = :id"), {"id": did}
+                ).scalar()
             if status != "pending":
                 break
     return processed
@@ -1884,37 +2358,72 @@ def _reingest(engine, s3, bucket, args) -> int:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--with-contacts", action="store_true",
-                    help="also ingest the ContactsAndFaults line layer")
-    ap.add_argument("--local", nargs="+", type=Path, metavar="PATH",
-                    help="dry run on local archives (one publication); no DB/S3")
-    ap.add_argument("--shard", type=_parse_shard, metavar="K/N",
-                    help="only claim datasets with hash(id) %% N == K; run one worker "
-                         "per K (0..N-1) to ingest in parallel")
-    ap.add_argument("--publisher", metavar="PATTERN",
-                    help="only claim datasets whose publisher (dataset.publisher) matches "
-                         "this ILIKE pattern: a name ('U.S. Geological Survey') or "
-                         "'%%Utah%%', leaving other sources' pending rows to their own runs")
-    ap.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_S, metavar="SECONDS",
-                    help="time budget per dataset for reading its files; past it the "
-                         "dataset fails with 'timeout: ...' (0 = no budget; default "
-                         "%(default)g)")
-    ap.add_argument("--dataset-id", nargs="+", metavar="UUID",
-                    help="only claim these datasets (they must be status='pending'); "
-                         "other pending rows are left for a later run")
-    ap.add_argument("--reingest", action="store_true",
-                    help="with --dataset-id: re-ingest each of these once, claimed from "
-                         "any status (never set to 'pending', where other workers would "
-                         "take them); drops a unit_column chosen for the old layer")
-    ap.add_argument("--ngmdb-id", type=int, nargs="+", metavar="ID",
-                    help="only the datasets of these NGMDB records (status='pending')")
+    ap.add_argument(
+        "--with-contacts",
+        action="store_true",
+        help="also ingest the ContactsAndFaults line layer",
+    )
+    ap.add_argument(
+        "--local",
+        nargs="+",
+        type=Path,
+        metavar="PATH",
+        help="dry run on local archives (one publication); no DB/S3",
+    )
+    ap.add_argument(
+        "--shard",
+        type=_parse_shard,
+        metavar="K/N",
+        help="only claim datasets with hash(id) %% N == K; run one worker "
+        "per K (0..N-1) to ingest in parallel",
+    )
+    ap.add_argument(
+        "--publisher",
+        metavar="PATTERN",
+        help="only claim datasets whose publisher (dataset.publisher) matches "
+        "this ILIKE pattern: a name ('U.S. Geological Survey') or "
+        "'%%Utah%%', leaving other sources' pending rows to their own runs",
+    )
+    ap.add_argument(
+        "--timeout",
+        type=float,
+        default=DEFAULT_TIMEOUT_S,
+        metavar="SECONDS",
+        help="time budget per dataset for reading its files; past it the "
+        "dataset fails with 'timeout: ...' (0 = no budget; default "
+        "%(default)g)",
+    )
+    ap.add_argument(
+        "--dataset-id",
+        nargs="+",
+        metavar="UUID",
+        help="only claim these datasets (they must be status='pending'); "
+        "other pending rows are left for a later run",
+    )
+    ap.add_argument(
+        "--reingest",
+        action="store_true",
+        help="with --dataset-id: re-ingest each of these once, claimed from "
+        "any status (never set to 'pending', where other workers would "
+        "take them); drops a unit_column chosen for the old layer",
+    )
+    ap.add_argument(
+        "--ngmdb-id",
+        type=int,
+        nargs="+",
+        metavar="ID",
+        help="only the datasets of these NGMDB records (status='pending')",
+    )
     args = ap.parse_args()
     if args.reingest and not args.dataset_id:
         ap.error("--reingest needs --dataset-id")
 
     if args.local:
-        _print_local(ingest_local(args.local, with_contacts=args.with_contacts,
-                                  timeout=args.timeout))
+        _print_local(
+            ingest_local(
+                args.local, with_contacts=args.with_contacts, timeout=args.timeout
+            )
+        )
         return
 
     connection = os.getenv("CONNECTION_STRING")
@@ -1932,15 +2441,25 @@ def main():
         if args.reingest:
             processed = _reingest(engine, s3, bucket, args)
         while not args.reingest and process_one(
-                engine, s3, bucket, with_contacts=args.with_contacts,
-                shard=args.shard, timeout=args.timeout, publisher=args.publisher,
-                dataset_ids=args.dataset_id, ngmdb_ids=args.ngmdb_id):
+            engine,
+            s3,
+            bucket,
+            with_contacts=args.with_contacts,
+            shard=args.shard,
+            timeout=args.timeout,
+            publisher=args.publisher,
+            dataset_ids=args.dataset_id,
+            ngmdb_ids=args.ngmdb_id,
+        ):
             processed += 1
     except s3_cache.EgressCapExceeded as e:
         log.info("stopped after %d datasets", processed)
         raise SystemExit(str(e)) from None
-    log.info("done. processed=%d shard=%s", processed,
-             "/".join(map(str, args.shard)) if args.shard else None)
+    log.info(
+        "done. processed=%d shard=%s",
+        processed,
+        "/".join(map(str, args.shard)) if args.shard else None,
+    )
 
 
 if __name__ == "__main__":

@@ -56,11 +56,19 @@ from pathlib import Path
 
 import pymupdf
 
-if __package__ in (None, ""):   # run as rocktalk/descriptions/extract_fgs_ofr80.py: put rocktalk/ on the path
+if __package__ in (
+    None,
+    "",
+):  # run as rocktalk/descriptions/extract_fgs_ofr80.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import s3_cache
-from descriptions.extract_pdf_dmu import UnitRow, _name_tokens, codes_from_gis, write_map_units
+from descriptions.extract_pdf_dmu import (
+    UnitRow,
+    _name_tokens,
+    codes_from_gis,
+    write_map_units,
+)
 from units.unit_codes import normalize_unit_code
 
 
@@ -70,7 +78,9 @@ OFR80_URL_RE = re.compile(r"/FGS_Publications/OFR/OFR0*80\.pdf$", re.IGNORECASE)
 
 _START_RE = re.compile(r"^LITHOSTRATIGRAPHIC UNITS$")
 _END_RE = re.compile(r"^REFERENCES$")
-_RUNNING_HEAD_RE = re.compile(r"^(FLORIDA GEOLOGICAL SURVEY|OPEN FILE REPORT NO\. ?80)$")
+_RUNNING_HEAD_RE = re.compile(
+    r"^(FLORIDA GEOLOGICAL SURVEY|OPEN FILE REPORT NO\. ?80)$"
+)
 _PAGE_NUMBER_RE = re.compile(r"^\d{1,3}$")
 _SYSTEM_RE = re.compile(r"^[A-Z][A-Z\- ]+ SYSTEMS?$")
 # Series / Stage headings start with an epoch or Upper / Middle / Lower,
@@ -81,11 +91,13 @@ _STAGE_RE = re.compile(rf"^(?P<age>{_EPOCH}[^.]*?)\s+Stage$")
 # 'To - Ocala Limestone- Dall', 'TQu -', '- Key Largo Limestone - The',
 # 'Q!! Qbd Q!!: .Q!- Undifferentiated Quaternary Sediments- Much of'.
 _HEAD_RE = re.compile(
-    r"^(?P<codes>(?:[^\s-]{1,6}\s+){0,3}[^\s-]{1,6})?\s*-(?:\s+(?P<rest>[A-Z].*)|\s*)$")
+    r"^(?P<codes>(?:[^\s-]{1,6}\s+){0,3}[^\s-]{1,6})?\s*-(?:\s+(?P<rest>[A-Z].*)|\s*)$"
+)
 # Name / description split: the first dash followed by a space. A name
 # has no sentence stop, but may abbreviate Saint ('St. Marks Formation').
 _NAME_RE = re.compile(
-    r"^(?P<name>[A-Z](?:[^.;]|(?<=\bSt)\.){2,90}?)\s*-\s+(?P<body>.+)$", re.S)
+    r"^(?P<name>[A-Z](?:[^.;]|(?<=\bSt)\.){2,90}?)\s*-\s+(?P<body>.+)$", re.S
+)
 _CITED_RE = re.compile(r"\(([A-Z][A-Za-z]{0,5})\)")
 # OCR look-alikes seen in OFR 80's underlined codes.
 _LOOKALIKES = {"O": "Q", "0": "Q", "e": "c"}
@@ -96,14 +108,14 @@ CONFIDENCE = {"exact": 0.95, "ocr": 0.85, "name": 0.8, "cited": 0.7}
 @dataclass
 class Line:
     text: str
-    page: int                 # 1-based
+    page: int  # 1-based
     bbox: list[float]
 
 
 @dataclass
 class Entry:
-    codes: list[str]          # code tokens as read (may be OCR garbage)
-    text: str                 # head remainder + continuation lines
+    codes: list[str]  # code tokens as read (may be OCR garbage)
+    text: str  # head remainder + continuation lines
     page: int
     bbox: list[float]
     age_text: str | None
@@ -119,6 +131,7 @@ class Entry:
 # --------------------------------------------------------------------------
 # Reading
 # --------------------------------------------------------------------------
+
 
 def read_lines(doc: pymupdf.Document) -> list[Line]:
     """Every text line of the document, in reading order, with its bbox."""
@@ -158,8 +171,11 @@ def parse_entries(lines: list[Line]) -> list[Entry]:
             continue
         if _END_RE.match(t):
             break
-        if _RUNNING_HEAD_RE.match(t) or _PAGE_NUMBER_RE.match(t) \
-                or not re.search(r"[A-Za-z0-9]", t):
+        if (
+            _RUNNING_HEAD_RE.match(t)
+            or _PAGE_NUMBER_RE.match(t)
+            or not re.search(r"[A-Za-z0-9]", t)
+        ):
             continue
         heading = _SYSTEM_RE.match(t) or _SERIES_RE.match(t) or _STAGE_RE.match(t)
         if heading:
@@ -174,8 +190,13 @@ def parse_entries(lines: list[Line]) -> list[Entry]:
             continue
         m = _HEAD_RE.match(t)
         if m:
-            current = Entry(codes=(m["codes"] or "").split(), text=m["rest"] or "",
-                            page=ln.page, bbox=ln.bbox, age_text=stage or series)
+            current = Entry(
+                codes=(m["codes"] or "").split(),
+                text=m["rest"] or "",
+                page=ln.page,
+                bbox=ln.bbox,
+                age_text=stage or series,
+            )
             entries.append(current)
         elif current is not None:
             current.text = _append(current.text, t)
@@ -194,6 +215,7 @@ def parse_entries(lines: list[Line]) -> list[Entry]:
 # --------------------------------------------------------------------------
 # Resolving codes against the layer
 # --------------------------------------------------------------------------
+
 
 def _lookalikes(token: str):
     slots = [(c, _LOOKALIKES[c]) if c in _LOOKALIKES else (c,) for c in token]
@@ -234,8 +256,11 @@ def resolve(entries: list[Entry], layer: dict[str, str | None]) -> None:
         if e.codes and not e.unresolved:
             continue
         have = _name_tokens(e.name)
-        hits = [c for c in layer if c not in taken
-                and (want := _name_tokens(layer[c])) and want <= have]
+        hits = [
+            c
+            for c in layer
+            if c not in taken and (want := _name_tokens(layer[c])) and want <= have
+        ]
         if len(hits) == 1:
             take(e, hits[0], "name")
 
@@ -243,40 +268,62 @@ def resolve(entries: list[Entry], layer: dict[str, str | None]) -> None:
     for e in entries:
         if not e.unresolved:
             continue
-        cited = [by_norm[n] for n in dict.fromkeys(
-            normalize_unit_code(c) for c in _CITED_RE.findall(e.description or ""))
-            if n in by_norm and by_norm[n] not in taken]
+        cited = [
+            by_norm[n]
+            for n in dict.fromkeys(
+                normalize_unit_code(c) for c in _CITED_RE.findall(e.description or "")
+            )
+            if n in by_norm and by_norm[n] not in taken
+        ]
         if len(cited) == e.unresolved:
             for code in cited:
                 take(e, code, "cited")
 
 
-def extract(lines: list[Line], layer: dict[str, str | None]) -> tuple[list[UnitRow], dict]:
+def extract(
+    lines: list[Line], layer: dict[str, str | None]
+) -> tuple[list[UnitRow], dict]:
     entries = parse_entries(lines)
     resolve(entries, layer)
     rows = [
-        UnitRow(unit_code_raw=code, unit_code_norm=normalize_unit_code(code),
-                name=e.name, age_text=e.age_text, description=e.description,
-                page=e.page, bbox=e.bbox, extraction_confidence=CONFIDENCE[method],
-                match_method=f"ofr80_{method}", verified=True)
-        for e in entries for code, method in e.resolved.items()
+        UnitRow(
+            unit_code_raw=code,
+            unit_code_norm=normalize_unit_code(code),
+            name=e.name,
+            age_text=e.age_text,
+            description=e.description,
+            page=e.page,
+            bbox=e.bbox,
+            extraction_confidence=CONFIDENCE[method],
+            match_method=f"ofr80_{method}",
+            verified=True,
+        )
+        for e in entries
+        for code, method in e.resolved.items()
     ]
     described = {r.unit_code_raw for r in rows}
     report = {
         "entries": len(entries),
         "layer_codes": len(layer),
         "matched": len(described),
-        "by_method": {m: sum(1 for e in entries for v in e.resolved.values() if v == m)
-                      for m in CONFIDENCE},
+        "by_method": {
+            m: sum(1 for e in entries for v in e.resolved.values() if v == m)
+            for m in CONFIDENCE
+        },
         "unmatched_codes": sorted(set(layer) - described),
-        "unresolved_entries": [f"p{e.page}: {' '.join(e.codes) or '-'} {e.name}"
-                               for e in entries if e.unresolved or not e.resolved],
+        "unresolved_entries": [
+            f"p{e.page}: {' '.join(e.codes) or '-'} {e.name}"
+            for e in entries
+            if e.unresolved or not e.resolved
+        ],
         "description_source": "pdf_text",
     }
     return rows, report
 
 
-def extract_file(path: Path, layer: dict[str, str | None]) -> tuple[list[UnitRow], dict]:
+def extract_file(
+    path: Path, layer: dict[str, str | None]
+) -> tuple[list[UnitRow], dict]:
     with pymupdf.open(path) as doc:
         return extract(read_lines(doc), layer)
 
@@ -311,15 +358,20 @@ def run_db(dataset_id: str | None, dry_run: bool) -> list[dict]:
     if not (connection and bucket):
         raise SystemExit("CONNECTION_STRING and BUCKET_NAME env vars are required")
     profile = os.getenv("AWS_PROFILE")
-    s3 = (boto3.Session(profile_name=profile) if profile else boto3.Session()).client("s3")
+    s3 = (boto3.Session(profile_name=profile) if profile else boto3.Session()).client(
+        "s3"
+    )
     engine = create_engine(connection)
 
     sql, params = DATASETS_SQL, {}
     if dataset_id:
         sql, params = sql + " AND d.id = :did", {"did": dataset_id}
     with engine.connect() as conn:
-        refs = [r for r in conn.execute(text(sql), params).mappings()
-                if OFR80_URL_RE.search(r["url"])]
+        refs = [
+            r
+            for r in conn.execute(text(sql), params).mappings()
+            if OFR80_URL_RE.search(r["url"])
+        ]
     if not refs:
         log.info("no ingested `fgs` dataset has OFR 80 among its files; nothing to do")
         return []
@@ -328,26 +380,44 @@ def run_db(dataset_id: str | None, dry_run: bool) -> list[dict]:
     for ref in refs:
         did = ref["dataset_id"]
         with engine.connect() as conn:
-            layer = {r.unit_code_raw: r.name for r in conn.execute(text(LAYER_UNITS_SQL),
-                                                                   {"did": did})}
+            layer = {
+                r.unit_code_raw: r.name
+                for r in conn.execute(text(LAYER_UNITS_SQL), {"did": did})
+            }
         if not layer:
-            results.append({"dataset_id": str(did), "status": "skipped",
-                            "reason": "no attribute map_unit rows; run ingest_features.py"})
+            results.append(
+                {
+                    "dataset_id": str(did),
+                    "status": "skipped",
+                    "reason": "no attribute map_unit rows; run ingest_features.py",
+                }
+            )
             continue
         with tempfile.TemporaryDirectory(prefix="ofr80_") as tmp:
-            local = s3_cache.download_file(s3, bucket, ref["storage_key"], Path(tmp) / "OFR80.pdf")
+            local = s3_cache.download_file(
+                s3, bucket, ref["storage_key"], Path(tmp) / "OFR80.pdf"
+            )
             rows, report = extract_file(local, layer)
         written = 0
         if not dry_run:
             with engine.begin() as conn:
                 written = write_map_units(conn, did, ref["filereference_id"], rows)
-        results.append({"dataset_id": str(did), "filereference_id": str(ref["filereference_id"]),
-                        "written": written, "dry_run": dry_run, **report})
+        results.append(
+            {
+                "dataset_id": str(did),
+                "filereference_id": str(ref["filereference_id"]),
+                "written": written,
+                "dry_run": dry_run,
+                **report,
+            }
+        )
     return results
 
 
 def main(argv: list[str] | None = None) -> int:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s")
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s"
+    )
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("path", nargs="?", help="local OFR 80 PDF")
     ap.add_argument("--gis", help="layer with the unit codes (local mode)")
@@ -356,7 +426,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--name-col", default="GEOLOGICUNITNAME")
     ap.add_argument("--out", help="write rows + report as JSON here (default: stdout)")
     ap.add_argument("--dataset-id", help="only this dataset (database mode)")
-    ap.add_argument("--dry-run", action="store_true", help="database mode: write nothing")
+    ap.add_argument(
+        "--dry-run", action="store_true", help="database mode: write nothing"
+    )
     args = ap.parse_args(argv)
 
     if not args.path:
@@ -366,7 +438,9 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("a local PDF needs --gis")
     layer = codes_from_gis(args.gis, args.layer, args.code_col, args.name_col).raw
     rows, report = extract_file(Path(args.path), layer)
-    payload = json.dumps({"report": report, "units": [asdict(r) for r in rows]}, indent=2)
+    payload = json.dumps(
+        {"report": report, "units": [asdict(r) for r in rows]}, indent=2
+    )
     if args.out:
         Path(args.out).write_text(payload)
         print(json.dumps(report, indent=2))

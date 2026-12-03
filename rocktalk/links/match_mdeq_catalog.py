@@ -31,7 +31,10 @@ from pathlib import Path
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
-if __package__ in (None, ""):   # run as rocktalk/links/match_mdeq_catalog.py: put rocktalk/ on the path
+if __package__ in (
+    None,
+    "",
+):  # run as rocktalk/links/match_mdeq_catalog.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from rocktalk.resolvers.mdeq import (
@@ -76,7 +79,9 @@ INSERT_LINK_SQL = text("""
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--dry-run", action="store_true", help="match and log, write nothing")
+    ap.add_argument(
+        "--dry-run", action="store_true", help="match and log, write nothing"
+    )
     args = ap.parse_args()
 
     connection = os.getenv("CONNECTION_STRING")
@@ -85,7 +90,9 @@ def main():
     engine = create_engine(connection)
 
     with engine.connect() as conn:
-        records = [r for r in conn.execute(RECORDS_SQL) if is_category_page(r.category_url)]
+        records = [
+            r for r in conn.execute(RECORDS_SQL) if is_category_page(r.category_url)
+        ]
     if not records:
         log.info("no MDEQ records link the category listing; nothing to do")
         return
@@ -94,7 +101,11 @@ def main():
     for r in records:
         n = of_number_from_series(r.series)
         if n is None:
-            log.warning("ngmdb %s: no OF number in series %r; left unmatched", r.ngmdb_id, r.series)
+            log.warning(
+                "ngmdb %s: no OF number in series %r; left unmatched",
+                r.ngmdb_id,
+                r.series,
+            )
             continue
         wanted.setdefault(n, []).append(r)
 
@@ -107,7 +118,11 @@ def main():
             entry = found.get(n)
             if entry is None:
                 for r in recs:
-                    log.warning("ngmdb %s: OF-%d not in MDEQ listing; left unmatched", r.ngmdb_id, n)
+                    log.warning(
+                        "ngmdb %s: OF-%d not in MDEQ listing; left unmatched",
+                        r.ngmdb_id,
+                        n,
+                    )
                 continue
             for r in recs:
                 log.info("ngmdb %s: OF-%d -> %s", r.ngmdb_id, n, entry.url)
@@ -116,14 +131,27 @@ def main():
                     continue
                 page_id = conn.execute(
                     UPSERT_PAGE_SQL,
-                    {"id": str(uuid.uuid4()), "url": entry.url, "title": entry.title[:512]},
+                    {
+                        "id": str(uuid.uuid4()),
+                        "url": entry.url,
+                        "title": entry.title[:512],
+                    },
                 ).scalar_one()
                 conn.execute(
                     INSERT_LINK_SQL,
-                    {"id": str(uuid.uuid4()), "src": r.seed_page_id, "dst": page_id,
-                     "anchor": f"{ANCHOR_PREFIX}{n}"},
+                    {
+                        "id": str(uuid.uuid4()),
+                        "src": r.seed_page_id,
+                        "dst": page_id,
+                        "anchor": f"{ANCHOR_PREFIX}{n}",
+                    },
                 )
-    log.info("matched %d of %d records%s", matched, len(records), " (dry run)" if args.dry_run else "")
+    log.info(
+        "matched %d of %d records%s",
+        matched,
+        len(records),
+        " (dry run)" if args.dry_run else "",
+    )
 
 
 if __name__ == "__main__":

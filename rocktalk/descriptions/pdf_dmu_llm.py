@@ -48,12 +48,12 @@ log = logging.getLogger("pdf_dmu_llm")
 
 DEFAULT_MODEL = "claude-opus-5-5"
 DEFAULT_EFFORT = "medium"
-MAX_CONFIDENCE = 0.9          # an LLM row never outranks a clean rule match
-INFERRED_CODE_FACTOR = 0.7    # code not printed next to the entry (B)
-NAME_MISSING_FACTOR = 0.8     # the model's name is not in the entry text
-START_MISSING_FACTOR = 0.85   # description_start not found; whole entry kept
-OCR_FACTOR = 0.85             # same discount the rules apply to OCR text
-UNVERIFIED_FACTOR = 0.8       # archetype C: no code set; same as the rules
+MAX_CONFIDENCE = 0.9  # an LLM row never outranks a clean rule match
+INFERRED_CODE_FACTOR = 0.7  # code not printed next to the entry (B)
+NAME_MISSING_FACTOR = 0.8  # the model's name is not in the entry text
+START_MISSING_FACTOR = 0.85  # description_start not found; whole entry kept
+OCR_FACTOR = 0.85  # same discount the rules apply to OCR text
+UNVERIFIED_FACTOR = 0.8  # archetype C: no code set; same as the rules
 MIN_DESCRIPTION_WORDS = 3
 # Rough request size limit; longer documents are sent in page groups.
 MAX_CHARS_PER_REQUEST = 300_000
@@ -121,8 +121,14 @@ SCHEMA = {
                     "description_start": {"type": "string"},
                     "confidence": {"type": "number"},
                 },
-                "required": ["code", "name", "age", "lines", "description_start",
-                             "confidence"],
+                "required": [
+                    "code",
+                    "name",
+                    "age",
+                    "lines",
+                    "description_start",
+                    "confidence",
+                ],
                 "additionalProperties": False,
             },
         },
@@ -139,10 +145,16 @@ class BudgetExceeded(RuntimeError):
 def usd_for(model: str, usage) -> float:
     """Approximate cost of one response from its ``usage``."""
     pin, pout = PRICES.get(model, _FALLBACK_PRICE)
-    g = (lambda k: getattr(usage, k, None) or 0) if not isinstance(usage, dict) \
+    g = (
+        (lambda k: getattr(usage, k, None) or 0)
+        if not isinstance(usage, dict)
         else (lambda k: usage.get(k) or 0)
-    tokens_in = (g("input_tokens") + 1.25 * g("cache_creation_input_tokens")
-                 + 0.1 * g("cache_read_input_tokens"))
+    )
+    tokens_in = (
+        g("input_tokens")
+        + 1.25 * g("cache_creation_input_tokens")
+        + 0.1 * g("cache_read_input_tokens")
+    )
     return (tokens_in * pin + g("output_tokens") * pout) / 1e6
 
 
@@ -150,11 +162,15 @@ def usd_for(model: str, usage) -> float:
 # Backends: (system, user, schema) -> dict | None
 # --------------------------------------------------------------------------
 
+
 class ApiBackend:
     """Messages API backend (``ANTHROPIC_API_KEY`` or an ``ant auth login`` profile)."""
 
-    def __init__(self, model: str = DEFAULT_MODEL, effort: str = DEFAULT_EFFORT, client=None):
+    def __init__(
+        self, model: str = DEFAULT_MODEL, effort: str = DEFAULT_EFFORT, client=None
+    ):
         import anthropic
+
         self.anthropic = anthropic
         self.client = client or anthropic.Anthropic()
         self.model = model
@@ -174,15 +190,21 @@ class ApiBackend:
                 max_tokens=32000,
                 system=system,
                 messages=[{"role": "user", "content": user}],
-                output_config={"effort": self.effort,
-                               "format": {"type": "json_schema", "schema": schema}},
+                output_config={
+                    "effort": self.effort,
+                    "format": {"type": "json_schema", "schema": schema},
+                },
                 # On a policy decline, re-run on the API's default fallback model.
                 betas=["server-side-fallback-2026-07-01"],
                 fallbacks="default",
             ) as stream:
                 resp = stream.get_final_message()
-        except (a.BadRequestError, a.AuthenticationError, a.PermissionDeniedError,
-                a.NotFoundError):
+        except (
+            a.BadRequestError,
+            a.AuthenticationError,
+            a.PermissionDeniedError,
+            a.NotFoundError,
+        ):
             raise  # configuration problems: stop the run rather than skip every document
         except (a.RateLimitError, a.APIStatusError, a.APIConnectionError) as e:
             self.failures += 1
@@ -216,15 +238,37 @@ class ClaudeCodeBackend:
     MAX_CONSECUTIVE_FAILURES = 3
     FATAL_STATUSES = {400, 401, 403, 404}
 
-    def __init__(self, model: str = DEFAULT_MODEL, effort: str = DEFAULT_EFFORT,
-                 claude_bin: str = "claude", timeout: float = 900, run=subprocess.run):
+    def __init__(
+        self,
+        model: str = DEFAULT_MODEL,
+        effort: str = DEFAULT_EFFORT,
+        claude_bin: str = "claude",
+        timeout: float = 900,
+        run=subprocess.run,
+    ):
         self.model = model
-        self.base = [claude_bin, "-p", "--model", model, "--effort", effort,
-                     "--output-format", "json",
-                     "--tools", "", "--strict-mcp-config", "--setting-sources", "",
-                     "--disable-slash-commands", "--no-session-persistence"]
-        self.env = {k: v for k, v in os.environ.items()
-                    if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
+        self.base = [
+            claude_bin,
+            "-p",
+            "--model",
+            model,
+            "--effort",
+            effort,
+            "--output-format",
+            "json",
+            "--tools",
+            "",
+            "--strict-mcp-config",
+            "--setting-sources",
+            "",
+            "--disable-slash-commands",
+            "--no-session-persistence",
+        ]
+        self.env = {
+            k: v
+            for k, v in os.environ.items()
+            if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+        }
         self.timeout = timeout
         self._run = run
         self.cwd = tempfile.mkdtemp(prefix="pdf-dmu-claude-")
@@ -240,14 +284,28 @@ class ClaudeCodeBackend:
         log.warning("claude -p failed: %s", why)
         if self._consecutive >= self.MAX_CONSECUTIVE_FAILURES:
             # A usage limit or a broken login fails every later document too.
-            raise RuntimeError(f"claude -p failed {self._consecutive} times in a row; last: {why}")
+            raise RuntimeError(
+                f"claude -p failed {self._consecutive} times in a row; last: {why}"
+            )
 
     def __call__(self, system: str, user: str, schema: dict) -> dict | None:
         self.calls += 1
-        cmd = self.base + ["--json-schema", json.dumps(schema), "--system-prompt", system]
+        cmd = self.base + [
+            "--json-schema",
+            json.dumps(schema),
+            "--system-prompt",
+            system,
+        ]
         try:
-            p = self._run(cmd, input=user, capture_output=True, text=True,
-                          cwd=self.cwd, env=self.env, timeout=self.timeout)
+            p = self._run(
+                cmd,
+                input=user,
+                capture_output=True,
+                text=True,
+                cwd=self.cwd,
+                env=self.env,
+                timeout=self.timeout,
+            )
         except subprocess.TimeoutExpired:
             self._fail(f"timed out after {self.timeout}s")
             return None
@@ -258,9 +316,15 @@ class ClaudeCodeBackend:
             return None
         self.usd += out.get("total_cost_usd") or 0.0
         if out.get("api_error_status") in self.FATAL_STATUSES:
-            raise RuntimeError(f"claude -p: API error {out['api_error_status']}: {out.get('result')}")
+            raise RuntimeError(
+                f"claude -p: API error {out['api_error_status']}: {out.get('result')}"
+            )
         payload = out.get("structured_output")
-        if out.get("is_error") or out.get("subtype") != "success" or not isinstance(payload, dict):
+        if (
+            out.get("is_error")
+            or out.get("subtype") != "success"
+            or not isinstance(payload, dict)
+        ):
             self._fail(f"{out.get('subtype')}: {str(out.get('result'))[:300]}")
             return None
         self._consecutive = 0
@@ -271,7 +335,10 @@ class ClaudeCodeBackend:
 # Prompt
 # --------------------------------------------------------------------------
 
-def format_lines(rows, ids: list[int], page_sizes: dict[int, tuple[float, float]]) -> str:
+
+def format_lines(
+    rows, ids: list[int], page_sizes: dict[int, tuple[float, float]]
+) -> str:
     out, page = [], None
     for i in ids:
         r = rows[i]
@@ -286,18 +353,24 @@ def format_lines(rows, ids: list[int], page_sizes: dict[int, tuple[float, float]
 
 def code_list_text(codes) -> str:
     if codes is None:
-        return ("No list of expected codes: this document has no GIS layer to check "
-                "against. Copy codes as printed.")
+        return (
+            "No list of expected codes: this document has no GIS layer to check "
+            "against. Copy codes as printed."
+        )
     items = []
     for norm, raw in sorted(codes.by_norm.items()):
         name = codes.raw.get(raw)
         items.append(f"{norm} ({name})" if name and str(name).strip() else norm)
-    return ("Expected unit codes from the map's GIS features, with the GIS unit name "
-            "where it has one (some, such as water, may have no description):\n"
-            + "\n".join(items))
+    return (
+        "Expected unit codes from the map's GIS features, with the GIS unit name "
+        "where it has one (some, such as water, may have no description):\n"
+        + "\n".join(items)
+    )
 
 
-def page_groups(rows, ids: list[int], limit: int = MAX_CHARS_PER_REQUEST) -> list[list[int]]:
+def page_groups(
+    rows, ids: list[int], limit: int = MAX_CHARS_PER_REQUEST
+) -> list[list[int]]:
     """Line ids split into consecutive page groups of at most ``limit`` chars."""
     groups: list[list[int]] = []
     cur: list[int] = []
@@ -321,6 +394,7 @@ def page_groups(rows, ids: list[int], limit: int = MAX_CHARS_PER_REQUEST) -> lis
 # --------------------------------------------------------------------------
 # Grounding
 # --------------------------------------------------------------------------
+
 
 def _squash(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip().casefold()
@@ -364,6 +438,7 @@ def _find_squashed(text: str, needle: str) -> int:
 def _token_in(code: str, text: str) -> bool:
     """Code occurs as a token ("Qap1_FC" in "Qap1_FC Flood channel"), spacing ignored."""
     from descriptions.extract_pdf_dmu import normalize_code
+
     norm = normalize_code(code)
     if not norm:
         return False
@@ -381,8 +456,14 @@ def _near_left(rows, entry_rows) -> list:
     """Rows just left of the entry's first lines (legend box labels)."""
     h = entry_rows[0]
     s = h.size
-    return [r for r in rows if r.page == h.page and r.x1 <= h.x0 + 1
-            and h.x0 - r.x1 <= 10 * s and h.y0 - 1.5 * s <= r.cy <= h.y1 + 3 * s]
+    return [
+        r
+        for r in rows
+        if r.page == h.page
+        and r.x1 <= h.x0 + 1
+        and h.x0 - r.x1 <= 10 * s
+        and h.y0 - 1.5 * s <= r.cy <= h.y1 + 3 * s
+    ]
 
 
 @dataclass
@@ -395,6 +476,7 @@ class Rejected:
 def ground_units(payload: dict, rows, codes, *, allowed_ids: set[int], source: str):
     """Model output -> (UnitRow list, Rejected list)."""
     from descriptions.extract_pdf_dmu import UnitRow, normalize_code
+
     kept, rejected = [], []
     for u in payload.get("units") or []:
         code_raw = (u.get("code") or "").strip()
@@ -428,7 +510,7 @@ def ground_units(payload: dict, rows, codes, *, allowed_ids: set[int], source: s
             if name:
                 at = _find_squashed(text, name)
                 if at == 0 or (0 < at < 15):
-                    desc = text[at + len(name):]
+                    desc = text[at + len(name) :]
             desc = re.sub(r"^[\s\-–—⎯:,.;|)]+", "", desc)
             conf *= START_MISSING_FACTOR
             how.append("nostart")
@@ -441,8 +523,10 @@ def ground_units(payload: dict, rows, codes, *, allowed_ids: set[int], source: s
             how.append("noname")
 
         # Code.
-        printed = code_raw and (_token_in(code_raw, text)
-                                or any(_token_in(code_raw, r.text) for r in _near_left(rows, entry_rows)))
+        printed = code_raw and (
+            _token_in(code_raw, text)
+            or any(_token_in(code_raw, r.text) for r in _near_left(rows, entry_rows))
+        )
         if codes is not None:
             norm = normalize_code(code_raw) if code_raw else ""
             resolved, method = None, "unresolved"
@@ -452,7 +536,9 @@ def ground_units(payload: dict, rows, codes, *, allowed_ids: set[int], source: s
                 resolved = codes.by_name(name, set())
                 method = "name" if resolved else method
             if resolved is None:
-                rejected.append(Rejected(code_raw, name or "", "code not in the feature code set"))
+                rejected.append(
+                    Rejected(code_raw, name or "", "code not in the feature code set")
+                )
                 continue
             if not printed:
                 conf *= INFERRED_CODE_FACTOR
@@ -465,7 +551,9 @@ def ground_units(payload: dict, rows, codes, *, allowed_ids: set[int], source: s
                 continue
             page_text = " ".join(r.text for r in rows if r.page == page)
             if not _token_in(code_raw, page_text):
-                rejected.append(Rejected(code_raw, name or "", "code not printed on the page"))
+                rejected.append(
+                    Rejected(code_raw, name or "", "code not printed on the page")
+                )
                 continue
             code_norm = normalize_code(code_raw)
             method = "as_printed"
@@ -475,17 +563,34 @@ def ground_units(payload: dict, rows, codes, *, allowed_ids: set[int], source: s
             conf *= OCR_FACTOR
 
         on_page = [r for r in entry_rows if r.page == page]
-        bbox = [round(min(r.x0 for r in on_page), 1), round(min(r.y0 for r in on_page), 1),
-                round(max(r.x1 for r in on_page), 1), round(max(r.y1 for r in on_page), 1)]
-        kept.append(UnitRow(code_raw or None, code_norm, name, age, desc, page + 1, bbox,
-                            round(conf, 2), "/".join(["llm", method] + how), verified,
-                            "llm_extracted"))
+        bbox = [
+            round(min(r.x0 for r in on_page), 1),
+            round(min(r.y0 for r in on_page), 1),
+            round(max(r.x1 for r in on_page), 1),
+            round(max(r.y1 for r in on_page), 1),
+        ]
+        kept.append(
+            UnitRow(
+                code_raw or None,
+                code_norm,
+                name,
+                age,
+                desc,
+                page + 1,
+                bbox,
+                round(conf, 2),
+                "/".join(["llm", method] + how),
+                verified,
+                "llm_extracted",
+            )
+        )
     return kept, rejected
 
 
 # --------------------------------------------------------------------------
 # Driver
 # --------------------------------------------------------------------------
+
 
 class LlmExtractor:
     """Decides when to ask the LLM, runs the request(s), and grounds the result.
@@ -494,8 +599,15 @@ class LlmExtractor:
     unread) or ``"always"``.
     """
 
-    def __init__(self, backend, *, mode: str = "auto", max_usd: float = 5.0,
-                 min_coverage: float = 0.9, min_units_c: int = 3):
+    def __init__(
+        self,
+        backend,
+        *,
+        mode: str = "auto",
+        max_usd: float = 5.0,
+        min_coverage: float = 0.9,
+        min_units_c: int = 3,
+    ):
         if mode not in ("auto", "always"):
             raise ValueError(f"mode must be auto or always, not {mode!r}")
         self.backend = backend
@@ -518,8 +630,15 @@ class LlmExtractor:
             return (report.get("coverage") or 0) < self.min_coverage
         return n_rule_rows < self.min_units_c
 
-    def extract(self, rows, codes, *, page_sizes: dict[int, tuple[float, float]],
-                ids: list[int] | None = None, source: str = "pdf_text"):
+    def extract(
+        self,
+        rows,
+        codes,
+        *,
+        page_sizes: dict[int, tuple[float, float]],
+        ids: list[int] | None = None,
+        source: str = "pdf_text",
+    ):
         """Returns (UnitRow list, info dict). Raises BudgetExceeded when spent."""
         if self.backend.usd >= self.max_usd:
             raise BudgetExceeded(f"LLM budget of ${self.max_usd:.2f} spent")
@@ -528,16 +647,27 @@ class LlmExtractor:
         kept, rejected, requests = [], [], 0
         spent0 = self.backend.usd
         for group in page_groups(rows, ids):
-            est = (sum(len(rows[i].text) + 24 for i in group) / CHARS_PER_TOKEN) \
-                * PRICES.get(getattr(self.backend, "model", ""), _FALLBACK_PRICE)[0] / 1e6
+            est = (
+                (sum(len(rows[i].text) + 24 for i in group) / CHARS_PER_TOKEN)
+                * PRICES.get(getattr(self.backend, "model", ""), _FALLBACK_PRICE)[0]
+                / 1e6
+            )
             if self.backend.usd + est > self.max_usd:
-                raise BudgetExceeded(f"LLM budget of ${self.max_usd:.2f} would be exceeded")
-            user = code_list_text(codes) + "\n\nDocument lines:\n" + format_lines(rows, group, page_sizes)
+                raise BudgetExceeded(
+                    f"LLM budget of ${self.max_usd:.2f} would be exceeded"
+                )
+            user = (
+                code_list_text(codes)
+                + "\n\nDocument lines:\n"
+                + format_lines(rows, group, page_sizes)
+            )
             payload = self.backend(SYSTEM_PROMPT, user, SCHEMA)
             requests += 1
             if payload is None:
                 continue
-            k, r = ground_units(payload, rows, codes, allowed_ids=set(group), source=source)
+            k, r = ground_units(
+                payload, rows, codes, allowed_ids=set(group), source=source
+            )
             kept += k
             rejected += r
         # One row per code: the most confident.
@@ -546,7 +676,10 @@ class LlmExtractor:
             prior = best.get(row.unit_code_norm)
             if prior is None or row.extraction_confidence > prior.extraction_confidence:
                 best[row.unit_code_norm] = row
-        info = {"llm_requests": requests, "llm_units": len(best),
-                "llm_rejected": [vars(x) for x in rejected],
-                "llm_usd": round(self.backend.usd - spent0, 4)}
+        info = {
+            "llm_requests": requests,
+            "llm_units": len(best),
+            "llm_rejected": [vars(x) for x in rejected],
+            "llm_usd": round(self.backend.usd - spent0, 4),
+        }
         return list(best.values()), info

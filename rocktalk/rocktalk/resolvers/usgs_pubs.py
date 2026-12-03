@@ -79,8 +79,29 @@ _DATA_RELEASE_DOI_PREFIX = "10.5066/"
 
 # Series directories on pubs.usgs.gov that hold static index pages.
 _SERIES_DIRS = {
-    "of", "sim", "mf", "imap", "i", "ds", "dds", "gq", "gp", "hp", "ha", "mr",
-    "oc", "om", "pp", "bul", "b", "c", "cir", "sir", "wri", "pfs", "fs",
+    "of",
+    "sim",
+    "mf",
+    "imap",
+    "i",
+    "ds",
+    "dds",
+    "gq",
+    "gp",
+    "hp",
+    "ha",
+    "mr",
+    "oc",
+    "om",
+    "pp",
+    "bul",
+    "b",
+    "c",
+    "cir",
+    "sir",
+    "wri",
+    "pfs",
+    "fs",
 }
 
 _PUBLICATION_RE = re.compile(r"^/publication/([^/]+)")
@@ -106,15 +127,48 @@ DATASET_TYPE = "Dataset"
 # Extensions (lowercase, longest first) we treat as downloadable files.
 # `.met` is FGDC metadata; the ingester reads a layer's CRS from it.
 _FILE_EXTENSIONS = (
-    ".tar.z", ".tar.gz", ".tgz", ".gdb.zip", ".shp.zip",
-    ".zip", ".pdf", ".e00", ".mdb", ".gpkg", ".kmz", ".kml",
-    ".tif", ".tiff", ".txt", ".xml", ".met", ".csv", ".xlsx", ".xls",
-    ".dbf", ".gz", ".z", ".tar",
+    ".tar.z",
+    ".tar.gz",
+    ".tgz",
+    ".gdb.zip",
+    ".shp.zip",
+    ".zip",
+    ".pdf",
+    ".e00",
+    ".mdb",
+    ".gpkg",
+    ".kmz",
+    ".kml",
+    ".tif",
+    ".tiff",
+    ".txt",
+    ".xml",
+    ".met",
+    ".csv",
+    ".xlsx",
+    ".xls",
+    ".dbf",
+    ".gz",
+    ".z",
+    ".tar",
 )
 # Extensions that carry GIS data, as opposed to documents and metadata.
 _DATA_EXTENSIONS = {
-    "tar.z", "tar.gz", "tgz", "gdb.zip", "shp.zip", "zip", "e00", "mdb",
-    "gpkg", "kmz", "kml", "dbf", "gz", "z", "tar",
+    "tar.z",
+    "tar.gz",
+    "tgz",
+    "gdb.zip",
+    "shp.zip",
+    "zip",
+    "e00",
+    "mdb",
+    "gpkg",
+    "kmz",
+    "kml",
+    "dbf",
+    "gz",
+    "z",
+    "tar",
 }
 _TAR_SUFFIXES = (".tar.z", ".tar.gz", ".tgz", ".tar")
 # Split archives: `sim3480_gis1.zip.001`.
@@ -149,7 +203,9 @@ _SKIP_DIR_RE = re.compile(
     re.IGNORECASE,
 )
 _LISTING_RE = re.compile(r"<title>\s*Index of /", re.IGNORECASE)
-_NGMDB_FACT_PAGE_RE = re.compile(r"^https?://ngmdb\.usgs\.gov/Prodesc/proddesc_\d+\.htm", re.IGNORECASE)
+_NGMDB_FACT_PAGE_RE = re.compile(
+    r"^https?://ngmdb\.usgs\.gov/Prodesc/proddesc_\d+\.htm", re.IGNORECASE
+)
 _SUPERSEDED_RE = re.compile(r"superseded\s+by", re.IGNORECASE)
 
 MAX_SUBPAGES = 12
@@ -161,7 +217,8 @@ MAX_DATA_CATALOGS = 3
 _README_RE = re.compile(r"(?:^|/)(?:00)?read_?me[^/]*\.txt$", re.IGNORECASE)
 _NAMED_ARCHIVE_RE = re.compile(
     r"(?<![\w./-])([\w-][\w.-]*\.(?:tar\.gz|tar\.z|tgz|tar|zip|e00(?:\.gz)?|mdb))(?![\w.-])",
-    re.IGNORECASE)
+    re.IGNORECASE,
+)
 MAX_READMES = 3
 MAX_README_BYTES = 256 * 1024
 MAX_README_PROBES = 6
@@ -229,7 +286,7 @@ def index_id_from_url(url: str):
         return m.group(1) if m else None
     doi = doi_of(url)
     if doi and doi.lower().startswith(_PUBS_DOI_PREFIX):
-        return doi[len(_PUBS_DOI_PREFIX):] or None
+        return doi[len(_PUBS_DOI_PREFIX) :] or None
     return None
 
 
@@ -341,11 +398,25 @@ def index_id_from_series(series):
 
 def _title_tokens(title):
     t = (title or "").lower()
-    t = re.sub(r"\[[^\]]*\]", " ", t)          # "[GIS data]", "[see map]"
+    t = re.sub(r"\[[^\]]*\]", " ", t)  # "[GIS data]", "[see map]"
     t = t.replace("°", " degrees ").replace("º", " degrees ")
     t = re.sub(r"(\d+)\s*'", r"\1 minute ", t)
     t = re.sub(r"[^a-z0-9 ]", " ", t)
-    stop = {"the", "of", "and", "a", "an", "in", "x", "by", "for", "map", "minute", "degrees", "degree"}
+    stop = {
+        "the",
+        "of",
+        "and",
+        "a",
+        "an",
+        "in",
+        "x",
+        "by",
+        "for",
+        "map",
+        "minute",
+        "degrees",
+        "degree",
+    }
     return {w for w in t.split() if w not in stop}
 
 
@@ -353,12 +424,48 @@ def _title_tokens(title):
 # I-1420 sheets ("Quaternary geologic map of the Austin / Monterrey 4° x 6°
 # quadrangle, United States") apart.
 _GENERIC_TITLE_WORDS = {
-    "quaternary", "geologic", "geology", "geological", "quadrangle", "quadrangles",
-    "united", "states", "state", "digital", "database", "preliminary", "surficial",
-    "bedrock", "county", "counties", "area", "vicinity", "gis", "data", "part",
-    "parts", "sheet", "series", "structure", "compilation", "survey", "usgs",
-    "north", "south", "east", "west", "central", "northern", "southern", "eastern",
-    "western", "northernmost", "southernmost", "greater", "deposits", "units",
+    "quaternary",
+    "geologic",
+    "geology",
+    "geological",
+    "quadrangle",
+    "quadrangles",
+    "united",
+    "states",
+    "state",
+    "digital",
+    "database",
+    "preliminary",
+    "surficial",
+    "bedrock",
+    "county",
+    "counties",
+    "area",
+    "vicinity",
+    "gis",
+    "data",
+    "part",
+    "parts",
+    "sheet",
+    "series",
+    "structure",
+    "compilation",
+    "survey",
+    "usgs",
+    "north",
+    "south",
+    "east",
+    "west",
+    "central",
+    "northern",
+    "southern",
+    "eastern",
+    "western",
+    "northernmost",
+    "southernmost",
+    "greater",
+    "deposits",
+    "units",
 }
 
 
@@ -391,7 +498,11 @@ def _link_type(link):
 def _is_external_usgs(url: str) -> bool:
     """A USGS host other than Pubs and NGMDB (e.g. a science center's site)."""
     host = _host(url)
-    return host.endswith(".usgs.gov") and host not in _PUBS_HOSTS and host != "ngmdb.usgs.gov"
+    return (
+        host.endswith(".usgs.gov")
+        and host not in _PUBS_HOSTS
+        and host != "ngmdb.usgs.gov"
+    )
 
 
 def index_page_urls(record):
@@ -409,7 +520,9 @@ def index_page_urls(record):
         ltype = _link_type(link)
         if not url:
             continue
-        if ltype == INDEX_PAGE_TYPE and (_host(url) in _PUBS_HOSTS or _is_external_usgs(url)):
+        if ltype == INDEX_PAGE_TYPE and (
+            _host(url) in _PUBS_HOSTS or _is_external_usgs(url)
+        ):
             pass
         elif ltype in KEEP_LINK_TYPES and is_series_page(url):
             pass
@@ -427,8 +540,13 @@ def data_catalog_urls(record):
     out = []
     for link in record.get("links") or []:
         url = (link.get("url") or "").strip()
-        if (url and _link_type(link) == DATASET_TYPE and _host(url).endswith("usgs.gov")
-                and _DATA_CATALOG_RE.search(urlparse(url).path) and url not in out):
+        if (
+            url
+            and _link_type(link) == DATASET_TYPE
+            and _host(url).endswith("usgs.gov")
+            and _DATA_CATALOG_RE.search(urlparse(url).path)
+            and url not in out
+        ):
             out.append(url)
     return out
 
@@ -437,16 +555,20 @@ def _file_dirs(record):
     """_loose() directories of a record's file links (its sheets, pamphlet,
     metadata). A record with no Pubs Index Page link (California State
     Waters OFRs) still owns the series directory its own files are in."""
-    return {_loose(u.rsplit("/", 1)[0] + "/") for u in
-            ((link.get("url") or "").strip() for link in record.get("links") or [])
-            if u and _host(u) in _PUBS_HOSTS and file_extension(u)}
+    return {
+        _loose(u.rsplit("/", 1)[0] + "/")
+        for u in ((link.get("url") or "").strip() for link in record.get("links") or [])
+        if u and _host(u) in _PUBS_HOSTS and file_extension(u)
+    }
 
 
 def _loose(url):
     """_norm() with series prefixes and zero padding dropped from each path
     segment, so `mf/2000/mf-2345` and `mf/2000/2345` compare equal."""
     host, _, path = _norm(url).partition("/")
-    segs = [re.sub(r"^[a-z]+-(?=\d)", "", seg).lstrip("0") or "0" for seg in path.split("/")]
+    segs = [
+        re.sub(r"^[a-z]+-(?=\d)", "", seg).lstrip("0") or "0" for seg in path.split("/")
+    ]
     return host + "/" + "/".join(segs)
 
 
@@ -468,6 +590,7 @@ def drop_tar_twins(urls):
 class PageLinks:
     """What one HTML page offers: files in scope, sub-pages to visit
     ((url, scope) pairs), and the publication it says supersedes it."""
+
     files: list = field(default_factory=list)
     subpages: list = field(default_factory=list)
     superseded_by: str | None = None
@@ -488,7 +611,9 @@ def parse_page(page_url, html, scope=None) -> PageLinks:
     soup = BeautifulSoup(html, "html.parser")
     page_dir = _dir_of(page_url)
     scope = scope or page_dir
-    listing = bool(_LISTING_RE.search(html if isinstance(html, str) else html.decode("latin-1")))
+    listing = bool(
+        _LISTING_RE.search(html if isinstance(html, str) else html.decode("latin-1"))
+    )
     out = PageLinks()
     seen_pages = set()
     subpages = []  # (url, scope, is_data_catalog)
@@ -507,16 +632,24 @@ def parse_page(page_url, html, scope=None) -> PageLinks:
             shp_stems.add(n[: -len(".shp")])
             continue
         if file_extension(abs_url):
-            if in_scope and not _SKIP_NAMES_RE.search(abs_url) and abs_url not in out.files:
+            if (
+                in_scope
+                and not _SKIP_NAMES_RE.search(abs_url)
+                and abs_url not in out.files
+            ):
                 out.files.append(abs_url)
             continue
         if n in seen_pages or n in (_norm(page_url), page_dir, scope):
             continue
-        catalog = _host(abs_url) in _PUBS_HOSTS and bool(_DATA_CATALOG_RE.search(f"{href} {text}"))
+        catalog = _host(abs_url) in _PUBS_HOSTS and bool(
+            _DATA_CATALOG_RE.search(f"{href} {text}")
+        )
         if in_scope:
             if listing:
                 # An Apache listing: open child directories, except figures & co.
-                follow = href.endswith("/") and not _SKIP_DIR_RE.match(n.rsplit("/", 1)[-1])
+                follow = href.endswith("/") and not _SKIP_DIR_RE.match(
+                    n.rsplit("/", 1)[-1]
+                )
             else:
                 follow = catalog or bool(_SUBPAGE_HINT_RE.search(f"{href} {text}"))
             sub_scope = scope
@@ -525,8 +658,11 @@ def parse_page(page_url, html, scope=None) -> PageLinks:
         if follow:
             seen_pages.add(n)
             subpages.append((abs_url, sub_scope, catalog))
-    out.files = [f for f in out.files
-                 if not (file_extension(f) == "dbf" and _norm(f)[: -len(".dbf")] in shp_stems)]
+    out.files = [
+        f
+        for f in out.files
+        if not (file_extension(f) == "dbf" and _norm(f)[: -len(".dbf")] in shp_stems)
+    ]
     n_catalogs = sum(1 for *_, catalog in subpages if catalog)
     if n_catalogs > MAX_DATA_CATALOGS:
         out.series_catalogs = n_catalogs
@@ -535,8 +671,10 @@ def parse_page(page_url, html, scope=None) -> PageLinks:
     if not out.files and _SUPERSEDED_RE.search(soup.get_text(" ")):
         for a in soup.find_all("a", href=True):
             target = urljoin(page_url, a["href"].strip()).split("#", 1)[0]
-            if (is_series_page(target) or (_host(target) in _PUBS_HOSTS and index_id_from_url(target))) \
-                    and not page_dir.startswith(_dir_of(target)):
+            if (
+                is_series_page(target)
+                or (_host(target) in _PUBS_HOSTS and index_id_from_url(target))
+            ) and not page_dir.startswith(_dir_of(target)):
                 out.superseded_by = target
                 break
     return out
@@ -564,7 +702,9 @@ class UsgsPubsResolver(Resolver):
     # -- network ---------------------------------------------------------
 
     def fetch_record(self, index_id):
-        r = requests.get(_API.format(requests.utils.quote(index_id, safe="()")), timeout=_TIMEOUT)
+        r = requests.get(
+            _API.format(requests.utils.quote(index_id, safe="()")), timeout=_TIMEOUT
+        )
         if r.status_code == 404:
             return None
         r.raise_for_status()
@@ -603,7 +743,10 @@ class UsgsPubsResolver(Resolver):
             r = requests.head(url, allow_redirects=True, timeout=_TIMEOUT)
         except requests.RequestException:
             return False
-        return r.status_code == 200 and "html" not in (r.headers.get("Content-Type") or "").lower()
+        return (
+            r.status_code == 200
+            and "html" not in (r.headers.get("Content-Type") or "").lower()
+        )
 
     def follow_doi(self, url):
         r = requests.head(url, allow_redirects=True, timeout=_TIMEOUT)
@@ -622,9 +765,15 @@ class UsgsPubsResolver(Resolver):
                 continue
             ltype = _link_type(link)
             doi = doi_of(url)
-            if ltype == DATA_RELEASE_TYPE or (doi and doi.lower().startswith(_DATA_RELEASE_DOI_PREFIX)):
+            if ltype == DATA_RELEASE_TYPE or (
+                doi and doi.lower().startswith(_DATA_RELEASE_DOI_PREFIX)
+            ):
                 yield url, "data_release"
-            elif ltype in KEEP_LINK_TYPES and file_extension(url) and not _SKIP_NAMES_RE.search(url):
+            elif (
+                ltype in KEEP_LINK_TYPES
+                and file_extension(url)
+                and not _SKIP_NAMES_RE.search(url)
+            ):
                 yield url, "file"
 
     def _fetch_external(self, url, result):
@@ -635,7 +784,11 @@ class UsgsPubsResolver(Resolver):
         except requests.HTTPError as e:
             code = e.response.status_code if e.response is not None else None
             final = e.response.url if e.response is not None else url
-            moved = f" (redirects to {final})" if final and _dir_of(final) != _dir_of(url) else ""
+            moved = (
+                f" (redirects to {final})"
+                if final and _dir_of(final) != _dir_of(url)
+                else ""
+            )
             result.dead.append((url, f"HTTP {code}{moved}"))
             return url, None
         except requests.RequestException as e:
@@ -677,7 +830,9 @@ class UsgsPubsResolver(Resolver):
             links = self._visit(url, None, result, external=_is_external_usgs(url))
             if links:
                 result.superseded_by = result.superseded_by or links.superseded_by
-                result.series_catalogs = max(result.series_catalogs, links.series_catalogs)
+                result.series_catalogs = max(
+                    result.series_catalogs, links.series_catalogs
+                )
                 queue.extend((sub, scope, 1) for sub, scope in links.subpages)
         if not follow_subpages or any(is_data_file(f) for f in result.files):
             return result
@@ -687,14 +842,19 @@ class UsgsPubsResolver(Resolver):
             if _norm(url) in visited:
                 continue
             if fetched >= MAX_SUBPAGES:
-                log.info("usgs_pubs: sub-page cap %d reached; %d not opened",
-                         MAX_SUBPAGES, len(queue) + 1)
+                log.info(
+                    "usgs_pubs: sub-page cap %d reached; %d not opened",
+                    MAX_SUBPAGES,
+                    len(queue) + 1,
+                )
                 break
             visited.add(_norm(url))
             fetched += 1
             links = self._visit(url, scope, result)
             if links and depth < MAX_SUBPAGE_DEPTH:
-                queue.extend((sub, sub_scope, depth + 1) for sub, sub_scope in links.subpages)
+                queue.extend(
+                    (sub, sub_scope, depth + 1) for sub, sub_scope in links.subpages
+                )
         return result
 
     # -- resolve ---------------------------------------------------------
@@ -705,14 +865,18 @@ class UsgsPubsResolver(Resolver):
         index_id = index_id_from_url(url)
         if index_id:
             record = self.fetch_record(index_id)
-            pages = index_page_urls(record) + data_catalog_urls(record) if record else []
+            pages = (
+                index_page_urls(record) + data_catalog_urls(record) if record else []
+            )
             return record, pages
 
         want = _loose(url)
         for guess in candidate_index_ids(url):
             record = self.fetch_record(guess)
-            if record and (want in {_loose(u) for u in index_page_urls(record)}
-                           or want in _file_dirs(record)):
+            if record and (
+                want in {_loose(u) for u in index_page_urls(record)}
+                or want in _file_dirs(record)
+            ):
                 return record, [url] + data_catalog_urls(record)
         return None, [url]
 
@@ -722,13 +886,17 @@ class UsgsPubsResolver(Resolver):
         at most. OF 03-367's readme.txt names of367.tar.gz (the coverages)."""
         known = {_norm(u) for u in urls}
         out, probes = [], 0
-        for readme in [u for u in urls if _README_RE.search(urlparse(u).path)][:MAX_READMES]:
+        for readme in [u for u in urls if _README_RE.search(urlparse(u).path)][
+            :MAX_READMES
+        ]:
             try:
                 text = self.fetch_text(readme)
             except requests.RequestException as e:
                 log.info("usgs_pubs: readme %s not read: %s", readme, e)
                 continue
-            for name in dict.fromkeys(m.group(1) for m in _NAMED_ARCHIVE_RE.finditer(text or "")):
+            for name in dict.fromkeys(
+                m.group(1) for m in _NAMED_ARCHIVE_RE.finditer(text or "")
+            ):
                 cand = urljoin(readme, name)
                 if _norm(cand) in known or _SKIP_NAMES_RE.search(cand):
                     continue
@@ -737,7 +905,9 @@ class UsgsPubsResolver(Resolver):
                 probes += 1
                 known.add(_norm(cand))
                 if self.exists(cand):
-                    log.info("usgs_pubs: %s names %s, which no page links", readme, cand)
+                    log.info(
+                        "usgs_pubs: %s names %s, which no page links", readme, cand
+                    )
                     out.append(cand)
         return out
 
@@ -759,7 +929,9 @@ class UsgsPubsResolver(Resolver):
 
         # DS 781's "Data Release" is an anchor on its own index page, not a DOI.
         has_data = any(
-            is_data_file(u) if kind == "file" else bool(doi_of(u) or self.sciencebase.matches(u))
+            is_data_file(u)
+            if kind == "file"
+            else bool(doi_of(u) or self.sciencebase.matches(u))
             for u, kind in found
         )
         crawl = self.crawl(pages, follow_subpages=not has_data)
@@ -778,7 +950,9 @@ class UsgsPubsResolver(Resolver):
                 if u not in files:
                     continue
                 n_files += 1
-                yield FileCandidate(url=u, file_type=file_extension(u), resolver=self.name)
+                yield FileCandidate(
+                    url=u, file_type=file_extension(u), resolver=self.name
+                )
             else:
                 n_files += yield from self._resolve_data_release(u, ngmdb_hosted)
 
@@ -790,7 +964,11 @@ class UsgsPubsResolver(Resolver):
             return
         if crawl.superseded_by:
             raise FollowUrl(crawl.superseded_by, "superseded")
-        what = f"indexId {record['indexId']}" if record else "no Pubs Warehouse record matched"
+        what = (
+            f"indexId {record['indexId']}"
+            if record
+            else "no Pubs Warehouse record matched"
+        )
         if ngmdb_hosted:
             doi, target = ngmdb_hosted[0]
             raise Unobtainable(
@@ -801,13 +979,20 @@ class UsgsPubsResolver(Resolver):
             )
         if crawl.dead and len(crawl.dead) == len(pages):
             gone = "; ".join(f"{u} {why}" for u, why in crawl.dead)
-            raise Unobtainable("dead_link", f"{what}: its only Index Page is gone ({gone})",
-                               crawl.dead[0][0])
+            raise Unobtainable(
+                "dead_link",
+                f"{what}: its only Index Page is gone ({gone})",
+                crawl.dead[0][0],
+            )
         why = "list no files"
         if crawl.series_catalogs:
-            why += (f"; it indexes {crawl.series_catalogs} data catalogs of a map series, "
-                    "each its own publication, so none was opened")
-        raise UsgsPubsNoFiles(f"{what}; API and index page ({', '.join(pages) or 'none'}) {why}")
+            why += (
+                f"; it indexes {crawl.series_catalogs} data catalogs of a map series, "
+                "each its own publication, so none was opened"
+            )
+        raise UsgsPubsNoFiles(
+            f"{what}; API and index page ({', '.join(pages) or 'none'}) {why}"
+        )
 
     def _resolve_data_release(self, url, ngmdb_hosted=None):
         target = url
@@ -822,12 +1007,16 @@ class UsgsPubsResolver(Resolver):
             if ngmdb_hosted is not None:
                 ngmdb_hosted.append((url, target))
             return 0
-        if _host(target).endswith("usgs.gov") and _DATA_CATALOG_RE.search(urlparse(target).path):
+        if _host(target).endswith("usgs.gov") and _DATA_CATALOG_RE.search(
+            urlparse(target).path
+        ):
             # California State Waters blocks published after DS 781: the DOI
             # lands on cmgds.marine.usgs.gov/data/csmp/<Block>/data_catalog_<Block>.html.
             return (yield from self._resolve_data_catalog(target))
         if not self.sciencebase.matches(target):
-            log.info("data release %s -> %s is not a ScienceBase item; skipped", url, target)
+            log.info(
+                "data release %s -> %s is not a ScienceBase item; skipped", url, target
+            )
             return 0
         return (yield from self._delegate_sciencebase(target))
 

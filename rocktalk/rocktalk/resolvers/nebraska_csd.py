@@ -149,7 +149,9 @@ def build_index(rows: Iterable[dict]) -> dict:
                     quadname=quadname,
                     stack=fname in STACK_FIELDS,
                 )
-            elif _folder_is_named(folder, quadname) and not _folder_is_named(folder, entry.quadname):
+            elif _folder_is_named(folder, quadname) and not _folder_is_named(
+                folder, entry.quadname
+            ):
                 entry.quadid, entry.quadname = quadid, quadname
             if path not in (p for _, p in entry.products):
                 entry.products.append((fname, path))
@@ -254,7 +256,12 @@ class NebraskaCsdResolver(Resolver):
                     break
                 if _is_live(candidate):
                     if name != f_name:
-                        log.info("nebraska_csd: %s/%s not found; using %s", f_folder, f_name, name)
+                        log.info(
+                            "nebraska_csd: %s/%s not found; using %s",
+                            f_folder,
+                            f_name,
+                            name,
+                        )
                     emitted.add(candidate.lower())
                     yield FileCandidate(
                         url=candidate,
@@ -273,8 +280,14 @@ class NebraskaCsdResolver(Resolver):
 # --- Matching NGMDB records to catalog quads (used by link_nebraska_csd.py) ---
 
 _DIRECTIONS = {
-    "north": "n", "south": "s", "east": "e", "west": "w",
-    "northeast": "ne", "northwest": "nw", "southeast": "se", "southwest": "sw",
+    "north": "n",
+    "south": "s",
+    "east": "e",
+    "west": "w",
+    "northeast": "ne",
+    "northwest": "nw",
+    "southeast": "se",
+    "southwest": "sw",
 }
 # "...of the <quad> [, Nebraska] [7.5 minute|7.5'] quadrangle..." after normalising.
 _QUAD_PHRASE_RE = re.compile(
@@ -302,7 +315,9 @@ def is_stack_title(title: str) -> bool:
 @dataclass
 class QuadMatch:
     folder: Optional[str]
-    method: str  # 'catalog', 'stack_convention', 'no_match', 'ambiguous', 'no_quad_name'
+    method: (
+        str  # 'catalog', 'stack_convention', 'no_match', 'ambiguous', 'no_quad_name'
+    )
     detail: str = ""
 
 

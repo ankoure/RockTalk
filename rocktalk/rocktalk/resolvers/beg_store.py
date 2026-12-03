@@ -87,8 +87,14 @@ def candidates_from_product(files, resolver, catalog_key=None):
         if url in seen:
             continue
         seen.add(url)
-        out.append(FileCandidate(url=url, file_type=file_type_for(url), resolver=resolver,
-                                 catalog_key=catalog_key))
+        out.append(
+            FileCandidate(
+                url=url,
+                file_type=file_type_for(url),
+                resolver=resolver,
+                catalog_key=catalog_key,
+            )
+        )
     return out
 
 
@@ -136,9 +142,13 @@ class BegStoreCatalogResolver(CatalogResolver):
         for seed in seeds:
             n = ofm_number(seed.series)
             if n is None:
-                matches.append(CatalogMatch(
-                    seed.seed_page_id, None,
-                    reason=f"no Open-File Map number in series {seed.series!r}"))
+                matches.append(
+                    CatalogMatch(
+                        seed.seed_page_id,
+                        None,
+                        reason=f"no Open-File Map number in series {seed.series!r}",
+                    )
+                )
                 continue
             product = PRODUCT_URL.format(n=n)
             key = f"OFM{n:04d}"
@@ -148,14 +158,22 @@ class BegStoreCatalogResolver(CatalogResolver):
                 code = e.response.status_code if e.response is not None else None
                 if code not in (404, 410):
                     raise
-                matches.append(CatalogMatch(
-                    seed.seed_page_id, None,
-                    reason=f"OFM {n} has no BEG store page ({product} -> HTTP {code})"))
+                matches.append(
+                    CatalogMatch(
+                        seed.seed_page_id,
+                        None,
+                        reason=f"OFM {n} has no BEG store page ({product} -> HTTP {code})",
+                    )
+                )
                 continue
             if not files:
-                matches.append(CatalogMatch(
-                    seed.seed_page_id, None,
-                    reason=f"paywalled: BEG store page {product} has no free download"))
+                matches.append(
+                    CatalogMatch(
+                        seed.seed_page_id,
+                        None,
+                        reason=f"paywalled: BEG store page {product} has no free download",
+                    )
+                )
                 continue
             matches.append(CatalogMatch(seed.seed_page_id, key, method="ofm_number"))
             for c in candidates_from_product(files, self.name, catalog_key=key):

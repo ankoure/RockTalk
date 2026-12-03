@@ -44,7 +44,10 @@ def _fake_session(monkeypatch, frozen):
 def test_credential_chain_uses_profile_and_refreshes(monkeypatch):
     calls = _fake_session(monkeypatch, None)
     con = _FakeCon()
-    assert duckdb_s3.configure_s3(con, profile="KourePowerUser", region="us-east-1") == "credential_chain"
+    assert (
+        duckdb_s3.configure_s3(con, profile="KourePowerUser", region="us-east-1")
+        == "credential_chain"
+    )
     secret = con.sql[-1]
     assert "PROVIDER credential_chain" in secret
     assert "PROFILE 'KourePowerUser'" in secret
@@ -54,7 +57,10 @@ def test_credential_chain_uses_profile_and_refreshes(monkeypatch):
 
 
 def test_falls_back_to_boto3_credentials(monkeypatch):
-    calls = _fake_session(monkeypatch, SimpleNamespace(access_key="AKIA", secret_key="s'cret", token="tok"))
+    calls = _fake_session(
+        monkeypatch,
+        SimpleNamespace(access_key="AKIA", secret_key="s'cret", token="tok"),
+    )
     con = _FakeCon(chain_fails=True)
     assert duckdb_s3.configure_s3(con, profile="p", region="us-east-1") == "boto3"
     assert calls == ["p"]
@@ -77,17 +83,31 @@ def tag_env(tmp_path, monkeypatch):
     """Run tag_unit_columns.main() on a sqlite catalog with two ingested datasets."""
     url = f"sqlite:///{tmp_path / 'cat.db'}"
     with create_engine(url).begin() as c:
-        c.execute(text("CREATE TABLE dataset (id TEXT, s3_feature_key TEXT, title TEXT,"
-                       " publisher TEXT, status TEXT, unit_column TEXT)"))
-        c.execute(text("INSERT INTO dataset VALUES ('a', 'features/a.parquet', 'A', 'P', 'ingested', NULL),"
-                       " ('b', 'features/b.parquet', 'B', 'P', 'ingested', NULL)"))
-        c.execute(text("CREATE TABLE map_unit (dataset_id TEXT, unit_code_norm TEXT, unit_code_fold TEXT,"
-                       " description_source TEXT)"))
+        c.execute(
+            text(
+                "CREATE TABLE dataset (id TEXT, s3_feature_key TEXT, title TEXT,"
+                " publisher TEXT, status TEXT, unit_column TEXT)"
+            )
+        )
+        c.execute(
+            text(
+                "INSERT INTO dataset VALUES ('a', 'features/a.parquet', 'A', 'P', 'ingested', NULL),"
+                " ('b', 'features/b.parquet', 'B', 'P', 'ingested', NULL)"
+            )
+        )
+        c.execute(
+            text(
+                "CREATE TABLE map_unit (dataset_id TEXT, unit_code_norm TEXT, unit_code_fold TEXT,"
+                " description_source TEXT)"
+            )
+        )
     monkeypatch.setenv("CONNECTION_STRING", url)
     monkeypatch.setenv("BUCKET_NAME", "bucket")
     monkeypatch.setattr("sys.argv", ["tag_unit_columns.py"])
     # No S3: the parquet's "local copy" is its key; _column_stats is faked too.
-    monkeypatch.setattr(tag_unit_columns, "_local_parquet", lambda bucket, key, workdir: key)
+    monkeypatch.setattr(
+        tag_unit_columns, "_local_parquet", lambda bucket, key, workdir: key
+    )
 
 
 def test_tag_exits_nonzero_when_every_read_fails(tag_env, monkeypatch):
@@ -104,7 +124,9 @@ def test_tag_tolerates_some_read_failures(tag_env, monkeypatch):
     def one_fails(con, url):
         if url.endswith("a.parquet"):
             raise duckdb.HTTPException("HTTP 404")
-        return tag_unit_columns.column_stats([{"OBJECTID": 1}])  # readable, no unit column
+        return tag_unit_columns.column_stats(
+            [{"OBJECTID": 1}]
+        )  # readable, no unit column
 
     monkeypatch.setattr(tag_unit_columns, "_column_stats", one_fails)
     tag_unit_columns.main()

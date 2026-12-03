@@ -35,7 +35,10 @@ from pathlib import Path
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
-if __package__ in (None, ""):   # run as rocktalk/links/link_nebraska_csd.py: put rocktalk/ on the path
+if __package__ in (
+    None,
+    "",
+):  # run as rocktalk/links/link_nebraska_csd.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from rocktalk.pipelines import _upsert_link, _upsert_page
@@ -93,7 +96,9 @@ def load_records(conn):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--dry-run", action="store_true", help="print the plan, write nothing")
+    ap.add_argument(
+        "--dry-run", action="store_true", help="print the plan, write nothing"
+    )
     args = ap.parse_args()
 
     connection = os.getenv("CONNECTION_STRING")
@@ -119,9 +124,15 @@ def main():
             counts["linked"] += 1
             if args.dry_run:
                 continue
-            dest_id = _upsert_page(conn, url=target, title=None, crawl_run_id=None, is_seed=False)
-            _upsert_link(conn, source_page_id=seed_id, destination_page_id=dest_id,
-                         anchor_text=ANCHOR_TEXT)
+            dest_id = _upsert_page(
+                conn, url=target, title=None, crawl_run_id=None, is_seed=False
+            )
+            _upsert_link(
+                conn,
+                source_page_id=seed_id,
+                destination_page_id=dest_id,
+                anchor_text=ANCHOR_TEXT,
+            )
     log.info("done%s: %s", " (dry run)" if args.dry_run else "", counts)
 
 

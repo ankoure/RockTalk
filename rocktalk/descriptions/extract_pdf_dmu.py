@@ -130,13 +130,25 @@ from pathlib import Path
 
 import pymupdf
 
-if __package__ in (None, ""):   # run as rocktalk/descriptions/extract_pdf_dmu.py: put rocktalk/ on the path
+if __package__ in (
+    None,
+    "",
+):  # run as rocktalk/descriptions/extract_pdf_dmu.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import s3_cache
-from units.unit_codes import (AGES_FONT_MAP, AGES_FONT_RE, GEOAGE_FONT_MAP, GEOLOGIC_AGE_FONT_MAP,
-                        GEOLOGIC_AGE_FONT_RE, STRATAGEM_AGE_FONT_MAP, STRATAGEM_FONT_RE,
-                        expand_glyphs, fold_unit_code, normalize_unit_code)
+from units.unit_codes import (
+    AGES_FONT_MAP,
+    AGES_FONT_RE,
+    GEOAGE_FONT_MAP,
+    GEOLOGIC_AGE_FONT_MAP,
+    GEOLOGIC_AGE_FONT_RE,
+    STRATAGEM_AGE_FONT_MAP,
+    STRATAGEM_FONT_RE,
+    expand_glyphs,
+    fold_unit_code,
+    normalize_unit_code,
+)
 
 log = logging.getLogger("extract_pdf_dmu")
 # pdf_dmu_llm imports this module by name; run as a script, make that name
@@ -147,7 +159,9 @@ MIN_WORDS_PER_PAGE = 50
 REVIEW_THRESHOLD = 0.7
 # Widest gap between a legend box label and its entry, in font sizes.
 LEFT_GAP = 10
-DEFAULT_REVIEW_CSV = Path(__file__).resolve().parents[2] / "review" / "pdf_dmu_queue.csv"
+DEFAULT_REVIEW_CSV = (
+    Path(__file__).resolve().parents[2] / "review" / "pdf_dmu_queue.csv"
+)
 
 # --------------------------------------------------------------------------
 # Glyphs and code normalisation
@@ -162,8 +176,8 @@ GEOAGE_GLYPHS: dict[str, str] = {
     **GEOAGE_FONT_MAP,
     # NBMG's 2024-25 Word exports subset FGDCGeoAge onto control codes
     # (OF 2024-01, OF 2025-02; checked by rendering the glyphs).
-    "\x1e": "IP",   # Pennsylvanian: "\x1ee Ely Limestone"
-    "\x1f": "C",    # Cambrian: "\x1fpc Pole Canyon Limestone"
+    "\x1e": "IP",  # Pennsylvanian: "\x1ee Ely Limestone"
+    "\x1f": "C",  # Cambrian: "\x1fpc Pole Canyon Limestone"
 }
 
 
@@ -199,24 +213,47 @@ _DASH_SEPS = ("⎯", "—", "--", "---")
 _SENTENCE_END_RE = re.compile(r"[a-z]{2,}[.;]\s+\S")
 # "Metachert - Xc": a name, then a feature code (B mode checks the code).
 _TRAILING_CODE_RE = re.compile(rf"^(?P<name>.+?){_SEP}(?P<code>\S{{1,10}})$")
-_HEAD_RE = re.compile(rf"^(?P<name>[A-Z(].{{0,400}}?)(?P<sep>{_SEP})(?P<rest>.*)$", re.S)
+_HEAD_RE = re.compile(
+    rf"^(?P<name>[A-Z(].{{0,400}}?)(?P<sep>{_SEP})(?P<rest>.*)$", re.S
+)
 _INLINE_CODE_RE = re.compile(rf"^(?P<code>\S{{1,10}}){_SEP}(?P<rest>.*)$", re.S)
 # "edp  Parabolic dunes⎯" (two spaces) or "agp SANDY SILT, ..." (caps name).
 _CODE_THEN_NAME_RE = re.compile(
-    r"^(?P<code>\S{1,10})(?:\s{2,}(?P<rest>[A-Z].*)|\s(?P<caps>[A-Z]{3,}\b.*))$", re.S)
+    r"^(?P<code>\S{1,10})(?:\s{2,}(?P<rest>[A-Z].*)|\s(?P<caps>[A-Z]{3,}\b.*))$", re.S
+)
 
 # A box-labelled head that ends its name with a full stop.
 _DOT_HEAD_RE = re.compile(r"^(?P<name>[A-Z][^.;:]{1,80}?)\.\s+(?P<rest>\S.*)$", re.S)
-_BOX_PREFIX_RE = re.compile(rf"^[|\[(]?\s*(?P<code>{_CODE_CORE})\s*[|\])]?\s+(?P<rest>[A-Z].*)$")
+_BOX_PREFIX_RE = re.compile(
+    rf"^[|\[(]?\s*(?P<code>{_CODE_CORE})\s*[|\])]?\s+(?P<rest>[A-Z].*)$"
+)
 _MULTI_PREFIX_RE = re.compile(
-    rf"^(?P<code>{_CODE_CORE}(?:\s*(?:,|&|\band\b|\bto\b|[-–])\s*{_CODE_CORE}){{1,5}})\s+(?P<rest>[A-Z].*)$")
+    rf"^(?P<code>{_CODE_CORE}(?:\s*(?:,|&|\band\b|\bto\b|[-–])\s*{_CODE_CORE}){{1,5}})\s+(?P<rest>[A-Z].*)$"
+)
 # A head-row code whose subscript is set off by a space: "Qat 1 Alluvial
 # terrace deposit, youngest - Deposits ..." (MBMG 271, 506, 509). Only taken
 # when the joined code is a feature code: "Unit 1 Sand" is prose.
-_SPACED_DIGIT_PREFIX_RE = re.compile(r"^(?P<code>[A-Za-z][A-Za-z0-9]{0,6} \d{1,2})\s+(?P<rest>[A-Z].*)$")
+_SPACED_DIGIT_PREFIX_RE = re.compile(
+    r"^(?P<code>[A-Za-z][A-Za-z0-9]{0,6} \d{1,2})\s+(?P<rest>[A-Z].*)$"
+)
 _STOP = {"of", "and", "in", "the", "to", "&", "or", "on", "with", "near", "at"}
-_GENERIC = {"formation", "member", "group", "unit", "units", "deposit", "deposits",
-            "beds", "bed", "of", "and", "in", "the", "to", "&"}
+_GENERIC = {
+    "formation",
+    "member",
+    "group",
+    "unit",
+    "units",
+    "deposit",
+    "deposits",
+    "beds",
+    "bed",
+    "of",
+    "and",
+    "in",
+    "the",
+    "to",
+    "&",
+}
 
 AGE_RE = re.compile(
     r"\b(HOLOCENE|PLEISTOCENE|PLIOCENE|MIOCENE|OLIGOCENE|EOCENE|PALEOCENE|"
@@ -224,11 +261,14 @@ AGE_RE = re.compile(
     r"PERMIAN|PENNSYLVANIAN|MISSISSIPPIAN|DEVONIAN|SILURIAN|ORDOVICIAN|"
     r"CAMBRIAN|PRECAMBRIAN|(?:NEO|MESO|PALEO)?PROTEROZOIC|(?:NEO|MESO|PALEO|EO)?ARCHEAN|"
     r"ANTHROPOCENE|WISCONSIN\w*|PALEOZOIC|MESOZOIC|CENOZOIC|"
-    r"ILLINOIAN|SANGAMON\w*|YARMOUTH\w*|HUDSON|EPISODE)\b", re.I)
+    r"ILLINOIAN|SANGAMON\w*|YARMOUTH\w*|HUDSON|EPISODE)\b",
+    re.I,
+)
 _AGE_COMPACT_RE = re.compile(AGE_RE.pattern.replace(r"\b", ""), re.I)
 DMU_HEADING_RE = re.compile(
     r"^(DESCRIPTION OF (THE )?((MAP|ROCK|GEOLOGIC) )?UNITS|EXPLANATION|CORRELATION OF MAP UNITS)\b",
-    re.I)
+    re.I,
+)
 END_HEADING_RE = re.compile(r"^(REFERENCES( CITED)?|SELECTED REFERENCES)\b", re.I)
 
 
@@ -238,7 +278,7 @@ def _title_like(name: str) -> bool:
     Rejects ordinary prose ("Average formation thickness of 600 ft").
     """
     if name.count("(") != name.count(")"):
-        return False      # "Nebraska)⎯..." is the tail of a longer head
+        return False  # "Nebraska)⎯..." is the tail of a longer head
     words = re.sub(r"\([^)]*\)", " ", name).split()
     if not words or len(words) > 10:
         return False
@@ -259,9 +299,14 @@ def _name_like(text: str) -> bool:
     """Looser than _title_like, for separator-less heads next to a code box:
     "Platte River Alluvium, recent braided channel belt (late Holocene)"."""
     t = _clean(text)
-    return (bool(t) and t[0].isupper() and len(t.split()) <= 14
-            and not t.endswith(".") and ";" not in t
-            and not re.search(r"[a-z]{2}\.\s+[A-Z]", t))    # "Flood channel. Channels ..."
+    return (
+        bool(t)
+        and t[0].isupper()
+        and len(t.split()) <= 14
+        and not t.endswith(".")
+        and ";" not in t
+        and not re.search(r"[a-z]{2}\.\s+[A-Z]", t)
+    )  # "Flood channel. Channels ..."
 
 
 def _name_tokens(name: str | None, *, drop_generic: bool = True) -> set[str]:
@@ -276,6 +321,7 @@ def _name_tokens(name: str | None, *, drop_generic: bool = True) -> set[str]:
 # Layout model
 # --------------------------------------------------------------------------
 
+
 @dataclass
 class Row:
     page: int
@@ -283,27 +329,32 @@ class Row:
     text: str
     bbox: tuple[float, float, float, float]
     size: float
-    bold: bool          # first non-blank span is bold
+    bold: bool  # first non-blank span is bold
     all_bold: bool
     # Leading bold run of ``text`` ("Peat and Muck." in "**Peat and Muck.**
     # Isolated, ..."); empty when the row does not start bold.
     bold_prefix: str = ""
-    label: bool = False     # a box label split off its line (_split_label)
+    label: bool = False  # a box label split off its line (_split_label)
 
     @property
-    def x0(self): return self.bbox[0]
+    def x0(self):
+        return self.bbox[0]
 
     @property
-    def y0(self): return self.bbox[1]
+    def y0(self):
+        return self.bbox[1]
 
     @property
-    def x1(self): return self.bbox[2]
+    def x1(self):
+        return self.bbox[2]
 
     @property
-    def y1(self): return self.bbox[3]
+    def y1(self):
+        return self.bbox[3]
 
     @property
-    def cy(self): return (self.bbox[1] + self.bbox[3]) / 2
+    def cy(self):
+        return (self.bbox[1] + self.bbox[3]) / 2
 
 
 @dataclass
@@ -313,7 +364,7 @@ class Anchor:
     code: str
     bbox: tuple[float, float, float, float]
     size: float
-    standalone: bool    # alone on its baseline (pamphlet style)
+    standalone: bool  # alone on its baseline (pamphlet style)
 
 
 @dataclass
@@ -326,7 +377,9 @@ class Entry:
     age_text: str | None = None
     # Index of the first row in the column/page the entry continues in.
     col_start: int = 0
-    sub_anchors: list[Anchor] = field(default_factory=list)   # other boxes beside the text
+    sub_anchors: list[Anchor] = field(
+        default_factory=list
+    )  # other boxes beside the text
 
     @property
     def head(self) -> Row:
@@ -335,8 +388,12 @@ class Entry:
     @property
     def bbox(self) -> list[float]:
         rows = [r for r in self.rows if r.page == self.page]
-        return [round(min(r.x0 for r in rows), 1), round(min(r.y0 for r in rows), 1),
-                round(max(r.x1 for r in rows), 1), round(max(r.y1 for r in rows), 1)]
+        return [
+            round(min(r.x0 for r in rows), 1),
+            round(min(r.y0 for r in rows), 1),
+            round(max(r.x1 for r in rows), 1),
+            round(max(r.y1 for r in rows), 1),
+        ]
 
     @property
     def text(self) -> str:
@@ -355,10 +412,10 @@ class Entry:
                 # "Zc – Metaconglomerate ... – Mylonitic ...": a dash between
                 # the code label and the name (NBMG M184).
                 m = _LEAD_SEP_RE.match(t)
-                if m and not t[m.end():].strip():
+                if m and not t[m.end() :].strip():
                     continue
-                if m and p[:m.end()] == t[:m.end()]:
-                    t, p = t[m.end():], p[m.end():].lstrip()
+                if m and p[: m.end()] == t[: m.end()]:
+                    t, p = t[m.end() :], p[m.end() :].lstrip()
             if r.all_bold:
                 parts.append(t)
                 # Word-per-block PDFs split one bold head over many rows; a
@@ -368,8 +425,8 @@ class Entry:
                 continue
             if (not p and not parts) or not t.startswith(p):
                 return None
-            raw = _join_lines(parts + [p]).strip()     # "coarse-" + "grained"
-            rest = _join_lines([t[len(p):]] + [x.text for x in self.rows[i + 1:]])
+            raw = _join_lines(parts + [p]).strip()  # "coarse-" + "grained"
+            rest = _join_lines([t[len(p) :]] + [x.text for x in self.rows[i + 1 :]])
             # "**Tuff of Kershaw Canyon (Miocene**" + ")": the bracket closes the name.
             if raw.count("(") > raw.count(")") and rest.startswith(")"):
                 raw, rest = raw + ")", rest[1:].lstrip()
@@ -393,8 +450,11 @@ class Entry:
             name, rest, _ = bold
             m = _INLINE_CODE_RE.match(name) or _CODE_THEN_NAME_RE.match(name)
             if _inline_code(m) and _plausible_prefix_code(normalize_code(m["code"])):
-                code, name = m["code"], m["rest"] if m["rest"] is not None else m["caps"]
-            m2 = _INLINE_CODE_RE.match(rest)     # "Spearfish Formation - ^Ps - ..."
+                code, name = (
+                    m["code"],
+                    m["rest"] if m["rest"] is not None else m["caps"],
+                )
+            m2 = _INLINE_CODE_RE.match(rest)  # "Spearfish Formation - ^Ps - ..."
             if code is None and _inline_code(m2):
                 code, rest = m2["code"], m2["rest"]
             return code, _clean(name), _clean(rest)
@@ -402,22 +462,33 @@ class Entry:
         if _inline_code(m):
             code, text = m["code"], m["rest"] if m["rest"] is not None else m["caps"]
         if self.after_anchor is not None and code is None:
-            text = _LEAD_SEP_RE.sub("", text, count=1)   # "Zc – Metaconglomerate ..."
+            text = _LEAD_SEP_RE.sub("", text, count=1)  # "Zc – Metaconglomerate ..."
         m = _HEAD_RE.match(text[:600])
         if m and _SENTENCE_END_RE.search(m["name"]):
-            m = None      # "... dolomite matrix. Xed - Dolomite": a sentence, not a name
+            m = None  # "... dolomite matrix. Xed - Dolomite": a sentence, not a name
         # An open bold run ("**Diamicton-Saginaw Lobe Ridge, undifferentiated**
         # Mostly clay ...") is the name unless a separator follows it.
         # A separator well into the description is prose ("**Chinle Formation
         # (Upper Triassic)** Siltstone, ... (not mapped separately): (1) ...").
-        if bold is not None and code is None and (
-                m is None or m.start("sep") < len(bold[0]) or m.start("sep") > len(bold[0]) + 3):
+        if (
+            bold is not None
+            and code is None
+            and (
+                m is None
+                or m.start("sep") < len(bold[0])
+                or m.start("sep") > len(bold[0]) + 3
+            )
+        ):
             return None, _clean(bold[0]), _clean(bold[1])
         if self.after_anchor is not None and code is None:
             # "Stream Terrace Deposit. Silt, sand, ..." (Vermont GS): a
             # title-case name closed by a full stop, before any separator.
             d = _DOT_HEAD_RE.match(text)
-            if d and _title_like(d["name"]) and (not m or len(m["name"]) > len(d["name"])):
+            if (
+                d
+                and _title_like(d["name"])
+                and (not m or len(m["name"]) > len(d["name"]))
+            ):
                 return None, _clean(d["name"]), _clean(d["rest"])
         if self.after_anchor is not None and len(self.rows) > 1 and code is None:
             # Box-labelled head with no separator ("Alluvium (Holocene)"
@@ -429,18 +500,32 @@ class Entry:
                 # "SEDIMENTARY ROCKS OF THE RED LION, ... FORMATIONS," /
                 # "UNDIVIDED (CAMBRIAN)" (MBMG 483).
                 k = 1
-                while (k < min(3, len(self.rows) - 1) and _caps_row(self.rows[k - 1].text)
-                       and _caps_row(self.rows[k].text)
-                       and not self.rows[k - 1].text.rstrip().endswith(")")):
+                while (
+                    k < min(3, len(self.rows) - 1)
+                    and _caps_row(self.rows[k - 1].text)
+                    and _caps_row(self.rows[k].text)
+                    and not self.rows[k - 1].text.rstrip().endswith(")")
+                ):
                     k += 1
-                return None, _clean(" ".join(r.text.strip() for r in self.rows[:k])), _clean(
-                    " ".join(r.text.strip() for r in self.rows[k:]))
-        if not m and code is None and len(self.rows) > 1 and _name_like(self.rows[0].text) \
-                and self.rows[0].size > 1.15 * max(r.size for r in self.rows[1:]):
+                return (
+                    None,
+                    _clean(" ".join(r.text.strip() for r in self.rows[:k])),
+                    _clean(" ".join(r.text.strip() for r in self.rows[k:])),
+                )
+        if (
+            not m
+            and code is None
+            and len(self.rows) > 1
+            and _name_like(self.rows[0].text)
+            and self.rows[0].size > 1.15 * max(r.size for r in self.rows[1:])
+        ):
             # A name line set larger than its text, no separator: "Artificial
             # fill" over "Compacted earth, indicated only where extensive".
-            return None, _clean(self.rows[0].text), _clean(
-                " ".join(r.text.strip() for r in self.rows[1:]))
+            return (
+                None,
+                _clean(self.rows[0].text),
+                _clean(" ".join(r.text.strip() for r in self.rows[1:])),
+            )
         if not m:
             return code, None, _clean(text)
         name, rest = m["name"].strip(), m["rest"] + text[600:]
@@ -468,7 +553,7 @@ def _join_lines(lines) -> str:
         if not out:
             out = t
         elif (out.endswith("-") and t[:1].islower()) or out.endswith("/"):
-            out += t          # "low-" + "water" keeps the hyphen; "and/" + "or"
+            out += t  # "low-" + "water" keeps the hyphen; "and/" + "or"
         else:
             out += " " + t
     return out
@@ -503,32 +588,102 @@ def _name_words(name: str) -> int:
 
 def _bold_name_ok(name: str) -> bool:
     """A bold run that can be a unit name: short, capitalised, one phrase."""
-    return (bool(name) and (name[0].isupper() or name[0] == "(") and len(name) <= 160
-            and _name_words(name) <= 16 and not re.search(r"[.;]\s+[A-Z]", name)
-            and name.count("(") == name.count(")"))
+    return (
+        bool(name)
+        and (name[0].isupper() or name[0] == "(")
+        and len(name) <= 160
+        and _name_words(name) <= 16
+        and not re.search(r"[.;]\s+[A-Z]", name)
+        and name.count("(") == name.count(")")
+    )
 
 
 def _inline_code(m: re.Match | None) -> str | None:
     """Code from an _INLINE_CODE_RE / _CODE_THEN_NAME_RE match, if plausible."""
-    if not m or not CODE_RE.fullmatch(normalize_code(m["code"])) or _code_is_word(m["code"]):
+    if (
+        not m
+        or not CODE_RE.fullmatch(normalize_code(m["code"]))
+        or _code_is_word(m["code"])
+    ):
         return None
     if "caps" in m.groupdict() and m["caps"] is not None and m["code"].isupper():
-        return None       # kerning split of a caps word: "SU BGLACIAL TILL"
+        return None  # kerning split of a caps word: "SU BGLACIAL TILL"
     return m["code"]
 
 
-_SHORT_WORDS = {"the", "and", "for", "but", "map", "see", "new", "all", "its", "may", "one",
-                "two", "age", "red", "top", "low", "old", "sw", "se", "ne", "nw", "co", "rd"}
+_SHORT_WORDS = {
+    "the",
+    "and",
+    "for",
+    "but",
+    "map",
+    "see",
+    "new",
+    "all",
+    "its",
+    "may",
+    "one",
+    "two",
+    "age",
+    "red",
+    "top",
+    "low",
+    "old",
+    "sw",
+    "se",
+    "ne",
+    "nw",
+    "co",
+    "rd",
+}
 # English words too common to be a unit code when there is no code list.
 # Two-letter _SHORT_WORDS stay codes: "Co" (Cambrian Orr), "Sw".
-_FUNCTION_WORDS = _STOP | {w for w in _SHORT_WORDS if len(w) > 2} | {
-    "a", "an", "as", "be", "by", "if", "is", "it", "no", "so", "up", "we", "us", "are",
-    "was", "has", "had", "not", "can", "from", "into", "than", "that", "this", "were",
-    "been", "also", "both", "each", "such", "over", "upper", "lower", "unit", "late", "early"}
+_FUNCTION_WORDS = (
+    _STOP
+    | {w for w in _SHORT_WORDS if len(w) > 2}
+    | {
+        "a",
+        "an",
+        "as",
+        "be",
+        "by",
+        "if",
+        "is",
+        "it",
+        "no",
+        "so",
+        "up",
+        "we",
+        "us",
+        "are",
+        "was",
+        "has",
+        "had",
+        "not",
+        "can",
+        "from",
+        "into",
+        "than",
+        "that",
+        "this",
+        "were",
+        "been",
+        "also",
+        "both",
+        "each",
+        "such",
+        "over",
+        "upper",
+        "lower",
+        "unit",
+        "late",
+        "early",
+    }
+)
 
 
 def _surname_like(tok: str) -> bool:
-    """"McCoy", "DeLong": a capital between lowercase runs. Unit codes keep
+    """ "McCoy", "DeLong": a capital between lowercase runs. Unit codes keep
     their capitals together as the age prefix ("QTls", "TKlg", "CZpm")."""
     return bool(re.search(r"[a-z][A-Z][a-z]{2}", tok))
 
@@ -542,13 +697,17 @@ def cited_codes(rows: list["Row"]) -> set[str]:
     caught between ...", "(units Tac and Taci)". In archetype C this is the
     evidence that a word-like prefix ("Tapf", "Taci") is a code."""
     out: set[str] = set()
-    text = " ".join(r.text for r in rows)       # citations wrap across lines
+    text = " ".join(r.text for r in rows)  # citations wrap across lines
     for inner in _PAREN_RE.findall(text):
         for tok in _CITE_SPLIT_RE.split(inner):
             code = normalize_code(tok)
-            if CODE_RE.fullmatch(code) and code.lower() not in _FUNCTION_WORDS \
-                    and not _code_is_word(code) and not _surname_like(code) \
-                    and any(ch.isupper() for ch in code):
+            if (
+                CODE_RE.fullmatch(code)
+                and code.lower() not in _FUNCTION_WORDS
+                and not _code_is_word(code)
+                and not _surname_like(code)
+                and any(ch.isupper() for ch in code)
+            ):
                 out.add(code)
     return out
 
@@ -559,8 +718,12 @@ def _plausible_prefix_code(code: str) -> bool:
     Without a code list this has to be strict: "Qa", "Qap1", "TRPs", "Kl"
     pass; "Late", "Clay", "SE", "The" do not.
     """
-    if not CODE_RE.fullmatch(code) or not 2 <= len(code) <= 6 or _code_is_word(code) \
-            or "_" in code:
+    if (
+        not CODE_RE.fullmatch(code)
+        or not 2 <= len(code) <= 6
+        or _code_is_word(code)
+        or "_" in code
+    ):
         return False
     if code.lower() in _SHORT_WORDS | _STOP or code.isupper() or _surname_like(code):
         return False
@@ -573,7 +736,7 @@ def _code_is_word(tok: str) -> bool:
     if tok.isupper() and len(tok) > 2:
         return True
     if tok.isalpha() and tok.islower() and len(tok) > 4:
-        return True       # "using GASP assemblages ...", "grade"
+        return True  # "using GASP assemblages ...", "grade"
     if tok[0].isupper() and tok[1:].islower():
         return len(tok) > 4 or tok.lower() in _STOP | {"the", "a", "an"}
     return False
@@ -691,18 +854,29 @@ def _column_groups(items: list, size: float) -> list[list]:
             else:
                 lines.append([it])
         return [it for line in lines for it in sorted(line, key=lambda it: it[0][0])]
+
     return [reading_order(g) for g in groups]
 
 
 def _line_tuple(spans, glyph_map: dict[str, str], label: bool = False):
     """(bbox, text, size, bold, all_bold, bold_prefix, label) for read_rows."""
     inked = [s for s in spans if s["text"].strip()]
-    bbox = (min(s["bbox"][0] for s in inked), min(s["bbox"][1] for s in inked),
-            max(s["bbox"][2] for s in inked), max(s["bbox"][3] for s in inked))
+    bbox = (
+        min(s["bbox"][0] for s in inked),
+        min(s["bbox"][1] for s in inked),
+        max(s["bbox"][2] for s in inked),
+        max(s["bbox"][3] for s in inked),
+    )
     bold = [_is_bold(s) for s in _styled(inked)]
-    return (bbox, "".join(_span_text(s, glyph_map) for s in spans).strip(),
-            max(s["size"] for s in inked), bold[0], all(bold),
-            _bold_prefix(spans, glyph_map), label)
+    return (
+        bbox,
+        "".join(_span_text(s, glyph_map) for s in spans).strip(),
+        max(s["size"] for s in inked),
+        bold[0],
+        all(bold),
+        _bold_prefix(spans, glyph_map),
+        label,
+    )
 
 
 def page_text_flags(page: pymupdf.Page) -> int:
@@ -755,11 +929,21 @@ def _read_rows(doc: pymupdf.Document, glyph_map: dict[str, str]) -> list[Row]:
                     continue
                 text = "".join(_span_text(s, glyph_map) for s in line["spans"]).strip()
                 bold = [_is_bold(s) for s in _styled(spans)]
-                lines.append((tuple(line["bbox"]), text, max(s["size"] for s in spans),
-                              bold[0], all(bold), _bold_prefix(line["spans"], glyph_map),
-                              False))
+                lines.append(
+                    (
+                        tuple(line["bbox"]),
+                        text,
+                        max(s["size"] for s in spans),
+                        bold[0],
+                        all(bold),
+                        _bold_prefix(line["spans"], glyph_map),
+                        False,
+                    )
+                )
             if rot:
-                lines = [(tuple(pymupdf.Rect(ln[0]) * rot),) + tuple(ln[1:]) for ln in lines]
+                lines = [
+                    (tuple(pymupdf.Rect(ln[0]) * rot),) + tuple(ln[1:]) for ln in lines
+                ]
             # Cluster lines into baselines (superscripts and word-per-line
             # PDFs split one visual line into several), then merge pieces
             # that touch horizontally.
@@ -783,13 +967,27 @@ def _read_rows(doc: pymupdf.Document, glyph_map: dict[str, str]) -> list[Row]:
                 for bbox, text, size, b0, ball, bpre, label in band:
                     # A box label set larger than the text it touches stays
                     # a row of its own ("Qdlmvr" 18 pt + "diamicton, ..." 14 pt).
-                    big_label = (cur is not None and cur[2] > 1.2 * size
-                                 and len(text.split()) >= 3 and _is_code_like(cur[1], None))
-                    if cur is not None and not label and not cur[6] and not big_label \
-                            and -size < bbox[0] - cur[0][2] < 0.6 * size:
+                    big_label = (
+                        cur is not None
+                        and cur[2] > 1.2 * size
+                        and len(text.split()) >= 3
+                        and _is_code_like(cur[1], None)
+                    )
+                    if (
+                        cur is not None
+                        and not label
+                        and not cur[6]
+                        and not big_label
+                        and -size < bbox[0] - cur[0][2] < 0.6 * size
+                    ):
                         pb = cur[0]
-                        cur[0] = (pb[0], min(pb[1], bbox[1]), max(pb[2], bbox[2]), max(pb[3], bbox[3]))
-                        if cur[4] and bpre:       # the bold run goes on
+                        cur[0] = (
+                            pb[0],
+                            min(pb[1], bbox[1]),
+                            max(pb[2], bbox[2]),
+                            max(pb[3], bbox[3]),
+                        )
+                        if cur[4] and bpre:  # the bold run goes on
                             cur[5] = cur[1] + " " + bpre
                         cur[1] += " " + text
                         cur[2] = max(cur[2], size)
@@ -800,7 +998,7 @@ def _read_rows(doc: pymupdf.Document, glyph_map: dict[str, str]) -> list[Row]:
             sizes = sorted(m[2] for m in merged)
             groups = _column_groups(merged, sizes[len(sizes) // 2]) if merged else []
             for k, group in enumerate(groups):
-                bno = block["number"] + 1_000_000 * k       # one block id per column
+                bno = block["number"] + 1_000_000 * k  # one block id per column
                 for bbox, text, size, b0, ball, bpre, label in group:
                     rows.append(Row(pno, bno, text, bbox, size, b0, ball, bpre, label))
     return rows
@@ -828,8 +1026,12 @@ def _label_text(text: str, codes: "CodeSet | None" = None) -> str:
     its gdb has GeoAge '_rl', while OF 490 types '^td' for the Triassic.
     """
     t = _FOOTNOTE_MARK_RE.sub("", text.strip())
-    if codes is not None and t.startswith("^") and codes._exact(normalize_code(t)) is None \
-            and codes._exact(normalize_code("C" + t[1:])) is not None:
+    if (
+        codes is not None
+        and t.startswith("^")
+        and codes._exact(normalize_code(t)) is None
+        and codes._exact(normalize_code("C" + t[1:])) is not None
+    ):
         return "C" + t[1:]
     return t
 
@@ -837,7 +1039,7 @@ def _label_text(text: str, codes: "CodeSet | None" = None) -> str:
 def _is_code_like(text: str, codes: "CodeSet | None") -> str | None:
     text = _label_text(text, codes)
     if codes is not None and len(text.split()) <= 6 and codes.expand(text):
-        return re.sub(r"\s+", "", text)     # "Qae, Qaeo", "Qat2-Qat5": several units
+        return re.sub(r"\s+", "", text)  # "Qae, Qaeo", "Qat2-Qat5": several units
     # Kerning splits a code ("Qc r"; "P IP Ms" for PIPMs, MBMG 543). With a
     # code list the joined code has to resolve, so three parts are safe.
     if len(text.split()) > (3 if codes is not None else 2) or len(text) > 12:
@@ -845,7 +1047,7 @@ def _is_code_like(text: str, codes: "CodeSet | None") -> str | None:
     code = normalize_code(text)
     if not CODE_RE.fullmatch(code):
         if codes is not None and _text_glyph_variants(code) and codes.resolve_any(code):
-            return code                     # "C-dh": the Cambrian bar read as a hyphen
+            return code  # "C-dh": the Cambrian bar read as a hyphen
         return None
     if codes is not None:
         return code if codes.resolve_any(code) else None
@@ -859,17 +1061,30 @@ def _is_code_like(text: str, codes: "CodeSet | None") -> str | None:
     if code.isalpha() and code.islower() and len(code) > 3:
         return None
     # ("Aztec", vowel share 0.25, is a word; vowel-poor codes have next to none.)
-    if code.isalpha() and code[0].isupper() and code[1:].islower() and len(code) > 4 \
-            and _vowel_share(code[1:]) >= 0.2:
+    if (
+        code.isalpha()
+        and code[0].isupper()
+        and code[1:].islower()
+        and len(code) > 4
+        and _vowel_share(code[1:]) >= 0.2
+    ):
         return None
     # "Qbl Lake" is a code and a word, not a kerning split ("Qc r", OCR's "Q dlm").
     parts = text.split()
-    if len(parts) == 2 and len(parts[1]) > 2 and parts[1][0].isupper() and parts[1][1:].islower():
+    if (
+        len(parts) == 2
+        and len(parts[1]) > 2
+        and parts[1][0].isupper()
+        and parts[1][1:].islower()
+    ):
         return None
     # Justified pamphlet text puts words on lines of their own ("and", "by",
     # "the"); headings ("METHODS") and surnames ("McCoy") are not codes.
-    if low in _FUNCTION_WORDS or (code.isalpha() and code.isupper() and len(code) > 4) \
-            or _surname_like(code):
+    if (
+        low in _FUNCTION_WORDS
+        or (code.isalpha() and code.isupper() and len(code) > 4)
+        or _surname_like(code)
+    ):
         return None
     return code
 
@@ -881,11 +1096,17 @@ def _vowel_share(word: str) -> float:
 def _below(a: Anchor, r: Row) -> bool:
     """Row starts right under a standalone code line (pamphlet layout)."""
     s = max(a.size, r.size)
-    return (a.page == r.page and a.bbox[1] <= r.y0 and r.y0 - a.bbox[3] <= 1.0 * s
-            and abs(a.bbox[0] - r.x0) <= 4 * s)
+    return (
+        a.page == r.page
+        and a.bbox[1] <= r.y0
+        and r.y0 - a.bbox[3] <= 1.0 * s
+        and abs(a.bbox[0] - r.x0) <= 4 * s
+    )
 
 
-def _baseline_anchor(r: Row, anchors: list[Anchor], taken: set[int] = frozenset()) -> Anchor | None:
+def _baseline_anchor(
+    r: Row, anchors: list[Anchor], taken: set[int] = frozenset()
+) -> Anchor | None:
     """Code label left of the row on the same baseline (pamphlet DMU), or a
     legend box label centred on the row: Vermont GS sheets set a bold box
     label a few points below the head line, beside 'Alluvium.' Labels in
@@ -894,7 +1115,9 @@ def _baseline_anchor(r: Row, anchors: list[Anchor], taken: set[int] = frozenset(
         if id(a) in taken:
             continue
         s = max(a.size, r.size)
-        if a.page != r.page or not (a.bbox[2] <= r.x0 + 1 and r.x0 - a.bbox[2] <= 6 * s):
+        if a.page != r.page or not (
+            a.bbox[2] <= r.x0 + 1 and r.x0 - a.bbox[2] <= 6 * s
+        ):
             continue
         if abs(a.bbox[3] - r.y1) < 0.3 * s and abs(a.bbox[1] - r.y0) < 0.5 * s:
             return a
@@ -928,20 +1151,27 @@ def _continues_entry(cur: "Entry | None", r: Row, codes: "CodeSet | None") -> bo
     if not (abs(r.x0 - left) <= s and 0 < step < 2 * s):
         return False
     t = r.text.strip()
-    subunit_row = (codes is not None and cur.after_anchor is not None
-                   and _inline_code(_INLINE_CODE_RE.match(t)) is not None)
+    subunit_row = (
+        codes is not None
+        and cur.after_anchor is not None
+        and _inline_code(_INLINE_CODE_RE.match(t)) is not None
+    )
     if (r.bold or _is_head_row(r)) and not subunit_row:
         return False
-    if cur.after_anchor is None and len(cur.rows) == 1 and (
-            cur.head.bold or cur.head.size > 1.15 * r.size):
-        return True     # a one-line head, bold or set larger than its text
+    if (
+        cur.after_anchor is None
+        and len(cur.rows) == 1
+        and (cur.head.bold or cur.head.size > 1.15 * r.size)
+    ):
+        return True  # a one-line head, bold or set larger than its text
     if cur.after_anchor is not None:
         # Not outdented: a pamphlet's next entry starts at the hanging
         # indent's outer margin, with no gap above it.
         prev = cur.rows[-2] if len(cur.rows) > 1 else None
         pitch = last.y0 - prev.y0 if prev is not None and prev.page == last.page else 0
-        return (r.x0 >= last.x0 - 0.5 * s
-                and step <= 1.35 * (pitch if 0 < pitch < 2 * s else 1.3 * s))
+        return r.x0 >= last.x0 - 0.5 * s and step <= 1.35 * (
+            pitch if 0 < pitch < 2 * s else 1.3 * s
+        )
     return t[:1].islower() or last.text.rstrip()[-1:] in ("-", ",", "–", "—", "⎯")
 
 
@@ -978,7 +1208,9 @@ def _is_age_heading(row: Row) -> bool:
     bare = re.sub(r"\([^)]*\)", " ", t)
     if not AGE_RE.search(bare):
         return False
-    return all(w[0].isupper() or w.lower() in _STOP for w in re.findall(r"[A-Za-z]+", bare))
+    return all(
+        w[0].isupper() or w.lower() in _STOP for w in re.findall(r"[A-Za-z]+", bare)
+    )
 
 
 def _is_head_row(row: Row) -> bool:
@@ -993,18 +1225,26 @@ def _is_head_row(row: Row) -> bool:
             return True
     m = _HEAD_RE.match(t)
     if m and _SENTENCE_END_RE.search(m["name"]):
-        return False      # "Xeqp, and Xet. Xea - Arkosic ...": a sentence runs on
+        return False  # "Xeqp, and Xet. Xea - Arkosic ...": a sentence runs on
     if m and _title_like(m["name"].strip()):
         return True
     # A bold name before the separator: "**White River Group gilgai unit
     # (Twg)** - Brownish-gray, pebbly ..." (sentence case is fine).
-    if m and row.bold and len(m["name"].split()) <= 12 \
-            and m["name"].count("(") == m["name"].count(")"):
+    if (
+        m
+        and row.bold
+        and len(m["name"].split()) <= 12
+        and m["name"].count("(") == m["name"].count(")")
+    ):
         return True
     # "⎯" / "—" / "--" rarely occur in running prose, so sentence-case names
     # ("Compound and complex barchan dunes⎯") are accepted after them.
-    if m and m["sep"].strip() in _DASH_SEPS and len(m["name"].split()) <= 12 \
-            and m["name"].count("(") == m["name"].count(")"):
+    if (
+        m
+        and m["sep"].strip() in _DASH_SEPS
+        and len(m["name"].split()) <= 12
+        and m["name"].count("(") == m["name"].count(")")
+    ):
         return True
     return False
 
@@ -1037,7 +1277,11 @@ def _paragraph_break(entry: Entry, r: Row) -> bool:
 def _head_like(row: Row) -> bool:
     """A row that can open an entry on its own: a head ("NAME⎯", "**Name.**"),
     bold, or a caps first word ("LOESS (Peoria Loess in Nebraska; ...")."""
-    return _is_head_row(row) or row.bold or bool(re.match(r"[A-Z]{2,}\b", row.text.strip()))
+    return (
+        _is_head_row(row)
+        or row.bold
+        or bool(re.match(r"[A-Z]{2,}\b", row.text.strip()))
+    )
 
 
 def _merge_overprints(rows: list[Row]) -> list[Row]:
@@ -1048,12 +1292,25 @@ def _merge_overprints(rows: list[Row]) -> list[Row]:
     goes in at its relative x. Two labels printed over each other ('Tr2'
     and 'Trp') are about as wide as each other and are left alone."""
     out: list[Row] = []
-    labels: list[Row] = []      # short rows a glyph can sit in
+    labels: list[Row] = []  # short rows a glyph can sit in
     for r in rows:
-        host = None if len(r.text) > 3 else next(
-            (h for h in labels if h.page == r.page and h.x0 < r.x0 and r.x1 <= h.x1 + 1
-             and r.x1 - r.x0 <= 0.5 * (h.x1 - h.x0)     # a glyph, not a second label
-             and min(h.y1, r.y1) - max(h.y0, r.y0) > 0.6 * (r.y1 - r.y0)), None)
+        host = (
+            None
+            if len(r.text) > 3
+            else next(
+                (
+                    h
+                    for h in labels
+                    if h.page == r.page
+                    and h.x0 < r.x0
+                    and r.x1 <= h.x1 + 1
+                    and r.x1 - r.x0
+                    <= 0.5 * (h.x1 - h.x0)  # a glyph, not a second label
+                    and min(h.y1, r.y1) - max(h.y0, r.y0) > 0.6 * (r.y1 - r.y0)
+                ),
+                None,
+            )
+        )
         if host is None:
             out.append(r)
             if len(r.text) <= 10:
@@ -1065,7 +1322,9 @@ def _merge_overprints(rows: list[Row]) -> list[Row]:
     return out
 
 
-def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list[Anchor], list[Row]]:
+def segment(
+    rows: list[Row], codes: "CodeSet | None"
+) -> tuple[list[Entry], list[Anchor], list[Row]]:
     """Split rows into entries, anchors and headings."""
     rows = _merge_overprints(rows)
     anchors: list[Anchor] = []
@@ -1084,20 +1343,36 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
         # Not a label in a block of its own (read_rows joins words within a
         # block only), one split off its line, or one set larger than the
         # text beside it.
-        beside = [o for o in rows if o is not r and o.page == r.page and not r.label
-                  and o.block == r.block and abs(o.size - r.size) <= 0.2 * r.size
-                  and min(o.y1, r.y1) - max(o.y0, r.y0) > 0.5 * (r.y1 - r.y0)
-                  and (abs(o.x0 - r.x1) < 0.8 * r.size or abs(r.x0 - o.x1) < 0.8 * r.size)]
+        beside = [
+            o
+            for o in rows
+            if o is not r
+            and o.page == r.page
+            and not r.label
+            and o.block == r.block
+            and abs(o.size - r.size) <= 0.2 * r.size
+            and min(o.y1, r.y1) - max(o.y0, r.y0) > 0.5 * (r.y1 - r.y0)
+            and (abs(o.x0 - r.x1) < 0.8 * r.size or abs(r.x0 - o.x1) < 0.8 * r.size)
+        ]
         if beside and not all(_is_code_like(o.text, codes) for o in beside):
             text_ids.add(id(r))
             continue
         # Sharing its baseline, not just touching it: a subscripted label
         # ("Qat2-Qat5", UGS) reaches a point into the head row below.
-        same_block = [o for o in by_block[(r.page, r.block)] if o is not r
-                      and min(o.y1, r.y1) - max(o.y0, r.y0)
-                      > 0.3 * min(o.y1 - o.y0, r.y1 - r.y0)]
-        a = Anchor(r.page, _label_text(r.text, codes), code, r.bbox, r.size,
-                   standalone=not same_block)
+        same_block = [
+            o
+            for o in by_block[(r.page, r.block)]
+            if o is not r
+            and min(o.y1, r.y1) - max(o.y0, r.y0) > 0.3 * min(o.y1 - o.y0, r.y1 - r.y0)
+        ]
+        a = Anchor(
+            r.page,
+            _label_text(r.text, codes),
+            code,
+            r.bbox,
+            r.size,
+            standalone=not same_block,
+        )
         anchors.append(a)
         anchor_of[id(r)] = a
 
@@ -1112,7 +1387,9 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
         if id(r) not in text_ids:
             continue
         m = _BOX_PREFIX_RE.match(r.text.strip())
-        if codes is not None and (not m or not codes.resolve_any(normalize_code(m["code"]))):
+        if codes is not None and (
+            not m or not codes.resolve_any(normalize_code(m["code"]))
+        ):
             # "Jn, Jnl  Navajo Sandstone ...", "Qat2 to Qat12   Alluvial
             # river terrace deposits ...": a head naming several units (UGS).
             multi = _MULTI_PREFIX_RE.match(r.text.strip())
@@ -1139,7 +1416,9 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
             # topography.") is a sub-unit entry, not a name.
             elif not _name_like(name_part) and not (r.bold and code in codes.by_norm):
                 continue
-        elif not _name_like(name_part) or not (_plausible_prefix_code(code) or code in cited):
+        elif not _name_like(name_part) or not (
+            _plausible_prefix_code(code) or code in cited
+        ):
             continue
         prefixed[id(r)] = (r, m["code"], code, m["rest"])
     if codes is None:
@@ -1148,13 +1427,23 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
         # whose bold run covers the code and the name after it (a pamphlet
         # head: "**TKlg Leucogranite (early Oligocene? to Cretaceous)**").
         cands = list(prefixed.values())
-        prefixed = {k: v for k, v in prefixed.items()
-                    if v[0].bold and len(v[0].bold_prefix.strip()) > len(v[1]) + 1
-                    or any(o[0] is not v[0] and o[0].page == v[0].page
-                           and abs(o[0].x0 - v[0].x0) <= 2 * v[0].size for o in cands)}
+        prefixed = {
+            k: v
+            for k, v in prefixed.items()
+            if v[0].bold
+            and len(v[0].bold_prefix.strip()) > len(v[1]) + 1
+            or any(
+                o[0] is not v[0]
+                and o[0].page == v[0].page
+                and abs(o[0].x0 - v[0].x0) <= 2 * v[0].size
+                for o in cands
+            )
+        }
     for key, (r, raw, code, rest) in list(prefixed.items()):
         w = r.size * 0.6 * (len(raw) + 1)
-        a = Anchor(r.page, raw, code, (r.x0, r.y0, r.x0 + w, r.y1), r.size, standalone=False)
+        a = Anchor(
+            r.page, raw, code, (r.x0, r.y0, r.x0 + w, r.y1), r.size, standalone=False
+        )
         anchors.append(a)
         prefixed[key] = a
         cut = len(r.text.strip()) - len(rest)
@@ -1172,9 +1461,14 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
         if not (r.all_bold or _is_heading(r)):
             continue
         nxt = rows[i + 1] if i + 1 < len(rows) else None
-        wraps = (r.all_bold and nxt is not None and (nxt.page, nxt.block) == (r.page, r.block)
-                 and nxt.bold_prefix[:1].islower() and abs(nxt.x0 - r.x0) <= r.size
-                 and 0 < nxt.y0 - r.y0 <= 1.6 * r.size)
+        wraps = (
+            r.all_bold
+            and nxt is not None
+            and (nxt.page, nxt.block) == (r.page, r.block)
+            and nxt.bold_prefix[:1].islower()
+            and abs(nxt.x0 - r.x0) <= r.size
+            and 0 < nxt.y0 - r.y0 <= 1.6 * r.size
+        )
         if wraps or r.text.rstrip().endswith(":"):
             bold_heads.add(id(r))
 
@@ -1191,18 +1485,23 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
     pending_anchor: Anchor | None = None
     last_heading_by_col: list[Row] = []
     prev: Row | None = None
-    opened: set[int] = set()    # anchors that already opened an entry
+    opened: set[int] = set()  # anchors that already opened an entry
 
     def age_for(row: Row) -> str | None:
         # Nearest age heading above in the same column (group headings such
         # as "OAHE FORMATION" are skipped); pamphlets carry it across pages.
         for h in reversed(last_heading_by_col):
             # Match on space-stripped text too: kerning splits "CRETACEOU S".
-            if not (AGE_RE.search(h.text) or _AGE_COMPACT_RE.search(re.sub(r"\s", "", h.text))):
+            if not (
+                AGE_RE.search(h.text)
+                or _AGE_COMPACT_RE.search(re.sub(r"\s", "", h.text))
+            ):
                 continue
             if _vertical(h):
                 continue
-            same_col = h.page == row.page and h.x0 < row.x1 and row.x0 < h.x1 and h.y0 < row.y0
+            same_col = (
+                h.page == row.page and h.x0 < row.x1 and row.x0 < h.x1 and h.y0 < row.y0
+            )
             if same_col or h.page < row.page:
                 return _clean(h.text)
         return None
@@ -1211,15 +1510,18 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
         # A code in the left margin is part of the column: body text often
         # runs flush with the code rather than with the name. Once the entry
         # has run on into the next column or page, that column's edge.
-        left = min(x.x0 for x in e.rows[e.col_start:])
+        left = min(x.x0 for x in e.rows[e.col_start :])
         a = e.after_anchor
         if a is not None and a.page == e.page and e.col_start == 0:
             return min(left, a.bbox[0])
         return left
 
     def in_column(r: Row, e: Entry) -> bool:
-        return (r.page == e.rows[-1].page and r.x0 < max(x.x1 for x in e.rows) + r.size
-                and r.x1 > col_left(e) - 2 * r.size)
+        return (
+            r.page == e.rows[-1].page
+            and r.x0 < max(x.x1 for x in e.rows) + r.size
+            and r.x1 > col_left(e) - 2 * r.size
+        )
 
     def outdented(r: Row, e: Entry) -> bool:
         # Back at the code's x after body text indented past it: the next
@@ -1231,8 +1533,11 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
         # rows too, all right of the code ("Qy" "Youngest" "alluvium", NBMG).
         head = e.rows[0]
         body = [x for x in e.rows[1:] if x.y0 > head.y1 - 0.3 * head.size]
-        return bool(body) and r.x0 <= a.bbox[0] + r.size and all(
-            x.x0 > a.bbox[0] + 1.5 * r.size for x in body)
+        return (
+            bool(body)
+            and r.x0 <= a.bbox[0] + r.size
+            and all(x.x0 > a.bbox[0] + 1.5 * r.size for x in body)
+        )
 
     def new_head(r: Row, e: Entry) -> bool:
         # A unit name after a finished paragraph ("... oxbow lakes locally." /
@@ -1242,20 +1547,31 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
         # bold rule decides), and only for a short line that does not run on
         # ("Working in Petrified Forest National Park in" is prose).
         t = r.text.strip()
-        if len(e.rows) < 2 or any(x.bold for x in e.rows) or \
-                not e.rows[-1].text.rstrip().endswith("."):
+        if (
+            len(e.rows) < 2
+            or any(x.bold for x in e.rows)
+            or not e.rows[-1].text.rstrip().endswith(".")
+        ):
             return False
         words = t.split()
-        if not words or words[-1].lower() in _STOP or t[-1] in ",-\u00ad" or \
-                r.x1 > max(x.x1 for x in e.rows) - 3 * r.size:
+        if (
+            not words
+            or words[-1].lower() in _STOP
+            or t[-1] in ",-\u00ad"
+            or r.x1 > max(x.x1 for x in e.rows) - 3 * r.size
+        ):
             return False
-        return _name_like(t) and (_title_like(t) or ("(" in t and AGE_RE.search(t) is not None))
+        return _name_like(t) and (
+            _title_like(t) or ("(" in t and AGE_RE.search(t) is not None)
+        )
 
     def far_from(r: Row, e: Entry) -> bool:
         # Same text block but nowhere near the entry's column: a map-face
         # glyph that OCR put on the legend's line ("streams that are i").
         return r.page == e.rows[-1].page and (
-            r.x1 < col_left(e) - 4 * r.size or r.x0 > max(x.x1 for x in e.rows) + 4 * r.size)
+            r.x1 < col_left(e) - 4 * r.size
+            or r.x0 > max(x.x1 for x in e.rows) + 4 * r.size
+        )
 
     def start(r: Row, **kw) -> Entry:
         nonlocal current, last_anchored
@@ -1265,15 +1581,18 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
         if e.after_anchor is not None:
             last_anchored = e
         elif last_anchored is not None and in_column(r, last_anchored):
-            last_anchored = None        # a new entry in that column ends it
+            last_anchored = None  # a new entry in that column ends it
         return e
 
     def same_line_as(r: Row, x: Row | None) -> bool:
         # The next word of the line being read (word-per-block PDFs: "Tmcc
         # Muddy  Creek  Formation—lower  coarse-" are separate blocks).
-        return (x is not None and r.page == x.page
-                and min(r.y1, x.y1) - max(r.y0, x.y0) > 0.5 * min(r.y1 - r.y0, x.y1 - x.y0)
-                and 0 <= r.x0 - x.x1 < 4 * r.size)
+        return (
+            x is not None
+            and r.page == x.page
+            and min(r.y1, x.y1) - max(r.y0, x.y0) > 0.5 * min(r.y1 - r.y0, x.y1 - x.y0)
+            and 0 <= r.x0 - x.x1 < 4 * r.size
+        )
 
     for r in rows:
         cur_last = current.rows[-1] if current is not None else None
@@ -1293,69 +1612,120 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
             continue
         same_line = same_line_as(r, cur_last)
         if _PAGE_NUMBER_RE.fullmatch(r.text.strip()) and not same_line:
-            continue    # page furniture; an entry runs on past it to the next page
+            continue  # page furniture; an entry runs on past it to the next page
         new_block = prev is None or (prev.page, prev.block) != (r.page, r.block)
-        gap_break = (prev is not None and not new_block
-                     and (r.y0 - prev.y0) > 1.6 * max(prev.size, r.size))
-        left = min(x.x0 for x in current.rows[current.col_start:]) if current is not None else 0
-        continuation = (current is not None and new_block and r.page == current.rows[-1].page
-                        and left - 2 * r.size <= r.x0 <= left + 5 * r.size
-                        and (-0.5 * r.size <= r.y0 - current.rows[-1].y1 < 1.0 * r.size
-                             # line boxes taller than the line step overlap
-                             or 0 < r.y0 - current.rows[-1].y0 <= 1.6 * r.size)
-                        and not _paragraph_break(current, r))
+        gap_break = (
+            prev is not None
+            and not new_block
+            and (r.y0 - prev.y0) > 1.6 * max(prev.size, r.size)
+        )
+        left = (
+            min(x.x0 for x in current.rows[current.col_start :])
+            if current is not None
+            else 0
+        )
+        continuation = (
+            current is not None
+            and new_block
+            and r.page == current.rows[-1].page
+            and left - 2 * r.size <= r.x0 <= left + 5 * r.size
+            and (
+                -0.5 * r.size <= r.y0 - current.rows[-1].y1 < 1.0 * r.size
+                # line boxes taller than the line step overlap
+                or 0 < r.y0 - current.rows[-1].y0 <= 1.6 * r.size
+            )
+            and not _paragraph_break(current, r)
+        )
         # Across a page break: same body font only (footnotes are smaller).
-        page_continuation = (current is not None and r.page == current.rows[-1].page + 1
-                             and new_block and not _is_head_row(r) and not _is_heading(r)
-                             and abs(r.size - current.rows[-1].size) <= 0.05 * r.size)
-        target = current if current is not None and current.after_anchor is not None \
+        page_continuation = (
+            current is not None
+            and r.page == current.rows[-1].page + 1
+            and new_block
+            and not _is_head_row(r)
+            and not _is_heading(r)
+            and abs(r.size - current.rows[-1].size) <= 0.05 * r.size
+        )
+        target = (
+            current
+            if current is not None and current.after_anchor is not None
             else last_anchored
+        )
         last = target.rows[-1] if target is not None else None
         # A code-opened entry whose name has not hit its separator yet
         # ("LANDSLIDE DEPOSITS, ... RESIDUUM" / "ALLUVIUM⎯...").
-        name_open = (target is not None and len(target.rows) < 4 and in_column(r, target)
-                     and (min(r.y1, last.y1) > max(r.y0, last.y0)
-                          or 0 <= r.y0 - last.y1 < 1.5 * r.size)
-                     and (r.y0 - last.y0) <= 1.6 * max(last.size, r.size)
-                     and not re.search(_SEP, " ".join(x.text for x in target.rows))
-                     and not (target.bold_head() or ("", "", False))[2]
-                     # a sentence has ended: that was the description
-                     and not last.text.rstrip().endswith("."))
+        name_open = (
+            target is not None
+            and len(target.rows) < 4
+            and in_column(r, target)
+            and (
+                min(r.y1, last.y1) > max(r.y0, last.y0)
+                or 0 <= r.y0 - last.y1 < 1.5 * r.size
+            )
+            and (r.y0 - last.y0) <= 1.6 * max(last.size, r.size)
+            and not re.search(_SEP, " ".join(x.text for x in target.rows))
+            and not (target.bold_head() or ("", "", False))[2]
+            # a sentence has ended: that was the description
+            and not last.text.rstrip().endswith(".")
+        )
         # Entries opened by a code label keep absorbing the paragraphs below
         # them in the same column (name line, italic summary, prose), up to
         # the next bold head after body text.
         # From the code's x (body flush with the code) to just right of the
         # entry's own left edge (hanging indent: code 90, name 144, body 162).
         tleft = col_left(target) if target is not None else 0
-        rows_left = min(x.x0 for x in target.rows[target.col_start:]) if target is not None else 0
-        anchored_open = (target is not None and r.page == last.page
-                         and -0.5 * r.size <= r.y0 - last.y1 < 3 * r.size
-                         and tleft - 2 * r.size <= r.x0 <= rows_left + 5 * r.size
-                         and not (r.bold and not last.bold and len(target.rows) > 1)
-                         and not outdented(r, target) and not new_head(r, target))
+        rows_left = (
+            min(x.x0 for x in target.rows[target.col_start :])
+            if target is not None
+            else 0
+        )
+        anchored_open = (
+            target is not None
+            and r.page == last.page
+            and -0.5 * r.size <= r.y0 - last.y1 < 3 * r.size
+            and tleft - 2 * r.size <= r.x0 <= rows_left + 5 * r.size
+            and not (r.bold and not last.bold and len(target.rows) > 1)
+            and not outdented(r, target)
+            and not new_head(r, target)
+        )
         # Inside a code-opened entry, a row that reads like a head but brings
         # no code of its own continues the description: a sub-unit paragraph
         # under an undivided unit ("Kcf ... undivided (Upper Cretaceous) --"
         # then "Cody Shale:  Gray shale ..."), or a wrapped line ("... --
         # Three" / "Forks Formation (Devonian):  Mainly ..."). Only with a
         # code list, which tells a unit's own head from a sub-unit's.
-        sub_unit = (anchored_open and codes is not None and _is_head_row(r)
-                    and not _row_names_unit(r, codes))
+        sub_unit = (
+            anchored_open
+            and codes is not None
+            and _is_head_row(r)
+            and not _row_names_unit(r, codes)
+        )
         # A bold name that wraps: "**Sand and Gravel – Collapse and Debris
         # Flow**" / "**Deposits.** Unit ranges ...".
-        bold_open = (current is not None and len(current.rows) < 3
-                     and all(x.all_bold for x in current.rows) and r.bold
-                     and r.page == current.rows[-1].page
-                     and -0.5 * r.size <= r.y0 - current.rows[-1].y1 < 1.0 * r.size
-                     and abs(r.x0 - current.rows[0].x0) <= 2 * r.size)
+        bold_open = (
+            current is not None
+            and len(current.rows) < 3
+            and all(x.all_bold for x in current.rows)
+            and r.bold
+            and r.page == current.rows[-1].page
+            and -0.5 * r.size <= r.y0 - current.rows[-1].y1 < 1.0 * r.size
+            and abs(r.x0 - current.rows[0].x0) <= 2 * r.size
+        )
         # A box centred on a paragraph shares its baseline with a middle row
         # ("Mostly capped by several meters ..." on Orangeville quad): a row
         # right under a row of the same paragraph starts no entry unless it
         # looks like a head. Pamphlet heads hang left of the row above.
-        mid_entry = (current is not None and prev is not None and not new_block
-                     and not gap_break and abs(r.x0 - prev.x0) <= 0.5 * r.size
-                     and 0 < r.y0 - prev.y0 <= 1.6 * r.size and not _head_like(r))
-        beside = prefixed.get(id(r)) or (None if mid_entry else _baseline_anchor(r, anchors, opened))
+        mid_entry = (
+            current is not None
+            and prev is not None
+            and not new_block
+            and not gap_break
+            and abs(r.x0 - prev.x0) <= 0.5 * r.size
+            and 0 < r.y0 - prev.y0 <= 1.6 * r.size
+            and not _head_like(r)
+        )
+        beside = prefixed.get(id(r)) or (
+            None if mid_entry else _baseline_anchor(r, anchors, opened)
+        )
         if mid_entry and current.after_anchor is not None:
             # A second box beside a coded paragraph: a sub-unit's, or the
             # parent's own when the first names a sub-unit (_parent_anchor).
@@ -1365,27 +1735,41 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
         # The row above, in this entry, stopped mid-sentence: this row goes
         # on with it even if it reads like a head ("... outer Lake Border
         # moraine (Lake" / "Michigan Lobe – Saugatuck till).").
-        sentence_open = (current is not None and prev is current.rows[-1]
-                         and r.page == prev.page and not r.bold
-                         and abs(r.x0 - prev.x0) <= 0.5 * r.size
-                         and 0 < r.y0 - prev.y0 <= 1.6 * r.size
-                         and not re.search(r"[.:;!?][)\]'\"”]?$", prev.text.strip()))
+        sentence_open = (
+            current is not None
+            and prev is current.rows[-1]
+            and r.page == prev.page
+            and not r.bold
+            and abs(r.x0 - prev.x0) <= 0.5 * r.size
+            and 0 < r.y0 - prev.y0 <= 1.6 * r.size
+            and not re.search(r"[.:;!?][)\]'\"”]?$", prev.text.strip())
+        )
         # A code-labelled description running on at the top of the next
         # column (two-column pamphlets, NBMG): back up the page, to the
         # right, in the body font. Heads, headings and captions are not.
-        column_jump = (cur_last is not None and current.after_anchor is not None
-                       and r.page == cur_last.page and r.x0 > cur_last.x1 - r.size
-                       and r.y0 < cur_last.y0 - 3 * r.size and not r.bold
-                       and abs(r.size - cur_last.size) <= 0.05 * r.size
-                       and not _CAPTION_RE.match(r.text.strip())
-                       and not _is_head_row(r) and not _is_heading(r))
+        column_jump = (
+            cur_last is not None
+            and current.after_anchor is not None
+            and r.page == cur_last.page
+            and r.x0 > cur_last.x1 - r.size
+            and r.y0 < cur_last.y0 - 3 * r.size
+            and not r.bold
+            and abs(r.size - cur_last.size) <= 0.05 * r.size
+            and not _CAPTION_RE.match(r.text.strip())
+            and not _is_head_row(r)
+            and not _is_heading(r)
+        )
         # A bold head wrapping onto its next line ("coarse-" / "grained
         # member (Upper Miocene)"), however many word blocks it takes.
-        bold_wrap = (anchored_open and target is current and last.all_bold and r.bold)
+        bold_wrap = anchored_open and target is current and last.all_bold and r.bold
         # Bold after a regular-weight description: the next head, even when
         # its code reads as a word ("To  Ox Valley Tuff (Miocene)").
-        bold_after = (current is not None and current.after_anchor is not None
-                      and r.bold and not cur_last.bold)
+        bold_after = (
+            current is not None
+            and current.after_anchor is not None
+            and r.bold
+            and not cur_last.bold
+        )
 
         # ("Qoa Older" then "alluvium": the code on the left is this entry's own.)
         if same_line and (beside is None or beside is current.after_anchor):
@@ -1393,7 +1777,11 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
             prev = r
             continue
 
-        if beside is not None and id(r) not in prefixed and _continues_entry(current, r, codes):
+        if (
+            beside is not None
+            and id(r) not in prefixed
+            and _continues_entry(current, r, codes)
+        ):
             # The label shares the baseline of a row that carries on the
             # entry above, so it doesn't start one. With no code yet, it's
             # the entry's legend box, centred on a two-line head (SDGS
@@ -1420,7 +1808,7 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
         if pending_anchor is not None and _below(pending_anchor, r):
             current = None
         elif pending_anchor is not None:
-            pending_anchor = None   # a map-face label, not a pamphlet code line
+            pending_anchor = None  # a map-face label, not a pamphlet code line
         if pending_anchor is not None:
             start(r, after_anchor=pending_anchor)
             pending_anchor = None
@@ -1432,8 +1820,9 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
         elif column_jump:
             current.col_start = len(current.rows)
             current.rows.append(r)
-        elif _is_age_heading(r) or (_is_heading(r, cur_last.size if cur_last else None)
-                                    and not opens_entry(r)):
+        elif _is_age_heading(r) or (
+            _is_heading(r, cur_last.size if cur_last else None) and not opens_entry(r)
+        ):
             headings.append(r)
             last_heading_by_col.append(r)
             current = None
@@ -1442,16 +1831,22 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
         elif sub_unit:
             target.rows.append(r)
             current = target
-        elif opens_entry(r) or (target is not None and in_column(r, target)
-                                and outdented(r, target)) or bold_after:
+        elif (
+            opens_entry(r)
+            or (target is not None and in_column(r, target) and outdented(r, target))
+            or bold_after
+        ):
             start(r)
         elif anchored_open:
             target.rows.append(r)
             current = target
-        elif gap_break or (current is None) or \
-                (new_block and not continuation and not page_continuation) or \
-                far_from(r, current) or (current.after_anchor is not None
-                                         and new_head(r, current)):
+        elif (
+            gap_break
+            or (current is None)
+            or (new_block and not continuation and not page_continuation)
+            or far_from(r, current)
+            or (current.after_anchor is not None and new_head(r, current))
+        ):
             start(r)
         else:
             if page_continuation and not continuation:
@@ -1462,14 +1857,24 @@ def segment(rows: list[Row], codes: "CodeSet | None") -> tuple[list[Entry], list
     # Map-sheet legends put the age heading over the box column, left of the
     # text ("Holocene" over "Qp  Peat and Muck. ..."): take the nearest age
     # heading above that starts at most a box column to the left.
-    age_heads = [h for h in headings if not _vertical(h) and (
-        AGE_RE.search(h.text) or _AGE_COMPACT_RE.search(re.sub(r"\s", "", h.text)))]
+    age_heads = [
+        h
+        for h in headings
+        if not _vertical(h)
+        and (AGE_RE.search(h.text) or _AGE_COMPACT_RE.search(re.sub(r"\s", "", h.text)))
+    ]
     for e in entries:
         if e.age_text is not None:
             continue
         h0, s = e.head, e.head.size
-        above = [h for h in age_heads if h.page == h0.page and h.y1 <= h0.y0 + 0.5 * s
-                 and h.x0 <= h0.x0 + s and h.x1 >= h0.x0 - 12 * s]
+        above = [
+            h
+            for h in age_heads
+            if h.page == h0.page
+            and h.y1 <= h0.y0 + 0.5 * s
+            and h.x0 <= h0.x0 + s
+            and h.x1 >= h0.x0 - 12 * s
+        ]
         if above:
             e.age_text = _clean(max(above, key=lambda h: h.y1).text)
     return entries, anchors, headings
@@ -1515,13 +1920,16 @@ def _text_glyph_variants(code: str) -> list[str]:
 
 # A unit with its source rock or variant in parentheses: UGS 'Qms(Jn)'
 # (landslide deposits of Navajo Sandstone), 'QTmb(IPobc)', 'Qms(Jn,TRcu)'.
-_MEMBER_RE = re.compile(r"^(?P<parent>[A-Za-z][A-Za-z0-9]*)\((?P<suffix>[A-Za-z0-9,]{1,16})\)$")
+_MEMBER_RE = re.compile(
+    r"^(?P<parent>[A-Za-z][A-Za-z0-9]*)\((?P<suffix>[A-Za-z0-9,]{1,16})\)$"
+)
 
 # A label naming several units (#16): a list ("Qae, Qaeo"; "Qlay," over
 # "Qlao" in one box), or a numbered range ("Qat2-7", "Qat2-Qat5").
 _LIST_SEP_RE = re.compile(r"\s*(?:[,;&]|\band\b)\s*")
 _RANGE_RE = re.compile(
-    r"^(?P<stem>[A-Za-z][A-Za-z0-9]*?)(?P<a>\d{1,2})[-–](?:(?P=stem))?(?P<b>\d{1,2})$")
+    r"^(?P<stem>[A-Za-z][A-Za-z0-9]*?)(?P<a>\d{1,2})[-–](?:(?P=stem))?(?P<b>\d{1,2})$"
+)
 MULTI_LABEL_MAX = 40
 
 
@@ -1542,7 +1950,9 @@ class CodeSet:
     document ('IPMa'), so the expanded form resolves to the GIS code.
     """
 
-    def __init__(self, names: dict[str, str | None], glyphs: dict[str, str] | None = None):
+    def __init__(
+        self, names: dict[str, str | None], glyphs: dict[str, str] | None = None
+    ):
         self.raw = dict(names)
         self.by_norm: dict[str, str] = {normalize_code(c): c for c in names}
         self.by_fold: dict[str, list[str]] = defaultdict(list)
@@ -1588,7 +1998,9 @@ class CodeSet:
     def resolve_any(self, code: str) -> bool:
         return bool(self.resolve(code, None)[0] or self.family.get(code))
 
-    def resolve(self, code: str, entry_name: str | None) -> tuple[str | None, str, float]:
+    def resolve(
+        self, code: str, entry_name: str | None
+    ) -> tuple[str | None, str, float]:
         """Return (code_norm, method, confidence) or (None, ...)."""
         if code in self.by_norm:
             return code, "exact", 1.0
@@ -1603,7 +2015,10 @@ class CodeSet:
         # The Pennsylvanian glyph typed as a plain 'P': OGS sheets print
         # 'IPnb' (Nellie Bly Formation), their GIS tables code it 'Pnb'; and
         # 'IPMsg' (Springer Group, Pennsylvanian-Mississippian) 'PMsg'.
-        for penn in (_PENN_PREFIX_RE.sub("P", code), _PENN_BEFORE_AGE_RE.sub("P", code)):
+        for penn in (
+            _PENN_PREFIX_RE.sub("P", code),
+            _PENN_BEFORE_AGE_RE.sub("P", code),
+        ):
             if penn != code and penn in self.by_norm:
                 return penn, "penn_p", 0.85
         # The Triassic glyph typed as a plain 'T' (OGQ-36: 'TRtr' printed,
@@ -1615,9 +2030,18 @@ class CodeSet:
         fam = self.family.get(code, [])
         if fam:
             want = _name_tokens(entry_name, drop_generic=False)
-            scored = sorted(((len(want & _name_tokens(self.name(c), drop_generic=False)), c)
-                             for c in fam), reverse=True)
-            if scored and scored[0][0] > 0 and (len(scored) == 1 or scored[0][0] > scored[1][0]):
+            scored = sorted(
+                (
+                    (len(want & _name_tokens(self.name(c), drop_generic=False)), c)
+                    for c in fam
+                ),
+                reverse=True,
+            )
+            if (
+                scored
+                and scored[0][0] > 0
+                and (len(scored) == 1 or scored[0][0] > scored[1][0])
+            ):
                 return scored[0][1], "family_by_name", 0.8
         tail = self._by_tail(code)
         if tail:
@@ -1642,8 +2066,11 @@ class CodeSet:
         m = _RANGE_RE.match(code)
         if not m or not (0 < int(m["b"]) - int(m["a"]) <= 15):
             return []
-        hits = [h for i in range(int(m["a"]), int(m["b"]) + 1)
-                if (h := self._exact(f"{m['stem']}{i}"))]
+        hits = [
+            h
+            for i in range(int(m["a"]), int(m["b"]) + 1)
+            if (h := self._exact(f"{m['stem']}{i}"))
+        ]
         return hits if len(hits) >= 2 else []
 
     def _concat(self, code: str) -> list[str]:
@@ -1665,6 +2092,7 @@ class CodeSet:
                             found.append(acc + [hit])
                     else:
                         walk(end, acc + [hit])
+
             walk(0, [])
             if len(found) == 1:
                 return found[0]
@@ -1679,7 +2107,7 @@ class CodeSet:
         resolved one; [] otherwise, and for a label naming a single code."""
         if len(label) > MULTI_LABEL_MAX:
             return []
-        label = re.sub(r"\s+to\s+", "-", label.strip())         # "Qat2 to Qat12"
+        label = re.sub(r"\s+to\s+", "-", label.strip())  # "Qat2 to Qat12"
         parts = [p for p in _LIST_SEP_RE.split(label) if p]
         out: list[tuple[str, str, float]] = []
         unresolved: list[str] = []
@@ -1704,9 +2132,14 @@ class CodeSet:
             # lacks ("Qa, Qa1, Qa2, Qa3" without Qa3; "Kmj, Kmju, Kmjl" with
             # only Kmjl, UGS M-258-260): skip those, if they read as siblings
             # (same age and first letter) of a listed unit.
-            if len(parts) < 2 or not out or not all(
+            if (
+                len(parts) < 2
+                or not out
+                or not all(
                     CODE_RE.fullmatch(u) and any(u[:2] == c[:2] for c, _, _ in out)
-                    for u in unresolved):
+                    for u in unresolved
+                )
+            ):
                 return []
         seen: set[str] = set()
         out = [o for o in out if not (o[0] in seen or seen.add(o[0]))]
@@ -1720,8 +2153,11 @@ class CodeSet:
         m = _TAIL_RE.match(code)
         if not m:
             return None
-        hits = [n for prefix, n in self.by_tail.get(m["tail"], ())
-                if n != code and _subsequence(m["prefix"], prefix)]
+        hits = [
+            n
+            for prefix, n in self.by_tail.get(m["tail"], ())
+            if n != code and _subsequence(m["prefix"], prefix)
+        ]
         return hits[0] if len(hits) == 1 else None
 
     def by_name(self, entry_name: str | None, exclude: set[str]) -> str | None:
@@ -1748,7 +2184,7 @@ class UnitRow:
     name: str | None
     age_text: str | None
     description: str
-    page: int                       # 1-based
+    page: int  # 1-based
     bbox: list[float]
     extraction_confidence: float
     match_method: str
@@ -1781,16 +2217,26 @@ def _pair_score(a: Anchor, e: Entry) -> tuple[float, str] | None:
         if off <= max(2.5 * s, 0.25 * (ey1 - ey0)):
             return off + 0.1 * hgap, "left"
     # Code on its own line right above the head.
-    if a.standalone and a.bbox[3] <= h.y0 + 0.5 * s and h.y0 - a.bbox[1] <= 2.5 * s \
-            and abs(a.bbox[0] - h.x0) <= 4 * s:
+    if (
+        a.standalone
+        and a.bbox[3] <= h.y0 + 0.5 * s
+        and h.y0 - a.bbox[1] <= 2.5 * s
+        and abs(a.bbox[0] - h.x0) <= 4 * s
+    ):
         return (h.y0 - a.bbox[1]), "above"
     return None
 
 
-def extract_units(doc: pymupdf.Document, codes: CodeSet | None = None, *,
-                  glyph_map: dict[str, str] | None = None, min_words: int = 6,
-                  source: str = "pdf_text", llm=None,
-                  allow_ocr: bool = True) -> tuple[list[UnitRow], dict]:
+def extract_units(
+    doc: pymupdf.Document,
+    codes: CodeSet | None = None,
+    *,
+    glyph_map: dict[str, str] | None = None,
+    min_words: int = 6,
+    source: str = "pdf_text",
+    llm=None,
+    allow_ocr: bool = True,
+) -> tuple[list[UnitRow], dict]:
     """Extract DMU rows from an opened document. Returns (rows, report).
 
     ``llm`` is an optional :class:`pdf_dmu_llm.LlmExtractor`; it is asked
@@ -1812,7 +2258,7 @@ def extract_units(doc: pymupdf.Document, codes: CodeSet | None = None, *,
             # and "Till - associated with ..." are prose, not codes.
             code, name, desc = None, None, e.text
         if name and not _unit_name_ok(name):
-            name = None             # a sentence cut at "(A - A')", not a name
+            name = None  # a sentence cut at "(A - A')", not a name
         if codes is not None and code is None and name:
             # "**Metachert - Xc -** Light- and dark-banded ...": the code is
             # set in bold with the name (SDGS).
@@ -1823,12 +2269,18 @@ def extract_units(doc: pymupdf.Document, codes: CodeSet | None = None, *,
                 # "**Xpsc**- Metachert, ...": the bold run is the code alone.
                 code, name, desc = name, None, re.sub(r"^[-–—⎯]\s*", "", desc)
         parsed[id(e)] = (code, name, desc)
-    gated = list(entries)               # for name lookups from a box legend
+    gated = list(entries)  # for name lookups from a box legend
     groups = _group_heads(entries, parsed, min_words, headings)
 
-    def coded(e):  # an inline code that is a feature code: "Xnsc - Metachert, ferruginous"
+    def coded(
+        e,
+    ):  # an inline code that is a feature code: "Xnsc - Metachert, ferruginous"
         code = parsed[id(e)][0]
-        return codes is not None and code is not None and normalize_code(code) in codes.by_norm
+        return (
+            codes is not None
+            and code is not None
+            and normalize_code(code) in codes.by_norm
+        )
 
     def strong(e: Entry) -> bool:
         # A feature code inline, or a code beside a bold head (NBMG), is
@@ -1845,9 +2297,13 @@ def extract_units(doc: pymupdf.Document, codes: CodeSet | None = None, *,
         # lower-case word in it. The label has to resolve to one feature code
         # as printed, by glyph or by case ('JTr s' for J@s).
         a = e.after_anchor
-        return (codes is not None and a is not None and e.anchor_how == "baseline"
-                and parsed[id(e)][1] is not None
-                and codes.resolve(a.code, None)[1] in ("exact", "glyph", "casefold"))
+        return (
+            codes is not None
+            and a is not None
+            and e.anchor_how == "baseline"
+            and parsed[id(e)][1] is not None
+            and codes.resolve(a.code, None)[1] in ("exact", "glyph", "casefold")
+        )
 
     def described(e: Entry) -> bool:
         desc = parsed[id(e)][2]
@@ -1861,13 +2317,20 @@ def extract_units(doc: pymupdf.Document, codes: CodeSet | None = None, *,
         # A name-only head soaks up the group heading below it ("Rhyolite
         # and/or dacite (early Tertiary or Late Cretaceous)" + "Cretaceous
         # igneous rocks", MBMG 543): short text has to close like a sentence.
-        return (labelled(e) and len(desc.split()) >= 3 and _prose_like(desc, min_lower=1)
-                and bool(_CLOSED_TEXT_RE.search(desc)))
+        return (
+            labelled(e)
+            and len(desc.split()) >= 3
+            and _prose_like(desc, min_lower=1)
+            and bool(_CLOSED_TEXT_RE.search(desc))
+        )
 
     content = [e for e in entries if described(e)]
 
     def named(e: Entry) -> bool:
-        return bool(parsed[id(e)][1] or parsed[id(e)][0] or _code_is_head(e, parsed[id(e)][2]))
+        return bool(
+            parsed[id(e)][1] or parsed[id(e)][0] or _code_is_head(e, parsed[id(e)][2])
+        )
+
     entries = [e for e in content if named(e)]
     if codes is None:
         entries = _keep_house_style(entries)
@@ -1907,7 +2370,11 @@ def extract_units(doc: pymupdf.Document, codes: CodeSet | None = None, *,
         paired = [a for a, _ in entry_anchor.values()]
         by_id = {id(e): e for e in entries}
         for eid, (a, how) in list(entry_anchor.items()):
-            if doc.page_count > 1 and how == "baseline" and by_id[eid].bold_head() is not None:
+            if (
+                doc.page_count > 1
+                and how == "baseline"
+                and by_id[eid].bold_head() is not None
+            ):
                 continue
             if not any(o is not a and _x_aligned(a, o) for o in paired):
                 del entry_anchor[eid]
@@ -1926,16 +2393,29 @@ def extract_units(doc: pymupdf.Document, codes: CodeSet | None = None, *,
     # Nameless entries beside a free label. Keep a pair whose label is in a
     # legend column, or lines up with the labels of two other such pairs (a
     # legend with no unit names: Orangeville quad SGM).
-    in_column = {id(a) for a in _column_anchors(anchors, used, [a for a in anchors if id(a) in used])}
-    npairs = sorted(((sc[0], a, e) for a in anchors if id(a) not in used
-                     for e in nameless if (sc := _pair_score(a, e)) and sc[1] == "left"),
-                    key=lambda p: p[0])
+    in_column = {
+        id(a)
+        for a in _column_anchors(anchors, used, [a for a in anchors if id(a) in used])
+    }
+    npairs = sorted(
+        (
+            (sc[0], a, e)
+            for a in anchors
+            if id(a) not in used
+            for e in nameless
+            if (sc := _pair_score(a, e)) and sc[1] == "left"
+        ),
+        key=lambda p: p[0],
+    )
     chosen: list[tuple[Anchor, Entry]] = []
     for _, a, e in npairs:
         if all(a is not b and e is not f for b, f in chosen):
             chosen.append((a, e))
     for a, e in chosen:
-        if id(a) in in_column or sum(_x_aligned(a, b) for b, _ in chosen if b is not a) >= 2:
+        if (
+            id(a) in in_column
+            or sum(_x_aligned(a, b) for b, _ in chosen if b is not a) >= 2
+        ):
             entry_anchor[id(e)] = (a, "left_unnamed")
             used.add(id(a))
             parsed[id(e)] = (None, *_lead_name(parsed[id(e)][2]))
@@ -1945,13 +2425,35 @@ def extract_units(doc: pymupdf.Document, codes: CodeSet | None = None, *,
         norm = normalize_code(raw)
         age = age_from_name(name) or e.age_text
         if codes is None:
-            return UnitRow(raw, norm, name, age, desc, e.page + 1, e.bbox,
-                           round(conf * 0.8, 2), how, False, source)
+            return UnitRow(
+                raw,
+                norm,
+                name,
+                age,
+                desc,
+                e.page + 1,
+                e.bbox,
+                round(conf * 0.8, 2),
+                how,
+                False,
+                source,
+            )
         resolved, method, mconf = codes.resolve(norm, name)
         if not resolved:
             return None
-        return UnitRow(raw, resolved, name, age, desc, e.page + 1, e.bbox,
-                       round(conf * mconf, 2), f"{how}/{method}", True, source)
+        return UnitRow(
+            raw,
+            resolved,
+            name,
+            age,
+            desc,
+            e.page + 1,
+            e.bbox,
+            round(conf * mconf, 2),
+            f"{how}/{method}",
+            True,
+            source,
+        )
 
     def unit_rows(raw, how, conf, e, name, desc) -> list[UnitRow]:
         """unit_row, or one row per unit of a multi-unit label ("Qae, Qaeo",
@@ -1960,9 +2462,22 @@ def extract_units(doc: pymupdf.Document, codes: CodeSet | None = None, *,
         if row is not None or codes is None:
             return [row] if row is not None else []
         age = age_from_name(name) or e.age_text
-        return [UnitRow(raw, c, name, age, desc, e.page + 1, e.bbox, round(conf * m, 2),
-                        f"{how}/{method}", True, source)
-                for c, method, m in codes.expand(raw)]
+        return [
+            UnitRow(
+                raw,
+                c,
+                name,
+                age,
+                desc,
+                e.page + 1,
+                e.bbox,
+                round(conf * m, 2),
+                f"{how}/{method}",
+                True,
+                source,
+            )
+            for c, method, m in codes.expand(raw)
+        ]
 
     out: list[UnitRow] = []
     taken: dict[str, UnitRow] = {}
@@ -1974,8 +2489,13 @@ def extract_units(doc: pymupdf.Document, codes: CodeSet | None = None, *,
             # On a tie, the one named like the GIS unit wins (a cross-section
             # label beside "LEAD DRAW" loses to "Pahasapa Limestone").
             def rank(r):
-                gis = _name_tokens(codes.name(r.unit_code_norm)) if codes is not None else set()
+                gis = (
+                    _name_tokens(codes.name(r.unit_code_norm))
+                    if codes is not None
+                    else set()
+                )
                 return (r.extraction_confidence, bool(gis & _name_tokens(r.name)))
+
             loser = row if rank(prior) >= rank(row) else prior
             loser.extraction_confidence = min(loser.extraction_confidence, 0.5)
             loser.match_method += "/duplicate"
@@ -1995,7 +2515,7 @@ def extract_units(doc: pymupdf.Document, codes: CodeSet | None = None, *,
         if id(e) in entry_anchor:
             a, how = entry_anchor[id(e)]
             own = _parent_anchor(e, a, desc, boxes)
-            if own is not a:        # the head's box is a sub-unit's: it shares the text
+            if own is not a:  # the head's box is a sub-unit's: it shares the text
                 boxes = [b for b in boxes if b is not own] + [a]
             cands.append((own.raw, how, 0.9))
         found: list[UnitRow] = []
@@ -2019,14 +2539,39 @@ def extract_units(doc: pymupdf.Document, codes: CodeSet | None = None, *,
         for e, name, desc in leftovers:
             code = codes.by_name(name, set(taken))
             if code:
-                r = UnitRow(None, code, name, age_from_name(name) or e.age_text, desc,
-                            e.page + 1, e.bbox, 0.7, "name", True, source)
+                r = UnitRow(
+                    None,
+                    code,
+                    name,
+                    age_from_name(name) or e.age_text,
+                    desc,
+                    e.page + 1,
+                    e.bbox,
+                    0.7,
+                    "name",
+                    True,
+                    source,
+                )
                 taken[code] = r
                 out.append(r)
         # Entries whose own code isn't a feature code can still define
         # sub-units ("Xqsq - Quartzite bed ... Xqss - Muscovite-quartz ...").
-        hosts = [UnitRow(None, None, name, e.age_text, desc, e.page + 1, e.bbox, 0.9,
-                         "inline", True, source) for e, name, desc in leftovers]
+        hosts = [
+            UnitRow(
+                None,
+                None,
+                name,
+                e.age_text,
+                desc,
+                e.page + 1,
+                e.bbox,
+                0.9,
+                "inline",
+                True,
+                source,
+            )
+            for e, name, desc in leftovers
+        ]
         out += _split_subunits(out + hosts, codes, taken)
 
     if source == "pdf_ocr":
@@ -2042,20 +2587,32 @@ def extract_units(doc: pymupdf.Document, codes: CodeSet | None = None, *,
     # text result stands (and only then may the LLM add to it). Name-only
     # box units borrow descriptions from the text pass, and in archetype B
     # the text pass's units the boxes don't have are kept.
-    box_rows, boxes = extract_box_legend(doc, rows, codes, source=source, allow_ocr=allow_ocr,
-                                         glyph_map=glyph_map)
+    box_rows, boxes = extract_box_legend(
+        doc, rows, codes, source=source, allow_ocr=allow_ocr, glyph_map=glyph_map
+    )
     if box_rows:
         rest = [e for e in gated if e not in entries]
         keyed = [e for e in rest if _KEY_PREFIX_RE.match(parsed[id(e)][2].strip())]
-        _fill_from_text(box_rows, out, [
-            [(e, parsed[id(e)][1], parsed[id(e)][2]) for e in tier]
-            for tier in (entries, keyed, [e for e in rest if e not in keyed])
-        ], order=gated)
+        _fill_from_text(
+            box_rows,
+            out,
+            [
+                [(e, parsed[id(e)][1], parsed[id(e)][2]) for e in tier]
+                for tier in (entries, keyed, [e for e in rest if e not in keyed])
+            ],
+            order=gated,
+        )
         labels = {normalize_code(p) for b in boxes for p in b.label.split(",")}
-        box_score, text_score = _legend_score(box_rows, labels, codes), _legend_score(out, labels, codes)
-        box_wins = box_score > text_score or (codes is not None and box_score and box_score == text_score
-                                              and (_contradicted(box_rows, out)
-                                                   or _runs_on(box_rows, out)))
+        box_score, text_score = (
+            _legend_score(box_rows, labels, codes),
+            _legend_score(out, labels, codes),
+        )
+        box_wins = box_score > text_score or (
+            codes is not None
+            and box_score
+            and box_score == text_score
+            and (_contradicted(box_rows, out) or _runs_on(box_rows, out))
+        )
         if source == "pdf_ocr":
             for r in box_rows:
                 r.extraction_confidence = round(r.extraction_confidence * 0.85, 2)
@@ -2071,10 +2628,13 @@ def extract_units(doc: pymupdf.Document, codes: CodeSet | None = None, *,
                 out = _merge_passes(out, box_rows)
         if box_wins:
             if codes is not None:
-                box_rows = _with_members(_inherit_members(box_rows, codes), gated, codes, source,
-                                         rows)
+                box_rows = _with_members(
+                    _inherit_members(box_rows, codes), gated, codes, source, rows
+                )
             report = _report(box_rows, [], set(), codes)
-            report["legend_labels_without_entry"] = _labels_without_entry(labels, box_rows, codes)
+            report["legend_labels_without_entry"] = _labels_without_entry(
+                labels, box_rows, codes
+            )
             report["layout"] = "box_legend"
             return box_rows, report
 
@@ -2085,7 +2645,9 @@ def extract_units(doc: pymupdf.Document, codes: CodeSet | None = None, *,
     if llm is not None:
         n_words = sum(len(r.text.split()) for r in rows)
         if llm.wanted(report, codes, len(out), n_words):
-            out, report = _add_llm_units(doc, gmap, codes, llm, out, anchors, used, source)
+            out, report = _add_llm_units(
+                doc, gmap, codes, llm, out, anchors, used, source
+            )
     return out, report
 
 
@@ -2099,24 +2661,36 @@ def _llm_line_ids(rows: list[Row], npages: int) -> list[int] | None:
         return list(range(len(rows)))
     start = next((r for r in rows if DMU_HEADING_RE.match(r.text.strip())), None)
     if start is None:
-        return list(range(len(rows))) if npages <= MAX_PAGES_WITHOUT_DMU_HEADING else None
-    end = next((r for r in rows if END_HEADING_RE.match(r.text.strip())
-                and (r.page, r.y0) > (start.page, start.y0)), None)
+        return (
+            list(range(len(rows))) if npages <= MAX_PAGES_WITHOUT_DMU_HEADING else None
+        )
+    end = next(
+        (
+            r
+            for r in rows
+            if END_HEADING_RE.match(r.text.strip())
+            and (r.page, r.y0) > (start.page, start.y0)
+        ),
+        None,
+    )
     last = end.page if end is not None else npages - 1
     return [i for i, r in enumerate(rows) if start.page <= r.page <= last]
 
 
 def _add_llm_units(doc, gmap, codes, llm, out, anchors, used, source):
     from descriptions.pdf_dmu_llm import BudgetExceeded
-    llm_rows = read_rows(doc, gmap)     # fresh: segment() strips code prefixes off rows
+
+    llm_rows = read_rows(doc, gmap)  # fresh: segment() strips code prefixes off rows
     ids = _llm_line_ids(llm_rows, doc.page_count)
     if ids is None:
         report = _report(out, anchors, used, codes)
-        report["llm_skipped"] = (f"{doc.page_count} pages and no DMU heading")
+        report["llm_skipped"] = f"{doc.page_count} pages and no DMU heading"
         return out, report
     page_sizes = {i: (p.rect.width, p.rect.height) for i, p in enumerate(doc)}
     try:
-        extra, info = llm.extract(llm_rows, codes, page_sizes=page_sizes, ids=ids, source=source)
+        extra, info = llm.extract(
+            llm_rows, codes, page_sizes=page_sizes, ids=ids, source=source
+        )
     except BudgetExceeded as e:
         extra, info = [], {"llm_skipped": str(e), "llm_pending": True}
     have = {r.unit_code_norm for r in out}
@@ -2135,12 +2709,17 @@ def _code_is_head(e: Entry, desc: str) -> bool:
     and be more than a name: a box label centred on an entry's second line
     opens "entries" mid-sentence ("modern streams. Includes ..."), and one
     beside a bare name line gets the name ("Residual gravel (Pliocene?)")."""
-    return (e.after_anchor is not None and bool(desc) and (desc[0].isupper() or desc[0].isdigit())
-            and not _name_like(desc))
+    return (
+        e.after_anchor is not None
+        and bool(desc)
+        and (desc[0].isupper() or desc[0].isdigit())
+        and not _name_like(desc)
+    )
 
 
-def _shared_entry(a: Anchor, entries: list[Entry], entry_anchor: dict,
-                  others: list[Entry]) -> Entry | None:
+def _shared_entry(
+    a: Anchor, entries: list[Entry], entry_anchor: dict, others: list[Entry]
+) -> Entry | None:
     """The entry an unpaired box label shares with another label: one whose
     own label is in the same box column, and which the label sits beside or
     just above/below. None when the label sits beside other text (an entry
@@ -2164,7 +2743,9 @@ def _shared_entry(a: Anchor, entries: list[Entry], entry_anchor: dict,
         if o is best[1] or o.page != a.page:
             continue
         _, oy0, _, oy1 = o.bbox
-        if oy0 <= acy <= oy1 and _left_gap_ok(o.head.x0 - a.bbox[2], max(o.head.size, a.size)):
+        if oy0 <= acy <= oy1 and _left_gap_ok(
+            o.head.x0 - a.bbox[2], max(o.head.size, a.size)
+        ):
             return None
     return best[1]
 
@@ -2178,9 +2759,12 @@ def _prose_like(text: str, min_lower: int = 3) -> bool:
     none. A long run of mostly ASCII words passes ("SAND, GRAVEL, AND SILT;
     POORLY SORTED ...")."""
     toks = text.split()
-    if not (bool(toks) and sum(t[:1].isalpha() for t in toks) >= 0.6 * len(toks)
-            and len({t.lower() for t in toks}) >= min(4, len(toks))
-            and sum(len(t) == 1 for t in toks) <= 0.4 * len(toks)):
+    if not (
+        bool(toks)
+        and sum(t[:1].isalpha() for t in toks) >= 0.6 * len(toks)
+        and len({t.lower() for t in toks}) >= min(4, len(toks))
+        and sum(len(t) == 1 for t in toks) <= 0.4 * len(toks)
+    ):
         return False
     lower = sum(bool(re.fullmatch(r"[a-z]{3,}[.,;:)]?", t)) for t in toks)
     ascii_words = sum(bool(re.fullmatch(r"[A-Za-z]{3,}[.,;:)]?", t)) for t in toks)
@@ -2199,7 +2783,7 @@ def _bare_name(text: str) -> bool:
     t = _clean(text)
     if not t.endswith(")") or age_from_name(t) is None or _SENTENCE_END_RE.search(t):
         return False
-    return _title_like(t[:t.rfind("(")].strip(" ,"))
+    return _title_like(t[: t.rfind("(")].strip(" ,"))
 
 
 def _unit_name_ok(name: str) -> bool:
@@ -2213,11 +2797,13 @@ def _unit_name_ok(name: str) -> bool:
 # Schist", "Xbo -Tholeiitic"). A stray space may split it ("X cq- S chist":
 # some SDGS exports space out letters).
 _SUBUNIT_RE = re.compile(
-    r"(?:^|(?<=[.;]))\s*(?P<code>[A-Za-z](?: ?[A-Za-z0-9]){1,7})(?:\s?[-–—⎯]\s+|\s[-–—⎯])")
+    r"(?:^|(?<=[.;]))\s*(?P<code>[A-Za-z](?: ?[A-Za-z0-9]){1,7})(?:\s?[-–—⎯]\s+|\s[-–—⎯])"
+)
 # ... or named in parentheses at the start of a sentence: "Gypsum bed
 # (TRPsg) up to 20 ft (6 m) thick occurs near the top."
 _SUBUNIT_PAREN_RE = re.compile(
-    r"(?:^|(?<=[.;]))\s*(?P<sentence>[A-Z][a-z]+(?: [a-z]+){0,3} \((?P<code>[^()\s]{2,9})\)[^.;]*[.;]?)")
+    r"(?:^|(?<=[.;]))\s*(?P<sentence>[A-Z][a-z]+(?: [a-z]+){0,3} \((?P<code>[^()\s]{2,9})\)[^.;]*[.;]?)"
+)
 
 
 def _mentions(text: str, code: str) -> bool:
@@ -2234,7 +2820,11 @@ def _parent_anchor(e: Entry, a: Anchor, desc: str, shared: list[Anchor] = ()) ->
     ``shared`` box) whose code it doesn't name is the parent's."""
     if f"({a.code})" not in desc:
         return a
-    others = [b for b in [*e.sub_anchors, *shared] if b is not a and not _mentions(desc, b.code)]
+    others = [
+        b
+        for b in [*e.sub_anchors, *shared]
+        if b is not a and not _mentions(desc, b.code)
+    ]
     return others[0] if len({b.code for b in others}) == 1 else a
 
 
@@ -2251,7 +2841,9 @@ def _subunit_code(raw: str, codes: CodeSet) -> str | None:
     return norm if method in ("exact", "casefold") else None
 
 
-def _split_subunits(rows: list[UnitRow], codes: CodeSet, taken: dict[str, UnitRow]) -> list[UnitRow]:
+def _split_subunits(
+    rows: list[UnitRow], codes: CodeSet, taken: dict[str, UnitRow]
+) -> list[UnitRow]:
     """Split sub-unit descriptions out of their parents' text.
 
     Only feature codes split, matched exactly or by a unique case-fold:
@@ -2265,12 +2857,21 @@ def _split_subunits(rows: list[UnitRow], codes: CodeSet, taken: dict[str, UnitRo
     new: list[UnitRow] = []
 
     def add(raw, norm, parent, desc, how, conf):
-        row = UnitRow(raw, norm, codes.name(norm), parent.age_text, desc, parent.page,
-                      parent.bbox, round(parent.extraction_confidence * conf, 2),
-                      f"{parent.match_method.split('/')[0]}/{how}", True,
-                      parent.description_source)
+        row = UnitRow(
+            raw,
+            norm,
+            codes.name(norm),
+            parent.age_text,
+            desc,
+            parent.page,
+            parent.bbox,
+            round(parent.extraction_confidence * conf, 2),
+            f"{parent.match_method.split('/')[0]}/{how}",
+            True,
+            parent.description_source,
+        )
         prior = taken.get(norm)
-        if prior is not None:   # a shared box's copy of the parent's text
+        if prior is not None:  # a shared box's copy of the parent's text
             prior.extraction_confidence = min(prior.extraction_confidence, 0.5)
             prior.match_method += "/duplicate"
         taken[norm] = row
@@ -2286,24 +2887,37 @@ def _split_subunits(rows: list[UnitRow], codes: CodeSet, taken: dict[str, UnitRo
         own = None
         for i, (m, norm) in enumerate(cuts):
             end = cuts[i + 1][0].start() if i + 1 < len(cuts) else len(text)
-            desc = _clean(text[m.end():end])
+            desc = _clean(text[m.end() : end])
             if norm == parent.unit_code_norm:
-                own = desc      # the parent's code is the first of its sub-units
-            elif len(desc.split()) >= 3 and (norm not in taken or _shared_row(taken[norm])):
+                own = desc  # the parent's code is the first of its sub-units
+            elif len(desc.split()) >= 3 and (
+                norm not in taken or _shared_row(taken[norm])
+            ):
                 add(re.sub(r"\s", "", m["code"]), norm, parent, desc, "subunit", 0.9)
         if cuts:
-            preamble = _clean(text[:cuts[0][0].start()])
+            preamble = _clean(text[: cuts[0][0].start()])
             parent.description = own if own and len(own.split()) >= 3 else preamble
         for m in _SUBUNIT_PAREN_RE.finditer(parent.description):
             norm = _subunit_code(m["code"], codes)
-            if norm and norm != parent.unit_code_norm and (norm not in taken
-                                                          or _shared_row(taken[norm])):
-                add(m["code"], norm, parent, _clean(m["sentence"]), "subunit_mention", 0.75)
+            if (
+                norm
+                and norm != parent.unit_code_norm
+                and (norm not in taken or _shared_row(taken[norm]))
+            ):
+                add(
+                    m["code"],
+                    norm,
+                    parent,
+                    _clean(m["sentence"]),
+                    "subunit_mention",
+                    0.75,
+                )
     return new
 
 
-def _group_heads(entries: list[Entry], parsed: dict, min_words: int,
-                 headings: list[Row] = ()) -> set[int]:
+def _group_heads(
+    entries: list[Entry], parsed: dict, min_words: int, headings: list[Row] = ()
+) -> set[int]:
     """Give a group head its members' descriptions; return the heads' ids.
 
     "**Fall River Formation and Lakota Formation** (Lower Cretaceous),
@@ -2320,20 +2934,44 @@ def _group_heads(entries: list[Entry], parsed: dict, min_words: int,
         code, name, desc = parsed[id(e)]
         h = e.head
         text = _clean(f"{name} {desc}" if name else desc)
-        title = next((t for t in headings if t.page == h.page and abs(t.x0 - h.x0) < h.size
-                      and 0 < h.y0 - t.y0 < 2 * t.size), None) \
-            if not h.bold and re.match(r"\(|undifferentiated", text) else None
+        title = (
+            next(
+                (
+                    t
+                    for t in headings
+                    if t.page == h.page
+                    and abs(t.x0 - h.x0) < h.size
+                    and 0 < h.y0 - t.y0 < 2 * t.size
+                ),
+                None,
+            )
+            if not h.bold and re.match(r"\(|undifferentiated", text)
+            else None
+        )
         if title is not None:
             text = _clean(f"{title.text} {text}")
         # All title, or a title with a stub ("..., undifferentiated").
-        elif code is not None or not h.bold or (name is not None and len(desc.split()) >= min_words):
+        elif (
+            code is not None
+            or not h.bold
+            or (name is not None and len(desc.split()) >= min_words)
+        ):
             continue
         if len(text.split()) > 16 or _SENTENCE_END_RE.search(text):
             continue
         s = h.size
-        below = sorted((o for o in entries if o is not e and o.page == e.page
-                        and o.head.y0 > e.rows[-1].y0 and abs(o.head.x0 - h.x0) < 4 * s
-                        and o.head.x0 < h.x1), key=lambda o: o.head.y0)
+        below = sorted(
+            (
+                o
+                for o in entries
+                if o is not e
+                and o.page == e.page
+                and o.head.y0 > e.rows[-1].y0
+                and abs(o.head.x0 - h.x0) < 4 * s
+                and o.head.x0 < h.x1
+            ),
+            key=lambda o: o.head.y0,
+        )
         members = []
         for o in below:
             if o.head.x0 < h.x0 + 0.5 * s:
@@ -2359,8 +2997,14 @@ def _table_header(r: Row, rows: list[Row]) -> bool:
     rates in UGS OFR-443's DMU). A section heading shares its baseline with
     prose at most (the other column of a two-column pamphlet)."""
     h = r.y1 - r.y0
-    cells = [o for o in rows if o is not r and o.page == r.page
-             and min(o.y1, r.y1) - max(o.y0, r.y0) > 0.5 * h and len(o.text.split()) <= 4]
+    cells = [
+        o
+        for o in rows
+        if o is not r
+        and o.page == r.page
+        and min(o.y1, r.y1) - max(o.y0, r.y0) > 0.5 * h
+        and len(o.text.split()) <= 4
+    ]
     return len(cells) >= 2
 
 
@@ -2377,12 +3021,17 @@ def _end_heading(r: Row, rows: list[Row]) -> bool:
     starts with the word ("references cited therein", UGS M-254), nor a
     table's column header."""
     t = r.text.strip()
-    return (bool(END_HEADING_RE.match(t)) and t[0].isupper() and len(t.split()) <= 4
-            and not _table_header(r, rows))
+    return (
+        bool(END_HEADING_RE.match(t))
+        and t[0].isupper()
+        and len(t.split()) <= 4
+        and not _table_header(r, rows)
+    )
 
 
-def _gate_to_dmu(entries: list[Entry], rows: list[Row], npages: int,
-                 required: bool = False) -> list[Entry]:
+def _gate_to_dmu(
+    entries: list[Entry], rows: list[Row], npages: int, required: bool = False
+) -> list[Entry]:
     """Pamphlets: keep entries between the DMU heading and the references.
 
     Compared in reading order (the order of ``rows``), not by page and y: in
@@ -2398,9 +3047,13 @@ def _gate_to_dmu(entries: list[Entry], rows: list[Row], npages: int,
     """
     if npages <= 1:
         return entries
-    starts = [i for i, r in enumerate(rows) if DMU_HEADING_RE.match(r.text.strip())
-              and r.text.strip().upper().startswith("DESCRIPTION")
-              and not _TOC_LEADER_RE.search(r.text)]
+    starts = [
+        i
+        for i, r in enumerate(rows)
+        if DMU_HEADING_RE.match(r.text.strip())
+        and r.text.strip().upper().startswith("DESCRIPTION")
+        and not _TOC_LEADER_RE.search(r.text)
+    ]
     if not starts:
         return [] if required and npages > MAX_PAGES_C_WITHOUT_DMU_HEADING else entries
     order = {id(r): i for i, r in enumerate(rows)}
@@ -2409,7 +3062,8 @@ def _gate_to_dmu(entries: list[Entry], rows: list[Row], npages: int,
     def section(start: int) -> list[Entry]:
         end = next((i for i in ends if i > start), len(rows))
         return [e for e in entries if start < order.get(id(e.head), -1) < end]
-    return max((section(i) for i in starts), key=len)   # ties: the first heading
+
+    return max((section(i) for i in starts), key=len)  # ties: the first heading
 
 
 def drop_running_lines(rows: list[Row], heights: list[float]) -> list[Row]:
@@ -2427,9 +3081,12 @@ def drop_running_lines(rows: list[Row], heights: list[float]) -> list[Row]:
     def key(r: Row):
         norm = re.sub(r"\d+", "#", _clean(r.text).lower())
         h = heights[r.page]
-        if not (r.y0 < 0.1 * h or r.y0 > 0.88 * h) or not ("#" in norm or len(norm) >= 4):
+        if not (r.y0 < 0.1 * h or r.y0 > 0.88 * h) or not (
+            "#" in norm or len(norm) >= 4
+        ):
             return None
         return norm, round(r.y0 / 6)
+
     pages: dict = defaultdict(set)
     for r in rows:
         k = key(r)
@@ -2444,6 +3101,7 @@ def _keep_house_style(entries: list[Entry]) -> list[Entry]:
     pamphlets), drop entries whose head is regular weight. Those are lines
     of prose that happen to start with a code-like word ("Ely Limestone is
     commonly fractured ...")."""
+
     def head_bold(e: Entry) -> bool:
         # Skip a dash between the code and the name ("Zc – Metaconglomerate").
         lead = next((r for r in e.rows if not _LEAD_SEP_RE.fullmatch(r.text)), e.head)
@@ -2460,12 +3118,16 @@ def _x_aligned(a: Anchor, b: Anchor) -> bool:
     if a.page != b.page:
         return False
     tol = 1.5 * max(a.size, b.size)
-    return (abs(a.bbox[0] - b.bbox[0]) <= tol or abs(a.bbox[2] - b.bbox[2]) <= tol
-            or abs((a.bbox[0] + a.bbox[2]) - (b.bbox[0] + b.bbox[2])) / 2 <= tol)
+    return (
+        abs(a.bbox[0] - b.bbox[0]) <= tol
+        or abs(a.bbox[2] - b.bbox[2]) <= tol
+        or abs((a.bbox[0] + a.bbox[2]) - (b.bbox[0] + b.bbox[2])) / 2 <= tol
+    )
 
 
-def _column_anchors(anchors: list[Anchor], used: set[int],
-                    matched: list[Anchor]) -> list[Anchor]:
+def _column_anchors(
+    anchors: list[Anchor], used: set[int], matched: list[Anchor]
+) -> list[Anchor]:
     """Unpaired labels in a legend column: aligned with a paired label and
     within the column's vertical extent (plus 6 sizes either way)."""
     out = []
@@ -2476,14 +3138,22 @@ def _column_anchors(anchors: list[Anchor], used: set[int],
         if not col:
             continue
         s = max(m.size for m in col)
-        if min(m.bbox[1] for m in col) - 6 * s <= a.bbox[1] <= max(m.bbox[3] for m in col) + 6 * s:
+        if (
+            min(m.bbox[1] for m in col) - 6 * s
+            <= a.bbox[1]
+            <= max(m.bbox[3] for m in col) + 6 * s
+        ):
             out.append(a)
     return out
 
 
-def _legend_orphans(anchors: list[Anchor], used: set[int], found: set[str]) -> list[str]:
+def _legend_orphans(
+    anchors: list[Anchor], used: set[int], found: set[str]
+) -> list[str]:
     matched = [a for a in anchors if id(a) in used]
-    return sorted({a.code for a in _column_anchors(anchors, used, matched) if a.code not in found})
+    return sorted(
+        {a.code for a in _column_anchors(anchors, used, matched) if a.code not in found}
+    )
 
 
 def _lead_name(desc: str) -> tuple[str | None, str]:
@@ -2491,12 +3161,13 @@ def _lead_name(desc: str) -> tuple[str | None, str]:
     sentence is the name ("Glaciofluvial fan. Bedded sand and gravel ...")."""
     m = re.match(r"^([A-Z][^.;:]{2,80})\.\s+(?=[A-Z(])", desc)
     if m and len(m[1].split()) <= 6 and _bold_name_ok(m[1]):
-        return m[1].strip(), desc[m.end():].strip()
+        return m[1].strip(), desc[m.end() :].strip()
     return None, desc
 
 
-def _report(out: list[UnitRow], anchors: list[Anchor], used: set[int],
-            codes: CodeSet | None) -> dict:
+def _report(
+    out: list[UnitRow], anchors: list[Anchor], used: set[int], codes: CodeSet | None
+) -> dict:
     found = [r.unit_code_norm for r in out if r.unit_code_norm]
     counts = defaultdict(int)
     for c in found:
@@ -2543,12 +3214,16 @@ def _report(out: list[UnitRow], anchors: list[Anchor], used: set[int],
 # whose name and age agree with the dataset's own unit table then wins.
 
 OUTLINE_UNIT_RE = re.compile(r"^(?P<code>[A-Za-z]\S{0,15})\s+[-–—]\s+(?P<rest>\S.*)$")
-OUTLINE_DMU_RE = re.compile(r"\b(map unit descriptions?|descriptions? of (the )?map units)\b", re.I)
+OUTLINE_DMU_RE = re.compile(
+    r"\b(map unit descriptions?|descriptions? of (the )?map units)\b", re.I
+)
 MIN_OUTLINE_UNITS = 3
 # Stands in for a missing description: "No unit description provided on source
 # map.", "No additional description provided. Unit present on source map: X."
 PLACEHOLDER_RE = re.compile(
-    r"^no (additional |further |unit )*descriptions? (was |were |is )?(provided|available)\b", re.I)
+    r"^no (additional |further |unit )*descriptions? (was |were |is )?(provided|available)\b",
+    re.I,
+)
 # Bookmark destinations sit a point or two above the heading's text.
 _OUTLINE_TOL = 2.5
 
@@ -2559,10 +3234,10 @@ class OutlineUnit:
     name: str | None
     age_text: str | None
     title: str
-    page: int                       # 0-based
-    y: float                        # top of the heading
-    end: tuple[int, float]          # (page, y) of the next bookmark
-    section: int                    # which DMU section of the outline
+    page: int  # 0-based
+    y: float  # top of the heading
+    end: tuple[int, float]  # (page, y) of the next bookmark
+    section: int  # which DMU section of the outline
 
 
 def split_outline_title(title: str) -> tuple[str, str, str | None] | None:
@@ -2579,7 +3254,7 @@ def split_outline_title(title: str) -> tuple[str, str, str | None] | None:
             depth += {")": 1, "(": -1}.get(rest[i], 0)
             if depth == 0:
                 if rest[:i].strip():
-                    return m["code"], rest[:i].strip(), _clean(rest[i + 1:-1]) or None
+                    return m["code"], rest[:i].strip(), _clean(rest[i + 1 : -1]) or None
                 break
     return m["code"], rest, None
 
@@ -2612,7 +3287,11 @@ def _snap(title: str, page: int, y: float, by_page: dict[int, list[Row]]) -> flo
             continue
         got = _squash(r.text)
         n = min(len(got), len(want))
-        if n >= 4 and got[:n] == want[:n] and (best is None or abs(r.y0 - y) < abs(best - y)):
+        if (
+            n >= 4
+            and got[:n] == want[:n]
+            and (best is None or abs(r.y0 - y) < abs(best - y))
+        ):
             best = r.y0
     return best if best is not None else y
 
@@ -2629,7 +3308,9 @@ def outline_units(doc: pymupdf.Document, rows: list[Row]) -> list[OutlineUnit]:
         by_page[r.page].append(r)
     starts = [(p, _snap(t, p, y, by_page)) for _, t, p, y in marks]
     order = sorted(set(starts))
-    has_dmu = any(OUTLINE_DMU_RE.search(t) and not split_outline_title(t) for _, t, _, _ in marks)
+    has_dmu = any(
+        OUTLINE_DMU_RE.search(t) and not split_outline_title(t) for _, t, _, _ in marks
+    )
 
     units, section, sec_level = [], -1, None
     for (level, title, _, _), start in zip(marks, starts):
@@ -2643,20 +3324,30 @@ def outline_units(doc: pymupdf.Document, rows: list[Row]) -> list[OutlineUnit]:
             continue
         i = bisect_left(order, (start[0], start[1] + 1))
         end = order[i] if i < len(order) else (doc.page_count, 0.0)
-        units.append(OutlineUnit(*parts, title=_clean(title), page=start[0], y=start[1],
-                                 end=end, section=max(section, 0)))
+        units.append(
+            OutlineUnit(
+                *parts,
+                title=_clean(title),
+                page=start[0],
+                y=start[1],
+                end=end,
+                section=max(section, 0),
+            )
+        )
     return units
 
 
 def _running_rows(doc: pymupdf.Document, rows: list[Row]) -> set[int]:
     """ids of running headers and footers: page-margin rows whose text,
     digits aside, repeats across the document."""
+
     def margin(r):
         h = doc[r.page].rect.height
         return r.y1 < 0.12 * h or r.y0 > 0.88 * h
 
     def key(r):
         return re.sub(r"\d+", "#", _clean(r.text))
+
     counts = Counter(key(r) for r in rows if margin(r))
     need = max(3, 0.3 * doc.page_count)
     return {id(r) for r in rows if margin(r) and counts[key(r)] >= need}
@@ -2666,7 +3357,9 @@ def outline_description(rows: list[Row], title: str) -> str:
     """The text of one unit's region (rows in reading order), without its
     heading. Source-map sub-heads start their own block; paragraphs and
     blocks are separated by blank lines; placeholders are dropped."""
-    plain = Counter(round(r.size * 2) / 2 for r in rows if not r.all_bold).most_common(1)
+    plain = Counter(round(r.size * 2) / 2 for r in rows if not r.all_bold).most_common(
+        1
+    )
     body = plain[0][0] if plain else None
 
     def bigger(r):
@@ -2682,7 +3375,7 @@ def outline_description(rows: list[Row], title: str) -> str:
         else:
             break
 
-    blocks: list[list] = []          # [sub-head or None, [paragraph, ...]]
+    blocks: list[list] = []  # [sub-head or None, [paragraph, ...]]
     para: list[str] = []
     prev, prev_sub = None, False
 
@@ -2695,18 +3388,22 @@ def outline_description(rows: list[Row], title: str) -> str:
 
     for r in rows[i:]:
         if r.all_bold and bigger(r):
-            break       # another unit's heading with no bookmark: its text isn't ours
+            break  # another unit's heading with no bookmark: its text isn't ours
         sub = r.all_bold and not bigger(r)
         if sub:
             flush()
             if prev_sub and blocks and not blocks[-1][1]:
-                blocks[-1][0] = _clean(blocks[-1][0] + " " + r.text)   # wrapped sub-head
+                blocks[-1][0] = _clean(blocks[-1][0] + " " + r.text)  # wrapped sub-head
             else:
                 blocks.append([_clean(r.text), []])
         else:
-            if (prev is not None and not prev_sub and prev.page == r.page
-                    and r.y0 - prev.y1 > 0.4 * prev.size):
-                flush()                                                  # paragraph gap
+            if (
+                prev is not None
+                and not prev_sub
+                and prev.page == r.page
+                and r.y0 - prev.y1 > 0.4 * prev.size
+            ):
+                flush()  # paragraph gap
             para.append(r.text)
         prev, prev_sub = r, sub
     flush()
@@ -2720,14 +3417,20 @@ def outline_description(rows: list[Row], title: str) -> str:
 
 
 def _name_similarity(a: str, b: str) -> float:
-    ta, tb = set(re.findall(r"[a-z0-9]+", a.casefold())), set(re.findall(r"[a-z0-9]+", b.casefold()))
+    ta, tb = (
+        set(re.findall(r"[a-z0-9]+", a.casefold())),
+        set(re.findall(r"[a-z0-9]+", b.casefold())),
+    )
     return len(ta & tb) / len(ta | tb) if ta and tb else 0.0
 
 
-def extract_outline_units(doc: pymupdf.Document, codes: CodeSet | None = None, *,
-                          glyph_map: dict[str, str] | None = None,
-                          reference: dict[str, tuple[str | None, str | None]] | None = None,
-                          ) -> tuple[list[UnitRow], dict] | None:
+def extract_outline_units(
+    doc: pymupdf.Document,
+    codes: CodeSet | None = None,
+    *,
+    glyph_map: dict[str, str] | None = None,
+    reference: dict[str, tuple[str | None, str | None]] | None = None,
+) -> tuple[list[UnitRow], dict] | None:
     """DMU rows from the document outline, or None when the outline names
     fewer than ``MIN_OUTLINE_UNITS`` units (the layout extractor's job).
 
@@ -2741,14 +3444,19 @@ def extract_outline_units(doc: pymupdf.Document, codes: CodeSet | None = None, *
     if len(units) < MIN_OUTLINE_UNITS:
         return None
     skip = _running_rows(doc, rows)
-    body = sorted((r for r in rows if id(r) not in skip), key=lambda r: (r.page, r.y0, r.x0))
+    body = sorted(
+        (r for r in rows if id(r) not in skip), key=lambda r: (r.page, r.y0, r.x0)
+    )
     keys = [(r.page, r.y0) for r in body]
     ref = {normalize_code(k): v for k, v in (reference or {}).items()}
 
     cands, unresolved = [], []
     for u in units:
-        region = body[bisect_left(keys, (u.page, u.y - _OUTLINE_TOL)):
-                      bisect_left(keys, (u.end[0], u.end[1] - _OUTLINE_TOL))]
+        region = body[
+            bisect_left(keys, (u.page, u.y - _OUTLINE_TOL)) : bisect_left(
+                keys, (u.end[0], u.end[1] - _OUTLINE_TOL)
+            )
+        ]
         norm = normalize_code(u.code)
         if codes is not None:
             resolved, method, conf = codes.resolve(norm, u.name)
@@ -2759,8 +3467,10 @@ def extract_outline_units(doc: pymupdf.Document, codes: CodeSet | None = None, *
             resolved, method, conf = norm, "unverified", 0.9
         sim = None
         if resolved in ref and any(ref[resolved]):
-            sim = _name_similarity(" ".join(filter(None, ref[resolved])),
-                                   " ".join(filter(None, (u.name, u.age_text))))
+            sim = _name_similarity(
+                " ".join(filter(None, ref[resolved])),
+                " ".join(filter(None, (u.name, u.age_text))),
+            )
             conf *= 1.0 if sim >= 0.5 else 0.8 if sim >= 0.25 else 0.6
         else:
             conf *= 0.95
@@ -2778,16 +3488,34 @@ def extract_outline_units(doc: pymupdf.Document, codes: CodeSet | None = None, *
     out, empty = [], []
     for code, cs in by_code.items():
         u, resolved, method, conf, sim, region = max(
-            cs, key=lambda c: (c[4] or 0.0, per_section[c[0].section], -c[0].page, -c[0].y))
+            cs,
+            key=lambda c: (c[4] or 0.0, per_section[c[0].section], -c[0].page, -c[0].y),
+        )
         desc = outline_description(region, u.title)
         if not desc:
             empty.append(u.code)
             continue
         on_page = [r for r in region if r.page == u.page] or region
-        bbox = [round(min(r.x0 for r in on_page), 1), round(min(r.y0 for r in on_page), 1),
-                round(max(r.x1 for r in on_page), 1), round(max(r.y1 for r in on_page), 1)]
-        out.append(UnitRow(u.code, resolved, u.name, u.age_text, desc, u.page + 1, bbox,
-                           round(conf, 2), f"outline/{method}", codes is not None))
+        bbox = [
+            round(min(r.x0 for r in on_page), 1),
+            round(min(r.y0 for r in on_page), 1),
+            round(max(r.x1 for r in on_page), 1),
+            round(max(r.y1 for r in on_page), 1),
+        ]
+        out.append(
+            UnitRow(
+                u.code,
+                resolved,
+                u.name,
+                u.age_text,
+                desc,
+                u.page + 1,
+                bbox,
+                round(conf, 2),
+                f"outline/{method}",
+                codes is not None,
+            )
+        )
 
     found = {r.unit_code_norm for r in out}
     report = {
@@ -2804,7 +3532,9 @@ def extract_outline_units(doc: pymupdf.Document, codes: CodeSet | None = None, *
         expected = set(codes.by_norm)
         report["expected"] = len(expected)
         report["matched"] = len(expected & found)
-        report["coverage"] = round(report["matched"] / len(expected), 3) if expected else None
+        report["coverage"] = (
+            round(report["matched"] / len(expected), 3) if expected else None
+        )
         report["missing"] = sorted(expected - found)
     return out, report
 
@@ -2832,9 +3562,9 @@ def extract_outline_units(doc: pymupdf.Document, codes: CodeSet | None = None, *
 # and resolved against the feature codes. A formation's entry may describe
 # numbered informal units the GIS maps ("Unit 4 (IPcv4): ..." -> Pcv4).
 
-BOX_W = (14.0, 110.0)      # legend box width range, points
+BOX_W = (14.0, 110.0)  # legend box width range, points
 BOX_H = (8.0, 70.0)
-MIN_BOXES = 3              # boxes in one legend column
+MIN_BOXES = 3  # boxes in one legend column
 # A box label: letter first, then letters/digits with facies suffixes and
 # composite parts (h(w), c(c)-1, pl-h(s), c/eb, Qpr/Qg), optional ? or '.
 BOX_CODE_RE = re.compile(r"[A-Za-z][A-Za-z0-9()/\-.]{0,13}[?']?")
@@ -2844,7 +3574,7 @@ BOX_CODE_RE = re.compile(r"[A-Za-z][A-Za-z0-9()/\-.]{0,13}[?']?")
 class LegendBox:
     page: int
     rect: tuple[float, float, float, float]
-    label: str                      # as printed, age glyphs mapped
+    label: str  # as printed, age glyphs mapped
     label_rows: list[Row]
     # A label drawn as glyph outlines, not text: the OCR readings of it,
     # most trusted first (see _read_glyph_label). Empty for a text label.
@@ -2853,22 +3583,28 @@ class LegendBox:
     composite: bool = False
 
     @property
-    def x0(self): return self.rect[0]
+    def x0(self):
+        return self.rect[0]
 
     @property
-    def y0(self): return self.rect[1]
+    def y0(self):
+        return self.rect[1]
 
     @property
-    def x1(self): return self.rect[2]
+    def x1(self):
+        return self.rect[2]
 
     @property
-    def y1(self): return self.rect[3]
+    def y1(self):
+        return self.rect[3]
 
     @property
-    def width(self): return self.rect[2] - self.rect[0]
+    def width(self):
+        return self.rect[2] - self.rect[0]
 
     @property
-    def cx(self): return (self.rect[0] + self.rect[2]) / 2
+    def cx(self):
+        return (self.rect[0] + self.rect[2]) / 2
 
 
 def _box_rects(page: pymupdf.Page) -> list[tuple[float, float, float, float]]:
@@ -2886,13 +3622,19 @@ def _box_rects(page: pymupdf.Page) -> list[tuple[float, float, float, float]]:
             rects = [it[1] for it in g["items"]]
         # A rectangle, a quad, or a closed path of 3-5 straight segments.
         # Map polygons have many more vertices.
-        elif kinds in (["re"], ["qu"]) or (3 <= len(kinds) <= 5 and set(kinds) == {"l"}):
+        elif kinds in (["re"], ["qu"]) or (
+            3 <= len(kinds) <= 5 and set(kinds) == {"l"}
+        ):
             rects = [g["rect"]]
         else:
             continue
         for x0, y0, x1, y1 in rects:
             w, h = x1 - x0, y1 - y0
-            if BOX_W[0] <= w <= BOX_W[1] and BOX_H[0] <= h <= BOX_H[1] and 0.7 <= w / h <= 5:
+            if (
+                BOX_W[0] <= w <= BOX_W[1]
+                and BOX_H[0] <= h <= BOX_H[1]
+                and 0.7 <= w / h <= 5
+            ):
                 out.add((round(x0, 1), round(y0, 1), round(x1, 1), round(y1, 1)))
     return sorted(out)
 
@@ -2901,11 +3643,11 @@ def _box_rects(page: pymupdf.Page) -> list[tuple[float, float, float, float]]:
 # paths, no text). Each glyph is its own path in the label's ink; the box
 # fill and its pattern (dots of a dune-sand box) are larger, lighter or
 # much smaller.
-GLYPH_MIN_H = 2.0              # points; pattern dots are under a point
-GLYPH_MAX_LUMINANCE = 0.4      # label ink is dark
-GLYPH_OCR_SCALE = 12           # render zoom: a 9 pt cap height is ~110 px
-GLYPH_SUB_SCALE = 30           # subscripts: at 20x, word mode reads '1' as '4'
-GLYPH_OCR_FACTOR = 0.9         # an OCR'd label vs a text one; one OCR error: review
+GLYPH_MIN_H = 2.0  # points; pattern dots are under a point
+GLYPH_MAX_LUMINANCE = 0.4  # label ink is dark
+GLYPH_OCR_SCALE = 12  # render zoom: a 9 pt cap height is ~110 px
+GLYPH_SUB_SCALE = 30  # subscripts: at 20x, word mode reads '1' as '4'
+GLYPH_OCR_FACTOR = 0.9  # an OCR'd label vs a text one; one OCR error: review
 _CODE_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 
 
@@ -2955,10 +3697,16 @@ def _render_paths(paths: list[dict], scale: float, pad: float = 4.0) -> bytes:
                 sh.draw_rect(pymupdf.Rect(r[0] - x0, r[1] - y0, r[2] - x0, r[3] - y0))
             elif kind == "qu":
                 sh.draw_quad(pymupdf.Quad(*[pt(p) for p in it[1]]))
-        sh.finish(fill=(0, 0, 0), color=None, even_odd=bool(g.get("even_odd")),
-                  closePath=bool(g.get("closePath")))
+        sh.finish(
+            fill=(0, 0, 0),
+            color=None,
+            even_odd=bool(g.get("even_odd")),
+            closePath=bool(g.get("closePath")),
+        )
     sh.commit()
-    pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), colorspace=pymupdf.csGRAY)
+    pix = page.get_pixmap(
+        matrix=pymupdf.Matrix(scale, scale), colorspace=pymupdf.csGRAY
+    )
     return pix.tobytes("png")
 
 
@@ -2991,8 +3739,10 @@ def _read_glyph_label(paths: list[dict]) -> tuple[str, ...]:
     tall = max(heights)
     band = [g for g, h in zip(paths, heights) if h > 0.6 * tall]
     mid = (min(g["rect"][1] for g in band) + max(g["rect"][3] for g in band)) / 2
-    sub = sorted((g for g, h in zip(paths, heights) if h < 0.55 * tall and g["rect"][1] > mid),
-                 key=lambda g: g["rect"][0])
+    sub = sorted(
+        (g for g, h in zip(paths, heights) if h < 0.55 * tall and g["rect"][1] > mid),
+        key=lambda g: g["rect"][0],
+    )
     main = [g for g in paths if g not in sub]
     if not main:
         return ()
@@ -3006,7 +3756,7 @@ def _read_glyph_label(paths: list[dict]) -> tuple[str, ...]:
         digits = _tesseract(sub_png, 8, "0123456789")
         check = _tesseract(sub_png, 7, "0123456789")
         if not digits or (check and check != digits):
-            return ()               # an unreadable subscript: Qtg1 or Qtg4?
+            return ()  # an unreadable subscript: Qtg1 or Qtg4?
     out = []
     for t in lines:
         t = re.sub(r"[^A-Za-z0-9]", "", t)
@@ -3022,10 +3772,12 @@ def _edit1(a: str, b: str) -> bool:
     if len(a) == len(b):
         return sum(x != y for x, y in zip(a, b)) == 1
     short, long_ = (a, b) if len(a) < len(b) else (b, a)
-    return any(long_[:i] + long_[i + 1:] == short for i in range(len(long_)))
+    return any(long_[:i] + long_[i + 1 :] == short for i in range(len(long_)))
 
 
-def resolve_reading(codes: "CodeSet", readings: tuple[str, ...]) -> tuple[str | None, str, float]:
+def resolve_reading(
+    codes: "CodeSet", readings: tuple[str, ...]
+) -> tuple[str | None, str, float]:
     """Feature code for an OCR'd box label: the first reading that resolves,
     else the one feature code a single OCR error away from a reading."""
     for r in readings:
@@ -3040,8 +3792,13 @@ def resolve_reading(codes: "CodeSet", readings: tuple[str, ...]) -> tuple[str | 
     return None, "unresolved", 0.0
 
 
-def _glyph_box(pno: int, rect, paths: list[dict], readings: tuple[str, ...],
-               composite: bool = False) -> LegendBox:
+def _glyph_box(
+    pno: int,
+    rect,
+    paths: list[dict],
+    readings: tuple[str, ...],
+    composite: bool = False,
+) -> LegendBox:
     """A legend box whose label is glyph outlines. A stand-in label row (the
     glyphs' bbox, font size from their height) keeps the column logic's
     size and label bookkeeping working."""
@@ -3051,13 +3808,27 @@ def _glyph_box(pno: int, rect, paths: list[dict], readings: tuple[str, ...],
     gy1 = max(g["rect"][3] for g in paths)
     tall = max(g["rect"][3] - g["rect"][1] for g in paths)
     label = readings[0] if readings else ""
-    row = Row(pno, -1, label, (gx0, gy0, gx1, gy1), round(tall / 0.72, 1), False, False, "", True)
+    row = Row(
+        pno,
+        -1,
+        label,
+        (gx0, gy0, gx1, gy1),
+        round(tall / 0.72, 1),
+        False,
+        False,
+        "",
+        True,
+    )
     return LegendBox(pno, rect, label, [row], readings, composite)
 
 
 def _contains(outer, inner, tol: float = 1.0) -> bool:
-    return (outer[0] - tol <= inner[0] and outer[1] - tol <= inner[1]
-            and inner[2] <= outer[2] + tol and inner[3] <= outer[3] + tol)
+    return (
+        outer[0] - tol <= inner[0]
+        and outer[1] - tol <= inner[1]
+        and inner[2] <= outer[2] + tol
+        and inner[3] <= outer[3] + tol
+    )
 
 
 def _area(rect) -> float:
@@ -3066,7 +3837,10 @@ def _area(rect) -> float:
 
 def _centred_in(rect, r: Row) -> bool:
     """Row ``r`` is centred inside ``rect`` (a box label)."""
-    return rect[0] - 1 <= (r.x0 + r.x1) / 2 <= rect[2] + 1 and rect[1] - 1 <= r.cy <= rect[3] + 1
+    return (
+        rect[0] - 1 <= (r.x0 + r.x1) / 2 <= rect[2] + 1
+        and rect[1] - 1 <= r.cy <= rect[3] + 1
+    )
 
 
 # The Cambrian bar typed as an underscore laid over the C, a text piece of
@@ -3094,8 +3868,9 @@ def _box_label(text: str) -> str | None:
     return None
 
 
-def find_legend_columns(doc: pymupdf.Document, rows: list[Row],
-                        glyph_labels: bool = False) -> list[list[LegendBox]]:
+def find_legend_columns(
+    doc: pymupdf.Document, rows: list[Row], glyph_labels: bool = False
+) -> list[list[LegendBox]]:
     """Columns of code-labelled legend boxes, each sorted top to bottom.
 
     With ``glyph_labels``, a box with no text inside whose label is drawn
@@ -3109,7 +3884,9 @@ def find_legend_columns(doc: pymupdf.Document, rows: list[Row],
             continue
         boxes = []
         drawings = None
-        read: dict[tuple, tuple[str, ...]] = {}     # a box drawn as fill + outline: OCR once
+        read: dict[
+            tuple, tuple[str, ...]
+        ] = {}  # a box drawn as fill + outline: OCR once
         rects = _box_rects(page)
         for rect in rects:
             x0, y0, x1, y1 = rect
@@ -3121,8 +3898,11 @@ def find_legend_columns(doc: pymupdf.Document, rows: list[Row],
             # mapped within the formation. The box's own label is the one
             # outside its insets, in the largest type ('Pbv' is set small
             # beside the inset).
-            insets = [o for o in rects if o != rect and _contains(rect, o)
-                      and _area(o) < 0.8 * _area(rect)]
+            insets = [
+                o
+                for o in rects
+                if o != rect and _contains(rect, o) and _area(o) < 0.8 * _area(rect)
+            ]
             own = [r for r in inside if not any(_centred_in(o, r) for o in insets)]
             composite = bool(own) and len(own) < len(inside)
             if composite:
@@ -3135,7 +3915,11 @@ def find_legend_columns(doc: pymupdf.Document, rows: list[Row],
                 if drawings is None:
                     drawings = page.get_cdrawings()
                 paths = _label_paths(rect, drawings)
-                mine = [g for g in paths if not any(_contains(o, g["rect"], 0.5) for o in insets)]
+                mine = [
+                    g
+                    for g in paths
+                    if not any(_contains(o, g["rect"], 0.5) for o in insets)
+                ]
                 composite, paths = 0 < len(mine) < len(paths), mine
                 if not paths:
                     continue
@@ -3145,23 +3929,46 @@ def find_legend_columns(doc: pymupdf.Document, rows: list[Row],
                 if any(_box_label(t) for t in read[key]):
                     boxes.append(_glyph_box(pno, rect, paths, read[key], composite))
         # An inset is part of its composite box, not an entry of its own.
-        boxes = [b for b in boxes if not any(
-            c.composite and c is not b and _contains(c.rect, b.rect)
-            and _area(b.rect) < 0.8 * _area(c.rect) for c in boxes)]
+        boxes = [
+            b
+            for b in boxes
+            if not any(
+                c.composite
+                and c is not b
+                and _contains(c.rect, b.rect)
+                and _area(b.rect) < 0.8 * _area(c.rect)
+                for c in boxes
+            )
+        ]
         # A frame around other boxes (Elburn-SG draws one behind 'gp' and
         # 'c'), or a doubled outline around one label: keep the innermost.
         boxes.sort(key=lambda b: _area(b.rect))
-        boxes = [b for i, b in enumerate(boxes)
-                 if not any(_contains(b.rect, o.rect) for o in boxes[:i])]
+        boxes = [
+            b
+            for i, b in enumerate(boxes)
+            if not any(_contains(b.rect, o.rect) for o in boxes[:i])
+        ]
         # One box drawn as two fills (Bethalto-SG 'c': two halves with the
         # label on the seam) is one box.
         by_label: dict[tuple, LegendBox] = {}
         for b in boxes:
             key = tuple(id(r) for r in b.label_rows)
             o = by_label.get(key)
-            by_label[key] = b if o is None else LegendBox(
-                pno, (min(o.x0, b.x0), min(o.y0, b.y0), max(o.x1, b.x1), max(o.y1, b.y1)),
-                o.label, o.label_rows)
+            by_label[key] = (
+                b
+                if o is None
+                else LegendBox(
+                    pno,
+                    (
+                        min(o.x0, b.x0),
+                        min(o.y0, b.y0),
+                        max(o.x1, b.x1),
+                        max(o.y1, b.y1),
+                    ),
+                    o.label,
+                    o.label_rows,
+                )
+            )
         boxes = list(by_label.values())
         cols: list[list[LegendBox]] = []
         for b in sorted(boxes, key=lambda b: (b.x0, b.y0)):
@@ -3173,8 +3980,11 @@ def find_legend_columns(doc: pymupdf.Document, rows: list[Row],
                     break
             else:
                 cols.append([b])
-        columns += [sorted(c, key=lambda b: b.y0) for c in cols
-                    if len(c) >= MIN_BOXES and not _is_key_column(c)]
+        columns += [
+            sorted(c, key=lambda b: b.y0)
+            for c in cols
+            if len(c) >= MIN_BOXES and not _is_key_column(c)
+        ]
     return columns
 
 
@@ -3202,14 +4012,17 @@ def _run_in_name(rows: list[Row]) -> tuple[str, list[str]] | None:
             return None
         if p:
             bold.append(p)
-        rest = [t[len(p):]] + [x.text for x in rows[i + 1:]]
+        rest = [t[len(p) :]] + [x.text for x in rows[i + 1 :]]
         return _join_lines(bold).rstrip(" .:;,-–—"), rest
     return None
 
 
 _YEARS_RE = re.compile(r"\b(years|yrs)\b|\bB\.\s?P\.|\bBP\b|\bka\b|\bMa\b", re.I)
-_NOTE_RE = re.compile(r"^(cross[- ]sections?|in cross|shown|where|informal|only|mapped|"
-                      r"undifferentiated|includ)", re.I)
+_NOTE_RE = re.compile(
+    r"^(cross[- ]sections?|in cross|shown|where|informal|only|mapped|"
+    r"undifferentiated|includ)",
+    re.I,
+)
 # Column headers of a table legend, never a unit name.
 _HEADER_RE = re.compile(r"^(map\s+)?(unit|symbol|label)s?$", re.I)
 
@@ -3223,7 +4036,9 @@ def _legend_age_heading(r: Row) -> bool:
         return False
     # A prose line that mentions an age ("lite Climacograptus putillus
     # indicates an upper Ordovician age. The") is not a heading.
-    if not (t[0].isupper() or t[0].isdigit() or t[0] in "(~") or re.search(r"[a-z]\.\s", t):
+    if not (t[0].isupper() or t[0].isdigit() or t[0] in "(~") or re.search(
+        r"[a-z]\.\s", t
+    ):
         return False
     if t.startswith("(") and t.endswith(")") and _YEARS_RE.search(t):
         return True
@@ -3232,8 +4047,11 @@ def _legend_age_heading(r: Row) -> bool:
     # Kerning-split caps ("CRETACEOU S"): only for rows that are mostly capitals,
     # or a fossil list ("... Climacograptus ...") would match inside a word.
     letters = re.sub(r"[^A-Za-z]", "", t)
-    return bool(letters) and sum(ch.isupper() for ch in letters) >= 0.7 * len(letters) \
+    return (
+        bool(letters)
+        and sum(ch.isupper() for ch in letters) >= 0.7 * len(letters)
         and bool(_AGE_COMPACT_RE.search(letters))
+    )
 
 
 # An all-caps run-in name, then the age in brackets and/or a dash, then the
@@ -3248,9 +4066,11 @@ def _legend_age_heading(r: Row) -> bool:
 _CAPS_HEAD_RE = re.compile(
     r"^(?P<name>(?:Mc ?)?[A-Z][A-Z0-9'’.&/-]*(?:,?\s+(?:&\s+)?(?:Mc ?)?[A-Z][A-Z0-9'’.&/-]*)*"
     r"(?:,\s+[Uu]ndiff\w*|,\s+[Uu]ndivided)?)(?![A-Za-z0-9])"
-    r"(?:\s*\((?P<age>(?:[^()]|\([^()]*\)){3,80})\))?"   # "(Holocene and Pleistocene(?))"
+    r"(?:\s*\((?P<age>(?:[^()]|\([^()]*\)){3,80})\))?"  # "(Holocene and Pleistocene(?))"
     r"\s*(?P<sep>[-–—⎯]+|:)?\s*"
-    r"(?P<rest>\S.*)$", re.S)
+    r"(?P<rest>\S.*)$",
+    re.S,
+)
 
 
 def _caps_head(text: str) -> tuple[str, str | None, str] | None:
@@ -3284,9 +4104,13 @@ _STAGE_RE = re.compile(
     r"BLACKRIVERI?AN|ROCKLANDIAN|KIRKFIELDIAN|SHERMANIAN|EDENIAN|MAYSVILLIAN|RICHMONDIAN|"
     r"WHITEROCKIAN|IBEXIAN|TURINIAN|CHATFIELDIAN|"
     r"TREMADOC(?:IAN)?|ARENIG(?:IAN)?|LLANVIRN(?:IAN)?|LLANDEILO(?:AN)?|CARADOC(?:IAN)?|"
-    r"ASHGILL(?:IAN)?|DOLGELLI(?:AN)?|MAENTWROG(?:IAN)?|FFESTINIOG(?:IAN)?)\b", re.I)
+    r"ASHGILL(?:IAN)?|DOLGELLI(?:AN)?|MAENTWROG(?:IAN)?|FFESTINIOG(?:IAN)?)\b",
+    re.I,
+)
 _AGE_FILLER_RE = re.compile(
-    r"\b(UPPER|LOWER|MIDDLE|LATE|EARLY|AND|TO|OR|SERIES|SYSTEM|STAGE)\b|\b[ULM]\.|[-–—?,/()\s]", re.I)
+    r"\b(UPPER|LOWER|MIDDLE|LATE|EARLY|AND|TO|OR|SERIES|SYSTEM|STAGE)\b|\b[ULM]\.|[-–—?,/()\s]",
+    re.I,
+)
 
 
 def _heading_name(name: str) -> bool:
@@ -3316,16 +4140,19 @@ def _legend_name(lines: list[Row]) -> str:
     """Name lines above a box, in order. A lowercase note line ("cross
     sections only") is put in brackets unless it has them already."""
     parts: list[str] = []
-    note = False                      # inside a bracketed note
+    note = False  # inside a bracketed note
     ordered = _reading_order(lines)
     for r in ordered:
         t = _clean(r.text)
         # A note is set apart from the name (bold name, plain note) or says
         # where the unit is shown; "Near-surface / Pennsylvanian / bedrock"
         # is one name.
-        if parts and t[:1].islower() and (
-                note or _NOTE_RE.match(t) or (ordered[0].all_bold and not r.all_bold)):
-            if note:                  # the note wraps: "(cross sections" + "only)"
+        if (
+            parts
+            and t[:1].islower()
+            and (note or _NOTE_RE.match(t) or (ordered[0].all_bold and not r.all_bold))
+        ):
+            if note:  # the note wraps: "(cross sections" + "only)"
                 parts[-1] = parts[-1][:-1] + " " + t + ")"
                 continue
             t, note = f"({t})", True
@@ -3338,7 +4165,9 @@ def _legend_name(lines: list[Row]) -> str:
 def _wordy(r: Row) -> bool:
     """Real text, not map-face OCR noise ("£2", "| AAT", "ea A!")."""
     return len(re.findall(r"[A-Za-z]{3,}", r.text)) >= 2 or (
-        len(r.text.split()) == 1 and bool(re.fullmatch(r"[A-Za-z]{4,}[.,;:]?", r.text.strip())))
+        len(r.text.split()) == 1
+        and bool(re.fullmatch(r"[A-Za-z]{4,}[.,;:]?", r.text.strip()))
+    )
 
 
 def _same_line(a: Row, b: Row) -> bool:
@@ -3361,8 +4190,13 @@ def _reading_order(rows: list[Row]) -> list[Row]:
     return out
 
 
-def _legend_side_x0(col: list[LegendBox], starts: list[float], side_rows: list[Row],
-                    size: float, left: bool) -> float | None:
+def _legend_side_x0(
+    col: list[LegendBox],
+    starts: list[float],
+    side_rows: list[Row],
+    size: float,
+    left: bool,
+) -> float | None:
     """Left edge of the text column on one side of the boxes.
 
     For each box, the row nearest the box at the start of its entry votes
@@ -3374,7 +4208,11 @@ def _legend_side_x0(col: list[LegendBox], starts: list[float], side_rows: list[R
     reach = max(3 * bw, 60.0)
     votes: list[float] = []
     for top in starts:
-        near = [r for r in side_rows if top - 0.5 * size <= r.cy <= top + 3 * size and _wordy(r)]
+        near = [
+            r
+            for r in side_rows
+            if top - 0.5 * size <= r.cy <= top + 3 * size and _wordy(r)
+        ]
         if left:
             near = [r for r in near if r.x1 <= cx0 + 1 and cx0 - r.x1 <= reach]
             pick = max(near, key=lambda r: r.x1, default=None)
@@ -3391,8 +4229,9 @@ def _legend_side_x0(col: list[LegendBox], starts: list[float], side_rows: list[R
     return best if support >= max(2, 0.4 * len(col)) else None
 
 
-def _column_units(col: list[LegendBox], rows: list[Row],
-                  others: list[list[LegendBox]] = ()) -> list[dict]:
+def _column_units(
+    col: list[LegendBox], rows: list[Row], others: list[list[LegendBox]] = ()
+) -> list[dict]:
     """One dict per box: code, name, description, age, page and bbox.
 
     ``others``: the page's other box columns. Text set between another
@@ -3410,12 +4249,17 @@ def _column_units(col: list[LegendBox], rows: list[Row],
     name_rows: dict[int, list[Row]] = {}
     floor = -1.0
     for i, b in enumerate(col):
-        cands = [r for r in page_rows
-                 if r.y1 <= b.y0 + 0.5 and r.y0 >= floor
-                 and r.x0 >= b.x0 - 2.5 * bw and r.x1 <= b.x1 + 2.5 * bw
-                 and abs((r.x0 + r.x1) / 2 - b.cx) <= 0.35 * max(r.x1 - r.x0, b.width)
-                 and not _HEADER_RE.match(r.text.strip())
-                 and not _SEPARATOR_RE.match(r.text.strip())]
+        cands = [
+            r
+            for r in page_rows
+            if r.y1 <= b.y0 + 0.5
+            and r.y0 >= floor
+            and r.x0 >= b.x0 - 2.5 * bw
+            and r.x1 <= b.x1 + 2.5 * bw
+            and abs((r.x0 + r.x1) / 2 - b.cx) <= 0.35 * max(r.x1 - r.x0, b.width)
+            and not _HEADER_RE.match(r.text.strip())
+            and not _SEPARATOR_RE.match(r.text.strip())
+        ]
         stack, edge = [], b.y0
         for r in sorted(cands, key=lambda r: -r.y1):
             if edge - r.y1 > 1.3 * max(size, r.size) or len(stack) == 6:
@@ -3436,42 +4280,88 @@ def _column_units(col: list[LegendBox], rows: list[Row],
     # entry. Other prose crossing it is the description itself on sheets
     # that set it below the box and name (Maple Park-SG), when most boxes
     # have such a paragraph just below; otherwise it ends the entry too.
-    crossing = [r for r in page_rows if id(r) not in named
-                and r.x0 < cx1 - 1 and r.x1 > cx0 + 1
-                and (r.x0 < cx0 - 0.5 * bw or r.x1 > cx1 + 0.5 * bw or _is_heading(r)
-                     or _legend_age_heading(r) or _SEPARATOR_RE.match(r.text.strip()))]
+    crossing = [
+        r
+        for r in page_rows
+        if id(r) not in named
+        and r.x0 < cx1 - 1
+        and r.x1 > cx0 + 1
+        and (
+            r.x0 < cx0 - 0.5 * bw
+            or r.x1 > cx1 + 0.5 * bw
+            or _is_heading(r)
+            or _legend_age_heading(r)
+            or _SEPARATOR_RE.match(r.text.strip())
+        )
+    ]
     # A short row on a box's own line that crosses the column is that box's
     # name, set right of the box in a paragraph whose bbox starts left of it
     # (Maple Park-SG: "\t[gp]  **Grayslake Peat**").
     inline_name: dict[int, list[Row]] = {}
     for i, b in enumerate(col):
-        hits = [r for r in crossing if b.y0 - 0.2 * size <= r.cy <= b.y1 + 0.2 * size
-                and len(r.text.split()) <= 12 and not _legend_age_heading(r) and _wordy(r)]
+        hits = [
+            r
+            for r in crossing
+            if b.y0 - 0.2 * size <= r.cy <= b.y1 + 0.2 * size
+            and len(r.text.split()) <= 12
+            and not _legend_age_heading(r)
+            and _wordy(r)
+        ]
         if hits:
             inline_name[i] = hits
     inline_ids = {id(r) for hs in inline_name.values() for r in hs}
     crossing = [r for r in crossing if id(r) not in inline_ids]
-    prose = [r for r in crossing if _wordy(r) and not _is_heading(r) and not _legend_age_heading(r)
-             and not _SEPARATOR_RE.match(r.text.strip())]
-    below_votes = sum(1 for b in col if any(
-        0 <= r.y0 - b.y1 <= 2.5 * max(size, r.size) for r in prose))
+    prose = [
+        r
+        for r in crossing
+        if _wordy(r)
+        and not _is_heading(r)
+        and not _legend_age_heading(r)
+        and not _SEPARATOR_RE.match(r.text.strip())
+    ]
+    below_votes = sum(
+        1
+        for b in col
+        if any(0 <= r.y0 - b.y1 <= 2.5 * max(size, r.size) for r in prose)
+    )
     below_mode = below_votes >= max(2, 0.5 * len(col))
     cuts = [r for r in crossing if not (below_mode and r in prose)]
     below = [r for r in crossing if below_mode and r in prose]
-    side = [r for r in page_rows if id(r) not in named and r not in crossing
-            and id(r) not in inline_ids and (r.x1 <= cx0 + 1 or r.x0 >= cx1 - 1)]
-    left_cols = [o for o in others if o and o[0].page == pno and max(b.x1 for b in o) <= cx0]
+    side = [
+        r
+        for r in page_rows
+        if id(r) not in named
+        and r not in crossing
+        and id(r) not in inline_ids
+        and (r.x1 <= cx0 + 1 or r.x0 >= cx1 - 1)
+    ]
+    left_cols = [
+        o for o in others if o and o[0].page == pno and max(b.x1 for b in o) <= cx0
+    ]
     if left_cols:
+
         def theirs(r: Row) -> bool:
             return r.x1 <= cx0 + 1 and any(
                 max(b.x1 for b in o) <= r.x0 + size
-                and min(b.y0 for b in o) - 3 * size <= r.cy <= max(b.y1 for b in o) + 30 * size
-                for o in left_cols)
+                and min(b.y0 for b in o) - 3 * size
+                <= r.cy
+                <= max(b.y1 for b in o) + 30 * size
+                for o in left_cols
+            )
+
         side = [r for r in side if not theirs(r)]
     lx0 = _legend_side_x0(col, starts, side, size, left=True)
     rx0 = _legend_side_x0(col, starts, side, size, left=False)
-    log.debug("box column p%d x=%.0f-%.0f (%d boxes): text columns left=%s right=%s below=%s",
-              pno + 1, cx0, cx1, len(col), lx0 and round(lx0), rx0 and round(rx0), below_mode)
+    log.debug(
+        "box column p%d x=%.0f-%.0f (%d boxes): text columns left=%s right=%s below=%s",
+        pno + 1,
+        cx0,
+        cx1,
+        len(col),
+        lx0 and round(lx0),
+        rx0 and round(rx0),
+        below_mode,
+    )
 
     def indent(r: Row) -> float:
         return r.x0 - rx0 if rx0 is not None else 0.0
@@ -3481,37 +4371,59 @@ def _column_units(col: list[LegendBox], rows: list[Row],
     # few: in a hanging-indent column most lines are, the heads are the
     # outdented ones, and a box centred on its head would take the line
     # above it, the previous entry's last.
-    span = [r for r in side if r.x0 >= cx1 - 1 and _wordy(r)
-            and col[0].y0 - 2 * size <= r.cy <= col[-1].y1 + 30 * size]
+    span = [
+        r
+        for r in side
+        if r.x0 >= cx1 - 1
+        and _wordy(r)
+        and col[0].y0 - 2 * size <= r.cy <= col[-1].y1 + 30 * size
+    ]
     flush = sum(1 for r in span if abs(indent(r)) <= 1.5 * max(size, r.size))
-    indented = sum(1 for r in span if 1.5 * max(size, r.size) < indent(r) <= 3 * max(size, r.size))
+    indented = sum(
+        1 for r in span if 1.5 * max(size, r.size) < indent(r) <= 3 * max(size, r.size)
+    )
     paragraph_indents = rx0 is not None and indented <= 0.25 * flush
     # A hanging-indent column (UGS M-180 Dutch John: "NAME (AGE) - text" at
     # the column's edge, its other lines 36 pt in). The indented lines are
     # read, but each belongs to the flush head above it, never to the box it
     # happens to sit beside: a box centred on its head would take the
     # previous entry's last line.
-    hung_n = sum(1 for r in span if 1.5 * max(size, r.size) < indent(r) <= 6 * max(size, r.size))
+    hung_n = sum(
+        1 for r in span if 1.5 * max(size, r.size) < indent(r) <= 6 * max(size, r.size)
+    )
     hanging = rx0 is not None and flush > 0 and hung_n > 0.25 * flush
 
     def _hung(r: Row) -> bool:
         d, s = indent(r), max(size, r.size)
-        return (hanging and 1.5 * s < d <= 6 * s and bool(re.search(r"[a-z]{3}", r.text))
-                and not DMU_HEADING_RE.match(r.text.strip()))
+        return (
+            hanging
+            and 1.5 * s < d <= 6 * s
+            and bool(re.search(r"[a-z]{3}", r.text))
+            and not DMU_HEADING_RE.match(r.text.strip())
+        )
 
     def in_col(r: Row, x0: float | None, left: bool) -> bool:
         if x0 is None:
             return False
         d, s = r.x0 - x0, max(size, r.size)
-        indented = (not left and paragraph_indents and 0 < d <= 3 * s
-                    and re.search(r"[a-z]{3}", r.text) and not DMU_HEADING_RE.match(r.text.strip()))
+        indented = (
+            not left
+            and paragraph_indents
+            and 0 < d <= 3 * s
+            and re.search(r"[a-z]{3}", r.text)
+            and not DMU_HEADING_RE.match(r.text.strip())
+        )
         if abs(d) > 1.5 * s and not indented and not (not left and _hung(r)):
             return False
         return r.x1 <= cx0 + 1 if left else r.x0 >= cx1 - 1
 
     def owner(r: Row) -> int | None:
         key = r.cy + 0.5 * max(size, r.size)
-        i = max((k for k, top in enumerate(starts) if top <= key), default=None, key=lambda k: starts[k])
+        i = max(
+            (k for k, top in enumerate(starts) if top <= key),
+            default=None,
+            key=lambda k: starts[k],
+        )
         if i is None:
             return None
         if not any(starts[i] < c.cy < r.cy for c in cuts):
@@ -3519,19 +4431,33 @@ def _column_units(col: list[LegendBox], rows: list[Row],
         # Past a heading (or a table header) that ends entry i: lines set
         # between it and the next entry's start open that entry.
         nxt = i + 1
-        if nxt < len(starts) and r.cy < starts[nxt] + 0.5 * size \
-                and not any(r.cy < c.cy < starts[nxt] for c in cuts):
+        if (
+            nxt < len(starts)
+            and r.cy < starts[nxt] + 0.5 * size
+            and not any(r.cy < c.cy < starts[nxt] for c in cuts)
+        ):
             return nxt
         return None
 
     assigned: dict[int, dict[str, list[Row]]] = defaultdict(
-        lambda: {"left": [], "right": [], "below": []})
-    heads = sorted((r for r in side if rx0 is not None and r.x0 >= cx1 - 1
-                    and abs(indent(r)) <= 1.5 * max(size, r.size)), key=lambda r: r.y0)
+        lambda: {"left": [], "right": [], "below": []}
+    )
+    heads = sorted(
+        (
+            r
+            for r in side
+            if rx0 is not None
+            and r.x0 >= cx1 - 1
+            and abs(indent(r)) <= 1.5 * max(size, r.size)
+        ),
+        key=lambda r: r.y0,
+    )
 
     def head_owner(r: Row) -> int | None:
         """Owner of a hung line: that of the nearest flush head above it."""
-        above = [h for h in heads if h.y0 < r.y0 and r.y0 - h.y0 <= 40 * max(size, r.size)]
+        above = [
+            h for h in heads if h.y0 < r.y0 and r.y0 - h.y0 <= 40 * max(size, r.size)
+        ]
         return owner(max(above, key=lambda h: h.y0)) if above else None
 
     for r in side:
@@ -3562,17 +4488,26 @@ def _column_units(col: list[LegendBox], rows: list[Row],
         # A piece set inside another row's span on its line is a glyph that
         # row leaves a gap for (an 'IP' age symbol, a dash): appended after
         # the row, it would land mid-sentence.
-        inner = {id(o) for o in side for t in side if t is not o and t.x0 < o.x0 and o.x1 <= t.x1
-                 and _same_line(o, t)}
+        inner = {
+            id(o)
+            for o in side
+            for t in side
+            if t is not o and t.x0 < o.x0 and o.x1 <= t.x1 and _same_line(o, t)
+        }
         for parts in assigned.values():
             for r in list(parts[which]):
                 # Pieces may abut ("TERRACE GRAVEL" + "—Unconsolidated ...",
                 # OGS), or overlap a little where a glyph sits in a gap of the
                 # next piece ("unit 2 IP" + "( cv ): consists ...").
                 for o in side:
-                    if id(o) not in taken and id(o) not in inner \
-                            and max(r.x0, r.x1 - 2 * size) < o.x0 <= x1 and o.x1 > r.x1 \
-                            and o.x1 <= x1 + 2 * size and _same_line(o, r):
+                    if (
+                        id(o) not in taken
+                        and id(o) not in inner
+                        and max(r.x0, r.x1 - 2 * size) < o.x0 <= x1
+                        and o.x1 > r.x1
+                        and o.x1 <= x1 + 2 * size
+                        and _same_line(o, r)
+                    ):
                         parts[which].append(o)
                         taken.add(id(o))
 
@@ -3595,8 +4530,13 @@ def _column_units(col: list[LegendBox], rows: list[Row],
             for r in _reading_order(parts[which]):
                 if kept and r.y0 - max(k.y1 for k in kept) > 3 * max(size, r.size):
                     break
-                if kept and which == "right" and rx0 is not None and not _same_line(r, kept[0]) \
-                        and other_entry(r):
+                if (
+                    kept
+                    and which == "right"
+                    and rx0 is not None
+                    and not _same_line(r, kept[0])
+                    and other_entry(r)
+                ):
                     break
                 kept.append(r)
             parts[which] = kept
@@ -3631,26 +4571,33 @@ def _column_units(col: list[LegendBox], rows: list[Row],
         elif right_rows:
             first = _join_lines(right_lines)
             # "Grayslake Peat (gp) ..."; OCR reads the brackets as "[gpl".
-            m = re.match(rf"^(?P<name>[A-Z][^()\[\]]{{2,120}}?)\s*[(\[]\s*{re.escape(b.label)}"
-                         rf"\s*[)\]l|1I](?P<rest>.*)$", first, re.S)
+            m = re.match(
+                rf"^(?P<name>[A-Z][^()\[\]]{{2,120}}?)\s*[(\[]\s*{re.escape(b.label)}"
+                rf"\s*[)\]l|1I](?P<rest>.*)$",
+                first,
+                re.S,
+            )
             run_in = _run_in_name(right_rows)
             caps = _caps_head(first)
-            if m:                                   # "Grayslake Peat (gp) Intertongues ..."
+            if m:  # "Grayslake Peat (gp) Intertongues ..."
                 name, right_lines = m["name"], [m["rest"]]
             elif run_in and len(run_in[0].split()) <= 15:
                 name, right_lines = run_in
-            elif caps:                              # "ALLUVIUM (Holocene)–Clay, silt, ..."
+            elif caps:  # "ALLUVIUM (Holocene)–Clay, silt, ..."
                 name, head_age, rest = caps
                 right_lines, head_name = [rest], True
             elif not left_rows and len(first.split()) <= 12 and not first.endswith("."):
-                name, right_lines = first, []       # name only; any text is below
+                name, right_lines = first, []  # name only; any text is below
         left_text = _join_lines(r.text for r in left_rows)
         right_text = _join_lines(right_lines + [r.text for r in below_rows])
         if name and not stacked:
             # "Alluvium - Unconsolidated ..." / "Spearfish Formation - TRPs - Red ..."
             right_text = re.sub(r"^\s*[-–—⎯:]+\s*", "", right_text)
             right_text = re.sub(rf"^{re.escape(b.label)}\s*[-–—⎯:]+\s*", "", right_text)
-        desc = _clean("; ".join(t for t in (left_text.rstrip(" ;"), right_text) if t)) or None
+        desc = (
+            _clean("; ".join(t for t in (left_text.rstrip(" ;"), right_text) if t))
+            or None
+        )
         if not _descriptive(desc):
             # A name-only explanation whose "text" is just names: the unit
             # has a name here and its description elsewhere (if anywhere).
@@ -3658,31 +4605,47 @@ def _column_units(col: list[LegendBox], rows: list[Row],
                 name = desc
             desc = None
         if name and len(name) <= 8 and _box_label(name) and not head_name:
-            name = None                     # another box's code, not a name
+            name = None  # another box's code, not a name
         if name and (_YEARS_RE.search(name) or _heading_name(name)):
             # A heading fragment ("HUDSON 14,600 yrs BP"), or the age beside
             # a correlation-chart box ("PLEISTOCENE", "LEONARDIAN"), which
             # would otherwise lend its "name" to the described copy.
             name = None
-        mine = left_rows + right_rows + below_rows + name_rows[i] + inline_name.get(i, [])
+        mine = (
+            left_rows + right_rows + below_rows + name_rows[i] + inline_name.get(i, [])
+        )
         xs = [b.x0, b.x1] + [v for r in mine for v in (r.x0, r.x1)]
         ys = [b.y0, b.y1] + [v for r in mine for v in (r.y0, r.y1)]
         age = head_age or next((t for y, t in reversed(ages) if y < starts[i]), None)
-        out.append({
-            "label": b.label, "readings": b.readings,
-            "name": _clean(name) if name else None, "description": desc,
-            "age_text": age, "page": pno + 1,
-            "bbox": [round(min(xs), 1), round(min(ys), 1), round(max(xs), 1), round(max(ys), 1)],
-        })
+        out.append(
+            {
+                "label": b.label,
+                "readings": b.readings,
+                "name": _clean(name) if name else None,
+                "description": desc,
+                "age_text": age,
+                "page": pno + 1,
+                "bbox": [
+                    round(min(xs), 1),
+                    round(min(ys), 1),
+                    round(max(xs), 1),
+                    round(max(ys), 1),
+                ],
+            }
+        )
     return out
 
 
 OCR_REGION_DPI = 300
-OCR_REGION_SIDE = 420.0     # points read on each side of the box column
+OCR_REGION_SIDE = 420.0  # points read on each side of the box column
 
 
-def _ocr_legend_rows(doc: pymupdf.Document, col: list[LegendBox], rows: list[Row],
-                     glyph_map: dict[str, str]) -> list[Row]:
+def _ocr_legend_rows(
+    doc: pymupdf.Document,
+    col: list[LegendBox],
+    rows: list[Row],
+    glyph_map: dict[str, str],
+) -> list[Row]:
     """OCR the region around a box column whose text isn't in the text layer.
 
     Some sheets keep the box labels as text but set the legend prose as an
@@ -3696,40 +4659,75 @@ def _ocr_legend_rows(doc: pymupdf.Document, col: list[LegendBox], rows: list[Row
     except Exception:  # pymupdf raises when Tesseract isn't installed
         tessdata = None
     if not tessdata:
-        log.warning("legend text on page %d is not in the text layer and Tesseract "
-                    "is not installed; skipping region OCR", col[0].page + 1)
+        log.warning(
+            "legend text on page %d is not in the text layer and Tesseract "
+            "is not installed; skipping region OCR",
+            col[0].page + 1,
+        )
         return []
     page = doc[col[0].page]
     cx0, cx1 = min(b.x0 for b in col), max(b.x1 for b in col)
-    clip = pymupdf.Rect(cx0 - OCR_REGION_SIDE, col[0].y0 - 80,
-                        cx1 + OCR_REGION_SIDE, col[-1].y1 + 300) & page.rect
+    clip = (
+        pymupdf.Rect(
+            cx0 - OCR_REGION_SIDE,
+            col[0].y0 - 80,
+            cx1 + OCR_REGION_SIDE,
+            col[-1].y1 + 300,
+        )
+        & page.rect
+    )
     pix = page.get_pixmap(dpi=OCR_REGION_DPI, clip=clip)
-    with pymupdf.open("pdf", pix.pdfocr_tobytes(language="eng", tessdata=tessdata)) as ocr:
+    with pymupdf.open(
+        "pdf", pix.pdfocr_tobytes(language="eng", tessdata=tessdata)
+    ) as ocr:
         scale = clip.width / ocr[0].rect.width
         ocr_rows = read_rows(ocr, glyph_map)
     known = [r for r in rows if r.page == col[0].page]
     out = []
     for r in ocr_rows:
-        bbox = (clip.x0 + r.x0 * scale, clip.y0 + r.y0 * scale,
-                clip.x0 + r.x1 * scale, clip.y0 + r.y1 * scale)
+        bbox = (
+            clip.x0 + r.x0 * scale,
+            clip.y0 + r.y0 * scale,
+            clip.x0 + r.x1 * scale,
+            clip.y0 + r.y1 * scale,
+        )
         cx, cy = (bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2
         if any(b.x0 <= cx <= b.x1 and b.y0 <= cy <= b.y1 for b in col):
             continue
         area = max((bbox[2] - bbox[0]) * (bbox[3] - bbox[1]), 1e-6)
-        if any(max(0, min(bbox[2], k.x1) - max(bbox[0], k.x0))
-               * max(0, min(bbox[3], k.y1) - max(bbox[1], k.y0)) > 0.5 * area for k in known):
+        if any(
+            max(0, min(bbox[2], k.x1) - max(bbox[0], k.x0))
+            * max(0, min(bbox[3], k.y1) - max(bbox[1], k.y0))
+            > 0.5 * area
+            for k in known
+        ):
             continue
-        out.append(Row(col[0].page, 100_000 + r.block, r.text, bbox, r.size * scale,
-                       r.bold, r.all_bold, r.bold_prefix, r.label))
+        out.append(
+            Row(
+                col[0].page,
+                100_000 + r.block,
+                r.text,
+                bbox,
+                r.size * scale,
+                r.bold,
+                r.all_bold,
+                r.bold_prefix,
+                r.label,
+            )
+        )
     log.info("region OCR of the legend on page %d: %d rows", col[0].page + 1, len(out))
     return out
 
 
-def extract_box_legend(doc: pymupdf.Document, rows: list[Row],
-                       codes: CodeSet | None = None, *,
-                       source: str = "pdf_text", allow_ocr: bool = True,
-                       glyph_map: dict[str, str] | None = None,
-                       ) -> tuple[list[UnitRow], list[LegendBox]]:
+def extract_box_legend(
+    doc: pymupdf.Document,
+    rows: list[Row],
+    codes: CodeSet | None = None,
+    *,
+    source: str = "pdf_text",
+    allow_ocr: bool = True,
+    glyph_map: dict[str, str] | None = None,
+) -> tuple[list[UnitRow], list[LegendBox]]:
     """Units read from legend-box columns, one row per distinct code.
 
     In archetype C the box labels are the code list; in archetype B labels
@@ -3738,56 +4736,103 @@ def extract_box_legend(doc: pymupdf.Document, rows: list[Row],
     """
     # Glyph-outline labels are read by OCR, and only against a code list:
     # an OCR'd label is never a code of its own (archetype C).
-    columns = find_legend_columns(doc, rows, glyph_labels=allow_ocr and codes is not None)
+    columns = find_legend_columns(
+        doc, rows, glyph_labels=allow_ocr and codes is not None
+    )
     boxes = [b for c in columns for b in c]
     out: list[UnitRow] = []
     for col in columns:
         units = _column_units(col, rows, [c for c in columns if c is not col])
         col_source = source
         # Only the box labels are text (Elburn-SG): OCR the legend region.
-        if allow_ocr and source == "pdf_text" and not any(u["description"] or u["name"] for u in units):
-            ocr_rows = _ocr_legend_rows(doc, col, rows, {**GEOAGE_GLYPHS, **(glyph_map or {})})
+        if (
+            allow_ocr
+            and source == "pdf_text"
+            and not any(u["description"] or u["name"] for u in units)
+        ):
+            ocr_rows = _ocr_legend_rows(
+                doc, col, rows, {**GEOAGE_GLYPHS, **(glyph_map or {})}
+            )
             if ocr_rows:
-                units = _column_units(col, rows + ocr_rows, [c for c in columns if c is not col])
+                units = _column_units(
+                    col, rows + ocr_rows, [c for c in columns if c is not col]
+                )
                 col_source = "pdf_ocr"
         for u in units:
             if not (u["name"] or u["description"]):
                 continue
-            hits: list[tuple[str, str, float, bool]] = []      # (code, how, conf, verified)
+            hits: list[tuple[str, str, float, bool]] = []  # (code, how, conf, verified)
             if codes is not None and u["description"]:
-                for n, code, text, mconf in _numbered_units(normalize_code(u["label"]),
-                                                            u["description"], codes):
+                for n, code, text, mconf in _numbered_units(
+                    normalize_code(u["label"]), u["description"], codes
+                ):
                     conf = 0.95 * mconf * NUMBERED_UNIT_FACTOR
                     if col_source != source:
                         conf *= 0.85
-                    out.append(UnitRow(f"{u['label']}{n}", code,
-                                       f"{u['name']}, Unit {n}" if u["name"] else f"Unit {n}",
-                                       u["age_text"], text, u["page"], u["bbox"], round(conf, 2),
-                                       "box/numbered_unit", True, col_source))
+                    out.append(
+                        UnitRow(
+                            f"{u['label']}{n}",
+                            code,
+                            f"{u['name']}, Unit {n}" if u["name"] else f"Unit {n}",
+                            u["age_text"],
+                            text,
+                            u["page"],
+                            u["bbox"],
+                            round(conf, 2),
+                            "box/numbered_unit",
+                            True,
+                            col_source,
+                        )
+                    )
             if codes is None:
-                conf = 0.85 if (u["name"] and u["description"]) else 0.8 if u["description"] else 0.75
-                hits = [(normalize_code(p), "box", conf, False)
-                        for p in u["label"].split(",") if normalize_code(p)]
+                conf = (
+                    0.85
+                    if (u["name"] and u["description"])
+                    else 0.8
+                    if u["description"]
+                    else 0.75
+                )
+                hits = [
+                    (normalize_code(p), "box", conf, False)
+                    for p in u["label"].split(",")
+                    if normalize_code(p)
+                ]
             else:
                 if u["readings"]:
                     resolved, method, mconf = resolve_reading(codes, u["readings"])
                     mconf *= GLYPH_OCR_FACTOR
                 else:
-                    resolved, method, mconf = codes.resolve(normalize_code(u["label"]), u["name"])
+                    resolved, method, mconf = codes.resolve(
+                        normalize_code(u["label"]), u["name"]
+                    )
                 if resolved:
                     hits = [(resolved, f"box/{method}", 0.95 * mconf, True)]
                 elif not u["readings"]:
                     # "Qat2-7", "Qlay,Qlao", "QlgpQlgbp": one box, several units.
-                    hits = [(c, f"box/{m}", 0.95 * mc, True)
-                            for c, m, mc in codes.expand(u["label"])]
+                    hits = [
+                        (c, f"box/{m}", 0.95 * mc, True)
+                        for c, m, mc in codes.expand(u["label"])
+                    ]
                 if not hits and (byname := codes.by_name(u["name"], set())):
                     hits = [(byname, "box/name", 0.95 * 0.75, True)]
             for norm, how, conf, verified in hits:
-                if col_source != source:            # region OCR
+                if col_source != source:  # region OCR
                     conf *= 0.85
-                out.append(UnitRow(u["label"], norm, u["name"], u["age_text"],
-                                   u["description"] or "", u["page"], u["bbox"],
-                                   round(conf, 2), how, verified, col_source))
+                out.append(
+                    UnitRow(
+                        u["label"],
+                        norm,
+                        u["name"],
+                        u["age_text"],
+                        u["description"] or "",
+                        u["page"],
+                        u["bbox"],
+                        round(conf, 2),
+                        how,
+                        verified,
+                        col_source,
+                    )
+                )
     return _merge_duplicates(out), boxes
 
 
@@ -3804,7 +4849,7 @@ def _same_text(a: str | None, b: str | None, n: int = 8) -> bool:
     if not wa or not wb:
         return False
     ka, kb = " ".join(wa[:n]), " ".join(wb[:n])
-    return ka in " ".join(wb[:2 * n]) or kb in " ".join(wa[:2 * n])
+    return ka in " ".join(wb[: 2 * n]) or kb in " ".join(wa[: 2 * n])
 
 
 def _contradicted(box_rows: list[UnitRow], text_rows: list[UnitRow]) -> bool:
@@ -3818,19 +4863,25 @@ def _contradicted(box_rows: list[UnitRow], text_rows: list[UnitRow]) -> bool:
         mine = box.get(t.unit_code_norm)
         if mine is not None and _same_text(mine.description, t.description):
             continue
-        if any(_same_text(b.description, t.description) for c, b in box.items()
-               if c != t.unit_code_norm):
+        if any(
+            _same_text(b.description, t.description)
+            for c, b in box.items()
+            if c != t.unit_code_norm
+        ):
             return True
     return False
 
 
 # Heads naming a part of the unit above them, not a unit of their own.
-_PART_OF_UNIT_RE = re.compile(r"\b(MEMBERS?|BEDS?|TONGUES?|LENTILS?|FACIES|PARTS?|ZONES?)\b", re.I)
+_PART_OF_UNIT_RE = re.compile(
+    r"\b(MEMBERS?|BEDS?|TONGUES?|LENTILS?|FACIES|PARTS?|ZONES?)\b", re.I
+)
 # A run-in all-caps head inside a description: "... 215 meters. STILLWATER
 # FORMATION—Predominantly ...", "SENORA FORMATION (Pennsylvanian) - Complex".
 _INNER_CAPS_HEAD_RE = re.compile(
     r"(?:^|[.;]\s+)[A-Z][A-Z'’.&-]+(?:,?\s+&?\s*[A-Z][A-Z'’.&-]+)*,?"
-    r"(?:\s+[Uu]ndiff\w*)?\s*(?:\([^()]{1,60}\))?\s*(?:[—–⎯]|\s-\s)")
+    r"(?:\s+[Uu]ndiff\w*)?\s*(?:\([^()]{1,60}\))?\s*(?:[—–⎯]|\s-\s)"
+)
 
 
 def _runs_on(box_rows: list[UnitRow], text_rows: list[UnitRow]) -> bool:
@@ -3841,8 +4892,13 @@ def _runs_on(box_rows: list[UnitRow], text_rows: list[UnitRow]) -> bool:
     box = {r.unit_code_norm: r.description for r in box_rows if r.description}
     for t in text_rows:
         b = box.get(t.unit_code_norm)
-        if b and t.description and _same_text(b, t.description) and \
-                len(_INNER_CAPS_HEAD_RE.findall(t.description)) > len(_INNER_CAPS_HEAD_RE.findall(b)):
+        if (
+            b
+            and t.description
+            and _same_text(b, t.description)
+            and len(_INNER_CAPS_HEAD_RE.findall(t.description))
+            > len(_INNER_CAPS_HEAD_RE.findall(b))
+        ):
             return True
     return False
 
@@ -3850,19 +4906,26 @@ def _runs_on(box_rows: list[UnitRow], text_rows: list[UnitRow]) -> bool:
 def _not_box_text(box_rows: list[UnitRow], text_rows: list[UnitRow]) -> list[UnitRow]:
     """Text-pass rows whose text is not a box unit's own: the text pass
     paired that text with a label by proximity, the box by its column."""
-    return [t for t in text_rows
-            if not any(_same_text(b.description, t.description) for b in box_rows)]
+    return [
+        t
+        for t in text_rows
+        if not any(_same_text(b.description, t.description) for b in box_rows)
+    ]
 
 
 # "Unit 4 (IPcv4): A grayish orange ..." inside a formation's entry: an
 # informal unit mapped with a code of its own, the formation's plus the
 # number (OGQ-76's Coffeyville: Pcv1-Pcv4). The bracketed label is often
 # glyph pieces ("( cv )"), so the number is what is read.
-_NUMBERED_UNIT_RE = re.compile(r"\b[Uu]nit\s+(\d{1,2})\s*(?:IP\s*)?(?:\([^()]{0,16}\))?\s*:\s*")
+_NUMBERED_UNIT_RE = re.compile(
+    r"\b[Uu]nit\s+(\d{1,2})\s*(?:IP\s*)?(?:\([^()]{0,16}\))?\s*:\s*"
+)
 NUMBERED_UNIT_FACTOR = 0.9
 
 
-def _numbered_units(label_norm: str, desc: str, codes: "CodeSet") -> list[tuple[str, str, str, float]]:
+def _numbered_units(
+    label_norm: str, desc: str, codes: "CodeSet"
+) -> list[tuple[str, str, str, float]]:
     """(number, feature code, description, confidence) of each numbered unit
     in an entry; nothing unless at least two resolve."""
     parts = _NUMBERED_UNIT_RE.split(desc)
@@ -3874,13 +4937,20 @@ def _numbered_units(label_norm: str, desc: str, codes: "CodeSet") -> list[tuple[
     return out if len(out) >= 2 else []
 
 
-def _labels_without_entry(labels: set[str], rows: list[UnitRow],
-                          codes: CodeSet | None) -> list[str]:
+def _labels_without_entry(
+    labels: set[str], rows: list[UnitRow], codes: CodeSet | None
+) -> list[str]:
     """Box labels none of whose units got a row: by code (B), so a box read
     as 'C-dh' whose unit came from the text pass as 'Cdh' is not listed."""
     if codes is None:
-        return sorted(labels - {normalize_code(p) for r in rows
-                                for p in (r.unit_code_raw or "").split(",")})
+        return sorted(
+            labels
+            - {
+                normalize_code(p)
+                for r in rows
+                for p in (r.unit_code_raw or "").split(",")
+            }
+        )
     found = {r.unit_code_norm for r in rows}
     out = []
     for label in labels:
@@ -3899,8 +4969,13 @@ def _inherit_members(rows: list[UnitRow], codes: CodeSet) -> list[UnitRow]:
     best: dict[str, UnitRow] = {}
     for r in rows:
         c = r.unit_code_norm
-        if r.verified and r.description and (c not in best or r.extraction_confidence
-                                             > best[c].extraction_confidence):
+        if (
+            r.verified
+            and r.description
+            and (
+                c not in best or r.extraction_confidence > best[c].extraction_confidence
+            )
+        ):
             best[c] = r
     add = []
     for parent, members in codes.members.items():
@@ -3909,10 +4984,24 @@ def _inherit_members(rows: list[UnitRow], codes: CodeSet) -> list[UnitRow]:
             continue
         for m in members:
             if m not in have:
-                add.append(UnitRow(p.unit_code_raw, m, p.name, p.age_text, p.description,
-                                   p.page, p.bbox, round(p.extraction_confidence * 0.85, 2),
-                                   f"{p.match_method}/member", True, p.description_source))
-    return [r for r in rows if r.unit_code_norm not in {a.unit_code_norm for a in add}] + add
+                add.append(
+                    UnitRow(
+                        p.unit_code_raw,
+                        m,
+                        p.name,
+                        p.age_text,
+                        p.description,
+                        p.page,
+                        p.bbox,
+                        round(p.extraction_confidence * 0.85, 2),
+                        f"{p.match_method}/member",
+                        True,
+                        p.description_source,
+                    )
+                )
+    return [
+        r for r in rows if r.unit_code_norm not in {a.unit_code_norm for a in add}
+    ] + add
 
 
 # A member or informal unit described inside its formation's entry, its
@@ -3924,10 +5013,13 @@ def _inherit_members(rows: list[UnitRow], codes: CodeSet) -> list[UnitRow]:
 _MEMBER_MENTION_RE = re.compile(
     r"(?:^|(?<=[.;:]))\s*(?:The\s+)?"
     r"(?P<name>[A-Z][A-Za-z'’.-]*(?:\s+[A-Za-z][A-Za-z'’.-]*){0,5}?)\s*"
-    r"\((?P<labels>[^()]{1,30})\)\s*(?P<colon>:)?\s*")
+    r"\((?P<labels>[^()]{1,30})\)\s*(?P<colon>:)?\s*"
+)
 # A run-in member head with no code ("Croweburg coal: Poorly exposed",
 # "Little Osage Shale : Similar to ..."): where the member before it ends.
-_RUN_IN_HEAD_RE = re.compile(r"(?:^|(?<=[.;]))\s*[A-Z][A-Za-z'’-]*(?:\s+[A-Za-z'’-]+){1,3}\s?:\s")
+_RUN_IN_HEAD_RE = re.compile(
+    r"(?:^|(?<=[.;]))\s*[A-Z][A-Za-z'’-]*(?:\s+[A-Za-z'’-]+){1,3}\s?:\s"
+)
 # A sentence ends at '.' or ';' before a space, not inside '0.5-2”'.
 _SENTENCE_RE = re.compile(r".+?(?:[.;](?=\s|$)|$)", re.S)
 # A member a formation's text names with its code, anywhere in a sentence:
@@ -3936,17 +5028,27 @@ _SENTENCE_RE = re.compile(r".+?(?:[.;](?=\s|$)|$)", re.S)
 # "ELM FORK MEMBER—Three beds of gypsum ...", then describes that code.
 _NAMED_MEMBER_RE = re.compile(
     r"(?P<name>(?:[A-Z][A-Za-z'’-]+\s+){1,4}(?:Member|Bed|Tongue|Lentil))\s*"
-    r"\((?P<labels>[^()]{1,30})\)")
+    r"\((?P<labels>[^()]{1,30})\)"
+)
 # A member set as a head inside its formation's text, its code in brackets
 # before a dash: "Contains VERDEN SANDSTONE lentil (mapped as Pv)—Coarse-
 # grained, calcareous, fossiliferous sandstone" (OGQ-77A's Marlow Formation).
 _DASHED_MEMBER_RE = re.compile(
     r"(?P<name>[A-Z][A-Z'’-]+(?:\s+[A-Z][A-Z'’-]+)*(?:\s+[a-z]+)?)\s*"
-    r"\((?:mapped\s+as\s+)?(?P<labels>[^()]{1,30})\)\s*[—–⎯]\s*")
+    r"\((?:mapped\s+as\s+)?(?P<labels>[^()]{1,30})\)\s*[—–⎯]\s*"
+)
 # How a bracketed label may match: never by family, tail or name.
-_MEMBER_METHODS = ("exact", "glyph", "casefold", "age_alias", "penn_p", "triassic_t", "text_glyph")
-MEMBER_HEAD_FACTOR = 0.9        # "Name (CODE): text", a head of its own
-MEMBER_SENTENCE_FACTOR = 0.75   # "The Name (CODE) is ...", a sentence in prose
+_MEMBER_METHODS = (
+    "exact",
+    "glyph",
+    "casefold",
+    "age_alias",
+    "penn_p",
+    "triassic_t",
+    "text_glyph",
+)
+MEMBER_HEAD_FACTOR = 0.9  # "Name (CODE): text", a head of its own
+MEMBER_SENTENCE_FACTOR = 0.75  # "The Name (CODE) is ...", a sentence in prose
 
 
 def _member_code(labels: str, codes: CodeSet) -> str | None:
@@ -3962,8 +5064,9 @@ def _member_code(labels: str, codes: CodeSet) -> str | None:
     return hits.pop() if len(hits) == 1 else None
 
 
-def _member_text(text: str, m: re.Match, mentions: list[re.Match],
-                 coded: list[re.Match]) -> str:
+def _member_text(
+    text: str, m: re.Match, mentions: list[re.Match], coded: list[re.Match]
+) -> str:
     """The text a bracketed mention describes (see _mentioned_members).
     ``mentions``: every bracketed mention in ``text``; ``coded``: those
     naming a feature code."""
@@ -3971,10 +5074,12 @@ def _member_text(text: str, m: re.Match, mentions: list[re.Match],
         # A run-in head: its paragraph, up to the next member head.
         later = [o.start() for o in mentions if o.start() > m.start()]
         later += [h.start() for h in _RUN_IN_HEAD_RE.finditer(text, m.end())]
-        return _clean(text[m.end():min(later, default=len(text))])
+        return _clean(text[m.end() : min(later, default=len(text))])
     later = [o.start() for o in coded if o.start() > m.start()]
-    sentences = [s.group() for s in _SENTENCE_RE.finditer(text, m.start(),
-                                                          min(later, default=len(text)))]
+    sentences = [
+        s.group()
+        for s in _SENTENCE_RE.finditer(text, m.start(), min(later, default=len(text)))
+    ]
     if not sentences:
         return ""
     keep = [sentences[0]]
@@ -3994,7 +5099,9 @@ def _member_text(text: str, m: re.Match, mentions: list[re.Match],
     return _clean("".join(keep))
 
 
-def _mentioned_members(texts: list[tuple], codes: CodeSet, described: set[str]) -> list[UnitRow]:
+def _mentioned_members(
+    texts: list[tuple], codes: CodeSet, described: set[str]
+) -> list[UnitRow]:
     """Rows for feature codes the legend describes only inside another
     unit's entry, their code in brackets.
 
@@ -4019,10 +5126,21 @@ def _mentioned_members(texts: list[tuple], codes: CodeSet, described: set[str]) 
             return
         if len(desc.split()) < 3 or not _prose_like(desc, min_lower=2):
             return
-        out[code] = UnitRow(raw.strip(), code, _clean(name), age, desc, page, bbox,
-                            round(conf * factor, 2), how, True, source)
+        out[code] = UnitRow(
+            raw.strip(),
+            code,
+            _clean(name),
+            age,
+            desc,
+            page,
+            bbox,
+            round(conf * factor, 2),
+            how,
+            True,
+            source,
+        )
 
-    named: dict[str, tuple[str, str]] = {}        # member name, folded -> (code, label)
+    named: dict[str, tuple[str, str]] = {}  # member name, folded -> (code, label)
     for text, *_ in texts:
         for m in _NAMED_MEMBER_RE.finditer(text or ""):
             code = _member_code(m["labels"], codes)
@@ -4034,26 +5152,60 @@ def _mentioned_members(texts: list[tuple], codes: CodeSet, described: set[str]) 
             code = _member_code(m["labels"], codes)
             if code is not None:
                 sentence = _SENTENCE_RE.match(text, m.end())
-                add(code, m["labels"], m["name"], _clean(sentence.group()) if sentence else "",
-                    age, page, bbox, conf, MEMBER_HEAD_FACTOR, "member_head", source)
+                add(
+                    code,
+                    m["labels"],
+                    m["name"],
+                    _clean(sentence.group()) if sentence else "",
+                    age,
+                    page,
+                    bbox,
+                    conf,
+                    MEMBER_HEAD_FACTOR,
+                    "member_head",
+                    source,
+                )
         mentions = list(_MEMBER_MENTION_RE.finditer(text))
         found = [(m, _member_code(m["labels"], codes)) for m in mentions]
         coded = [m for m, code in found if code is not None]
         for m, code in found:
             if code is not None:
                 head = bool(m["colon"])
-                add(code, m["labels"], m["name"], _member_text(text, m, mentions, coded), age,
-                    page, bbox, conf, MEMBER_HEAD_FACTOR if head else MEMBER_SENTENCE_FACTOR,
-                    "member_head" if head else "member_mention", source)
+                add(
+                    code,
+                    m["labels"],
+                    m["name"],
+                    _member_text(text, m, mentions, coded),
+                    age,
+                    page,
+                    bbox,
+                    conf,
+                    MEMBER_HEAD_FACTOR if head else MEMBER_SENTENCE_FACTOR,
+                    "member_head" if head else "member_mention",
+                    source,
+                )
         if named:
-            heads = [0] + [h.start() for h in _INNER_CAPS_HEAD_RE.finditer(text) if h.start()]
+            heads = [0] + [
+                h.start() for h in _INNER_CAPS_HEAD_RE.finditer(text) if h.start()
+            ]
             for i, at in enumerate(heads):
-                para = text[at:heads[i + 1] if i + 1 < len(heads) else len(text)]
+                para = text[at : heads[i + 1] if i + 1 < len(heads) else len(text)]
                 caps = _caps_head(re.sub(r"^[.;\s]+", "", para))
                 hit = named.get(_clean(caps[0]).casefold()) if caps else None
                 if hit is not None:
-                    add(hit[0], hit[1], caps[0], _clean(caps[2]), caps[1] or age, page, bbox,
-                        conf, MEMBER_HEAD_FACTOR, "member_named", source)
+                    add(
+                        hit[0],
+                        hit[1],
+                        caps[0],
+                        _clean(caps[2]),
+                        caps[1] or age,
+                        page,
+                        bbox,
+                        conf,
+                        MEMBER_HEAD_FACTOR,
+                        "member_named",
+                        source,
+                    )
     return list(out.values())
 
 
@@ -4067,32 +5219,68 @@ def _member_name(e: "Entry", rows: list[Row]) -> str:
     if not re.match(r"\s*(?:[(—–⎯]|-\s)", head.text):
         return ""
     for r in rows:
-        if (r is not head and r.page == head.page and _name_words(r.text) <= 6
-                and _same_line(r, head) and -1 <= head.x0 - r.x1 <= 2 * head.size):
+        if (
+            r is not head
+            and r.page == head.page
+            and _name_words(r.text) <= 6
+            and _same_line(r, head)
+            and -1 <= head.x0 - r.x1 <= 2 * head.size
+        ):
             return r.text.strip() + " "
     return ""
 
 
-def _with_members(rows: list[UnitRow], entries: list["Entry"], codes: CodeSet,
-                  source: str, doc_rows: list[Row]) -> list[UnitRow]:
+def _with_members(
+    rows: list[UnitRow],
+    entries: list["Entry"],
+    codes: CodeSet,
+    source: str,
+    doc_rows: list[Row],
+) -> list[UnitRow]:
     """``rows`` plus _mentioned_members from their descriptions and from the
     document's entries; a name-only row, or one with its parent's text,
     gives way to a member's text."""
     entry_conf = 0.9 if source == "pdf_text" else round(0.9 * 0.85, 2)
-    texts = [(r.description, r.page, r.bbox, r.age_text, r.extraction_confidence,
-              r.description_source) for r in rows if r.verified and r.description]
-    texts += [(_member_name(e, doc_rows) + e.text, e.page + 1, e.bbox, e.age_text, entry_conf,
-               source) for e in entries]
+    texts = [
+        (
+            r.description,
+            r.page,
+            r.bbox,
+            r.age_text,
+            r.extraction_confidence,
+            r.description_source,
+        )
+        for r in rows
+        if r.verified and r.description
+    ]
+    texts += [
+        (
+            _member_name(e, doc_rows) + e.text,
+            e.page + 1,
+            e.bbox,
+            e.age_text,
+            entry_conf,
+            source,
+        )
+        for e in entries
+    ]
     # A row whose text names its own code as a member of the unit it
     # describes ("Formation divided into the lower Elm Fork Member (Pbe) and
     # the upper Van Vacter Member (Pbv)") has its parent's text: a label set
     # inside the formation's box took it (OGQ-44's Pbv). The member's own
     # head may replace it.
-    parents = {r.unit_code_norm for r in rows if r.description and any(
-        _member_code(m["labels"], codes) == r.unit_code_norm
-        for m in _NAMED_MEMBER_RE.finditer(r.description))}
-    found = _mentioned_members(texts, codes, {r.unit_code_norm for r in rows
-                                              if r.description} - parents)
+    parents = {
+        r.unit_code_norm
+        for r in rows
+        if r.description
+        and any(
+            _member_code(m["labels"], codes) == r.unit_code_norm
+            for m in _NAMED_MEMBER_RE.finditer(r.description)
+        )
+    }
+    found = _mentioned_members(
+        texts, codes, {r.unit_code_norm for r in rows if r.description} - parents
+    )
     if not found:
         return rows
     new = {r.unit_code_norm for r in found}
@@ -4107,8 +5295,13 @@ def _merge_passes(win: list[UnitRow], other: list[UnitRow]) -> list[UnitRow]:
     add: dict[str, UnitRow] = {}
     for r in other:
         c = r.unit_code_norm
-        if (r.verified and r.description and c and c not in described
-                and (c not in add or r.extraction_confidence > add[c].extraction_confidence)):
+        if (
+            r.verified
+            and r.description
+            and c
+            and c not in described
+            and (c not in add or r.extraction_confidence > add[c].extraction_confidence)
+        ):
             add[c] = r
     return [r for r in win if r.unit_code_norm not in add] + list(add.values())
 
@@ -4125,8 +5318,14 @@ def _merge_duplicates(rows: list[UnitRow]) -> list[UnitRow]:
             best[r.unit_code_norm] = r
             order.append(r.unit_code_norm)
             continue
+
         def rank(x: UnitRow):
-            return (bool(x.description), x.description_source == "pdf_text", len(x.description))
+            return (
+                bool(x.description),
+                x.description_source == "pdf_text",
+                len(x.description),
+            )
+
         keep, other = (r, prior) if rank(r) > rank(prior) else (prior, r)
         keep.name = keep.name or other.name
         keep.age_text = keep.age_text or other.age_text
@@ -4150,21 +5349,28 @@ def _continued(e: "Entry", order: list["Entry"]) -> list["Entry"]:
         i = order.index(e)
     except ValueError:
         return out
-    for nxt in order[i + 1:]:
+    for nxt in order[i + 1 :]:
         last, head = out[-1].rows[-1], nxt.rows[0]
         size = max(last.size, head.size)
         x0 = min(r.x0 for r in out[0].rows)
-        if nxt.page != e.page or not (x0 - 2 * size <= head.x0 <= x0 + 3 * size) \
-                or not (-0.5 * size <= head.y0 - last.y1 <= 1.2 * size) \
-                or _KEY_PREFIX_RE.match(head.text.strip()) or _is_heading(head):
+        if (
+            nxt.page != e.page
+            or not (x0 - 2 * size <= head.x0 <= x0 + 3 * size)
+            or not (-0.5 * size <= head.y0 - last.y1 <= 1.2 * size)
+            or _KEY_PREFIX_RE.match(head.text.strip())
+            or _is_heading(head)
+        ):
             break
         out.append(nxt)
     return out
 
 
-def _fill_from_text(units: list[UnitRow], text_rows: list[UnitRow],
-                    entry_tiers: list[list[tuple["Entry", str | None, str]]],
-                    order: list["Entry"] | None = None) -> None:
+def _fill_from_text(
+    units: list[UnitRow],
+    text_rows: list[UnitRow],
+    entry_tiers: list[list[tuple["Entry", str | None, str]]],
+    order: list["Entry"] | None = None,
+) -> None:
     """Give name-only legend units the description of the text entry for
     the same unit: same code first, else the entry that names the unit
     (bedrock sheets keep descriptions in a stratigraphic column keyed by
@@ -4176,8 +5382,11 @@ def _fill_from_text(units: list[UnitRow], text_rows: list[UnitRow],
     the description. ``order`` (all DMU entries in reading order) lets a
     paragraph the segmenter cut short be read to its end.
     """
-    by_code = {r.unit_code_norm: r for r in text_rows
-               if r.unit_code_norm and _descriptive(r.description)}
+    by_code = {
+        r.unit_code_norm: r
+        for r in text_rows
+        if r.unit_code_norm and _descriptive(r.description)
+    }
     for u in units:
         if u.description:
             continue
@@ -4197,15 +5406,19 @@ def _fill_from_text(units: list[UnitRow], text_rows: list[UnitRow],
         hits = []
         for tier in entry_tiers:
             for e, name, desc in tier:
-                full = _KEY_PREFIX_RE.sub("", _clean(((name or "") + " " + desc)), count=1)
+                full = _KEY_PREFIX_RE.sub(
+                    "", _clean(((name or "") + " " + desc)), count=1
+                )
                 if not full or full.lower() == own or own.startswith(full.lower()):
                     continue
                 # It opens with the name: "Clore Sandstone, ...", "Mounds/Grover
                 # Gravel is ...", not "The Metropolis is interpreted as ...".
-                head = " ".join(full.split()[:n_words + 2])
+                head = " ".join(full.split()[: n_words + 2])
                 first = _name_tokens(full.split()[0], drop_generic=False)
-                if not (want <= _name_tokens(head)
-                        and first & _name_tokens(u.name, drop_generic=False)):
+                if not (
+                    want <= _name_tokens(head)
+                    and first & _name_tokens(u.name, drop_generic=False)
+                ):
                     continue
                 if order and len(full.split()) < 40:
                     more = _continued(e, order)[1:]
@@ -4227,7 +5440,9 @@ def _legend_score(rows: list[UnitRow], labels: set[str], codes: CodeSet | None) 
     codes printed in a legend box (C); the boxes are the sheet's code list."""
     if codes is not None:
         return len({r.unit_code_norm for r in rows if r.verified and r.description})
-    return len({r.unit_code_norm for r in rows if r.description and r.unit_code_norm in labels})
+    return len(
+        {r.unit_code_norm for r in rows if r.description and r.unit_code_norm in labels}
+    )
 
 
 # --------------------------------------------------------------------------
@@ -4260,7 +5475,7 @@ def _text_layer_first(path: Path) -> bool:
         return any(c >= MIN_WORDS_PER_PAGE for c in page_word_counts(doc))
 
 
-OCR_TIMEOUT = 1800   # seconds; a 100-megapixel map scan takes about a minute
+OCR_TIMEOUT = 1800  # seconds; a 100-megapixel map scan takes about a minute
 
 
 def ocr_to_pdf(path: Path, workdir: Path, timeout: float = OCR_TIMEOUT) -> Path:
@@ -4271,11 +5486,21 @@ def ocr_to_pdf(path: Path, workdir: Path, timeout: float = OCR_TIMEOUT) -> Path:
     rasterises with pypdfium and writes plain PDF, not PDF/A)."""
     exe = shutil.which("ocrmypdf")
     if exe is None:
-        raise RuntimeError("ocrmypdf is not installed: run with `uv run --group ocr` "
-                           "(and apt install tesseract-ocr / brew install tesseract)")
+        raise RuntimeError(
+            "ocrmypdf is not installed: run with `uv run --group ocr` "
+            "(and apt install tesseract-ocr / brew install tesseract)"
+        )
     out = workdir / (path.stem + ".ocr.pdf")
-    cmd = [exe, "--deskew", "--rotate-pages", "--force-ocr", "--output-type", "pdf",
-           "--max-image-mpixels", "1000"]
+    cmd = [
+        exe,
+        "--deskew",
+        "--rotate-pages",
+        "--force-ocr",
+        "--output-type",
+        "pdf",
+        "--max-image-mpixels",
+        "1000",
+    ]
     if path.suffix.lower() in IMAGE_EXTS:
         cmd += ["--image-dpi", "300"]
     cmd += [str(path), str(out)]
@@ -4284,12 +5509,16 @@ def ocr_to_pdf(path: Path, workdir: Path, timeout: float = OCR_TIMEOUT) -> Path:
     return out
 
 
-def extract_file(path: Path, codes: CodeSet | None = None, *,
-                 glyph_map: dict[str, str] | None = None,
-                 allow_ocr: bool = True, llm=None,
-                 ocr_dir: Path | None = None,
-                 reference: dict[str, tuple[str | None, str | None]] | None = None,
-                 ) -> tuple[list[UnitRow], dict]:
+def extract_file(
+    path: Path,
+    codes: CodeSet | None = None,
+    *,
+    glyph_map: dict[str, str] | None = None,
+    allow_ocr: bool = True,
+    llm=None,
+    ocr_dir: Path | None = None,
+    reference: dict[str, tuple[str | None, str | None]] | None = None,
+) -> tuple[list[UnitRow], dict]:
     """Extract DMU rows from a PDF or image file. With ``ocr_dir``, the OCR
     output is kept there and reused by a later call on the same file."""
     path = Path(path)
@@ -4297,8 +5526,9 @@ def extract_file(path: Path, codes: CodeSet | None = None, *,
         # A bookmarked DMU needs no layout inference, and no OCR: GRI map
         # documents have figure pages that would send the whole file to it.
         with pymupdf.open(path) as doc:
-            outline = extract_outline_units(doc, codes, glyph_map=glyph_map,
-                                            reference=reference)
+            outline = extract_outline_units(
+                doc, codes, glyph_map=glyph_map, reference=reference
+            )
         if outline is not None and outline[0]:
             rows, report = outline
             report["description_source"] = "pdf_text"
@@ -4306,7 +5536,14 @@ def extract_file(path: Path, codes: CodeSet | None = None, *,
     rows, report, source = [], {}, "pdf_text"
     if _text_layer_first(path):
         with pymupdf.open(path) as doc:
-            rows, report = extract_units(doc, codes, glyph_map=glyph_map, source=source, llm=llm, allow_ocr=allow_ocr)
+            rows, report = extract_units(
+                doc,
+                codes,
+                glyph_map=glyph_map,
+                source=source,
+                llm=llm,
+                allow_ocr=allow_ocr,
+            )
     if not rows and allow_ocr and needs_ocr(path):
         source = "pdf_ocr"
         with tempfile.TemporaryDirectory(prefix="dmu_") as tmp:
@@ -4314,11 +5551,24 @@ def extract_file(path: Path, codes: CodeSet | None = None, *,
             cached = work / (path.stem + ".ocr.pdf")
             target = cached if cached.exists() else ocr_to_pdf(path, work)
             with pymupdf.open(target) as doc:
-                rows, report = extract_units(doc, codes, glyph_map=glyph_map, source=source,
-                                             llm=llm, allow_ocr=allow_ocr)
+                rows, report = extract_units(
+                    doc,
+                    codes,
+                    glyph_map=glyph_map,
+                    source=source,
+                    llm=llm,
+                    allow_ocr=allow_ocr,
+                )
     elif not report:
-        with pymupdf.open(path) as doc:        # no text layer and no OCR
-            rows, report = extract_units(doc, codes, glyph_map=glyph_map, source=source, llm=llm, allow_ocr=allow_ocr)
+        with pymupdf.open(path) as doc:  # no text layer and no OCR
+            rows, report = extract_units(
+                doc,
+                codes,
+                glyph_map=glyph_map,
+                source=source,
+                llm=llm,
+                allow_ocr=allow_ocr,
+            )
     report["description_source"] = source
     return rows, report
 
@@ -4327,8 +5577,18 @@ def extract_file(path: Path, codes: CodeSet | None = None, *,
 # Inputs and outputs
 # --------------------------------------------------------------------------
 
-NAME_COLUMNS = ("Formation_Name", "MAPUNITS", "UnitName", "MapUnitName", "MapUnitNam", "Name",
-                "GLG_NAME", "FORMATION_", "unitname", "name")
+NAME_COLUMNS = (
+    "Formation_Name",
+    "MAPUNITS",
+    "UnitName",
+    "MapUnitName",
+    "MapUnitNam",
+    "Name",
+    "GLG_NAME",
+    "FORMATION_",
+    "unitname",
+    "name",
+)
 
 
 def code_glyphs(schema_family: str | None) -> dict[str, str]:
@@ -4336,13 +5596,20 @@ def code_glyphs(schema_family: str | None) -> dict[str, str]:
     if not schema_family:
         return {}
     from ingest import detect_schema
+
     fam = detect_schema.FAMILY_BY_NAME.get(schema_family)
     return dict(fam.code_glyphs) if fam else {}
 
 
-def codes_from_gis(src: str, layer: str | None, code_col: str,
-                   name_col: str | None = None, glyphs: dict[str, str] | None = None) -> CodeSet:
+def codes_from_gis(
+    src: str,
+    layer: str | None,
+    code_col: str,
+    name_col: str | None = None,
+    glyphs: dict[str, str] | None = None,
+) -> CodeSet:
     import pyogrio
+
     df = pyogrio.read_dataframe(src, layer=layer, read_geometry=False)
     if name_col is None:
         name_col = next((c for c in NAME_COLUMNS if c in df.columns), None)
@@ -4352,7 +5619,11 @@ def codes_from_gis(src: str, layer: str | None, code_col: str,
         if c is None or str(c).strip() == "":
             continue
         name = r[name_col] if name_col else None
-        name = None if name is None or name != name or not str(name).strip() else str(name).strip()
+        name = (
+            None
+            if name is None or name != name or not str(name).strip()
+            else str(name).strip()
+        )
         if names.get(str(c).strip()) is None:
             names[str(c).strip()] = name
     return CodeSet(names, glyphs)
@@ -4361,12 +5632,18 @@ def codes_from_gis(src: str, layer: str | None, code_col: str,
 AGE_COLUMNS = ("AGE_TEXT", "Age", "AGE", "UnitAge", "age")
 
 
-def reference_from_gis(src: str, layer: str | None, code_col: str, name_col: str | None = None,
-                       age_col: str | None = None) -> dict[str, tuple[str | None, str | None]]:
+def reference_from_gis(
+    src: str,
+    layer: str | None,
+    code_col: str,
+    name_col: str | None = None,
+    age_col: str | None = None,
+) -> dict[str, tuple[str | None, str | None]]:
     """(name, age) per code from a unit table (GRI ``<park>unit``), for
     ``extract_outline_units``."""
     import pandas as pd
     import pyogrio
+
     df = pyogrio.read_dataframe(src, layer=layer, read_geometry=False)
     name_col = name_col or next((c for c in NAME_COLUMNS if c in df.columns), None)
     age_col = age_col or next((c for c in AGE_COLUMNS if c in df.columns), None)
@@ -4374,6 +5651,7 @@ def reference_from_gis(src: str, layer: str | None, code_col: str, name_col: str
     def value(r, col):
         v = r[col] if col else None
         return None if v is None or pd.isna(v) or not str(v).strip() else str(v).strip()
+
     out: dict[str, tuple[str | None, str | None]] = {}
     for _, r in df.iterrows():
         c = value(r, code_col)
@@ -4387,17 +5665,24 @@ DOC_EXTS = {".pdf"} | IMAGE_EXTS
 
 
 def _ref_ext(r: dict) -> str:
-    return Path((r.get("storage_key") or r.get("url") or "").split("?")[0]).suffix.lower()
+    return Path(
+        (r.get("storage_key") or r.get("url") or "").split("?")[0]
+    ).suffix.lower()
 
 
 def rank_sibling_docs(refs: list[dict]) -> list[dict]:
     """PDF/image siblings, preferred names first (pamphlet|text|...)."""
     ext = _ref_ext
-    docs = [r for r in refs if ext(r) in DOC_EXTS or (r.get("file_type") or "").lower() == "pdf"]
+    docs = [
+        r
+        for r in refs
+        if ext(r) in DOC_EXTS or (r.get("file_type") or "").lower() == "pdf"
+    ]
 
     def key(r):
         hint = f"{r.get('anchor_text') or ''} {Path(r.get('url') or '').name}"
         return (0 if PREFER_RE.search(hint) else 1, 0 if ext(r) == ".pdf" else 1)
+
     return sorted(docs, key=key)
 
 
@@ -4438,8 +5723,14 @@ def zip_pdfs(s3, bucket: str, ref: dict, out: Path):
     archive: a GIS zip can be gigabytes of rasters around one pamphlet. A zip
     that can't be read ends the iteration with a warning; the rest of the
     dataset's files are still tried."""
-    members = s3_cache.zip_members(s3, bucket, ref["storage_key"], out, select=is_pdf_member,
-                                   name=lambda e: f"member_{e.index}.pdf")
+    members = s3_cache.zip_members(
+        s3,
+        bucket,
+        ref["storage_key"],
+        out,
+        select=is_pdf_member,
+        name=lambda e: f"member_{e.index}.pdf",
+    )
     while True:
         try:
             entry, path = next(members)
@@ -4458,6 +5749,7 @@ def pdf_members(zip_path: Path, out_dir: Path) -> list[tuple[str, Path]]:
     (archive names are untrusted).
     """
     import zipfile
+
     out = []
     with zipfile.ZipFile(zip_path) as zf:
         for i, info in enumerate(zf.infolist()):
@@ -4466,7 +5758,12 @@ def pdf_members(zip_path: Path, out_dir: Path) -> list[tuple[str, Path]]:
             if _is_appledouble(info.filename):
                 continue
             if info.file_size > MAX_MEMBER_BYTES:
-                log.info("skipping %s in %s: %d bytes", info.filename, zip_path.name, info.file_size)
+                log.info(
+                    "skipping %s in %s: %d bytes",
+                    info.filename,
+                    zip_path.name,
+                    info.file_size,
+                )
                 continue
             dest = out_dir / f"member_{i}.pdf"
             with zf.open(info) as src, dest.open("wb") as fh:
@@ -4501,8 +5798,9 @@ def _db_text(v):
     return v.replace("\x00", "") if isinstance(v, str) else v
 
 
-def write_map_units(conn, dataset_id, filereference_id, rows: list[UnitRow],
-                    member: str | None = None) -> int:
+def write_map_units(
+    conn, dataset_id, filereference_id, rows: list[UnitRow], member: str | None = None
+) -> int:
     """Replace the dataset's PDF-extracted map_unit rows (#3) with ``rows``;
     rows from other sources (GIS tables, LLM, manual) are left alone, and
     so are PDF rows another extractor tagged as its own
@@ -4512,22 +5810,29 @@ def write_map_units(conn, dataset_id, filereference_id, rows: list[UnitRow],
     when it came from one; it goes into ``source_locator``.
     """
     from sqlalchemy import text
+
     if conn.execute(text("SELECT to_regclass('map_unit')")).scalar() is None:
         raise RuntimeError("map_unit table missing: apply the #3 migration first")
-    conn.execute(text("""
+    conn.execute(
+        text("""
         DELETE FROM map_unit
          WHERE dataset_id = :did AND description_source = ANY(:srcs)
            AND source_locator->>'extractor' IS NULL
-    """), {"did": dataset_id, "srcs": list(PDF_SOURCES)})
+    """),
+        {"did": dataset_id, "srcs": list(PDF_SOURCES)},
+    )
     # One row per code (the upsert key): the most confident one, not the last.
     best: dict[str, UnitRow] = {}
     for r in rows:
-        if r.unit_code_norm and (r.unit_code_norm not in best or r.extraction_confidence
-                                 > best[r.unit_code_norm].extraction_confidence):
+        if r.unit_code_norm and (
+            r.unit_code_norm not in best
+            or r.extraction_confidence > best[r.unit_code_norm].extraction_confidence
+        ):
             best[r.unit_code_norm] = r
     n = 0
     for r in best.values():
-        conn.execute(text("""
+        conn.execute(
+            text("""
             INSERT INTO map_unit (dataset_id, unit_code_raw, unit_code_norm, unit_code_fold,
                                   name, age_text,
                                   description, description_source, source_filereference_id,
@@ -4542,16 +5847,33 @@ def write_map_units(conn, dataset_id, filereference_id, rows: list[UnitRow],
                    extraction_confidence = EXCLUDED.extraction_confidence,
                    updated_at = NOW()
              WHERE map_unit.source_locator->>'extractor' IS NULL
-        """), {k: _db_text(v) for k, v in {
-            "dataset_id": dataset_id, "raw": r.unit_code_raw or r.unit_code_norm,
-            "norm": r.unit_code_norm, "fold": fold_unit_code(r.unit_code_norm), "name": r.name, "age": r.age_text,
-            "descr": r.description or None, "src": r.description_source, "frid": filereference_id,
-            "loc": json.dumps({"filereference_id": str(filereference_id),
-                               **({"member": member} if member else {}),
-                               "page": r.page, "bbox": r.bbox, "match_method": r.match_method,
-                               "verified": r.verified}),
-            "conf": r.extraction_confidence,
-        }.items()})
+        """),
+            {
+                k: _db_text(v)
+                for k, v in {
+                    "dataset_id": dataset_id,
+                    "raw": r.unit_code_raw or r.unit_code_norm,
+                    "norm": r.unit_code_norm,
+                    "fold": fold_unit_code(r.unit_code_norm),
+                    "name": r.name,
+                    "age": r.age_text,
+                    "descr": r.description or None,
+                    "src": r.description_source,
+                    "frid": filereference_id,
+                    "loc": json.dumps(
+                        {
+                            "filereference_id": str(filereference_id),
+                            **({"member": member} if member else {}),
+                            "page": r.page,
+                            "bbox": r.bbox,
+                            "match_method": r.match_method,
+                            "verified": r.verified,
+                        }
+                    ),
+                    "conf": r.extraction_confidence,
+                }.items()
+            },
+        )
         n += 1
     return n
 
@@ -4564,28 +5886,40 @@ def _codes_from_dataset(conn, s3, bucket, dataset_id, workdir: Path) -> CodeSet 
     """
     from sqlalchemy import text
     import pandas as pd
-    row = conn.execute(text("""
+
+    row = (
+        conn.execute(
+            text("""
         SELECT s3_feature_key, unit_column, schema_family FROM dataset WHERE id = :id
     """),
-                       {"id": dataset_id}).mappings().first()
+            {"id": dataset_id},
+        )
+        .mappings()
+        .first()
+    )
     names: dict[str, str | None] = {}
     if row and row["s3_feature_key"] and row["unit_column"]:
-        local = s3_cache.download_file(s3, bucket, row["s3_feature_key"],
-                                       workdir / "features.parquet")
+        local = s3_cache.download_file(
+            s3, bucket, row["s3_feature_key"], workdir / "features.parquet"
+        )
         attrs = pd.read_parquet(local, columns=["attrs"])["attrs"].map(json.loads)
         local.unlink()
-        found = codes_from_attrs(attrs, row["unit_column"],
-                                 code_glyphs(row["schema_family"]))
+        found = codes_from_attrs(
+            attrs, row["unit_column"], code_glyphs(row["schema_family"])
+        )
         if found is not None:
             return found
-    for r in conn.execute(text("SELECT unit_code_raw FROM feature_unit_codes "
-                               "WHERE dataset_id = :id"), {"id": dataset_id}):
+    for r in conn.execute(
+        text("SELECT unit_code_raw FROM feature_unit_codes WHERE dataset_id = :id"),
+        {"id": dataset_id},
+    ):
         names.setdefault(r[0].strip(), None)
     return CodeSet(names) if names else None
 
 
-def codes_from_attrs(attrs, unit_column: str,
-                     glyphs: dict[str, str] | None = None) -> CodeSet | None:
+def codes_from_attrs(
+    attrs, unit_column: str, glyphs: dict[str, str] | None = None
+) -> CodeSet | None:
     """CodeSet from feature attribute dicts. ``unit_column`` is matched
     case-insensitively, as in feature_unit_codes: a dataset tagged
     'LithCode' may store 'LITHCODE'. ``glyphs``: the family's code glyphs."""
@@ -4605,13 +5939,17 @@ def _reference_units(conn, dataset_id) -> dict[str, tuple[str | None, str | None
     """(name, age) per unit from the dataset's own unit table rows (not PDF
     or LLM rows): what outline entries are checked against."""
     from sqlalchemy import text
-    rows = conn.execute(text("""
+
+    rows = conn.execute(
+        text("""
         SELECT DISTINCT ON (unit_code_norm) unit_code_norm, name, age_text
           FROM map_unit
          WHERE dataset_id = :id AND unit_code_norm IS NOT NULL
            AND description_source NOT IN ('pdf_text', 'pdf_ocr', 'llm_extracted')
          ORDER BY unit_code_norm, map_unit_source_rank(description_source)
-    """), {"id": dataset_id})
+    """),
+        {"id": dataset_id},
+    )
     return {code: (name, age) for code, name, age in rows if name or age}
 
 
@@ -4626,15 +5964,25 @@ def _sibling_refs(conn, dataset_id) -> list[dict]:
     Spearfish 107419) link only the GIS zip that their replacements link
     next to the map sheet."""
     from sqlalchemy import text
-    own = [dict(r) for r in conn.execute(text("""
+
+    own = [
+        dict(r)
+        for r in conn.execute(
+            text("""
         SELECT fr.id, fr.url, fr.storage_key, fr.file_type, fr.file_size, df.anchor_text
           FROM dataset_file df JOIN filereference fr ON fr.id = df.filereference_id
          WHERE df.dataset_id = :did AND fr.status = 'downloaded'
            AND fr.storage_key IS NOT NULL
-    """), {"did": dataset_id}).mappings()]
+    """),
+            {"did": dataset_id},
+        ).mappings()
+    ]
     if rank_sibling_docs(own):
         return own
-    shared = [dict(r) for r in conn.execute(text("""
+    shared = [
+        dict(r)
+        for r in conn.execute(
+            text("""
         SELECT DISTINCT fr.id, fr.url, fr.storage_key, fr.file_type, fr.file_size, df.anchor_text
           FROM dataset_file mine
           JOIN dataset_file other ON other.filereference_id = mine.filereference_id
@@ -4643,7 +5991,10 @@ def _sibling_refs(conn, dataset_id) -> list[dict]:
           JOIN filereference fr ON fr.id = df.filereference_id
          WHERE mine.dataset_id = :did AND fr.status = 'downloaded'
            AND fr.storage_key IS NOT NULL
-    """), {"did": dataset_id}).mappings()]
+    """),
+            {"did": dataset_id},
+        ).mappings()
+    ]
     seen = {o["id"] for o in own}
     for r in shared:
         if r["id"] not in seen:
@@ -4656,12 +6007,15 @@ def _connect():
     import boto3
     from dotenv import load_dotenv
     from sqlalchemy import create_engine
+
     load_dotenv()
     connection, bucket = os.getenv("CONNECTION_STRING"), os.getenv("BUCKET_NAME")
     if not (connection and bucket):
         raise SystemExit("CONNECTION_STRING and BUCKET_NAME env vars are required")
     profile = os.getenv("AWS_PROFILE")
-    s3 = (boto3.Session(profile_name=profile) if profile else boto3.Session()).client("s3")
+    s3 = (boto3.Session(profile_name=profile) if profile else boto3.Session()).client(
+        "s3"
+    )
     return create_engine(connection), s3, bucket
 
 
@@ -4672,14 +6026,29 @@ def _score(report: dict, rows: list[UnitRow]) -> tuple[int, int]:
     plate), and the description is what is wanted; in B a name-only box row
     matches a code without describing it (UGS M-180: 37 rows, 36 described,
     against the booklet's 37 described)."""
-    described = len({r.unit_code_norm for r in rows
-                     if r.unit_code_norm and r.description and (r.verified or "matched" not in report)})
+    described = len(
+        {
+            r.unit_code_norm
+            for r in rows
+            if r.unit_code_norm
+            and r.description
+            and (r.verified or "matched" not in report)
+        }
+    )
     return described, report.get("matched", 0)
 
 
-def run_dataset(dataset_id: str, *, review_csv: Path, allow_ocr: bool = True, llm=None,
-                max_docs: int = 5, max_mb: float = 200, dry_run: bool = False,
-                conn_info=None) -> dict:
+def run_dataset(
+    dataset_id: str,
+    *,
+    review_csv: Path,
+    allow_ocr: bool = True,
+    llm=None,
+    max_docs: int = 5,
+    max_mb: float = 200,
+    dry_run: bool = False,
+    conn_info=None,
+) -> dict:
     """Extract one dataset's DMU from its sibling PDFs/images, and the PDFs
     inside its zips, and write map_unit.
 
@@ -4714,8 +6083,9 @@ def run_dataset(dataset_id: str, *, review_csv: Path, allow_ocr: bool = True, ll
             """(ref, local path, archive member or None): siblings, then the
             PDFs inside the dataset's zips."""
             for i, ref in enumerate(docs):
-                local = s3_cache.download_file(s3, bucket, ref["storage_key"],
-                                               work / f"doc_{i}{_ref_ext(ref)}")
+                local = s3_cache.download_file(
+                    s3, bucket, ref["storage_key"], work / f"doc_{i}{_ref_ext(ref)}"
+                )
                 yield ref, local, None
             for i, ref in enumerate(archives):
                 out = work / f"archive_{i}"
@@ -4725,7 +6095,10 @@ def run_dataset(dataset_id: str, *, review_csv: Path, allow_ocr: bool = True, ll
 
         tried, best, ocr_skipped = [], None, False
         for ref, local, member in candidates():
-            label = {"filereference_id": str(ref["id"]), **({"member": member} if member else {})}
+            label = {
+                "filereference_id": str(ref["id"]),
+                **({"member": member} if member else {}),
+            }
             # OCR output is cached beside the file: zip members of different
             # archives share names (member_0.pdf). needs_ocr opens the file
             # too, so it is inside the try: an unreadable member is one
@@ -4735,45 +6108,96 @@ def run_dataset(dataset_id: str, *, review_csv: Path, allow_ocr: bool = True, ll
                     tried.append({**label, "skipped": "needs OCR"})
                     ocr_skipped = True
                     continue
-                rows, report = extract_file(local, codes, allow_ocr=allow_ocr,
-                                            ocr_dir=local.parent, reference=reference)
+                rows, report = extract_file(
+                    local,
+                    codes,
+                    allow_ocr=allow_ocr,
+                    ocr_dir=local.parent,
+                    reference=reference,
+                )
             except Exception as e:  # one bad sibling must not stop the others
-                log.warning("dataset %s ref %s%s failed: %s", dataset_id, ref["id"],
-                            f" ({member})" if member else "", e)
+                log.warning(
+                    "dataset %s ref %s%s failed: %s",
+                    dataset_id,
+                    ref["id"],
+                    f" ({member})" if member else "",
+                    e,
+                )
                 tried.append({**label, "error": str(e)[:300]})
                 continue
             score = _score(report, rows)
-            tried.append({**label, "score": score, "source": report["description_source"]})
+            tried.append(
+                {**label, "score": score, "source": report["description_source"]}
+            )
             if best is None or score > best[0]:
                 best = (score, ref, member, local, rows, report)
-            if report.get("method") == "outline" and (report.get("coverage") or 0) >= 0.9:
-                break   # a bookmarked DMU covering the map; skip the GIS readme etc.
+            if (
+                report.get("method") == "outline"
+                and (report.get("coverage") or 0) >= 0.9
+            ):
+                break  # a bookmarked DMU covering the map; skip the GIS readme etc.
         if best is None:
             status = "needs_ocr" if ocr_skipped else "failed"
-            return {**base, "status": status, "reason": "no readable sibling", "tried": tried}
+            return {
+                **base,
+                "status": status,
+                "reason": "no readable sibling",
+                "tried": tried,
+            }
         _, ref, member, local, rows, report = best
         if llm is not None and report.get("method") != "outline":
-            rows, report = extract_file(local, codes, allow_ocr=allow_ocr, llm=llm,
-                                        ocr_dir=local.parent, reference=reference)
-        if codes is None and 0 < len(rows) < MIN_BOXES and report.get("method") != "outline":
+            rows, report = extract_file(
+                local,
+                codes,
+                allow_ocr=allow_ocr,
+                llm=llm,
+                ocr_dir=local.parent,
+                reference=reference,
+            )
+        if (
+            codes is None
+            and 0 < len(rows) < MIN_BOXES
+            and report.get("method") != "outline"
+        ):
             # Archetype C with no code list to check: one or two "units" are
             # stray text ("Note", a citation line), not a legend (#23).
-            return {**base, "status": "no_legend", "archetype": "C",
-                    "reason": f"best document gives {len(rows)} unit(s); not a legend",
-                    "filereference_id": str(ref["id"]), "tried": tried, **report}
+            return {
+                **base,
+                "status": "no_legend",
+                "archetype": "C",
+                "reason": f"best document gives {len(rows)} unit(s); not a legend",
+                "filereference_id": str(ref["id"]),
+                "tried": tried,
+                **report,
+            }
         written = queued = pruned = 0
         if not dry_run:
             with engine.begin() as conn:
                 pruned = prune_pdf_units(conn, dataset_id, rows)
-                written = write_map_units(conn, dataset_id, ref["id"], rows, member=member)
-            queued = write_review_queue(rows, review_csv, context={
-                "dataset_id": dataset_id, "filereference_id": str(ref["id"]),
-                "member": member or ""})
-    return {**base, "status": "done" if rows else ("needs_ocr" if ocr_skipped else "no_units"),
-            "archetype": "B" if codes is not None else "C",
-            "filereference_id": str(ref["id"]), **({"member": member} if member else {}),
-            "written": written, "pruned": pruned, "queued_for_review": queued, "tried": tried,
-            **report}
+                written = write_map_units(
+                    conn, dataset_id, ref["id"], rows, member=member
+                )
+            queued = write_review_queue(
+                rows,
+                review_csv,
+                context={
+                    "dataset_id": dataset_id,
+                    "filereference_id": str(ref["id"]),
+                    "member": member or "",
+                },
+            )
+    return {
+        **base,
+        "status": "done" if rows else ("needs_ocr" if ocr_skipped else "no_units"),
+        "archetype": "B" if codes is not None else "C",
+        "filereference_id": str(ref["id"]),
+        **({"member": member} if member else {}),
+        "written": written,
+        "pruned": pruned,
+        "queued_for_review": queued,
+        "tried": tried,
+        **report,
+    }
 
 
 PDF_ONLY_SQL = """
@@ -4794,9 +6218,14 @@ def datasets_without_gis(engine, publisher: str | None) -> list[str]:
     """Datasets with nothing to ingest as features (status 'skipped') but a
     downloaded document: their units can only come from the PDFs (#23)."""
     from sqlalchemy import text
+
     with engine.connect() as conn:
-        return [str(r[0]) for r in conn.execute(text(PDF_ONLY_SQL),
-                                                 {"publisher": publisher, "ext": DOC_KEY_RE})]
+        return [
+            str(r[0])
+            for r in conn.execute(
+                text(PDF_ONLY_SQL), {"publisher": publisher, "ext": DOC_KEY_RE}
+            )
+        ]
 
 
 def run_pdf_only(args, llm=None) -> int:
@@ -4808,9 +6237,16 @@ def run_pdf_only(args, llm=None) -> int:
     log.info("%d GIS-less dataset(s) to process", len(ids))
     for did in ids:
         try:
-            res = run_dataset(did, review_csv=args.review_csv, allow_ocr=not args.no_ocr,
-                              llm=llm, max_docs=args.max_docs, max_mb=args.max_mb,
-                              dry_run=args.dry_run, conn_info=conn_info)
+            res = run_dataset(
+                did,
+                review_csv=args.review_csv,
+                allow_ocr=not args.no_ocr,
+                llm=llm,
+                max_docs=args.max_docs,
+                max_mb=args.max_mb,
+                dry_run=args.dry_run,
+                conn_info=conn_info,
+            )
         except Exception as e:  # one bad dataset must not stop the batch
             log.exception("dataset %s failed", did)
             res = {"dataset_id": did, "status": "error", "reason": str(e)[:300]}
@@ -4824,13 +6260,17 @@ def prune_pdf_units(conn, dataset_id, rows: list[UnitRow]) -> int:
     produces (a re-run after an extractor fix). Other sources, and rows
     another extractor tagged as its own, are untouched."""
     from sqlalchemy import text
+
     keep = sorted({r.unit_code_norm for r in rows if r.unit_code_norm})
-    return conn.execute(text("""
+    return conn.execute(
+        text("""
         DELETE FROM map_unit
          WHERE dataset_id = :did AND description_source IN ('pdf_text', 'pdf_ocr')
            AND source_locator->>'extractor' IS NULL
            AND NOT (unit_code_norm = ANY(:keep))
-    """), {"did": dataset_id, "keep": keep}).rowcount
+    """),
+        {"did": dataset_id, "keep": keep},
+    ).rowcount
 
 
 # Sources written by document extractors: this script, csd_units (doc_text),
@@ -4838,8 +6278,9 @@ def prune_pdf_units(conn, dataset_id, rows: list[UnitRow]) -> int:
 EXTRACTED_SOURCES = ("pdf_text", "pdf_ocr", "doc_text", "llm_extracted")
 
 
-def candidate_datasets(engine, *, include_described: bool = False,
-                       skip_pdf_described: bool = False) -> list[str]:
+def candidate_datasets(
+    engine, *, include_described: bool = False, skip_pdf_described: bool = False
+) -> list[str]:
     """Datasets with a downloaded PDF/image sibling and no description yet
     (from GeMS, lookup tables, attributes or metadata).
 
@@ -4849,23 +6290,34 @@ def candidate_datasets(engine, *, include_described: bool = False,
     re-run would overwrite them and prune what it doesn't reproduce.
     """
     from sqlalchemy import text
-    described = "" if include_described else """
+
+    described = (
+        ""
+        if include_described
+        else """
            AND NOT EXISTS (SELECT 1 FROM map_unit m
                             WHERE m.dataset_id = d.id AND nullif(m.description, '') IS NOT NULL
                               AND m.description_source NOT IN ('pdf_text', 'pdf_ocr', 'llm_extracted'))"""
+    )
     if skip_pdf_described:
         described += """
            AND NOT EXISTS (SELECT 1 FROM map_unit m
                             WHERE m.dataset_id = d.id
                               AND m.description_source = ANY(:extracted))"""
     with engine.connect() as conn:
-        return [str(r[0]) for r in conn.execute(text(f"""
+        return [
+            str(r[0])
+            for r in conn.execute(
+                text(f"""
             SELECT d.id FROM dataset d
              WHERE EXISTS (SELECT 1 FROM dataset_file df
                              JOIN filereference fr ON fr.id = df.filereference_id
                             WHERE df.dataset_id = d.id AND fr.status = 'downloaded'
                               AND fr.storage_key ~* :ext){described}
-             ORDER BY d.id"""), {"ext": DOC_KEY_RE, "extracted": list(EXTRACTED_SOURCES)})]
+             ORDER BY d.id"""),
+                {"ext": DOC_KEY_RE, "extracted": list(EXTRACTED_SOURCES)},
+            )
+        ]
 
 
 def has_extracted_rows(engine, dataset_id: str) -> bool:
@@ -4873,11 +6325,15 @@ def has_extracted_rows(engine, dataset_id: str) -> bool:
     ``--skip-pdf-described`` run checks again before each dataset, in case
     another session's per-source run wrote some since the run started."""
     from sqlalchemy import text
+
     with engine.connect() as conn:
-        return conn.execute(text("""
+        return conn.execute(
+            text("""
             SELECT EXISTS (SELECT 1 FROM map_unit
                             WHERE dataset_id = :did AND description_source = ANY(:extracted))
-        """), {"did": dataset_id, "extracted": list(EXTRACTED_SOURCES)}).scalar()
+        """),
+            {"did": dataset_id, "extracted": list(EXTRACTED_SOURCES)},
+        ).scalar()
 
 
 def in_shard(dataset_id: str, shard: tuple[int, int] | None) -> bool:
@@ -4911,7 +6367,7 @@ def _wants_llm_retry(rec: dict) -> bool:
     if rec.get("status") not in ("done", "no_units") or "llm_requests" in rec:
         return False
     if rec.get("llm_skipped") and not rec.get("llm_pending"):
-        return False      # skipped for good reason (long document, no DMU heading)
+        return False  # skipped for good reason (long document, no DMU heading)
     if rec.get("archetype") == "B":
         return (rec.get("coverage") or 0) < 0.9
     return (rec.get("units") or 0) < 3
@@ -4929,27 +6385,47 @@ def _logged(path: Path, *, llm: bool = False) -> set[str]:
             except json.JSONDecodeError:
                 continue
             latest[rec.get("dataset_id")] = rec
-    return {did for did, rec in latest.items()
-            if rec.get("status") not in RETRY_STATUSES and not (llm and _wants_llm_retry(rec))}
+    return {
+        did
+        for did, rec in latest.items()
+        if rec.get("status") not in RETRY_STATUSES
+        and not (llm and _wants_llm_retry(rec))
+    }
 
 
 def _require_ocr() -> None:
     if shutil.which("ocrmypdf") is None:
-        raise SystemExit("ocrmypdf not found: run with `uv run --group ocr ...` (and install "
-                         "tesseract), or pass --no-ocr to leave scans for a later run")
+        raise SystemExit(
+            "ocrmypdf not found: run with `uv run --group ocr ...` (and install "
+            "tesseract), or pass --no-ocr to leave scans for a later run"
+        )
 
 
-def run_all(*, review_csv: Path, run_log: Path, allow_ocr: bool = True, llm=None,
-            limit: int | None = None, redo: bool = False, include_described: bool = False,
-            max_docs: int = 5, max_mb: float = 200, dry_run: bool = False,
-            skip_pdf_described: bool = False,
-            shard: tuple[int, int] | None = None) -> dict:
+def run_all(
+    *,
+    review_csv: Path,
+    run_log: Path,
+    allow_ocr: bool = True,
+    llm=None,
+    limit: int | None = None,
+    redo: bool = False,
+    include_described: bool = False,
+    max_docs: int = 5,
+    max_mb: float = 200,
+    dry_run: bool = False,
+    skip_pdf_described: bool = False,
+    shard: tuple[int, int] | None = None,
+) -> dict:
     import datetime as dt
+
     if allow_ocr:
         _require_ocr()
     conn_info = _connect()
-    ids = candidate_datasets(conn_info[0], include_described=include_described,
-                             skip_pdf_described=skip_pdf_described)
+    ids = candidate_datasets(
+        conn_info[0],
+        include_described=include_described,
+        skip_pdf_described=skip_pdf_described,
+    )
     ids = [i for i in ids if in_shard(i, shard)]
     if not redo:
         seen = _logged(run_log, llm=llm is not None)
@@ -4962,13 +6438,24 @@ def run_all(*, review_csv: Path, run_log: Path, allow_ocr: bool = True, llm=None
         run_log.parent.mkdir(parents=True, exist_ok=True)
     for n, did in enumerate(ids, 1):
         if skip_pdf_described and has_extracted_rows(conn_info[0], did):
-            log.info("[%d/%d] %s skipped: extracted rows appeared since the run started",
-                     n, len(ids), did)
+            log.info(
+                "[%d/%d] %s skipped: extracted rows appeared since the run started",
+                n,
+                len(ids),
+                did,
+            )
             continue
         try:
-            res = run_dataset(did, review_csv=review_csv, allow_ocr=allow_ocr, llm=llm,
-                              max_docs=max_docs, max_mb=max_mb, dry_run=dry_run,
-                              conn_info=conn_info)
+            res = run_dataset(
+                did,
+                review_csv=review_csv,
+                allow_ocr=allow_ocr,
+                llm=llm,
+                max_docs=max_docs,
+                max_mb=max_mb,
+                dry_run=dry_run,
+                conn_info=conn_info,
+            )
         except Exception as e:
             log.exception("dataset %s failed", did)
             res = {"dataset_id": did, "status": "error", "reason": str(e)[:500]}
@@ -4976,16 +6463,28 @@ def run_all(*, review_csv: Path, run_log: Path, allow_ocr: bool = True, llm=None
         totals["written"] += res.get("written", 0)
         totals["units"] += res.get("units", 0)
         totals["queued_for_review"] += res.get("queued_for_review", 0)
-        log.info("[%d/%d] %s %s units=%s coverage=%s llm=%s", n, len(ids), did, res["status"],
-                 res.get("units"), res.get("coverage"), res.get("llm_added"))
+        log.info(
+            "[%d/%d] %s %s units=%s coverage=%s llm=%s",
+            n,
+            len(ids),
+            did,
+            res["status"],
+            res.get("units"),
+            res.get("coverage"),
+            res.get("llm_added"),
+        )
         if not dry_run:
             res["at"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
             with run_log.open("a") as fh:
                 fh.write(json.dumps(res, default=str) + "\n")
     out = {"datasets": len(ids), **totals}
     if llm is not None:
-        out.update(llm_documents=llm.documents, llm_calls=llm.backend.calls,
-                   llm_failures=llm.backend.failures, llm_usd=round(llm.usd, 2))
+        out.update(
+            llm_documents=llm.documents,
+            llm_calls=llm.backend.calls,
+            llm_failures=llm.backend.failures,
+            llm_usd=round(llm.usd, 2),
+        )
     return out
 
 
@@ -4993,9 +6492,13 @@ def _make_llm(args):
     if args.llm == "off":
         return None
     from descriptions.pdf_dmu_llm import ApiBackend, ClaudeCodeBackend, LlmExtractor
+
     cls = ClaudeCodeBackend if args.llm_backend == "claude-code" else ApiBackend
-    return LlmExtractor(cls(model=args.model, effort=args.effort), mode=args.llm,
-                        max_usd=args.llm_max_usd)
+    return LlmExtractor(
+        cls(model=args.model, effort=args.effort),
+        mode=args.llm,
+        max_usd=args.llm_max_usd,
+    )
 
 
 NEEDS_DESCRIPTIONS_SQL = """
@@ -5022,20 +6525,24 @@ DESCRIPTION_RATE_SQL = """
 """
 
 
-def datasets_needing_descriptions(publisher: str | None = None,
-                                  min_rate: float = 0.9) -> list[tuple[str, int | None, float]]:
+def datasets_needing_descriptions(
+    publisher: str | None = None, min_rate: float = 0.9
+) -> list[tuple[str, int | None, float]]:
     """(dataset_id, ngmdb_id, description_rate) for ingested datasets with
     unit codes, no PDF-extracted rows yet, and fewer than ``min_rate`` of
     their codes described (#7's metric)."""
     from dotenv import load_dotenv
     from sqlalchemy import create_engine, text
+
     load_dotenv()
     connection = os.getenv("CONNECTION_STRING")
     if not connection:
         raise SystemExit("CONNECTION_STRING env var is required")
     out = []
     with create_engine(connection).connect() as conn:
-        for did, ngmdb_id in conn.execute(text(NEEDS_DESCRIPTIONS_SQL), {"publisher": publisher}):
+        for did, ngmdb_id in conn.execute(
+            text(NEEDS_DESCRIPTIONS_SQL), {"publisher": publisher}
+        ):
             rate = conn.execute(text(DESCRIPTION_RATE_SQL), {"id": did}).scalar() or 0.0
             if rate < min_rate:
                 out.append((str(did), ngmdb_id, rate))
@@ -5043,102 +6550,206 @@ def datasets_needing_descriptions(publisher: str | None = None,
 
 
 def run_needs_descriptions(args, llm=None) -> int:
-    todo = [t for t in datasets_needing_descriptions(args.publisher, args.min_rate)
-            if in_shard(t[0], args.shard)]
+    todo = [
+        t
+        for t in datasets_needing_descriptions(args.publisher, args.min_rate)
+        if in_shard(t[0], args.shard)
+    ]
     if args.limit:
         todo = todo[: args.limit]
     log.info("%d dataset(s) under %.0f%% described", len(todo), 100 * args.min_rate)
     conn_info = _connect() if todo else None
     for did, ngmdb_id, rate in todo:
         try:
-            res = run_dataset(did, review_csv=args.review_csv, allow_ocr=not args.no_ocr, llm=llm,
-                              max_docs=args.max_docs, max_mb=args.max_mb, dry_run=args.dry_run,
-                              conn_info=conn_info)
+            res = run_dataset(
+                did,
+                review_csv=args.review_csv,
+                allow_ocr=not args.no_ocr,
+                llm=llm,
+                max_docs=args.max_docs,
+                max_mb=args.max_mb,
+                dry_run=args.dry_run,
+                conn_info=conn_info,
+            )
         except Exception as e:  # one dataset must not stop the batch
             log.warning("dataset %s (ngmdb %s) failed: %s", did, ngmdb_id, e)
             res = {"dataset_id": did, "status": "failed", "reason": str(e)[:300]}
-        summary = {k: res.get(k) for k in ("status", "reason", "written", "matched",
-                                           "description_source") if res.get(k) is not None}
-        print(json.dumps({"dataset_id": did, "ngmdb_id": ngmdb_id,
-                          "description_rate_before": round(rate, 3), **summary}), flush=True)
+        summary = {
+            k: res.get(k)
+            for k in ("status", "reason", "written", "matched", "description_source")
+            if res.get(k) is not None
+        }
+        print(
+            json.dumps(
+                {
+                    "dataset_id": did,
+                    "ngmdb_id": ngmdb_id,
+                    "description_rate_before": round(rate, 3),
+                    **summary,
+                }
+            ),
+            flush=True,
+        )
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     from descriptions.pdf_dmu_llm import DEFAULT_EFFORT, DEFAULT_MODEL
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s")
+
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s"
+    )
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("path", nargs="?", help="local PDF or image")
-    ap.add_argument("--dataset-id", action="append",
-                    help="process a dataset's sibling PDFs from the DB (repeatable)")
-    ap.add_argument("--all", action="store_true",
-                    help="every dataset with a PDF/image sibling and no description yet")
-    ap.add_argument("--gis", help="vector source with the feature unit codes (archetype B)")
+    ap.add_argument(
+        "--dataset-id",
+        action="append",
+        help="process a dataset's sibling PDFs from the DB (repeatable)",
+    )
+    ap.add_argument(
+        "--all",
+        action="store_true",
+        help="every dataset with a PDF/image sibling and no description yet",
+    )
+    ap.add_argument(
+        "--gis", help="vector source with the feature unit codes (archetype B)"
+    )
     ap.add_argument("--layer")
     ap.add_argument("--code-col")
     ap.add_argument("--name-col")
-    ap.add_argument("--age-col", help="unit age column in --gis (default: AGE_TEXT, Age, ...)")
+    ap.add_argument(
+        "--age-col", help="unit age column in --gis (default: AGE_TEXT, Age, ...)"
+    )
     ap.add_argument("--codes", help="comma-separated code list instead of --gis")
-    ap.add_argument("--family", help="schema family whose code glyphs the --gis/--codes codes "
-                                     "are typed in, e.g. mbmg_arcinfo ('&Ma' is 'IPMa')")
-    ap.add_argument("--glyph-map", help='JSON object of extra GeoAge glyphs, e.g. {"_": "PC"}')
+    ap.add_argument(
+        "--family",
+        help="schema family whose code glyphs the --gis/--codes codes "
+        "are typed in, e.g. mbmg_arcinfo ('&Ma' is 'IPMa')",
+    )
+    ap.add_argument(
+        "--glyph-map", help='JSON object of extra GeoAge glyphs, e.g. {"_": "PC"}'
+    )
     ap.add_argument("--no-ocr", action="store_true")
     ap.add_argument("--out", help="write rows + report as JSON here (default: stdout)")
     ap.add_argument("--review-csv", type=Path, default=DEFAULT_REVIEW_CSV)
-    ap.add_argument("--needs-descriptions", action="store_true",
-                    help="run every ingested dataset whose unit codes are under --min-rate "
-                         "described and that has no PDF rows yet")
-    ap.add_argument("--pdf-only", action="store_true",
-                    help="every dataset with no GIS to ingest (status 'skipped') that has a "
-                         "downloaded PDF/image; scope it with --publisher")
-    ap.add_argument("--publisher",
-                    help="with --needs-descriptions or --pdf-only: only this ngmdb_item.publisher")
-    ap.add_argument("--min-rate", type=float, default=0.9,
-                    help="with --needs-descriptions: description rate to reach (default 0.9)")
+    ap.add_argument(
+        "--needs-descriptions",
+        action="store_true",
+        help="run every ingested dataset whose unit codes are under --min-rate "
+        "described and that has no PDF rows yet",
+    )
+    ap.add_argument(
+        "--pdf-only",
+        action="store_true",
+        help="every dataset with no GIS to ingest (status 'skipped') that has a "
+        "downloaded PDF/image; scope it with --publisher",
+    )
+    ap.add_argument(
+        "--publisher",
+        help="with --needs-descriptions or --pdf-only: only this ngmdb_item.publisher",
+    )
+    ap.add_argument(
+        "--min-rate",
+        type=float,
+        default=0.9,
+        help="with --needs-descriptions: description rate to reach (default 0.9)",
+    )
     g = ap.add_argument_group("database runs (--dataset-id, --all)")
-    g.add_argument("--dry-run", action="store_true",
-                   help="extract and report, but write neither map_unit, the review queue "
-                        "nor the run log")
-    g.add_argument("--limit", type=int,
-                   help="--all / --needs-descriptions: at most this many datasets")
-    g.add_argument("--redo", action="store_true",
-                   help="--all: include datasets already in the run log")
-    g.add_argument("--include-described", action="store_true",
-                   help="--all: include datasets that already have descriptions from "
-                        "GeMS, lookup tables, attributes or metadata")
+    g.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="extract and report, but write neither map_unit, the review queue "
+        "nor the run log",
+    )
+    g.add_argument(
+        "--limit",
+        type=int,
+        help="--all / --needs-descriptions: at most this many datasets",
+    )
+    g.add_argument(
+        "--redo",
+        action="store_true",
+        help="--all: include datasets already in the run log",
+    )
+    g.add_argument(
+        "--include-described",
+        action="store_true",
+        help="--all: include datasets that already have descriptions from "
+        "GeMS, lookup tables, attributes or metadata",
+    )
     g.add_argument("--run-log", type=Path, default=DEFAULT_RUN_LOG)
-    g.add_argument("--max-docs", type=int, default=5,
-                   help="sibling documents to try per dataset (default 5)")
-    g.add_argument("--max-mb", type=float, default=200,
-                   help="skip sibling documents larger than this (default 200)")
-    g.add_argument("--skip-pdf-described", action="store_true",
-                   help="--all: leave out datasets that already have pdf_text / pdf_ocr / "
-                        "doc_text / llm_extracted rows, so the run only fills gaps")
-    g.add_argument("--shard", type=_parse_shard, metavar="K/N",
-                   help="--all / --needs-descriptions: only datasets whose id hashes to "
-                        "K mod N, for parallel runs (give each --all run its own --run-log)")
+    g.add_argument(
+        "--max-docs",
+        type=int,
+        default=5,
+        help="sibling documents to try per dataset (default 5)",
+    )
+    g.add_argument(
+        "--max-mb",
+        type=float,
+        default=200,
+        help="skip sibling documents larger than this (default 200)",
+    )
+    g.add_argument(
+        "--skip-pdf-described",
+        action="store_true",
+        help="--all: leave out datasets that already have pdf_text / pdf_ocr / "
+        "doc_text / llm_extracted rows, so the run only fills gaps",
+    )
+    g.add_argument(
+        "--shard",
+        type=_parse_shard,
+        metavar="K/N",
+        help="--all / --needs-descriptions: only datasets whose id hashes to "
+        "K mod N, for parallel runs (give each --all run its own --run-log)",
+    )
     g = ap.add_argument_group("LLM-assisted extraction")
-    g.add_argument("--llm", choices=["off", "auto", "always"], default="off",
-                   help="auto: only when the rules leave the document mostly unread "
-                        "(B: coverage < 0.9; C: fewer than 3 units)")
-    g.add_argument("--llm-backend", choices=["api", "claude-code"], default="api",
-                   help="api: Messages API, billed per token; claude-code: `claude -p` "
-                        "with Claude Code's login")
+    g.add_argument(
+        "--llm",
+        choices=["off", "auto", "always"],
+        default="off",
+        help="auto: only when the rules leave the document mostly unread "
+        "(B: coverage < 0.9; C: fewer than 3 units)",
+    )
+    g.add_argument(
+        "--llm-backend",
+        choices=["api", "claude-code"],
+        default="api",
+        help="api: Messages API, billed per token; claude-code: `claude -p` "
+        "with Claude Code's login",
+    )
     g.add_argument("--model", default=DEFAULT_MODEL)
     g.add_argument("--effort", default=DEFAULT_EFFORT)
-    g.add_argument("--llm-max-usd", type=float, default=5.0,
-                   help="stop asking the LLM once this much is spent in the run (default 5)")
+    g.add_argument(
+        "--llm-max-usd",
+        type=float,
+        default=5.0,
+        help="stop asking the LLM once this much is spent in the run (default 5)",
+    )
     args = ap.parse_args(argv)
     llm = _make_llm(args)
 
     if args.all:
-        print(json.dumps(run_all(review_csv=args.review_csv, run_log=args.run_log,
-                                 allow_ocr=not args.no_ocr, llm=llm, limit=args.limit,
-                                 redo=args.redo, include_described=args.include_described,
-                                 max_docs=args.max_docs, max_mb=args.max_mb,
-                                 dry_run=args.dry_run,
-                                 skip_pdf_described=args.skip_pdf_described,
-                                 shard=args.shard), indent=2, default=str))
+        print(
+            json.dumps(
+                run_all(
+                    review_csv=args.review_csv,
+                    run_log=args.run_log,
+                    allow_ocr=not args.no_ocr,
+                    llm=llm,
+                    limit=args.limit,
+                    redo=args.redo,
+                    include_described=args.include_described,
+                    max_docs=args.max_docs,
+                    max_mb=args.max_mb,
+                    dry_run=args.dry_run,
+                    skip_pdf_described=args.skip_pdf_described,
+                    shard=args.shard,
+                ),
+                indent=2,
+                default=str,
+            )
+        )
         return 0
     if args.needs_descriptions:
         if not args.no_ocr:
@@ -5152,11 +6763,22 @@ def main(argv: list[str] | None = None) -> int:
         if not args.no_ocr:
             _require_ocr()
         for did in args.dataset_id:
-            print(json.dumps(run_dataset(did, review_csv=args.review_csv,
-                                         allow_ocr=not args.no_ocr, llm=llm,
-                                         max_docs=args.max_docs, max_mb=args.max_mb,
-                                         dry_run=args.dry_run),
-                             indent=2, default=str), flush=True)
+            print(
+                json.dumps(
+                    run_dataset(
+                        did,
+                        review_csv=args.review_csv,
+                        allow_ocr=not args.no_ocr,
+                        llm=llm,
+                        max_docs=args.max_docs,
+                        max_mb=args.max_mb,
+                        dry_run=args.dry_run,
+                    ),
+                    indent=2,
+                    default=str,
+                ),
+                flush=True,
+            )
         return 0
     if not args.path:
         ap.error("path, --dataset-id or --all is required")
@@ -5165,20 +6787,36 @@ def main(argv: list[str] | None = None) -> int:
     if args.gis:
         if not args.code_col:
             ap.error("--gis needs --code-col")
-        codes = codes_from_gis(args.gis, args.layer, args.code_col, args.name_col,
-                               glyphs=code_glyphs(args.family))
-        reference = reference_from_gis(args.gis, args.layer, args.code_col, args.name_col,
-                                       args.age_col)
+        codes = codes_from_gis(
+            args.gis,
+            args.layer,
+            args.code_col,
+            args.name_col,
+            glyphs=code_glyphs(args.family),
+        )
+        reference = reference_from_gis(
+            args.gis, args.layer, args.code_col, args.name_col, args.age_col
+        )
     elif args.codes:
-        codes = CodeSet({c.strip(): None for c in args.codes.split(",") if c.strip()},
-                        code_glyphs(args.family))
+        codes = CodeSet(
+            {c.strip(): None for c in args.codes.split(",") if c.strip()},
+            code_glyphs(args.family),
+        )
     glyphs = json.loads(args.glyph_map) if args.glyph_map else None
 
-    rows, report = extract_file(Path(args.path), codes, glyph_map=glyphs,
-                                allow_ocr=not args.no_ocr, llm=llm, reference=reference)
+    rows, report = extract_file(
+        Path(args.path),
+        codes,
+        glyph_map=glyphs,
+        allow_ocr=not args.no_ocr,
+        llm=llm,
+        reference=reference,
+    )
     queued = write_review_queue(rows, args.review_csv, context={"file": args.path})
     report["queued_for_review"] = queued
-    payload = json.dumps({"report": report, "units": [asdict(r) for r in rows]}, indent=2)
+    payload = json.dumps(
+        {"report": report, "units": [asdict(r) for r in rows]}, indent=2
+    )
     if args.out:
         Path(args.out).write_text(payload)
         print(json.dumps(report, indent=2))

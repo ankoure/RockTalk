@@ -52,21 +52,29 @@ from api.search import SYNONYM_GROUPS
 
 METHOD_VERSION = "2026-11-24.1"
 
-BBOX_TOL = 0.01         # degrees: sheets this close count as neighbors
-OVERLAP_MIN = 0.05      # degrees on both axes: more than this is 'overlaps'
-SIM_CHARS = 2000        # similarity reads this much normalized text (#219)
-NEAR_DUPLICATE = 0.7    # link: text similarity at or above this (labelled sample, #220)
+BBOX_TOL = 0.01  # degrees: sheets this close count as neighbors
+OVERLAP_MIN = 0.05  # degrees on both axes: more than this is 'overlaps'
+SIM_CHARS = 2000  # similarity reads this much normalized text (#219)
+NEAR_DUPLICATE = 0.7  # link: text similarity at or above this (labelled sample, #220)
 VARIANT_ANCHOR_MIN = 0.65  # every member of a text variant vs its anchor
-MIN_TEXT_WORDS = 4      # shorter texts link on text only if the names agree
-NAME_LIKE_WORDS = 8     # a text this short stands in for a missing name ("water")
+MIN_TEXT_WORDS = 4  # shorter texts link on text only if the names agree
+NAME_LIKE_WORDS = 8  # a text this short stands in for a missing name ("water")
 
 LINK_KINDS = ("identical", "near_duplicate", "same_unit", "manual")
 TEXT_KINDS = ("identical", "near_duplicate")
 VERDICTS = ("same_text", "same_unit", "different_unit")
 
 # map_unit_source_rank() in schema.sql: lower is more trusted.
-SOURCE_RANK = {"gems_dmu": 0, "lookup_table": 1, "attribute": 2, "fgdc_metadata": 3,
-               "pdf_text": 4, "doc_text": 4, "llm_extracted": 5, "pdf_ocr": 6}
+SOURCE_RANK = {
+    "gems_dmu": 0,
+    "lookup_table": 1,
+    "attribute": 2,
+    "fgdc_metadata": 3,
+    "pdf_text": 4,
+    "doc_text": 4,
+    "llm_extracted": 5,
+    "pdf_ocr": 6,
+}
 
 _WORD = re.compile(r"[^\W_]+")  # pg_trgm's word characters: letters and digits
 
@@ -74,8 +82,9 @@ _WORD = re.compile(r"[^\W_]+")  # pg_trgm's word characters: letters and digits
 # Text
 # ---------------------------------------------------------------------------
 
-_QUOTES = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"',
-                         "–": "-", "—": "-", "­": None})
+_QUOTES = str.maketrans(
+    {"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-", "­": None}
+)
 
 
 def norm_text(s: str | None) -> str:
@@ -100,7 +109,7 @@ def trigrams(s: str) -> frozenset[str]:
     out: set[str] = set()
     for w in _WORD.findall(s.lower()):
         p = f"  {w} "
-        out.update(p[i:i + 3] for i in range(len(p) - 2))
+        out.update(p[i : i + 3] for i in range(len(p) - 2))
     return frozenset(out)
 
 
@@ -116,8 +125,9 @@ def similarity(a: frozenset[str], b: frozenset[str]) -> float:
 
 # One spelling per synonym group (rocktalk/api/search.py), single words only.
 _SYNONYM = {t: g[0] for g in SYNONYM_GROUPS for t in g if " " not in t}
-_NAME_DROP = frozenset({"the", "of", "and", "deposit", "undivided", "undifferentiated",
-                        "unit", "map"})
+_NAME_DROP = frozenset(
+    {"the", "of", "and", "deposit", "undivided", "undifferentiated", "unit", "map"}
+)
 _NOT_PLURAL = frozenset({"series", "gneiss", "glacis", "chaos", "lens", "breccias"})
 
 
@@ -139,8 +149,11 @@ def _is_word_code(code: str) -> bool:
 
 def _codes(row: Mapping) -> set[str]:
     """The row's unit codes, lower-cased, that a name can't be made of."""
-    return {c.lower() for c in (row.get("unit_code_norm"), row.get("unit_code_raw"))
-            if c and not _is_word_code(c)}
+    return {
+        c.lower()
+        for c in (row.get("unit_code_norm"), row.get("unit_code_raw"))
+        if c and not _is_word_code(c)
+    }
 
 
 def name_key(name: str | None, codes: Iterable[str] = ()) -> str | None:
@@ -172,18 +185,76 @@ def name_key(name: str | None, codes: Iterable[str] = ()) -> str | None:
 # Formation, Ferron Sandstone Member. A lithologic term counts as a
 # formation-rank word (Entrada Sandstone ~ Entrada Formation); followed by
 # Member it is part of the member's name.
-_RANK = {"formation": "fm", "alloformation": "fm", "member": "mbr", "allomember": "mbr",
-         "tongue": "mbr", "bed": "bed", "group": "gp", "allogroup": "gp", "subgroup": "gp",
-         "supergroup": "gp", "complex": "cx", "suite": "cx", "batholith": "cx", "pluton": "cx"}
-_LITHO_RANK = frozenset({"sandstone", "shale", "limestone", "dolomite", "quartzite",
-                         "conglomerate", "siltstone", "mudstone", "claystone", "chalk", "marl",
-                         "tuff", "basalt", "rhyolite", "andesite", "dacite", "granite",
-                         "granodiorite", "diorite", "gabbro", "gneiss", "schist", "slate",
-                         "argillite", "phyllite", "volcanics", "breccia", "diamictite"})
+_RANK = {
+    "formation": "fm",
+    "alloformation": "fm",
+    "member": "mbr",
+    "allomember": "mbr",
+    "tongue": "mbr",
+    "bed": "bed",
+    "group": "gp",
+    "allogroup": "gp",
+    "subgroup": "gp",
+    "supergroup": "gp",
+    "complex": "cx",
+    "suite": "cx",
+    "batholith": "cx",
+    "pluton": "cx",
+}
+_LITHO_RANK = frozenset(
+    {
+        "sandstone",
+        "shale",
+        "limestone",
+        "dolomite",
+        "quartzite",
+        "conglomerate",
+        "siltstone",
+        "mudstone",
+        "claystone",
+        "chalk",
+        "marl",
+        "tuff",
+        "basalt",
+        "rhyolite",
+        "andesite",
+        "dacite",
+        "granite",
+        "granodiorite",
+        "diorite",
+        "gabbro",
+        "gneiss",
+        "schist",
+        "slate",
+        "argillite",
+        "phyllite",
+        "volcanics",
+        "breccia",
+        "diamictite",
+    }
+)
 # Words that end a geographic name when read backwards from the rank word.
-_FORMAL_STOP = frozenset({"of", "the", "and", "or", "in", "to", "with", "includes", "including",
-                          "upper", "lower", "middle", "basal", "unnamed", "informal",
-                          "undivided", "undifferentiated"})
+_FORMAL_STOP = frozenset(
+    {
+        "of",
+        "the",
+        "and",
+        "or",
+        "in",
+        "to",
+        "with",
+        "includes",
+        "including",
+        "upper",
+        "lower",
+        "middle",
+        "basal",
+        "unnamed",
+        "informal",
+        "undivided",
+        "undifferentiated",
+    }
+)
 # Right before the rank word, these make an informal unit ("upper member").
 _INFORMAL = frozenset({"upper", "lower", "middle", "basal", "unnamed", "informal"})
 _FORMAL_TOKEN = re.compile(r"[^\W_]+(?:['.-][^\W_]+)*|[,;]")
@@ -220,7 +291,9 @@ def formal_chain(name: str | None) -> tuple[str, ...] | None:
     formal name."""
     if not name:
         return None
-    raw = re.sub(r"\([^)]*\)", " ", unicodedata.normalize("NFKC", name).translate(_QUOTES))
+    raw = re.sub(
+        r"\([^)]*\)", " ", unicodedata.normalize("NFKC", name).translate(_QUOTES)
+    )
     cased_toks = _FORMAL_TOKEN.findall(raw)
     toks = [t.lower() for t in cased_toks]
     mixed = any(c.isupper() for c in raw) and any(c.islower() for c in raw)
@@ -243,7 +316,9 @@ def formal_chain(name: str | None) -> tuple[str, ...] | None:
             i += 1
             continue
         lo = max(start, end - 4)
-        words = _geo_words(toks[lo:end], cased_toks[lo:end] if (litho and mixed) else None)
+        words = _geo_words(
+            toks[lo:end], cased_toks[lo:end] if (litho and mixed) else None
+        )
         if words and not (litho and words[0] in _INFORMAL):
             chain.append(" ".join(words) + " " + rank)
         start = i + 1
@@ -265,8 +340,14 @@ def name_keys(row: Mapping) -> frozenset[str]:
     sources often store only the unit's name there ("Bluffton Till
     Subsystem", "water")."""
     codes = _codes(row)
-    keys = {k for k in (name_key(row.get("name"), codes),
-                        name_key(row.get("full_name"), codes)) if k}
+    keys = {
+        k
+        for k in (
+            name_key(row.get("name"), codes),
+            name_key(row.get("full_name"), codes),
+        )
+        if k
+    }
     desc = row.get("description")
     if not keys and desc and len(_WORD.findall(desc)) <= NAME_LIKE_WORDS:
         k = name_key(desc, codes)
@@ -276,8 +357,11 @@ def name_keys(row: Mapping) -> frozenset[str]:
 
 
 def formal_chains(row: Mapping) -> frozenset[tuple[str, ...]]:
-    return frozenset(c for c in (formal_chain(row.get("name")),
-                                 formal_chain(row.get("full_name"))) if c)
+    return frozenset(
+        c
+        for c in (formal_chain(row.get("name")), formal_chain(row.get("full_name")))
+        if c
+    )
 
 
 def _edit1(a: str, b: str) -> bool:
@@ -288,7 +372,7 @@ def _edit1(a: str, b: str) -> bool:
         return sum(x != y for x, y in zip(a, b)) == 1
     if len(a) > len(b):
         a, b = b, a
-    return any(b[:i] + b[i + 1:] == a for i in range(len(b)))
+    return any(b[:i] + b[i + 1 :] == a for i in range(len(b)))
 
 
 def _keys_typo(ka: str, kb: str) -> bool:
@@ -305,7 +389,7 @@ def _keys_typo(ka: str, kb: str) -> bool:
             return False
         diff = [(ra[0], rb[0])]
     x, y = diff[0]
-    return (min(len(x), len(y)) >= 6 and x.isalpha() and y.isalpha() and _edit1(x, y))
+    return min(len(x), len(y)) >= 6 and x.isalpha() and y.isalpha() and _edit1(x, y)
 
 
 def names_agree(a: Mapping, b: Mapping) -> str | None:
@@ -334,6 +418,7 @@ def names_agree(a: Mapping, b: Mapping) -> str | None:
 # Occurrences and candidate pairs
 # ---------------------------------------------------------------------------
 
+
 @dataclass(eq=False)
 class Occurrence:
     dataset_id: str
@@ -360,14 +445,19 @@ class Occurrence:
 
     @classmethod
     def from_row(cls, r: Mapping) -> Occurrence:
-        o = cls(dataset_id=str(r["dataset_id"]), unit_code_norm=r["unit_code_norm"],
-                publisher=r["publisher"],
-                bbox=(r["bbox_minx"], r["bbox_miny"], r["bbox_maxx"], r["bbox_maxy"]),
-                scale=scale_denominator(r.get("map_scale"), r.get("title")),
-                map_unit_id=str(r["map_unit_id"]) if r.get("map_unit_id") else None,
-                name=r.get("name"), full_name=r.get("full_name"),
-                unit_code_raw=r.get("unit_code_raw"), description=r.get("description"),
-                description_source=r.get("description_source"))
+        o = cls(
+            dataset_id=str(r["dataset_id"]),
+            unit_code_norm=r["unit_code_norm"],
+            publisher=r["publisher"],
+            bbox=(r["bbox_minx"], r["bbox_miny"], r["bbox_maxx"], r["bbox_maxy"]),
+            scale=scale_denominator(r.get("map_scale"), r.get("title")),
+            map_unit_id=str(r["map_unit_id"]) if r.get("map_unit_id") else None,
+            name=r.get("name"),
+            full_name=r.get("full_name"),
+            unit_code_raw=r.get("unit_code_raw"),
+            description=r.get("description"),
+            description_source=r.get("description_source"),
+        )
         o.text = norm_text(o.description)
         o.key_text = text_key(o.text)
         o.n_words = len(o.key_text.split())
@@ -384,8 +474,12 @@ def anchor_order(o: Occurrence) -> tuple:
 
 
 def neighbors(a: tuple, b: tuple, tol: float = BBOX_TOL) -> bool:
-    return (a[0] <= b[2] + tol and b[0] <= a[2] + tol
-            and a[1] <= b[3] + tol and b[1] <= a[3] + tol)
+    return (
+        a[0] <= b[2] + tol
+        and b[0] <= a[2] + tol
+        and a[1] <= b[3] + tol
+        and b[1] <= a[3] + tol
+    )
 
 
 def relation(a: tuple, b: tuple) -> str:
@@ -398,12 +492,12 @@ def relation(a: tuple, b: tuple) -> str:
 class Pair:
     a: Occurrence
     b: Occurrence
-    relation: str | None          # None: not neighbors (a manual verdict's pair)
+    relation: str | None  # None: not neighbors (a manual verdict's pair)
     same_scale: bool | None
     identical: bool
     sim: float
-    names: str | None             # names_agree()
-    kind: str | None = None       # link kind, see classify()
+    names: str | None  # names_agree()
+    kind: str | None = None  # link kind, see classify()
     verdict: str | None = None
 
     @property
@@ -442,13 +536,21 @@ def sim_band(p: Pair) -> str:
         return "no_text"
     if p.identical:
         return "identical"
-    return ("near" if p.sim >= NEAR_DUPLICATE else "0.5-0.8" if p.sim >= 0.5
-            else "0.3-0.5" if p.sim >= 0.3 else "<0.3")
+    return (
+        "near"
+        if p.sim >= NEAR_DUPLICATE
+        else "0.5-0.8"
+        if p.sim >= 0.5
+        else "0.3-0.5"
+        if p.sim >= 0.3
+        else "<0.3"
+    )
 
 
 # ---------------------------------------------------------------------------
 # Link kinds
 # ---------------------------------------------------------------------------
+
 
 def same_unit_evidence(p: Pair) -> bool:
     """Is a name agreement enough to call the pair one unit?"""
@@ -463,8 +565,12 @@ def classify(p: Pair) -> str | None:
         p.kind = None
     elif p.identical:
         p.kind = "identical"
-    elif p.a.text and p.b.text and p.sim >= NEAR_DUPLICATE and (
-            min(p.a.n_words, p.b.n_words) >= MIN_TEXT_WORDS or p.names):
+    elif (
+        p.a.text
+        and p.b.text
+        and p.sim >= NEAR_DUPLICATE
+        and (min(p.a.n_words, p.b.n_words) >= MIN_TEXT_WORDS or p.names)
+    ):
         p.kind = "near_duplicate"
     elif same_unit_evidence(p):
         p.kind = "same_unit"
@@ -476,6 +582,7 @@ def classify(p: Pair) -> str | None:
 # ---------------------------------------------------------------------------
 # Groups
 # ---------------------------------------------------------------------------
+
 
 @dataclass
 class Member:
@@ -491,7 +598,7 @@ class Member:
 @dataclass
 class Group:
     publisher: str
-    kind: str                     # 'same_text' | 'same_unit'
+    kind: str  # 'same_text' | 'same_unit'
     anchor: Occurrence
     members: list[Member] = field(default_factory=list)
 
@@ -521,7 +628,9 @@ class _Clusters:
         if cx == cy:
             return False
         mx, my = self.members[cx], self.members[cy]
-        if self.apart and any(frozenset((id(u), id(v))) in self.apart for u in mx for v in my):
+        if self.apart and any(
+            frozenset((id(u), id(v))) in self.apart for u in mx for v in my
+        ):
             return False
         merged = mx + my
         if check:
@@ -539,8 +648,11 @@ class _Clusters:
         return list(self.members.values())
 
 
-def build_groups(occs: Iterable[Occurrence], pairs: Iterable[Pair] | None = None,
-                 verdicts: Mapping[tuple, str] | None = None) -> list[Group]:
+def build_groups(
+    occs: Iterable[Occurrence],
+    pairs: Iterable[Pair] | None = None,
+    verdicts: Mapping[tuple, str] | None = None,
+) -> list[Group]:
     """Groups of two or more occurrences, one publisher at a time.
 
     ``pairs`` defaults to :func:`candidate_pairs`. ``verdicts`` maps an
@@ -584,7 +696,9 @@ def _link_order(p: Pair) -> tuple:
     return (p.kind != "manual", not p.identical, -p.sim, p.key)
 
 
-def _publisher_groups(pub: str, occs: list[Occurrence], pairs: list[Pair]) -> list[Group]:
+def _publisher_groups(
+    pub: str, occs: list[Occurrence], pairs: list[Pair]
+) -> list[Group]:
     linked = [p for p in pairs if p.kind]
     if not linked:
         return []
@@ -593,8 +707,11 @@ def _publisher_groups(pub: str, occs: list[Occurrence], pairs: list[Pair]) -> li
 
     # Pairs the variant stage must keep apart: a reviewer said 'different_unit'
     # or 'same_unit' (one unit, but not one text).
-    apart_text = {frozenset((id(p.a), id(p.b))) for p in pairs
-                  if p.verdict in ("different_unit", "same_unit")}
+    apart_text = {
+        frozenset((id(p.a), id(p.b)))
+        for p in pairs
+        if p.verdict in ("different_unit", "same_unit")
+    }
 
     # 1. Text variants.
     sims: dict[tuple[int, int], float] = {}
@@ -602,12 +719,22 @@ def _publisher_groups(pub: str, occs: list[Occurrence], pairs: list[Pair]) -> li
     def text_ok(anchor: Occurrence, m: Occurrence) -> bool:
         k = (id(anchor), id(m))
         if k not in sims:
-            sims[k] = 1.0 if anchor.key_text == m.key_text else similarity(anchor.grams, m.grams)
+            sims[k] = (
+                1.0
+                if anchor.key_text == m.key_text
+                else similarity(anchor.grams, m.grams)
+            )
         return sims[k] >= VARIANT_ANCHOR_MIN
 
     v = _Clusters(occs, anchor_order, text_ok, apart_text)
-    for p in sorted((p for p in linked if p.kind in TEXT_KINDS
-                     or (p.kind == "manual" and p.verdict == "same_text")), key=_link_order):
+    for p in sorted(
+        (
+            p
+            for p in linked
+            if p.kind in TEXT_KINDS or (p.kind == "manual" and p.verdict == "same_text")
+        ),
+        key=_link_order,
+    ):
         v.try_merge(p.a, p.b, p, p.kind, check=p.kind != "manual")
     variants = [sorted(c, key=anchor_order) for c in v.clusters()]
     variant_of = {id(o): i for i, c in enumerate(variants) for o in c}
@@ -625,9 +752,15 @@ def _publisher_groups(pub: str, occs: list[Occurrence], pairs: list[Pair]) -> li
     def variant_order(var: list[Occurrence]) -> tuple:
         return (-len(var), anchor_order(var[0]))
 
-    apart_variants = {frozenset((id(variants[variant_of[id(p.a)]]), id(variants[variant_of[id(p.b)]])))
-                      for p in pairs if p.verdict == "different_unit"
-                      and id(p.a) in variant_of and id(p.b) in variant_of}
+    apart_variants = {
+        frozenset(
+            (id(variants[variant_of[id(p.a)]]), id(variants[variant_of[id(p.b)]]))
+        )
+        for p in pairs
+        if p.verdict == "different_unit"
+        and id(p.a) in variant_of
+        and id(p.b) in variant_of
+    }
     g = _Clusters(variants, variant_order, names_ok, apart_variants)
     for p in sorted(linked, key=_link_order):
         va, vb = variant_of[id(p.a)], variant_of[id(p.b)]
@@ -660,14 +793,16 @@ def _publisher_groups(pub: str, occs: list[Occurrence], pairs: list[Pair]) -> li
         queue = [anchor]
         while queue:
             x = queue.pop(0)
-            for y, p, kind in sorted(edges_by_occ[id(x)], key=lambda e: _link_order(e[1])):
+            for y, p, kind in sorted(
+                edges_by_occ[id(x)], key=lambda e: _link_order(e[1])
+            ):
                 if id(y) in done or id(y) not in number:
                     continue
                 done.add(id(y))
-                group.members.append(Member(y, number[id(y)], kind, p.sim, p.relation,
-                                            p.same_scale, x))
+                group.members.append(
+                    Member(y, number[id(y)], kind, p.sim, p.relation, p.same_scale, x)
+                )
                 queue.append(y)
         assert len(group.members) == n, (pub, anchor.key, len(group.members), n)
         out.append(group)
     return out
-

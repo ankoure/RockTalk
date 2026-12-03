@@ -39,7 +39,12 @@ BASE = "https://www.gsa.state.al.us"
 CATALOG_JSON_URL = f"{BASE}/GeoJson/geo_maps.json"
 FILE_URL = BASE + "/img/Geological/Quads/{pub_id}/{name}"
 
-_HOSTS = {"www.gsa.state.al.us", "gsa.state.al.us", "www.ogb.state.al.us", "ogb.state.al.us"}
+_HOSTS = {
+    "www.gsa.state.al.us",
+    "gsa.state.al.us",
+    "www.ogb.state.al.us",
+    "ogb.state.al.us",
+}
 _PATH_RE = re.compile(r"^/gsa/geologic/mapping/?$", re.I)
 _SERIES_RE = re.compile(r"quadrangle\s+(?:map\s+)?series\s*(?:no\.?\s*)?(\d+)", re.I)
 # Emitted in this order; duplicates (explanation == map) are dropped.
@@ -70,8 +75,12 @@ class QuadEntry:
 
     def candidates(self):
         return [
-            FileCandidate(url=url, file_type=file_type_for(url), resolver=CATALOG,
-                          catalog_key=self.pub_id)
+            FileCandidate(
+                url=url,
+                file_type=file_type_for(url),
+                resolver=CATALOG,
+                catalog_key=self.pub_id,
+            )
             for _role, url in self.files
         ]
 
@@ -89,9 +98,12 @@ def parse_catalog(entries):
             if not name or name.lower() in PLACEHOLDERS or name in seen:
                 continue
             seen.add(name)
-            files.append((role, FILE_URL.format(pub_id=quote(pub_id), name=quote(name))))
-        out[pub_id.upper()] = QuadEntry(pub_id, (e.get("quad") or "").strip(),
-                                        (e.get("title") or "").strip(), files)
+            files.append(
+                (role, FILE_URL.format(pub_id=quote(pub_id), name=quote(name)))
+            )
+        out[pub_id.upper()] = QuadEntry(
+            pub_id, (e.get("quad") or "").strip(), (e.get("title") or "").strip(), files
+        )
     return out
 
 
@@ -141,8 +153,11 @@ class GsaAlabamaCatalogResolver(CatalogResolver):
             if entry is None:
                 matches.append(CatalogMatch(seed.seed_page_id, None, reason=reason))
                 continue
-            matches.append(CatalogMatch(seed.seed_page_id, entry.pub_id, method=method,
-                                        reason=reason))
+            matches.append(
+                CatalogMatch(
+                    seed.seed_page_id, entry.pub_id, method=method, reason=reason
+                )
+            )
             for c in entry.candidates():
                 if c.url not in seen:
                     seen.add(c.url)

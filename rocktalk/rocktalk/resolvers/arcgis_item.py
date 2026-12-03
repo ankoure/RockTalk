@@ -43,7 +43,12 @@ import requests
 from rocktalk import arcgis_export
 from rocktalk.resolvers.base import FileCandidate, FollowUrl, Resolver, Unobtainable
 from rocktalk.resolvers.direct_file import _extension_for
-from rocktalk.triage import Outcome, Unresolvable, arcgis_item_id, classify_arcgis_item_json
+from rocktalk.triage import (
+    Outcome,
+    Unresolvable,
+    arcgis_item_id,
+    classify_arcgis_item_json,
+)
 
 
 log = logging.getLogger(__name__)
@@ -65,7 +70,9 @@ _PATH_ID_RE = re.compile(
     re.IGNORECASE,
 )
 _QUERY_ID_RE = re.compile(rf"^{_ID}$", re.IGNORECASE)
-_HUB_SLUG_RE = re.compile(r"^/(?:documents|datasets|maps|apps)/([^/]+)(?:/about)?/?$", re.I)
+_HUB_SLUG_RE = re.compile(
+    r"^/(?:documents|datasets|maps|apps)/([^/]+)(?:/about)?/?$", re.I
+)
 
 # Item types whose /data is the file itself. Value is the fallback
 # file_type when the item's `name` has no usable extension.
@@ -91,6 +98,7 @@ class ArcGISItemError(Exception):
 
 
 # --- URLs -------------------------------------------------------------------
+
 
 def item_id_from_url(url: str):
     """Return the lower-cased item id in an ArcGIS Online item URL, or None."""
@@ -122,6 +130,7 @@ def data_url(item_id: str) -> str:
 
 
 # --- Sharing API ----------------------------------------------------------------
+
 
 def _get(url, params):
     r = requests.get(url, params=params, timeout=_TIMEOUT)
@@ -171,9 +180,12 @@ def match_hub_slug(results: list, slug: str, org_id=None):
     """
     stripped = re.sub(r"-\d+$", "", slug)
     for wanted in dict.fromkeys((slug, stripped)):
-        hits = [r for r in results
-                if slugify(r.get("title")) == wanted
-                or f"slug|{wanted}" in (r.get("typeKeywords") or [])]
+        hits = [
+            r
+            for r in results
+            if slugify(r.get("title")) == wanted
+            or f"slug|{wanted}" in (r.get("typeKeywords") or [])
+        ]
         if org_id and len(hits) > 1:
             hits = [r for r in hits if r.get("orgId") == org_id] or hits
         if len(hits) == 1:
@@ -198,35 +210,61 @@ def find_hub_item(host: str, slug: str) -> dict:
     hit = match_hub_slug(body.get("results") or [], bare, org_id)
     if hit is None:
         evidence = f"https://{host}/documents/{slug}"
-        raise Unresolvable(Outcome(
-            "dead_link", f"no public ArcGIS item has Hub slug {bare!r} (org {org_key})",
-            None, evidence))
+        raise Unresolvable(
+            Outcome(
+                "dead_link",
+                f"no public ArcGIS item has Hub slug {bare!r} (org {org_key})",
+                None,
+                evidence,
+            )
+        )
     return fetch_item(hit["id"])
 
 
 # --- Item -> candidates ----------------------------------------------------------
 
+
 def _service(url, resolver_name, **kw):
-    return FileCandidate(url=url, file_type="arcgis_service", resolver=resolver_name, **kw)
+    return FileCandidate(
+        url=url, file_type="arcgis_service", resolver=resolver_name, **kw
+    )
 
 
 def _service_candidates(item, resolver_name):
     item_id = item["id"]
     url = arcgis_export.normalize_service_url(item.get("url") or "")
     if not url:
-        raise Unresolvable(Outcome(
-            "no_files", f"ArcGIS item {item_id}: {item.get('type')} has no REST URL", None,
-            data_url(item_id)))
+        raise Unresolvable(
+            Outcome(
+                "no_files",
+                f"ArcGIS item {item_id}: {item.get('type')} has no REST URL",
+                None,
+                data_url(item_id),
+            )
+        )
     size = item.get("size") or 0
     if size > SERVICE_MAX_BYTES:
-        return [_service(url, resolver_name, status="skipped", reason=(
-            f"out_of_scope: {item.get('title') or item_id!r} is a {size / 1e9:.1f} GB ArcGIS "
-            f"service (a compilation, not one publication's data); over ARCGIS_SERVICE_MAX_BYTES"
-        ))]
+        return [
+            _service(
+                url,
+                resolver_name,
+                status="skipped",
+                reason=(
+                    f"out_of_scope: {item.get('title') or item_id!r} is a {size / 1e9:.1f} GB ArcGIS "
+                    f"service (a compilation, not one publication's data); over ARCGIS_SERVICE_MAX_BYTES"
+                ),
+            )
+        ]
     layers = arcgis_export.service_layer_urls(url)
     if not layers:
-        return [_service(url, resolver_name, status="skipped",
-                         reason=f"webmap_only: ArcGIS {item.get('type')} has no queryable layers")]
+        return [
+            _service(
+                url,
+                resolver_name,
+                status="skipped",
+                reason=f"webmap_only: ArcGIS {item.get('type')} has no queryable layers",
+            )
+        ]
     return [_service(u, resolver_name) for u in layers]
 
 
@@ -242,18 +280,28 @@ def _map_layer_entries(entries):
 def _map_candidates(item, resolver_name, depth, seen):
     data = fetch_item_data(item["id"])
     entries = list(_map_layer_entries(data.get("operationalLayers"))) + list(
-        _map_layer_entries(data.get("tables")))
+        _map_layer_entries(data.get("tables"))
+    )
     out = []
     for entry in entries:
         url = entry.get("url")
         if url and arcgis_export.split_service_url(url):
-            out += _nested(lambda: [_service(u, resolver_name)
-                                    for u in arcgis_export.service_layer_urls(url)], url)
+            out += _nested(
+                lambda: [
+                    _service(u, resolver_name)
+                    for u in arcgis_export.service_layer_urls(url)
+                ],
+                url,
+            )
         elif not url and entry.get("itemId"):
             out += _child_candidates(entry["itemId"], resolver_name, depth, seen)
         else:
-            log.info("web map %s: skipping layer %r (%s)", item["id"], entry.get("title"),
-                     url or "no URL")
+            log.info(
+                "web map %s: skipping layer %r (%s)",
+                item["id"],
+                entry.get("title"),
+                url or "no URL",
+            )
     return out
 
 
@@ -265,7 +313,7 @@ def referenced_item_ids(data) -> list:
         if isinstance(node, dict):
             for k, v in node.items():
                 if k in _APP_REF_KEYS:
-                    for s in (v if isinstance(v, list) else [v]):
+                    for s in v if isinstance(v, list) else [v]:
                         if isinstance(s, str) and _QUERY_ID_RE.match(s):
                             found.append(s.lower())
                 walk(v)
@@ -288,7 +336,13 @@ def _nested(fn, what):
     """Run one part of a map/app; a broken part is logged, not fatal."""
     try:
         return fn()
-    except (Unobtainable, ArcGISItemError, FollowUrl, requests.RequestException, ValueError) as e:
+    except (
+        Unobtainable,
+        ArcGISItemError,
+        FollowUrl,
+        requests.RequestException,
+        ValueError,
+    ) as e:
         log.info("skipping %s: %s", what, e)
         return []
 
@@ -297,7 +351,9 @@ def _child_candidates(item_id, resolver_name, depth, seen):
     if item_id in seen or depth >= _MAX_DEPTH:
         return []
     return _nested(
-        lambda: candidates_for_item(fetch_item(item_id), resolver_name, depth + 1, seen),
+        lambda: candidates_for_item(
+            fetch_item(item_id), resolver_name, depth + 1, seen
+        ),
         f"item {item_id}",
     )
 
@@ -321,13 +377,23 @@ def candidates_for_item(item: dict, resolver_name: str, depth: int = 0, seen=Non
     if item_type in _FILE_ITEM_TYPES:
         name = item.get("name") or ""
         file_type = _extension_for(name) or _FILE_ITEM_TYPES[item_type]
-        return [FileCandidate(url=data_url(item_id), file_type=file_type, resolver=resolver_name)]
+        return [
+            FileCandidate(
+                url=data_url(item_id), file_type=file_type, resolver=resolver_name
+            )
+        ]
 
     if item_type == "Document Link":
         target = item.get("url")
         if not target:
-            raise Unresolvable(Outcome("no_files", f"ArcGIS item {item_id}: Document Link has no URL",
-                                       None, data_url(item_id)))
+            raise Unresolvable(
+                Outcome(
+                    "no_files",
+                    f"ArcGIS item {item_id}: Document Link has no URL",
+                    None,
+                    data_url(item_id),
+                )
+            )
         ext = _extension_for(target)
         if ext:
             return [FileCandidate(url=target, file_type=ext, resolver=resolver_name)]
@@ -340,14 +406,24 @@ def candidates_for_item(item: dict, resolver_name: str, depth: int = 0, seen=Non
         expand = _map_candidates if item_type in _MAP_ITEM_TYPES else _app_candidates
         out = _dedupe(expand(item, resolver_name, depth, seen))
         if not out and depth == 0:
-            raise Unresolvable(Outcome(
-                "webmap_only", f"ArcGIS {item_type} {item_id} shows no exportable layers or files",
-                None, _SHARING.format(id=item_id) + "?f=json"))
+            raise Unresolvable(
+                Outcome(
+                    "webmap_only",
+                    f"ArcGIS {item_type} {item_id} shows no exportable layers or files",
+                    None,
+                    _SHARING.format(id=item_id) + "?f=json",
+                )
+            )
         return out
 
-    raise Unresolvable(Outcome(
-        "no_files", f"ArcGIS item {item_id}: item type {item_type!r} has no downloadable files",
-        None, _SHARING.format(id=item_id) + "?f=json"))
+    raise Unresolvable(
+        Outcome(
+            "no_files",
+            f"ArcGIS item {item_id}: item type {item_type!r} has no downloadable files",
+            None,
+            _SHARING.format(id=item_id) + "?f=json",
+        )
+    )
 
 
 class ArcGISItemResolver(Resolver):
@@ -358,5 +434,7 @@ class ArcGISItemResolver(Resolver):
 
     def resolve(self, url: str):
         item_id = item_id_from_url(url)
-        item = fetch_item(item_id) if item_id else find_hub_item(*hub_slug_from_url(url))
+        item = (
+            fetch_item(item_id) if item_id else find_hub_item(*hub_slug_from_url(url))
+        )
         yield from candidates_for_item(item, self.name)

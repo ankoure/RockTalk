@@ -83,7 +83,10 @@ def is_ofr_url(url):
 
 def is_index_url(url):
     p = urlparse(url)
-    return _host(url) == "anrmaps.vermont.gov" and p.path.rstrip("/").lower() == _INDEX_PATH
+    return (
+        _host(url) == "anrmaps.vermont.gov"
+        and p.path.rstrip("/").lower() == _INDEX_PATH
+    )
 
 
 def is_shared_catalog(url):
@@ -121,7 +124,9 @@ def _title_from_citation(citation):
     """
     # Cut at the publisher first: continuation paragraphs (VG2024-1's
     # plates) carry their own "Author, 2024, Title" citations.
-    head = re.split(r":\s*(?:Vermont Geological Survey|VGS|VT Geological Survey)\b", citation)[0]
+    head = re.split(
+        r":\s*(?:Vermont Geological Survey|VGS|VT Geological Survey)\b", citation
+    )[0]
     m = re.search(r"\b(?:19|20)\d{2}[a-z]?,\s*(.+)", head)
     return (m.group(1) if m else head).strip(" .,:")
 
@@ -143,7 +148,9 @@ def _assign_keys(entries):
 
 def parse_ofr_catalog(html, base_url=OFR_URLS[0]):
     soup = BeautifulSoup(html, "html.parser")
-    bodies = soup.find_all("div", class_="field--name-body") or [soup.find("main") or soup]
+    bodies = soup.find_all("div", class_="field--name-body") or [
+        soup.find("main") or soup
+    ]
     entries = []
     current = None
     texts = []
@@ -174,13 +181,21 @@ def parse_ofr_catalog(html, base_url=OFR_URLS[0]):
         if isinstance(node, Tag) and node.name == "a" and node.get("href"):
             url = urljoin(base_url, node["href"].strip())
             anchor = _clean(node.get_text(" "))
-            target = current.files if _FILE_EXT_RE.search(urlparse(url).path) else current.other_links
+            target = (
+                current.files
+                if _FILE_EXT_RE.search(urlparse(url).path)
+                else current.other_links
+            )
             if url not in {u for _, u in target}:
                 target.append((anchor, url))
         elif isinstance(node, NavigableString):
             parent = node.parent
             # Skip the series label's own text.
-            if parent is not None and parent.name in ("strong", "b") and _SERIES_RE.match(parent.get_text()):
+            if (
+                parent is not None
+                and parent.name in ("strong", "b")
+                and _SERIES_RE.match(parent.get_text())
+            ):
                 continue
             texts.append(str(node))
     finish()
@@ -328,9 +343,14 @@ class VermontCatalogResolver(CatalogResolver):
             for _anchor, file_url in files:
                 if file_url not in seen:
                     seen.add(file_url)
-                    candidates.append(FileCandidate(
-                        url=file_url, file_type=file_type_for(file_url),
-                        resolver=CATALOG, catalog_key=key))
+                    candidates.append(
+                        FileCandidate(
+                            url=file_url,
+                            file_type=file_type_for(file_url),
+                            resolver=CATALOG,
+                            catalog_key=key,
+                        )
+                    )
         return CatalogResult(matches=matches, candidates=candidates)
 
 
@@ -341,7 +361,9 @@ def harvest_body_files(html, base_url):
     """(url, ext) for each file linked from the page body, in order."""
     soup = BeautifulSoup(html, "html.parser")
     # Drupal layout-builder pages split the body over several blocks.
-    bodies = soup.find_all("div", class_="field--name-body") or [soup.find("main") or soup]
+    bodies = soup.find_all("div", class_="field--name-body") or [
+        soup.find("main") or soup
+    ]
     seen = []
     for a in (a for body in bodies for a in body.find_all("a", href=True)):
         url = urljoin(base_url, a["href"].strip())
@@ -356,8 +378,12 @@ class VermontResolver(Resolver):
 
     def matches(self, url):
         p = urlparse(url)
-        return (p.scheme in ("http", "https") and _host(url) in _HOSTS
-                and _extension_for(url) is None and not is_shared_catalog(url))
+        return (
+            p.scheme in ("http", "https")
+            and _host(url) in _HOSTS
+            and _extension_for(url) is None
+            and not is_shared_catalog(url)
+        )
 
     def resolve(self, url):
         r = requests.get(url, timeout=_TIMEOUT, headers={"User-Agent": USER_AGENT})

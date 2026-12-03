@@ -31,7 +31,10 @@ import tempfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-if __package__ in (None, ""):   # run as rocktalk/ingest/fgdc_edom_report.py: put rocktalk/ on the path
+if __package__ in (
+    None,
+    "",
+):  # run as rocktalk/ingest/fgdc_edom_report.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ingest import detect_schema
@@ -44,7 +47,9 @@ log = logging.getLogger("fgdc_edom_report")
 # Attribute labels that name a unit-code column: the families' unit columns
 # plus anything unit/symbol/label-ish (MD BENED's UNIT_LABEL, ...).
 UNIT_LABELS = {c.lower() for f in detect_schema.FAMILIES for c in f.unit_columns}
-UNIT_LABEL_RE = re.compile(r"unit|sym|ptype|label|glg|lithcode|formation", re.IGNORECASE)
+UNIT_LABEL_RE = re.compile(
+    r"unit|sym|ptype|label|glg|lithcode|formation", re.IGNORECASE
+)
 
 
 def _is_unit_label(label: str) -> bool:
@@ -63,7 +68,9 @@ class FileStats:
     unit_edom_with_definitions: int
 
 
-def scan_text(text: str, origin: str, path: str, unit_column: str | None = None) -> FileStats:
+def scan_text(
+    text: str, origin: str, path: str, unit_column: str | None = None
+) -> FileStats:
     domains = sidecars.parse_fgdc_domains(text)
     if unit_column:
         cands = [k for k in domains if k.lower() == unit_column.lower()]
@@ -73,7 +80,8 @@ def scan_text(text: str, origin: str, path: str, unit_column: str | None = None)
     unit = max(cands, key=lambda k: len(domains[k]), default=None)
     pairs = domains.get(unit, []) if unit else []
     return FileStats(
-        origin=origin, path=path,
+        origin=origin,
+        path=path,
         attributes=len(domains),
         attributes_with_edom=sum(1 for v in domains.values() if v),
         edom_values=sum(len(v) for v in domains.values()),
@@ -83,7 +91,9 @@ def scan_text(text: str, origin: str, path: str, unit_column: str | None = None)
     )
 
 
-def scan_root(root: Path, origin: str, unit_column: str | None = None) -> list[FileStats]:
+def scan_root(
+    root: Path, origin: str, unit_column: str | None = None
+) -> list[FileStats]:
     out = []
     for m in sidecars.build_manifest(root):
         if m.kind != "xml-fgdc":
@@ -101,9 +111,14 @@ def summarize(stats: list[FileStats]) -> dict:
         "files_with_any_edom": sum(1 for s in stats if s.attributes_with_edom),
         "files_with_unit_attribute": sum(1 for s in stats if s.unit_attribute),
         "files_with_unit_edom": sum(1 for s in stats if s.unit_edom_values),
-        "files_with_unit_edom_definitions": sum(1 for s in stats if s.unit_edom_with_definitions),
+        "files_with_unit_edom_definitions": sum(
+            1 for s in stats if s.unit_edom_with_definitions
+        ),
         "share_with_unit_edom_definitions": round(
-            sum(1 for s in stats if s.unit_edom_with_definitions) / n, 3) if n else 0.0,
+            sum(1 for s in stats if s.unit_edom_with_definitions) / n, 3
+        )
+        if n
+        else 0.0,
     }
 
 
@@ -138,7 +153,9 @@ def _corpus(limit: int | None) -> list[FileStats]:
     s3 = session.client("s3")
     engine = create_engine(connection)
     with engine.connect() as conn:
-        rows = conn.execute(text("""
+        rows = (
+            conn.execute(
+                text("""
             SELECT DISTINCT ON (fr.id) fr.id, fr.url, fr.storage_key, fr.file_type,
                    d.unit_column
               FROM dataset_file df
@@ -146,7 +163,11 @@ def _corpus(limit: int | None) -> list[FileStats]:
               JOIN dataset d ON d.id = df.dataset_id
              WHERE fr.status = 'downloaded' AND fr.storage_key IS NOT NULL
              ORDER BY fr.id
-        """)).mappings().all()
+        """)
+            )
+            .mappings()
+            .all()
+        )
     rows = [r for r in rows if not ing._is_document(r)][:limit]
 
     stats: list[FileStats] = []
@@ -166,10 +187,16 @@ def _corpus(limit: int | None) -> list[FileStats]:
 
 
 def main():
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s")
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s"
+    )
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("paths", nargs="*", type=Path, help="archives, directories or metadata files")
-    ap.add_argument("--corpus", action="store_true", help="scan every downloaded file (DB + S3)")
+    ap.add_argument(
+        "paths", nargs="*", type=Path, help="archives, directories or metadata files"
+    )
+    ap.add_argument(
+        "--corpus", action="store_true", help="scan every downloaded file (DB + S3)"
+    )
     ap.add_argument("--limit", type=int, help="corpus mode: at most N files")
     ap.add_argument("--csv", type=Path, help="also write one row per FGDC file here")
     args = ap.parse_args()

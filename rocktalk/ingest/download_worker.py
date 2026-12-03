@@ -51,7 +51,10 @@ import boto3
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
-if __package__ in (None, ""):   # run as rocktalk/ingest/download_worker.py: put rocktalk/ on the path
+if __package__ in (
+    None,
+    "",
+):  # run as rocktalk/ingest/download_worker.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import remote_zip
@@ -84,7 +87,9 @@ class TooLarge(Exception):
         self.size = size
         self.cap = cap
         self.exact = exact
-        what = f"{size} bytes" if exact else f"more than {size} bytes (no Content-Length)"
+        what = (
+            f"{size} bytes" if exact else f"more than {size} bytes (no Content-Length)"
+        )
         super().__init__(f"{what} exceeds MAX_DOWNLOAD_BYTES={cap}")
 
 
@@ -101,7 +106,9 @@ def _content_length(headers):
 
 _EXT_RE = re.compile(r"^[a-z0-9]+(?:\.[a-z0-9]+)?$")
 # Lenient on purpose: irma.nps.gov sends `atttachment; filename="x.zip"`.
-_DISPOSITION_RE = re.compile(r"""filename\*?=(?:UTF-8'[^']*')?"?([^";]+)"?""", re.IGNORECASE)
+_DISPOSITION_RE = re.compile(
+    r"""filename\*?=(?:UTF-8'[^']*')?"?([^";]+)"?""", re.IGNORECASE
+)
 
 
 def _disposition_filename(header):
@@ -145,7 +152,9 @@ def _open(url: str):
     """
     if va_energy_store.is_free_download_url(url):
         return va_energy_store.open_free_download(url, timeout=REQUEST_TIMEOUT)
-    return session().get(url, stream=True, timeout=REQUEST_TIMEOUT, allow_redirects=True)
+    return session().get(
+        url, stream=True, timeout=REQUEST_TIMEOUT, allow_redirects=True
+    )
 
 
 def _stream_to_temp(url: str, max_bytes: int = MAX_DOWNLOAD_BYTES):
@@ -224,7 +233,8 @@ def _claim_next(conn, publisher=None, url_regex=None, ngmdb_ids=None):
                   LIMIT 1
              )
          RETURNING id, url, source_page_id, attempts, file_type
-        """), params
+        """),
+        params,
     ).fetchone()
     return row
 
@@ -312,18 +322,32 @@ def _record_remote_manifest(engine, row_id, url, file_type):
         log.info("no remote manifest for %s: %s", url, e)
         return
     with engine.begin() as conn:
-        conn.execute(text("DELETE FROM archive_member WHERE filereference_id = :id"),
-                     {"id": row_id})
+        conn.execute(
+            text("DELETE FROM archive_member WHERE filereference_id = :id"),
+            {"id": row_id},
+        )
         for m in members:
-            conn.execute(text("""
+            conn.execute(
+                text("""
                 INSERT INTO archive_member
                     (filereference_id, path, size, compressed_size, kind, source)
                 VALUES (:id, :path, :size, :csize, :kind, 'remote')
                 ON CONFLICT (filereference_id, path) DO NOTHING
-            """), {"id": row_id, "path": m.path[:2048], "size": m.size,
-                   "csize": m.compressed_size, "kind": m.kind})
-    log.info("remote manifest for %s: %d members, %d sidecar candidates",
-             url, len(members), len(remote_zip.sidecar_members(members)))
+            """),
+                {
+                    "id": row_id,
+                    "path": m.path[:2048],
+                    "size": m.size,
+                    "csize": m.compressed_size,
+                    "kind": m.kind,
+                },
+            )
+    log.info(
+        "remote manifest for %s: %d members, %d sidecar candidates",
+        url,
+        len(members),
+        len(remote_zip.sidecar_members(members)),
+    )
 
 
 def _existing_by_checksum(conn, checksum):
@@ -376,11 +400,15 @@ def _expand_service(engine, row_id, url, attempts):
         return
     with engine.begin() as conn:
         if not layers:
-            _mark_skipped(conn, row_id, "webmap_only: ArcGIS service has no queryable layers")
+            _mark_skipped(
+                conn, row_id, "webmap_only: ArcGIS service has no queryable layers"
+            )
             return
         for layer in layers:
             _queue_layer(conn, row_id, layer)
-        _mark_skipped(conn, row_id, f"{EXPANDED_PREFIX} {len(layers)} layer row(s) queued")
+        _mark_skipped(
+            conn, row_id, f"{EXPANDED_PREFIX} {len(layers)} layer row(s) queued"
+        )
     log.info("expanded arcgis service %s into %d layer row(s)", url, len(layers))
 
 
@@ -408,13 +436,22 @@ def _handle_arcgis(engine, s3, bucket, row_id, url, page_id, attempts):
         else:
             storage_key = f"rocktalk/{page_id}/{checksum}/arcgis_layer.geojson"
             _upload(s3, bucket, storage_key, tmp.name)
-            log.info("uploaded s3://%s/%s (%d features, %d bytes)", bucket, storage_key, n, size)
+            log.info(
+                "uploaded s3://%s/%s (%d features, %d bytes)",
+                bucket,
+                storage_key,
+                n,
+                size,
+            )
         s3_cache.put_file(bucket, storage_key, tmp.name, sha256=checksum)
 
         with engine.begin() as conn:
             _mark_downloaded(
-                conn, row_id,
-                storage_key=storage_key, checksum=checksum, size=size,
+                conn,
+                row_id,
+                storage_key=storage_key,
+                checksum=checksum,
+                size=size,
             )
     except NotALayerUrl:
         with engine.begin() as conn:
@@ -460,8 +497,11 @@ def process_one(engine, s3, bucket, publisher=None, url_regex=None, ngmdb_ids=No
             s3_cache.put_file(bucket, storage_key, path, sha256=checksum)
             with engine.begin() as conn:
                 _mark_downloaded(
-                    conn, row_id,
-                    storage_key=storage_key, checksum=checksum, size=size,
+                    conn,
+                    row_id,
+                    storage_key=storage_key,
+                    checksum=checksum,
+                    size=size,
                 )
         finally:
             try:
@@ -482,13 +522,24 @@ def process_one(engine, s3, bucket, publisher=None, url_regex=None, ngmdb_ids=No
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--publisher", metavar="NAME",
-                    help="only download files linked from this publisher's records "
-                         "(dataset.publisher, e.g. 'U.S. Geological Survey')")
-    ap.add_argument("--url-regex", metavar="REGEX",
-                    help="only download files whose URL matches REGEX (case-insensitive)")
-    ap.add_argument("--ngmdb-id", type=int, nargs="+", metavar="ID",
-                    help="only files linked from these NGMDB records")
+    ap.add_argument(
+        "--publisher",
+        metavar="NAME",
+        help="only download files linked from this publisher's records "
+        "(dataset.publisher, e.g. 'U.S. Geological Survey')",
+    )
+    ap.add_argument(
+        "--url-regex",
+        metavar="REGEX",
+        help="only download files whose URL matches REGEX (case-insensitive)",
+    )
+    ap.add_argument(
+        "--ngmdb-id",
+        type=int,
+        nargs="+",
+        metavar="ID",
+        help="only files linked from these NGMDB records",
+    )
     args = ap.parse_args()
 
     connection = os.getenv("CONNECTION_STRING")
@@ -502,8 +553,14 @@ def main():
     engine = create_engine(connection)
 
     processed = 0
-    while process_one(engine, s3, bucket, publisher=args.publisher, url_regex=args.url_regex,
-                      ngmdb_ids=args.ngmdb_id):
+    while process_one(
+        engine,
+        s3,
+        bucket,
+        publisher=args.publisher,
+        url_regex=args.url_regex,
+        ngmdb_ids=args.ngmdb_id,
+    ):
         processed += 1
     log.info("done. processed=%d", processed)
 

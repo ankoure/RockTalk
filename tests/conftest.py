@@ -14,6 +14,10 @@ def _isolated_s3_cache(tmp_path_factory, monkeypatch):
     never ~/.cache/rocktalk-s3, and no free-space floor."""
     monkeypatch.setenv("ROCKTALK_S3_CACHE", str(tmp_path_factory.mktemp("s3cache")))
     monkeypatch.setenv("ROCKTALK_S3_MIN_FREE_GB", "0")
-    for name in ("ROCKTALK_S3_CACHE_GB", "ROCKTALK_S3_DAILY_GB", "ROCKTALK_ALLOW_EGRESS",
-                 "ROCKTALK_IN_AWS"):
+    for name in (
+        "ROCKTALK_S3_CACHE_GB",
+        "ROCKTALK_S3_DAILY_GB",
+        "ROCKTALK_ALLOW_EGRESS",
+        "ROCKTALK_IN_AWS",
+    ):
         monkeypatch.delenv(name, raising=False)

@@ -62,6 +62,7 @@ class EgressDay:
     """S3 data transfer to the internet on one UTC day, split by the project
     tag: ours, untagged (a bucket that lost or never had the tag), and other
     projects' buckets."""
+
     day: dt.date
     gb: float = 0.0
     usd: float = 0.0
@@ -101,12 +102,16 @@ def egress_request(start: dt.date, end: dt.date) -> dict:
     the project tag (not filtered on it, so untagged egress shows too)."""
     return dict(
         TimePeriod={"Start": start.isoformat(), "End": end.isoformat()},
-        Granularity="DAILY", Metrics=["UsageQuantity", "UnblendedCost"],
-        Filter={"And": [
-            {"Dimensions": {"Key": "SERVICE", "Values": [S3_SERVICE]}},
-            {"Dimensions": {"Key": "USAGE_TYPE", "Values": [EGRESS_USAGE_TYPE]}},
-        ]},
-        GroupBy=[{"Type": "TAG", "Key": TAG_KEY}])
+        Granularity="DAILY",
+        Metrics=["UsageQuantity", "UnblendedCost"],
+        Filter={
+            "And": [
+                {"Dimensions": {"Key": "SERVICE", "Values": [S3_SERVICE]}},
+                {"Dimensions": {"Key": "USAGE_TYPE", "Values": [EGRESS_USAGE_TYPE]}},
+            ]
+        },
+        GroupBy=[{"Type": "TAG", "Key": TAG_KEY}],
+    )
 
 
 def summarize_egress(results_by_time: list[dict], tag_value: str) -> list[EgressDay]:
@@ -145,8 +150,11 @@ def format_egress(days: list[EgressDay], tag_value: str) -> str:
         head += f"  {'untagged':>20}"
     if show_other:
         head += f"  {'other projects':>14}"
-    lines = [f"S3 data transfer to the internet per day (usage type {EGRESS_USAGE_TYPE}; "
-             "the last day or two are incomplete):", head]
+    lines = [
+        f"S3 data transfer to the internet per day (usage type {EGRESS_USAGE_TYPE}; "
+        "the last day or two are incomplete):",
+        head,
+    ]
     for d in days:
         row = f"  {d.day.isoformat():<10}  {d.gb:>8.1f} GB {_usd(d.usd):>8}"
         if show_untagged:
@@ -156,15 +164,21 @@ def format_egress(days: list[EgressDay], tag_value: str) -> str:
         if d.estimated:
             row += "  (estimated)"
         lines.append(row)
-    total = (f"  {'total':<10}  {sum(d.gb for d in days):>8.1f} GB "
-             f"{_usd(sum(d.usd for d in days)):>8}")
+    total = (
+        f"  {'total':<10}  {sum(d.gb for d in days):>8.1f} GB "
+        f"{_usd(sum(d.usd for d in days)):>8}"
+    )
     if show_untagged:
-        total += (f"  {sum(d.untagged_gb for d in days):>8.1f} GB "
-                  f"{_usd(sum(d.untagged_usd for d in days)):>8}")
+        total += (
+            f"  {sum(d.untagged_gb for d in days):>8.1f} GB "
+            f"{_usd(sum(d.untagged_usd for d in days)):>8}"
+        )
     lines.append(total)
     if show_untagged:
-        lines.append("  Untagged egress comes from a bucket without the project tag; "
-                     "if the data bucket isn't tagged (see below), it is probably ours.")
+        lines.append(
+            "  Untagged egress comes from a bucket without the project tag; "
+            "if the data bucket isn't tagged (see below), it is probably ours."
+        )
     return "\n".join(lines)
 
 
@@ -185,8 +199,14 @@ def summarize(results_by_time: list[dict]) -> list[Month]:
     for start in sorted(by_start):
         acc = by_start[start]
         services = sorted(acc["services"].items(), key=lambda kv: (-kv[1], kv[0]))
-        months.append(Month(start=start, total=sum(v for _, v in services),
-                            estimated=acc["estimated"], services=services))
+        months.append(
+            Month(
+                start=start,
+                total=sum(v for _, v in services),
+                estimated=acc["estimated"],
+                services=services,
+            )
+        )
     return months
 
 
@@ -209,21 +229,34 @@ def has_tag(tag_set: list[dict], tag_value: str) -> bool:
 def tagging_command(bucket: str, tag_set: list[dict], tag_value: str) -> str:
     """The `aws s3api put-bucket-tagging` call that adds the project tag.
     It replaces the whole tag set, so the bucket's other tags are kept in it."""
-    tags = [t for t in tag_set if t["Key"] != TAG_KEY] + [{"Key": TAG_KEY, "Value": tag_value}]
-    return (f"aws s3api put-bucket-tagging --bucket {bucket} "
-            f"--tagging '{json.dumps({'TagSet': tags}, separators=(',', ':'))}'")
+    tags = [t for t in tag_set if t["Key"] != TAG_KEY] + [
+        {"Key": TAG_KEY, "Value": tag_value}
+    ]
+    return (
+        f"aws s3api put-bucket-tagging --bucket {bucket} "
+        f"--tagging '{json.dumps({'TagSet': tags}, separators=(',', ':'))}'"
+    )
 
 
 def _usd(x: float) -> str:
     return f"${x:,.2f}"
 
 
-def format_report(months: list[Month], tag_value: str, *,
-                  budget: Budget | None, budget_name: str,
-                  bucket: str | None, bucket_tags: list[dict] | None,
-                  egress: list[EgressDay] | None = None) -> str:
-    lines = [f"AWS spend tagged {TAG_KEY}={tag_value}, from Cost Explorer "
-             "(tag data lags about a day)", ""]
+def format_report(
+    months: list[Month],
+    tag_value: str,
+    *,
+    budget: Budget | None,
+    budget_name: str,
+    bucket: str | None,
+    bucket_tags: list[dict] | None,
+    egress: list[EgressDay] | None = None,
+) -> str:
+    lines = [
+        f"AWS spend tagged {TAG_KEY}={tag_value}, from Cost Explorer "
+        "(tag data lags about a day)",
+        "",
+    ]
     for i, m in enumerate(months):
         note = ""
         if i == len(months) - 1:
@@ -240,32 +273,44 @@ def format_report(months: list[Month], tag_value: str, *,
         for s, v in shown:
             lines.append(f"  {s:<{width}}  {_usd(v):>10}")
     elif not any(m.total > 0 for m in months):
-        lines += ["", f"No spend tagged {TAG_KEY}={tag_value} in these months yet. "
-                      "Cost Explorer shows a tag's spend about a day after the tag "
-                      "is applied, and doesn't count spend from before it."]
+        lines += [
+            "",
+            f"No spend tagged {TAG_KEY}={tag_value} in these months yet. "
+            "Cost Explorer shows a tag's spend about a day after the tag "
+            "is applied, and doesn't count spend from before it.",
+        ]
 
     if egress:
         lines += ["", format_egress(egress, tag_value)]
 
     lines.append("")
     if budget is None:
-        lines.append(f"Budget {budget_name}: not found. terraform/cost_monitoring.tf "
-                     "creates it; it also gives the month's forecast.")
+        lines.append(
+            f"Budget {budget_name}: not found. terraform/cost_monitoring.tf "
+            "creates it; it also gives the month's forecast."
+        )
     else:
         pct = 100 * budget.actual / budget.limit if budget.limit else 0
-        forecast = (f"forecast {_usd(budget.forecast)} for the month"
-                    if budget.forecast is not None else "no forecast yet (not enough history)")
-        lines.append(f"Budget {budget.name}: {_usd(budget.actual)} of {_usd(budget.limit)} "
-                     f"spent ({pct:.0f}%), {forecast}.")
+        forecast = (
+            f"forecast {_usd(budget.forecast)} for the month"
+            if budget.forecast is not None
+            else "no forecast yet (not enough history)"
+        )
+        lines.append(
+            f"Budget {budget.name}: {_usd(budget.actual)} of {_usd(budget.limit)} "
+            f"spent ({pct:.0f}%), {forecast}."
+        )
 
     if bucket is None:
         lines.append("Data bucket: BUCKET_NAME isn't set, so its tag wasn't checked.")
     elif bucket_tags is not None and has_tag(bucket_tags, tag_value):
         lines.append(f"Data bucket {bucket}: tagged {TAG_KEY}={tag_value}.")
     else:
-        lines += [f"Data bucket {bucket}: not tagged {TAG_KEY}={tag_value}, so its "
-                  "S3 cost isn't counted above. Tag it with:",
-                  "  " + tagging_command(bucket, bucket_tags or [], tag_value)]
+        lines += [
+            f"Data bucket {bucket}: not tagged {TAG_KEY}={tag_value}, so its "
+            "S3 cost isn't counted above. Tag it with:",
+            "  " + tagging_command(bucket, bucket_tags or [], tag_value),
+        ]
     return "\n".join(lines)
 
 
@@ -277,18 +322,33 @@ def main(argv=None):
     import boto3
     from botocore.exceptions import ClientError
     from dotenv import load_dotenv
+
     load_dotenv()
 
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--months", type=int, default=3,
-                    help="calendar months to show, the current one included (default 3)")
-    ap.add_argument("--tag-value", default=DEFAULT_TAG_VALUE,
-                    help=f"value of the {TAG_KEY!r} tag to report on (default %(default)s)")
-    ap.add_argument("--budget-name", default=DEFAULT_BUDGET,
-                    help="AWS budget to show (default %(default)s)")
-    ap.add_argument("--egress-days", type=int, default=DEFAULT_EGRESS_DAYS,
-                    help="days of S3 internet egress to show, today included "
-                         "(default %(default)s; 0 skips it and its $0.01 call)")
+    ap.add_argument(
+        "--months",
+        type=int,
+        default=3,
+        help="calendar months to show, the current one included (default 3)",
+    )
+    ap.add_argument(
+        "--tag-value",
+        default=DEFAULT_TAG_VALUE,
+        help=f"value of the {TAG_KEY!r} tag to report on (default %(default)s)",
+    )
+    ap.add_argument(
+        "--budget-name",
+        default=DEFAULT_BUDGET,
+        help="AWS budget to show (default %(default)s)",
+    )
+    ap.add_argument(
+        "--egress-days",
+        type=int,
+        default=DEFAULT_EGRESS_DAYS,
+        help="days of S3 internet egress to show, today included "
+        "(default %(default)s; 0 skips it and its $0.01 call)",
+    )
     args = ap.parse_args(argv)
     if args.months < 1:
         ap.error("--months must be at least 1")
@@ -312,21 +372,28 @@ def main(argv=None):
                 return results
             request["NextPageToken"] = resp["NextPageToken"]
 
-    results = all_results(dict(
-        TimePeriod={"Start": start.isoformat(), "End": end.isoformat()},
-        Granularity="MONTHLY", Metrics=["UnblendedCost"],
-        Filter=tag_filter(args.tag_value),
-        GroupBy=[{"Type": "DIMENSION", "Key": "SERVICE"}]))
+    results = all_results(
+        dict(
+            TimePeriod={"Start": start.isoformat(), "End": end.isoformat()},
+            Granularity="MONTHLY",
+            Metrics=["UnblendedCost"],
+            Filter=tag_filter(args.tag_value),
+            GroupBy=[{"Type": "DIMENSION", "Key": "SERVICE"}],
+        )
+    )
     egress = None
     if args.egress_days:
-        egress = summarize_egress(all_results(egress_request(*egress_window(today, args.egress_days))),
-                                  args.tag_value)
+        egress = summarize_egress(
+            all_results(egress_request(*egress_window(today, args.egress_days))),
+            args.tag_value,
+        )
 
     budget = None
     try:
         account = session.client("sts").get_caller_identity()["Account"]
         resp = session.client("budgets", region_name="us-east-1").describe_budget(
-            AccountId=account, BudgetName=args.budget_name)
+            AccountId=account, BudgetName=args.budget_name
+        )
         budget = budget_from_response(resp["Budget"])
     except ClientError as e:
         if _error_code(e) != "NotFoundException":
@@ -336,15 +403,25 @@ def main(argv=None):
     bucket_tags = None
     if bucket:
         try:
-            bucket_tags = session.client("s3").get_bucket_tagging(Bucket=bucket)["TagSet"]
+            bucket_tags = session.client("s3").get_bucket_tagging(Bucket=bucket)[
+                "TagSet"
+            ]
         except ClientError as e:
             if _error_code(e) != "NoSuchTagSet":
                 raise
             bucket_tags = []
 
-    print(format_report(summarize(results), args.tag_value, budget=budget,
-                        budget_name=args.budget_name, bucket=bucket,
-                        bucket_tags=bucket_tags, egress=egress))
+    print(
+        format_report(
+            summarize(results),
+            args.tag_value,
+            budget=budget,
+            budget_name=args.budget_name,
+            bucket=bucket,
+            bucket_tags=bucket_tags,
+            egress=egress,
+        )
+    )
 
 
 if __name__ == "__main__":

@@ -117,8 +117,12 @@ def crs_from_fgdc(text):
         parallels = _numbers(text, "Standard_Parallel", "stdparll")
         meridian = _numbers(text, "Longitude_of_Central_Meridian", "longcm")
         origin = _numbers(text, "Latitude_of_Projection_Origin", "latprjo")
-        oregon = (_close(parallels, 43.0) and _close(parallels, 45.5)
-                  and _close(meridian, -120.5) and _close(origin, 41.75))
+        oregon = (
+            _close(parallels, 43.0)
+            and _close(parallels, 45.5)
+            and _close(meridian, -120.5)
+            and _close(origin, 41.75)
+        )
         if not oregon or datum not in ("nad83", "harn"):
             return None
         units = (_first(text, "Planar_Distance_Units", "plandu") or "").lower()
@@ -268,8 +272,11 @@ def crs_from_fgdc_params(text):
         v = _one_number(text, key)
         params[key] = (v or 0.0) * to_m
     params.setdefault("lat_0", 0.0)
-    proj_str = (f"+proj={proj} " + " ".join(f"+{k}={v!r}" for k, v in params.items())
-                + f" {_DATUM_PROJ[datum]} +units={unit_name} +no_defs +type=crs")
+    proj_str = (
+        f"+proj={proj} "
+        + " ".join(f"+{k}={v!r}" for k, v in params.items())
+        + f" {_DATUM_PROJ[datum]} +units={unit_name} +no_defs +type=crs"
+    )
     try:
         return CRS.from_proj4(proj_str)
     except Exception:
@@ -300,7 +307,10 @@ def metadata_crs_candidates(*roots):
                     text = fh.read(_MAX_BYTES).decode("utf-8", errors="replace")
             except OSError:
                 continue
-            if "Horizontal_Coordinate_System_Definition" not in text and "<horizsys>" not in text.lower():
+            if (
+                "Horizontal_Coordinate_System_Definition" not in text
+                and "<horizsys>" not in text.lower()
+            ):
                 continue
             crs = fgdc_crs(text)
             if crs is not None:
@@ -318,8 +328,12 @@ def pick_metadata_crs(found, layer_name=None):
         return crs, names[0]
     stem = re.sub(r"[^a-z0-9]", "", (layer_name or "").lower())
     if len(stem) >= 4:
-        named = [(crs, n) for crs, names in found.values() for n in names
-                 if re.sub(r"[^a-z0-9]", "", n.lower()).startswith(stem)]
+        named = [
+            (crs, n)
+            for crs, names in found.values()
+            for n in names
+            if re.sub(r"[^a-z0-9]", "", n.lower()).startswith(stem)
+        ]
         if len({c.to_wkt() for c, _ in named}) == 1:
             return named[0]
     return None, None
