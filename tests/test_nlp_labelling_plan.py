@@ -144,6 +144,16 @@ def test_best_source_picks_the_most_similar():
 SOURCES = ["gems_dmu"] * 5 + ["pdf_text"] * 4 + ["pdf_ocr"]
 
 
+def terms_of(c: int) -> tuple[str, bool]:
+    """(terms_class, public) for cluster ``c``: the class alone doesn't say
+    which texts may go public (#233, #259)."""
+    if c % 9 == 0:
+        return "restricted", c % 18 != 0   # odd multiples: the publisher permits use
+    if c % 11 == 0:
+        return "unknown", False
+    return "public_domain", True
+
+
 def population(n_clusters: int = 120, seed: int = 0) -> list[dict]:
     rng = random.Random(seed)
     tasks = []
@@ -156,7 +166,7 @@ def population(n_clusters: int = 120, seed: int = 0) -> list[dict]:
                 "text_id": f"t{c:03d}{m}", "cluster_id": f"c{c:03d}", "unit_ids": ["u"] * (size - m),
                 "description_source": src, "publisher": f"P{c % 7}", "length": length,
                 "length_bucket": O.length_bucket(length), "region": ["west", "east"][c % 2],
-                "terms_class": "restricted" if c % 9 == 0 else "public_domain",
+                "terms_class": terms_of(c)[0], "public": terms_of(c)[1],
                 "hint": ["THICKNESS"] if c % 4 == 0 else [],
                 "text": f"text {c} {m}"}})
     return tasks
@@ -177,10 +187,14 @@ def test_assign_tiers_and_priority():
     by_prio = sorted(d, key=lambda x: x["priority"])
     seq = [x["tier"] for x in by_prio]
     assert seq == sorted(seq, key=O.TIERS.index)
-    # restricted texts last in the queue
+    # texts a public release can't carry last in the queue: by the public
+    # flag, not the class
     queue = [x for x in by_prio if x["tier"] == "queue"]
-    flags = [x["terms_class"] == "restricted" for x in queue]
+    flags = [not x["public"] for x in queue]
     assert flags == sorted(flags)
+    assert any(x["terms_class"] == "restricted" and x["public"] for x in queue)
+    assert any(x["terms_class"] == "restricted" and not x["public"] for x in queue)
+    assert any(x["terms_class"] == "unknown" for x in queue)
     # siblings come after their cluster's representative
     rank = {x["cluster_id"]: x["priority"] for x in firsts}
     assert all(x["priority"] > rank[x["cluster_id"]] for x in d if x["tier"] == "sibling")
@@ -209,16 +223,36 @@ def test_queue_order_prefers_uncertain_rare_and_hinted():
     reps = [t for t in tasks if t["data"]["text_id"].endswith("0")]
     rng = random.Random(0)
     many_gems = Counter({"gems_dmu": 1000, "pdf_text": 1000, "pdf_ocr": 0})
-    order = O.queue_order(reps, many_gems, rng, restricted_last=False)
+    order = O.queue_order(reps, many_gems, rng, public_first=False)
     assert order[0]["data"]["description_source"] == "pdf_ocr"
     unc = {reps[50]["data"]["text_id"]: 1.0}
     all_past_target = Counter({s: O.RARE_TARGET for s in SOURCES})
-    order = O.queue_order(reps, all_past_target, rng, uncertainty=unc, restricted_last=False)
+    order = O.queue_order(reps, all_past_target, rng, uncertainty=unc, public_first=False)
     assert order[0] is reps[50]
-    same = [t for t in O.queue_order(reps, Counter(), rng, restricted_last=False)
+    same = [t for t in O.queue_order(reps, Counter(), rng, public_first=False)
             if t["data"]["description_source"] == "gems_dmu"]
     hinted = [bool(t["data"]["hint"]) for t in same]
     assert hinted == sorted(hinted, reverse=True)
+
+
+def test_queue_order_public_flag_and_fallback():
+    def task(i: int, cls: str, public: bool | None) -> dict:
+        d = {"text_id": f"t{i}", "description_source": "gems_dmu", "terms_class": cls, "hint": []}
+        if public is not None:
+            d["public"] = public
+        return {"data": d}
+
+    rng = random.Random(0)
+    tasks = [task(0, "unknown", False), task(1, "restricted", True), task(2, "public_domain", True),
+             task(3, "restricted", False), task(4, "attribution", True)]
+    order = [t["data"]["text_id"] for t in O.queue_order(tasks, Counter(), rng)]
+    assert set(order[:3]) == {"t1", "t2", "t4"} and set(order[3:]) == {"t0", "t3"}
+    assert len(O.queue_order(tasks, Counter(), rng, public_first=False)) == 5
+    # a plan from before the flag: the class alone decides, so a permitted
+    # restricted text can't be told apart and goes last too
+    old = [task(i, t["data"]["terms_class"], None) for i, t in enumerate(tasks)]
+    order = [t["data"]["text_id"] for t in O.queue_order(old, Counter(), rng)]
+    assert set(order[:2]) == {"t2", "t4"} and set(order[2:]) == {"t0", "t1", "t3"}
 
 
 def fake_export(batch_tasks: list[dict], start_id: int, label: bool = True) -> list[dict]:

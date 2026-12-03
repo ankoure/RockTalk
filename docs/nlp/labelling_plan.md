@@ -1,6 +1,6 @@
 # Labelling plan: order, suggestions and checks (#245)
 
-Part of #232. How the 42,782 distinct unit descriptions go to Label Studio
+Part of #232. How the 46,057 distinct unit descriptions go to Label Studio
 (#244): in what order, with which suggestions, and what gets checked after
 every batch. The code is in `rocktalk/nlp/` (`order.py`, `near_dup.py`,
 `transfer.py`, `ls_checks.py`, `ls_progress.py`). `rocktalk/ls_tasks.py`
@@ -10,10 +10,10 @@ runs it.
 
 | | |
 |---|---|
-| Distinct prose texts | 42,782 (52,798 described units; OGDC-8 templates left out) |
-| Near-duplicate clusters | 39,649, of which 2,374 hold more than one text |
-| Characters | 21.1 M in the plan |
-| Median text | 318 characters |
+| Distinct prose texts | 46,057 (56,613 described units; OGDC-8 templates left out); 18,337 may go in a public release (#233) |
+| Near-duplicate clusters | 42,813, of which 2,464 hold more than one text |
+| Characters | 23.3 M in the plan |
+| Median text | 321 characters |
 
 Reading alone takes hundreds of hours, so the plan has two aims. The dataset
 should be usable wherever labelling stops, and each task should take as
@@ -22,14 +22,14 @@ little time as it can without the suggestions biasing the labels.
 ## Tiers and order
 
 `ls_tasks.py plan` gives every text a `tier` and a `priority` (1 is labelled
-first). Numbers are from the live database on 2026-12-03:
+first). Numbers are from the live database on 2026-12-03 (plan rebuilt for #259):
 
 | Tier | Texts | Suggestions | What |
 |---|---:|---|---|
 | `gold` | 150 | none | Labelled blind; scores everything else (#235). Spread by source, length and publisher. `--gold-units` draws #12's sample in first |
 | `core` | 2,000 | `rules-v1` | One text per cluster, a proportional sample by source, length, region and publisher, in random order. If labelling stops inside it, what's done is still a fair sample |
-| `queue` | 37,499 | `rules-v1`, then `baseline-<version>` | The other clusters' representatives, in batches of about 2,000 (see below) |
-| `sibling` | 3,133 | `sibling-transfer` | The other texts of each cluster, last |
+| `queue` | 40,663 | `rules-v1`, then `baseline-<version>` | The other clusters' representatives, in batches of about 2,000 (see below) |
+| `sibling` | 3,244 | `sibling-transfer` | The other texts of each cluster, last |
 
 A cluster's **representative** is the text the most map units use, then the
 one from the most trusted source. Gold, core and queue are representatives
@@ -45,13 +45,21 @@ text's score is the sum of:
   `fgdc_metadata` after the core) is pulled forward until it reaches that.
 
 Each pick counts toward its source, so one rare source can't fill a batch.
-`restricted` texts (#233) go to the end of the queue, so a public release
-(#243) gets as many rows as it can. `--restricted-in-order` turns that off.
+Texts a public release can't carry go to the end of the queue, so the public
+dataset (#243) gets as many rows as it can. That's each task's `public` flag
+(#233, `nlp.terms.is_public`), not its class. A text is public when its class
+is public domain or attribution and the publisher hasn't refused dataset use,
+or when the publisher has permitted use. So `unknown` texts go last, and a
+`restricted` text whose publisher permits use doesn't (#259).
+`--nonpublic-in-order` turns that off. A plan made before the flag existed
+falls back to the class alone, and `batch` warns about it.
 
-At plan time, with nothing labelled yet, the first queue batch takes
-pdf_text 803, gems_dmu 446, lookup_table 211, pdf_ocr 177, attribute 171,
-doc_text 133 and fgdc_metadata 59. 1,882 of the 2,000 mention a thickness or
-hazard.
+At plan time, with nothing labelled yet, the queue holds 16,740 public texts
+before its 23,923 others (18,099 `unknown`, 5,824 `restricted`). The first
+batch takes pdf_text 789, gems_dmu 779, pdf_ocr 177, attribute 99,
+lookup_table 98 and fgdc_metadata 58, all public. 1,809 of the 2,000 mention
+a thickness or hazard. Before #259 the queue went by class alone, and 1,527
+of its first 2,000 texts couldn't go in a public release.
 
 ## Near-duplicate clusters
 
@@ -198,7 +206,7 @@ again:
 ## Progress report
 
 After the core, `ls_tasks.py progress` gives what the go / no-go decision
-on all 42,782 texts needs:
+on all 46,057 texts needs:
 
 - texts done and left, per tier;
 - median seconds per task by length bucket (Label Studio's `lead_time`),
