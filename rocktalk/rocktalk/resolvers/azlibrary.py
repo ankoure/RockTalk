@@ -24,13 +24,12 @@ import re
 from urllib.parse import quote, urlparse
 
 from rocktalk.resolvers.base import FileCandidate, Resolver
-from rocktalk.resolvers.http import session
+from rocktalk.resolvers.http import TIMEOUT, session
 
 
 API = "https://data.azgs.arizona.edu/api/v1"
 _HOSTS = {"library.azgs.arizona.edu"}
 _ITEM_RE = re.compile(r"/item/([^/?#]+)")
-_TIMEOUT = (10, 60)
 
 
 class AZLibraryItemUnavailable(Exception):
@@ -79,7 +78,7 @@ class AZLibraryResolver(Resolver):
         if coll_id is None:
             return
 
-        r = session().get(f"{API}/metadata/{quote(coll_id, safe='')}", timeout=_TIMEOUT)
+        r = session().get(f"{API}/metadata/{quote(coll_id, safe='')}", timeout=TIMEOUT)
         if r.status_code == 404:
             raise AZLibraryItemUnavailable(f"collection {coll_id} not found (HTTP 404)")
         r.raise_for_status()

@@ -26,16 +26,15 @@ raised with a reason, which the resolver worker logs.
 
 from urllib.parse import urljoin, urlparse
 
-import requests
 from bs4 import BeautifulSoup
 
 from rocktalk.resolvers.base import FileCandidate, Resolver
 from rocktalk.resolvers.direct_file import _extension_for
+from rocktalk.resolvers.http import TIMEOUT, session
 
 
 _HOSTS = {"isgs.illinois.edu", "www.isgs.illinois.edu", "resources.isgs.illinois.edu"}
 _CHF = "https://chf.isgs.illinois.edu/maps/quad/"
-_TIMEOUT = (10, 60)
 
 # Drupal field -> role. Order is the order candidates are emitted in.
 _FIELDS = (
@@ -139,9 +138,9 @@ def guess_stems(url):
 
 
 def _exists(url):
-    r = requests.head(url, allow_redirects=True, timeout=_TIMEOUT)
+    r = session().head(url, allow_redirects=True, timeout=TIMEOUT)
     if r.status_code == 405:
-        r = requests.get(url, allow_redirects=True, stream=True, timeout=_TIMEOUT)
+        r = session().get(url, allow_redirects=True, stream=True, timeout=TIMEOUT)
         r.close()
     return r.status_code == 200
 
@@ -178,7 +177,7 @@ class IsgsResolver(Resolver):
             )
 
     def resolve(self, url: str):
-        r = requests.get(url, timeout=_TIMEOUT, allow_redirects=True)
+        r = session().get(url, timeout=TIMEOUT, allow_redirects=True)
         if r.status_code == 404:
             guessed = guess_files(url)
             if not guessed:

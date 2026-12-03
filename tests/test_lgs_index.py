@@ -8,12 +8,12 @@ Fixtures in tests/fixtures/lgs (2026-11-17):
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from links import add_curated_links
-from rocktalk import arcgis_export
-from rocktalk.resolvers import box, lgs_index
+from rocktalk.resolvers import box, http, lgs_index
 from rocktalk.resolvers.box import (
     BoxItemUnavailable,
     BoxSharedLinkResolver,
@@ -74,7 +74,7 @@ def fake_get(box_pages, index="index.json"):
 def patch_get(monkeypatch):
     def install(box_pages, **kw):
         get, calls = fake_get(box_pages, **kw)
-        monkeypatch.setattr(arcgis_export.requests, "get", get)
+        monkeypatch.setattr(http, "_session", SimpleNamespace(get=get))
         monkeypatch.setattr(box.requests, "get", get)
         return calls
 
