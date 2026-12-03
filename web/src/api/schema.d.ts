@@ -70,6 +70,10 @@ export interface paths {
          *     (unless `collapse=false`): the map whose unit matched best, with the
          *     unit's other maps in `group`. Its snippet comes from the cleanest copy
          *     of its description (`text_unit_id`).
+         *
+         *     Each hit carries its `record` where it has one: thickness, deposition,
+         *     hazards, age and lithology read from its description (#236), which
+         *     `max_thickness_m`, `environment` and `hazard` filter on.
          */
         get: operations["search_units"];
         put?: never;
@@ -621,6 +625,166 @@ export interface components {
                 [key: string]: boolean;
             };
         };
+        /** RecordAge */
+        RecordAge: {
+            /**
+             * Max Ma
+             * @description The oldest bound of any age the description gives, Ma
+             */
+            max_ma: number;
+            /**
+             * Min Ma
+             * @description The youngest bound of any, Ma
+             */
+            min_ma: number;
+            /** Max Name */
+            max_name: string | null;
+            /** Min Name */
+            min_name: string | null;
+            /** Values */
+            values: components["schemas"]["RecordAgeValue"][];
+        };
+        /** RecordAgeValue */
+        RecordAgeValue: {
+            /**
+             * Quote
+             * @description The words of the description the value was read from
+             */
+            quote: string;
+            /**
+             * Sentence
+             * @description The sentence (or clause) of the description around them
+             */
+            sentence: string;
+            /**
+             * Certainty
+             * @description stated, queried or inferred
+             */
+            certainty: string | null;
+            /**
+             * Method
+             * @description How a numeric age was measured: radiocarbon, Ar-Ar, ... or unstated
+             */
+            method: string | null;
+            /**
+             * Max Ma
+             * @description Oldest bound, Ma
+             */
+            max_ma: number;
+            /**
+             * Min Ma
+             * @description Youngest bound, Ma
+             */
+            min_ma: number;
+        };
+        /** RecordDeposition */
+        RecordDeposition: {
+            /**
+             * Quote
+             * @description The words of the description the value was read from
+             */
+            quote: string;
+            /**
+             * Sentence
+             * @description The sentence (or clause) of the description around them
+             */
+            sentence: string;
+            /** Environments */
+            environments: ("fluvial" | "alluvial fan" | "debris flow" | "lacustrine" | "playa" | "paludal" | "spring" | "eolian" | "glacial: till" | "glacial: ice-contact" | "glacial: outwash" | "glacial: glaciolacustrine" | "glacial: glaciomarine" | "glacial" | "colluvial" | "mass wasting" | "residual" | "deltaic" | "estuarine" | "shoreline" | "tidal" | "marginal marine" | "marine" | "nonmarine" | "volcanic" | "anthropogenic")[];
+            /**
+             * Basis
+             * @description stated, or inferred from evidence the text gives
+             */
+            basis: string | null;
+        };
+        /** RecordGeoMaterial */
+        RecordGeoMaterial: {
+            /**
+             * Quote
+             * @description The words of the description the value was read from
+             */
+            quote: string;
+            /**
+             * Sentence
+             * @description The sentence (or clause) of the description around them
+             */
+            sentence: string;
+            /**
+             * Term
+             * @description The dominant lithology as a GeMS GeoMaterialDict term
+             */
+            term: string;
+            /**
+             * Hkey
+             * @description Its HierarchyKey
+             */
+            hkey: string;
+        };
+        /** RecordHazard */
+        RecordHazard: {
+            /**
+             * Quote
+             * @description The words of the description the value was read from
+             */
+            quote: string;
+            /**
+             * Sentence
+             * @description The sentence (or clause) of the description around them
+             */
+            sentence: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "flooding" | "collapse" | "swelling" | "landslide" | "liquefaction" | "subsidence" | "other";
+        };
+        /** RecordThickness */
+        RecordThickness: {
+            /**
+             * Min M
+             * @description The least the unit is said to be, in metres, over the statements about the whole unit
+             */
+            min_m: number | null;
+            /**
+             * Max M
+             * @description The most it is said to be. Null when no statement bounds it ("at least 30 m")
+             */
+            max_m: number | null;
+            /** Values */
+            values: components["schemas"]["RecordThicknessValue"][];
+        };
+        /** RecordThicknessValue */
+        RecordThicknessValue: {
+            /**
+             * Quote
+             * @description The words of the description the value was read from
+             */
+            quote: string;
+            /**
+             * Sentence
+             * @description The sentence (or clause) of the description around them
+             */
+            sentence: string;
+            /**
+             * Kind
+             * @description total, typical, local, exposed or maximum
+             */
+            kind: string | null;
+            /**
+             * Part
+             * @description The named member or part it applies to; null for the whole unit
+             */
+            part: string | null;
+            /** Min M */
+            min_m: number | null;
+            /** Max M */
+            max_m: number | null;
+            /**
+             * Qualifier
+             * @enum {string}
+             */
+            qualifier: "range" | "about" | "at_most" | "at_least" | "exact";
+        };
         /** Report */
         Report: {
             /**
@@ -1113,6 +1277,8 @@ export interface components {
             text_unit_id: string;
             /** @description The same unit on neighbouring maps; null when it's on this map only. With `collapse`, the group is this one hit: the member that matched best, listed first in `members`. */
             group: components["schemas"]["UnitGroup"] | null;
+            /** @description Thickness, deposition, hazards, age and lithology read from this unit's own description, each with its quote. Null for a unit with no record yet. */
+            record?: components["schemas"]["UnitRecord"] | null;
         };
         /** UnitExtent */
         UnitExtent: {
@@ -1308,6 +1474,34 @@ export interface components {
              */
             text_variant: number | null;
             dataset: components["schemas"]["DatasetInfo"];
+        };
+        /**
+         * UnitRecord
+         * @description What the unit's description says, read into fields (#236): by hand
+         *     (#243), or by a model (#239). Each value quotes the words it came from;
+         *     a model's values are kept only where those words are in the text.
+         */
+        UnitRecord: {
+            /**
+             * Source
+             * @description Hand-labelled, or a model's
+             * @enum {string}
+             */
+            source: "human" | "model";
+            /**
+             * Model
+             * @description The model version that wrote it; null for a hand-labelled record
+             */
+            model: string | null;
+            /** Scheme Version */
+            scheme_version: string | null;
+            geomaterial: components["schemas"]["RecordGeoMaterial"] | null;
+            age: components["schemas"]["RecordAge"] | null;
+            thickness: components["schemas"]["RecordThickness"] | null;
+            /** Deposition */
+            deposition: components["schemas"]["RecordDeposition"][];
+            /** Hazards */
+            hazards: components["schemas"]["RecordHazard"][];
         };
         /** UnitSearchResults */
         UnitSearchResults: {
@@ -1517,6 +1711,12 @@ export interface operations {
                 synonyms?: boolean;
                 /** @description One hit per unit: a unit that a publisher mapped on several neighbouring maps comes back once, with the others in `group`. False lists the unit on each map as its own hit. */
                 collapse?: boolean;
+                /** @description Only units whose record says they are at most this many metres thick (`record.thickness.max_m`). Units with no record, or no upper bound on their thickness, are left out. */
+                max_thickness_m?: number | null;
+                /** @description Only units whose record names one of these depositional environments. Repeat the parameter for several. */
+                environment?: ("fluvial" | "alluvial fan" | "debris flow" | "lacustrine" | "playa" | "paludal" | "spring" | "eolian" | "glacial: till" | "glacial: ice-contact" | "glacial: outwash" | "glacial: glaciolacustrine" | "glacial: glaciomarine" | "glacial" | "colluvial" | "mass wasting" | "residual" | "deltaic" | "estuarine" | "shoreline" | "tidal" | "marginal marine" | "marine" | "nonmarine" | "volcanic" | "anthropogenic")[];
+                /** @description Only units whose record names one of these hazards. Repeat the parameter for several. */
+                hazard?: ("flooding" | "collapse" | "swelling" | "landslide" | "liquefaction" | "subsidence" | "other")[];
                 limit?: number;
                 offset?: number;
             };
