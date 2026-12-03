@@ -1,4 +1,4 @@
-"""rocktalk/batch_run.py: job ids, what gets shipped, the start script, and the
+"""rocktalk/ops/batch_run.py: job ids, what gets shipped, the start script, and the
 runner's start/follow logic against fake AWS clients."""
 
 import datetime as dt
@@ -10,7 +10,7 @@ import tarfile
 import pytest
 from botocore.exceptions import ClientError
 
-import batch_run
+from ops import batch_run
 
 
 # ----------------------------------------------------------------- job ids

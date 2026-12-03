@@ -1,5 +1,5 @@
 // The static files beside a release's tile archive (docs/tile_schema.md,
-// rocktalk/tile_schema.py): what the popup shows of a unit, with no API call
+// rocktalk/publish/tile_schema.py): what the popup shows of a unit, with no API call
 // and no sign-in. Public, like the tiles; CloudFront serves them from S3.
 //
 //   datasets.json          every map in the archive, by dataset_id

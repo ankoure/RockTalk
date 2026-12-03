@@ -142,8 +142,8 @@ Coverage here means codes on the selected polygons with a description, as define
 ```
 -- the 22 MGS dataset ids; NULL, not '' ('' means "reviewed, no unit column")
 UPDATE dataset SET status = 'pending', attempts = 0, unit_column = NULL WHERE id IN (...);
-uv run python rocktalk/ingest_features.py --dataset-id <id> ...
-uv run python rocktalk/harmonize_units.py run --dataset-id <id>   # once per dataset
+uv run python rocktalk/ingest/ingest_features.py --dataset-id <id> ...
+uv run python rocktalk/units/harmonize_units.py run --dataset-id <id>   # once per dataset
 ```
 
 - **Clear `unit_column` first.** A re-ingest keeps a `unit_column` set earlier whenever the new layer still has that column, so that a tagged or hand-set choice survives. Before #40, these datasets held `MapUnit` (Mount Baker's column, and the family default) and `ANNO_LABEL` (Middletown's old `middl_quat` layer). Kept, those columns gave 0% and 75% coverage.

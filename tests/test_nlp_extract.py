@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-import harmonize_units as hu
+from units import harmonize_units as hu
 from api import outputs as O
 from api.search import UnitSearch, build_units_sql, unit_record
 from harmonize import above_cut
@@ -372,7 +372,7 @@ class SqlLog:
 
 
 def test_release_copies_the_record_tables(monkeypatch):
-    import publish_release as P
+    from publish import publish_release as P
     assert EXTRACTION_TABLES == ("map_unit_extraction", "model_run")
     conn = SqlLog(EXTRACTION_TABLES)
     monkeypatch.setattr(P, "insertable_columns", lambda conn, t: "a, b")

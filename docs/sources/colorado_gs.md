@@ -34,7 +34,7 @@ A record whose series and place both disagree gets an `unmatched` `catalog_match
 
 **Taking over old rows.** `colorado_gs` was a per-page resolver until this change, so the live DB may hold its files with no `catalog_key`. The `dataset_file` view gives such files to every record that links the page. `insert_file_reference` now sets `catalog_key` on a row that the same resolver inserted without one. `--rerun-resolver` also accepts catalog resolver names.
 
-### Curated links (`rocktalk/curated_links/colorado_gs.csv`)
+### Curated links (`rocktalk/links/curated_links/colorado_gs.csv`)
 
 Each of these was matched by series and title on the CGS site:
 
@@ -143,10 +143,10 @@ That would help eight datasets, seven of them below 90%. It is left for #6/#7 so
 
 Every step writes to the live DB. Scope each one to CGS rows.
 
-1. `uv run python rocktalk/add_curated_links.py` adds the 11 curated links.
+1. `uv run python rocktalk/links/add_curated_links.py` adds the 11 curated links.
 2. Re-resolve the CGS pages through the catalog resolver:
    ```sh
-   uv run python rocktalk/resolve_links.py --rerun-resolver colorado_gs \
+   uv run python rocktalk/links/resolve_links.py --rerun-resolver colorado_gs \
        --url-regex 'coloradogeologicalsurvey\.org/publications/|doi\.org/10\.58783/'
    ```
    This writes a `catalog_match` row for every linking record (`41277` is `unmatched` on the Rules Hill page). It gives `colorado_gs` files their `catalog_key`, resolves Montezuma and La Plata Mountains through the media library, and resolves the new curated pages. Then check:
@@ -154,7 +154,7 @@ Every step writes to the live DB. Scope each one to CGS rows.
    SELECT count(*) FROM filereference WHERE resolver = 'colorado_gs' AND catalog_key IS NULL;  -- 0
    SELECT status, method, count(*) FROM catalog_match WHERE resolver = 'colorado_gs' GROUP BY 1, 2;
    ```
-3. Download: `uv run python rocktalk/download_worker.py --publisher 'Colorado Geological Survey'`, then `backfill_datasets.py`.
+3. Download: `uv run python rocktalk/ingest/download_worker.py --publisher 'Colorado Geological Survey'`, then `backfill_datasets.py`.
 4. Ingest. Process pending datasets with `ingest_features.py --publisher 'Colorado Geological Survey'`. Then re-ingest, with `--reingest --dataset-id …`, the CGS datasets that already have features:
    - `41277`, which must lose the Rules Hill map;
    - the four personal-gdb packages;

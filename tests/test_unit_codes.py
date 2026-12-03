@@ -7,12 +7,12 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-import detect_schema as ds
-import ingest_features as ing
-import read_dmu
-import tag_unit_columns
-import unit_coverage as cov
-from unit_codes import GEOAGE_FONT_MAP, fold_unit_code, normalize_unit_code, parse_unit_code
+from ingest import detect_schema as ds
+from ingest import ingest_features as ing
+from ingest import read_dmu
+from ingest import tag_unit_columns
+from units import unit_coverage as cov
+from units.unit_codes import GEOAGE_FONT_MAP, fold_unit_code, normalize_unit_code, parse_unit_code
 
 
 # ---------------------------------------------------------------------------
@@ -132,7 +132,7 @@ def test_overlay_labels(raw, components):
 
 
 def test_font_glyph_map():
-    from unit_codes import AGES_FONT_MAP, font_glyph_map
+    from units.unit_codes import AGES_FONT_MAP, font_glyph_map
     assert font_glyph_map("FGDCGeoAge") is GEOAGE_FONT_MAP
     assert font_glyph_map("AAAGESLight") is AGES_FONT_MAP
     assert font_glyph_map("ABCDEF+AAAGESLight") is AGES_FONT_MAP

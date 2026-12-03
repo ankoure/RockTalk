@@ -19,7 +19,7 @@ The issue said "no GIS seen". There is GIS for nearly every record, though not a
 
 | Source | Covers | Status |
 |---|---|---|
-| **DASC historical county geology** (`dasc.blob.core.windows.net/public/webdata/catalog/landcover_geology_soils/historical_geology_county/shp/<County>.zip`) | The 12 bulletins, plus Stanton (Bulletin 37) | Linked in `rocktalk/curated_links/kansas_gs.csv`. KGS digitized these in 2007 from the 1:126,720 county maps. Each zip's `metadata.txt` dates the source map, and the dates match the plates: Meade, Seward and Stanton 1940, Grant/Haskell/Stevens 1941, Thomas 1943, Scott 1947, Lane 1948, Sherman 1949, Barton 1950, Reno 1956, Sumner 1957, Franklin and Miami 1963. The plate legends read back the shapefile's unit codes (see below). Each zip has `<xx>_geol.shp` (polygons, EPSG:4269), with the unit code in `Areal_Geol` (`Areal_Geog` for Scott and Thomas) and the name in `Name`. There are no descriptions. |
+| **DASC historical county geology** (`dasc.blob.core.windows.net/public/webdata/catalog/landcover_geology_soils/historical_geology_county/shp/<County>.zip`) | The 12 bulletins, plus Stanton (Bulletin 37) | Linked in `rocktalk/links/curated_links/kansas_gs.csv`. KGS digitized these in 2007 from the 1:126,720 county maps. Each zip's `metadata.txt` dates the source map, and the dates match the plates: Meade, Seward and Stanton 1940, Grant/Haskell/Stevens 1941, Thomas 1943, Scott 1947, Lane 1948, Sherman 1949, Barton 1950, Reno 1956, Sumner 1957, Franklin and Miami 1963. The plate legends read back the shapefile's unit codes (see below). Each zip has `<xx>_geol.shp` (polygons, EPSG:4269), with the unit code in `Areal_Geol` (`Areal_Geog` for Scott and Thomas) and the name in `Name`. There are no descriptions. |
 | KGS ArcGIS Online, `statewide_geology` FeatureServer (NCGMP09) | M-118 (`86375`) | `KS_MapUnitsPolys` plus a 30-unit `KS_DescriptionOfMapUnits` with full descriptions. Not linked: the ingester skips `arcgis_service` exports (`DOCUMENT_TYPES`). Follow-up. |
 | KGS ArcGIS Online, `Preliminary_STATEMAP_Geology` FeatureServer | The 18 OFR quads (its "Current Mapping" layer is exactly these quads) | Layer 1 "geologic units" holds polygons for all 18 quads in one layer. Not linked, for the same reason. It would also need clipping per quad. |
 | NGMDB `ngm-bin/gems_download.pl?id=…&pid=<record>` | M-29 Phillips, M-102 Osborne, M-127 Lincoln | GeMS databases listed on KGS's NCGMP09 download grid. The link answers 403 "Missing Turnstile token!" and robots.txt disallows `/ngm-bin/`, so it isn't followed (same as Maine in `long_tail_a.md`). |
@@ -32,7 +32,7 @@ Notes on the DASC links:
 - The shapefiles store the Pennsylvanian symbol as byte `0x99` (`\x99dl` = IPdl). `unit_codes` now maps it, and its cp1252 reading `™`, to `IP`.
 - `tag_unit_columns.py` now has `areal_geol`/`areal_geog` in its code tier, so the unit column is tagged like any other.
 
-## Unit descriptions (#6): `rocktalk/kgs_legend.py`
+## Unit descriptions (#6): `rocktalk/descriptions/kgs_legend.py`
 
 The generic extractor reads almost nothing on these sheets (M-126: 3 units, OFR quads: 0). `kgs_legend.py` reads them by layout:
 - **Where:** the legend region of each sheet is listed in `LEGENDS` (page fractions, located by hand). The OFR quad template is found by its "GEOLOGIC UNITS" heading.
@@ -120,9 +120,9 @@ Known gaps:
 
 Order matters: the bulletin plates need the DASC features ingested and tagged before `kgs_legend.py` can verify codes by name.
 
-1. `uv run python rocktalk/add_curated_links.py` adds the 15 DASC links (13 records).
-2. `uv run python rocktalk/resolve_links.py`, then `download_worker.py` (`direct_file`).
+1. `uv run python rocktalk/links/add_curated_links.py` adds the 15 DASC links (13 records).
+2. `uv run python rocktalk/links/resolve_links.py`, then `download_worker.py` (`direct_file`).
 3. Set the 13 bulletin datasets (status `skipped`) to `pending` in a transaction that checks the count. Then run `ingest_features.py --dataset-id <the 13 ids>` straight away. The dataset queue is shared with other sessions' workers, so the claim must be pinned to these rows.
 4. `tag_unit_columns.py --dataset <id>` for each of them (it picks `Areal_Geol`/`Areal_Geog`), then `unit_coverage.py --refresh`.
-5. `uv run python rocktalk/kgs_legend.py --all --dry-run`, then without `--dry-run`. It writes `map_unit` rows and appends low-confidence rows to `review/pdf_dmu_queue.csv`.
+5. `uv run python rocktalk/descriptions/kgs_legend.py --all --dry-run`, then without `--dry-run`. It writes `map_unit` rows and appends low-confidence rows to `review/pdf_dmu_queue.csv`.
 6. `triage_status.py rollup` (Bulletin 37 is no longer `no_files`).

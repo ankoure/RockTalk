@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 import requests
 
-import resolve_links
+from links import resolve_links
 from rocktalk.resolvers.base import Unobtainable
 from rocktalk.resolvers.beg_store import (
     BegStoreCatalogResolver,

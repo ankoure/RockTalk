@@ -1,4 +1,4 @@
-"""rocktalk/login.py: the browser login that prints an access token (#188).
+"""rocktalk/ops/login.py: the browser login that prints an access token (#188).
 
 The provider is faked: the "browser" is a thread that follows the login URL's
 redirect_uri back to the script's localhost server, the way the provider's
@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 import pytest
 
-import login
+from ops import login
 from api.auth import discovery_url
 
 

@@ -190,7 +190,7 @@ variable "uv_version" {
 variable "batch_launch_users" {
   type        = list(string)
   default     = []
-  description = "IAM users who run rocktalk/batch_run.py. Launching the runner passes its role to EC2 (iam:PassRole), which PowerUserAccess doesn't allow; these users get the rocktalk-batch-launch policy for it."
+  description = "IAM users who run rocktalk/ops/batch_run.py. Launching the runner passes its role to EC2 (iam:PassRole), which PowerUserAccess doesn't allow; these users get the rocktalk-batch-launch policy for it."
 }
 
 variable "extra_batch_env" {
@@ -208,7 +208,7 @@ variable "auth_domain_prefix" {
 variable "auth_callback_urls" {
   type        = list(string)
   default     = ["http://localhost:8765/callback", "http://localhost:5173/callback"]
-  description = "Where the login pages may send a user back to with a code, besides the site's own /callback (auth.tf). The first is rocktalk/login.py's (and the auth_login_url output's); the second is the web app's dev server (web/README.md). Cognito allows http only for localhost."
+  description = "Where the login pages may send a user back to with a code, besides the site's own /callback (auth.tf). The first is rocktalk/ops/login.py's (and the auth_login_url output's); the second is the web app's dev server (web/README.md). Cognito allows http only for localhost."
 }
 
 variable "auth_logout_urls" {

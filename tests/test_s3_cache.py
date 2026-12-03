@@ -551,7 +551,7 @@ def _is_pdf(e):
 
 
 def test_zip_members_reads_only_the_selected_members(tmp_path):
-    import extract_pdf_dmu
+    from descriptions import extract_pdf_dmu
     data = _gis_zip(tmp_path / "gis.zip")
     key = raw_key(data, "gis.zip")
     s3 = FakeS3({key: data})
@@ -621,7 +621,7 @@ def test_zip_member_cap(tmp_path, monkeypatch):
 
 
 def test_zip_pdfs_skips_a_bad_zip(tmp_path, caplog):
-    import extract_pdf_dmu
+    from descriptions import extract_pdf_dmu
     data = b"not a zip at all" * 100
     key = raw_key(data, "broken.zip")
     ref = {"id": "r1", "storage_key": key}
@@ -632,7 +632,7 @@ def test_zip_pdfs_skips_a_bad_zip(tmp_path, caplog):
 
 
 def test_zip_pdfs_names_members_like_pdf_members(tmp_path):
-    import extract_pdf_dmu
+    from descriptions import extract_pdf_dmu
     data = _gis_zip(tmp_path / "gis.zip")
     key = raw_key(data, "gis.zip")
     out = tmp_path / "o"

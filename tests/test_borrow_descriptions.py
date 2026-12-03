@@ -7,8 +7,8 @@ the suite doesn't have; it was checked against postgis/postgis:16-3.4.
 
 import pytest
 
-import borrow_descriptions as bd
-from borrow_descriptions import Borrow, Corpus, Gap, Row, Seam, Sheet
+from units import borrow_descriptions as bd
+from units.borrow_descriptions import Borrow, Corpus, Gap, Row, Seam, Sheet
 
 
 PUB = "Colorado Geological Survey"

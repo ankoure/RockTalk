@@ -634,7 +634,7 @@ CREATE TABLE app_user (
 
 -- ==========================
 -- API keys for the bbox report API (migration 016). Clients send a key in
--- the X-API-Key header; only its SHA-256 hash is stored. rocktalk/api_keys.py
+-- the X-API-Key header; only its SHA-256 hash is stored. rocktalk/ops/api_keys.py
 -- creates, lists and revokes keys.
 -- ==========================
 CREATE TABLE api_key (
@@ -653,7 +653,7 @@ CREATE INDEX api_key_user_id_idx ON api_key (user_id);
 -- data_release Table (migration 023, #192)
 -- Published snapshots the API serves: a release_<id> schema with copies of
 -- the tables it reads, parquets under keys nothing overwrites, and a tile
--- archive (rocktalk/publish_release.py). The API reads the current one.
+-- archive (rocktalk/publish/publish_release.py). The API reads the current one.
 -- Rows are never deleted: pruning marks them 'pruned'.
 -- ==========================
 CREATE TABLE data_release (
@@ -677,7 +677,7 @@ CREATE UNIQUE INDEX idx_data_release_current ON data_release(is_current) WHERE i
 -- metadata_terms / publisher_terms / dataset_terms Tables
 -- Each source's use constraints and attribution terms (#182, migration 025):
 -- what each metadata file says, what each publisher's website says
--- (rocktalk/publisher_terms.csv), and one class per dataset RockTalk serves
+-- (rocktalk/publish/publisher_terms.csv), and one class per dataset RockTalk serves
 -- (ingested, or with map units), the stricter of the two. Filled by
 -- source_terms.py.
 -- ==========================
@@ -780,7 +780,7 @@ CREATE INDEX report_done_hash_idx
 -- unit_group / unit_group_member / unit_pair_verdict Tables (migration 026, #220)
 -- One publisher's occurrences (dataset_id, unit_code_norm) of the same map
 -- unit across neighboring sheets, grouped without chaining by
--- rocktalk/group_units.py (rules in unit_grouping.py). text_variant numbers
+-- rocktalk/units/group_units.py (rules in unit_grouping.py). text_variant numbers
 -- a group's texts 1..n; joined_by/score/relation describe the link through
 -- which a member joined (NULL for the group's anchor). Verdicts are keyed on
 -- the pair of occurrences and survive reruns. Groups never change map_unit.
@@ -835,7 +835,7 @@ CREATE TABLE unit_pair_verdict (
 -- ==========================
 -- unit_text_variant / unit_canonical_choice Tables, map_unit_canonical View
 -- One canonical description per text variant of a unit group (#221; see
--- migrations/027_unit_canonical.sql and rocktalk/canonical_units.py). Needs
+-- migrations/027_unit_canonical.sql and rocktalk/units/canonical_units.py). Needs
 -- unit_group (#220, migrations/026_unit_group.sql) above.
 -- ==========================
 CREATE TABLE unit_text_variant (

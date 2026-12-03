@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-import resolve_links
+from links import resolve_links
 from rocktalk.resolvers import vermont
 from rocktalk.resolvers import vermont as cat
 from rocktalk.resolvers.catalog import SeedRecord

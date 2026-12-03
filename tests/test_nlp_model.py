@@ -11,7 +11,7 @@ import re
 
 import pytest
 
-import ls_model
+from nlp import ls_model
 from nlp import bio
 from nlp import labelstudio as LS
 from nlp import rules as R

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Start a batch job on the runner (terraform/batch_runner.tf). rocktalk/batch_run.py
+# Start a batch job on the runner (terraform/batch_runner.tf). rocktalk/ops/batch_run.py
 # sends this through SSM, as root, after copying the job's code to
 # /srv/rocktalk/jobs/<id>/src. It runs run-job.sh as user rocktalk in a
 # transient systemd unit, rocktalk-job-<id>, so the job outlives the SSM

@@ -6,8 +6,8 @@ from urllib.parse import urlparse
 
 import pytest
 
-import add_curated_links
-from download_worker import _pick_basename
+from links import add_curated_links
+from ingest.download_worker import _pick_basename
 from rocktalk.resolvers.arcgis_item import (
     ArcGISItemResolver,
     candidates_for_item,

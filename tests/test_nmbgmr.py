@@ -148,7 +148,7 @@ def test_resolve_raises_when_no_downloads(monkeypatch):
 
 
 def test_registered_before_generic_html():
-    import resolve_links
+    from links import resolve_links
 
     names = [r.name for r in resolve_links.RESOLVERS]
     assert names.index("nmbgmr") < names.index("generic_html")

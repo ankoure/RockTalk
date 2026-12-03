@@ -52,7 +52,7 @@ def test_matches(url, ok):
 
 
 def test_registered_as_catalog_resolver():
-    import resolve_links
+    from links import resolve_links
 
     assert any(isinstance(c, IndianaDnrCatalogResolver) for c in resolve_links.CATALOG_RESOLVERS)
 

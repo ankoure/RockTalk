@@ -58,9 +58,9 @@ Migration 021 orders a described match before an undescribed one, then by method
 The issue's estimate is that Utah goes to about 112 of 132 datasets at ≥90%, and about 95% of codes. It hasn't been measured on the live DB yet. To apply and measure:
 
 ```sh
-uv run python rocktalk/unit_coverage.py --format csv > coverage_before_021.csv
+uv run python rocktalk/units/unit_coverage.py --format csv > coverage_before_021.csv
 psql "$CONNECTION_STRING" -f rocktalk/migrations/021_feature_unit_match_described.sql
-uv run python rocktalk/unit_coverage.py --format csv > coverage_after_021.csv
+uv run python rocktalk/units/unit_coverage.py --format csv > coverage_after_021.csv
 ```
 
 Only composite labels can change. A plain code with an exact match keeps it, and a composite whose own row is described keeps that row.
@@ -68,7 +68,7 @@ Only composite labels can change. A plain code with an exact match keeps it, and
 ## What's left
 
 - **Scanned 30'×60' maps.** M-189 Nephi, M-190 Salt Lake City, MP-06-8 Logan, Manti, Price, Westwater, Huntington, the 1:500k state map and the M-243 SLC segment have image-only DMU sheets. OCR plus the rules read 15–55% of their codes. The rest needs the LLM pass. These datasets already have `pdf_ocr` rows, so `--needs-descriptions` skips them. Name them instead:
-  `uv run --group ocr python rocktalk/extract_pdf_dmu.py --dataset-id <uuid> --llm auto`
+  `uv run --group ocr python rocktalk/descriptions/extract_pdf_dmu.py --dataset-id <uuid> --llm auto`
 - **Kanab 30'×60'.** Members such as "Co-op Creek Member" need their parent formation from the head above them.
 - **No descriptions in the source:**
   - MP-06-7 Abajo's sheet lists names only;

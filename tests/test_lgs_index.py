@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-import add_curated_links
+from links import add_curated_links
 from rocktalk import arcgis_export
 from rocktalk.resolvers import box, lgs_index
 from rocktalk.resolvers.box import BoxItemUnavailable, BoxSharedLinkResolver, parse_shared_page
@@ -120,7 +120,7 @@ def test_matches_dead_lsu_files_only():
 
 
 def test_registered_before_direct_file():
-    from resolve_links import RESOLVERS
+    from links.resolve_links import RESOLVERS
 
     names = [r.name for r in RESOLVERS]
     assert names.index("lgs_index") < names.index("direct_file")

@@ -6,7 +6,7 @@ page status (resolve_status + reason) is recorded.
 
 import pytest
 
-import resolve_links
+from links import resolve_links
 from rocktalk.resolvers import arcgis_item
 from rocktalk.resolvers.base import FileCandidate
 from rocktalk.resolvers.generic_html import GenericHtmlResolver

@@ -16,9 +16,9 @@ import pyogrio
 import pytest
 from shapely.geometry import box
 
-import detect_schema as ds
-import ingest_features as ing
-import read_dmu
+from ingest import detect_schema as ds
+from ingest import ingest_features as ing
+from ingest import read_dmu
 
 
 FIX = Path(__file__).parent / "fixtures" / "crosswalk"
@@ -215,7 +215,7 @@ def test_mbmg_arcinfo_codes_from_mbmg_code():
 def test_mbmg_code_glyph_conventions():
     # The gdbs use the GeoAge keyboard map, the ArcInfo coverages MBMG's own:
     # '^' is Triassic in one and Cambrian in the other.
-    from unit_codes import expand_glyphs
+    from units.unit_codes import expand_glyphs
     gdb, e00 = ds.FAMILY_BY_NAME["mbmg"], ds.FAMILY_BY_NAME["mbmg_arcinfo"]
     assert [expand_glyphs(c, gdb.code_glyphs) for c in ("*Mab", "p_gg", "J^ed")] == \
         ["IPMab", "pCgg", "JTRed"]

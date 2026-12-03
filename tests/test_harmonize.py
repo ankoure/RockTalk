@@ -8,9 +8,9 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-import detect_schema as ds
-import harmonize_units as hu
-import read_dmu
+from ingest import detect_schema as ds
+from units import harmonize_units as hu
+from ingest import read_dmu
 import harmonize as H
 from harmonize import HARMONIZED_COLUMNS, harmonize_unit, needs_review
 from harmonize import age as A

@@ -44,7 +44,7 @@ copyright allows. So they hold only the maps whose terms allow it, as
 
 - `public_domain` and `attribution` maps;
 - `restricted` maps whose publisher has given permission (`decision` =
-  `permitted` in `rocktalk/publisher_terms.csv`).
+  `permitted` in `rocktalk/publish/publisher_terms.csv`).
 
 Maps whose terms are `unknown`, or restricted without permission, are left
 out. On 2026-11-22 that was about 44% of polygons, mostly AZGS, UGS, MGS and
@@ -91,8 +91,8 @@ image. #181 decides whether that's needed.
 Without the job queue, from a checkout with `.env`:
 
 ```sh
-uv run python rocktalk/report_outputs.py --bbox=-71.2,42.3,-71.0,42.4 --out /tmp/report
-uv run python rocktalk/report_outputs.py --bbox=... --format gpkg --format shp --format summary --out /tmp/report
+uv run python rocktalk/ops/report_outputs.py --bbox=-71.2,42.3,-71.0,42.4 --out /tmp/report
+uv run python rocktalk/ops/report_outputs.py --bbox=... --format gpkg --format shp --format summary --out /tmp/report
 ```
 
 From a workstation, the parquet row groups in the box come out of S3 as

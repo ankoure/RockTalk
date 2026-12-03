@@ -1,4 +1,4 @@
-"""Seam matching (#223): rocktalk/seam_match.py."""
+"""Seam matching (#223): rocktalk/units/seam_match.py."""
 
 import json
 import math
@@ -8,8 +8,8 @@ import geopandas as gpd
 import pytest
 import shapely
 
-import feature_parquet
-import seam_match as sm
+from ingest import feature_parquet
+from units import seam_match as sm
 
 LAT = 40.0
 M_LON = sm.M_PER_DEG * math.cos(math.radians(LAT))     # metres per degree of longitude here

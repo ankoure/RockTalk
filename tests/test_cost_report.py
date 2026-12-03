@@ -1,11 +1,11 @@
-"""rocktalk/cost_report.py: the pure helpers, on canned AWS responses."""
+"""rocktalk/ops/cost_report.py: the pure helpers, on canned AWS responses."""
 
 import datetime as dt
 import json
 
 import pytest
 
-from cost_report import (
+from ops.cost_report import (
     Budget, Month, budget_from_response, format_report, has_tag, month_window,
     summarize, tag_filter, tagging_command,
 )
@@ -145,7 +145,7 @@ def test_report_budget_without_forecast_and_no_bucket_name():
 
 # --- S3 egress per day ------------------------------------------------------
 
-from cost_report import (  # noqa: E402
+from ops.cost_report import (  # noqa: E402
     EGRESS_USAGE_TYPE, EgressDay, egress_request, egress_window, format_egress,
     summarize_egress,
 )

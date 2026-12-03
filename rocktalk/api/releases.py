@@ -1,7 +1,7 @@
 """Data releases (#192): which snapshot of the data the API reads.
 
 The pipeline writes the ``rocktalk`` schema and the feature parquets all day.
-The API reads a release instead, which ``rocktalk/publish_release.py``
+The API reads a release instead, which ``rocktalk/publish/publish_release.py``
 publishes. A release is:
 
 - a schema, ``release_<id>``, holding copies of the tables the API reads

@@ -190,7 +190,7 @@ pyrightconfig.json
 !tests/fixtures/*.htm
 !tests/fixtures/*.html
 
-# Review queue written by rocktalk/extract_pdf_dmu.py
+# Review queue written by rocktalk/descriptions/extract_pdf_dmu.py
 review/
 
 # Terraform (terraform/): local state holds the API's DB password; tfvars hold

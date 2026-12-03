@@ -16,7 +16,7 @@ unknown code, or not at all:
 import pymupdf
 import pytest
 
-import extract_pdf_dmu as X
+from descriptions import extract_pdf_dmu as X
 
 BODY = ("Moderately to well-sorted sand, silt, and pebble to boulder gravel that "
         "forms level to gently sloping surfaces above the present floodplains")

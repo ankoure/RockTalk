@@ -1,5 +1,5 @@
 """DuckDB SQL over the feature parquets (rocktalk/api/features.py, #101) and
-the sorted parquet layout it relies on (rocktalk/feature_parquet.py).
+the sorted parquet layout it relies on (rocktalk/ingest/feature_parquet.py).
 
 The queries run against small parquets written here, both in the sorted
 layout (with the ``bbox`` covering column) and in the layout written before
@@ -13,7 +13,7 @@ import pyarrow.parquet as pq
 import pytest
 from shapely import wkt as shapely_wkt
 
-import feature_parquet
+from ingest import feature_parquet
 from api.features import (
     CoveringCache, FeatureFile, build_features_at_sql, build_report_counts_sql,
     build_report_features_sql, build_unit_extent_sql, intersects_sql, missing_covering,

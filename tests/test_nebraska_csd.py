@@ -24,7 +24,7 @@ from rocktalk.resolvers.nebraska_csd import (
 )
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "rocktalk"))
-from link_nebraska_csd import plan_link  # noqa: E402
+from links.link_nebraska_csd import plan_link  # noqa: E402
 
 FIXTURES = Path(__file__).parent / "fixtures" / "nebraska"
 ROWS = json.loads((FIXTURES / "statemap_quads.json").read_text())["rows"]
@@ -256,7 +256,7 @@ def test_stack_records_get_stack_folders(index):
     ("https://doi.org/10.3133/i819", False),
 ])
 def test_doi_followed_unless_claimed(url, followed):
-    import resolve_links
+    from links import resolve_links
 
     assert doi.is_doi(url)
     assert resolve_links.claims_identifier(url) is not followed

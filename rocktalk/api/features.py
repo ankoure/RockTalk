@@ -3,7 +3,7 @@
 Each ingested dataset's polygons are one GeoParquet in S3 (``source_layer``,
 ``attrs`` JSON text, ``geom``). Parquets written since #101 are
 Hilbert-sorted and carry a ``bbox`` covering column
-(``rocktalk/feature_parquet.py``). Filtering on that column lets DuckDB skip
+(``rocktalk/ingest/feature_parquet.py``). Filtering on that column lets DuckDB skip
 the row groups that can't overlap a box, but a file written before (or by
 an older branch's ingester) doesn't have it, and naming a missing column is
 a binder error. So every builder takes, per file, whether it has the column

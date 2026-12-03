@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import create_engine, text
 
 import duckdb_s3
-import tag_unit_columns
+from ingest import tag_unit_columns
 
 
 class _FakeCon:

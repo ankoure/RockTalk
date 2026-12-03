@@ -6,7 +6,7 @@ import zipfile
 
 import pytest
 
-import source_terms as st
+from publish import source_terms as st
 
 
 FGDC_XML = """<?xml version="1.0" encoding="UTF-8"?>

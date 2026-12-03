@@ -7,7 +7,7 @@ import json
 import random
 from collections import Counter
 
-import ls_tasks
+from nlp import ls_tasks
 from nlp import labelstudio as LS
 from nlp import ls_checks as C
 from nlp import ls_export as X

@@ -200,7 +200,7 @@ def test_non_item_handle_raises(monkeypatch):
 
 
 def test_resolve_links_routes_handle_without_redirect(monkeypatch):
-    import resolve_links
+    from links import resolve_links
 
     assert resolve_links.RESOLVERS.index(resolve_links.DSPACE7) < len(resolve_links.RESOLVERS) - 2
     url = "https://hdl.handle.net/11299/256920"

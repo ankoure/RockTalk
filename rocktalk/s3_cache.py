@@ -312,7 +312,7 @@ def _cap_message(used: int, cap: int, need: int, bucket: str, key: str) -> str:
         f"today (UTC), and s3://{bucket}/{key} needs {human(need)} more, past the "
         f"{human(cap)} a day of ROCKTALK_S3_DAILY_GB. Reads from the bucket outside AWS "
         "are internet egress at $0.09/GB. Run corpus-wide passes on the us-east-1 batch "
-        "runner, where S3 reads are free: `uv run python rocktalk/batch_run.py submit -- "
+        "runner, where S3 reads are free: `uv run python rocktalk/ops/batch_run.py submit -- "
         "<this command>` (docs/deploy.md, \"Batch runner\"). Or, if this read is worth it, "
         "run this one command again with ROCKTALK_ALLOW_EGRESS=1. `uv run python "
         "rocktalk/s3_cache.py stats` shows what used today's egress.")

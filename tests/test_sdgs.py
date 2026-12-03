@@ -176,8 +176,8 @@ def test_gdb_folder_that_also_holds_shapefiles(tmp_path):
     import pyogrio
     from shapely.geometry import LineString, box
 
-    import detect_schema as ds
-    import ingest_features as ing
+    from ingest import detect_schema as ds
+    from ingest import ingest_features as ing
 
     root = tmp_path / "GQ250K-4_2023"
     root.mkdir()

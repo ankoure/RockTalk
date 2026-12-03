@@ -26,7 +26,7 @@
 - The TouchNet store moved to `secure.touchnet.com`. The `secure.touchnet.net` URLs NGMDB links return **HTTP 500**, and the `paywalled` rule now matches both hosts.
 - `wmich.edu/geologysurvey` redirects to the `mgs.wmich.edu` homepage. `generic_html` would have attached its outreach flyer PDF to St. Joseph County.
 
-Curated links are in `rocktalk/curated_links/michigan_gs.csv`, with evidence for each row. Apply them with `add_curated_links.py` before running `resolve_links.py`. Hand-researched statuses are in `rocktalk/triage_manual.csv`.
+Curated links are in `rocktalk/links/curated_links/michigan_gs.csv`, with evidence for each row. Apply them with `add_curated_links.py` before running `resolve_links.py`. Hand-researched statuses are in `rocktalk/links/triage_manual.csv`.
 
 ## Per-record outcome
 | NGMDB id | Record | Series | Files / status | Units in `map_unit` |
@@ -71,13 +71,13 @@ On the 9 quads with GIS, the extractor was re-run with the polygons' codes as it
 `download_worker.py` and `ingest_features.py` take `--ngmdb-id ID …`. `extract_pdf_dmu.py --dataset-id` and `harmonize_units.py run --dataset-id` work per dataset.
 
 ```
-uv run python rocktalk/add_curated_links.py && uv run python rocktalk/resolve_links.py
-uv run python rocktalk/download_worker.py --ngmdb-id 109558 111488 114024 …
-uv run python rocktalk/ingest_features.py --ngmdb-id 114024 115255 115256 116276 116379 118093 118898 \
+uv run python rocktalk/links/add_curated_links.py && uv run python rocktalk/links/resolve_links.py
+uv run python rocktalk/ingest/download_worker.py --ngmdb-id 109558 111488 114024 …
+uv run python rocktalk/ingest/ingest_features.py --ngmdb-id 114024 115255 115256 116276 116379 118093 118898 \
     117210 117225 117226 117227 117236 117237 117238 117239 117317 --timeout 1800
-uv run python rocktalk/tag_unit_columns.py --dataset <id> …    # the 9 quads
-uv run python rocktalk/extract_pdf_dmu.py --dataset-id <id>      # each dataset with no GeMS DMU
-uv run python rocktalk/triage_status.py load-manual && uv run python rocktalk/triage_status.py rollup
+uv run python rocktalk/ingest/tag_unit_columns.py --dataset <id> …    # the 9 quads
+uv run python rocktalk/descriptions/extract_pdf_dmu.py --dataset-id <id>      # each dataset with no GeMS DMU
+uv run python rocktalk/links/triage_status.py load-manual && uv run python rocktalk/links/triage_status.py rollup
 ```
 
 ## Not done here
