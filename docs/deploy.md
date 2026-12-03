@@ -656,7 +656,7 @@ A release is three things, all made by `rocktalk/publish_release.py`:
 
 | Part | Where | What |
 |---|---|---|
-| Tables | schema `release_<id>` | Copies of the tables the API reads, from one REPEATABLE READ snapshot: the ingested `dataset` rows, their `map_unit` and `feature_unit_codes` rows, `map_unit_best` as a table, and the `map_unit_source_rank` function, with the same indexes. Unit groups when the pipeline has them (#220, #221): `unit_group_member` for the released datasets, the `unit_group`s left with two or more members (`member_count` recounted), and `map_unit_canonical` as a table. Also `parquet_manifest`, which lists the release's parquets |
+| Tables | schema `release_<id>` | Copies of the tables the API reads, from one REPEATABLE READ snapshot: the ingested `dataset` rows, their `map_unit` and `feature_unit_codes` rows, `map_unit_best` as a table, and the `map_unit_source_rank` function, with the same indexes. Unit groups when the pipeline has them (#220, #221): `unit_group_member` for the released datasets, the `unit_group`s left with two or more members (`member_count` recounted), and `map_unit_canonical` as a table. Model records when the pipeline has them (#236): `map_unit_extraction` for the released units and the `model_run` rows they cite. Also `parquet_manifest`, which lists the release's parquets |
 | Parquets | `features/published/dataset_id=<id>/<etag>.parquet` | A copy of each dataset's parquet, made inside S3, so there's no egress. The key is the source's ETag, so a later re-ingest gets a new key and never overwrites a release's copy. A parquet an earlier release already copied is shared, not copied again. The release's `dataset.s3_feature_key` points at its copies |
 | Tiles | `tiles/<id>/features.pmtiles` | Built from the release's own tables and parquets |
 
@@ -677,6 +677,11 @@ because Postgres would otherwise find the pipeline's next on the
 `search_path` and pair them with the old release's units. Publish a new
 release after a `group_units.py` run to serve its groups; group ids hold
 within one release.
+
+Model records (#236, migration 033) work the same way: a release copies
+`map_unit_extraction` for its units and the `model_run` rows they cite, and
+one published before 033 is served without records (`record` is null, and
+the record filters on `/units` match nothing). See `docs/nlp/models.md`.
 
 Every JSON response carries the release that answered it (`release`), and
 `GET /release` describes the one being served. Before any release has been

@@ -7,4 +7,11 @@
   spans, provenance, splits, the card and hosting (#243).
 * :mod:`nlp.dataset_card`: fills in the card, docs/nlp/dataset_card.md.
 * :mod:`nlp.export_bio`: token-level BIO tags from a dataset version (#243, #239).
+* :mod:`nlp.record`: a record (#241) checked against its text: quotes found,
+  terms in their vocabularies, thickness and age read by code (#236).
+* :mod:`nlp.artifacts`: trained models' versions, files and cards in S3 (#236).
+* :mod:`nlp.extract`: the pipeline step that runs a model over map units,
+  stores its records and writes GeoMaterial and age back (#236).
+
+docs/nlp/models.md describes the last three.
 """

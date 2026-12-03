@@ -48,6 +48,10 @@ SERVED_TABLES = ("dataset", "map_unit", "map_unit_best", "feature_unit_codes")
 # A release published before their migrations has none and is still served,
 # without groups (api/unit_groups.py checks which a release has).
 GROUP_TABLES = ("unit_group", "unit_group_member", "map_unit_canonical")
+# Records from unit descriptions (#236, migration 033): the release's map
+# units' records, and the model runs that wrote them. A release published
+# before the migration has neither, and serves no records.
+EXTRACTION_TABLES = ("map_unit_extraction", "model_run")
 
 SCHEMA_PREFIX = "release_"
 RELEASE_ID = re.compile(r"\d{8}-\d{6}")
