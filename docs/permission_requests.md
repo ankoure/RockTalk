@@ -7,9 +7,17 @@ publishers who state none. This page holds the email drafts and who to send
 them to. The owner is sending them (2026-11-22).
 
 Results and classes: `docs/data_terms.md`. When a publisher answers, update
-its row in `rocktalk/publisher_terms.csv` (set `decision` to `permitted` or
-`drop`, or record its terms in `terms_class` / `summary`), then run
-`source_terms.py load-publishers && source_terms.py classify`.
+its row in `rocktalk/publisher_terms.csv`, then run
+`source_terms.py load-publishers && source_terms.py classify`:
+
+- `decision`: `permitted` or `drop`, for the map and exports;
+- `terms_class` / `summary`: its terms, if it states some;
+- `dataset_use`: `permitted` or `refused`, for the training dataset (#233,
+  docs/data_terms.md "Datasets and models"). Say why in `decision_note`.
+
+Both drafts ask about the training dataset in their own paragraph (added
+2026-12-03). For publishers already written to, send that paragraph as a
+follow-up.
 
 ## Draft 1: permission (restricted publishers)
 
@@ -44,6 +52,14 @@ its row in `rocktalk/publisher_terms.csv` (set `decision` to `permitted` or
 > like to be credited? If exports or anything else is a problem, I'm happy to
 > leave it out, or to remove your maps entirely.
 >
+> One more question. I am also building a research dataset from the unit
+> descriptions: each is labelled by hand with the ages, thicknesses and
+> rock types it states, so that software can learn to read geologic map
+> text. May descriptions from [Publisher]'s maps be included in a public
+> release of that dataset, credited on every entry, together with models
+> trained on it? If not, they stay in a private copy that is never
+> published.
+>
 > Thank you,
 > [Your name]
 
@@ -66,6 +82,13 @@ its row in `rocktalk/publisher_terms.csv` (set `decision` to `permitted` or
 >
 > Is that use fine with [Publisher]? Is there a credit line you would like
 > used, or any restriction I should follow?
+>
+> I am also building a research dataset from the unit descriptions: each is
+> labelled by hand with the ages, thicknesses and rock types it states, so
+> that software can learn to read geologic map text. May descriptions from
+> [Publisher]'s maps be included in a public release of that dataset,
+> credited on every entry, together with models trained on it? If not, they
+> stay in a private copy that is never published.
 >
 > Thank you,
 > [Your name]
