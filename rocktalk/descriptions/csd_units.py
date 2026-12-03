@@ -83,7 +83,12 @@ if __package__ in (
 
 import connect  # noqa: E402
 import s3_cache  # noqa: E402
-from units.unit_codes import fold_unit_code, normalize_unit_code, parse_unit_code  # noqa: E402
+from descriptions.extract_pdf_dmu import (  # noqa: E402
+    ocr_to_pdf,
+    upsert_map_unit,
+    write_review_queue,
+)
+from units.unit_codes import normalize_unit_code, parse_unit_code  # noqa: E402
 
 log = logging.getLogger("csd_units")
 
@@ -93,7 +98,6 @@ PUBLISHERS = (
     "Nebraska Geological Survey",
 )
 MIN_TEXT_WORDS = 50  # fewer words in a PDF's text layer -> needs OCR
-REVIEW_THRESHOLD = 0.7  # rows below it go to the review queue (#6), e.g. all OCR rows
 DEFAULT_REVIEW_CSV = (
     Path(__file__).resolve().parents[2] / "review" / "csd_units_queue.csv"
 )
@@ -1299,8 +1303,6 @@ def needs_ocr(path: Path) -> bool:
 def ocr_pdf(path: Path, workdir: Path, cache: Path | None = None) -> Path:
     """Searchable PDF via ocrmypdf (extract_pdf_dmu's settings), kept in
     ``cache`` when given: a sheet takes 30-60 s to OCR."""
-    from descriptions.extract_pdf_dmu import ocr_to_pdf
-
     if cache is not None:
         hit = cache / (path.stem + ".ocr.pdf")
         if hit.exists():
@@ -1516,65 +1518,20 @@ def write_units(
             loc["paragraphs"] = u.paragraphs
         if u.parent:
             loc["parent"] = u.parent
-        conn.execute(
-            text("""
-            INSERT INTO map_unit (dataset_id, unit_code_raw, unit_code_norm, unit_code_fold,
-                                  name, age_text, description, description_source,
-                                  source_filereference_id, source_locator, extraction_confidence)
-            VALUES (:id, :raw, :norm, :fold, :name, :age, :descr, :src, :frid,
-                    CAST(:loc AS jsonb), :conf)
-            ON CONFLICT (dataset_id, unit_code_norm, description_source) DO UPDATE
-               SET unit_code_raw = EXCLUDED.unit_code_raw, unit_code_fold = EXCLUDED.unit_code_fold,
-                   name = EXCLUDED.name, age_text = EXCLUDED.age_text,
-                   description = EXCLUDED.description,
-                   source_filereference_id = EXCLUDED.source_filereference_id,
-                   source_locator = EXCLUDED.source_locator,
-                   extraction_confidence = EXCLUDED.extraction_confidence,
-                   updated_at = NOW()
-        """),
-            {
-                "id": dataset_id,
-                "raw": u.unit_code_raw,
-                "norm": u.unit_code_norm,
-                "fold": fold_unit_code(u.unit_code_norm),
-                "name": u.name,
-                "age": u.age_text,
-                "descr": u.description,
-                "src": source,
-                "frid": filereference_id,
-                "loc": json.dumps(loc),
-                "conf": u.extraction_confidence,
-            },
+        upsert_map_unit(
+            conn,
+            dataset_id,
+            raw=u.unit_code_raw,
+            norm=u.unit_code_norm,
+            name=u.name,
+            age=u.age_text,
+            description=u.description,
+            source=source,
+            filereference_id=filereference_id,
+            locator=loc,
+            confidence=u.extraction_confidence,
         )
     return len(units)
-
-
-def write_review_queue(
-    path: Path, d: dict, filereference_id: str, units: list[Unit]
-) -> int:
-    """Append the units under REVIEW_THRESHOLD to the review CSV."""
-    import csv
-
-    pending = [u for u in units if u.extraction_confidence < REVIEW_THRESHOLD]
-    if not pending:
-        return 0
-    path.parent.mkdir(parents=True, exist_ok=True)
-    new = not path.exists()
-    context = {
-        "ngmdb_id": d["ngmdb_id"],
-        "dataset_id": d["dataset_id"],
-        "filereference_id": filereference_id,
-    }
-    with path.open("a", newline="") as fh:
-        w = csv.DictWriter(fh, fieldnames=list(context) + list(asdict(pending[0])))
-        if new:
-            w.writeheader()
-        for u in pending:
-            row = asdict(u)
-            row["bbox"] = json.dumps(row["bbox"])
-            row["paragraphs"] = json.dumps(row["paragraphs"])
-            w.writerow({**context, **row})
-    return len(pending)
 
 
 def _score(units: list[Unit], report: dict) -> tuple:
@@ -1671,7 +1628,16 @@ def run_dataset(
                 file_format=fmt,
             )
         if review_csv is not None:
-            queued = write_review_queue(review_csv, d, f["id"], units)
+            queued = write_review_queue(
+                units,
+                review_csv,
+                context={
+                    "ngmdb_id": d["ngmdb_id"],
+                    "dataset_id": d["dataset_id"],
+                    "filereference_id": f["id"],
+                },
+                json_fields=("bbox", "paragraphs"),
+            )
     return {
         **out,
         "status": "ok",

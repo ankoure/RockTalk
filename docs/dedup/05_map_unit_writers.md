@@ -113,10 +113,20 @@ upsert_map_unit(
 
 ## Steps
 
-- [ ] Add `upsert_map_unit` and `json_fields` to `extract_pdf_dmu.py`, and make `write_map_units` use `upsert_map_unit(..., only_untagged=True)`.
-- [ ] `vgs_legend.write_rows` → `upsert_map_unit(..., source="pdf_ocr")`.
-- [ ] `csd_units.write_units` → `upsert_map_unit`. Replace csd's `write_review_queue` and update its caller (`csd_units.py:1674`). Import `REVIEW_THRESHOLD`.
-- [ ] A separate commit: `kgs_legend._is_bold` → import from `extract_pdf_dmu`, then compare the extraction tests.
+- [x] `extract_pdf_dmu.py`: `upsert_map_unit` holds the one statement, and `write_review_queue` takes `json_fields`. `write_map_units` keeps its DELETE and best-row choice, and calls `upsert_map_unit(..., only_untagged=True)`.
+- [x] `vgs_legend.write_rows` keeps its kerning-split replacement, and calls `upsert_map_unit(..., source="pdf_ocr")`.
+- [x] `csd_units.write_units` calls `upsert_map_unit(..., source=source)`. Its own `write_review_queue` is gone; `run_dataset` calls the shared one with its `ngmdb_id`/`dataset_id`/`filereference_id` context and `json_fields=("bbox", "paragraphs")`.
+- [x] `kgs_legend` imports `_is_bold` from `extract_pdf_dmu`. This goes in its own commit.
+
+### What changed from the design
+
+- **csd doesn't import `REVIEW_THRESHOLD`; it deletes it.** Its only use was its own `write_review_queue`. The shared one applies `extract_pdf_dmu`'s, which is the same 0.7.
+- **csd imports `extract_pdf_dmu` at module level**, as kgs and vgs do, so its one lazy import (`ocr_to_pdf` in `ocr_pdf`) moved up too. pymupdf is a main dependency and csd ships in no image. Importing the module adds about 60 ms to csd's start.
+- **No `{guard}` placeholder.** `upsert_map_unit` appends the fixed `WHERE map_unit.source_locator->>'extractor' IS NULL` when `only_untagged` is set.
+- **One parameter name per column.** The statement binds `:dataset_id`, `extract_pdf_dmu`'s name; vgs and csd bound `:id`. Each caller still passes its own values: dmu's `raw or norm` and `description or None`, vgs's `str(filereference_id)`.
+- **`write_review_queue` takes any row dataclass** with `extraction_confidence` (dmu's `UnitRow`, csd's `Unit`); its `rows` annotation is gone.
+- **NUL bytes: the text columns only.** `source_locator` is serialised by `json.dumps`, which writes NUL as `\u0000`, and jsonb rejects that too. No locator carries document text except vgs's OCR box labels, so this is as it was.
+- **`_is_bold`, checked on real sheets.** The 109 PDFs in the local S3 cache have 1,010 font names. Only one, `MyriadPro-Semibold` on an MBMG sheet, has "bold" in its name without "Bold", and its one inked span carries the bold flag, so both checks agree there. The cache doesn't record which sheets are KGS's. The KGS test sheets use Times-Bold, which both checks accept.
 
 ## Tests
 
@@ -129,7 +139,14 @@ upsert_map_unit(
 
 Add a NUL-byte test for a csd row.
 
+Done:
+
+- `test_csd_units.py`: `test_write_units_drops_nul_bytes`, and `test_review_queue_writes_bbox_and_paragraphs_as_json` (csd's own rows and arguments; a field left out of `json_fields` would be written as "" instead of `null`).
+- `test_vgs_legend.py`: `test_write_rows_replaces_kerning_split_text_and_keeps_other_sources`, with a NUL byte in one row.
+- `test_kgs_legend.py`: `test_is_bold` (the name in any case, or the bold flag).
+- The existing `write_map_units` tests pass unchanged, including the check that its upsert keeps the `extractor IS NULL` guard.
+
 ## Done when
 
-- `grep -rn 'INSERT INTO map_unit' rocktalk/descriptions` finds only `extract_pdf_dmu.py`.
-- `grep -rn 'REVIEW_THRESHOLD = ' rocktalk/descriptions` finds one definition.
+- `grep -rn 'INSERT INTO map_unit' rocktalk/descriptions` finds only `extract_pdf_dmu.py`. ✓
+- `grep -rn 'REVIEW_THRESHOLD = ' rocktalk/descriptions` finds one definition. ✓
