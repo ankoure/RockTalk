@@ -36,6 +36,29 @@ def test_load_corpus_without_optional_columns(tmp_path):
     assert list(P.load_corpus(path, splits={"dev"})["text"]) == ["Loess."]
 
 
+def test_load_corpus_release(tmp_path):
+    df = pd.DataFrame({
+        "text": ["A.", "B.", "C.", "D.", "E."],
+        "split": ["train"] * 5,
+        "terms_class": ["public_domain", "restricted", "attribution", "unknown", None],
+        "dataset_use": [None, "permitted", "refused", None, None],
+    })
+    path = tmp_path / "units.parquet"
+    df.to_parquet(path)
+    assert list(P.load_corpus(path)["text"]) == ["A.", "B.", "C.", "D.", "E."]
+    # #233: a public class unless the publisher refused, or a publisher that agreed
+    assert list(P.load_corpus(path, release="public")["text"]) == ["A.", "B."]
+    # the corpus's own `public` column wins
+    df.assign(public=[False, False, False, True, None]).to_parquet(path)
+    assert list(P.load_corpus(path, release="public")["text"]) == ["D."]
+    # no terms at all: nothing is public
+    df[["text", "split"]].to_parquet(path)
+    assert P.load_corpus(path, release="public").empty
+    assert len(P.load_corpus(path, splits={"dev"}, release="public").columns) > 0
+    with pytest.raises(ValueError):
+        P.load_corpus(path, release="internal")
+
+
 def test_nested_samples_grow_by_adding():
     s = P.nested_samples(100, [10, 40], seed=3)
     assert len(s[10]) == 10 and len(s[40]) == 40

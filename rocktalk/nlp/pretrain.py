@@ -25,8 +25,9 @@ Commands:
 * ``report``: the grid as a table, with each arm's difference from the plain
   arm.
 
-The corpus is a parquet with one row per distinct text: ``split``,
-``terms_class``, and the text in ``text_clean`` (or ``text``). It is #234's
+The corpus is a parquet with one row per distinct text: ``split``, the
+text in ``text_clean`` (or ``text``), and #233's terms (``public``, or
+``terms_class`` and ``dataset_use``). It is #234's
 ``units.parquet`` once that exists. The steps, with the floret and
 ``spacy pretrain`` commands between them, are in ``docs/nlp/pretrain.md``.
 The pipeline config is ``rocktalk/nlp/spacy/spancat.cfg``.
@@ -61,13 +62,22 @@ GO_FIELDS = ("AGE", "THICKNESS", "DEPOSITION", "dominant LITHOLOGY")
 # ---------------------------------------------------------------------------
 
 def load_corpus(path: Path | str, splits: set[str] | None = None,
-                terms: set[str] | None = None, text_col: str | None = None):
+                terms: set[str] | None = None, text_col: str | None = None,
+                release: str = "private"):
     """Rows of the corpus parquet, as a DataFrame with a ``text`` column.
 
     ``splits`` and ``terms`` keep only those splits and terms classes. Rows
     flagged ``is_template`` and empty texts are dropped.
+
+    ``release`` is #233's (``nlp.terms``): ``private`` keeps every row and
+    ``public`` only the rows whose text a public release may carry. A model
+    whose weights may be published is trained on ``public`` rows alone,
+    pretraining text and vectors included.
     """
     import pandas as pd
+    from nlp import terms as T
+    if release not in T.RELEASES:
+        raise ValueError(f"release {release!r} is not one of {T.RELEASES}")
     df = pd.read_parquet(path)
     col = text_col or ("text_clean" if "text_clean" in df.columns else "text")
     df = df.assign(text=df[col].fillna(""))
@@ -77,7 +87,26 @@ def load_corpus(path: Path | str, splits: set[str] | None = None,
         df = df[df["split"].isin(splits)]
     if terms is not None:
         df = df[df["terms_class"].isin(terms)]
+    df = df[pd.Series([T.in_release(release, p) for p in _public(df)], index=df.index, dtype=bool)]
     return df[df["text"].str.strip() != ""].reset_index(drop=True)
+
+
+def _public(df) -> list[bool]:
+    """May each row's text go in a public release? The corpus's ``public``
+    column if it has one, else ``terms.is_public`` on ``terms_class`` and
+    ``dataset_use``. A corpus with neither has no public rows: the rule
+    fails closed."""
+    import pandas as pd
+    from nlp import terms as T
+
+    def val(x):
+        return None if pd.isna(x) else x
+    if "public" in df.columns:
+        return [bool(val(x)) for x in df["public"]]
+    if "terms_class" not in df.columns:
+        return [False] * len(df)
+    use = df["dataset_use"] if "dataset_use" in df.columns else [None] * len(df)
+    return [T.is_public(val(c), val(u)) for c, u in zip(df["terms_class"], use, strict=True)]
 
 
 def nested_samples(n_rows: int, sizes: list[int], seed: int) -> dict[int, list[int]]:
@@ -213,7 +242,8 @@ def score_docs(nlp, gold_docs) -> dict[str, float]:
 def cmd_corpus(args) -> int:
     import spacy
     nlp = spacy.blank("en")
-    df = load_corpus(args.corpus, splits={"train"}, terms=_set(args.terms))
+    df = load_corpus(args.corpus, splits={"train"}, terms=_set(args.terms),
+                     release=args.release)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     words = 0
@@ -224,7 +254,8 @@ def cmd_corpus(args) -> int:
             toks = [t.text for t in doc if not t.is_space]
             fl.write(" ".join(toks) + "\n")
             words += len(toks)
-    stats = {"corpus": str(args.corpus), "terms": args.terms, "texts": len(df),
+    stats = {"corpus": str(args.corpus), "release": args.release, "terms": args.terms,
+             "texts": len(df),
              "chars": int(df["text"].str.len().sum()), "tokens": words}
     (out / "corpus.json").write_text(json.dumps(stats, indent=1), encoding="utf-8")
     print(json.dumps(stats))
@@ -255,7 +286,8 @@ def cmd_docbin(args) -> int:
                                 "dropped": dropped, "labels": labels}
         print(name, json.dumps(stats["files"][name]))
 
-    train = load_corpus(args.corpus, splits={"train"}, terms=_set(args.terms))
+    train = load_corpus(args.corpus, splits={"train"}, terms=_set(args.terms),
+                        release=args.release)
     for n, idx in nested_samples(len(train), sizes, args.seed).items():
         write(f"train_{n}", train["text"].iloc[idx])
     for split in ("dev", "dev_publisher"):
@@ -341,11 +373,12 @@ def cmd_report(args) -> int:
     # A rerun appends: keep the last result per (arm, size, seed, eval).
     last = {(r["arm"], r["size"], r["seed"], r["eval"]): r for r in results}
     rows = summarise(list(last.values()), args.baseline)
+    order = list(dict.fromkeys(r["arm"] for r in results))  # the baseline, then as first run
     fields = ["ALL", *GO_FIELDS, *[x for x in LABELS if x not in GO_FIELDS]]
     for ev in sorted({r["eval"] for r in rows}):
         for size in sorted({r["size"] for r in rows if r["eval"] == ev}):
             sub = {(r["arm"], r["field"]): r for r in rows if r["eval"] == ev and r["size"] == size}
-            arms = sorted({a for a, _ in sub}, key=lambda a: (a != args.baseline, a))
+            arms = sorted({a for a, _ in sub}, key=lambda a: (a != args.baseline, order.index(a)))
             n = max(r["n"] for r in sub.values())
             print(f"\n{ev}, {size} training texts, {n} seeds: F1 (or accuracy) x100, mean ± sd"
                   f" [difference from {args.baseline}]")
@@ -375,13 +408,17 @@ def _set(s: str | None) -> set[str] | None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from nlp import terms as T
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("corpus", help="train-split text for spacy pretrain (JSONL) and floret")
     p.add_argument("--corpus", required=True)
     p.add_argument("--out", required=True)
-    p.add_argument("--terms", help="terms classes to keep, e.g. public_domain,attribution (#233)")
+    p.add_argument("--release", choices=T.RELEASES, default=T.DEFAULT_RELEASE,
+                   help="#233: private (default) is every row; public only text a public "
+                        "release may carry, for a model whose weights may be published")
+    p.add_argument("--terms", help="terms classes to keep as well, e.g. public_domain")
 
     p = sub.add_parser("docbin", help="silver (rules-v1) DocBins: nested train samples, dev sets")
     p.add_argument("--corpus", required=True)
@@ -390,7 +427,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--eval-size", type=int, default=1000, help="texts in dev and dev_publisher")
     p.add_argument("--early-stop-size", type=int, default=300,
                    help="texts in dev_early, the part of dev that training checks as it goes")
-    p.add_argument("--terms", help="terms classes for the train samples")
+    p.add_argument("--release", choices=T.RELEASES, default=T.DEFAULT_RELEASE,
+                   help="#233 release for the train samples (dev sets are never trained on)")
+    p.add_argument("--terms", help="terms classes for the train samples as well")
     p.add_argument("--seed", type=int, default=240)
 
     p = sub.add_parser("run", help="train the arms x sizes x seeds grid and score it")
