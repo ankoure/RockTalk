@@ -557,17 +557,11 @@ def check() -> int:
 
 
 def _session():
-    import boto3
-    from dotenv import load_dotenv
+    import connect
 
-    load_dotenv()
-    profile = os.getenv("AWS_PROFILE") or None
+    bucket = connect.bucket()
     region = os.getenv("AWS_REGION") or "us-east-1"
-    bucket = os.getenv("BUCKET_NAME")
-    if not bucket:
-        raise SystemExit("BUCKET_NAME is required (from .env)")
-    sess = boto3.Session(profile_name=profile, region_name=region)
-    return sess, bucket, region
+    return connect.aws_session(region_name=region), bucket, region
 
 
 def submit(args) -> int:

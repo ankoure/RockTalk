@@ -59,14 +59,13 @@ import argparse
 import json
 import logging
 import re
-import os
 import sys
 import uuid
 from pathlib import Path
 from typing import NamedTuple, Optional
 
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 
 if __package__ in (
     None,
@@ -74,6 +73,7 @@ if __package__ in (
 ):  # run as rocktalk/links/resolve_links.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect
 from rocktalk.resolvers.arcgis_item import ArcGISItemResolver
 from rocktalk.resolvers.arcgis_rest import ArcGISRestResolver
 from rocktalk.resolvers.azlibrary import AZLibraryResolver
@@ -811,10 +811,7 @@ def main():
     }:
         parser.error(f"unknown resolver {args.rerun_resolver!r}")
 
-    connection = os.getenv("CONNECTION_STRING")
-    if not connection:
-        raise SystemExit("CONNECTION_STRING env var is required")
-    engine = create_engine(connection)
+    engine = connect.engine()
 
     total_scanned = 0
     total_inserted = 0

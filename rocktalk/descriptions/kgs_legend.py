@@ -51,7 +51,6 @@ import csv
 import difflib
 import json
 import logging
-import os
 import re
 import shutil
 import statistics
@@ -69,6 +68,7 @@ if __package__ in (
 ):  # run as rocktalk/descriptions/kgs_legend.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect
 import s3_cache
 from descriptions.extract_pdf_dmu import (
     AGE_RE as _DMU_AGE_RE,
@@ -1382,19 +1382,7 @@ def kgs_datasets(conn) -> list[dict]:
 def run(
     dataset_ids: list[str] | None, *, dry_run: bool, review_csv: Path
 ) -> list[dict]:
-    import boto3
-    from dotenv import load_dotenv
-    from sqlalchemy import create_engine
-
-    load_dotenv()
-    connection, bucket = os.getenv("CONNECTION_STRING"), os.getenv("BUCKET_NAME")
-    if not (connection and bucket):
-        raise SystemExit("CONNECTION_STRING and BUCKET_NAME env vars are required")
-    profile = os.getenv("AWS_PROFILE")
-    s3 = (boto3.Session(profile_name=profile) if profile else boto3.Session()).client(
-        "s3"
-    )
-    engine = create_engine(connection)
+    engine, s3, bucket = connect.engine_s3_bucket()
     with engine.connect() as conn:
         files = kgs_datasets(conn)
     by_ds: dict[str, list[dict]] = {}

@@ -47,9 +47,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-import boto3
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 
 if __package__ in (
     None,
@@ -57,6 +56,7 @@ if __package__ in (
 ):  # run as rocktalk/ingest/download_worker.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect
 import remote_zip
 import s3_cache
 from rocktalk.arcgis_export import (
@@ -542,15 +542,7 @@ def main():
     )
     args = ap.parse_args()
 
-    connection = os.getenv("CONNECTION_STRING")
-    bucket = os.getenv("BUCKET_NAME")
-    profile = os.getenv("AWS_PROFILE")
-    if not (connection and bucket):
-        raise SystemExit("CONNECTION_STRING and BUCKET_NAME env vars are required")
-
-    session = boto3.Session(profile_name=profile) if profile else boto3.Session()
-    s3 = session.client("s3")
-    engine = create_engine(connection)
+    engine, s3, bucket = connect.engine_s3_bucket()
 
     processed = 0
     while process_one(

@@ -48,7 +48,6 @@ import atexit
 import csv
 import json
 import logging
-import os
 import re
 import shutil
 import sys
@@ -69,6 +68,7 @@ if __package__ in (
 ):  # run as rocktalk/ingest/tag_unit_columns.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect
 from ingest import detect_schema
 import s3_cache
 from units.unit_codes import parse_unit_code
@@ -465,12 +465,7 @@ def _local_parquet(bucket: str, key: str, workdir: Path) -> str:
     global _s3
     with _s3_lock:
         if _s3 is None:
-            import boto3
-
-            profile = os.getenv("AWS_PROFILE") or None
-            _s3 = (
-                boto3.Session(profile_name=profile) if profile else boto3.Session()
-            ).client("s3")
+            _s3 = connect.s3_client()
     dest = workdir / (key.replace("/", "_").replace("=", "-"))
     return str(s3_cache.download_file(_s3, bucket, key, dest))
 
@@ -674,11 +669,7 @@ def main(argv=None):
     )
     args = ap.parse_args(argv)
 
-    connection = os.getenv("CONNECTION_STRING")
-    bucket = os.getenv("BUCKET_NAME")
-    if not (connection and bucket):
-        raise SystemExit("CONNECTION_STRING and BUCKET_NAME env vars are required")
-
+    connection, bucket = connect.require_env("CONNECTION_STRING", "BUCKET_NAME")
     engine = create_engine(connection)
     con = duckdb.connect()  # reads local copies only (_local_parquet)
     workdir = Path(tempfile.mkdtemp(prefix="tag_unit_columns_"))
