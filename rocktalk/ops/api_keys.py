@@ -23,7 +23,6 @@ can't write api_key.
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 from pathlib import Path
 
@@ -35,6 +34,7 @@ if __package__ in (
 ):  # run as rocktalk/ops/api_keys.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect
 from api.auth import API_KEY_HEADER, SHOWN_PREFIX_LEN, hash_key, new_key
 
 
@@ -107,7 +107,6 @@ def revoke(conn: Connection, ref: str) -> list[str]:
 
 def main(argv=None):
     from dotenv import load_dotenv
-    from sqlalchemy import create_engine
 
     load_dotenv()
 
@@ -125,10 +124,7 @@ def main(argv=None):
     p.add_argument("ref", help="the key's prefix (from `list`) or its id")
     args = ap.parse_args(argv)
 
-    connection = os.getenv("CONNECTION_STRING")
-    if not connection:
-        raise SystemExit("CONNECTION_STRING env var is required")
-    engine = create_engine(connection)
+    engine = connect.engine()
 
     with engine.begin() as conn:
         if args.cmd == "create":

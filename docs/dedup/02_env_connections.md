@@ -151,13 +151,25 @@ Every `_engine()` in `units/` becomes `connect.engine()`.
 
 ## Steps
 
-- [ ] Add `rocktalk/connect.py` and `tests/test_connect.py`. Test the message naming every missing variable, `AWS_PROFILE` being honoured, and kwargs being passed through. `tests/test_duckdb_s3.py` shows how to fake boto3.
-- [ ] `units/`, `publish/source_terms.py`, `nlp/extract.py`, `links/triage_status.py`: `_engine()` → `connect.engine()`, and delete the helpers.
-- [ ] `descriptions/`: kgs, vgs, fgs and csd → `connect.engine_s3_bucket()`. Then delete `extract_pdf_dmu._connect()` and update its four callers (6060, 6233, 6423, 6561).
-- [ ] The inline sites in `links/`, `ingest/`, `publish/`, `ops/` and `run_spiders.py`.
-- [ ] The S3-only sites (`s3_cache.py`, `seam_match.py:839`, `unit_coverage.py:260`, `cost_report.py`) → `connect.s3_client()`.
-- [ ] `api/main.py`: the three session ternaries → `connect.s3_client(...)`. Keep the module-level configuration.
-- [ ] Remove the `load_dotenv` and `boto3` imports and the module-level `load_dotenv()` calls that are no longer needed.
+- [x] Add `rocktalk/connect.py` and `tests/test_connect.py`.
+- [x] `units/`, `publish/source_terms.py`, `nlp/extract.py`, `links/triage_status.py`: `_engine()` → `connect.engine()`, and delete the helpers. source_terms' `_s3()` too.
+- [x] `descriptions/`: kgs, vgs, fgs and csd → `connect.engine_s3_bucket()`. `extract_pdf_dmu._connect()` is deleted and its four callers updated; test_extract_pdf_dmu now patches `X.connect.engine_s3_bucket`.
+- [x] The inline sites in `links/`, `ingest/`, `publish/`, `ops/`, `nlp/` and `run_spiders.py`. `seed_ngmdb_items.py` and `backfill_datasets.py` gained the `sys.path` block their neighbours have, so `import connect` works when they run as scripts.
+- [x] The S3-only sites: `s3_cache.py`, `seam_match.py`, `unit_coverage.py --refresh`, `tag_unit_columns._local_parquet`, `nlp/artifacts.py`, `nlp/build_dataset.publish_s3`.
+- [x] Remove the `load_dotenv`, `boto3` and `os` imports that are no longer needed. Module-level `load_dotenv()` calls stay: those modules read other variables.
+
+### What changed from the design
+
+- **`connect.aws_session(**kwargs)` was added.** build_tiles (CloudFront), batch_run (`_session`, returned to callers) and others need a session rather than only an S3 client. `s3_client()` is built on it.
+- **`engine()` takes no kwargs.** No pipeline site passes engine options. `engine_s3_bucket(**kwargs)` passes kwargs to the S3 client, for the three sites that set `max_pool_connections`.
+- **The messages keep the most common existing wording**: "X env var is required" / "X and Y env vars are required". unit_coverage loses its "for --refresh" suffix. The "(from .env)" variants are gone.
+- **The API is untouched, including the three ternaries.** Its images (`Dockerfile`, `Dockerfile.worker`) copy only `rocktalk/duckdb_s3.py` and `rocktalk/api/`, and `deploy-api.yml` triggers on those paths. Moving the ternaries would need all three changed, a deploy-path risk for three one-liners.
+- **Left as they are:**
+  - `simulate_dispatch` and `report_outputs`. The variable is optional there, and their messages name the alternative (`--urls`, `--features-base-url`).
+  - `cost_report` and `report_jobs`. They build one session for several services (ce, sts, budgets; sqs) with a region. Neither has path setup, so converting would add a 6-line block to save a 2-line ternary.
+  - The optional bucket reads in `run_spiders`, `nlp/extract` and `cost_report`.
+- **`nlp/ls_tasks` and `nlp/build_dataset` keep `load_dotenv(find_dotenv(usecwd=True))`.** They search for `.env` from the working directory; `connect` searches from its own folder. Only their `create_engine(os.environ[...])` moved.
+- **`ops/api_keys.py` now loads `.env`** through `connect.engine()`; it didn't before. A shell value still wins, since `override=False`.
 
 ## Tests
 
@@ -165,5 +177,6 @@ Most `main()`s have no tests, so the safety net is `test_connect.py` plus runnin
 
 ## Done when
 
-- `grep -rn 'getenv("CONNECTION_STRING")\|environ\["CONNECTION_STRING"\]' rocktalk` finds only `connect.py`, `api/main.py`, `api/lambda_worker.py` and `ops/batch_run.py`.
-- `grep -rn 'boto3.Session(profile_name=' rocktalk` finds only `connect.py` and `duckdb_s3.py`. `duckdb_s3` takes an explicit profile argument.
+- `grep -rn 'getenv("CONNECTION_STRING")\|environ\["CONNECTION_STRING"\]' rocktalk` finds only `simulate_dispatch.py`, `report_outputs.py`, `ops/batch_run.py` (the preflight), `api/main.py` and `api/lambda_worker.py`. ✓
+- `grep -rn 'boto3.Session(profile_name=' rocktalk` finds only `connect.py`, `duckdb_s3.py` and `pull_env.py` (explicit profile arguments), `cost_report.py` and `api/main.py` (see above). ✓
+- Every changed script imports when run as `python rocktalk/<dir>/<script>.py`. With the variables unset, each stops with the new message. ✓

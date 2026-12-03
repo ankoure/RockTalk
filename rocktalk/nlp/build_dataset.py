@@ -70,7 +70,6 @@ import argparse
 import collections
 import hashlib
 import json
-import os
 import re
 import shutil
 import statistics
@@ -84,6 +83,7 @@ from typing import Any
 if __package__ in (None, ""):  # run as a script: rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import connect  # noqa: E402
 from nlp import labelstudio as LS  # noqa: E402
 from nlp import rules as R  # noqa: E402
 from nlp import terms as T  # noqa: E402
@@ -1786,10 +1786,10 @@ def write_context(unit_ids: list[str], out: Path, corpus: Path | None = None) ->
     import pyarrow as pa
     import pyarrow.parquet as pq
     from dotenv import find_dotenv, load_dotenv
-    from sqlalchemy import create_engine, text as sql
+    from sqlalchemy import text as sql
 
     load_dotenv(find_dotenv(usecwd=True))
-    engine = create_engine(os.environ["CONNECTION_STRING"])
+    engine = connect.engine()
     rows = []
     ids = sorted(set(unit_ids))
     with engine.connect() as conn:
@@ -1831,11 +1831,9 @@ def write_context(unit_ids: list[str], out: Path, corpus: Path | None = None) ->
 
 
 def publish_s3(version_dir: Path, bucket: str | None = None) -> str:
-    import boto3
-
-    bucket = bucket or os.environ["BUCKET_NAME"]
+    bucket = bucket or connect.bucket()
     prefix = f"nlp/dataset/{version_dir.name}/"
-    s3 = boto3.client("s3")
+    s3 = connect.s3_client()
     for p in sorted(version_dir.rglob("*")):
         if p.is_file():
             s3.upload_file(

@@ -107,6 +107,7 @@ if __package__ in (
 ):  # run as rocktalk/units/seam_match.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect
 from api.catalog import scale_denominator
 from api.features import (
     code_sql,
@@ -579,17 +580,6 @@ def process_pair(a: Sheet, b: Sheet, reader: Reader) -> PairResult:
 # ---------------------------------------------------------------- database
 
 
-def _engine():
-    from dotenv import load_dotenv
-    from sqlalchemy import create_engine
-
-    load_dotenv()
-    conn = os.getenv("CONNECTION_STRING")
-    if not conn:
-        raise SystemExit("CONNECTION_STRING env var is required")
-    return create_engine(conn)
-
-
 SHEETS_SQL = """
 SELECT id::text AS id, publisher, title, s3_feature_key, unit_column, map_scale,
        bbox_minx, bbox_miny, bbox_maxx, bbox_maxy, ingested_at
@@ -828,16 +818,11 @@ def fetch_parquets(
     sheets: list[Sheet], jobs: int
 ) -> tuple[dict[str, Path], dict[str, str]]:
     """Local paths of the sheets' parquets, through the shared S3 cache."""
-    import boto3
     from botocore.config import Config as BotoConfig
     import s3_cache
 
-    bucket = os.getenv("BUCKET_NAME")
-    if not bucket:
-        raise SystemExit("BUCKET_NAME env var is required")
-    profile = os.getenv("AWS_PROFILE") or None
-    session = boto3.Session(profile_name=profile) if profile else boto3.Session()
-    s3 = session.client("s3", config=BotoConfig(max_pool_connections=4 * max(1, jobs)))
+    bucket = connect.bucket()
+    s3 = connect.s3_client(config=BotoConfig(max_pool_connections=4 * max(1, jobs)))
     tmp = Path(os.getenv("TMPDIR", "/tmp")) / "seam_match"
     tmp.mkdir(parents=True, exist_ok=True)
     paths, errors = {}, {}
@@ -888,7 +873,7 @@ def select_pairs(
 def cmd_run(args) -> dict:
     from sqlalchemy import text  # noqa: F401 - fail early if missing
 
-    engine = _engine()
+    engine = connect.engine()
     with engine.connect() as conn:
         have_tables = tables_exist(conn)
         if not args.dry_run and not have_tables:
@@ -1227,7 +1212,7 @@ def report(idx: SeamIndex) -> dict:
 
 
 def cmd_report(args) -> dict:
-    with _engine().connect() as conn:
+    with connect.engine().connect() as conn:
         return report(load_index(args, conn))
 
 
@@ -1329,7 +1314,7 @@ def review_rows(idx: SeamIndex, share: float = REVIEW_SHARE) -> list[dict]:
 def cmd_review(args) -> dict:
     """Different codes that face each other along most of both edges: a
     candidate cross-sheet code mapping each, to review."""
-    with _engine().connect() as conn:
+    with connect.engine().connect() as conn:
         rows = review_rows(load_index(args, conn), args.share)
         text_of = unit_text(
             conn,
@@ -1549,7 +1534,7 @@ def evaluate_neighbors(conn, idx: SeamIndex) -> dict:
 
 
 def cmd_evaluate(args) -> dict:
-    engine = _engine()
+    engine = connect.engine()
     with engine.connect() as conn:
         idx = load_index(args, conn)
         out: dict = {"seam_pairs": len(idx.pairs) // 2}

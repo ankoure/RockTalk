@@ -26,7 +26,6 @@ import argparse
 import csv
 import json
 import logging
-import os
 import sys
 import tempfile
 from pathlib import Path
@@ -37,6 +36,7 @@ if __package__ in (
 ):  # run as rocktalk/units/unit_coverage.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect
 import s3_cache
 from units.unit_codes import fold_unit_code, normalize_unit_code, parse_unit_code
 
@@ -250,16 +250,10 @@ def refresh_feature_codes(
 
 
 def refresh(engine, dataset_ids: list[str] | None = None) -> None:
-    import boto3
     from sqlalchemy import text
 
-    bucket = os.getenv("BUCKET_NAME")
-    if not bucket:
-        raise SystemExit("BUCKET_NAME env var is required for --refresh")
-    profile = os.getenv("AWS_PROFILE")
-    s3 = (boto3.Session(profile_name=profile) if profile else boto3.Session()).client(
-        "s3"
-    )
+    bucket = connect.bucket()
+    s3 = connect.s3_client()
 
     where = "AND id::text = ANY(:ids)" if dataset_ids else ""
     with engine.connect() as conn:
@@ -344,7 +338,6 @@ def format_table(rows: list[dict], unmatched: bool = False) -> str:
 
 def main(argv=None):
     from dotenv import load_dotenv
-    from sqlalchemy import create_engine
 
     load_dotenv()
     logging.basicConfig(
@@ -366,10 +359,7 @@ def main(argv=None):
     )
     args = ap.parse_args(argv)
 
-    connection = os.getenv("CONNECTION_STRING")
-    if not connection:
-        raise SystemExit("CONNECTION_STRING env var is required")
-    engine = create_engine(connection)
+    engine = connect.engine()
     if args.refresh:
         refresh(engine, args.dataset)
     with engine.connect() as conn:

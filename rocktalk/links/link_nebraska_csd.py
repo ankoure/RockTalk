@@ -28,12 +28,11 @@ Run (from rocktalk/, like the other workers), before resolve_links.py:
 
 import argparse
 import logging
-import os
 import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 
 if __package__ in (
     None,
@@ -41,6 +40,7 @@ if __package__ in (
 ):  # run as rocktalk/links/link_nebraska_csd.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect
 from rocktalk.pipelines import _upsert_link, _upsert_page
 from rocktalk.resolvers.nebraska_csd import (
     build_index,
@@ -101,10 +101,7 @@ def main():
     )
     args = ap.parse_args()
 
-    connection = os.getenv("CONNECTION_STRING")
-    if not connection:
-        raise SystemExit("CONNECTION_STRING env var is required")
-    engine = create_engine(connection)
+    engine = connect.engine()
     index = build_index(fetch_catalog())
     log.info("StatemapQuads: %d quad folders with products", len(index))
 

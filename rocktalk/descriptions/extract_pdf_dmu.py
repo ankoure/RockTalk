@@ -116,7 +116,6 @@ import argparse
 import csv
 import json
 import logging
-import os
 import re
 import shutil
 import subprocess
@@ -136,6 +135,7 @@ if __package__ in (
 ):  # run as rocktalk/descriptions/extract_pdf_dmu.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect
 import s3_cache
 from units.unit_codes import (
     AGES_FONT_MAP,
@@ -6003,22 +6003,6 @@ def _sibling_refs(conn, dataset_id) -> list[dict]:
     return own
 
 
-def _connect():
-    import boto3
-    from dotenv import load_dotenv
-    from sqlalchemy import create_engine
-
-    load_dotenv()
-    connection, bucket = os.getenv("CONNECTION_STRING"), os.getenv("BUCKET_NAME")
-    if not (connection and bucket):
-        raise SystemExit("CONNECTION_STRING and BUCKET_NAME env vars are required")
-    profile = os.getenv("AWS_PROFILE")
-    s3 = (boto3.Session(profile_name=profile) if profile else boto3.Session()).client(
-        "s3"
-    )
-    return create_engine(connection), s3, bucket
-
-
 def _score(report: dict, rows: list[UnitRow]) -> tuple[int, int]:
     """How much of the DMU a document gave: units found with a description,
     then (B) codes matched. A map sheet's box legend can name as many units
@@ -6057,7 +6041,7 @@ def run_dataset(
     best of them, so a dataset with five plates costs one request, not five.
     A bookmarked DMU (GRI outline) covering the map ends the search.
     """
-    engine, s3, bucket = conn_info or _connect()
+    engine, s3, bucket = conn_info or connect.engine_s3_bucket()
 
     with engine.connect() as conn:
         refs = _sibling_refs(conn, dataset_id)
@@ -6230,7 +6214,7 @@ def datasets_without_gis(engine, publisher: str | None) -> list[str]:
 
 def run_pdf_only(args, llm=None) -> int:
     """run_dataset over a publisher's GIS-less datasets, one JSON line each."""
-    conn_info = _connect()
+    conn_info = connect.engine_s3_bucket()
     ids = datasets_without_gis(conn_info[0], args.publisher)
     if args.limit:
         ids = ids[: args.limit]
@@ -6420,7 +6404,7 @@ def run_all(
 
     if allow_ocr:
         _require_ocr()
-    conn_info = _connect()
+    conn_info = connect.engine_s3_bucket()
     ids = candidate_datasets(
         conn_info[0],
         include_described=include_described,
@@ -6531,15 +6515,10 @@ def datasets_needing_descriptions(
     """(dataset_id, ngmdb_id, description_rate) for ingested datasets with
     unit codes, no PDF-extracted rows yet, and fewer than ``min_rate`` of
     their codes described (#7's metric)."""
-    from dotenv import load_dotenv
-    from sqlalchemy import create_engine, text
+    from sqlalchemy import text
 
-    load_dotenv()
-    connection = os.getenv("CONNECTION_STRING")
-    if not connection:
-        raise SystemExit("CONNECTION_STRING env var is required")
     out = []
-    with create_engine(connection).connect() as conn:
+    with connect.engine().connect() as conn:
         for did, ngmdb_id in conn.execute(
             text(NEEDS_DESCRIPTIONS_SQL), {"publisher": publisher}
         ):
@@ -6558,7 +6537,7 @@ def run_needs_descriptions(args, llm=None) -> int:
     if args.limit:
         todo = todo[: args.limit]
     log.info("%d dataset(s) under %.0f%% described", len(todo), 100 * args.min_rate)
-    conn_info = _connect() if todo else None
+    conn_info = connect.engine_s3_bucket() if todo else None
     for did, ngmdb_id, rate in todo:
         try:
             res = run_dataset(

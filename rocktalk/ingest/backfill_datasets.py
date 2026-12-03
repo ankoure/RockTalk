@@ -10,12 +10,20 @@ NULL) are ignored by the partial unique index.
 """
 
 import logging
-import os
 import re
+import sys
+from pathlib import Path
 
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 
+if __package__ in (
+    None,
+    "",
+):  # run as rocktalk/ingest/backfill_datasets.py: put rocktalk/ on the path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import connect
 
 load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s")
@@ -100,11 +108,7 @@ ON CONFLICT DO NOTHING
 
 
 def main():
-    connection = os.getenv("CONNECTION_STRING")
-    if not connection:
-        raise SystemExit("CONNECTION_STRING env var is required")
-
-    engine = create_engine(connection)
+    engine = connect.engine()
 
     with engine.connect() as conn:
         rows = (

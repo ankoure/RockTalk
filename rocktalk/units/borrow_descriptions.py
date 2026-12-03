@@ -70,7 +70,6 @@ import argparse
 import csv
 import logging
 import math
-import os
 import random
 import sys
 from collections import Counter, defaultdict
@@ -84,6 +83,7 @@ if __package__ in (
 ):  # run as rocktalk/units/borrow_descriptions.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect
 from api.catalog import scale_denominator, sheet_label
 from units.unit_coverage import match_code
 from units.unit_codes import fold_unit_code
@@ -660,17 +660,6 @@ SELECT id::text AS id, age_text FROM map_unit WHERE id = ANY(CAST(:ids AS uuid[]
 """
 
 
-def _engine():
-    from dotenv import load_dotenv
-    from sqlalchemy import create_engine
-
-    load_dotenv()
-    conn = os.getenv("CONNECTION_STRING")
-    if not conn:
-        raise SystemExit("CONNECTION_STRING env var is required")
-    return create_engine(conn)
-
-
 def _exists(conn, name: str) -> bool:
     from sqlalchemy import text
 
@@ -897,7 +886,7 @@ def _read_csv(path: Path) -> list[dict]:
 
 
 def cmd_run(args) -> int:
-    engine = _engine()
+    engine = connect.engine()
     lines, review = [], []
     with engine.connect() as conn:
         pubs = publishers_for(conn, args)
@@ -938,7 +927,7 @@ def cmd_run(args) -> int:
 
 
 def cmd_report(args) -> int:
-    engine = _engine()
+    engine = connect.engine()
     lines = []
     with engine.connect() as conn:
         for pub in publishers_for(conn, args):
@@ -953,7 +942,7 @@ def cmd_sample(args) -> int:
     if getattr(args, "from_csv", None):
         rows = _read_csv(Path(args.from_csv))
     else:
-        engine = _engine()
+        engine = connect.engine()
         rows = []
         with engine.connect() as conn:
             for pub in publishers_for(conn, args):
@@ -986,7 +975,7 @@ def cmd_apply_review(args) -> int:
         for r in _read_csv(Path(args.csv))
         if (r.get("verdict") or "").strip().lower() in ("right", "wrong")
     ]
-    engine = _engine()
+    engine = connect.engine()
     with engine.begin() as conn:
         for r in rows:
             conn.execute(

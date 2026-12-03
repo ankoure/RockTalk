@@ -68,7 +68,6 @@ import html
 import json
 import logging
 import multiprocessing
-import os
 import pickle
 import re
 import shutil
@@ -84,14 +83,13 @@ from datetime import date, datetime, timezone
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
-import boto3
 import geopandas as gpd
 import pandas as pd
 import py7zr
 from dotenv import load_dotenv
 from pyogrio.errors import DataSourceError
 from pyproj import CRS
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 
 if __package__ in (
     None,
@@ -99,6 +97,7 @@ if __package__ in (
 ):  # run as rocktalk/ingest/ingest_features.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect
 from ingest import detect_schema
 from ingest import e00_polygons
 from ingest import feature_parquet
@@ -2426,15 +2425,7 @@ def main():
         )
         return
 
-    connection = os.getenv("CONNECTION_STRING")
-    bucket = os.getenv("BUCKET_NAME")
-    profile = os.getenv("AWS_PROFILE")
-    if not (connection and bucket):
-        raise SystemExit("CONNECTION_STRING and BUCKET_NAME env vars are required")
-
-    session = boto3.Session(profile_name=profile) if profile else boto3.Session()
-    s3 = session.client("s3")
-    engine = create_engine(connection)
+    engine, s3, bucket = connect.engine_s3_bucket()
 
     processed = 0
     try:

@@ -23,13 +23,12 @@ Run (before resolve_links.py; idempotent):
 
 import argparse
 import logging
-import os
 import sys
 import uuid
 from pathlib import Path
 
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 
 if __package__ in (
     None,
@@ -37,6 +36,7 @@ if __package__ in (
 ):  # run as rocktalk/links/match_mdeq_catalog.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect
 from rocktalk.resolvers.mdeq import (
     find_catalog_entries,
     is_category_page,
@@ -84,10 +84,7 @@ def main():
     )
     args = ap.parse_args()
 
-    connection = os.getenv("CONNECTION_STRING")
-    if not connection:
-        raise SystemExit("CONNECTION_STRING env var is required")
-    engine = create_engine(connection)
+    engine = connect.engine()
 
     with engine.connect() as conn:
         records = [
