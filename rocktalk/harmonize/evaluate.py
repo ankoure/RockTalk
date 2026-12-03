@@ -40,13 +40,13 @@ from __future__ import annotations
 
 import csv
 import json
-import random
 from collections import defaultdict
 from pathlib import Path
 
 from harmonize import HARMONIZED_COLUMNS, REVIEW_THRESHOLD, harmonize_unit
 from harmonize.age import intervals_overlap, parse_age
 from harmonize.geomaterial import Term, find_term, parent
+from sampling import allocate, allocate_shares, draw
 
 TARGET_EXACT = 0.85
 TARGET_AGE_OVERLAP = 0.90
@@ -120,53 +120,6 @@ def strata_sizes(rows: list[dict], by: str = "family") -> dict[str, int]:
     return dict(sizes)
 
 
-def allocate(sizes: dict[str, int], n: int) -> dict[str, int]:
-    """At least one per stratum, the rest proportional (largest remainder)."""
-    n = min(n, sum(sizes.values()))
-    out = {k: min(1, s) for k, s in sizes.items()}
-    left = n - sum(out.values())
-    if left <= 0:
-        return out
-    room = {k: sizes[k] - out[k] for k in sizes}
-    total = sum(room.values())
-    quotas = {k: left * r / total for k, r in room.items()} if total else {}
-    for k, q in quotas.items():
-        out[k] += min(int(q), room[k])
-    left = n - sum(out.values())
-    for k in sorted(quotas, key=lambda k: quotas[k] - int(quotas[k]), reverse=True):
-        if left <= 0:
-            break
-        if out[k] < sizes[k]:
-            out[k] += 1
-            left -= 1
-    return out
-
-
-def allocate_shares(
-    sizes: dict[str, int], n: int, shares: dict[str, float]
-) -> dict[str, int]:
-    """``shares`` of n per stratum (largest remainder). A stratum too small
-    for its share gives the rest to the others, in proportion to theirs."""
-    keys = [k for k in shares if sizes.get(k)]
-    out = {k: 0 for k in keys}
-    left = min(n, sum(sizes[k] for k in keys))
-    while left > 0:
-        room = [k for k in keys if out[k] < sizes[k]]
-        total = sum(shares[k] for k in room)
-        quotas = {k: left * shares[k] / total for k in room}
-        add = {k: min(int(q), sizes[k] - out[k]) for k, q in quotas.items()}
-        if not any(add.values()):
-            for k in sorted(
-                room, key=lambda k: quotas[k] - int(quotas[k]), reverse=True
-            )[:left]:
-                out[k] += 1
-            break
-        for k, a in add.items():
-            out[k] += a
-        left -= sum(add.values())
-    return out
-
-
 def stratified_sample(
     rows: list[dict], n: int = 100, seed: int = 12, by: str = "family"
 ) -> list[dict]:
@@ -182,13 +135,8 @@ def stratified_sample(
         if by == "family"
         else allocate_shares(sizes, n, METHOD_QUOTAS)
     )
-    rng = random.Random(seed)
-    out = []
-    for k in sorted(groups):
-        # Sorted first, so the same seed draws the same units whatever the row order.
-        members = sorted(groups[k], key=lambda r: str(r.get("map_unit_id")))
-        out.extend(rng.sample(members, quota.get(k, 0)))
-    return out
+    picked = draw(groups, quota, seed, key=lambda r: str(r.get("map_unit_id")))
+    return [r for rs in picked.values() for r in rs]
 
 
 def write_sample(rows: list[dict], path: Path) -> None:
