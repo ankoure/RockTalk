@@ -26,6 +26,20 @@ DescriptionSource = Literal[
     "pdf_text", "doc_text", "pdf_ocr", "llm_extracted", "manual",
 ]
 
+# The record vocabularies (#236): nlp.record.ENVIRONMENTS and HAZARD_TYPES,
+# in nlp.rules' order (tests check they agree). The API image doesn't ship
+# rocktalk/nlp, so the lists are repeated here.
+Environment = Literal[
+    "fluvial", "alluvial fan", "debris flow", "lacustrine", "playa", "paludal", "spring",
+    "eolian", "glacial: till", "glacial: ice-contact", "glacial: outwash",
+    "glacial: glaciolacustrine", "glacial: glaciomarine", "glacial", "colluvial",
+    "mass wasting", "residual", "deltaic", "estuarine", "shoreline", "tidal",
+    "marginal marine", "marine", "nonmarine", "volcanic", "anthropogenic",
+]
+HazardType = Literal[
+    "flooding", "collapse", "swelling", "landslide", "liquefaction", "subsidence", "other",
+]
+
 UUIDStr = Annotated[str, Field(json_schema_extra={"format": "uuid"})]
 Bbox = Annotated[tuple[float, float, float, float],
                  Field(description="minx, miny, maxx, maxy in EPSG:4326 degrees")]
@@ -399,6 +413,74 @@ class FeaturesAt(BaseModel):
 
 # ------------------------------------------------------------------- /units
 
+class RecordQuote(BaseModel):
+    quote: str = Field(description="The words of the description the value was read from")
+    sentence: str = Field(description="The sentence (or clause) of the description around them")
+
+
+class RecordGeoMaterial(RecordQuote):
+    term: str = Field(description="The dominant lithology as a GeMS GeoMaterialDict term")
+    hkey: str = Field(description="Its HierarchyKey")
+
+
+class RecordAgeValue(RecordQuote):
+    certainty: str | None = Field(description="stated, queried or inferred")
+    method: str | None = Field(description="How a numeric age was measured: radiocarbon, "
+                                           "Ar-Ar, ... or unstated")
+    max_ma: float = Field(description="Oldest bound, Ma")
+    min_ma: float = Field(description="Youngest bound, Ma")
+
+
+class RecordAge(BaseModel):
+    max_ma: float = Field(description="The oldest bound of any age the description gives, Ma")
+    min_ma: float = Field(description="The youngest bound of any, Ma")
+    max_name: str | None
+    min_name: str | None
+    values: list[RecordAgeValue]
+
+
+class RecordThicknessValue(RecordQuote):
+    kind: str | None = Field(description="total, typical, local, exposed or maximum")
+    part: str | None = Field(description="The named member or part it applies to; null for "
+                                         "the whole unit")
+    min_m: float | None
+    max_m: float | None
+    qualifier: Literal["range", "about", "at_most", "at_least", "exact"]
+
+
+class RecordThickness(BaseModel):
+    min_m: float | None = Field(description="The least the unit is said to be, in metres, "
+                                            "over the statements about the whole unit")
+    max_m: float | None = Field(description="The most it is said to be. Null when no "
+                                            "statement bounds it (\"at least 30 m\")")
+    values: list[RecordThicknessValue]
+
+
+class RecordDeposition(RecordQuote):
+    environments: list[Environment]
+    basis: str | None = Field(description="stated, or inferred from evidence the text gives")
+
+
+class RecordHazard(RecordQuote):
+    type: HazardType
+
+
+class UnitRecord(BaseModel):
+    """What the unit's description says, read into fields (#236): by hand
+    (#243), or by a model (#239). Each value quotes the words it came from;
+    a model's values are kept only where those words are in the text."""
+
+    source: Literal["human", "model"] = Field(description="Hand-labelled, or a model's")
+    model: str | None = Field(description="The model version that wrote it; null for a "
+                                          "hand-labelled record")
+    scheme_version: str | None
+    geomaterial: RecordGeoMaterial | None
+    age: RecordAge | None
+    thickness: RecordThickness | None
+    deposition: list[RecordDeposition]
+    hazards: list[RecordHazard]
+
+
 class Unit(BaseModel):
     """A map unit from a dataset's description of map units, with the best
     description available for it."""
@@ -450,6 +532,10 @@ class Unit(BaseModel):
         description="The same unit on neighbouring maps; null when it's on this map only. "
                     "With `collapse`, the group is this one hit: the member that matched "
                     "best, listed first in `members`.")
+    record: UnitRecord | None = Field(
+        None, description="Thickness, deposition, hazards, age and lithology read from this "
+                          "unit's own description, each with its quote. Null for a unit with "
+                          "no record yet.")
 
 
 class UnitSearchResults(BaseModel):
