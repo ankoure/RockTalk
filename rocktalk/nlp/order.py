@@ -43,8 +43,17 @@ BATCH_N = 2000
 RELABEL_SHARE = 0.02
 TIERS = ("gold", "core", "queue", "sibling")
 LENGTH_EDGES = (150, 400, 1000, 2500)
-SOURCE_RANK = {"gems_dmu": 0, "lookup_table": 1, "attribute": 2, "fgdc_metadata": 3,
-               "pdf_text": 4, "doc_text": 4, "manual": 4, "llm_extracted": 5, "pdf_ocr": 6}
+SOURCE_RANK = {
+    "gems_dmu": 0,
+    "lookup_table": 1,
+    "attribute": 2,
+    "fgdc_metadata": 3,
+    "pdf_text": 4,
+    "doc_text": 4,
+    "manual": 4,
+    "llm_extracted": 5,
+    "pdf_ocr": 6,
+}
 
 # Queue scores. A text's score is UNCERTAINTY_W * the model's uncertainty (0-1)
 # + HINT_W if its rule suggestions hold a THICKNESS or HAZARD span
@@ -66,7 +75,9 @@ def length_bucket(n: int) -> str:
     return f"{lo}+"
 
 
-def region(minx: float | None, miny: float | None, maxx: float | None, maxy: float | None) -> str:
+def region(
+    minx: float | None, miny: float | None, maxx: float | None, maxy: float | None
+) -> str:
     """A coarse region from the dataset's bbox centre."""
     if None in (minx, miny, maxx, maxy):
         return "unknown"
@@ -104,15 +115,20 @@ def representatives(tasks: Iterable[dict]) -> set[str]:
     best: dict[str, tuple] = {}
     for t in tasks:
         d = _d(t)
-        key = (-len(d.get("unit_ids") or ()), SOURCE_RANK.get(d["description_source"], 9), d["text_id"])
+        key = (
+            -len(d.get("unit_ids") or ()),
+            SOURCE_RANK.get(d["description_source"], 9),
+            d["text_id"],
+        )
         cur = best.get(d["cluster_id"])
         if cur is None or key < cur:
             best[d["cluster_id"]] = key
     return {k[2] for k in best.values()}
 
 
-def systematic_sample(pop: list[dict], n: int, sort_key: Callable[[dict], tuple],
-                      rng: random.Random) -> list[dict]:
+def systematic_sample(
+    pop: list[dict], n: int, sort_key: Callable[[dict], tuple], rng: random.Random
+) -> list[dict]:
     """``n`` items spread evenly over ``pop`` sorted by ``sort_key``: a proportional
     sample on every key at once (implicit stratification)."""
     if n >= len(pop):
@@ -126,7 +142,12 @@ def systematic_sample(pop: list[dict], n: int, sort_key: Callable[[dict], tuple]
 
 def _strata(t: dict) -> tuple:
     d = _d(t)
-    return (d["description_source"], d["length_bucket"], d["region"], d.get("publisher") or "")
+    return (
+        d["description_source"],
+        d["length_bucket"],
+        d["region"],
+        d.get("publisher") or "",
+    )
 
 
 def _gold_strata(t: dict) -> tuple:
@@ -138,25 +159,37 @@ def shortfall(labelled: int) -> float:
     return max(0.0, 1 - labelled / RARE_TARGET)
 
 
-def queue_order(tasks: list[dict], labelled_by_source: Counter, rng: random.Random,
-                uncertainty: dict[str, float] | None = None,
-                public_first: bool = True) -> list[dict]:
+def queue_order(
+    tasks: list[dict],
+    labelled_by_source: Counter,
+    rng: random.Random,
+    uncertainty: dict[str, float] | None = None,
+    public_first: bool = True,
+) -> list[dict]:
     """``tasks`` in queue order: greedy on the score above, with each pick
     counting toward its source's labels."""
     uncertainty = uncertainty or {}
 
     def base(t: dict) -> float:
         d = _d(t)
-        return (UNCERTAINTY_W * uncertainty.get(d["text_id"], 0.0)
-                + HINT_W * bool(d.get("hint")) + 1e-6 * rng.random())
+        return (
+            UNCERTAINTY_W * uncertainty.get(d["text_id"], 0.0)
+            + HINT_W * bool(d.get("hint"))
+            + 1e-6 * rng.random()
+        )
 
     def greedy(part: list[dict], counts: Counter) -> list[dict]:
         by_source: dict[str, list] = defaultdict(list)
         for t in part:
-            heapq.heappush(by_source[_d(t)["description_source"]], (-base(t), _d(t)["text_id"], t))
+            heapq.heappush(
+                by_source[_d(t)["description_source"]], (-base(t), _d(t)["text_id"], t)
+            )
         out = []
         while by_source:
-            src = max(by_source, key=lambda s: -by_source[s][0][0] + RARE_W * shortfall(counts[s]))
+            src = max(
+                by_source,
+                key=lambda s: -by_source[s][0][0] + RARE_W * shortfall(counts[s]),
+            )
             out.append(heapq.heappop(by_source[src])[2])
             counts[src] += 1
             if not by_source[src]:
@@ -172,9 +205,15 @@ def queue_order(tasks: list[dict], labelled_by_source: Counter, rng: random.Rand
     return greedy(public, counts) + greedy(private, counts)
 
 
-def assign(tasks: list[dict], seed: int = 1, n_gold: int = GOLD_N, n_core: int = CORE_N,
-           fixed: dict[str, str] | None = None, gold_ids: Iterable[str] = (),
-           public_first: bool = True) -> Counter:
+def assign(
+    tasks: list[dict],
+    seed: int = 1,
+    n_gold: int = GOLD_N,
+    n_core: int = CORE_N,
+    fixed: dict[str, str] | None = None,
+    gold_ids: Iterable[str] = (),
+    public_first: bool = True,
+) -> Counter:
     """Set ``tier`` and ``priority`` on every task's data.
 
     ``fixed`` (text_id -> tier) keeps the tier of texts already imported into
@@ -185,11 +224,16 @@ def assign(tasks: list[dict], seed: int = 1, n_gold: int = GOLD_N, n_core: int =
     by_id = {_d(t)["text_id"]: t for t in tasks}
     reps = representatives(tasks)
     tier: dict[str, str] = {k: v for k, v in fixed.items() if k in by_id}
-    taken_clusters = {_d(by_id[k])["cluster_id"] for k, v in tier.items() if v in ("gold", "core")}
+    taken_clusters = {
+        _d(by_id[k])["cluster_id"] for k, v in tier.items() if v in ("gold", "core")
+    }
 
     def free_reps() -> list[dict]:
-        return [by_id[k] for k in sorted(reps) if k not in tier
-                and _d(by_id[k])["cluster_id"] not in taken_clusters]
+        return [
+            by_id[k]
+            for k in sorted(reps)
+            if k not in tier and _d(by_id[k])["cluster_id"] not in taken_clusters
+        ]
 
     gold = [k for k, v in tier.items() if v == "gold"]
     for k in gold_ids:
@@ -207,7 +251,9 @@ def assign(tasks: list[dict], seed: int = 1, n_gold: int = GOLD_N, n_core: int =
             tier[_d(t)["text_id"]] = "core"
             taken_clusters.add(_d(t)["cluster_id"])
     for k in reps:
-        tier.setdefault(k, "sibling" if _d(by_id[k])["cluster_id"] in taken_clusters else "queue")
+        tier.setdefault(
+            k, "sibling" if _d(by_id[k])["cluster_id"] in taken_clusters else "queue"
+        )
     for k in by_id:
         tier.setdefault(k, "sibling")
 
@@ -222,15 +268,23 @@ def assign(tasks: list[dict], seed: int = 1, n_gold: int = GOLD_N, n_core: int =
     rng.shuffle(core)
     ordered += core
     labelled = Counter(_d(by_id[k])["description_source"] for k in ordered)
-    ordered += [_d(t)["text_id"] for t in
-                queue_order([by_id[k] for k in ids("queue")], labelled, rng,
-                            public_first=public_first)]
+    ordered += [
+        _d(t)["text_id"]
+        for t in queue_order(
+            [by_id[k] for k in ids("queue")], labelled, rng, public_first=public_first
+        )
+    ]
     rank = {k: i for i, k in enumerate(ordered)}
     first_in_cluster: dict[str, int] = {}
     for k in ordered:
         first_in_cluster.setdefault(_d(by_id[k])["cluster_id"], rank[k])
-    ordered += sorted(ids("sibling"), key=lambda k: (
-        first_in_cluster.get(_d(by_id[k])["cluster_id"], len(ordered)), k))
+    ordered += sorted(
+        ids("sibling"),
+        key=lambda k: (
+            first_in_cluster.get(_d(by_id[k])["cluster_id"], len(ordered)),
+            k,
+        ),
+    )
     for i, k in enumerate(ordered, start=1):
         _d(by_id[k]).update(tier=tier[k], priority=i)
     return Counter(tier.values())
@@ -240,10 +294,17 @@ def assign(tasks: list[dict], seed: int = 1, n_gold: int = GOLD_N, n_core: int =
 # Batches
 # ---------------------------------------------------------------------------
 
-def next_batch(plan: list[dict], exported: list[dict], n: int = BATCH_N, seed: int = 1,
-               uncertainty: dict[str, float] | None = None, only: set[str] | None = None,
-               tier: str | None = None, public_first: bool = True
-               ) -> tuple[str, list[dict], list[dict]]:
+
+def next_batch(
+    plan: list[dict],
+    exported: list[dict],
+    n: int = BATCH_N,
+    seed: int = 1,
+    uncertainty: dict[str, float] | None = None,
+    only: set[str] | None = None,
+    tier: str | None = None,
+    public_first: bool = True,
+) -> tuple[str, list[dict], list[dict]]:
     """The next batch to import: (tier, plan tasks in order, tasks to re-label blind).
 
     ``exported`` is Label Studio's export (every task imported so far, with
@@ -269,26 +330,36 @@ def next_batch(plan: list[dict], exported: list[dict], n: int = BATCH_N, seed: i
             done_tasks.append(t)
     waiting = [t for t in plan if _d(t)["text_id"] not in imported]
     if tier is None:
-        tier = next((x for x in TIERS if any(_d(t)["tier"] == x for t in waiting)), None)
+        tier = next(
+            (x for x in TIERS if any(_d(t)["tier"] == x for t in waiting)), None
+        )
         if tier is None:
             return "done", [], []
-    pool = [t for t in waiting if _d(t)["tier"] == tier
-            and (only is None or _d(t)["text_id"] in only)]
+    pool = [
+        t
+        for t in waiting
+        if _d(t)["tier"] == tier and (only is None or _d(t)["text_id"] in only)
+    ]
     if tier == "gold":
         batch = sorted(pool, key=lambda t: _d(t)["priority"])
     elif tier == "queue":
         batch = queue_order(pool, labelled_src, rng, uncertainty, public_first)[:n]
     elif tier == "sibling":
         clusters = {_d(t)["cluster_id"] for t in plan if _d(t)["text_id"] in done}
-        batch = sorted((t for t in pool if _d(t)["cluster_id"] in clusters),
-                       key=lambda t: _d(t)["priority"])[:n]
+        batch = sorted(
+            (t for t in pool if _d(t)["cluster_id"] in clusters),
+            key=lambda t: _d(t)["priority"],
+        )[:n]
     else:
         batch = sorted(pool, key=lambda t: _d(t)["priority"])[:n]
 
     relabel: list[dict] = []
     if tier != "gold" and batch:
-        cands = [t for t in done_tasks if _d(t).get("tier") != "gold"
-                 and _d(t)["text_id"] not in relabelled]
+        cands = [
+            t
+            for t in done_tasks
+            if _d(t).get("tier") != "gold" and _d(t)["text_id"] not in relabelled
+        ]
         k = min(len(cands), round(RELABEL_SHARE * len(batch)))
         relabel = rng.sample(cands, k) if k else []
     return tier, batch, relabel

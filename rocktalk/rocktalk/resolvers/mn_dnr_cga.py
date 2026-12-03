@@ -42,7 +42,9 @@ from rocktalk.resolvers.http import TIMEOUT, session
 CATALOG = "mn_dnr_cga"
 CATALOG_URL = "https://www.dnr.state.mn.us/waters/groundwater_section/mapping/county-geo-atlas.html"
 
-_PATH_RE = re.compile(r"^/waters/groundwater_section/mapping/county-geo-atlas\.html$", re.I)
+_PATH_RE = re.compile(
+    r"^/waters/groundwater_section/mapping/county-geo-atlas\.html$", re.I
+)
 _HEADING_RE = re.compile(r"^(?P<county>.+?),\s*C-(?P<num>\d+)\s*$")
 _SERIES_RE = re.compile(r"\bC-(\d+)\b", re.I)
 _PART_B_RE = re.compile(r"\[?\bpart\s+b\b", re.I)
@@ -52,7 +54,10 @@ _TITLE_COUNTY_RE = re.compile(r"atlas of (.+?) county", re.I)
 def is_catalog_url(url) -> bool:
     p = urlparse(url)
     host = (p.hostname or "").lower()
-    return host in ("www.dnr.state.mn.us", "dnr.state.mn.us") and _PATH_RE.match(p.path) is not None
+    return (
+        host in ("www.dnr.state.mn.us", "dnr.state.mn.us")
+        and _PATH_RE.match(p.path) is not None
+    )
 
 
 def _county_key(name):
@@ -140,7 +145,10 @@ def match_record(series, title, catalog):
         return None, f"C-{m.group(1)} Part B has no file list on the county atlas page"
     tm = _TITLE_COUNTY_RE.search(title or "")
     if tm and _county_key(tm.group(1)) != _county_key(entry.county):
-        return None, f"title county {tm.group(1)!r} disagrees with C-{entry.number} ({entry.county})"
+        return (
+            None,
+            f"title county {tm.group(1)!r} disagrees with C-{entry.number} ({entry.county})",
+        )
     return entry, None
 
 
@@ -167,8 +175,14 @@ class MnDnrCgaCatalogResolver(CatalogResolver):
         for url in urls:
             if url not in seen:
                 seen.add(url)
-                out.append(FileCandidate(url=url, file_type=file_type_for(url),
-                                         resolver=CATALOG, catalog_key=entry.key))
+                out.append(
+                    FileCandidate(
+                        url=url,
+                        file_type=file_type_for(url),
+                        resolver=CATALOG,
+                        catalog_key=entry.key,
+                    )
+                )
         return out
 
     def resolve_catalog(self, url, seeds) -> CatalogResult:
@@ -179,7 +193,9 @@ class MnDnrCgaCatalogResolver(CatalogResolver):
             if entry is None:
                 matches.append(CatalogMatch(seed.seed_page_id, None, reason=reason))
                 continue
-            matches.append(CatalogMatch(seed.seed_page_id, entry.key, method="atlas_number"))
+            matches.append(
+                CatalogMatch(seed.seed_page_id, entry.key, method="atlas_number")
+            )
             if entry.key not in done:
                 done.add(entry.key)
                 candidates.extend(self.candidates(entry))

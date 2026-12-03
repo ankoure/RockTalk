@@ -29,13 +29,15 @@ E00 = Path(__file__).parent / "fixtures" / "e00" / "of00-444_5a2.e00"
 # PAL from ARC + LAB
 # ---------------------------------------------------------------------------
 
+
 def test_rebuilt_pal_matches_avce00_row_for_row():
     ours = e00_polygons.read_pal(E00)
-    pal = pyogrio.read_dataframe(E00, layer="PAL")    # instant on a 7-polygon file
+    pal = pyogrio.read_dataframe(E00, layer="PAL")  # instant on a 7-polygon file
     assert len(ours) == len(pal) == 7
     assert ours.crs == pal.crs and ours.crs.to_epsg() == 26710
-    assert shapely.equals(shapely.normalize(ours.geometry.values),
-                          shapely.normalize(pal.geometry.values)).all()
+    assert shapely.equals(
+        shapely.normalize(ours.geometry.values), shapely.normalize(pal.geometry.values)
+    ).all()
     assert ours.area.sum() == pytest.approx(pal.area.sum(), rel=1e-12)
     expected = pal.drop(columns=["ArcIds", "geometry"])
     assert list(ours.drop(columns="geometry").columns) == list(expected.columns)
@@ -50,7 +52,9 @@ def test_read_layer_never_reads_pal_through_avce00(monkeypatch):
         return real(path, layer=layer, **kw)
 
     monkeypatch.setattr(e00_polygons.pyogrio, "read_dataframe", guarded)
-    monkeypatch.setattr(ing.gpd, "read_file", lambda *a, **k: pytest.fail("gpd.read_file"))
+    monkeypatch.setattr(
+        ing.gpd, "read_file", lambda *a, **k: pytest.fail("gpd.read_file")
+    )
     layer = Layer(path=E00, layer="PAL", name="PAL", geom_type="Polygon")
     gdf, crs = ing.read_layer(layer, E00.parent)
     assert len(gdf) == 7 and crs.to_epsg() == 26710
@@ -59,20 +63,29 @@ def test_read_layer_never_reads_pal_through_avce00(monkeypatch):
 def test_inventory_counts_e00_polygons_from_cnt():
     [g] = ds.inventory(E00)
     pal = next(l for l in g.layers if l.layer == "PAL")
-    assert g.kind == "e00" and pal.feature_count == 7   # CNT has 8: universe included
+    assert g.kind == "e00" and pal.feature_count == 7  # CNT has 8: universe included
 
 
 def _arcs(*rows):
     """rows of (coords, LPOLY_, RPOLY_)."""
-    return gpd.GeoDataFrame({"LPOLY_": [r[1] for r in rows], "RPOLY_": [r[2] for r in rows]},
-                            geometry=[LineString(r[0]) for r in rows], crs=26911)
+    return gpd.GeoDataFrame(
+        {"LPOLY_": [r[1] for r in rows], "RPOLY_": [r[2] for r in rows]},
+        geometry=[LineString(r[0]) for r in rows],
+        crs=26911,
+    )
 
 
 def _labs(*rows):
     """rows of (x, y, PolyId, PTYPE)."""
-    return gpd.GeoDataFrame({"ValueId": list(range(1, len(rows) + 1)),
-                             "PolyId": [r[2] for r in rows], "PTYPE": [r[3] for r in rows]},
-                            geometry=[Point(r[0], r[1]) for r in rows], crs=26911)
+    return gpd.GeoDataFrame(
+        {
+            "ValueId": list(range(1, len(rows) + 1)),
+            "PolyId": [r[2] for r in rows],
+            "PTYPE": [r[3] for r in rows],
+        },
+        geometry=[Point(r[0], r[1]) for r in rows],
+        crs=26911,
+    )
 
 
 # Two squares A (#2, x 0..10) and B (#3, x 10..20); island C (#4) inside A;
@@ -87,10 +100,11 @@ DANGLE = ([(12, 2), (13, 3)], 3, 3)
 def test_island_dangle_and_label_order():
     gdf = e00_polygons.polygons_from_arcs(
         _arcs(SHARED, A_OUTER, B_OUTER, ISLAND, DANGLE),
-        _labs((3, 3, 4, "Qc"), (15, 5, 3, "Qb"), (6, 6, 2, "Qa")))
-    assert list(gdf["PTYPE"]) == ["Qa", "Qb", "Qc"]          # polygon-ID order
-    assert list(gdf.columns) == ["PTYPE", "geometry"]          # ValueId/PolyId dropped
-    assert list(gdf.area) == [96, 100, 4]                      # A has C as a hole
+        _labs((3, 3, 4, "Qc"), (15, 5, 3, "Qb"), (6, 6, 2, "Qa")),
+    )
+    assert list(gdf["PTYPE"]) == ["Qa", "Qb", "Qc"]  # polygon-ID order
+    assert list(gdf.columns) == ["PTYPE", "geometry"]  # ValueId/PolyId dropped
+    assert list(gdf.area) == [96, 100, 4]  # A has C as a hole
     assert shapely.get_num_interior_rings(gdf.geometry.values).tolist() == [1, 0, 0]
 
 
@@ -98,14 +112,16 @@ def test_label_on_boundary_takes_polygon_id_from_arcs():
     # B's label sits on the shared arc: inside no face.
     gdf = e00_polygons.polygons_from_arcs(
         _arcs(SHARED, A_OUTER, B_OUTER, ISLAND),
-        _labs((6, 6, 2, "Qa"), (10, 5, 3, "Qb"), (3, 3, 4, "Qc")))
+        _labs((6, 6, 2, "Qa"), (10, 5, 3, "Qb"), (3, 3, 4, "Qc")),
+    )
     assert list(gdf["PTYPE"]) == ["Qa", "Qb", "Qc"]
 
 
 def test_unlabeled_island_is_kept_without_attributes():
     gdf = e00_polygons.polygons_from_arcs(
         _arcs(SHARED, A_OUTER, B_OUTER, ISLAND),
-        _labs((6, 6, 2, "Qa"), (15, 5, 3, "Qb")))
+        _labs((6, 6, 2, "Qa"), (15, 5, 3, "Qb")),
+    )
     assert len(gdf) == 3 and gdf.area.sum() == 200
     assert gdf["PTYPE"].tolist()[:2] == ["Qa", "Qb"] and gdf["PTYPE"].isna().tolist()[2]
 
@@ -113,7 +129,8 @@ def test_unlabeled_island_is_kept_without_attributes():
 def test_void_bounded_by_universe_is_not_a_polygon():
     void = ([(14, 4), (14, 6), (16, 6), (16, 4), (14, 4)], 1, 3)
     gdf = e00_polygons.polygons_from_arcs(
-        _arcs(SHARED, A_OUTER, B_OUTER, void), _labs((6, 6, 2, "Qa"), (12, 8, 3, "Qb")))
+        _arcs(SHARED, A_OUTER, B_OUTER, void), _labs((6, 6, 2, "Qa"), (12, 8, 3, "Qb"))
+    )
     assert list(gdf["PTYPE"]) == ["Qa", "Qb"]
     assert list(gdf.area) == [100, 96]
 
@@ -127,9 +144,25 @@ def test_no_labels_still_gives_the_polygons():
 # select(): a shapefile/gdb copy beats the .e00
 # ---------------------------------------------------------------------------
 
-NEWB_PAL = ("ArcIds", "AREA", "PERIMETER", "NEWB100K#", "NEWB100K-ID", "PTYPE", "NOTES",
-            "FST_PTYPE")
-NEWB_SHP = ("AREA", "PERIMETER", "GEOLOGY_", "GEOLOGY_ID", "PTYPE", "NOTES", "FST_PTYPE")
+NEWB_PAL = (
+    "ArcIds",
+    "AREA",
+    "PERIMETER",
+    "NEWB100K#",
+    "NEWB100K-ID",
+    "PTYPE",
+    "NOTES",
+    "FST_PTYPE",
+)
+NEWB_SHP = (
+    "AREA",
+    "PERIMETER",
+    "GEOLOGY_",
+    "GEOLOGY_ID",
+    "PTYPE",
+    "NOTES",
+    "FST_PTYPE",
+)
 
 
 UTM11 = "EPSG:26911"
@@ -137,24 +170,49 @@ UTM11 = "EPSG:26911"
 
 def _e00_group(fields=NEWB_PAL, count=7713):
     p = Path("OFR2011-1044.e00")
-    return Group("e00", p, [
-        Layer(p, "ARC", "ARC", "Line String", crs=UTM11),
-        Layer(p, "LAB", "LAB", "Point", crs=UTM11),
-        Layer(p, "PAL", "PAL", "Polygon", fields=fields, feature_count=count, crs=UTM11),
-    ])
+    return Group(
+        "e00",
+        p,
+        [
+            Layer(p, "ARC", "ARC", "Line String", crs=UTM11),
+            Layer(p, "LAB", "LAB", "Point", crs=UTM11),
+            Layer(
+                p,
+                "PAL",
+                "PAL",
+                "Polygon",
+                fields=fields,
+                feature_count=count,
+                crs=UTM11,
+            ),
+        ],
+    )
 
 
 def _loose(*layers, crs=UTM11):
-    return Group("loose", Path("shp"), [
-        Layer(Path(f"shp/{name}.shp"), None, name, geom, fields=fields, feature_count=n,
-              crs=crs)
-        for name, geom, fields, n in layers
-    ])
+    return Group(
+        "loose",
+        Path("shp"),
+        [
+            Layer(
+                Path(f"shp/{name}.shp"),
+                None,
+                name,
+                geom,
+                fields=fields,
+                feature_count=n,
+                crs=crs,
+            )
+            for name, geom, fields, n in layers
+        ],
+    )
 
 
 def test_shapefile_copy_of_e00_is_selected_with_its_family():
-    shp = _loose(("geology_poly", "Polygon", NEWB_SHP, 7713),
-                 ("geology_arc", "Line String", ("LTYPE",), 21288))
+    shp = _loose(
+        ("geology_poly", "Polygon", NEWB_SHP, 7713),
+        ("geology_arc", "Line String", ("LTYPE",), 21288),
+    )
     sel = ds.select([_e00_group(), shp])
     assert sel.group is shp and sel.polygon.name == "geology_poly"
     assert sel.family.name == "usgs_arcinfo"
@@ -162,9 +220,24 @@ def test_shapefile_copy_of_e00_is_selected_with_its_family():
 
 def test_copy_matched_by_items_not_name():
     # OF 06-1035: of06_1035_2c.shp; OF 06-1037: LIQ-SOURCE exported as LIQ_SOURCE.
-    pal = ("ArcIds", "AREA", "PERIMETER", "SF-QUAT2#", "SF-QUAT2-ID", "PTYPE", "LIQ", "LIQ-SOURCE")
-    shp = _loose(("sfq2py", "Polygon",
-                  ("AREA", "PERIMETER", "SFQ2_", "SFQ2_ID", "PTYPE", "LIQ", "LIQ_SOURCE"), 16141))
+    pal = (
+        "ArcIds",
+        "AREA",
+        "PERIMETER",
+        "SF-QUAT2#",
+        "SF-QUAT2-ID",
+        "PTYPE",
+        "LIQ",
+        "LIQ-SOURCE",
+    )
+    shp = _loose(
+        (
+            "sfq2py",
+            "Polygon",
+            ("AREA", "PERIMETER", "SFQ2_", "SFQ2_ID", "PTYPE", "LIQ", "LIQ_SOURCE"),
+            16141,
+        )
+    )
     assert ds.select([_e00_group(pal, 16141), shp]).polygon.name == "sfq2py"
 
 
@@ -173,11 +246,14 @@ def test_copy_with_unknown_e00_count_is_still_a_copy():
     assert ds.select([_e00_group(count=-1), shp]).group is shp
 
 
-@pytest.mark.parametrize("layer", [
-    ("geology_poly", "Polygon", NEWB_SHP, 7000),                         # other polygons
-    ("geology_poly", "Polygon", tuple(f for f in NEWB_SHP if f != "NOTES"), 7713),
-    ("quad_boundary", "Polygon", ("NAME",), 7713),                       # unrelated layer
-])
+@pytest.mark.parametrize(
+    "layer",
+    [
+        ("geology_poly", "Polygon", NEWB_SHP, 7000),  # other polygons
+        ("geology_poly", "Polygon", tuple(f for f in NEWB_SHP if f != "NOTES"), 7713),
+        ("quad_boundary", "Polygon", ("NAME",), 7713),  # unrelated layer
+    ],
+)
 def test_e00_kept_when_no_layer_is_a_copy(layer):
     e00 = _e00_group()
     sel = ds.select([e00, _loose(layer)])
@@ -187,17 +263,33 @@ def test_e00_kept_when_no_layer_is_a_copy(layer):
 def test_copy_without_crs_loses_to_e00_with_one():
     # OF 06-1037's sfq2py.shp has no .prj; the .e00's PRJ section has one.
     e00 = _e00_group()
-    assert ds.select([e00, _loose(("geology_poly", "Polygon", NEWB_SHP, 7713), crs=None)]
-                     ).group is e00
+    assert (
+        ds.select(
+            [e00, _loose(("geology_poly", "Polygon", NEWB_SHP, 7713), crs=None)]
+        ).group
+        is e00
+    )
 
 
 def test_copy_does_not_beat_a_better_family():
-    gems = Group("gdb", Path("map.gdb"), [
-        Layer(Path("map.gdb"), "MapUnitPolys", "MapUnitPolys", "Polygon",
-              fields=("MapUnit",), feature_count=10),
-        Layer(Path("map.gdb"), "DescriptionOfMapUnits", "DescriptionOfMapUnits", None),
-        Layer(Path("map.gdb"), "GeoMaterialDict", "GeoMaterialDict", None),
-    ])
+    gems = Group(
+        "gdb",
+        Path("map.gdb"),
+        [
+            Layer(
+                Path("map.gdb"),
+                "MapUnitPolys",
+                "MapUnitPolys",
+                "Polygon",
+                fields=("MapUnit",),
+                feature_count=10,
+            ),
+            Layer(
+                Path("map.gdb"), "DescriptionOfMapUnits", "DescriptionOfMapUnits", None
+            ),
+            Layer(Path("map.gdb"), "GeoMaterialDict", "GeoMaterialDict", None),
+        ],
+    )
     shp = _loose(("geology_poly", "Polygon", NEWB_SHP, 7713))
     assert ds.select([_e00_group(), shp, gems]).family.name == "gems"
 
@@ -205,6 +297,7 @@ def test_copy_does_not_beat_a_better_family():
 # ---------------------------------------------------------------------------
 # Time budget
 # ---------------------------------------------------------------------------
+
 
 def test_run_with_timeout_kills_a_stuck_read(tmp_path):
     t = time.monotonic()
@@ -220,10 +313,17 @@ def test_run_with_timeout_reraises_child_errors(tmp_path):
 
 
 def test_budgeted_timeout_names_the_files(tmp_path):
-    with pytest.raises(ing.IngestTimeout, match=r"^timeout: .* reading x\.zip, y\.e00$"):
+    with pytest.raises(
+        ing.IngestTimeout, match=r"^timeout: .* reading x\.zip, y\.e00$"
+    ):
         ing.ingest_sources_budgeted(
-            [({"storage_key": "rocktalk/a/x.zip"}, tmp_path), ("/data/y.e00", tmp_path)],
-            tmp_path, timeout=0.001)
+            [
+                ({"storage_key": "rocktalk/a/x.zip"}, tmp_path),
+                ("/data/y.e00", tmp_path),
+            ],
+            tmp_path,
+            timeout=0.001,
+        )
 
 
 def test_budgeted_ingest_returns_result_with_origin(tmp_path):
@@ -236,7 +336,9 @@ def test_budgeted_ingest_returns_result_with_origin(tmp_path):
 def test_budgeted_ingest_keeps_exception_types(tmp_path):
     d = tmp_path / "nocrs"
     d.mkdir()
-    gdf = gpd.GeoDataFrame({"UNIT": ["Qal"]}, geometry=[shapely.box(0, 0, 9, 9)], crs=None)
+    gdf = gpd.GeoDataFrame(
+        {"UNIT": ["Qal"]}, geometry=[shapely.box(0, 0, 9, 9)], crs=None
+    )
     pyogrio.write_dataframe(gdf, d / "map_polygons.shp")
     with pytest.raises(ing.MissingCRS, match="missing CRS"):
         ing.ingest_local([d], timeout=120)

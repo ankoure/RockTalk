@@ -68,7 +68,10 @@ from typing import NamedTuple, Optional
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
-if __package__ in (None, ""):   # run as rocktalk/links/resolve_links.py: put rocktalk/ on the path
+if __package__ in (
+    None,
+    "",
+):  # run as rocktalk/links/resolve_links.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from rocktalk.resolvers.arcgis_item import ArcGISItemResolver
@@ -267,10 +270,14 @@ def canonicalize(url: str, redirects: bool = True):
             try:
                 current = follow(current, chain, redirects)
             except Exception as e:
-                raise ResolveError(f"identifier lookup failed for {current}: {e}", chain) from e
+                raise ResolveError(
+                    f"identifier lookup failed for {current}: {e}", chain
+                ) from e
             continue
         return current, chain
-    raise ResolveError(f"more than {MAX_HOPS} wrapper/identifier hops from {url}", chain)
+    raise ResolveError(
+        f"more than {MAX_HOPS} wrapper/identifier hops from {url}", chain
+    )
 
 
 class PageOutcome(NamedTuple):
@@ -295,8 +302,14 @@ class Dispatch(NamedTuple):
 
 
 def _failed(outcome: Outcome, resolver_name, suffix="") -> Dispatch:
-    return Dispatch(outcome.status, resolver_name, [], outcome.reason + suffix,
-                    outcome.http_status, outcome.evidence_url)
+    return Dispatch(
+        outcome.status,
+        resolver_name,
+        [],
+        outcome.reason + suffix,
+        outcome.http_status,
+        outcome.evidence_url,
+    )
 
 
 def _diagnose_shared(resolver, url, n_records) -> Dispatch:
@@ -313,8 +326,14 @@ def _diagnose_shared(resolver, url, n_records) -> Dispatch:
         if outcome.status != STATUS_NO_FILES:
             return _failed(outcome, resolver.name, f" ({shared})")
         found = outcome.reason
-    return Dispatch(STATUS_SHARED_PAGE, resolver.name, [],
-                    f"{shared}; {found}; no catalog resolver yet", None, url)
+    return Dispatch(
+        STATUS_SHARED_PAGE,
+        resolver.name,
+        [],
+        f"{shared}; {found}; no catalog resolver yet",
+        None,
+        url,
+    )
 
 
 def dispatch(url: str, n_records: int = 1) -> Dispatch:
@@ -340,12 +359,22 @@ def dispatch(url: str, n_records: int = 1) -> Dispatch:
         if candidates:
             return Dispatch(STATUS_RESOLVED, resolver.name, candidates, None)
         if resolver.exclusive:
-            return Dispatch(STATUS_NO_FILES, resolver.name, [],
-                            f"resolver {resolver.name} returned no files", None, url)
+            return Dispatch(
+                STATUS_NO_FILES,
+                resolver.name,
+                [],
+                f"resolver {resolver.name} returned no files",
+                None,
+                url,
+            )
     if last_name is None:
         scheme = url.split(":", 1)[0] if ":" in url else "?"
-        return Dispatch("unreachable", None, [], f"no resolver for URL scheme '{scheme}'", None, url)
-    return Dispatch(STATUS_NO_FILES, last_name, [], "no resolver produced files", None, url)
+        return Dispatch(
+            "unreachable", None, [], f"no resolver for URL scheme '{scheme}'", None, url
+        )
+    return Dispatch(
+        STATUS_NO_FILES, last_name, [], "no resolver produced files", None, url
+    )
 
 
 class PageRow(NamedTuple):
@@ -358,8 +387,14 @@ class PageRow(NamedTuple):
     has_rerun_files: bool = False
 
 
-def iter_unresolved_pages(conn, after_id=None, batch_size=500, recheck=False,
-                          rerun_resolver=None, url_regex=None):
+def iter_unresolved_pages(
+    conn,
+    after_id=None,
+    batch_size=500,
+    recheck=False,
+    rerun_resolver=None,
+    url_regex=None,
+):
     """Return [PageRow] for destination pages not yet promoted.
 
     n_records is the number of distinct fact pages linking the
@@ -406,8 +441,13 @@ def iter_unresolved_pages(conn, after_id=None, batch_size=500, recheck=False,
              ORDER BY c.id
              LIMIT :batch_size
         """),
-        {"after_id": after_id, "batch_size": batch_size, "recheck": recheck,
-         "rerun": rerun_resolver, "url_regex": url_regex},
+        {
+            "after_id": after_id,
+            "batch_size": batch_size,
+            "recheck": recheck,
+            "rerun": rerun_resolver,
+            "url_regex": url_regex,
+        },
     )
     return [PageRow(*r) for r in result]
 
@@ -419,8 +459,9 @@ def wanted_for_rerun(row: PageRow, rerun_resolver) -> bool:
         return True
     if row.has_rerun_files:
         return True
-    resolver = next((r for r in (*RESOLVERS, *CATALOG_RESOLVERS) if r.name == rerun_resolver),
-                    None)
+    resolver = next(
+        (r for r in (*RESOLVERS, *CATALOG_RESOLVERS) if r.name == rerun_resolver), None
+    )
     return bool(resolver) and any(
         resolver.matches(u) for u in (row.resolved_url, row.url) if u
     )
@@ -546,12 +587,22 @@ def resolve_catalog_page(conn, page_id, url, resolver):
     for match in result.matches:
         upsert_catalog_match(conn, page_id, resolver.name, match)
         if match.catalog_key is None:
-            log.info("catalog %s: seed %s unmatched: %s", resolver.name, match.seed_page_id, match.reason)
+            log.info(
+                "catalog %s: seed %s unmatched: %s",
+                resolver.name,
+                match.seed_page_id,
+                match.reason,
+            )
     for candidate in result.candidates:
         insert_file_reference(conn, page_id, candidate)
     matched = sum(1 for m in result.matches if m.catalog_key)
-    log.info("catalog %s: %d/%d seeds matched, %d files",
-             resolver.name, matched, len(result.matches), len(result.candidates))
+    log.info(
+        "catalog %s: %d/%d seeds matched, %d files",
+        resolver.name,
+        matched,
+        len(result.matches),
+        len(result.candidates),
+    )
     return len(result.candidates)
 
 
@@ -582,8 +633,15 @@ def record_outcome(conn, page_id, outcome: PageOutcome):
 
 def _identifier_failure(url, e: "ResolveError") -> PageOutcome:
     outcome = classify_exception(e.__cause__ or e, url)
-    return PageOutcome(None, e.chain, outcome.status, [], str(e), outcome.http_status,
-                       outcome.evidence_url)
+    return PageOutcome(
+        None,
+        e.chain,
+        outcome.status,
+        [],
+        str(e),
+        outcome.http_status,
+        outcome.evidence_url,
+    )
 
 
 def _precheck(target) -> Optional[Outcome]:
@@ -593,7 +651,12 @@ def _precheck(target) -> Optional[Outcome]:
     which fetches the item JSON anyway.
     """
     if is_webmap_only(target):
-        return Outcome(STATUS_WEBMAP_ONLY, "interactive map viewer, not a publication", None, target)
+        return Outcome(
+            STATUS_WEBMAP_ONLY,
+            "interactive map viewer, not a publication",
+            None,
+            target,
+        )
     # A login wall is a login wall even when many records share it (FGS).
     return classify_url(target)
 
@@ -604,12 +667,26 @@ def _outcome_for(target, chain, n_records) -> PageOutcome:
     for _ in range(MAX_HOPS):
         pre = _precheck(target)
         if pre:
-            return PageOutcome(target, chain, pre.status, [], pre.reason, pre.http_status,
-                               pre.evidence_url)
+            return PageOutcome(
+                target,
+                chain,
+                pre.status,
+                [],
+                pre.reason,
+                pre.http_status,
+                pre.evidence_url,
+            )
         d = dispatch(target, n_records)
         if d.follow is None:
-            return PageOutcome(target, chain, d.status, d.candidates, d.error, d.http_status,
-                               d.evidence_url)
+            return PageOutcome(
+                target,
+                chain,
+                d.status,
+                d.candidates,
+                d.error,
+                d.http_status,
+                d.evidence_url,
+            )
         chain.append(hop(d.follow.step, d.follow.url))
         try:
             target, more = canonicalize(d.follow.url)
@@ -617,8 +694,15 @@ def _outcome_for(target, chain, n_records) -> PageOutcome:
             e.chain = chain + e.chain
             return _identifier_failure(d.follow.url, e)
         chain.extend(more)
-    return PageOutcome(target, chain, "unreachable", [],
-                       f"more than {MAX_HOPS} resolver hops from {chain[0]['url']}", None, target)
+    return PageOutcome(
+        target,
+        chain,
+        "unreachable",
+        [],
+        f"more than {MAX_HOPS} resolver hops from {chain[0]['url']}",
+        None,
+        target,
+    )
 
 
 def resolve_page(url: str, n_records: int) -> PageOutcome:
@@ -641,20 +725,38 @@ def _resolve_catalog(engine, page_id, target, chain, catalog):
             log.warning("catalog %s failed on %s: %s", catalog.name, target, e)
             n = 0
             o = classify_exception(e, target)
-            outcome = PageOutcome(target, chain, o.status, [], f"{catalog.name}: {o.reason}",
-                                  o.http_status, o.evidence_url)
+            outcome = PageOutcome(
+                target,
+                chain,
+                o.status,
+                [],
+                f"{catalog.name}: {o.reason}",
+                o.http_status,
+                o.evidence_url,
+            )
         record_outcome(conn, page_id, outcome)
     return n
 
 
-def resolve_once(engine, after_id=None, batch_size=500, recheck=False, rerun_resolver=None,
-                 url_regex=None):
+def resolve_once(
+    engine,
+    after_id=None,
+    batch_size=500,
+    recheck=False,
+    rerun_resolver=None,
+    url_regex=None,
+):
     inserted = 0
     last_id = after_id
     with engine.connect() as conn:
-        pages = iter_unresolved_pages(conn, after_id=after_id, batch_size=batch_size,
-                                      recheck=recheck, rerun_resolver=rerun_resolver,
-                                      url_regex=url_regex)
+        pages = iter_unresolved_pages(
+            conn,
+            after_id=after_id,
+            batch_size=batch_size,
+            recheck=recheck,
+            rerun_resolver=rerun_resolver,
+            url_regex=url_regex,
+        )
     # Network I/O happens outside any long transaction; each page commits
     # on its own so a crash mid-batch keeps the work already done.
     for row in pages:
@@ -686,17 +788,27 @@ def resolve_once(engine, after_id=None, batch_size=500, recheck=False, rerun_res
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--recheck", action="store_true",
-                        help="re-run pages that already have a resolve_status")
-    parser.add_argument("--rerun-resolver", metavar="NAME",
-                        help="also re-run pages resolver NAME (e.g. usgs_pubs) got files "
-                             "from, and pages without files whose URL it claims; new "
-                             "files are added, none removed")
-    parser.add_argument("--url-regex", metavar="REGEX",
-                        help="only pages whose URL matches REGEX (case-insensitive)")
+    parser.add_argument(
+        "--recheck",
+        action="store_true",
+        help="re-run pages that already have a resolve_status",
+    )
+    parser.add_argument(
+        "--rerun-resolver",
+        metavar="NAME",
+        help="also re-run pages resolver NAME (e.g. usgs_pubs) got files "
+        "from, and pages without files whose URL it claims; new "
+        "files are added, none removed",
+    )
+    parser.add_argument(
+        "--url-regex",
+        metavar="REGEX",
+        help="only pages whose URL matches REGEX (case-insensitive)",
+    )
     args = parser.parse_args()
     if args.rerun_resolver and args.rerun_resolver not in {
-            r.name for r in (*RESOLVERS, *CATALOG_RESOLVERS)}:
+        r.name for r in (*RESOLVERS, *CATALOG_RESOLVERS)
+    }:
         parser.error(f"unknown resolver {args.rerun_resolver!r}")
 
     connection = os.getenv("CONNECTION_STRING")
@@ -708,9 +820,13 @@ def main():
     total_inserted = 0
     cursor = None
     while True:
-        scanned, inserted, cursor = resolve_once(engine, after_id=cursor, recheck=args.recheck,
-                                                 rerun_resolver=args.rerun_resolver,
-                                                 url_regex=args.url_regex)
+        scanned, inserted, cursor = resolve_once(
+            engine,
+            after_id=cursor,
+            recheck=args.recheck,
+            rerun_resolver=args.rerun_resolver,
+            url_regex=args.url_regex,
+        )
         total_scanned += scanned
         total_inserted += inserted
         log.info("batch: scanned=%d inserted=%d", scanned, inserted)

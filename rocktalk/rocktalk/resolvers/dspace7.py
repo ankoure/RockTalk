@@ -108,7 +108,11 @@ def parse_target(url):
         m = _HANDLE_PATH_RE.match(path)
         if not m or m.group(1) not in HANDLE_PREFIXES:
             return None
-        return REPOSITORIES[HANDLE_PREFIXES[m.group(1)]], "handle", f"{m.group(1)}/{m.group(2)}"
+        return (
+            REPOSITORIES[HANDLE_PREFIXES[m.group(1)]],
+            "handle",
+            f"{m.group(1)}/{m.group(2)}",
+        )
 
     api = REPOSITORIES.get(host)
     if api is None:
@@ -148,12 +152,14 @@ class DSpace7Resolver(Resolver):
         if r.status_code in (401, 403):
             # A refusal says nothing about whether the item has files.
             outcome = classify_http(url, r.status_code, r.headers, r.content)
-            raise Unresolvable(Outcome(
-                outcome.status,
-                f"{what}: {outcome.reason}",
-                r.status_code,
-                url,
-            ))
+            raise Unresolvable(
+                Outcome(
+                    outcome.status,
+                    f"{what}: {outcome.reason}",
+                    r.status_code,
+                    url,
+                )
+            )
         r.raise_for_status()
         return r.json(), r.status_code
 
@@ -166,7 +172,9 @@ class DSpace7Resolver(Resolver):
         if data is None:
             raise DSpaceItemUnavailable(f"{kind} {value}: item lookup HTTP {status}")
         if data.get("type") != "item":
-            raise DSpaceItemUnavailable(f"{kind} {value} is a {data.get('type')}, not an item")
+            raise DSpaceItemUnavailable(
+                f"{kind} {value} is a {data.get('type')}, not an item"
+            )
         if data.get("withdrawn"):
             raise DSpaceItemUnavailable(f"item {data.get('uuid')} is withdrawn")
         return data
@@ -225,11 +233,16 @@ class DSpace7Resolver(Resolver):
                 href = bs.get("_links", {}).get("content", {}).get("href")
                 if not href:
                     continue
-                access = (bs.get("_embedded", {}).get("accessStatus") or {}).get("status")
+                access = (bs.get("_embedded", {}).get("accessStatus") or {}).get(
+                    "status"
+                )
                 if access not in (None, "open.access"):
                     skipped.append(f"{bs.get('name')} ({access})")
                     continue
-                if bundle_name == "TEXT" and (bs.get("sizeBytes") or 0) < MIN_TEXT_BYTES:
+                if (
+                    bundle_name == "TEXT"
+                    and (bs.get("sizeBytes") or 0) < MIN_TEXT_BYTES
+                ):
                     continue
                 emitted += 1
                 yield FileCandidate(

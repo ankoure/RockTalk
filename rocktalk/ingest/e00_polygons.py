@@ -34,8 +34,8 @@ import shapely
 
 log = logging.getLogger(__name__)
 
-UNIVERSE = 1                       # ArcInfo's polygon #1: everything outside the map
-LAB_KEYS = ("ValueId", "PolyId")   # LAB's own fields; the rest are the PAT row
+UNIVERSE = 1  # ArcInfo's polygon #1: everything outside the map
+LAB_KEYS = ("ValueId", "PolyId")  # LAB's own fields; the rest are the PAT row
 
 
 def is_pal(path: Path, layer: str | None) -> bool:
@@ -49,13 +49,19 @@ def read_pal(path: Path) -> gpd.GeoDataFrame:
     layers = {str(name).upper() for name, _ in pyogrio.list_layers(path)}
     labs = pyogrio.read_dataframe(path, layer="LAB") if "LAB" in layers else None
     gdf = polygons_from_arcs(arcs, labs)
-    log.info("rebuilt %d polygons of %s from %d arcs and %d labels",
-             len(gdf), Path(path).name, len(arcs), 0 if labs is None else len(labs))
+    log.info(
+        "rebuilt %d polygons of %s from %d arcs and %d labels",
+        len(gdf),
+        Path(path).name,
+        len(arcs),
+        0 if labs is None else len(labs),
+    )
     return gdf
 
 
-def polygons_from_arcs(arcs: gpd.GeoDataFrame,
-                       labs: gpd.GeoDataFrame | None) -> gpd.GeoDataFrame:
+def polygons_from_arcs(
+    arcs: gpd.GeoDataFrame, labs: gpd.GeoDataFrame | None
+) -> gpd.GeoDataFrame:
     """Polygons from ARC lines (with LPOLY_/RPOLY_) and LAB points (with
     PolyId and the PAT items). ``labs`` may be None (no labels)."""
     crs = arcs.crs if arcs.crs is not None else (labs.crs if labs is not None else None)
@@ -70,15 +76,19 @@ def polygons_from_arcs(arcs: gpd.GeoDataFrame,
     faces = np.asarray(shapely.get_parts(shapely.polygonize(lines)), dtype=object)
 
     if labs is None:
-        labs = gpd.GeoDataFrame({k: pd.Series(dtype="int64") for k in LAB_KEYS},
-                                geometry=gpd.GeoSeries([], crs=crs), crs=crs)
+        labs = gpd.GeoDataFrame(
+            {k: pd.Series(dtype="int64") for k in LAB_KEYS},
+            geometry=gpd.GeoSeries([], crs=crs),
+            crs=crs,
+        )
     poly_ids = labs["PolyId"].to_numpy(dtype=np.int64)
 
     # face -> LAB row whose PAT row it takes (-1: none); first label wins.
     face_lab = np.full(len(faces), -1, dtype=np.int64)
     if len(faces) and len(labs):
-        li, fi = shapely.STRtree(faces).query(np.asarray(labs.geometry.array),
-                                              predicate="within")
+        li, fi = shapely.STRtree(faces).query(
+            np.asarray(labs.geometry.array), predicate="within"
+        )
         for l, f in zip(li[::-1], fi[::-1]):
             face_lab[f] = l
     face_id = np.full(len(faces), -1, dtype=np.int64)
@@ -97,18 +107,29 @@ def polygons_from_arcs(arcs: gpd.GeoDataFrame,
             elif pid is not None:
                 face_id[f] = pid
                 face_lab[f] = first_lab.get(pid, -1)
-        log.info("%d faces without a label inside; %d got a polygon ID from their arcs",
-                 len(unlabeled), int(sum(face_id[f] > 0 for f in unlabeled)))
+        log.info(
+            "%d faces without a label inside; %d got a polygon ID from their arcs",
+            len(unlabeled),
+            int(sum(face_id[f] > 0 for f in unlabeled)),
+        )
 
     # Polygon-ID order, faces of unknown ID last.
-    order = sorted((f for f in range(len(faces)) if not universe[f]),
-                   key=lambda f: (face_id[f] < 0, face_id[f], f))
-    pat = pd.DataFrame(labs.drop(columns=[labs.geometry.name, *LAB_KEYS], errors="ignore"))
+    order = sorted(
+        (f for f in range(len(faces)) if not universe[f]),
+        key=lambda f: (face_id[f] < 0, face_id[f], f),
+    )
+    pat = pd.DataFrame(
+        labs.drop(columns=[labs.geometry.name, *LAB_KEYS], errors="ignore")
+    )
     attrs = pat.reset_index(drop=True).reindex(face_lab[order]).reset_index(drop=True)
-    return gpd.GeoDataFrame(attrs, geometry=gpd.GeoSeries(faces[order], crs=crs), crs=crs)
+    return gpd.GeoDataFrame(
+        attrs, geometry=gpd.GeoSeries(faces[order], crs=crs), crs=crs
+    )
 
 
-def _face_id_from_arcs(face, tree: shapely.STRtree, left, right, taken: set) -> int | None:
+def _face_id_from_arcs(
+    face, tree: shapely.STRtree, left, right, taken: set
+) -> int | None:
     """The polygon ID shared by all arcs on ``face``'s boundary.
 
     An island bounded only by arcs to one neighbour shares two IDs with

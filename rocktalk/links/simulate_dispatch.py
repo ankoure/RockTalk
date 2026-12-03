@@ -33,7 +33,10 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-if __package__ in (None, ""):   # run as rocktalk/links/simulate_dispatch.py: put rocktalk/ on the path
+if __package__ in (
+    None,
+    "",
+):  # run as rocktalk/links/simulate_dispatch.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from links.resolve_links import (
@@ -49,7 +52,9 @@ from rocktalk.resolvers.sniff import ContentTypeSniffer, looks_like_download
 from rocktalk.resolvers.wrappers import is_webmap_only, unwrap_ngmdb_wrapper
 
 
-def static_bucket(url: str, n_records: int, follow: bool, redirects: bool = True) -> str:
+def static_bucket(
+    url: str, n_records: int, follow: bool, redirects: bool = True
+) -> str:
     if follow:
         try:
             url, _ = canonicalize(url, redirects=redirects)
@@ -84,14 +89,16 @@ def load_from_db():
         raise SystemExit("CONNECTION_STRING env var is required (or pass --urls)")
     engine = create_engine(connection)
     with engine.connect() as conn:
-        rows = conn.execute(text("""
+        rows = conn.execute(
+            text("""
             SELECT p.url,
                    count(*) AS n_links,
                    count(DISTINCT l.source_page_id) AS n_records
               FROM page p
               JOIN link l ON l.destination_page_id = p.id
              GROUP BY p.url
-        """))
+        """)
+        )
         return [(url, n_links, n_records) for url, n_links, n_records in rows]
 
 
@@ -105,19 +112,30 @@ def main():
     load_dotenv()
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     mode = ap.add_mutually_exclusive_group()
-    mode.add_argument("--follow", action="store_true",
-                      help="look up DOIs/handles and follow redirects (network)")
-    mode.add_argument("--no-redirects", action="store_true",
-                      help="look up DOIs/handles via the APIs only; don't contact publishers")
+    mode.add_argument(
+        "--follow",
+        action="store_true",
+        help="look up DOIs/handles and follow redirects (network)",
+    )
+    mode.add_argument(
+        "--no-redirects",
+        action="store_true",
+        help="look up DOIs/handles via the APIs only; don't contact publishers",
+    )
     ap.add_argument("--urls", help="file of URLs, one per line, instead of the DB")
     args = ap.parse_args()
 
     rows = load_from_file(args.urls) if args.urls else load_from_db()
     buckets = Counter()
     for url, n_links, n_records in rows:
-        buckets[static_bucket(
-            url, n_records, args.follow or args.no_redirects, redirects=not args.no_redirects
-        )] += n_links
+        buckets[
+            static_bucket(
+                url,
+                n_records,
+                args.follow or args.no_redirects,
+                redirects=not args.no_redirects,
+            )
+        ] += n_links
 
     total = sum(buckets.values())
     print("| resolver | links | % |\n|---|---:|---:|")

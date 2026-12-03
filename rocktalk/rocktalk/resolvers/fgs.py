@@ -75,9 +75,13 @@ GIS_LAYERS = {
     ),
 }
 
-_SERIES_RE = re.compile(r"^\s*(?P<name>[A-Za-z][A-Za-z\- ]*?)\s+(?P<num>\d+)(?:\s*/\s*(?P<sheet>\d+))?\s*$")
+_SERIES_RE = re.compile(
+    r"^\s*(?P<name>[A-Za-z][A-Za-z\- ]*?)\s+(?P<num>\d+)(?:\s*/\s*(?P<sheet>\d+))?\s*$"
+)
 # "Geologic map of the State of Florida ... [See report at Open-File Report 80.]"
-_COMPANION_RE = re.compile(r"\bsee report at (?P<name>[A-Za-z][A-Za-z\- ]*?)\s+(?P<num>\d+)\b", re.IGNORECASE)
+_COMPANION_RE = re.compile(
+    r"\bsee report at (?P<name>[A-Za-z][A-Za-z\- ]*?)\s+(?P<num>\d+)\b", re.IGNORECASE
+)
 
 
 class FgsPageUnavailable(Exception):
@@ -157,7 +161,11 @@ def parse_listing(html, base_url):
         if not path.startswith(base_path) or path == base_path:
             continue
         is_dir = href.endswith("/")
-        out.append(ListingEntry(name=text or path.rstrip("/").rsplit("/", 1)[-1], url=url, is_dir=is_dir))
+        out.append(
+            ListingEntry(
+                name=text or path.rstrip("/").rsplit("/", 1)[-1], url=url, is_dir=is_dir
+            )
+        )
     return out
 
 
@@ -215,9 +223,12 @@ class FgsCatalog:
                 if not name_re.match(entry.name):
                     continue
                 if entry.is_dir:
-                    sub = urlparse(entry.url).path[len(urlparse(self.base_url).path):]
-                    urls.extend(e.url for e in self.listing(sub)
-                                if not e.is_dir and name_re.match(e.name) and _keep(e.name))
+                    sub = urlparse(entry.url).path[len(urlparse(self.base_url).path) :]
+                    urls.extend(
+                        e.url
+                        for e in self.listing(sub)
+                        if not e.is_dir and name_re.match(e.name) and _keep(e.name)
+                    )
                 elif _keep(entry.name):
                     urls.append(entry.url)
         return list(dict.fromkeys(urls))

@@ -28,7 +28,10 @@ from pathlib import Path
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
-if __package__ in (None, ""):   # run as rocktalk/links/add_curated_links.py: put rocktalk/ on the path
+if __package__ in (
+    None,
+    "",
+):  # run as rocktalk/links/add_curated_links.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from rocktalk.pipelines import _upsert_link, _upsert_page
@@ -77,15 +80,24 @@ def main():
                 {"u": SEED_URL.format(ngmdb_id=row["ngmdb_id"])},
             ).scalar()
             if seed_id is None:
-                log.warning("%s: no seed page for ngmdb_id %d; crawl it first",
-                            row["source"], row["ngmdb_id"])
+                log.warning(
+                    "%s: no seed page for ngmdb_id %d; crawl it first",
+                    row["source"],
+                    row["ngmdb_id"],
+                )
                 missing += 1
                 continue
             dest_id = _upsert_page(
-                conn, url=row["url"], title=None, crawl_run_id=None, is_seed=False,
+                conn,
+                url=row["url"],
+                title=None,
+                crawl_run_id=None,
+                is_seed=False,
             )
             _upsert_link(
-                conn, source_page_id=seed_id, destination_page_id=dest_id,
+                conn,
+                source_page_id=seed_id,
+                destination_page_id=dest_id,
                 anchor_text=row["anchor_text"],
             )
             added += 1

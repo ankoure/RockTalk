@@ -77,17 +77,30 @@ def parse_shared_page(html: str, host: str, token: str) -> BoxFile:
     item_type = shared.get("itemType")
     item_id = shared.get("itemID")
     if item_type != "file" or not item_id:
-        raise BoxItemUnavailable(f"box shared link {token} is a {item_type or 'unknown item'}, not a file")
+        raise BoxItemUnavailable(
+            f"box shared link {token} is a {item_type or 'unknown item'}, not a file"
+        )
 
     items = (data.get(f"/app-api/enduserapp/item/f_{item_id}") or {}).get("items") or []
-    item = next((i for i in items if str(i.get("id")) == str(item_id)), items[0] if items else {})
+    item = next(
+        (i for i in items if str(i.get("id")) == str(item_id)),
+        items[0] if items else {},
+    )
     if item.get("canDownload") is False:
         raise BoxItemUnavailable(f"box shared link {token}: download disabled by owner")
 
     name = item.get("name") or ""
     ext = (item.get("extension") or "").lower() or None
-    query = urlencode({"rm": "box_download_shared_file", "shared_name": token, "file_id": f"f_{item_id}"})
-    return BoxFile(download_url=f"https://{host}/index.php?{query}", name=name, extension=ext)
+    query = urlencode(
+        {
+            "rm": "box_download_shared_file",
+            "shared_name": token,
+            "file_id": f"f_{item_id}",
+        }
+    )
+    return BoxFile(
+        download_url=f"https://{host}/index.php?{query}", name=name, extension=ext
+    )
 
 
 def resolve_shared_link(url: str, session=None) -> BoxFile:
@@ -103,7 +116,9 @@ def resolve_shared_link(url: str, session=None) -> BoxFile:
     final = urlparse(getattr(r, "url", None) or url)
     if final.path.rstrip("/").endswith("/login"):
         # Link restricted to the owner's enterprise (e.g. LSU accounts).
-        raise BoxItemUnavailable(f"box shared link {token} requires a Box login (not public)")
+        raise BoxItemUnavailable(
+            f"box shared link {token} requires a Box login (not public)"
+        )
     host = final.netloc
     return parse_shared_page(r.text, host, token)
 
@@ -118,4 +133,6 @@ class BoxSharedLinkResolver(Resolver):
 
     def resolve(self, url: str):
         f = resolve_shared_link(url)
-        yield FileCandidate(url=f.download_url, file_type=f.extension, resolver=self.name)
+        yield FileCandidate(
+            url=f.download_url, file_type=f.extension, resolver=self.name
+        )

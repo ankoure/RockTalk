@@ -41,13 +41,23 @@ from nlp import labelstudio as LS
 from nlp import rules as R
 from nlp.ls_export import Labels, Region, parse_result
 
-CHECKS = ("age_unparsed", "thickness_no_number", "no_dominant_lithology", "environment_missing",
-          "environment_outside_vocabulary", "genesis_disagrees", "geomaterial_disagrees")
+CHECKS = (
+    "age_unparsed",
+    "thickness_no_number",
+    "no_dominant_lithology",
+    "environment_missing",
+    "environment_outside_vocabulary",
+    "genesis_disagrees",
+    "geomaterial_disagrees",
+)
 SKIP_FLAGS = {"not a unit description", "OCR garbage"}
 MAX_VIEW_FILTERS = 500
-_NUMBER = re.compile(r"\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve"
-                     r"|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred"
-                     r"|thousand|dozen)\b", re.I)
+_NUMBER = re.compile(
+    r"\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve"
+    r"|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred"
+    r"|thousand|dozen)\b",
+    re.I,
+)
 
 
 def family(env: str) -> str:
@@ -56,15 +66,21 @@ def family(env: str) -> str:
 
 # Genesis values word things the descriptions don't: "volcanic", "human derived",
 # "catastrophic gravity slide". Searched besides the environment patterns.
-_GENESIS_EXTRA = (("volcanic", r"volcanic|lavas?|pyroclastic|tuffs?|ash|ignimbrites?"),
-                  ("spring", r"springs?"), ("tidal", r"mudflats?|tidal"),
-                  ("anthropogenic", r"human|artificial|fill"),
-                  ("mass wasting", r"slides?|gravity|slump\w*"))
+_GENESIS_EXTRA = (
+    ("volcanic", r"volcanic|lavas?|pyroclastic|tuffs?|ash|ignimbrites?"),
+    ("spring", r"springs?"),
+    ("tidal", r"mudflats?|tidal"),
+    ("anthropogenic", r"human|artificial|fill"),
+    ("mass wasting", r"slides?|gravity|slump\w*"),
+)
 
 
 @lru_cache(maxsize=1)
 def _genesis_res() -> list[tuple[str, re.Pattern]]:
-    return [(env, re.compile(rf"\b(?:{pat})\b", re.I)) for env, pat in (*R.ENVIRONMENTS, *_GENESIS_EXTRA)]
+    return [
+        (env, re.compile(rf"\b(?:{pat})\b", re.I))
+        for env, pat in (*R.ENVIRONMENTS, *_GENESIS_EXTRA)
+    ]
 
 
 def genesis_environments(genesis: str | None) -> set[str]:
@@ -106,8 +122,13 @@ def check_task(task: dict, labels: Labels) -> list[Finding]:
         if not _NUMBER.search(r.text):
             add("thickness_no_number", r.text)
     skipped = bool(SKIP_FLAGS & set(labels.flags))
-    if not skipped and not any("dominant" in r.choices.get("role", ()) for r in labels.by_label("LITHOLOGY")):
-        add("no_dominant_lithology", f"{len(labels.by_label('LITHOLOGY'))} LITHOLOGY spans")
+    if not skipped and not any(
+        "dominant" in r.choices.get("role", ()) for r in labels.by_label("LITHOLOGY")
+    ):
+        add(
+            "no_dominant_lithology",
+            f"{len(labels.by_label('LITHOLOGY'))} LITHOLOGY spans",
+        )
     vocab = {env for env, _ in R.ENVIRONMENTS}
     labelled_envs: set[str] = set()
     for r in labels.by_label("DEPOSITION"):
@@ -119,15 +140,25 @@ def check_task(task: dict, labels: Labels) -> list[Finding]:
                 add("environment_outside_vocabulary", f"{e} ({r.text})")
         labelled_envs.update(envs)
     expected = genesis_environments(d.get("source_genesis"))
-    if not skipped and expected and not ({family(e) for e in expected} & {family(e) for e in labelled_envs}):
-        add("genesis_disagrees", f"Genesis {d['source_genesis']!r} vs "
-                                 f"{', '.join(sorted(labelled_envs)) or 'no DEPOSITION environment'}")
+    if (
+        not skipped
+        and expected
+        and not ({family(e) for e in expected} & {family(e) for e in labelled_envs})
+    ):
+        add(
+            "genesis_disagrees",
+            f"Genesis {d['source_genesis']!r} vs "
+            f"{', '.join(sorted(labelled_envs)) or 'no DEPOSITION environment'}",
+        )
     source_geo = d.get("source_geomaterial")
     if source_geo and not skipped:
         src_path = LS.geomaterial_tree().get(source_geo)
         if src_path and not _geo_related(src_path, labels.geomaterial):
-            add("geomaterial_disagrees", f"source {source_geo!r} vs "
-                                         f"{labels.geomaterial[-1] if labels.geomaterial else 'none'!r}")
+            add(
+                "geomaterial_disagrees",
+                f"source {source_geo!r} vs "
+                f"{labels.geomaterial[-1] if labels.geomaterial else 'none'!r}",
+            )
     return out
 
 
@@ -143,8 +174,10 @@ def summary(findings: list[Finding], n_tasks: int) -> dict[str, dict]:
     tasks = defaultdict(set)
     for f in findings:
         tasks[f.check].add(f.text_id if f.task_id is None else f.task_id)
-    return {c: {"tasks": len(tasks[c]), "rate": len(tasks[c]) / n_tasks if n_tasks else 0.0}
-            for c in CHECKS}
+    return {
+        c: {"tasks": len(tasks[c]), "rate": len(tasks[c]) / n_tasks if n_tasks else 0.0}
+        for c in CHECKS
+    }
 
 
 def _id_filters(ids: list[int]) -> list[dict]:
@@ -156,17 +189,34 @@ def _id_filters(ids: list[int]) -> list[dict]:
             run.append(i)
             continue
         if len(run) > 2:
-            items.append({"filter": "filter:tasks:id", "operator": "in", "type": "Number",
-                          "value": {"min": run[0], "max": run[-1]}})
+            items.append(
+                {
+                    "filter": "filter:tasks:id",
+                    "operator": "in",
+                    "type": "Number",
+                    "value": {"min": run[0], "max": run[-1]},
+                }
+            )
         else:
-            items += [{"filter": "filter:tasks:id", "operator": "equal", "type": "Number", "value": x}
-                      for x in run]
+            items += [
+                {
+                    "filter": "filter:tasks:id",
+                    "operator": "equal",
+                    "type": "Number",
+                    "value": x,
+                }
+                for x in run
+            ]
         run = [i]
     return items
 
 
-def view_payloads(findings: list[Finding], project_id: int, prefix: str = "check",
-                  max_filters: int = MAX_VIEW_FILTERS) -> list[dict]:
+def view_payloads(
+    findings: list[Finding],
+    project_id: int,
+    prefix: str = "check",
+    max_filters: int = MAX_VIEW_FILTERS,
+) -> list[dict]:
     """Data Manager views (POST /api/dm/views) for each check that found
     something: one view, or several parts when it needs more than
     ``max_filters`` filters."""
@@ -177,11 +227,20 @@ def view_payloads(findings: list[Finding], project_id: int, prefix: str = "check
     out = []
     for check in CHECKS:
         items = _id_filters(list(ids.get(check, ())))
-        parts = [items[i:i + max_filters] for i in range(0, len(items), max_filters)]
+        parts = [items[i : i + max_filters] for i in range(0, len(items), max_filters)]
         for n, part in enumerate(parts, start=1):
-            title = f"{prefix}: {check}" + (f" ({n}/{len(parts)})" if len(parts) > 1 else "")
-            out.append({"project": project_id, "data": {
-                "title": title, "filters": {"conjunction": "or", "items": part}}})
+            title = f"{prefix}: {check}" + (
+                f" ({n}/{len(parts)})" if len(parts) > 1 else ""
+            )
+            out.append(
+                {
+                    "project": project_id,
+                    "data": {
+                        "title": title,
+                        "filters": {"conjunction": "or", "items": part},
+                    },
+                }
+            )
     return out
 
 
@@ -189,27 +248,33 @@ def view_payloads(findings: list[Finding], project_id: int, prefix: str = "check
 # Acceptance of suggestions
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class Acceptance:
-    accepted: Counter = field(default_factory=Counter)   # by label
+    accepted: Counter = field(default_factory=Counter)  # by label
     edited: Counter = field(default_factory=Counter)
     deleted: Counter = field(default_factory=Counter)
     added: Counter = field(default_factory=Counter)
-    geomaterial: Counter = field(default_factory=Counter)  # accepted / changed / added / removed
+    geomaterial: Counter = field(
+        default_factory=Counter
+    )  # accepted / changed / added / removed
     tasks: int = 0
     unchanged_tasks: int = 0
 
     def rate(self, label: str | None = None) -> float | None:
         """Share of suggested spans accepted unchanged."""
+
         def total(c: Counter) -> int:
             return c[label] if label else sum(c.values())
+
         n = total(self.accepted) + total(self.edited) + total(self.deleted)
         return total(self.accepted) / n if n else None
 
 
 def _same(a: Region, b: Region) -> bool:
-    return (a.label, a.start, a.end) == (b.label, b.start, b.end) and \
-        {k: set(v) for k, v in a.choices.items() if v} == {k: set(v) for k, v in b.choices.items() if v}
+    return (a.label, a.start, a.end) == (b.label, b.start, b.end) and {
+        k: set(v) for k, v in a.choices.items() if v
+    } == {k: set(v) for k, v in b.choices.items() if v}
 
 
 def compare(suggested: Labels, final: Labels, acc: Acceptance) -> None:
@@ -217,14 +282,26 @@ def compare(suggested: Labels, final: Labels, acc: Acceptance) -> None:
     used: set[int] = set()
     unchanged = True
     for s in suggested.regions:
-        j = next((j for j, f in enumerate(final.regions) if j not in used and _same(s, f)), None)
+        j = next(
+            (j for j, f in enumerate(final.regions) if j not in used and _same(s, f)),
+            None,
+        )
         if j is not None:
             used.add(j)
             acc.accepted[s.label] += 1
             continue
         unchanged = False
-        j = next((j for j, f in enumerate(final.regions) if j not in used and f.label == s.label
-                  and f.start < s.end and s.start < f.end), None)
+        j = next(
+            (
+                j
+                for j, f in enumerate(final.regions)
+                if j not in used
+                and f.label == s.label
+                and f.start < s.end
+                and s.start < f.end
+            ),
+            None,
+        )
         if j is not None:
             used.add(j)
             acc.edited[s.label] += 1
@@ -236,15 +313,24 @@ def compare(suggested: Labels, final: Labels, acc: Acceptance) -> None:
             acc.added[f.label] += 1
     sg, fg = suggested.geomaterial, final.geomaterial
     if sg or fg:
-        outcome = ("accepted" if sg == fg else "changed" if sg and fg
-                   else "added" if fg else "removed")
+        outcome = (
+            "accepted"
+            if sg == fg
+            else "changed"
+            if sg and fg
+            else "added"
+            if fg
+            else "removed"
+        )
         acc.geomaterial[outcome] += 1
         unchanged &= outcome == "accepted"
     acc.tasks += 1
     acc.unchanged_tasks += unchanged
 
 
-def acceptance(pairs: list[tuple[dict, dict]], shown: dict[int, dict]) -> dict[str, Acceptance]:
+def acceptance(
+    pairs: list[tuple[dict, dict]], shown: dict[int, dict]
+) -> dict[str, Acceptance]:
     """Acceptance per pre-annotator (``model_version``), over (task, final
     annotation) pairs. ``shown`` maps the position in ``pairs`` to the
     prediction shown with that task; blind tasks are left out."""
@@ -254,5 +340,9 @@ def acceptance(pairs: list[tuple[dict, dict]], shown: dict[int, dict]) -> dict[s
         if not pred:
             continue
         acc = out.setdefault(pred.get("model_version") or "unknown", Acceptance())
-        compare(parse_result(pred.get("result") or []), parse_result(ann.get("result") or []), acc)
+        compare(
+            parse_result(pred.get("result") or []),
+            parse_result(ann.get("result") or []),
+            acc,
+        )
     return out

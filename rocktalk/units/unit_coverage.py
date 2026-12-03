@@ -31,7 +31,10 @@ import sys
 import tempfile
 from pathlib import Path
 
-if __package__ in (None, ""):   # run as rocktalk/units/unit_coverage.py: put rocktalk/ on the path
+if __package__ in (
+    None,
+    "",
+):  # run as rocktalk/units/unit_coverage.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import s3_cache
@@ -41,24 +44,37 @@ from api.queries import COVERAGE_SQL  # shared with GET /coverage
 
 log = logging.getLogger("unit_coverage")
 
-COLUMNS = ("dataset_id", "title", "codes_in_features", "codes_matched",
-           "codes_with_description", "match_rate", "description_rate",
-           "features", "features_matched", "codes_matched_fallback", "unmatched_codes",
-           "codes_described_via_group", "description_rate_with_groups")
-
+COLUMNS = (
+    "dataset_id",
+    "title",
+    "codes_in_features",
+    "codes_matched",
+    "codes_with_description",
+    "match_rate",
+    "description_rate",
+    "features",
+    "features_matched",
+    "codes_matched_fallback",
+    "unmatched_codes",
+    "codes_described_via_group",
+    "description_rate_with_groups",
+)
 
 
 # ---------------------------------------------------------------------------
 # Python implementation of feature_unit_match / unit_join_coverage
 # ---------------------------------------------------------------------------
 
+
 def _has_description(u: dict) -> bool:
-    return bool((u.get("description") or "").strip()) and \
-        not (u.get("paragraph_style") or "").lower().startswith("heading")
+    return bool((u.get("description") or "").strip()) and not (
+        u.get("paragraph_style") or ""
+    ).lower().startswith("heading")
 
 
-def _candidates(norm: str, components, best: dict[str, dict],
-                by_fold: dict[str, list[dict]]):
+def _candidates(
+    norm: str, components, best: dict[str, dict], by_fold: dict[str, list[dict]]
+):
     """(method, unit) for every map unit one feature code matches, in method
     order: exact, fold, component, component_fold, a composite's parts in
     label order. Fold matches count only when exactly one unit has that
@@ -77,8 +93,9 @@ def _candidates(norm: str, components, best: dict[str, dict],
             yield "component_fold", hits[0]
 
 
-def match_code(norm: str, components, best: dict[str, dict],
-               by_fold: dict[str, list[dict]]) -> tuple[str, dict] | tuple[None, None]:
+def match_code(
+    norm: str, components, best: dict[str, dict], by_fold: dict[str, list[dict]]
+) -> tuple[str, dict] | tuple[None, None]:
     """Best map unit for one feature code: the first described match, else
     the first match (migration 021). So a composite label whose own row only
     names it ('Qlgb/Qafo') takes a described part ('Qlgb')."""
@@ -122,8 +139,9 @@ def compute_coverage(feature_codes: list[dict], units: list[dict]) -> dict:
         "description_rate": round(len(with_desc) / n, 4) if n else None,
         "features": sum(r["n_features"] for r in per_norm.values()),
         "features_matched": sum(per_norm[k]["n_features"] for k in matched),
-        "codes_matched_fallback": sum(1 for r in per_norm.values()
-                                      if r["method"] not in (None, "exact")),
+        "codes_matched_fallback": sum(
+            1 for r in per_norm.values() if r["method"] not in (None, "exact")
+        ),
         "unmatched_codes": sorted(k for k, r in per_norm.items() if not r["method"]),
     }
 
@@ -151,18 +169,29 @@ def renormalize_map_units(conn, dataset_id) -> dict:
     their code.
     """
     from sqlalchemy import text
-    rows = conn.execute(text("""
+
+    rows = (
+        conn.execute(
+            text("""
         SELECT id, unit_code_raw, unit_code_norm, unit_code_fold, description_source,
                (source_locator->>'row') AS src_row
           FROM map_unit
          WHERE dataset_id = :did AND unit_code_raw IS NOT NULL
-    """), {"did": dataset_id}).mappings().all()
+    """),
+            {"did": dataset_id},
+        )
+        .mappings()
+        .all()
+    )
 
     def order(r):
         u = parse_unit_code(r["unit_code_raw"])
         row = r["src_row"]
-        return (u.queried if u else True, int(row) if row and row.isdigit() else 1 << 30,
-                str(r["id"]))
+        return (
+            u.queried if u else True,
+            int(row) if row and row.isdigit() else 1 << 30,
+            str(r["id"]),
+        )
 
     rows = [r for r in rows if r["description_source"] not in RESOLVED_SOURCES]
     keep: dict[tuple, dict] = {}
@@ -173,29 +202,44 @@ def renormalize_map_units(conn, dataset_id) -> dict:
         if key in keep:
             drop.append(r["id"])
             continue
-        keep[key] = {"id": r["id"], "norm": norm, "fold": fold_unit_code(norm),
-                     "changed": (norm, fold_unit_code(norm)) != (r["unit_code_norm"], r["unit_code_fold"])}
+        keep[key] = {
+            "id": r["id"],
+            "norm": norm,
+            "fold": fold_unit_code(norm),
+            "changed": (norm, fold_unit_code(norm))
+            != (r["unit_code_norm"], r["unit_code_fold"]),
+        }
     changed = [k for k in keep.values() if k["changed"]]
     if drop:
         conn.execute(text("DELETE FROM map_unit WHERE id = ANY(:ids)"), {"ids": drop})
     if changed:
         # Clear first: unique (dataset, norm, source) is checked per row.
-        conn.execute(text("UPDATE map_unit SET unit_code_norm = NULL WHERE id = ANY(:ids)"),
-                     {"ids": [k["id"] for k in changed]})
+        conn.execute(
+            text("UPDATE map_unit SET unit_code_norm = NULL WHERE id = ANY(:ids)"),
+            {"ids": [k["id"] for k in changed]},
+        )
         for k in changed:
-            conn.execute(text("""
+            conn.execute(
+                text("""
                 UPDATE map_unit SET unit_code_norm = :norm, unit_code_fold = :fold,
                                     updated_at = NOW()
                  WHERE id = :id
-            """), k)
+            """),
+                k,
+            )
     return {"renormalized": len(changed), "deleted_duplicates": len(drop)}
 
 
-def refresh_feature_codes(conn, s3, bucket, dataset_id, s3_key, unit_column, workdir: Path) -> int:
+def refresh_feature_codes(
+    conn, s3, bucket, dataset_id, s3_key, unit_column, workdir: Path
+) -> int:
     """Rewrite feature_unit_codes for one dataset from its parquet."""
     import pandas as pd
     from ingest.ingest_features import _write_feature_unit_codes, feature_unit_codes
-    local = s3_cache.download_file(s3, bucket, s3_key, workdir / f"{dataset_id}.parquet")
+
+    local = s3_cache.download_file(
+        s3, bucket, s3_key, workdir / f"{dataset_id}.parquet"
+    )
     try:
         attrs = pd.read_parquet(local, columns=["attrs"])["attrs"]
     finally:
@@ -208,19 +252,29 @@ def refresh_feature_codes(conn, s3, bucket, dataset_id, s3_key, unit_column, wor
 def refresh(engine, dataset_ids: list[str] | None = None) -> None:
     import boto3
     from sqlalchemy import text
+
     bucket = os.getenv("BUCKET_NAME")
     if not bucket:
         raise SystemExit("BUCKET_NAME env var is required for --refresh")
     profile = os.getenv("AWS_PROFILE")
-    s3 = (boto3.Session(profile_name=profile) if profile else boto3.Session()).client("s3")
+    s3 = (boto3.Session(profile_name=profile) if profile else boto3.Session()).client(
+        "s3"
+    )
 
     where = "AND id::text = ANY(:ids)" if dataset_ids else ""
     with engine.connect() as conn:
-        rows = conn.execute(text(f"""
+        rows = (
+            conn.execute(
+                text(f"""
             SELECT id, s3_feature_key, nullif(unit_column, '') AS unit_column
               FROM dataset
              WHERE status = 'ingested' {where}
-        """), {"ids": dataset_ids or []}).mappings().all()
+        """),
+                {"ids": dataset_ids or []},
+            )
+            .mappings()
+            .all()
+        )
     log.info("refreshing %d datasets", len(rows))
     with tempfile.TemporaryDirectory(prefix="unit_cov_") as tmp:
         for r in rows:
@@ -229,8 +283,14 @@ def refresh(engine, dataset_ids: list[str] | None = None) -> None:
                     stats = renormalize_map_units(conn, r["id"])
                     if r["unit_column"] and r["s3_feature_key"]:
                         stats["feature_codes"] = refresh_feature_codes(
-                            conn, s3, bucket, r["id"], r["s3_feature_key"],
-                            r["unit_column"], Path(tmp))
+                            conn,
+                            s3,
+                            bucket,
+                            r["id"],
+                            r["s3_feature_key"],
+                            r["unit_column"],
+                            Path(tmp),
+                        )
                 log.info("dataset=%s %s", r["id"], stats)
             except Exception as e:
                 log.warning("dataset=%s refresh failed: %s", r["id"], e)
@@ -240,11 +300,17 @@ def refresh(engine, dataset_ids: list[str] | None = None) -> None:
 # Report
 # ---------------------------------------------------------------------------
 
+
 def fetch_coverage(conn, dataset_ids: list[str] | None = None) -> list[dict]:
     from sqlalchemy import text
+
     where = "WHERE c.dataset_id::text = ANY(:ids)" if dataset_ids else ""
-    return [dict(r) for r in conn.execute(text(COVERAGE_SQL.format(where=where)),
-                                          {"ids": dataset_ids or []}).mappings()]
+    return [
+        dict(r)
+        for r in conn.execute(
+            text(COVERAGE_SQL.format(where=where)), {"ids": dataset_ids or []}
+        ).mappings()
+    ]
 
 
 def _pct(v) -> str:
@@ -254,8 +320,10 @@ def _pct(v) -> str:
 def format_table(rows: list[dict], unmatched: bool = False) -> str:
     # "+borrowed": codes described only by a neighboring sheet's same unit
     # (#224), and the description rate counting them. Native rates exclude them.
-    head = (f"{'dataset_id':36}  {'codes':>5}  {'matched':>13}  {'described':>13}  "
-            f"{'+borrowed':>13}  {'features':>9}  title")
+    head = (
+        f"{'dataset_id':36}  {'codes':>5}  {'matched':>13}  {'described':>13}  "
+        f"{'+borrowed':>13}  {'features':>9}  title"
+    )
     lines = [head, "-" * len(head)]
     for r in rows:
         lines.append(
@@ -264,7 +332,8 @@ def format_table(rows: list[dict], unmatched: bool = False) -> str:
             f"{r['codes_with_description']:>4} {_pct(r['description_rate']):>8}  "
             f"{r.get('codes_described_via_group') or 0:>4} "
             f"{_pct(r.get('description_rate_with_groups')):>8}  "
-            f"{r['features']:>9}  {(r.get('title') or '')[:60]}")
+            f"{r['features']:>9}  {(r.get('title') or '')[:60]}"
+        )
         if unmatched and r["unmatched_codes"]:
             lines.append(f"{'':38}unmatched: {', '.join(r['unmatched_codes'])}")
     n = len(rows)
@@ -276,15 +345,25 @@ def format_table(rows: list[dict], unmatched: bool = False) -> str:
 def main(argv=None):
     from dotenv import load_dotenv
     from sqlalchemy import create_engine
+
     load_dotenv()
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s")
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s"
+    )
 
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--dataset", action="append", metavar="UUID", help="limit to these datasets")
+    ap.add_argument(
+        "--dataset", action="append", metavar="UUID", help="limit to these datasets"
+    )
     ap.add_argument("--format", choices=("table", "csv", "json"), default="table")
-    ap.add_argument("--unmatched", action="store_true", help="list unmatched codes (table)")
-    ap.add_argument("--refresh", action="store_true",
-                    help="backfill feature_unit_codes and renormalise map_unit first")
+    ap.add_argument(
+        "--unmatched", action="store_true", help="list unmatched codes (table)"
+    )
+    ap.add_argument(
+        "--refresh",
+        action="store_true",
+        help="backfill feature_unit_codes and renormalise map_unit first",
+    )
     args = ap.parse_args(argv)
 
     connection = os.getenv("CONNECTION_STRING")

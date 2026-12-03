@@ -56,16 +56,16 @@ from dataclasses import dataclass
 # Oligocene @, Eocene #, Paleocene $) have no standard ASCII prefix and are
 # left as-is: they still compare equal when both sides were typed in the font.
 GEOAGE_FONT_MAP: dict[str, str] = {
-    "^": "TR",   # Triassic
-    "*": "IP",   # Pennsylvanian
-    "_": "C",    # Cambrian
-    "=": "pC",   # Precambrian
-    "/": "Pg",   # Paleogene
-    "{": "Cz",   # Cenozoic
-    "}": "Mz",   # Mesozoic
-    "|": "Pz",   # Paleozoic
-    ":": "Ph",   # Phanerozoic
-    "<": "Pt",   # Proterozoic
+    "^": "TR",  # Triassic
+    "*": "IP",  # Pennsylvanian
+    "_": "C",  # Cambrian
+    "=": "pC",  # Precambrian
+    "/": "Pg",  # Paleogene
+    "{": "Cz",  # Cenozoic
+    "}": "Mz",  # Mesozoic
+    "|": "Pz",  # Paleozoic
+    ":": "Ph",  # Phanerozoic
+    "<": "Pt",  # Proterozoic
 }
 
 # Period glyphs mapped at the start of a code (or of a composite's part) by
@@ -88,8 +88,8 @@ AGES_FONT_MAP: dict[str, str] = {**GEOAGE_FONT_MAP, "\\": "C"}
 # and Modesto Formations" on Chillicothe-SG), and '|' the near-surface
 # Mississippian/Pennsylvanian bedrock on Columbia-SG.
 STRATAGEM_AGE_FONT_MAP: dict[str, str] = {
-    "&": "IP",   # Pennsylvanian
-    "|": "Pz",   # Paleozoic
+    "&": "IP",  # Pennsylvanian
+    "|": "Pz",  # Paleozoic
 }
 STRATAGEM_FONT_RE = re.compile(r"stratagem", re.I)
 
@@ -100,9 +100,9 @@ STRATAGEM_FONT_RE = re.compile(r"stratagem", re.I)
 # Formation).
 GEOLOGIC_AGE_FONT_RE = re.compile(r"geologicage", re.I)
 GEOLOGIC_AGE_FONT_MAP: dict[str, str] = {
-    "@": "C",    # Cambrian
-    "R": "IP",   # Pennsylvanian
-    "T": "TR",   # Triassic
+    "@": "C",  # Cambrian
+    "R": "IP",  # Pennsylvanian
+    "T": "TR",  # Triassic
 }
 
 
@@ -127,9 +127,9 @@ def font_glyph_map(font: str) -> dict[str, str] | None:
 # against the GIS code. The stored norm is not family-aware: the leading-
 # glyph default above still makes '^s' 'TRs', on features and map_unit alike.
 MBMG_ARCINFO_GLYPHS: dict[str, str] = {
-    "^": "C",    # Cambrian
-    "&": "IP",   # Pennsylvanian
-    "@": "TR",   # Triassic
+    "^": "C",  # Cambrian
+    "&": "IP",  # Pennsylvanian
+    "@": "TR",  # Triassic
 }
 
 
@@ -140,27 +140,27 @@ def expand_glyphs(code: str, glyphs: dict[str, str]) -> str:
 
 # Unicode age letters and prime-like marks seen in ordinary fonts.
 _CHAR_MAP: dict[str, str] = {
-    "Ꞓ": "C",    # Ꞓ  C with bar (Cambrian; pꞒ = Precambrian)
-    "ꞓ": "c",    # ꞓ
+    "Ꞓ": "C",  # Ꞓ  C with bar (Cambrian; pꞒ = Precambrian)
+    "ꞓ": "c",  # ꞓ
     # Look-alikes typed for the Cambrian symbol in Word-made reports. Montana
     # BMG uses the Cyrillic Ukrainian Ie ('Єh' Hasmark Formation, 'pЄgg' on
     # OF 450, 480, 524, 537, 543, 579, 587) and, on OF 483 Philipsburg, the
     # euro sign ('€s', '€sm'), where the GIS has '^h' (ArcInfo) or '_s' (GeoAge).
-    "Є": "C",    # U+0404 CYRILLIC CAPITAL LETTER UKRAINIAN IE
-    "€": "C",    # U+20AC EURO SIGN
-    "Ʀ": "TR",   # Ʀ  (Triassic)
+    "Є": "C",  # U+0404 CYRILLIC CAPITAL LETTER UKRAINIAN IE
+    "€": "C",  # U+20AC EURO SIGN
+    "Ʀ": "TR",  # Ʀ  (Triassic)
     # KGS DASC historical county geology shapefiles store the Pennsylvanian
     # symbol as byte 0x99 ("\x99dl" = IPdl); read as cp1252 it is "™".
     "\x99": "IP",
     "™": "IP",
-    "′": "'",    # ′ prime
-    "’": "'",    # ’
-    "‘": "'",    # ‘
-    "ʹ": "'",    # ʹ modifier prime
-    "ʼ": "'",    # ʼ modifier apostrophe
-    "´": "'",    # ´ acute
+    "′": "'",  # ′ prime
+    "’": "'",  # ’
+    "‘": "'",  # ‘
+    "ʹ": "'",  # ʹ modifier prime
+    "ʼ": "'",  # ʼ modifier apostrophe
+    "´": "'",  # ´ acute
     "`": "'",
-    "″": "''",   # ″ double prime
+    "″": "''",  # ″ double prime
     " ": " ",
 }
 _CHAR_TABLE = str.maketrans(_CHAR_MAP)
@@ -171,7 +171,7 @@ _NULLS = {"", "<null>", "null", "none", "nan", "-", "?"}
 _BRACKETS = {"(": ")", "[": "]", "{": "}", "<": ">"}
 # HTML subscript / superscript markup typed into attribute values.
 _MARKUP_RE = re.compile(r"</?\s*su[bp]\s*>", re.I)
-_DQUOTES = "\"“”"
+_DQUOTES = '"“”'
 # Composite separators: '/', '+', '&', ','. A dash ('Qa-Qc', 'Qa – Qc')
 # only splits when every part looks like a code of its own (letter first,
 # 2+ chars), so 'Tv-a' and 'Qal-1' stay whole.
@@ -182,7 +182,8 @@ _CODEISH = re.compile(r"[A-Za-z]\S+")
 # over CZl). Both sides must look like codes (capital first), so prose such
 # as 'water bodies' or 'deposits on terraces' stays whole.
 _OVERLAY_RE = re.compile(
-    r"^(?:(?P<top>[A-Z][A-Za-z0-9']*)\s+on|(?P<water>(?i:water)))\s+(?P<base>[A-Z][A-Za-z0-9']*)$")
+    r"^(?:(?P<top>[A-Z][A-Za-z0-9']*)\s+on|(?P<water>(?i:water)))\s+(?P<base>[A-Z][A-Za-z0-9']*)$"
+)
 
 
 @dataclass(frozen=True)
@@ -263,15 +264,22 @@ def parse_unit_code(raw, *, font_map: dict[str, str] | None = None) -> UnitCode 
     parts = []
     for p in (_strip_enclosing(x) for x in _SPLIT_RE.split(s)):
         sub = [q for q in _DASH_RE.split(p) if q]
-        parts.extend(sub if len(sub) > 1 and all(_CODEISH.fullmatch(q) for q in sub) else [p])
+        parts.extend(
+            sub if len(sub) > 1 and all(_CODEISH.fullmatch(q) for q in sub) else [p]
+        )
     parts = [p for p in parts if p]
     if len(parts) == 1:
         m = _OVERLAY_RE.match(parts[0])
         if m:
             parts = [m["top"] or m["water"], m["base"]]
     components = tuple(dict.fromkeys(parts)) if len(parts) > 1 else ()
-    return UnitCode(raw=raw_s, norm=s, fold=fold_unit_code(s),
-                    queried=queried, components=components)
+    return UnitCode(
+        raw=raw_s,
+        norm=s,
+        fold=fold_unit_code(s),
+        queried=queried,
+        components=components,
+    )
 
 
 def normalize_unit_code(raw, *, font_map: dict[str, str] | None = None) -> str | None:
@@ -283,4 +291,8 @@ def normalize_unit_code(raw, *, font_map: dict[str, str] | None = None) -> str |
 if __name__ == "__main__":
     geoage = "--geoage" in sys.argv
     for a in (a for a in sys.argv[1:] if a != "--geoage"):
-        print(repr(a), "->", parse_unit_code(a, font_map=GEOAGE_FONT_MAP if geoage else None))
+        print(
+            repr(a),
+            "->",
+            parse_unit_code(a, font_map=GEOAGE_FONT_MAP if geoage else None),
+        )

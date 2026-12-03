@@ -52,7 +52,9 @@ def row_group_rows(gdf: gpd.GeoDataFrame) -> int:
         return MIN_ROW_GROUP_ROWS
     size = int(gdf.geometry.to_wkb().map(len).sum())
     if "attrs" in gdf:
-        size += int(gdf["attrs"].map(lambda a: len(a) if isinstance(a, str) else 0).sum())
+        size += int(
+            gdf["attrs"].map(lambda a: len(a) if isinstance(a, str) else 0).sum()
+        )
     rows = round(n * ROW_GROUP_BYTES / max(size, 1))
     return max(MIN_ROW_GROUP_ROWS, min(MAX_ROW_GROUP_ROWS, rows))
 
@@ -60,8 +62,13 @@ def row_group_rows(gdf: gpd.GeoDataFrame) -> int:
 def write_feature_parquet(gdf: gpd.GeoDataFrame, path: str | Path) -> None:
     """Write a feature frame Hilbert-sorted, with a bbox covering column."""
     gdf = hilbert_sorted(gdf)
-    gdf.to_parquet(path, index=False, compression="zstd",
-                   write_covering_bbox=True, row_group_size=row_group_rows(gdf))
+    gdf.to_parquet(
+        path,
+        index=False,
+        compression="zstd",
+        write_covering_bbox=True,
+        row_group_size=row_group_rows(gdf),
+    )
 
 
 def covering(metadata: pq.FileMetaData) -> dict | None:

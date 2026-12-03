@@ -66,9 +66,14 @@ def test_gems_download_button_becomes_a_link():
     # not an <a>. It used to be dropped, along with the "learn more" link
     # beside it.
     assert parse(117524)["external_links"] == [
-        {"label": "Publication", "url": "https://www.dnr.sc.gov/geology/publications.html"},
-        {"label": "GIS data",
-         "url": "https://ngmdb.usgs.gov/ngm-bin/gems_download.pl?id=2864&pid=117524"},
+        {
+            "label": "Publication",
+            "url": "https://www.dnr.sc.gov/geology/publications.html",
+        },
+        {
+            "label": "GIS data",
+            "url": "https://ngmdb.usgs.gov/ngm-bin/gems_download.pl?id=2864&pid=117524",
+        },
     ]
 
 

@@ -35,10 +35,10 @@ from units.unit_codes import fold_unit_code, normalize_unit_code
 _NULLS = {"", "<null>", "null", "none", "nan", "-"}
 
 
-
 # "Name: text", "Name; text", "Name. Text", "NAME - TEXT": a label followed
 # by at least two words of description.
 _NAME_THEN_TEXT = re.compile(r"(?:[:;]|\.\s|\s-\s)\s*\S+\s+\S+")
+
 
 def _clean(v):
     if v is None:
@@ -58,6 +58,7 @@ def _csv_header_row(path: Path, encoding: str, key_column: str | None) -> int:
     if not key_column:
         return 0
     import csv
+
     with open(path, encoding=encoding, newline="") as fh:
         for i, row in enumerate(csv.reader(fh)):
             if i >= 100:
@@ -76,12 +77,22 @@ def read_table(layer: Layer, key_column: str | None = None) -> pd.DataFrame:
         for enc in ("utf-8-sig", "cp1252"):
             try:
                 skip = _csv_header_row(layer.path, enc, key_column)
-                return pd.read_csv(layer.path, dtype=str, keep_default_na=False,
-                                   encoding=enc, skiprows=skip)
+                return pd.read_csv(
+                    layer.path,
+                    dtype=str,
+                    keep_default_na=False,
+                    encoding=enc,
+                    skiprows=skip,
+                )
             except UnicodeDecodeError:
                 continue
-        return pd.read_csv(layer.path, dtype=str, keep_default_na=False,
-                           encoding="utf-8", encoding_errors="replace")
+        return pd.read_csv(
+            layer.path,
+            dtype=str,
+            keep_default_na=False,
+            encoding="utf-8",
+            encoding_errors="replace",
+        )
     df = pyogrio.read_dataframe(layer.path, layer=layer.layer, read_geometry=False)
     return pd.DataFrame(df)
 
@@ -100,8 +111,12 @@ def _resolve(cols: dict[str, str], src: str) -> list[str]:
     return []
 
 
-def map_rows(df: pd.DataFrame, family: Family, columns: dict | None = None,
-             scope: str | None = None) -> list[dict]:
+def map_rows(
+    df: pd.DataFrame,
+    family: Family,
+    columns: dict | None = None,
+    scope: str | None = None,
+) -> list[dict]:
     """Map a source table onto canonical map_unit columns via the crosswalk.
 
     ``columns`` defaults to the family's unit-table crosswalk. With
@@ -116,7 +131,11 @@ def map_rows(df: pd.DataFrame, family: Family, columns: dict | None = None,
             f"columns: {list(df.columns)}"
         )
     resolved = {
-        canon: [c for s in (src if isinstance(src, tuple) else (src,)) for c in _resolve(cols, s)]
+        canon: [
+            c
+            for s in (src if isinstance(src, tuple) else (src,))
+            for c in _resolve(cols, s)
+        ]
         for canon, src in columns.items()
     }
     scope_col = cols.get(scope.lower()) if scope else None
@@ -127,7 +146,9 @@ def map_rows(df: pd.DataFrame, family: Family, columns: dict | None = None,
         for canon, srcs in resolved.items():
             # Repeats add nothing: MBMG's MapUnitAgeMin = MapUnitAgeMax for
             # most units ('Late Cretaceous; Late Cretaceous').
-            vals = list(dict.fromkeys(v for v in (_clean(rec.get(c)) for c in srcs) if v))
+            vals = list(
+                dict.fromkeys(v for v in (_clean(rec.get(c)) for c in srcs) if v)
+            )
             out[canon] = "; ".join(vals) if vals else None
         if all(out[c] is None for c in CANONICAL_COLUMNS):
             continue  # fully blank row
@@ -170,8 +191,9 @@ def _pick(values: list[str], longest: bool) -> str | None:
     return max(counts, key=lambda v: (counts[v], len(v)))
 
 
-def units_from_attributes(df: pd.DataFrame, family: Family, layer_name: str,
-                          container: str | None = None) -> list[dict]:
+def units_from_attributes(
+    df: pd.DataFrame, family: Family, layer_name: str, container: str | None = None
+) -> list[dict]:
     """One map_unit dict per distinct unit code on a polygon layer.
 
     Polygons with no unit code are ignored. Where polygons of one unit
@@ -193,8 +215,10 @@ def units_from_attributes(df: pd.DataFrame, family: Family, layer_name: str,
     if not isinstance(family.unit_column, str) and family.unit_columns:
         unit_column = family.unit_column_in(df.columns)
         if unit_column is None:
-            raise ValueError(f"{family.name} layer has none of the unit columns "
-                             f"{family.unit_columns}; columns: {list(df.columns)}")
+            raise ValueError(
+                f"{family.name} layer has none of the unit columns "
+                f"{family.unit_columns}; columns: {list(df.columns)}"
+            )
         columns["unit_code"] = unit_column
     per_poly = map_rows(df, family, columns)
     if family.label_max_len:
@@ -211,8 +235,11 @@ def units_from_attributes(df: pd.DataFrame, family: Family, layer_name: str,
     unit_src = columns["unit_code"]
     out = []
     for code, polys in by_code.items():
-        row = {c: _pick([p[c] for p in polys if p.get(c)], longest=(c == "description"))
-               for c in CANONICAL_COLUMNS if c != "unit_code"}
+        row = {
+            c: _pick([p[c] for p in polys if p.get(c)], longest=(c == "description"))
+            for c in CANONICAL_COLUMNS
+            if c != "unit_code"
+        }
         row["unit_code_raw"] = _pick([p["unit_code_raw"] for p in polys], longest=False)
         row["unit_code_norm"] = code
         row["description_source"] = "attribute"

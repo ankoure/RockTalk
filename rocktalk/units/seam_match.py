@@ -101,11 +101,20 @@ from pathlib import Path
 import numpy as np
 import shapely
 
-if __package__ in (None, ""):   # run as rocktalk/units/seam_match.py: put rocktalk/ on the path
+if __package__ in (
+    None,
+    "",
+):  # run as rocktalk/units/seam_match.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from api.catalog import scale_denominator
-from api.features import code_sql, intersects_sql, missing_covering, sql_literal, unit_keys
+from api.features import (
+    code_sql,
+    intersects_sql,
+    missing_covering,
+    sql_literal,
+    unit_keys,
+)
 from units.unit_codes import fold_unit_code, normalize_unit_code
 
 log = logging.getLogger("seam_match")
@@ -114,40 +123,45 @@ METHOD_VERSION = 1
 REVIEW_DIR = Path(__file__).resolve().parents[2] / "review"
 
 # Neighbouring sheets, as #219 counts them.
-TOUCH_GAP_DEG = 0.01        # bboxes at most this far apart
-OVERLAP_DEG = 0.05          # overlapping by more than this on both axes: 'overlaps'
+TOUCH_GAP_DEG = 0.01  # bboxes at most this far apart
+OVERLAP_DEG = 0.05  # overlapping by more than this on both axes: 'overlaps'
 
-DEFAULT_SCALE = 100_000     # a pair that states no scale (build_tiles.DEFAULT_SCALE)
-TOLERANCE_MM = 1.0          # map millimetres at the coarser scale
+DEFAULT_SCALE = 100_000  # a pair that states no scale (build_tiles.DEFAULT_SCALE)
+TOLERANCE_MM = 1.0  # map millimetres at the coarser scale
 MIN_TOLERANCE_M = 10.0
 MAX_TOLERANCE_M = 250.0
-BAND_TOLERANCES = 3         # how far the band reaches past where the bboxes meet
-PIECES_PER_TOLERANCE = 4    # seam pieces per tolerance of edge
-INTERNAL_M = 0.5            # a piece this close to another polygon of its own sheet is a contact
-MAX_OFFSET_M = 200.0        # sheets whose outlines run this far apart, steadily, still meet
-MIN_SHARED_TOLERANCES = 0.5  # (code_a, code_b) rows shorter than this are junction noise, dropped
+BAND_TOLERANCES = 3  # how far the band reaches past where the bboxes meet
+PIECES_PER_TOLERANCE = 4  # seam pieces per tolerance of edge
+INTERNAL_M = 0.5  # a piece this close to another polygon of its own sheet is a contact
+MAX_OFFSET_M = 200.0  # sheets whose outlines run this far apart, steadily, still meet
+MIN_SHARED_TOLERANCES = (
+    0.5  # (code_a, code_b) rows shorter than this are junction noise, dropped
+)
 # A seam shorter than this on either side isn't one: sheets that meet only at
 # a corner still measure up to a tolerance of each one's edge running away
 # from the other. Such a pair keeps its seam lengths but gets no matches.
 MIN_SEAM_TOLERANCES = 10
-EDGE_EPS_DEG = 1e-9         # a piece on the band's cut
+EDGE_EPS_DEG = 1e-9  # a piece on the band's cut
 
 POLYGON_TYPES = ("POLYGON", "MULTIPOLYGON")
 M_PER_DEG = 111_320.0
 
 # classify(): what counts as a unit reaching the seam, and as continuing.
-REACH_TOLERANCES = 2.0      # a unit's seam edge must be at least this long, on each side
-BREAKS_REACH_TOLERANCES = 10.0  # ... and this long for 'breaks': a formation shifted a few
-                                # hundred metres between two quads is a mismatch, not a new unit
-CONTINUES_SHARE = 0.5       # ... and face the same code along this much of it (either side)
-BREAKS_SHARE = 0.2          # ... facing it along less than this on both sides: 'breaks' (AZGS Qy2, DGM-114/130: 2% and 13%)
-REVIEW_SHARE = 0.5          # review: different codes facing along this much of both edges
+REACH_TOLERANCES = 2.0  # a unit's seam edge must be at least this long, on each side
+BREAKS_REACH_TOLERANCES = (
+    10.0  # ... and this long for 'breaks': a formation shifted a few
+)
+# hundred metres between two quads is a mismatch, not a new unit
+CONTINUES_SHARE = 0.5  # ... and face the same code along this much of it (either side)
+BREAKS_SHARE = 0.2  # ... facing it along less than this on both sides: 'breaks' (AZGS Qy2, DGM-114/130: 2% and 13%)
+REVIEW_SHARE = 0.5  # review: different codes facing along this much of both edges
 
 
 Box = tuple[float, float, float, float]
 
 
 # ------------------------------------------------------------------ the pairs
+
 
 @dataclass(frozen=True)
 class Sheet:
@@ -184,7 +198,7 @@ def touching_pairs(sheets: list[Sheet]) -> list[tuple[Sheet, Sheet]]:
     for group in by_publisher.values():
         group.sort(key=lambda s: s.id)
         for i, a in enumerate(group):
-            for b in group[i + 1:]:
+            for b in group[i + 1 :]:
                 if relation(a.bbox, b.bbox) == "touches":
                     out.append((a, b))
     return out
@@ -224,18 +238,24 @@ def meets(seam_length_a_m: float, seam_length_b_m: float, tol_m: float) -> bool:
 
 # ------------------------------------------------------------- the geometry
 
+
 def local_metres(rect: Box):
     """A function (N, 2) lon/lat -> (N, 2) metres, in a transverse Mercator
     centred on ``rect``."""
     from pyproj import Transformer
+
     lon0, lat0 = (rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2
     t = Transformer.from_crs(
-        "EPSG:4326", f"+proj=tmerc +lat_0={lat0!r} +lon_0={lon0!r} +k=1 +x_0=0 +y_0=0 "
-                     "+ellps=WGS84 +units=m +no_defs", always_xy=True)
+        "EPSG:4326",
+        f"+proj=tmerc +lat_0={lat0!r} +lon_0={lon0!r} +k=1 +x_0=0 +y_0=0 "
+        "+ellps=WGS84 +units=m +no_defs",
+        always_xy=True,
+    )
 
     def project(coords: np.ndarray) -> np.ndarray:
         x, y = t.transform(coords[:, 0], coords[:, 1])
         return np.column_stack([x, y])
+
     return project
 
 
@@ -244,8 +264,10 @@ def _polygonal(geoms: np.ndarray) -> np.ndarray:
     points in a collection); empty where there are none."""
     out = geoms.copy()
     types = shapely.get_type_id(out)
-    for i in np.flatnonzero(~np.isin(types, (3, 6))):   # not Polygon / MultiPolygon
-        parts = [p for p in shapely.get_parts(out[i]) if shapely.get_type_id(p) in (3, 6)]
+    for i in np.flatnonzero(~np.isin(types, (3, 6))):  # not Polygon / MultiPolygon
+        parts = [
+            p for p in shapely.get_parts(out[i]) if shapely.get_type_id(p) in (3, 6)
+        ]
         out[i] = shapely.union_all(parts) if parts else shapely.Polygon()
     return out
 
@@ -254,15 +276,16 @@ def _polygonal(geoms: np.ndarray) -> np.ndarray:
 class Side:
     """One sheet's polygons in the band, and its boundary cut into pieces."""
 
-    codes: list[str | None]     # per polygon
-    polys_m: np.ndarray         # clipped polygons, in metres
-    piece_poly: np.ndarray      # per piece: the polygon it bounds
-    mid: np.ndarray             # per piece: its midpoint, (n, 2) metres
-    length: np.ndarray          # per piece: metres
+    codes: list[str | None]  # per polygon
+    polys_m: np.ndarray  # clipped polygons, in metres
+    piece_poly: np.ndarray  # per piece: the polygon it bounds
+    mid: np.ndarray  # per piece: its midpoint, (n, 2) metres
+    length: np.ndarray  # per piece: metres
 
 
-def prepare(codes: list[str | None], polys: np.ndarray, rect: Box, step_m: float,
-            project) -> Side:
+def prepare(
+    codes: list[str | None], polys: np.ndarray, rect: Box, step_m: float, project
+) -> Side:
     """Clip ``polys`` (lon/lat) to ``rect`` and cut their boundaries into
     pieces of at most ``step_m``, leaving out the cut along ``rect``."""
     clipped = _polygonal(shapely.clip_by_rect(np.asarray(polys, dtype=object), *rect))
@@ -284,12 +307,22 @@ def prepare(codes: list[str | None], polys: np.ndarray, rect: Box, step_m: float
 
     def on(v, c):
         return np.abs(v - c) <= EDGE_EPS_DEG
-    cut = ((on(p0[:, 0], x0) & on(p1[:, 0], x0)) | (on(p0[:, 0], x1) & on(p1[:, 0], x1))
-           | (on(p0[:, 1], y0) & on(p1[:, 1], y0)) | (on(p0[:, 1], y1) & on(p1[:, 1], y1)))
+
+    cut = (
+        (on(p0[:, 0], x0) & on(p1[:, 0], x0))
+        | (on(p0[:, 0], x1) & on(p1[:, 0], x1))
+        | (on(p0[:, 1], y0) & on(p1[:, 1], y0))
+        | (on(p0[:, 1], y1) & on(p1[:, 1], y1))
+    )
     p0, p1, piece_poly = p0[~cut], p1[~cut], piece_poly[~cut]
     q0, q1 = project(p0), project(p1)
-    return Side(codes=codes, polys_m=shapely.transform(clipped, project), piece_poly=piece_poly,
-                mid=(q0 + q1) / 2, length=np.hypot(*(q1 - q0).T))
+    return Side(
+        codes=codes,
+        polys_m=shapely.transform(clipped, project),
+        piece_poly=piece_poly,
+        mid=(q0 + q1) / 2,
+        length=np.hypot(*(q1 - q0).T),
+    )
 
 
 def outline_pieces(side: Side) -> np.ndarray:
@@ -303,21 +336,26 @@ def outline_pieces(side: Side) -> np.ndarray:
     # answers fast even with 60,000 vertices (82 s -> 1.4 s on AZGS's
     # Florence SE / North Butte pair).
     poly, piece = shapely.STRtree(shapely.points(side.mid)).query(
-        side.polys_m, predicate="dwithin", distance=INTERNAL_M)
+        side.polys_m, predicate="dwithin", distance=INTERNAL_M
+    )
     internal = np.zeros(n, bool)
     internal[piece[poly != side.piece_poly[piece]]] = True
     return np.flatnonzero(~internal)
 
 
-def facing(own: Side, outline: np.ndarray, other: Side,
-           max_m: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def facing(
+    own: Side, outline: np.ndarray, other: Side, max_m: float
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Of ``own``'s ``outline`` pieces, those within ``max_m`` of one of
     ``other``'s polygons: the pieces, the polygon each faces, the distance."""
     if not len(outline) or not len(other.polys_m):
         return np.empty(0, int), np.empty(0, int), np.empty(0)
     (found, near), dist = shapely.STRtree(other.polys_m).query_nearest(
-        shapely.points(own.mid[outline]), max_distance=max_m, return_distance=True,
-        all_matches=False)
+        shapely.points(own.mid[outline]),
+        max_distance=max_m,
+        return_distance=True,
+        all_matches=False,
+    )
     return outline[found], near, dist
 
 
@@ -335,7 +373,7 @@ class SeamMatch:
 @dataclass
 class SeamResult:
     tolerance_m: float
-    offset_m: float | None = None   # median gap between the two outlines along the seam
+    offset_m: float | None = None  # median gap between the two outlines along the seam
     seam_length_a_m: float = 0.0
     seam_length_b_m: float = 0.0
     polygons_a: int = 0
@@ -347,8 +385,9 @@ def _faced(own: Side, other: Side, pieces: np.ndarray, near: np.ndarray):
     """{(own code, other code): length} and {own code: seam edge length}."""
     faced: dict[tuple, float] = defaultdict(float)
     edge: dict = defaultdict(float)
-    for poly, o, length in zip(own.piece_poly[pieces].tolist(), near.tolist(),
-                               own.length[pieces].tolist()):
+    for poly, o, length in zip(
+        own.piece_poly[pieces].tolist(), near.tolist(), own.length[pieces].tolist()
+    ):
         c = own.codes[poly]
         faced[(c, other.codes[o])] += length
         edge[c] += length
@@ -360,8 +399,15 @@ def _offset(dist_a: np.ndarray, dist_b: np.ndarray) -> float | None:
     return round(float(np.median(d)), 1) if len(d) else None
 
 
-def match_sheets(codes_a: list[str | None], polys_a, codes_b: list[str | None], polys_b,
-                 rect: Box, tol_m: float, max_offset_m: float = 0.0) -> SeamResult:
+def match_sheets(
+    codes_a: list[str | None],
+    polys_a,
+    codes_b: list[str | None],
+    polys_b,
+    rect: Box,
+    tol_m: float,
+    max_offset_m: float = 0.0,
+) -> SeamResult:
     """Seam matches between two sheets' polygons (lon/lat) in ``rect``.
 
     Sheets whose outlines don't meet within ``tol_m`` but run parallel at a
@@ -373,11 +419,16 @@ def match_sheets(codes_a: list[str | None], polys_a, codes_b: list[str | None], 
     a = prepare(codes_a, polys_a, rect, step, project)
     b = prepare(codes_b, polys_b, rect, step, project)
     out_a, out_b = outline_pieces(a), outline_pieces(b)
-    res = SeamResult(tolerance_m=tol_m, polygons_a=len(a.codes), polygons_b=len(b.codes))
+    res = SeamResult(
+        tolerance_m=tol_m, polygons_a=len(a.codes), polygons_b=len(b.codes)
+    )
     pa, nb, da = facing(a, out_a, b, tol_m)
     pb, na, db = facing(b, out_b, a, tol_m)
     res.offset_m = _offset(da, db)
-    if not meets(float(a.length[pa].sum()), float(b.length[pb].sum()), tol_m) and max_offset_m > 0:
+    if (
+        not meets(float(a.length[pa].sum()), float(b.length[pb].sum()), tol_m)
+        and max_offset_m > 0
+    ):
         # How far apart the outlines run, where they come within the limit.
         _, _, wa = facing(a, out_a, b, tol_m + max_offset_m)
         _, _, wb = facing(b, out_b, a, tol_m + max_offset_m)
@@ -396,47 +447,63 @@ def match_sheets(codes_a: list[str | None], polys_a, codes_b: list[str | None], 
     faced_a, edge_a = _faced(a, b, pa, nb)
     faced_b_rev, edge_b = _faced(b, a, pb, na)
     faced_b = {(ca, cb): v for (cb, ca), v in faced_b_rev.items()}
-    for ca, cb in sorted(set(faced_a) | set(faced_b), key=lambda k: (str(k[0]), str(k[1]))):
+    for ca, cb in sorted(
+        set(faced_a) | set(faced_b), key=lambda k: (str(k[0]), str(k[1]))
+    ):
         if ca is None or cb is None:
             continue
         la, lb = faced_a.get((ca, cb), 0.0), faced_b.get((ca, cb), 0.0)
         shared = (la + lb) / 2
         if shared < MIN_SHARED_TOLERANCES * tol_m:
             continue
-        res.matches.append(SeamMatch(
-            code_a=ca, code_b=cb, shared_length_m=round(shared, 1),
-            share_a=round(min(1.0, la / edge_a[ca]), 4) if edge_a.get(ca) else 0.0,
-            share_b=round(min(1.0, lb / edge_b[cb]), 4) if edge_b.get(cb) else 0.0,
-            edge_a_m=round(edge_a.get(ca, 0.0), 1), edge_b_m=round(edge_b.get(cb, 0.0), 1)))
+        res.matches.append(
+            SeamMatch(
+                code_a=ca,
+                code_b=cb,
+                shared_length_m=round(shared, 1),
+                share_a=round(min(1.0, la / edge_a[ca]), 4) if edge_a.get(ca) else 0.0,
+                share_b=round(min(1.0, lb / edge_b[cb]), 4) if edge_b.get(cb) else 0.0,
+                edge_a_m=round(edge_a.get(ca, 0.0), 1),
+                edge_b_m=round(edge_b.get(cb, 0.0), 1),
+            )
+        )
     return res
 
 
 # ------------------------------------------------------------- the parquets
 
-def read_polygons(con, path: str, keys: list[str], rect: Box,
-                  raw_to_norm: dict[str, str]) -> tuple[list[str | None], np.ndarray]:
+
+def read_polygons(
+    con, path: str, keys: list[str], rect: Box, raw_to_norm: dict[str, str]
+) -> tuple[list[str | None], np.ndarray]:
     """One sheet's polygons that intersect ``rect``, with their
     ``unit_code_norm``: ``feature_unit_codes``' for the raw code, else the
     normaliser's."""
     import duckdb
+
     code = code_sql(keys)
     types = ", ".join(sql_literal(t) for t in POLYGON_TYPES)
     rows = None
     for has_covering in (True, False):
         where, params = intersects_sql(rect, has_covering)
         try:
-            rows = con.execute(f"""
+            rows = con.execute(
+                f"""
                 SELECT {code} AS code, ST_AsWKB(geom) AS wkb
                   FROM read_parquet(?)
                  WHERE geom IS NOT NULL AND {where}
-                   AND ST_GeometryType(geom)::VARCHAR IN ({types})""", [path, *params]).fetchall()
+                   AND ST_GeometryType(geom)::VARCHAR IN ({types})""",
+                [path, *params],
+            ).fetchall()
             break
         except duckdb.Error as e:
             if not (has_covering and missing_covering(e)):
                 raise
     codes, wkbs = [], []
     for raw, wkb in rows:
-        codes.append(None if raw is None else raw_to_norm.get(raw) or normalize_unit_code(raw))
+        codes.append(
+            None if raw is None else raw_to_norm.get(raw) or normalize_unit_code(raw)
+        )
         wkbs.append(bytes(wkb))
     geoms = shapely.from_wkb(wkbs) if wkbs else np.empty(0, dtype=object)
     return codes, shapely.force_2d(geoms)
@@ -461,8 +528,12 @@ class Reader:
     """Reads sheets' polygons for many pairs: DuckDB connections per thread,
     each parquet's unit keys found once."""
 
-    def __init__(self, paths: dict[str, Path], codes: dict[str, dict[str, str]],
-                 memory_limit: str = "1GB"):
+    def __init__(
+        self,
+        paths: dict[str, Path],
+        codes: dict[str, dict[str, str]],
+        memory_limit: str = "1GB",
+    ):
         self.paths, self.codes, self.memory_limit = paths, codes, memory_limit
         self._local = threading.local()
         self._keys: dict[str, list[str]] = {}
@@ -471,7 +542,10 @@ class Reader:
         con = getattr(self._local, "con", None)
         if con is None:
             import duckdb
-            con = duckdb.connect(config={"memory_limit": self.memory_limit, "threads": 1})
+
+            con = duckdb.connect(
+                config={"memory_limit": self.memory_limit, "threads": 1}
+            )
             con.execute("LOAD spatial")
             self._local.con = con
         return con
@@ -480,7 +554,9 @@ class Reader:
         path = str(self.paths[s.id])
         if s.id not in self._keys:
             self._keys[s.id] = unit_keys(self.con(), path, s.unit_column)
-        return read_polygons(self.con(), path, self._keys[s.id], rect, self.codes.get(s.id, {}))
+        return read_polygons(
+            self.con(), path, self._keys[s.id], rect, self.codes.get(s.id, {})
+        )
 
 
 def process_pair(a: Sheet, b: Sheet, reader: Reader) -> PairResult:
@@ -491,7 +567,9 @@ def process_pair(a: Sheet, b: Sheet, reader: Reader) -> PairResult:
         rect = band(a.bbox, b.bbox, BAND_TOLERANCES * tol + MAX_OFFSET_M)
         codes_a, polys_a = reader.polygons(a, rect)
         codes_b, polys_b = reader.polygons(b, rect)
-        out.result = match_sheets(codes_a, polys_a, codes_b, polys_b, rect, tol, MAX_OFFSET_M)
+        out.result = match_sheets(
+            codes_a, polys_a, codes_b, polys_b, rect, tol, MAX_OFFSET_M
+        )
     except Exception as e:
         out.error = f"{type(e).__name__}: {e}"
     out.seconds = time.monotonic() - t0
@@ -500,9 +578,11 @@ def process_pair(a: Sheet, b: Sheet, reader: Reader) -> PairResult:
 
 # ---------------------------------------------------------------- database
 
+
 def _engine():
     from dotenv import load_dotenv
     from sqlalchemy import create_engine
+
     load_dotenv()
     conn = os.getenv("CONNECTION_STRING")
     if not conn:
@@ -522,40 +602,64 @@ SELECT id::text AS id, publisher, title, s3_feature_key, unit_column, map_scale,
 
 def load_sheets(conn, publisher: str | None = None) -> list[Sheet]:
     from sqlalchemy import text
+
     where, params = "", {}
     if publisher:
         where, params = "AND publisher ILIKE :publisher", {"publisher": publisher}
-    return [Sheet(id=r["id"], publisher=r["publisher"], title=r["title"],
-                  s3_key=r["s3_feature_key"], unit_column=r["unit_column"],
-                  scale=scale_denominator(r["map_scale"], r["title"]),
-                  bbox=(r["bbox_minx"], r["bbox_miny"], r["bbox_maxx"], r["bbox_maxy"]),
-                  ingested_at=r["ingested_at"])
-            for r in conn.execute(text(SHEETS_SQL.format(where=where)), params).mappings()]
+    return [
+        Sheet(
+            id=r["id"],
+            publisher=r["publisher"],
+            title=r["title"],
+            s3_key=r["s3_feature_key"],
+            unit_column=r["unit_column"],
+            scale=scale_denominator(r["map_scale"], r["title"]),
+            bbox=(r["bbox_minx"], r["bbox_miny"], r["bbox_maxx"], r["bbox_maxy"]),
+            ingested_at=r["ingested_at"],
+        )
+        for r in conn.execute(text(SHEETS_SQL.format(where=where)), params).mappings()
+    ]
 
 
 def load_feature_codes(conn, dataset_ids: list[str]) -> dict[str, dict[str, str]]:
     """{dataset_id: {unit_code_raw: unit_code_norm}} from feature_unit_codes."""
     from sqlalchemy import text
+
     out: dict[str, dict[str, str]] = defaultdict(dict)
     for i in range(0, len(dataset_ids), 500):
-        for r in conn.execute(text("""
+        for r in conn.execute(
+            text("""
             SELECT dataset_id::text AS d, unit_code_raw, unit_code_norm FROM feature_unit_codes
-             WHERE dataset_id = ANY(CAST(:ids AS uuid[]))"""), {"ids": dataset_ids[i:i + 500]}):
+             WHERE dataset_id = ANY(CAST(:ids AS uuid[]))"""),
+            {"ids": dataset_ids[i : i + 500]},
+        ):
             out[r.d][r.unit_code_raw] = r.unit_code_norm
     return out
 
 
 def tables_exist(conn) -> bool:
     from sqlalchemy import text
-    return conn.execute(text("SELECT to_regclass('seam_match') IS NOT NULL "
-                             "AND to_regclass('seam_pair') IS NOT NULL")).scalar()
+
+    return conn.execute(
+        text(
+            "SELECT to_regclass('seam_match') IS NOT NULL "
+            "AND to_regclass('seam_pair') IS NOT NULL"
+        )
+    ).scalar()
 
 
 def computed_pairs(conn) -> dict[tuple[str, str], tuple[datetime, int]]:
     from sqlalchemy import text
-    return {(r.a, r.b): (r.computed_at, r.method_version) for r in conn.execute(text(
-        "SELECT dataset_a::text AS a, dataset_b::text AS b, computed_at, method_version "
-        "FROM seam_pair"))}
+
+    return {
+        (r.a, r.b): (r.computed_at, r.method_version)
+        for r in conn.execute(
+            text(
+                "SELECT dataset_a::text AS a, dataset_b::text AS b, computed_at, method_version "
+                "FROM seam_pair"
+            )
+        )
+    }
 
 
 def is_stale(a: Sheet, b: Sheet, computed: tuple[datetime, int] | None) -> bool:
@@ -573,60 +677,124 @@ def write_pairs(conn, results: list[PairResult]) -> None:
     """Replace these pairs' rows in seam_pair / seam_match. ``computed_at``
     is UTC, like ``dataset.ingested_at``, which ``is_stale`` compares it to."""
     from sqlalchemy import text
+
     for r in results:
         res = r.result
         key = {"a": r.a.id, "b": r.b.id}
-        conn.execute(text("DELETE FROM seam_pair WHERE dataset_a = :a AND dataset_b = :b"), key)
-        conn.execute(text("""
+        conn.execute(
+            text("DELETE FROM seam_pair WHERE dataset_a = :a AND dataset_b = :b"), key
+        )
+        conn.execute(
+            text("""
             INSERT INTO seam_pair (dataset_a, dataset_b, publisher, scale_a, scale_b, tolerance_m,
                                    offset_m, edge_length_m, seam_length_a_m, seam_length_b_m,
                                    method_version, computed_at)
             VALUES (:a, :b, :publisher, :scale_a, :scale_b, :tol, :offset, :edge, :la, :lb, :v,
                     timezone('UTC', now()))"""),
-            {**key, "publisher": r.a.publisher, "scale_a": r.a.scale, "scale_b": r.b.scale,
-             "tol": res.tolerance_m, "offset": res.offset_m, "edge": round(edge_length_m(r.a.bbox, r.b.bbox), 1),
-             "la": round(res.seam_length_a_m, 1), "lb": round(res.seam_length_b_m, 1),
-             "v": METHOD_VERSION})
+            {
+                **key,
+                "publisher": r.a.publisher,
+                "scale_a": r.a.scale,
+                "scale_b": r.b.scale,
+                "tol": res.tolerance_m,
+                "offset": res.offset_m,
+                "edge": round(edge_length_m(r.a.bbox, r.b.bbox), 1),
+                "la": round(res.seam_length_a_m, 1),
+                "lb": round(res.seam_length_b_m, 1),
+                "v": METHOD_VERSION,
+            },
+        )
         if res.matches:
-            conn.execute(text("""
+            conn.execute(
+                text("""
                 INSERT INTO seam_match (dataset_a, code_a, dataset_b, code_b, shared_length_m,
                                         share_a, share_b, edge_a_m, edge_b_m)
                 VALUES (:a, :code_a, :b, :code_b, :shared_length_m, :share_a, :share_b,
-                        :edge_a_m, :edge_b_m)"""), [{**key, **asdict(m)} for m in res.matches])
+                        :edge_a_m, :edge_b_m)"""),
+                [{**key, **asdict(m)} for m in res.matches],
+            )
 
 
 # --------------------------------------------------------------------- csv
 
-PAIR_COLUMNS = ("publisher", "dataset_a", "title_a", "dataset_b", "title_b", "scale_a", "scale_b",
-                "tolerance_m", "offset_m", "edge_length_m", "seam_length_a_m", "seam_length_b_m",
-                "polygons_a", "polygons_b", "matches", "error", "seconds")
-MATCH_COLUMNS = ("publisher", "dataset_a", "title_a", "code_a", "dataset_b", "title_b", "code_b",
-                 "same_code", "shared_length_m", "share_a", "share_b", "edge_a_m", "edge_b_m",
-                 "tolerance_m", "same_scale")
+PAIR_COLUMNS = (
+    "publisher",
+    "dataset_a",
+    "title_a",
+    "dataset_b",
+    "title_b",
+    "scale_a",
+    "scale_b",
+    "tolerance_m",
+    "offset_m",
+    "edge_length_m",
+    "seam_length_a_m",
+    "seam_length_b_m",
+    "polygons_a",
+    "polygons_b",
+    "matches",
+    "error",
+    "seconds",
+)
+MATCH_COLUMNS = (
+    "publisher",
+    "dataset_a",
+    "title_a",
+    "code_a",
+    "dataset_b",
+    "title_b",
+    "code_b",
+    "same_code",
+    "shared_length_m",
+    "share_a",
+    "share_b",
+    "edge_a_m",
+    "edge_b_m",
+    "tolerance_m",
+    "same_scale",
+)
 
 
 def pair_row(r: PairResult) -> dict:
     res = r.result
-    return {"publisher": r.a.publisher, "dataset_a": r.a.id, "title_a": r.a.title,
-            "dataset_b": r.b.id, "title_b": r.b.title, "scale_a": r.a.scale, "scale_b": r.b.scale,
-            "tolerance_m": res.tolerance_m if res else None,
-            "offset_m": res.offset_m if res else None,
-            "edge_length_m": round(edge_length_m(r.a.bbox, r.b.bbox), 1),
-            "seam_length_a_m": round(res.seam_length_a_m, 1) if res else None,
-            "seam_length_b_m": round(res.seam_length_b_m, 1) if res else None,
-            "polygons_a": res.polygons_a if res else None,
-            "polygons_b": res.polygons_b if res else None,
-            "matches": len(res.matches) if res else None, "error": r.error,
-            "seconds": round(r.seconds, 2)}
+    return {
+        "publisher": r.a.publisher,
+        "dataset_a": r.a.id,
+        "title_a": r.a.title,
+        "dataset_b": r.b.id,
+        "title_b": r.b.title,
+        "scale_a": r.a.scale,
+        "scale_b": r.b.scale,
+        "tolerance_m": res.tolerance_m if res else None,
+        "offset_m": res.offset_m if res else None,
+        "edge_length_m": round(edge_length_m(r.a.bbox, r.b.bbox), 1),
+        "seam_length_a_m": round(res.seam_length_a_m, 1) if res else None,
+        "seam_length_b_m": round(res.seam_length_b_m, 1) if res else None,
+        "polygons_a": res.polygons_a if res else None,
+        "polygons_b": res.polygons_b if res else None,
+        "matches": len(res.matches) if res else None,
+        "error": r.error,
+        "seconds": round(r.seconds, 2),
+    }
 
 
 def match_rows(r: PairResult) -> list[dict]:
     if not r.result:
         return []
-    return [{"publisher": r.a.publisher, "dataset_a": r.a.id, "title_a": r.a.title,
-             "dataset_b": r.b.id, "title_b": r.b.title, **asdict(m),
-             "same_code": m.code_a == m.code_b, "tolerance_m": r.result.tolerance_m,
-             "same_scale": r.same_scale} for m in r.result.matches]
+    return [
+        {
+            "publisher": r.a.publisher,
+            "dataset_a": r.a.id,
+            "title_a": r.a.title,
+            "dataset_b": r.b.id,
+            "title_b": r.b.title,
+            **asdict(m),
+            "same_code": m.code_a == m.code_b,
+            "tolerance_m": r.result.tolerance_m,
+            "same_scale": r.same_scale,
+        }
+        for m in r.result.matches
+    ]
 
 
 class CsvOut:
@@ -637,7 +805,9 @@ class CsvOut:
         self.pairs_path = path.with_name(path.stem + "_pairs" + path.suffix)
         self._m = open(path, "w", newline="", encoding="utf-8")
         self._p = open(self.pairs_path, "w", newline="", encoding="utf-8")
-        self.m = csv.DictWriter(self._m, fieldnames=MATCH_COLUMNS, extrasaction="ignore")
+        self.m = csv.DictWriter(
+            self._m, fieldnames=MATCH_COLUMNS, extrasaction="ignore"
+        )
         self.p = csv.DictWriter(self._p, fieldnames=PAIR_COLUMNS)
         self.m.writeheader()
         self.p.writeheader()
@@ -653,11 +823,15 @@ class CsvOut:
 
 # --------------------------------------------------------------------- run
 
-def fetch_parquets(sheets: list[Sheet], jobs: int) -> tuple[dict[str, Path], dict[str, str]]:
+
+def fetch_parquets(
+    sheets: list[Sheet], jobs: int
+) -> tuple[dict[str, Path], dict[str, str]]:
     """Local paths of the sheets' parquets, through the shared S3 cache."""
     import boto3
     from botocore.config import Config as BotoConfig
     import s3_cache
+
     bucket = os.getenv("BUCKET_NAME")
     if not bucket:
         raise SystemExit("BUCKET_NAME env var is required")
@@ -687,13 +861,25 @@ def fetch_parquets(sheets: list[Sheet], jobs: int) -> tuple[dict[str, Path], dic
     return paths, errors
 
 
-def select_pairs(sheets: list[Sheet], dataset_ids: list[str] | None, between: bool,
-                 computed: dict | None, redo: bool) -> list[tuple[Sheet, Sheet]]:
+def select_pairs(
+    sheets: list[Sheet],
+    dataset_ids: list[str] | None,
+    between: bool,
+    computed: dict | None,
+    redo: bool,
+) -> list[tuple[Sheet, Sheet]]:
     pairs = touching_pairs(sheets)
     if dataset_ids:
         ids = set(dataset_ids)
-        pairs = [(a, b) for a, b in pairs
-                 if ((a.id in ids and b.id in ids) if between else (a.id in ids or b.id in ids))]
+        pairs = [
+            (a, b)
+            for a, b in pairs
+            if (
+                (a.id in ids and b.id in ids)
+                if between
+                else (a.id in ids or b.id in ids)
+            )
+        ]
     if not redo and computed is not None:
         pairs = [(a, b) for a, b in pairs if is_stale(a, b, computed.get((a.id, b.id)))]
     return pairs
@@ -701,18 +887,23 @@ def select_pairs(sheets: list[Sheet], dataset_ids: list[str] | None, between: bo
 
 def cmd_run(args) -> dict:
     from sqlalchemy import text  # noqa: F401 - fail early if missing
+
     engine = _engine()
     with engine.connect() as conn:
         have_tables = tables_exist(conn)
         if not args.dry_run and not have_tables:
-            raise SystemExit("seam_pair / seam_match don't exist: apply "
-                             "rocktalk/migrations/028_seam_match.sql, or use --dry-run --csv")
+            raise SystemExit(
+                "seam_pair / seam_match don't exist: apply "
+                "rocktalk/migrations/028_seam_match.sql, or use --dry-run --csv"
+            )
         sheets = load_sheets(conn, args.publisher)
         computed = computed_pairs(conn) if have_tables else None
         pairs = select_pairs(sheets, args.dataset_id, args.between, computed, args.redo)
         if args.limit:
-            pairs = pairs[:args.limit]
-        needed = sorted({s.id: s for p in pairs for s in p}.values(), key=lambda s: s.id)
+            pairs = pairs[: args.limit]
+        needed = sorted(
+            {s.id: s for p in pairs for s in p}.values(), key=lambda s: s.id
+        )
         codes = load_feature_codes(conn, [s.id for s in needed])
     log.info("%d touching pairs to compute, over %d sheets", len(pairs), len(needed))
     if not pairs:
@@ -734,8 +925,11 @@ def cmd_run(args) -> dict:
 
     try:
         with ThreadPoolExecutor(max(1, args.jobs)) as pool:
-            futures = [pool.submit(process_pair, a, b, reader) for a, b in pairs
-                       if a.id in paths and b.id in paths]
+            futures = [
+                pool.submit(process_pair, a, b, reader)
+                for a, b in pairs
+                if a.id in paths and b.id in paths
+            ]
             stats["skipped_no_parquet"] = len(pairs) - len(futures)
             for i, fut in enumerate(as_completed(futures), 1):
                 r = fut.result()
@@ -746,16 +940,22 @@ def cmd_run(args) -> dict:
                     log.warning("%s / %s: %s", r.a.id, r.b.id, r.error)
                 else:
                     stats["pairs"] += 1
-                    stats["pairs_meeting"] += meets(r.result.seam_length_a_m,
-                                                    r.result.seam_length_b_m, r.result.tolerance_m)
+                    stats["pairs_meeting"] += meets(
+                        r.result.seam_length_a_m,
+                        r.result.seam_length_b_m,
+                        r.result.tolerance_m,
+                    )
                     stats["matches"] += len(r.result.matches)
-                    stats["same_code_matches"] += sum(m.code_a == m.code_b
-                                                      for m in r.result.matches)
+                    stats["same_code_matches"] += sum(
+                        m.code_a == m.code_b for m in r.result.matches
+                    )
                     pending.append(r)
                 if len(pending) >= 50:
                     flush()
                 if i % 100 == 0 or i == len(futures):
-                    log.info("%d / %d pairs (%.0f s)", i, len(futures), time.monotonic() - t0)
+                    log.info(
+                        "%d / %d pairs (%.0f s)", i, len(futures), time.monotonic() - t0
+                    )
         flush()
     finally:
         if out:
@@ -772,16 +972,17 @@ def cmd_run(args) -> dict:
 
 # ---------------------------------------------------------------- evidence
 
+
 @dataclass
 class Evidence:
     """What the seam says about one occurrence pair (dataset, code) x
     (other dataset, other code)."""
 
-    kind: str               # see classify()
+    kind: str  # see classify()
     shared_length_m: float = 0.0
-    share: float = 0.0      # of the first occurrence's seam edge, facing the other
+    share: float = 0.0  # of the first occurrence's seam edge, facing the other
     other_share: float = 0.0
-    edge_m: float = 0.0     # the first occurrence's seam edge
+    edge_m: float = 0.0  # the first occurrence's seam edge
     other_edge_m: float = 0.0
 
 
@@ -789,10 +990,12 @@ class SeamIndex:
     """Seam pairs and matches in memory, looked up in either direction."""
 
     def __init__(self):
-        self.pairs: dict[tuple[str, str], dict] = {}    # both orders -> the stored row
-        self.matches: list[dict] = []                   # as stored: dataset_a < dataset_b
+        self.pairs: dict[tuple[str, str], dict] = {}  # both orders -> the stored row
+        self.matches: list[dict] = []  # as stored: dataset_a < dataset_b
         # (dataset, other dataset) -> {(code, other code): row in that direction}
-        self.faced: dict[tuple[str, str], dict[tuple[str, str], dict]] = defaultdict(dict)
+        self.faced: dict[tuple[str, str], dict[tuple[str, str], dict]] = defaultdict(
+            dict
+        )
         # (dataset, other dataset) -> {code: its seam edge}
         self.edges: dict[tuple[str, str], dict[str, float]] = defaultdict(dict)
 
@@ -802,12 +1005,20 @@ class SeamIndex:
     def add_match(self, m: dict) -> None:
         a, b = m["dataset_a"], m["dataset_b"]
         ca, cb = m["code_a"], m["code_b"]
-        fwd = {"shared_length_m": float(m["shared_length_m"]), "share": float(m["share_a"]),
-               "other_share": float(m["share_b"]), "edge_m": float(m["edge_a_m"]),
-               "other_edge_m": float(m["edge_b_m"])}
-        rev = {"shared_length_m": fwd["shared_length_m"], "share": fwd["other_share"],
-               "other_share": fwd["share"], "edge_m": fwd["other_edge_m"],
-               "other_edge_m": fwd["edge_m"]}
+        fwd = {
+            "shared_length_m": float(m["shared_length_m"]),
+            "share": float(m["share_a"]),
+            "other_share": float(m["share_b"]),
+            "edge_m": float(m["edge_a_m"]),
+            "other_edge_m": float(m["edge_b_m"]),
+        }
+        rev = {
+            "shared_length_m": fwd["shared_length_m"],
+            "share": fwd["other_share"],
+            "other_share": fwd["share"],
+            "edge_m": fwd["other_edge_m"],
+            "other_edge_m": fwd["edge_m"],
+        }
         self.matches.append(m)
         self.faced[(a, b)][(ca, cb)] = fwd
         self.faced[(b, a)][(cb, ca)] = rev
@@ -817,23 +1028,29 @@ class SeamIndex:
     @classmethod
     def from_db(cls, conn, publisher: str | None = None) -> "SeamIndex":
         from sqlalchemy import text
+
         idx = cls()
         where = "WHERE p.publisher ILIKE :publisher" if publisher else ""
         params = {"publisher": publisher} if publisher else {}
-        for r in conn.execute(text(f"""
+        for r in conn.execute(
+            text(f"""
                 SELECT p.dataset_a::text AS dataset_a, p.dataset_b::text AS dataset_b, p.publisher,
                        da.title AS title_a, db.title AS title_b, p.scale_a, p.scale_b,
                        p.tolerance_m, p.offset_m, p.edge_length_m, p.seam_length_a_m,
                        p.seam_length_b_m
                   FROM seam_pair p
                   JOIN dataset da ON da.id = p.dataset_a
-                  JOIN dataset db ON db.id = p.dataset_b {where}"""), params).mappings():
+                  JOIN dataset db ON db.id = p.dataset_b {where}"""),
+            params,
+        ).mappings():
             idx.add_pair(r["dataset_a"], r["dataset_b"], dict(r))
-        for r in conn.execute(text(f"""
+        for r in conn.execute(
+            text(f"""
                 SELECT m.dataset_a::text AS dataset_a, m.code_a, m.dataset_b::text AS dataset_b,
                        m.code_b, m.shared_length_m, m.share_a, m.share_b, m.edge_a_m, m.edge_b_m
                   FROM seam_match m JOIN seam_pair p USING (dataset_a, dataset_b) {where}"""),
-                params).mappings():
+            params,
+        ).mappings():
             idx.add_match(dict(r))
         return idx
 
@@ -869,7 +1086,9 @@ class SeamIndex:
         if pair is None:
             return Evidence("not_computed")
         tol = float(pair["tolerance_m"])
-        if not meets(float(pair["seam_length_a_m"]), float(pair["seam_length_b_m"]), tol):
+        if not meets(
+            float(pair["seam_length_a_m"]), float(pair["seam_length_b_m"]), tol
+        ):
             return Evidence("no_seam")
         e1 = self.edges[(d1, d2)].get(c1, 0.0)
         e2 = self.edges[(d2, d1)].get(c2, 0.0)
@@ -877,27 +1096,44 @@ class SeamIndex:
         ev = Evidence("", edge_m=e1, other_edge_m=e2)
         if f:
             ev.shared_length_m, ev.share, ev.other_share = (
-                f["shared_length_m"], f["share"], f["other_share"])
+                f["shared_length_m"],
+                f["share"],
+                f["other_share"],
+            )
         reach = REACH_TOLERANCES * tol
         reached = (e1 >= reach) + (e2 >= reach)
         if reached == 0:
             ev.kind = "off_seam"
         elif reached == 1:
             ev.kind = "one_side"
-        elif max(ev.share, ev.other_share) >= CONTINUES_SHARE and ev.shared_length_m >= reach:
+        elif (
+            max(ev.share, ev.other_share) >= CONTINUES_SHARE
+            and ev.shared_length_m >= reach
+        ):
             ev.kind = "continues"
-        elif (max(ev.share, ev.other_share) < BREAKS_SHARE
-              and min(e1, e2) >= BREAKS_REACH_TOLERANCES * tol):
+        elif (
+            max(ev.share, ev.other_share) < BREAKS_SHARE
+            and min(e1, e2) >= BREAKS_REACH_TOLERANCES * tol
+        ):
             ev.kind = "breaks"
         else:
             ev.kind = "weak"
         return ev
 
 
-EVIDENCE_KINDS = ("continues", "weak", "breaks", "one_side", "off_seam", "no_seam", "not_computed")
+EVIDENCE_KINDS = (
+    "continues",
+    "weak",
+    "breaks",
+    "one_side",
+    "off_seam",
+    "no_seam",
+    "not_computed",
+)
 
 
 # ------------------------------------------------------------------ report
+
 
 def load_index(args, conn) -> SeamIndex:
     """The seam tables, or a dry run's CSVs (``--matches-csv``)."""
@@ -905,11 +1141,15 @@ def load_index(args, conn) -> SeamIndex:
         idx = SeamIndex.from_csv(args.matches_csv)
         if getattr(args, "publisher", None):
             import fnmatch
+
             pattern = args.publisher.replace("%", "*").replace("_", "?").lower()
-            keep = {k for k, r in idx.pairs.items()
-                    if fnmatch.fnmatchcase((r.get("publisher") or "").lower(), pattern)}
+            keep = {
+                k
+                for k, r in idx.pairs.items()
+                if fnmatch.fnmatchcase((r.get("publisher") or "").lower(), pattern)
+            }
             sub = SeamIndex()
-            for (a, b) in keep:
+            for a, b in keep:
                 if a < b:
                     sub.add_pair(a, b, idx.pairs[(a, b)])
             for m in idx.matches:
@@ -918,8 +1158,10 @@ def load_index(args, conn) -> SeamIndex:
             idx = sub
         return idx
     if not tables_exist(conn):
-        raise SystemExit("seam_pair / seam_match don't exist yet (migration 028): "
-                         "pass --matches-csv from a dry run")
+        raise SystemExit(
+            "seam_pair / seam_match don't exist yet (migration 028): "
+            "pass --matches-csv from a dry run"
+        )
     return SeamIndex.from_db(conn, getattr(args, "publisher", None))
 
 
@@ -929,16 +1171,20 @@ def _f(v) -> float:
 
 def is_candidate(m: dict, tol: float, share: float = REVIEW_SHARE) -> bool:
     """A different-code row facing along most of both codes' edges."""
-    return (m["code_a"] != m["code_b"]
-            and min(_f(m["share_a"]), _f(m["share_b"])) >= share
-            and _f(m["shared_length_m"]) >= REACH_TOLERANCES * tol
-            and not ({m["code_a"].lower(), m["code_b"].lower()} & PLACEHOLDER_CODES))
+    return (
+        m["code_a"] != m["code_b"]
+        and min(_f(m["share_a"]), _f(m["share_b"])) >= share
+        and _f(m["shared_length_m"]) >= REACH_TOLERANCES * tol
+        and not ({m["code_a"].lower(), m["code_b"].lower()} & PLACEHOLDER_CODES)
+    )
 
 
 def continues_row(m: dict, tol: float) -> bool:
-    return (m["code_a"] == m["code_b"]
-            and max(_f(m["share_a"]), _f(m["share_b"])) >= CONTINUES_SHARE
-            and _f(m["shared_length_m"]) >= REACH_TOLERANCES * tol)
+    return (
+        m["code_a"] == m["code_b"]
+        and max(_f(m["share_a"]), _f(m["share_b"])) >= CONTINUES_SHARE
+        and _f(m["shared_length_m"]) >= REACH_TOLERANCES * tol
+    )
 
 
 def report(idx: SeamIndex) -> dict:
@@ -962,12 +1208,22 @@ def report(idx: SeamIndex) -> dict:
         r["same_code_rows"] += m["code_a"] == m["code_b"]
         r["same_code_continues"] += continues_row(m, tol)
         r["different_code_candidates"] += is_candidate(m, tol)
-    keys = ("pairs", "meeting", "offset_over_20m", "same_code_rows", "same_code_continues",
-            "different_code_candidates")
-    by_pub = [{"publisher": pub, **{k: r[k] for k in keys}, "seam_km": round(km[pub], 1)}
-              for pub, r in sorted(rows.items(), key=lambda kv: -kv[1]["pairs"])]
-    return {"total": {k: sum(r.get(k, 0) for r in by_pub) for k in keys},
-            "by_publisher": by_pub}
+    keys = (
+        "pairs",
+        "meeting",
+        "offset_over_20m",
+        "same_code_rows",
+        "same_code_continues",
+        "different_code_candidates",
+    )
+    by_pub = [
+        {"publisher": pub, **{k: r[k] for k in keys}, "seam_km": round(km[pub], 1)}
+        for pub, r in sorted(rows.items(), key=lambda kv: -kv[1]["pairs"])
+    ]
+    return {
+        "total": {k: sum(r.get(k, 0) for r in by_pub) for k in keys},
+        "by_publisher": by_pub,
+    }
 
 
 def cmd_report(args) -> dict:
@@ -979,25 +1235,51 @@ def cmd_report(args) -> dict:
 
 # Codes that stand for no unit: their seam rows are never mappings to review.
 PLACEHOLDER_CODES = {"no data", "nodata", "unmapped", "not mapped", "none", "unknown"}
-REVIEW_COLUMNS = ("publisher", "dataset_a", "title_a", "scale_a", "code_a", "name_a",
-                  "description_a", "dataset_b", "title_b", "scale_b", "code_b", "name_b",
-                  "description_b", "same_fold", "shared_length_m", "share_a", "share_b",
-                  "edge_a_m", "edge_b_m", "tolerance_m", "verdict", "note")
+REVIEW_COLUMNS = (
+    "publisher",
+    "dataset_a",
+    "title_a",
+    "scale_a",
+    "code_a",
+    "name_a",
+    "description_a",
+    "dataset_b",
+    "title_b",
+    "scale_b",
+    "code_b",
+    "name_b",
+    "description_b",
+    "same_fold",
+    "shared_length_m",
+    "share_a",
+    "share_b",
+    "edge_a_m",
+    "edge_b_m",
+    "tolerance_m",
+    "verdict",
+    "note",
+)
 
 
 def unit_text(conn, occurrences: set[tuple[str, str]]) -> dict[tuple[str, str], dict]:
     """{(dataset_id, unit_code_norm): {name, description}} from map_unit_best."""
     from sqlalchemy import text
+
     ids = sorted({d for d, _ in occurrences})
     out = {}
     for i in range(0, len(ids), 200):
-        for r in conn.execute(text("""
+        for r in conn.execute(
+            text("""
                 SELECT dataset_id::text AS d, unit_code_norm AS c, name,
                        left(regexp_replace(description, '[[:space:]]+', ' ', 'g'), 300) AS description
                   FROM map_unit_best WHERE dataset_id = ANY(CAST(:ids AS uuid[]))"""),
-                {"ids": ids[i:i + 200]}).mappings():
+            {"ids": ids[i : i + 200]},
+        ).mappings():
             if (r["d"], r["c"]) in occurrences:
-                out[(r["d"], r["c"])] = {"name": r["name"], "description": r["description"]}
+                out[(r["d"], r["c"])] = {
+                    "name": r["name"],
+                    "description": r["description"],
+                }
     return out
 
 
@@ -1008,13 +1290,38 @@ def review_rows(idx: SeamIndex, share: float = REVIEW_SHARE) -> list[dict]:
         tol = _f(p["tolerance_m"])
         if not is_candidate(m, tol, share):
             continue
-        out.append({**{k: p.get(k) for k in ("publisher", "title_a", "title_b", "scale_a",
-                                              "scale_b", "tolerance_m")},
-                    **{k: m[k] for k in ("dataset_a", "code_a", "dataset_b", "code_b",
-                                         "shared_length_m", "share_a", "share_b", "edge_a_m",
-                                         "edge_b_m")},
-                    "same_fold": fold_unit_code(m["code_a"]) == fold_unit_code(m["code_b"]),
-                    "verdict": "", "note": ""})
+        out.append(
+            {
+                **{
+                    k: p.get(k)
+                    for k in (
+                        "publisher",
+                        "title_a",
+                        "title_b",
+                        "scale_a",
+                        "scale_b",
+                        "tolerance_m",
+                    )
+                },
+                **{
+                    k: m[k]
+                    for k in (
+                        "dataset_a",
+                        "code_a",
+                        "dataset_b",
+                        "code_b",
+                        "shared_length_m",
+                        "share_a",
+                        "share_b",
+                        "edge_a_m",
+                        "edge_b_m",
+                    )
+                },
+                "same_fold": fold_unit_code(m["code_a"]) == fold_unit_code(m["code_b"]),
+                "verdict": "",
+                "note": "",
+            }
+        )
     out.sort(key=lambda r: (r["publisher"] or "", -_f(r["shared_length_m"])))
     return out
 
@@ -1024,19 +1331,28 @@ def cmd_review(args) -> dict:
     candidate cross-sheet code mapping each, to review."""
     with _engine().connect() as conn:
         rows = review_rows(load_index(args, conn), args.share)
-        text_of = unit_text(conn, {(r["dataset_a"], r["code_a"]) for r in rows}
-                            | {(r["dataset_b"], r["code_b"]) for r in rows})
+        text_of = unit_text(
+            conn,
+            {(r["dataset_a"], r["code_a"]) for r in rows}
+            | {(r["dataset_b"], r["code_b"]) for r in rows},
+        )
     for r in rows:
         for side in ("a", "b"):
             t = text_of.get((r[f"dataset_{side}"], r[f"code_{side}"]), {})
-            r[f"name_{side}"], r[f"description_{side}"] = t.get("name"), t.get("description")
+            r[f"name_{side}"], r[f"description_{side}"] = (
+                t.get("name"),
+                t.get("description"),
+            )
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with open(args.out, "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=REVIEW_COLUMNS, extrasaction="ignore")
         w.writeheader()
         w.writerows(rows)
-    return {"candidates": len(rows), "out": str(args.out),
-            "by_publisher": dict(Counter(r["publisher"] for r in rows).most_common())}
+    return {
+        "candidates": len(rows),
+        "out": str(args.out),
+        "by_publisher": dict(Counter(r["publisher"] for r in rows).most_common()),
+    }
 
 
 # ---------------------------------------------------------------- evaluate
@@ -1057,8 +1373,13 @@ SELECT a.dataset_id::text AS dataset_a, b.dataset_id::text AS dataset_b, a.unit_
  WHERE (a.dataset_id::text, b.dataset_id::text) IN (SELECT * FROM unnest(CAST(:pa AS text[]), CAST(:pb AS text[])))
 """
 
-SIMILARITY_BANDS = ((1.0, "identical"), (0.8, ">=0.8"), (0.5, "0.5-0.8"), (0.3, "0.3-0.5"),
-                    (0.0, "<0.3"))
+SIMILARITY_BANDS = (
+    (1.0, "identical"),
+    (0.8, ">=0.8"),
+    (0.5, "0.5-0.8"),
+    (0.3, "0.3-0.5"),
+    (0.0, "<0.3"),
+)
 
 
 def similarity_band(s: float) -> str:
@@ -1087,8 +1408,9 @@ def read_labels(path: Path, scored: Path | None = None) -> list[dict]:
     if scored:
         with open(scored, newline="", encoding="utf-8-sig") as fh:
             for r in csv.DictReader(fh):
-                decided[r["pair_id"]] = ("" if r.get("outcome") == "apart"
-                                         else (r.get("link") or "grouped"))
+                decided[r["pair_id"]] = (
+                    "" if r.get("outcome") == "apart" else (r.get("link") or "grouped")
+                )
     out = []
     with open(path, newline="", encoding="utf-8-sig") as fh:
         for r in csv.DictReader(fh):
@@ -1096,14 +1418,17 @@ def read_labels(path: Path, scored: Path | None = None) -> list[dict]:
             if not label:
                 continue
             predicted = decided.get(r.get("pair_id") or "", r.get("predicted") or "")
-            out.append({
-                "d1": r.get("dataset_id_a") or r.get("dataset_a"),
-                "c1": r.get("unit_code_norm_a") or r.get("code_a"),
-                "d2": r.get("dataset_id_b") or r.get("dataset_b"),
-                "c2": r.get("unit_code_norm_b") or r.get("code_b"),
-                "label": label, "predicted": predicted.strip() or None,
-                "publisher": r.get("publisher"),
-            })
+            out.append(
+                {
+                    "d1": r.get("dataset_id_a") or r.get("dataset_a"),
+                    "c1": r.get("unit_code_norm_a") or r.get("code_a"),
+                    "d2": r.get("dataset_id_b") or r.get("dataset_b"),
+                    "c2": r.get("unit_code_norm_b") or r.get("code_b"),
+                    "label": label,
+                    "predicted": predicted.strip() or None,
+                    "publisher": r.get("publisher"),
+                }
+            )
     if scored and not any(r["predicted"] for r in out):
         raise SystemExit(f"no pair_id of {path} is in {scored}")
     return out
@@ -1113,9 +1438,13 @@ def _prf(pred: list[bool], truth: list[bool]) -> dict:
     tp = sum(p and t for p, t in zip(pred, truth))
     fp = sum(p and not t for p, t in zip(pred, truth))
     fn = sum(t and not p for p, t in zip(pred, truth))
-    return {"tp": tp, "fp": fp, "fn": fn,
-            "precision": round(tp / (tp + fp), 3) if tp + fp else None,
-            "recall": round(tp / (tp + fn), 3) if tp + fn else None}
+    return {
+        "tp": tp,
+        "fp": fp,
+        "fn": fn,
+        "precision": round(tp / (tp + fp), 3) if tp + fp else None,
+        "recall": round(tp / (tp + fn), 3) if tp + fn else None,
+    }
 
 
 def evaluate_labels(idx: SeamIndex, labels: list[dict]) -> dict:
@@ -1128,26 +1457,36 @@ def evaluate_labels(idx: SeamIndex, labels: list[dict]) -> dict:
         ev = idx.classify(r["d1"], r["c1"], r["d2"], r["c2"])
         cross[r["label"]][ev.kind] += 1
         rows.append((r, ev))
-    out = {"labelled": len(labels),
-           "crosstab": {lab: dict(c) for lab, c in sorted(cross.items())},
-           "different_unit_confirmed_by_breaks": cross["different_unit"]["breaks"],
-           "continues_precision": _prf(
-               [ev.kind == "continues" for _, ev in rows],
-               [r["label"] in ("same_text", "same_unit") for r, _ in rows])}
+    out = {
+        "labelled": len(labels),
+        "crosstab": {lab: dict(c) for lab, c in sorted(cross.items())},
+        "different_unit_confirmed_by_breaks": cross["different_unit"]["breaks"],
+        "continues_precision": _prf(
+            [ev.kind == "continues" for _, ev in rows],
+            [r["label"] in ("same_text", "same_unit") for r, _ in rows],
+        ),
+    }
     if any(r["predicted"] is not None for r, _ in rows):
         truth = [r["label"] in ("same_text", "same_unit") for r, _ in rows]
         rules = [r["predicted"] is not None for r, _ in rows]
         out["rules"] = _prf(rules, truth)
         out["rules_or_continues"] = _prf(
-            [p or ev.kind == "continues" for p, (_, ev) in zip(rules, rows)], truth)
+            [p or ev.kind == "continues" for p, (_, ev) in zip(rules, rows)], truth
+        )
         out["rules_and_not_breaks"] = _prf(
-            [p and ev.kind != "breaks" for p, (_, ev) in zip(rules, rows)], truth)
+            [p and ev.kind != "breaks" for p, (_, ev) in zip(rules, rows)], truth
+        )
         su = [(r, ev) for r, ev in rows if r["predicted"] == "same_unit"]
         out["same_unit_links"] = {
-            "rules": _prf([True] * len(su), [r["label"] in ("same_text", "same_unit") for r, _ in su]),
+            "rules": _prf(
+                [True] * len(su),
+                [r["label"] in ("same_text", "same_unit") for r, _ in su],
+            ),
             "rules_and_not_breaks": _prf(
                 [ev.kind != "breaks" for _, ev in su],
-                [r["label"] in ("same_text", "same_unit") for r, _ in su])}
+                [r["label"] in ("same_text", "same_unit") for r, _ in su],
+            ),
+        }
     return out
 
 
@@ -1158,12 +1497,19 @@ def evaluate_neighbors(conn, idx: SeamIndex) -> dict:
     unit, so its 'continues' rate is the recall to expect; low-similarity
     pairs that continue are the same unit described separately (UGS Zi)."""
     from sqlalchemy import text
+
     pairs = sorted({tuple(sorted(k)) for k in idx.pairs})
     ids = sorted({d for p in pairs for d in p})
     if not pairs:
         return {}
-    rows = conn.execute(text(NEIGHBOR_SQL), {
-        "ids": ids, "pa": [p[0] for p in pairs], "pb": [p[1] for p in pairs]}).mappings().all()
+    rows = (
+        conn.execute(
+            text(NEIGHBOR_SQL),
+            {"ids": ids, "pa": [p[0] for p in pairs], "pb": [p[1] for p in pairs]},
+        )
+        .mappings()
+        .all()
+    )
     table: dict[str, Counter] = defaultdict(Counter)
     names: dict[str, Counter] = defaultdict(Counter)
     examples: dict[str, list] = defaultdict(list)
@@ -1171,19 +1517,35 @@ def evaluate_neighbors(conn, idx: SeamIndex) -> dict:
         ev = idx.classify(r["dataset_a"], r["code"], r["dataset_b"], r["code"])
         band_name = similarity_band(float(r["similarity"]))
         table[band_name][ev.kind] += 1
-        same_name = bool(_norm_name(r["name_a"])) and _norm_name(r["name_a"]) == _norm_name(r["name_b"])
+        same_name = bool(_norm_name(r["name_a"])) and _norm_name(
+            r["name_a"]
+        ) == _norm_name(r["name_b"])
         names["same_name" if same_name else "different_name"][ev.kind] += 1
-        if band_name == "<0.3" and ev.kind in ("continues", "breaks") and len(examples[ev.kind]) < 15:
-            examples[ev.kind].append({"dataset_a": r["dataset_a"], "dataset_b": r["dataset_b"],
-                                      "code": r["code"], "name_a": r["name_a"], "name_b": r["name_b"],
-                                      "similarity": round(float(r["similarity"]), 3),
-                                      "share": ev.share, "other_share": ev.other_share,
-                                      "shared_length_m": ev.shared_length_m})
+        if (
+            band_name == "<0.3"
+            and ev.kind in ("continues", "breaks")
+            and len(examples[ev.kind]) < 15
+        ):
+            examples[ev.kind].append(
+                {
+                    "dataset_a": r["dataset_a"],
+                    "dataset_b": r["dataset_b"],
+                    "code": r["code"],
+                    "name_a": r["name_a"],
+                    "name_b": r["name_b"],
+                    "similarity": round(float(r["similarity"]), 3),
+                    "share": ev.share,
+                    "other_share": ev.other_share,
+                    "shared_length_m": ev.shared_length_m,
+                }
+            )
     order = [b for _, b in SIMILARITY_BANDS]
-    return {"same_code_pairs": len(rows),
-            "by_similarity": {b: dict(table[b]) for b in order if b in table},
-            "by_name": {k: dict(v) for k, v in names.items()},
-            "low_similarity_examples": dict(examples)}
+    return {
+        "same_code_pairs": len(rows),
+        "by_similarity": {b: dict(table[b]) for b in order if b in table},
+        "by_name": {k: dict(v) for k, v in names.items()},
+        "low_similarity_examples": dict(examples),
+    }
 
 
 def cmd_evaluate(args) -> dict:
@@ -1200,48 +1562,79 @@ def cmd_evaluate(args) -> dict:
 
 # ---------------------------------------------------------------------------
 
+
 def main(argv: list[str] | None = None) -> int:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s")
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s"
+    )
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("run", help="compute seam matches for touching sheet pairs")
     p.add_argument("--publisher", help="only this publisher's sheets (ILIKE)")
-    p.add_argument("--dataset-id", action="append",
-                   help="only pairs with this sheet (repeatable)")
-    p.add_argument("--between", action="store_true",
-                   help="with --dataset-id: only pairs whose sheets are both listed")
-    p.add_argument("--redo", action="store_true",
-                   help="recompute pairs already computed and current")
+    p.add_argument(
+        "--dataset-id", action="append", help="only pairs with this sheet (repeatable)"
+    )
+    p.add_argument(
+        "--between",
+        action="store_true",
+        help="with --dataset-id: only pairs whose sheets are both listed",
+    )
+    p.add_argument(
+        "--redo",
+        action="store_true",
+        help="recompute pairs already computed and current",
+    )
     p.add_argument("--limit", type=int)
     p.add_argument("--dry-run", action="store_true", help="don't write to the database")
-    p.add_argument("--csv", type=Path,
-                   help="also write matches here, and pairs to <stem>_pairs.csv")
+    p.add_argument(
+        "--csv",
+        type=Path,
+        help="also write matches here, and pairs to <stem>_pairs.csv",
+    )
     p.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1))
-    p.add_argument("--duckdb-memory", default="1GB", help="DuckDB memory limit per thread")
+    p.add_argument(
+        "--duckdb-memory", default="1GB", help="DuckDB memory limit per thread"
+    )
     p.set_defaults(func=cmd_run)
 
     def source_flags(p):
-        p.add_argument("--matches-csv", type=Path,
-                       help="read a dry run's --csv instead of the seam tables")
+        p.add_argument(
+            "--matches-csv",
+            type=Path,
+            help="read a dry run's --csv instead of the seam tables",
+        )
         p.add_argument("--publisher", help="only this publisher's pairs (ILIKE)")
 
     p = sub.add_parser("report", help="seam pairs and matches by publisher")
     source_flags(p)
     p.set_defaults(func=cmd_report)
 
-    p = sub.add_parser("review", help="different-code seam matches to review, by publisher")
+    p = sub.add_parser(
+        "review", help="different-code seam matches to review, by publisher"
+    )
     source_flags(p)
-    p.add_argument("--share", type=float, default=REVIEW_SHARE,
-                   help="minimum share of both codes' seam edges")
+    p.add_argument(
+        "--share",
+        type=float,
+        default=REVIEW_SHARE,
+        help="minimum share of both codes' seam edges",
+    )
     p.add_argument("--out", type=Path, default=REVIEW_DIR / "seam_review.csv")
     p.set_defaults(func=cmd_review)
 
-    p = sub.add_parser("evaluate", help="seam evidence against labels or text similarity")
-    p.add_argument("--labels", type=Path, help="a labelled sample of occurrence pairs (#220)")
-    p.add_argument("--scored", type=Path,
-                   help="with --labels: group_units.py evaluate --scored-out, for what the "
-                        "rules decide without the seam")
+    p = sub.add_parser(
+        "evaluate", help="seam evidence against labels or text similarity"
+    )
+    p.add_argument(
+        "--labels", type=Path, help="a labelled sample of occurrence pairs (#220)"
+    )
+    p.add_argument(
+        "--scored",
+        type=Path,
+        help="with --labels: group_units.py evaluate --scored-out, for what the "
+        "rules decide without the seam",
+    )
     source_flags(p)
     p.set_defaults(func=cmd_evaluate)
 
@@ -1252,5 +1645,6 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     import s3_cache
+
     with s3_cache.exit_on_cap():
         sys.exit(main())

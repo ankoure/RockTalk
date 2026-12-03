@@ -18,8 +18,17 @@ import pytest
 
 from links import resolve_links
 from rocktalk.resolvers import esploro, ojs, pa_dcnr
-from rocktalk.resolvers.esploro import EsploroAssetUnavailable, EsploroResolver, files_from_asset
-from rocktalk.resolvers.ojs import OjsGalleysUnavailable, OjsResolver, parse_article_url, parse_galleys
+from rocktalk.resolvers.esploro import (
+    EsploroAssetUnavailable,
+    EsploroResolver,
+    files_from_asset,
+)
+from rocktalk.resolvers.ojs import (
+    OjsGalleysUnavailable,
+    OjsResolver,
+    parse_article_url,
+    parse_galleys,
+)
 from rocktalk.resolvers.pa_dcnr import (
     PaDcnrFileUnavailable,
     PaDcnrResolver,
@@ -84,14 +93,20 @@ PA_STREAM = (
 )
 
 
-@pytest.mark.parametrize("url, expected", [
-    (PA_1004, 1004),
-    ("https://maps.dcnr.pa.gov/publications/Default.aspx?id=41", 41),
-    ("http://maps.dcnr.pa.gov/publications/default.aspx?ID=575", 575),
-    ("https://maps.dcnr.pa.gov/publications/Default.aspx", None),
-    ("https://www.dcnr.pa.gov/Geology/PublicationsAnddata/Pages/default.aspx", None),
-    ("https://elibrary.dcnr.pa.gov/GetDocument?docId=1", None),
-])
+@pytest.mark.parametrize(
+    "url, expected",
+    [
+        (PA_1004, 1004),
+        ("https://maps.dcnr.pa.gov/publications/Default.aspx?id=41", 41),
+        ("http://maps.dcnr.pa.gov/publications/default.aspx?ID=575", 575),
+        ("https://maps.dcnr.pa.gov/publications/Default.aspx", None),
+        (
+            "https://www.dcnr.pa.gov/Geology/PublicationsAnddata/Pages/default.aspx",
+            None,
+        ),
+        ("https://elibrary.dcnr.pa.gov/GetDocument?docId=1", None),
+    ],
+)
 def test_pa_publication_id(url, expected):
     assert publication_id(url) == expected
     assert PaDcnrResolver().matches(url) is (expected is not None)
@@ -100,9 +115,14 @@ def test_pa_publication_id(url, expected):
 def test_pa_download_link_upgrades_http():
     assert download_link(fixture("pa_dcnr/pub_1004.html"), PA_1004) == PA_DOC
     # Older pages link the library over http; it 301s to https.
-    url = download_link(fixture("pa_dcnr/pub_41.html"),
-                        "https://maps.dcnr.pa.gov/publications/Default.aspx?id=41")
-    assert url == "https://elibrary.dcnr.pa.gov/GetDocument?docId=1751029&DocName=A174c_Geo-MinRes_BerwickQuad"
+    url = download_link(
+        fixture("pa_dcnr/pub_41.html"),
+        "https://maps.dcnr.pa.gov/publications/Default.aspx?id=41",
+    )
+    assert (
+        url
+        == "https://elibrary.dcnr.pa.gov/GetDocument?docId=1751029&DocName=A174c_Geo-MinRes_BerwickQuad"
+    )
 
 
 def test_pa_stream_link():
@@ -112,16 +132,24 @@ def test_pa_stream_link():
 
 
 def test_pa_resolve(monkeypatch):
-    use_session(monkeypatch, pa_dcnr, {
-        PA_1004: FakeResponse(PA_1004, fixture("pa_dcnr/pub_1004.html")),
-        PA_DOC: FakeResponse(PA_DOC, fixture("pa_dcnr/getdocument_5086262.html")),
-    })
+    use_session(
+        monkeypatch,
+        pa_dcnr,
+        {
+            PA_1004: FakeResponse(PA_1004, fixture("pa_dcnr/pub_1004.html")),
+            PA_DOC: FakeResponse(PA_DOC, fixture("pa_dcnr/getdocument_5086262.html")),
+        },
+    )
     [c] = list(PaDcnrResolver().resolve(PA_1004))
     assert (c.url, c.file_type, c.resolver) == (PA_STREAM, "zip", "pa_dcnr")
 
 
 def test_pa_page_without_button_is_no_files(monkeypatch):
-    use_session(monkeypatch, pa_dcnr, {PA_1004: FakeResponse(PA_1004, "<html><body>gone</body></html>")})
+    use_session(
+        monkeypatch,
+        pa_dcnr,
+        {PA_1004: FakeResponse(PA_1004, "<html><body>gone</body></html>")},
+    )
     with pytest.raises(PaDcnrFileUnavailable) as exc:
         list(PaDcnrResolver().resolve(PA_1004))
     assert classify_exception(exc.value, PA_1004).status == "no_files"
@@ -134,13 +162,22 @@ def test_pa_page_without_button_is_no_files(monkeypatch):
 IJES = "https://scholarworks.iu.edu/journals/index.php/IJES/article"
 
 
-@pytest.mark.parametrize("url, expected", [
-    (f"{IJES}/view/36220", ("/journals/index.php/IJES/article", "36220", None)),
-    (f"{IJES}/view/36220/39581", ("/journals/index.php/IJES/article", "36220", "39581")),
-    (f"{IJES}/download/36220/39581", ("/journals/index.php/IJES/article", "36220", "39581")),
-    ("https://scholarworks.iu.edu/journals/index.php/IJES/issue/view/2282", None),
-    ("https://example.org/index.php/J/article/view/1", None),  # host not listed
-])
+@pytest.mark.parametrize(
+    "url, expected",
+    [
+        (f"{IJES}/view/36220", ("/journals/index.php/IJES/article", "36220", None)),
+        (
+            f"{IJES}/view/36220/39581",
+            ("/journals/index.php/IJES/article", "36220", "39581"),
+        ),
+        (
+            f"{IJES}/download/36220/39581",
+            ("/journals/index.php/IJES/article", "36220", "39581"),
+        ),
+        ("https://scholarworks.iu.edu/journals/index.php/IJES/issue/view/2282", None),
+        ("https://example.org/index.php/J/article/view/1", None),  # host not listed
+    ],
+)
 def test_ojs_parse_article_url(url, expected):
     assert parse_article_url(url) == expected
 
@@ -158,17 +195,22 @@ def test_ojs_parse_galleys():
 
 def test_ojs_resolve_emits_download_urls(monkeypatch):
     url = f"{IJES}/view/36220"
-    use_session(monkeypatch, ojs, {url: FakeResponse(url, fixture("ojs/ijes_36220.html"))})
+    use_session(
+        monkeypatch, ojs, {url: FakeResponse(url, fixture("ojs/ijes_36220.html"))}
+    )
     cands = list(OjsResolver().resolve(url))
     assert [c.url for c in cands] == [
-        f"{IJES}/download/36220/{g}" for g in ("39585", "39581", "39582", "39583", "39584")
+        f"{IJES}/download/36220/{g}"
+        for g in ("39585", "39581", "39582", "39583", "39584")
     ]
     assert {c.resolver for c in cands} == {"ojs"}
 
 
 def test_ojs_pdf_only_article(monkeypatch):
     url = f"{IJES}/view/29173"
-    use_session(monkeypatch, ojs, {url: FakeResponse(url, fixture("ojs/ijes_29173.html"))})
+    use_session(
+        monkeypatch, ojs, {url: FakeResponse(url, fixture("ojs/ijes_29173.html"))}
+    )
     [c] = list(OjsResolver().resolve(url))
     assert (c.url, c.file_type) == (f"{IJES}/download/29173/34699", "pdf")
 
@@ -200,14 +242,20 @@ def asset():
     return json.loads(fixture(f"esploro/iro_asset_{MMS}.json"))
 
 
-@pytest.mark.parametrize("url, ok", [
-    (ASSET_PAGE, True),
-    (f"https://iro.uiowa.edu/esploro/outputs/map/Surficial-Geologic-Map-of-Benton-County/{MMS}", True),
-    ("https://doi.org/10.25820/map.006647", True),
-    ("https://doi.org/10.25820/006293", True),
-    ("https://doi.org/10.14434/ijes.v2i0.29173", False),
-    ("https://iro.uiowa.edu/esploro/", False),
-])
+@pytest.mark.parametrize(
+    "url, ok",
+    [
+        (ASSET_PAGE, True),
+        (
+            f"https://iro.uiowa.edu/esploro/outputs/map/Surficial-Geologic-Map-of-Benton-County/{MMS}",
+            True,
+        ),
+        ("https://doi.org/10.25820/map.006647", True),
+        ("https://doi.org/10.25820/006293", True),
+        ("https://doi.org/10.14434/ijes.v2i0.29173", False),
+        ("https://iro.uiowa.edu/esploro/", False),
+    ],
+)
 def test_esploro_matches(url, ok):
     assert EsploroResolver().matches(url) is ok
 
@@ -215,7 +263,9 @@ def test_esploro_matches(url, ok):
 def test_esploro_claims_its_dois():
     # canonicalize() must not follow 10.25820 DOIs to the 403ing SPA.
     assert resolve_links.claims_identifier("https://doi.org/10.25820/map.006647")
-    assert not resolve_links.claims_identifier("https://doi.org/10.14434/ijes.v2i0.29173")
+    assert not resolve_links.claims_identifier(
+        "https://doi.org/10.14434/ijes.v2i0.29173"
+    )
 
 
 def test_esploro_files_from_asset():
@@ -238,7 +288,9 @@ def test_esploro_skips_embargoed_and_offline_files():
 
 def test_esploro_falls_back_to_download_url():
     payload = asset()
-    model = payload["esploroAssetForPortalFullAssetPage"]["filesMetadata"][0]["esploroFileModel"]
+    model = payload["esploroAssetForPortalFullAssetPage"]["filesMetadata"][0][
+        "esploroFileModel"
+    ]
     del model["repId"]
     [c] = files_from_asset(payload, "iro.uiowa.edu")
     assert c.url.startswith("https://iro.uiowa.edu/view/pdfCoverPage?")
@@ -272,6 +324,7 @@ def test_esploro_asset_without_files(monkeypatch):
 # Routing and the Hyrax sniff pattern
 # --------------------------------------------------------------------------
 
+
 def test_hyrax_download_with_locale_query_is_a_download():
     assert looks_like_download("https://datacore.iu.edu/downloads/c821gj78w?locale=en")
     assert looks_like_download("https://datacore.iu.edu/downloads/c821gj78w")
@@ -283,12 +336,15 @@ def test_pa_landing_page_is_generic():
     assert resolve_links.is_shared_page(url, 1)
 
 
-@pytest.mark.parametrize("url, name", [
-    (PA_1004, "pa_dcnr"),
-    (f"{IJES}/view/36220", "ojs"),
-    (ASSET_PAGE, "esploro"),
-    ("https://doi.org/10.25820/map.006647", "esploro"),
-])
+@pytest.mark.parametrize(
+    "url, name",
+    [
+        (PA_1004, "pa_dcnr"),
+        (f"{IJES}/view/36220", "ojs"),
+        (ASSET_PAGE, "esploro"),
+        ("https://doi.org/10.25820/map.006647", "esploro"),
+    ],
+)
 def test_routing(url, name):
     first = next(r for r in resolve_links.RESOLVERS if r.matches(url))
     assert first.name == name

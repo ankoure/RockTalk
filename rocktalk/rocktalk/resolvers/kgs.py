@@ -184,7 +184,9 @@ class KgsResolver(Resolver):
         found = self._find_moved_file(url)
         if found:
             return [found]
-        raise KgsUnavailable(f"{url} returned HTTP 404 and no county page links a file of that name")
+        raise KgsUnavailable(
+            f"{url} returned HTTP 404 and no county page links a file of that name"
+        )
 
     def _find_moved_file(self, url):
         """Look for the file on sibling county pages (`<dir>/<word>.html`)."""
@@ -208,7 +210,9 @@ class KgsResolver(Resolver):
 
     def _resolve_page(self, url):
         final, soup = _fetch_html(url)
-        if soup is None and urlparse(url).path.lower().endswith(("/index.html", "/index.htm")):
+        if soup is None and urlparse(url).path.lower().endswith(
+            ("/index.html", "/index.htm")
+        ):
             final, soup = _fetch_html(_dir_of(url))
         if soup is None:
             raise KgsUnavailable(f"{url} returned HTTP 404")

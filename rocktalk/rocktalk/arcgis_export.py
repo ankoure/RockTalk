@@ -88,7 +88,9 @@ def _get_json(url: str, params: dict):
     r.raise_for_status()
     body = r.json()
     if isinstance(body, dict) and "error" in body:
-        raise Unresolvable(classify_arcgis_error(f"ArcGIS service {url}", body["error"], url))
+        raise Unresolvable(
+            classify_arcgis_error(f"ArcGIS service {url}", body["error"], url)
+        )
     return body
 
 
@@ -127,13 +129,16 @@ def query_rows(layer_url: str, where: str = "1=1", out_fields: str = "*") -> lis
     rows = []
     offset = 0
     while True:
-        page = _get_json(f"{base}/query", {
-            "where": where,
-            "outFields": out_fields,
-            "returnGeometry": "false",
-            "resultOffset": offset,
-            "f": "json",
-        })
+        page = _get_json(
+            f"{base}/query",
+            {
+                "where": where,
+                "outFields": out_fields,
+                "returnGeometry": "false",
+                "resultOffset": offset,
+                "f": "json",
+            },
+        )
         features = page.get("features") or []
         rows.extend(f.get("attributes") or {} for f in features)
         if not page.get("exceededTransferLimit") or not features:
@@ -174,8 +179,9 @@ def _query_features(query_url: str, oid_field: str, oids: list) -> list:
         if len(oids) == 1 or not _is_overload(e):
             raise
     mid = len(oids) // 2
-    return (_query_features(query_url, oid_field, oids[:mid])
-            + _query_features(query_url, oid_field, oids[mid:]))
+    return _query_features(query_url, oid_field, oids[:mid]) + _query_features(
+        query_url, oid_field, oids[mid:]
+    )
 
 
 def export_layer_geojson(url: str, out_path: str) -> int:
@@ -201,7 +207,9 @@ def export_layer_geojson(url: str, out_path: str) -> int:
     query_url = f"{base}/query"
     # First fetch: all OIDs, then iterate in chunks. This is the most
     # reliable pagination across FeatureServer/MapServer versions.
-    ids_resp = _get_json(query_url, {"where": "1=1", "returnIdsOnly": "true", "f": "json"})
+    ids_resp = _get_json(
+        query_url, {"where": "1=1", "returnIdsOnly": "true", "f": "json"}
+    )
     oids = sorted(ids_resp.get("objectIds") or [])
     if not oids:
         with open(out_path, "w") as f:

@@ -44,66 +44,131 @@ from functools import lru_cache
 
 from harmonize import age as A
 
-LABELS = ("AGE", "THICKNESS", "DEPOSITION", "LITHOLOGY", "CLAST", "CONSOLIDATION",
-          "HAZARD", "PART")
+LABELS = (
+    "AGE",
+    "THICKNESS",
+    "DEPOSITION",
+    "LITHOLOGY",
+    "CLAST",
+    "CONSOLIDATION",
+    "HAZARD",
+    "PART",
+)
 
 # Per-span choice lists (Label Studio control name -> values). The labelling
 # config (nlp.labelstudio) is built from these, so a suggestion can't use a
 # value the config doesn't offer.
 AGE_CERTAINTY = ("stated", "queried", "inferred")
-AGE_METHODS = ("radiocarbon", "K-Ar", "Ar-Ar", "U-Pb", "U-series", "luminescence",
-               "cosmogenic", "tephra", "soil development", "correlation", "unstated")
+AGE_METHODS = (
+    "radiocarbon",
+    "K-Ar",
+    "Ar-Ar",
+    "U-Pb",
+    "U-series",
+    "luminescence",
+    "cosmogenic",
+    "tephra",
+    "soil development",
+    "correlation",
+    "unstated",
+)
 THICKNESS_KINDS = ("total", "typical", "local", "exposed", "maximum")
 LITHOLOGY_ROLES = ("dominant", "subordinate", "interbedded", "lens", "matrix")
 DEPOSITION_BASIS = ("stated", "inferred")
-HAZARD_TYPES = ("flooding", "collapse", "swelling", "landslide", "liquefaction",
-                "subsidence", "other")
+HAZARD_TYPES = (
+    "flooding",
+    "collapse",
+    "swelling",
+    "landslide",
+    "liquefaction",
+    "subsidence",
+    "other",
+)
 
 # Environment list for DEPOSITION, in display order, each with the patterns
 # that suggest it. Draft for #241: to be reconciled with the CGI / GeoSciML
 # EventEnvironment terms and UGS Genesis values before the scheme is frozen.
 # Patterns are matched case-insensitively unless the entry says otherwise.
 ENVIRONMENTS: tuple[tuple[str, str], ...] = (
-    ("fluvial", r"fluvial|fluviatile|alluvium|alluvial|stream[- ](?:channel|deposits?|alluvium"
-                r"|gravels?|sediments?)|channel deposits|deposited by (?:streams?|rivers?)"
-                r"|river (?:deposits|alluvium|gravels?)|flood[- ]?plains?|overbank|point[- ]bars?"),
-    ("alluvial fan", r"alluvial[- ]fans?|fan (?:deposits|alluvium|gravels?|sediments?)"
-                     r"|fan[- ]deltas?|piedmont(?:[- ]slope)? (?:alluvium|deposits)|bajadas?"),
+    (
+        "fluvial",
+        r"fluvial|fluviatile|alluvium|alluvial|stream[- ](?:channel|deposits?|alluvium"
+        r"|gravels?|sediments?)|channel deposits|deposited by (?:streams?|rivers?)"
+        r"|river (?:deposits|alluvium|gravels?)|flood[- ]?plains?|overbank|point[- ]bars?",
+    ),
+    (
+        "alluvial fan",
+        r"alluvial[- ]fans?|fan (?:deposits|alluvium|gravels?|sediments?)"
+        r"|fan[- ]deltas?|piedmont(?:[- ]slope)? (?:alluvium|deposits)|bajadas?",
+    ),
     ("debris flow", r"debris[- ]flows?|mud[- ]?flows?|hyperconcentrated[- ]flows?"),
-    ("lacustrine", r"lacustrine|lake (?:deposits|sediments?|beds|clays?|silts?|marls?)"
-                   r"|deposited in (?:an? )?(?:\w+ )?lakes?|pluvial lakes?|Lake (?:Bonneville|Lahontan"
-                   r"|Missoula|Agassiz|Chicago|Algonquin|Iroquois|Maumee|Whittlesey|Provo)"),
+    (
+        "lacustrine",
+        r"lacustrine|lake (?:deposits|sediments?|beds|clays?|silts?|marls?)"
+        r"|deposited in (?:an? )?(?:\w+ )?lakes?|pluvial lakes?|Lake (?:Bonneville|Lahontan"
+        r"|Missoula|Agassiz|Chicago|Algonquin|Iroquois|Maumee|Whittlesey|Provo)",
+    ),
     ("playa", r"playas?|dry lakes?"),
     ("paludal", r"paludal|marsh(?:es|y)?|swamps?|bogs?|peat ?lands?|wetlands?"),
-    ("spring", r"springs? deposits?|spring[- ]mounds?|tufa|travertine|ground[- ]?water discharge"
-               r"|spring[- ]fed|sinter"),
-    ("eolian", r"eolian|aeolian|wind[- ]?(?:blown|deposited|laid|transported|worked)|loess\w*"
-               r"|dunes?|sand sheets?|cover sand"),
+    (
+        "spring",
+        r"springs? deposits?|spring[- ]mounds?|tufa|travertine|ground[- ]?water discharge"
+        r"|spring[- ]fed|sinter",
+    ),
+    (
+        "eolian",
+        r"eolian|aeolian|wind[- ]?(?:blown|deposited|laid|transported|worked)|loess\w*"
+        r"|dunes?|sand sheets?|cover sand",
+    ),
     ("glacial: till", r"till|ground moraine|lodgement|lodgment|ablation till"),
-    ("glacial: ice-contact", r"ice[- ]contact|kame (?:terraces?|deltas?|moraines?|plains?|fields?)|kames?|eskers?|moraines?|drumlins?|ice[- ]marginal"
-                             r"|ice[- ]stagnation"),
+    (
+        "glacial: ice-contact",
+        r"ice[- ]contact|kame (?:terraces?|deltas?|moraines?|plains?|fields?)|kames?|eskers?|moraines?|drumlins?|ice[- ]marginal"
+        r"|ice[- ]stagnation",
+    ),
     ("glacial: outwash", r"glacio-?fluvial|outwash|meltwater|valley trains?"),
-    ("glacial: glaciolacustrine", r"glacio-?lacustrine|glacial lakes?|proglacial lakes?|varved"),
+    (
+        "glacial: glaciolacustrine",
+        r"glacio-?lacustrine|glacial lakes?|proglacial lakes?|varved",
+    ),
     ("glacial: glaciomarine", r"glacio-?marine"),
     ("glacial", r"glacial(?! lakes?)|glacially|glacier[- ]deposited|drift"),
-    ("colluvial", r"colluvi(?:al|um)|slope[- ]?wash|sheet[- ]?wash|hillslope deposits?|talus|scree"),
-    ("mass wasting", r"landslides?|land[- ]slides?|slumps?|earth[- ]?flows?|rock[- ]?(?:falls?|slides?"
-                     r"|avalanches?)|mass[- ]?(?:wasting|movement)|solifluction"),
-    ("residual", r"residuum|residual (?:soils?|deposits?|material|clay)|saprolit\w*"
-                 r"|weathered in place|grus"),
+    (
+        "colluvial",
+        r"colluvi(?:al|um)|slope[- ]?wash|sheet[- ]?wash|hillslope deposits?|talus|scree",
+    ),
+    (
+        "mass wasting",
+        r"landslides?|land[- ]slides?|slumps?|earth[- ]?flows?|rock[- ]?(?:falls?|slides?"
+        r"|avalanches?)|mass[- ]?(?:wasting|movement)|solifluction",
+    ),
+    (
+        "residual",
+        r"residuum|residual (?:soils?|deposits?|material|clay)|saprolit\w*"
+        r"|weathered in place|grus",
+    ),
     ("deltaic", r"deltaic"),
     ("estuarine", r"estuar\w+"),
-    ("shoreline", r"beach(?:es)?|shorelines?|shoreface|littoral|strand ?lines?|barrier (?:islands?"
-                  r"|beach(?:es)?|bars?)|lagoon(?:al|s)?|wave[- ]cut"),
+    (
+        "shoreline",
+        r"beach(?:es)?|shorelines?|shoreface|littoral|strand ?lines?|barrier (?:islands?"
+        r"|beach(?:es)?|bars?)|lagoon(?:al|s)?|wave[- ]cut",
+    ),
     ("tidal", r"tidal(?:[- ]flats?)?|intertidal"),
     ("marginal marine", r"marginal[- ]marine|paralic|nearshore"),
     ("marine", r"marine|offshore|turbidit\w*|continental shelf"),
     ("nonmarine", r"non-?marine|terrestrial|continental(?! shelf)|subaerial"),
-    ("volcanic", r"lava flows?|volcanic vents?|pyroclastic|ash[- ]?(?:falls?|flows?)|tephra|lahars?"
-                 r"|cinder cones?|eruptive"),
-    ("anthropogenic", r"artificial fill|made land|(?:hu)?man-?made|anthropogenic|mine (?:tailings"
-                      r"|dumps?|waste|spoil)|tailings|dredged? (?:spoil|fill)|landfills?"
-                      r"|engineered fill|disturbed (?:ground|land)"),
+    (
+        "volcanic",
+        r"lava flows?|volcanic vents?|pyroclastic|ash[- ]?(?:falls?|flows?)|tephra|lahars?"
+        r"|cinder cones?|eruptive",
+    ),
+    (
+        "anthropogenic",
+        r"artificial fill|made land|(?:hu)?man-?made|anthropogenic|mine (?:tailings"
+        r"|dumps?|waste|spoil)|tailings|dredged? (?:spoil|fill)|landfills?"
+        r"|engineered fill|disturbed (?:ground|land)",
+    ),
 )
 # Case-sensitive extras (a capitalised "Delta" is usually a place name).
 _ENV_CASED: tuple[tuple[str, str], ...] = (("deltaic", r"deltas?"),)
@@ -117,7 +182,7 @@ class Span:
     text: str
     choices: dict[str, list[str]] = field(default_factory=dict)
     rule: str = ""
-    score: float | None = None   # a model's confidence in the span (rules leave it None)
+    score: float | None = None  # a model's confidence in the span (rules leave it None)
 
 
 @dataclass
@@ -130,17 +195,23 @@ class Suggestions:
 # Helpers
 # ---------------------------------------------------------------------------
 
-_INFER_CUE = re.compile(r"\b(?:suggests?|suggesting|probabl[ey]|likely|presumabl[ey]|interpret\w*"
-                        r"|inferred|thought to|possibl[ey]|may (?:be|represent|have)|appears? to"
-                        r"|consistent with|perhaps|indicat\w+)\b", re.I)
+_INFER_CUE = re.compile(
+    r"\b(?:suggests?|suggesting|probabl[ey]|likely|presumabl[ey]|interpret\w*"
+    r"|inferred|thought to|possibl[ey]|may (?:be|represent|have)|appears? to"
+    r"|consistent with|perhaps|indicat\w+)\b",
+    re.I,
+)
 
 
-_NEGATED = re.compile(r"\b(?:lack(?:s|ing)? (?:of|any)|absence of|absent|no|not|without|neither|nor"
-                      r"|non)\s+(?:[\w-]+\s+){0,1}$", re.I)
+_NEGATED = re.compile(
+    r"\b(?:lack(?:s|ing)? (?:of|any)|absence of|absent|no|not|without|neither|nor"
+    r"|non)\s+(?:[\w-]+\s+){0,1}$",
+    re.I,
+)
 
 
 def _negated(text: str, start: int) -> bool:
-    return bool(_NEGATED.search(text[max(0, start - 30):start]))
+    return bool(_NEGATED.search(text[max(0, start - 30) : start]))
 
 
 def _sentence(text: str, start: int, end: int) -> tuple[int, int]:
@@ -166,7 +237,7 @@ def _trim(text: str, s: int, e: int) -> tuple[int, int]:
     while e > s and text[e - 1] in " ,;:.)":
         # keep a closing parenthesis that has its opener inside the span,
         # and the last period of an abbreviation ("B.P.")
-        if text[e - 1] == ")" and "(" in text[s:e - 1]:
+        if text[e - 1] == ")" and "(" in text[s : e - 1]:
             break
         if text[e - 1] == "." and re.search(r"(?:\b[A-Za-z]\.){2,}$", text[s:e]):
             break
@@ -174,7 +245,9 @@ def _trim(text: str, s: int, e: int) -> tuple[int, int]:
     return s, e
 
 
-def _span(label: str, text: str, s: int, e: int, rule: str, **choices: list[str]) -> Span:
+def _span(
+    label: str, text: str, s: int, e: int, rule: str, **choices: list[str]
+) -> Span:
     s, e = _trim(text, s, e)
     return Span(label, s, e, text[s:e], {k: v for k, v in choices.items() if v}, rule)
 
@@ -220,7 +293,9 @@ _NUM = r"\d[\d,]*(?:\.\d+)?"
 _AGE_NUM_RE = re.compile(
     rf"(?<![\w.])(?:(?:about|approximately|approx\.|ca\.|circa|~)\s*)?{_NUM}"
     rf"(?:\s*(?:-|–|—|to|and)\s*{_NUM})?(?:\s*(?:±|\+/-)\s*{_NUM})?\s*{A._UNIT}(?![a-z])"
-    r"(?!\s*\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?\s*/)", re.I)
+    r"(?!\s*\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?\s*/)",
+    re.I,
+)
 _AMBIGUOUS = {"present", "modern", "recent", "historical", "historic"}
 _YEAR_QUAL = re.compile(r"b\.?\s?p\.?|ago|old|cal|14c|radiocarbon", re.I)
 
@@ -232,8 +307,14 @@ _AGE_METHOD_CUES: tuple[tuple[str, str], ...] = (
     ("U-series", r"U-series|uranium-series|\bU-Th\b|\bU/Th\b|thorium"),
     ("luminescence", r"\bOSL\b|\bIRSL\b|\bTL\b|luminescence"),
     ("cosmogenic", r"cosmogenic|\b10Be\b|\b36Cl\b|exposure age"),
-    ("tephra", r"tephra|\bash\b|Mazama|Bishop Tuff|Lava Creek|Huckleberry Ridge|Glacier Peak"),
-    ("soil development", r"soil|carbonate morphology|stage (?:I|II|III|IV)\b|calcic horizon"),
+    (
+        "tephra",
+        r"tephra|\bash\b|Mazama|Bishop Tuff|Lava Creek|Huckleberry Ridge|Glacier Peak",
+    ),
+    (
+        "soil development",
+        r"soil|carbonate morphology|stage (?:I|II|III|IV)\b|calcic horizon",
+    ),
     ("correlation", r"correlat\w+|equivalent to|same age as"),
 )
 
@@ -252,33 +333,44 @@ def _age_spans(text: str) -> list[Span]:
         if all(n.lower() in _AMBIGUOUS for n in found):
             if any(n.lower() in ("present", "modern") for n in found):
                 continue
-            if re.search(r"(?:^|[.!?:]\s+|\n)$", text[:m.start()]):
+            if re.search(r"(?:^|[.!?:]\s+|\n)$", text[: m.start()]):
                 continue
         out.append((m.start(), m.end(), "age-name"))
     for m in _AGE_NUM_RE.finditer(text):
         unit = m.group("unit").lower()
         if unit.startswith("y") and not _YEAR_QUAL.search(unit):
             nums = [float(x.replace(",", "")) for x in re.findall(_NUM, m.group())]
-            if max(nums) < 1000:   # "every 5 years"
+            if max(nums) < 1000:  # "every 5 years"
                 continue
         out.append((m.start(), m.end(), "age-number"))
 
     spans = []
     for s, e, rule in sorted(out):
-        if spans and s < spans[-1].end:   # name and number overlapping: keep the first
+        if spans and s < spans[-1].end:  # name and number overlapping: keep the first
             continue
         ss, se = _sentence(text, s, e)
-        if _RELATION_BEFORE.search(text[max(ss, s - 40):s]):
+        if _RELATION_BEFORE.search(text[max(ss, s - 40) : s]):
             continue
-        before = text[max(ss, s - 50):s]
-        certainty = ("queried" if "?" in text[s:e + 1] else
-                     "inferred" if _INFER_CUE.search(before) else "stated")
+        before = text[max(ss, s - 50) : s]
+        certainty = (
+            "queried"
+            if "?" in text[s : e + 1]
+            else "inferred"
+            if _INFER_CUE.search(before)
+            else "stated"
+        )
         method = []
         if rule == "age-number":
-            window = text[max(ss, s - 80):min(se, e + 40)]
-            method = [next((name for name, cue in _AGE_METHOD_CUES if re.search(cue, window)),
-                           "unstated")]
-        spans.append(_span("AGE", text, s, e, rule, age_certainty=[certainty], age_method=method))
+            window = text[max(ss, s - 80) : min(se, e + 40)]
+            method = [
+                next(
+                    (name for name, cue in _AGE_METHOD_CUES if re.search(cue, window)),
+                    "unstated",
+                )
+            ]
+        spans.append(
+            _span("AGE", text, s, e, rule, age_certainty=[certainty], age_method=method)
+        )
     return spans
 
 
@@ -287,27 +379,45 @@ def _age_spans(text: str) -> list[Span]:
 # ---------------------------------------------------------------------------
 
 _LEN_NUM = r"\d+(?:[.,]\d+)?"
-_LEN_UNIT = (r"(?:m|meters?|metres?|ft|feet|foot|cm|centimeters?|centimetres?|km|kilometers?"
-             r"|kilometres?|mm|in\.|inches)")
-_LEN = (rf"{_LEN_NUM}(?:\s*{_LEN_UNIT})?(?:\s*(?:-|–|—|to|and)\s*{_LEN_NUM})?\s*{_LEN_UNIT}"
-        r"(?![a-z])")
-_QUAL = (r"(?:as\s+much\s+as|up\s+to|as\s+thick\s+as|about|approximately|approx\.|roughly|nearly"
-         r"|almost|more\s+than|greater\s+than|over|less\s+than|under|at\s+least|at\s+most"
-         r"|(?:a\s+)?maximum\s+(?:of\s+)?|max\.\s*|(?:a\s+)?minimum\s+(?:of\s+)?|from|between"
-         r"|ranges?\s+(?:from\s+)?|ranging\s+(?:from\s+)?|averages?\s+(?:of\s+)?|average\s+of"
-         r"|<|>|≤|≥|~)")
-_THICK_RE = re.compile(rf"(?<![\w.]){_QUAL}?(?:\s*{_QUAL})*\s*{_LEN}"
-                       rf"(?:\s*\(\s*(?:{_QUAL}\s*)*{_LEN}\s*\))?(?:\s+thick\b)?", re.I)
+_LEN_UNIT = (
+    r"(?:m|meters?|metres?|ft|feet|foot|cm|centimeters?|centimetres?|km|kilometers?"
+    r"|kilometres?|mm|in\.|inches)"
+)
+_LEN = (
+    rf"{_LEN_NUM}(?:\s*{_LEN_UNIT})?(?:\s*(?:-|–|—|to|and)\s*{_LEN_NUM})?\s*{_LEN_UNIT}"
+    r"(?![a-z])"
+)
+_QUAL = (
+    r"(?:as\s+much\s+as|up\s+to|as\s+thick\s+as|about|approximately|approx\.|roughly|nearly"
+    r"|almost|more\s+than|greater\s+than|over|less\s+than|under|at\s+least|at\s+most"
+    r"|(?:a\s+)?maximum\s+(?:of\s+)?|max\.\s*|(?:a\s+)?minimum\s+(?:of\s+)?|from|between"
+    r"|ranges?\s+(?:from\s+)?|ranging\s+(?:from\s+)?|averages?\s+(?:of\s+)?|average\s+of"
+    r"|<|>|≤|≥|~)"
+)
+_THICK_RE = re.compile(
+    rf"(?<![\w.]){_QUAL}?(?:\s*{_QUAL})*\s*{_LEN}"
+    rf"(?:\s*\(\s*(?:{_QUAL}\s*)*{_LEN}\s*\))?(?:\s+thick\b)?",
+    re.I,
+)
 _THICK_CUE_BEFORE = re.compile(r"\bthick(?:ness(?:es)?|ens|ening)?\b", re.I)
 _THICK_CUE_AFTER = re.compile(r"^\s*(?:thick\b|in thickness|of thickness)", re.I)
-_NOT_THICK_AFTER = re.compile(r"^\s*(?:above|below|high|higher|wide|width|long|length|in diameter"
-                              r"|diameter|across|deep|in depth|depth|in elevation|elevation|of relief"
-                              r"|relief|offset|displacement|apart|per\b|/)", re.I)
-_NOT_THICK_BEFORE = re.compile(r"\b(?:elevations?|altitudes?|depths?|diameters?|widths?|lengths?"
-                               r"|heights?|relief|offset|displacement|spacing)\b[^.;]{0,25}$", re.I)
-_BED_BEFORE = re.compile(r"\b(?:beds?|bedded|layers?|laminae|laminations?|lenses|lens|interbeds"
-                         r"|strata|stringers|flows?|clasts?|boulders?|blocks?|cobbles?|pebbles?"
-                         r"|crystals?|grains?|nodules?|concretions?)\b[^()]{0,20}$", re.I)
+_NOT_THICK_AFTER = re.compile(
+    r"^\s*(?:above|below|high|higher|wide|width|long|length|in diameter"
+    r"|diameter|across|deep|in depth|depth|in elevation|elevation|of relief"
+    r"|relief|offset|displacement|apart|per\b|/)",
+    re.I,
+)
+_NOT_THICK_BEFORE = re.compile(
+    r"\b(?:elevations?|altitudes?|depths?|diameters?|widths?|lengths?"
+    r"|heights?|relief|offset|displacement|spacing)\b[^.;]{0,25}$",
+    re.I,
+)
+_BED_BEFORE = re.compile(
+    r"\b(?:beds?|bedded|layers?|laminae|laminations?|lenses|lens|interbeds"
+    r"|strata|stringers|flows?|clasts?|boulders?|blocks?|cobbles?|pebbles?"
+    r"|crystals?|grains?|nodules?|concretions?)\b[^()]{0,20}$",
+    re.I,
+)
 
 
 def _thickness_spans(text: str) -> list[Span]:
@@ -315,11 +425,14 @@ def _thickness_spans(text: str) -> list[Span]:
     for m in _THICK_RE.finditer(text):
         s, e = m.start(), m.end()
         ss, _ = _sentence(text, s, e)
-        before = text[max(ss, s - 60):s]
-        after = text[e:e + 30]
+        before = text[max(ss, s - 60) : s]
+        after = text[e : e + 30]
         body = m.group()
-        cue = ("thick" in body.lower() or _THICK_CUE_AFTER.search(after)
-               or _THICK_CUE_BEFORE.search(before))
+        cue = (
+            "thick" in body.lower()
+            or _THICK_CUE_AFTER.search(after)
+            or _THICK_CUE_BEFORE.search(before)
+        )
         if not cue or _NOT_THICK_AFTER.search(after):
             continue
         if _NOT_THICK_BEFORE.search(before[-40:]):
@@ -328,15 +441,33 @@ def _thickness_spans(text: str) -> list[Span]:
         if _BED_BEFORE.search(before[-25:]) and not total:
             continue
         ctx = (before[-40:] + body).lower()
-        kind = ("total" if total else
-                "exposed" if re.search(r"expos|visible|penetrated", ctx) else
-                "local" if re.search(r"\blocal(?:ly)?\b", ctx) else
-                "maximum" if re.search(r"as much as|up to|as thick as|maximum|max\.|at most"
-                                       r"|less than|under\b", ctx) else
-                "typical" if re.search(r"generally|typically|commonly|usually|average", ctx) else
-                None)
-        spans.append(_span("THICKNESS", text, s, e, "thickness",
-                           thickness_kind=[kind] if kind else []))
+        kind = (
+            "total"
+            if total
+            else "exposed"
+            if re.search(r"expos|visible|penetrated", ctx)
+            else "local"
+            if re.search(r"\blocal(?:ly)?\b", ctx)
+            else "maximum"
+            if re.search(
+                r"as much as|up to|as thick as|maximum|max\.|at most"
+                r"|less than|under\b",
+                ctx,
+            )
+            else "typical"
+            if re.search(r"generally|typically|commonly|usually|average", ctx)
+            else None
+        )
+        spans.append(
+            _span(
+                "THICKNESS",
+                text,
+                s,
+                e,
+                "thickness",
+                thickness_kind=[kind] if kind else [],
+            )
+        )
     return spans
 
 
@@ -344,20 +475,30 @@ def _thickness_spans(text: str) -> list[Span]:
 # DEPOSITION
 # ---------------------------------------------------------------------------
 
+
 @lru_cache(maxsize=1)
 def _env_res() -> list[tuple[str, re.Pattern]]:
-    out = [(env, re.compile(rf"(?<![\w-])(?:{pat})(?![\w])", re.I)) for env, pat in ENVIRONMENTS]
-    out += [(env, re.compile(rf"(?<![\w-])(?:{pat})(?![\w])")) for env, pat in _ENV_CASED]
+    out = [
+        (env, re.compile(rf"(?<![\w-])(?:{pat})(?![\w])", re.I))
+        for env, pat in ENVIRONMENTS
+    ]
+    out += [
+        (env, re.compile(rf"(?<![\w-])(?:{pat})(?![\w])")) for env, pat in _ENV_CASED
+    ]
     return out
 
 
-_ENV_JOIN = re.compile(r"^(?:\s*,\s*(?:and\s+|or\s+)?|\s+(?:and|or|to|and/or)\s+|\s*/\s*|\s*-\s*)$", re.I)
+_ENV_JOIN = re.compile(
+    r"^(?:\s*,\s*(?:and\s+|or\s+)?|\s+(?:and|or|to|and/or)\s+|\s*/\s*|\s*-\s*)$", re.I
+)
 _RELATION_BEFORE = re.compile(
     r"(?:overl(?:ie|ies|ying|ain by)|underl(?:ie|ies|ying|ain by)|derived from|reworked from"
     r"|eroded from|grades?(?: laterally)? into|interfingers? with|intertongues? with"
     r"|correlat\w+ with|similar to|unlike|than|adjacent to|bordering|cuts?|cut by|truncat\w+"
     r"|intrud\w+|capped by|caps|mantled by|mantles|covered by|buried by|beneath|above|below"
-    r"|inset into|graded? to|grades? to|upon|rests? on|resting on)\s+(?:the\s+|an?\s+)?(?:[\w-]+\s+){0,3}$", re.I)
+    r"|inset into|graded? to|grades? to|upon|rests? on|resting on)\s+(?:the\s+|an?\s+)?(?:[\w-]+\s+){0,3}$",
+    re.I,
+)
 
 
 def _deposition_spans(text: str) -> list[Span]:
@@ -375,7 +516,7 @@ def _deposition_spans(text: str) -> list[Span]:
     # Merge coordinated keywords ("Fluvial, deltaic, and marginal marine").
     groups: list[list[tuple[int, int, str]]] = []
     for h in kept:
-        if groups and _ENV_JOIN.match(text[groups[-1][-1][1]:h[0]]):
+        if groups and _ENV_JOIN.match(text[groups[-1][-1][1] : h[0]]):
             groups[-1].append(h)
         else:
             groups.append([h])
@@ -383,14 +524,17 @@ def _deposition_spans(text: str) -> list[Span]:
     for g in groups:
         s, e = g[0][0], g[-1][1]
         ss, _ = _sentence(text, s, e)
-        if _RELATION_BEFORE.search(text[max(ss, s - 40):s]) or _negated(text, s):
+        if _RELATION_BEFORE.search(text[max(ss, s - 40) : s]) or _negated(text, s):
             continue
         envs = list(dict.fromkeys(env for _, _, env in g))
         if "glacial" in envs and any(x.startswith("glacial:") for x in envs):
             envs.remove("glacial")
-        basis = "inferred" if _INFER_CUE.search(text[ss:e + 40]) else "stated"
-        spans.append(_span("DEPOSITION", text, s, e, "deposition",
-                           environment=envs, basis=[basis]))
+        basis = "inferred" if _INFER_CUE.search(text[ss : e + 40]) else "stated"
+        spans.append(
+            _span(
+                "DEPOSITION", text, s, e, "deposition", environment=envs, basis=[basis]
+            )
+        )
     return spans
 
 
@@ -398,60 +542,90 @@ def _deposition_spans(text: str) -> list[Span]:
 # LITHOLOGY, CLAST, PART
 # ---------------------------------------------------------------------------
 
-_SEDIMENT = (r"gravels?|sands?|silts?|clays?|muds?|loams?|cobbles?|boulders?|pebbles?|granules?"
-             r"|diamictons?|diamictites?|peat|muck|marls?|caliche|calcrete|ooze|rubble|debris")
-_ROCK = (r"conglomerates?|sandstones?|siltstones?|mudstones?|claystones?|shales?|argillites?"
-         r"|limestones?|dolomites?|dolostones?|cherts?|coals?|lignite|breccias?|evaporites?|gypsum"
-         r"|anhydrite|tuffs?|basalts?|basaltic andesites?|andesites?|dacites?|rhyolites?|trachytes?"
-         r"|latites?|obsidian|pumice|scoria|cinders|ignimbrites?|agglomerates?|granites?"
-         r"|granodiorites?|diorites?|gabbros?|monzonites?|quartz monzonites?|syenites?|tonalites?"
-         r"|pegmatites?|aplites?|diabase|dolerite|porphyry|gneiss(?:es)?|schists?|phyllites?"
-         r"|slates?|quartzites?|marbles?|amphibolites?|serpentinites?|greenstones?|hornfels"
-         r"|migmatites?|travertine|tufa|volcanic rocks?|sedimentary rocks?|metasedimentary rocks?"
-         r"|metavolcanic rocks?|plutonic rocks?|intrusive rocks?")
+_SEDIMENT = (
+    r"gravels?|sands?|silts?|clays?|muds?|loams?|cobbles?|boulders?|pebbles?|granules?"
+    r"|diamictons?|diamictites?|peat|muck|marls?|caliche|calcrete|ooze|rubble|debris"
+)
+_ROCK = (
+    r"conglomerates?|sandstones?|siltstones?|mudstones?|claystones?|shales?|argillites?"
+    r"|limestones?|dolomites?|dolostones?|cherts?|coals?|lignite|breccias?|evaporites?|gypsum"
+    r"|anhydrite|tuffs?|basalts?|basaltic andesites?|andesites?|dacites?|rhyolites?|trachytes?"
+    r"|latites?|obsidian|pumice|scoria|cinders|ignimbrites?|agglomerates?|granites?"
+    r"|granodiorites?|diorites?|gabbros?|monzonites?|quartz monzonites?|syenites?|tonalites?"
+    r"|pegmatites?|aplites?|diabase|dolerite|porphyry|gneiss(?:es)?|schists?|phyllites?"
+    r"|slates?|quartzites?|marbles?|amphibolites?|serpentinites?|greenstones?|hornfels"
+    r"|migmatites?|travertine|tufa|volcanic rocks?|sedimentary rocks?|metasedimentary rocks?"
+    r"|metavolcanic rocks?|plutonic rocks?|intrusive rocks?"
+)
 _LITH_NOUN = rf"(?:{_ROCK}|{_SEDIMENT})"
 _GRAIN = r"(?:very\s+)?(?:fine|medium|coarse)(?:-|\s)?"
-_LITH_MOD = (rf"(?:{_GRAIN}(?:\s*(?:to|and)\s*{_GRAIN})*(?:grained|\s)"
-             r"|(?:sandy|silty|clayey|gravelly|pebbly|cobbly|bouldery|muddy|calcareous|arkosic"
-             r"|lithic|quartzose|micaceous|tuffaceous|carbonaceous|conglomeratic|cherty|dolomitic"
-             r"|shaly|marly|gypsiferous|organic(?:-rich)?|feldspathic|volcaniclastic"
-             r"|[a-z]+-(?:pebble|cobble|boulder|clast|grain|matrix)(?:-supported)?)\s+)")
-_SIZE_MOD = (rf"(?:(?:pebble|cobble|boulder|granule|sand|silt|clay|gravel|mud)"
-             rf"(?:\s*(?:to|-)\s*(?:pebble|cobble|boulder|granule|sand|silt|clay|gravel|mud))?"
-             rf"\s+(?=(?:{_LITH_MOD}\s*)*(?:{_LITH_NOUN})(?![\w-])))")
-_LITH_RE = re.compile(rf"(?<![\w-])(?:(?:{_LITH_MOD}|{_SIZE_MOD})\s*){{0,4}}(?:{_LITH_NOUN})(?![\w-])",
-                      re.I)
+_LITH_MOD = (
+    rf"(?:{_GRAIN}(?:\s*(?:to|and)\s*{_GRAIN})*(?:grained|\s)"
+    r"|(?:sandy|silty|clayey|gravelly|pebbly|cobbly|bouldery|muddy|calcareous|arkosic"
+    r"|lithic|quartzose|micaceous|tuffaceous|carbonaceous|conglomeratic|cherty|dolomitic"
+    r"|shaly|marly|gypsiferous|organic(?:-rich)?|feldspathic|volcaniclastic"
+    r"|[a-z]+-(?:pebble|cobble|boulder|clast|grain|matrix)(?:-supported)?)\s+)"
+)
+_SIZE_MOD = (
+    rf"(?:(?:pebble|cobble|boulder|granule|sand|silt|clay|gravel|mud)"
+    rf"(?:\s*(?:to|-)\s*(?:pebble|cobble|boulder|granule|sand|silt|clay|gravel|mud))?"
+    rf"\s+(?=(?:{_LITH_MOD}\s*)*(?:{_LITH_NOUN})(?![\w-])))"
+)
+_LITH_RE = re.compile(
+    rf"(?<![\w-])(?:(?:{_LITH_MOD}|{_SIZE_MOD})\s*){{0,4}}(?:{_LITH_NOUN})(?![\w-])",
+    re.I,
+)
 _ROLE_CUES: tuple[tuple[str, str], ...] = (
     ("interbedded", r"interbed\w*|intercalat\w*|alternating"),
     ("lens", r"lens(?:es)?\b|lenticular|pods? of|stringers"),
     ("matrix", r"matrix"),
-    ("subordinate", r"\bminor\b|subordinate|\bsome\b|\brare\b|\blocal(?:ly)?\b|\bscattered\b"
-                    r"|lesser|\bfew\b|small amounts?"),
+    (
+        "subordinate",
+        r"\bminor\b|subordinate|\bsome\b|\brare\b|\blocal(?:ly)?\b|\bscattered\b"
+        r"|lesser|\bfew\b|small amounts?",
+    ),
 )
 
-_CLAST_HEAD = r"(?:clasts?|pebbles?|cobbles?|boulders?|granules?|(?:rock |lithic )?fragments?)"
-_CLAST_VERB = (r"(?:of|include|includes|including|consist(?:s|ing)?\s+(?:\w+\s+)?of"
-               r"|(?:are\s+|is\s+)?composed\s+(?:\w+\s+)?of|(?:are\s+|is\s+)?derived\s+(?:\w+\s+)?from"
-               r"|(?:are\s+|is\s+)?made\s+up\s+of"
-               r"|(?:are|is)\s+(?:mostly|mainly|chiefly|predominantly|largely|dominantly))")
+_CLAST_HEAD = (
+    r"(?:clasts?|pebbles?|cobbles?|boulders?|granules?|(?:rock |lithic )?fragments?)"
+)
+_CLAST_VERB = (
+    r"(?:of|include|includes|including|consist(?:s|ing)?\s+(?:\w+\s+)?of"
+    r"|(?:are\s+|is\s+)?composed\s+(?:\w+\s+)?of|(?:are\s+|is\s+)?derived\s+(?:\w+\s+)?from"
+    r"|(?:are\s+|is\s+)?made\s+up\s+of"
+    r"|(?:are|is)\s+(?:mostly|mainly|chiefly|predominantly|largely|dominantly))"
+)
 _CLAST_AFTER = re.compile(rf"(?<![\w-]){_CLAST_HEAD}\s+{_CLAST_VERB}\s+", re.I)
 _CLAST_BEFORE = re.compile(
     rf"(?<![\w-])((?:{_ROCK}|chert|quartz|feldspar|granitic|volcanic|basaltic|andesitic|rhyolitic"
     rf"|metamorphic|sedimentary|carbonate)(?:\s*(?:,|and|or|and/or)\s*(?:{_ROCK}|chert|quartz"
     rf"|granitic|volcanic|basaltic|andesitic|rhyolitic|metamorphic|sedimentary|carbonate))*)"
-    rf"\s+(?=(?:clasts?|pebbles?|cobbles?|boulders?|fragments?)\b)", re.I)
-_CLAUSE_END = re.compile(r"[.;]\s|[.;]$|,?\s+(?:supported by|set in|in an? (?:\w+\s+)?matrix)"
-                         r"|,\s+(?:and\s+)?(?:with|which|where|but|forming|overl|underl|locally"
-                         r"|commonly|generally|typically|in a\b)", re.I)
+    rf"\s+(?=(?:clasts?|pebbles?|cobbles?|boulders?|fragments?)\b)",
+    re.I,
+)
+_CLAUSE_END = re.compile(
+    r"[.;]\s|[.;]$|,?\s+(?:supported by|set in|in an? (?:\w+\s+)?matrix)"
+    r"|,\s+(?:and\s+)?(?:with|which|where|but|forming|overl|underl|locally"
+    r"|commonly|generally|typically|in a\b)",
+    re.I,
+)
 
 _PART_NAMED = re.compile(r"\b(?:[A-Z][a-z]+\s+){1,4}(?:Member|Tongue|Lentil|Beds?)\b")
-_PART_FORMAL = re.compile(r"\b(?:[A-Z][a-z]+\s+){1,4}(?:Formation|Sandstone|Shale|Limestone"
-                          r"|Conglomerate|Siltstone|Mudstone|Tuff|Basalt|Quartzite|Dolomite"
-                          r"|Group|Gravel|Gravels|Alluvium|Till|Loess|Clay)\b")
-_PART_GENERIC = re.compile(r"\b(?:upper|lower|middle|basal|uppermost|lowermost|top|bottom)\s+"
-                           r"(?:part|member|unit|portion|section|half|third|sequence)\b", re.I)
-_INCLUDES = re.compile(r"\b(?:includes?|including|consists? of|comprises?|composed of"
-                       r"|(?:sub)?divided into)\b", re.I)
+_PART_FORMAL = re.compile(
+    r"\b(?:[A-Z][a-z]+\s+){1,4}(?:Formation|Sandstone|Shale|Limestone"
+    r"|Conglomerate|Siltstone|Mudstone|Tuff|Basalt|Quartzite|Dolomite"
+    r"|Group|Gravel|Gravels|Alluvium|Till|Loess|Clay)\b"
+)
+_PART_GENERIC = re.compile(
+    r"\b(?:upper|lower|middle|basal|uppermost|lowermost|top|bottom)\s+"
+    r"(?:part|member|unit|portion|section|half|third|sequence)\b",
+    re.I,
+)
+_INCLUDES = re.compile(
+    r"\b(?:includes?|including|consists? of|comprises?|composed of"
+    r"|(?:sub)?divided into)\b",
+    re.I,
+)
 
 
 def _clast_spans(text: str) -> list[Span]:
@@ -461,7 +635,9 @@ def _clast_spans(text: str) -> list[Span]:
         end = _CLAUSE_END.search(text, s)
         e = end.start() if end else len(text)
         close = text.find(")", s, e)
-        if close >= 0 and "(" not in text[s:close]:   # the clause sits inside parentheses
+        if (
+            close >= 0 and "(" not in text[s:close]
+        ):  # the clause sits inside parentheses
             e = close
         e = min(e, s + 200)
         if e - s >= 3:
@@ -478,8 +654,9 @@ def _part_spans(text: str) -> list[Span]:
         spans.append(_span("PART", text, m.start(), m.end(), "part-member"))
     for m in _PART_FORMAL.finditer(text):
         ss, _ = _sentence(text, m.start(), m.end())
-        if _INCLUDES.search(text[ss:m.start()]) and not any(_overlaps(Span("", m.start(), m.end(), ""), x)
-                                                             for x in spans):
+        if _INCLUDES.search(text[ss : m.start()]) and not any(
+            _overlaps(Span("", m.start(), m.end(), ""), x) for x in spans
+        ):
             spans.append(_span("PART", text, m.start(), m.end(), "part-included"))
     for m in _PART_GENERIC.finditer(text):
         spans.append(_span("PART", text, m.start(), m.end(), "part-generic"))
@@ -493,21 +670,39 @@ def _lithology_spans(text: str, first_sentence_end: int) -> list[Span]:
         noun = re.search(rf"(?:{_LITH_NOUN})$", m.group(), re.I)
         # A capitalised noun after a capitalised word is a unit name
         # ("Lytle Sandstone", "Columbia River Basalt"), not a lithology.
-        if noun and noun.group()[0].isupper() and (re.search(r"\b[A-Z][a-z]+\s+$", text[max(0, s - 30):s])
-                                                   or re.match(r"\s+[A-Z][a-z]+", text[e:e + 20])):
+        if (
+            noun
+            and noun.group()[0].isupper()
+            and (
+                re.search(r"\b[A-Z][a-z]+\s+$", text[max(0, s - 30) : s])
+                or re.match(r"\s+[A-Z][a-z]+", text[e : e + 20])
+            )
+        ):
             continue
         # "Cobble and pebble clasts": sizes of clasts, not the unit's lithology.
-        if re.match(r"(?:\s*(?:,|and|or|to)\s*[\w-]+)*\s+(?:clasts?|fragments?)\b", text[e:e + 40], re.I):
+        if re.match(
+            r"(?:\s*(?:,|and|or|to)\s*[\w-]+)*\s+(?:clasts?|fragments?)\b",
+            text[e : e + 40],
+            re.I,
+        ):
             continue
         ss, _ = _sentence(text, s, e)
-        if _RELATION_BEFORE.search(text[max(ss, s - 40):s]):
+        if _RELATION_BEFORE.search(text[max(ss, s - 40) : s]):
             continue
-        before = text[max(0, s - 40):s]
-        role = next((r for r, cue in _ROLE_CUES if re.search(rf"(?:{cue})[^.;]{{0,25}}$", before, re.I)),
-                    None)
+        before = text[max(0, s - 40) : s]
+        role = next(
+            (
+                r
+                for r, cue in _ROLE_CUES
+                if re.search(rf"(?:{cue})[^.;]{{0,25}}$", before, re.I)
+            ),
+            None,
+        )
         if role is None and s < first_sentence_end and not spans:
             role = "dominant"
-        spans.append(_span("LITHOLOGY", text, s, e, "lithology", role=[role] if role else []))
+        spans.append(
+            _span("LITHOLOGY", text, s, e, "lithology", role=[role] if role else [])
+        )
     return spans
 
 
@@ -519,35 +714,56 @@ _CONSOL_RE = re.compile(
     r"(?<![\w-])(?:(?:very|weakly|poorly|moderately|well|strongly|slightly|partly|partially|semi"
     r"|non|un|firmly|highly|locally)[- ]?)?(?:consolidated|indurated|cemented|lithified)(?![\w-])"
     r"|(?<![\w-])[a-z]+-cemented(?![\w-])|\bsemiconsolidated\b|\bunconsolidated\b|\bfriable\b"
-    r"|\buncemented\b|\bloose\b(?!\s+(?:blocks?|boulders?|rocks?))", re.I)
+    r"|\buncemented\b|\bloose\b(?!\s+(?:blocks?|boulders?|rocks?))",
+    re.I,
+)
 
 HAZARD_PATTERNS: tuple[tuple[str, str], ...] = (
-    ("flooding", r"(?:periodic|seasonal|occasional|frequent|annual|subject to|susceptible to|prone to"
-                 r"|potential for)\s+(?:\w+\s+){0,2}flood(?:ing|s|ed)?|flood[- ](?:prone|hazards?"
-                 r"|potential)|flash floods?|inundat\w+"),
-    ("collapse", r"collapsible (?:soils?|deposits?|sediments?|materials?)|hydro-?compaction"
-                 r"|hydro-?consolidation|(?:susceptible|prone|subject) to collapse"
-                 r"|collapse (?:potential|hazards?)"),
-    ("swelling", r"expansive (?:soils?|clays?|materials?)|shrink[- ]swell|swelling (?:clays?|soils?"
-                 r"|potential)|(?:high|moderate|low) swell(?:ing)? potential"),
-    ("landslide", r"(?:susceptible|prone|subject|vulnerable) to (?:\w+\s+){0,2}(?:landslid\w*|sliding"
-                  r"|slope failures?|mass movement|slumping|debris flows?)|slope instability"
-                  r"|unstable slopes?|landslide (?:hazards?|potential|susceptibility)"),
+    (
+        "flooding",
+        r"(?:periodic|seasonal|occasional|frequent|annual|subject to|susceptible to|prone to"
+        r"|potential for)\s+(?:\w+\s+){0,2}flood(?:ing|s|ed)?|flood[- ](?:prone|hazards?"
+        r"|potential)|flash floods?|inundat\w+",
+    ),
+    (
+        "collapse",
+        r"collapsible (?:soils?|deposits?|sediments?|materials?)|hydro-?compaction"
+        r"|hydro-?consolidation|(?:susceptible|prone|subject) to collapse"
+        r"|collapse (?:potential|hazards?)",
+    ),
+    (
+        "swelling",
+        r"expansive (?:soils?|clays?|materials?)|shrink[- ]swell|swelling (?:clays?|soils?"
+        r"|potential)|(?:high|moderate|low) swell(?:ing)? potential",
+    ),
+    (
+        "landslide",
+        r"(?:susceptible|prone|subject|vulnerable) to (?:\w+\s+){0,2}(?:landslid\w*|sliding"
+        r"|slope failures?|mass movement|slumping|debris flows?)|slope instability"
+        r"|unstable slopes?|landslide (?:hazards?|potential|susceptibility)",
+    ),
     ("liquefaction", r"liquef(?:action|iable|y)"),
     ("subsidence", r"subsidence|sinkholes?|settlement"),
-    ("other", r"(?:susceptible|prone|subject|vulnerable) to (?:\w+\s+){0,2}(?:erosion|piping"
-              r"|gullying|rockfalls?)|radon"),
+    (
+        "other",
+        r"(?:susceptible|prone|subject|vulnerable) to (?:\w+\s+){0,2}(?:erosion|piping"
+        r"|gullying|rockfalls?)|radon",
+    ),
 )
 
 
 def _consolidation_spans(text: str) -> list[Span]:
-    return [_span("CONSOLIDATION", text, m.start(), m.end(), "consolidation")
-            for m in _CONSOL_RE.finditer(text)]
+    return [
+        _span("CONSOLIDATION", text, m.start(), m.end(), "consolidation")
+        for m in _CONSOL_RE.finditer(text)
+    ]
 
 
 @lru_cache(maxsize=1)
 def _hazard_res() -> list[tuple[str, re.Pattern]]:
-    return [(t, re.compile(rf"(?<![\w-])(?:{p})(?![\w])", re.I)) for t, p in HAZARD_PATTERNS]
+    return [
+        (t, re.compile(rf"(?<![\w-])(?:{p})(?![\w])", re.I)) for t, p in HAZARD_PATTERNS
+    ]
 
 
 def _hazard_spans(text: str) -> list[Span]:
@@ -566,6 +782,7 @@ def _hazard_spans(text: str) -> list[Span]:
 # All together
 # ---------------------------------------------------------------------------
 
+
 def suggest(text: str) -> Suggestions:
     """Rule suggestions for one description, sorted by position."""
     if not text:
@@ -574,8 +791,9 @@ def suggest(text: str) -> Suggestions:
     clasts = _clast_spans(text)
     parts = [p for p in _part_spans(text) if not any(_overlaps(p, c) for c in clasts)]
     spans: list[Span] = clasts + parts
-    for sp in (_age_spans(text) + _deposition_spans(text)
-               + _lithology_spans(text, first_end)):
+    for sp in (
+        _age_spans(text) + _deposition_spans(text) + _lithology_spans(text, first_end)
+    ):
         # What's inside a clast span describes the source rocks, and a
         # lithology word inside a part's name is part of the name.
         if any(_overlaps(sp, c) for c in clasts):
@@ -606,13 +824,20 @@ def relations(text: str, spans: list[Span]) -> list[tuple[int, int]]:
     """
     out = []
     for i, sp in enumerate(spans):
-        in_parens = text[:sp.start].rstrip().endswith("(")
+        in_parens = text[: sp.start].rstrip().endswith("(")
         if sp.label != "THICKNESS" or not in_parens:
             continue
         ss, _ = _sentence(text, sp.start, sp.end)
-        cands = [j for j, p in enumerate(spans) if p.label == "PART" and ss <= p.start < sp.start
-                 and sp.start - p.end < 160
-                 and not any(q.label == "THICKNESS" and p.end <= q.start < sp.start for q in spans)]
+        cands = [
+            j
+            for j, p in enumerate(spans)
+            if p.label == "PART"
+            and ss <= p.start < sp.start
+            and sp.start - p.end < 160
+            and not any(
+                q.label == "THICKNESS" and p.end <= q.start < sp.start for q in spans
+            )
+        ]
         if cands:
             out.append((i, cands[-1]))
     return out

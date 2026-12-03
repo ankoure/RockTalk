@@ -75,11 +75,24 @@ import pyarrow as pa
 from sqlalchemy import text
 
 from .catalog import (
-    DATASET_INFO_KEYS, borrowed_descriptions, catalog, code_units, exportable_ids,
-    scale_denominator, sheet_label, unit_info, with_borrowed,
+    DATASET_INFO_KEYS,
+    borrowed_descriptions,
+    catalog,
+    code_units,
+    exportable_ids,
+    scale_denominator,
+    sheet_label,
+    unit_info,
+    with_borrowed,
 )
 from .features import (
-    Box, CoveringCache, FeatureFile, intersects_sql, query_feature_files, union_all, unit_code_sql,
+    Box,
+    CoveringCache,
+    FeatureFile,
+    intersects_sql,
+    query_feature_files,
+    union_all,
+    unit_code_sql,
 )
 from .search import units_of_code
 from .unit_groups import canonical_descriptions, group_tables, lookup_groups
@@ -89,17 +102,20 @@ DEFAULT_FORMATS = ("gpkg", "summary")
 LAYER = "geology"
 
 # The map_unit_best columns the outputs read, added to UNIT_INFO_SQL's.
-UNIT_COLUMNS = (", full_name, age_text, age_min_ma, age_max_ma, geomaterial, geomaterial_std,"
-                " geomaterial_std_hkey, description, description_source")
+UNIT_COLUMNS = (
+    ", full_name, age_text, age_min_ma, age_max_ma, geomaterial, geomaterial_std,"
+    " geomaterial_std_hkey, description, description_source"
+)
 
 
 # ------------------------------------------------------------ the inputs
+
 
 @dataclass(frozen=True)
 class SourceMap:
     """One ingested dataset whose extent overlaps the box."""
 
-    url: str                      # its feature parquet
+    url: str  # its feature parquet
     id: str
     title: str | None = None
     authors: str | None = None
@@ -110,7 +126,7 @@ class SourceMap:
     classification: str | None = None
     source_url: str | None = None
     unit_column: str | None = None
-    exportable: bool = False      # its terms allow exports to redistribute it (#182)
+    exportable: bool = False  # its terms allow exports to redistribute it (#182)
 
 
 @dataclass(frozen=True)
@@ -118,46 +134,66 @@ class MapUnit:
     """The map unit that one unit code of one map belongs to."""
 
     url: str
-    unit_code: str                # the code as the map's polygons carry it
-    unit_id: str | None = None    # None: no map unit has this code
+    unit_code: str  # the code as the map's polygons carry it
+    unit_id: str | None = None  # None: no map unit has this code
     unit_code_norm: str | None = None
     name: str | None = None
     full_name: str | None = None
     age: str | None = None
     age_min_ma: float | None = None
     age_max_ma: float | None = None
-    lithology: str | None = None          # the source's own term
-    geomaterial: str | None = None        # harmonised: GeMS GeoMaterial (#12)
-    geomaterial_key: str | None = None    # its hierarchy key
+    lithology: str | None = None  # the source's own term
+    geomaterial: str | None = None  # harmonised: GeMS GeoMaterial (#12)
+    geomaterial_key: str | None = None  # its hierarchy key
     description: str | None = None
     description_source: str | None = None
     # The map a borrowed description is from (#224): this map has none for
     # the unit, so it shows the same unit's from a neighboring map.
     description_from: str | None = None
-    group_id: int | None = None           # its unit group (#222): the unit on several maps
-    group_code: str | None = None         # the group's label, when one was chosen (#221)
+    group_id: int | None = None  # its unit group (#222): the unit on several maps
+    group_code: str | None = None  # the group's label, when one was chosen (#221)
     group_name: str | None = None
-    canonical_description: str | None = None   # its text's canonical copy (#221)
+    canonical_description: str | None = None  # its text's canonical copy (#221)
     # What its own description says, read into fields (#236): report_record()
     record: dict | None = None
 
 
-MAP_SCHEMA = pa.schema([
-    ("url", pa.string()), ("dataset_id", pa.string()), ("title", pa.string()),
-    ("authors", pa.string()), ("publisher", pa.string()), ("series", pa.string()),
-    ("publication_date", pa.string()), ("map_scale", pa.string()),
-    ("classification", pa.string()), ("source_url", pa.string()),
-    ("exportable", pa.bool_()),
-])
-UNIT_SCHEMA = pa.schema([
-    ("url", pa.string()), ("unit_code", pa.string()), ("unit_id", pa.string()),
-    ("unit_code_norm", pa.string()), ("name", pa.string()), ("full_name", pa.string()),
-    ("age", pa.string()), ("age_min_ma", pa.float64()), ("age_max_ma", pa.float64()),
-    ("lithology", pa.string()), ("geomaterial", pa.string()), ("geomaterial_key", pa.string()),
-    ("description", pa.string()), ("description_source", pa.string()),
-    ("description_from", pa.string()),
-    ("group_id", pa.int32()), ("canonical_description", pa.string()),
-])
+MAP_SCHEMA = pa.schema(
+    [
+        ("url", pa.string()),
+        ("dataset_id", pa.string()),
+        ("title", pa.string()),
+        ("authors", pa.string()),
+        ("publisher", pa.string()),
+        ("series", pa.string()),
+        ("publication_date", pa.string()),
+        ("map_scale", pa.string()),
+        ("classification", pa.string()),
+        ("source_url", pa.string()),
+        ("exportable", pa.bool_()),
+    ]
+)
+UNIT_SCHEMA = pa.schema(
+    [
+        ("url", pa.string()),
+        ("unit_code", pa.string()),
+        ("unit_id", pa.string()),
+        ("unit_code_norm", pa.string()),
+        ("name", pa.string()),
+        ("full_name", pa.string()),
+        ("age", pa.string()),
+        ("age_min_ma", pa.float64()),
+        ("age_max_ma", pa.float64()),
+        ("lithology", pa.string()),
+        ("geomaterial", pa.string()),
+        ("geomaterial_key", pa.string()),
+        ("description", pa.string()),
+        ("description_source", pa.string()),
+        ("description_from", pa.string()),
+        ("group_id", pa.int32()),
+        ("canonical_description", pa.string()),
+    ]
+)
 
 
 # ------------------------------------------------------- the features
@@ -168,7 +204,9 @@ CREATE OR REPLACE TEMP TABLE report_feature (
     geom GEOMETRY, area_km2 DOUBLE)"""
 
 
-def build_clipped_features_sql(files: Sequence[FeatureFile], box: Box) -> tuple[str, list]:
+def build_clipped_features_sql(
+    files: Sequence[FeatureFile], box: Box
+) -> tuple[str, list]:
     """Rows ``(url, unit_code, source_layer, attrs, geom, area_km2)``: the
     polygons of each file that overlap ``box``, cut to it, as
     MultiPolygons.
@@ -187,7 +225,9 @@ def build_clipped_features_sql(files: Sequence[FeatureFile], box: Box) -> tuple[
     for f in files:
         code, code_params = unit_code_sql(f.unit_column)
         where, where_params = intersects_sql(box, f.has_covering)
-        branches.append((f"""
+        branches.append(
+            (
+                f"""
 SELECT ? AS url, {code} AS unit_code, source_layer, attrs,
        CASE WHEN ST_XMin(geom) >= ? AND ST_YMin(geom) >= ? AND ST_XMax(geom) <= ?
                  AND ST_YMax(geom) <= ? THEN geom
@@ -195,18 +235,25 @@ SELECT ? AS url, {code} AS unit_code, source_layer, attrs,
                           ST_Intersection(ST_MakeValid(geom), ST_MakeEnvelope(?, ?, ?, ?)))
              END AS geom
   FROM read_parquet(?)
- WHERE {where}""", [f.url, *code_params, *box, *box, *box, f.url, *where_params]))
+ WHERE {where}""",
+                [f.url, *code_params, *box, *box, *box, f.url, *where_params],
+            )
+        )
     sql, params = union_all(branches)
-    return f"""
+    return (
+        f"""
 SELECT url, unit_code, source_layer, attrs, ST_Multi(geom) AS geom,
        ST_Area_Spheroid(geom) / 1e6 AS area_km2
   FROM (SELECT url, unit_code, source_layer, attrs, ST_CollectionExtract(geom, 3) AS geom
           FROM ({sql}))
- WHERE NOT ST_IsEmpty(geom)""", params
+ WHERE NOT ST_IsEmpty(geom)""",
+        params,
+    )
 
 
-def load_features(con, files: Sequence[FeatureFile], box: Box,
-                  cache: CoveringCache | None = None) -> None:
+def load_features(
+    con, files: Sequence[FeatureFile], box: Box, cache: CoveringCache | None = None
+) -> None:
     """Fill ``report_feature`` with the polygons of ``files`` in the box."""
     con.execute(FEATURE_TABLE_SQL)
 
@@ -231,18 +278,26 @@ SELECT url, unit_code, count(*), sum(area_km2)
 def box_area_km2(con, box: Box) -> float:
     """The box's area, measured as the polygons are, so a map that covers
     the whole box covers 100% of it."""
-    return con.execute("SELECT ST_Area_Spheroid(ST_MakeEnvelope(?, ?, ?, ?)) / 1e6",
-                       list(box)).fetchone()[0]
+    return con.execute(
+        "SELECT ST_Area_Spheroid(ST_MakeEnvelope(?, ?, ?, ?)) / 1e6", list(box)
+    ).fetchone()[0]
 
 
 def load_lookups(con, maps: Iterable[SourceMap], units: Iterable[MapUnit]) -> None:
     """``report_map`` and ``report_unit``: what the exports join each
     polygon to."""
-    map_rows = [{"dataset_id": m.id, **{k: getattr(m, k) for k in MAP_SCHEMA.names
-                                         if k != "dataset_id"}} for m in maps]
+    map_rows = [
+        {
+            "dataset_id": m.id,
+            **{k: getattr(m, k) for k in MAP_SCHEMA.names if k != "dataset_id"},
+        }
+        for m in maps
+    ]
     unit_rows = [{k: getattr(u, k) for k in UNIT_SCHEMA.names} for u in units]
-    for name, rows, schema in (("report_map", map_rows, MAP_SCHEMA),
-                               ("report_unit", unit_rows, UNIT_SCHEMA)):
+    for name, rows, schema in (
+        ("report_map", map_rows, MAP_SCHEMA),
+        ("report_unit", unit_rows, UNIT_SCHEMA),
+    ):
         con.register(f"{name}_src", pa.Table.from_pylist(rows, schema=schema))
         con.execute(f"CREATE OR REPLACE TEMP TABLE {name} AS SELECT * FROM {name}_src")
         con.unregister(f"{name}_src")
@@ -289,8 +344,8 @@ EXPORT_COLUMN_NOTES = {
     "geomaterial": "lithology harmonised to the GeMS GeoMaterial vocabulary",
     "description_source": "where the description came from (see summary.html)",
     "description_from": "set when this map has no description for the unit: the neighboring "
-                        "map by the same publisher whose description of the same unit is "
-                        "shown instead",
+    "map by the same publisher whose description of the same unit is "
+    "shown instead",
     "unit_group": "the same unit on neighbouring maps share this number (in this release)",
     "canonical_description": "for a unit on several maps, the cleanest copy of its text",
     "source_attrs": "the polygon's attributes in the source data, as JSON",
@@ -299,8 +354,10 @@ EXPORT_COLUMN_NOTES = {
 
 
 def export_sql(short_names: bool = False) -> str:
-    cols = ",\n       ".join(f'{sql} AS "{short if short_names else name}"'
-                             for name, short, sql in EXPORT_COLUMNS)
+    cols = ",\n       ".join(
+        f'{sql} AS "{short if short_names else name}"'
+        for name, short, sql in EXPORT_COLUMNS
+    )
     return f"""
 SELECT {cols},
        f.geom
@@ -315,20 +372,31 @@ def _lit(value: str | Path) -> str:
     return "'" + str(value).replace("'", "''") + "'"
 
 
-def _copy_gdal(con, path: Path, driver: str, options: str = "", short_names: bool = False) -> None:
+def _copy_gdal(
+    con, path: Path, driver: str, options: str = "", short_names: bool = False
+) -> None:
     if path.exists():
         path.unlink()
-    con.execute(f"COPY ({export_sql(short_names)}) TO {_lit(path)} "
-                f"(FORMAT GDAL, DRIVER {_lit(driver)}, SRS 'EPSG:4326'{options})")
+    con.execute(
+        f"COPY ({export_sql(short_names)}) TO {_lit(path)} "
+        f"(FORMAT GDAL, DRIVER {_lit(driver)}, SRS 'EPSG:4326'{options})"
+    )
 
 
 def write_gpkg(con, path: Path) -> None:
-    _copy_gdal(con, path, "GPKG", f", LAYER_NAME {_lit(LAYER)}, GEOMETRY_TYPE 'MULTIPOLYGON'")
+    _copy_gdal(
+        con, path, "GPKG", f", LAYER_NAME {_lit(LAYER)}, GEOMETRY_TYPE 'MULTIPOLYGON'"
+    )
 
 
 def write_geojson(con, path: Path) -> None:
     # RFC 7946: WGS84 longitude, latitude, no crs member, 7 decimals (~1 cm).
-    _copy_gdal(con, path, "GeoJSON", ", LAYER_CREATION_OPTIONS ('RFC7946=YES', 'WRITE_NAME=NO')")
+    _copy_gdal(
+        con,
+        path,
+        "GeoJSON",
+        ", LAYER_CREATION_OPTIONS ('RFC7946=YES', 'WRITE_NAME=NO')",
+    )
 
 
 def shapefile_readme() -> str:
@@ -346,15 +414,22 @@ def shapefile_readme() -> str:
         f"{'Field':<12}{'Full name':<20}Notes",
     ]
     for name, short, _ in EXPORT_COLUMNS:
-        lines.append(f"{short:<12}{name:<20}{EXPORT_COLUMN_NOTES.get(name, '')}".rstrip())
+        lines.append(
+            f"{short:<12}{name:<20}{EXPORT_COLUMN_NOTES.get(name, '')}".rstrip()
+        )
     return "\n".join(lines) + "\n"
 
 
 def write_shapefile_zip(con, path: Path) -> None:
     with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
         shp = Path(tmp) / f"{LAYER}.shp"
-        _copy_gdal(con, shp, "ESRI Shapefile", ", LAYER_CREATION_OPTIONS ('ENCODING=UTF-8')",
-                   short_names=True)
+        _copy_gdal(
+            con,
+            shp,
+            "ESRI Shapefile",
+            ", LAYER_CREATION_OPTIONS ('ENCODING=UTF-8')",
+            short_names=True,
+        )
         if path.exists():
             path.unlink()
         with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
@@ -455,9 +530,9 @@ def citation(m: SourceMap) -> str:
 
 @dataclass
 class UnitSummary:
-    unit_code: str | None         # the unit's code, else the polygons' code
+    unit_code: str | None  # the unit's code, else the polygons' code
     unit_id: str | None = None
-    codes: list[str] = field(default_factory=list)   # the polygons' codes
+    codes: list[str] = field(default_factory=list)  # the polygons' codes
     name: str | None = None
     full_name: str | None = None
     age: str | None = None
@@ -468,20 +543,26 @@ class UnitSummary:
     geomaterial_key: str | None = None
     description: str | None = None
     description_source: str | None = None
-    description_from: str | None = None   # a neighboring map's, borrowed (#224)
-    record: dict | None = None            # thickness, deposition, hazards (#236)
+    description_from: str | None = None  # a neighboring map's, borrowed (#224)
+    record: dict | None = None  # thickness, deposition, hazards (#236)
     area_km2: float = 0.0
     feature_count: int = 0
-    share_of_area: float = 0.0    # of the box
-    share_of_map: float = 0.0     # of what this map maps in the box
+    share_of_area: float = 0.0  # of the box
+    share_of_map: float = 0.0  # of what this map maps in the box
     colour: str = NO_DATA
-    group_id: int | None = None   # its unit group (#222)
+    group_id: int | None = None  # its unit group (#222)
 
 
-def summarize(box: Box, area_km2: float, maps: Sequence[SourceMap], units: Iterable[MapUnit],
-              stats: Iterable[tuple[str, str | None, int, float]], *,
-              classification: str | None = None,
-              generated_at: datetime | None = None) -> dict:
+def summarize(
+    box: Box,
+    area_km2: float,
+    maps: Sequence[SourceMap],
+    units: Iterable[MapUnit],
+    stats: Iterable[tuple[str, str | None, int, float]],
+    *,
+    classification: str | None = None,
+    generated_at: datetime | None = None,
+) -> dict:
     """The summary's data (``summary.json``): each map that has polygons in
     the box, most detailed first, with its units, largest first. Codes
     that belong to one unit (``Qal`` and ``Qal?``) count as that unit;
@@ -501,17 +582,28 @@ def summarize(box: Box, area_km2: float, maps: Sequence[SourceMap], units: Itera
             u = unit_by.get((m.url, code)) if code is not None else None
             if u is not None and (u.unit_id or u.description_from):
                 # A code with no row here can still borrow a description (#224).
-                key: tuple = (("unit", u.unit_id) if u.unit_id
-                              else ("borrowed", u.unit_code_norm))
+                key: tuple = (
+                    ("unit", u.unit_id) if u.unit_id else ("borrowed", u.unit_code_norm)
+                )
                 if key not in groups:
                     groups[key] = UnitSummary(
-                        unit_code=u.unit_code_norm or code, unit_id=u.unit_id, name=u.name,
-                        full_name=u.full_name, age=u.age, age_min_ma=u.age_min_ma,
-                        age_max_ma=u.age_max_ma, lithology=u.lithology,
-                        geomaterial=u.geomaterial, geomaterial_key=u.geomaterial_key,
-                        description=u.description, description_source=u.description_source,
-                        description_from=u.description_from, record=u.record,
-                        colour=lithology_colour(u.geomaterial_key), group_id=u.group_id)
+                        unit_code=u.unit_code_norm or code,
+                        unit_id=u.unit_id,
+                        name=u.name,
+                        full_name=u.full_name,
+                        age=u.age,
+                        age_min_ma=u.age_min_ma,
+                        age_max_ma=u.age_max_ma,
+                        lithology=u.lithology,
+                        geomaterial=u.geomaterial,
+                        geomaterial_key=u.geomaterial_key,
+                        description=u.description,
+                        description_source=u.description_source,
+                        description_from=u.description_from,
+                        record=u.record,
+                        colour=lithology_colour(u.geomaterial_key),
+                        group_id=u.group_id,
+                    )
             else:
                 key = ("code", code)
                 groups.setdefault(key, UnitSummary(unit_code=code))
@@ -521,38 +613,56 @@ def summarize(box: Box, area_km2: float, maps: Sequence[SourceMap], units: Itera
             g.area_km2 += area or 0.0
             g.feature_count += n
         mapped = sum(g.area_km2 for g in groups.values())
-        ordered = sorted(groups.values(),
-                         key=lambda g: (-g.area_km2, g.unit_code is None, g.unit_code or ""))
+        ordered = sorted(
+            groups.values(),
+            key=lambda g: (-g.area_km2, g.unit_code is None, g.unit_code or ""),
+        )
         for g in ordered:
             g.share_of_area = g.area_km2 / area_km2 if area_km2 else 0.0
             g.share_of_map = g.area_km2 / mapped if mapped else 0.0
-        out.append({
-            "dataset_id": m.id,
-            **{k: getattr(m, k) for k in DATASET_INFO_KEYS if k != "id"},
-            "citation": citation(m),
-            "scale_denominator": scale_denominator(m.map_scale, m.title),
-            "area_km2": round(mapped, 6),
-            "share_of_area": round(min(mapped / area_km2, 1.0) if area_km2 else 0.0, 6),
-            "feature_count": sum(g.feature_count for g in ordered),
-            "in_exports": m.exportable,
-            "units": [_rounded(asdict(g)) for g in ordered],
-        })
+        out.append(
+            {
+                "dataset_id": m.id,
+                **{k: getattr(m, k) for k in DATASET_INFO_KEYS if k != "id"},
+                "citation": citation(m),
+                "scale_denominator": scale_denominator(m.map_scale, m.title),
+                "area_km2": round(mapped, 6),
+                "share_of_area": round(
+                    min(mapped / area_km2, 1.0) if area_km2 else 0.0, 6
+                ),
+                "feature_count": sum(g.feature_count for g in ordered),
+                "in_exports": m.exportable,
+                "units": [_rounded(asdict(g)) for g in ordered],
+            }
+        )
     # Most detailed first; maps of no known scale last. Then the most of the box.
-    out.sort(key=lambda d: (d["scale_denominator"] or math.inf, -d["area_km2"], d["title"] or ""))
-    labels = {u.group_id: (u.group_code, u.group_name) for u in unit_by.values()
-              if u.group_id is not None and u.group_code}
+    out.sort(
+        key=lambda d: (
+            d["scale_denominator"] or math.inf,
+            -d["area_km2"],
+            d["title"] or "",
+        )
+    )
+    labels = {
+        u.group_id: (u.group_code, u.group_name)
+        for u in unit_by.values()
+        if u.group_id is not None and u.group_code
+    }
     return {
         "bbox": list(box),
         "area_km2": round(area_km2, 6),
         "classification": classification,
-        "generated_at": (generated_at or datetime.now(timezone.utc)).isoformat(timespec="seconds"),
+        "generated_at": (generated_at or datetime.now(timezone.utc)).isoformat(
+            timespec="seconds"
+        ),
         "maps": out,
         "unit_groups": summarize_groups(out, area_km2, labels),
     }
 
 
-def summarize_groups(maps: list[dict], area_km2: float,
-                     labels: dict[int, tuple[str | None, str | None]]) -> list[dict]:
+def summarize_groups(
+    maps: list[dict], area_km2: float, labels: dict[int, tuple[str | None, str | None]]
+) -> list[dict]:
     """Each unit group among the maps' units, once: its maps in the box, and
     its area and polygons summed over them, largest first. Named by its
     chosen label (``labels``: group id -> code, name), else by the map where
@@ -569,17 +679,32 @@ def summarize_groups(maps: list[dict], area_km2: float,
             continue
         rows.sort(key=lambda mu: -mu[1]["area_km2"])
         top = rows[0][1]
-        code, name = labels.get(gid) or (top["unit_code"], top.get("name") or top.get("full_name"))
+        code, name = labels.get(gid) or (
+            top["unit_code"],
+            top.get("name") or top.get("full_name"),
+        )
         area = sum(u["area_km2"] for _, u in rows)
-        out.append({
-            "group_id": gid, "unit_code": code, "name": name, "colour": top["colour"],
-            "area_km2": round(area, 6),
-            "share_of_area": round(area / area_km2, 6) if area_km2 else 0.0,
-            "feature_count": sum(u["feature_count"] for _, u in rows),
-            "maps": [{"dataset_id": m["dataset_id"], "title": m["title"],
-                      "unit_code": u["unit_code"], "area_km2": u["area_km2"],
-                      "feature_count": u["feature_count"]} for m, u in rows],
-        })
+        out.append(
+            {
+                "group_id": gid,
+                "unit_code": code,
+                "name": name,
+                "colour": top["colour"],
+                "area_km2": round(area, 6),
+                "share_of_area": round(area / area_km2, 6) if area_km2 else 0.0,
+                "feature_count": sum(u["feature_count"] for _, u in rows),
+                "maps": [
+                    {
+                        "dataset_id": m["dataset_id"],
+                        "title": m["title"],
+                        "unit_code": u["unit_code"],
+                        "area_km2": u["area_km2"],
+                        "feature_count": u["feature_count"],
+                    }
+                    for m, u in rows
+                ],
+            }
+        )
     out.sort(key=lambda g: (-g["area_km2"], g["unit_code"] or ""))
     return out
 
@@ -593,9 +718,9 @@ def _rounded(d: dict) -> dict:
 # ------------------------------------------------------- map images
 
 MAP_MAX_PX = 760
-SIMPLIFY_PX = 0.5         # simplify each polygon to half a pixel
-MIN_POLYGON_PX2 = 0.5     # and leave out polygons smaller than that
-LABEL_MIN_PX2 = 900       # label polygons of about 30 x 30 px and up
+SIMPLIFY_PX = 0.5  # simplify each polygon to half a pixel
+MIN_POLYGON_PX2 = 0.5  # and leave out polygons smaller than that
+LABEL_MIN_PX2 = 900  # label polygons of about 30 x 30 px and up
 MAX_LABELS = 400
 
 MAP_SVG_SQL = """
@@ -627,8 +752,13 @@ class Frame:
         minx, miny, maxx, maxy = box
         cos_lat = max(math.cos(math.radians((miny + maxy) / 2)), 0.01)
         s = min(max_px / ((maxx - minx) * cos_lat), max_px / (maxy - miny))
-        return cls(box, max(1, round((maxx - minx) * cos_lat * s)),
-                   max(1, round((maxy - miny) * s)), s, cos_lat)
+        return cls(
+            box,
+            max(1, round((maxx - minx) * cos_lat * s)),
+            max(1, round((maxy - miny) * s)),
+            s,
+            cos_lat,
+        )
 
     def affine(self) -> list[float]:
         """ST_Affine's a, e, xoff, yoff: x' = kx (lon - minx) and
@@ -645,7 +775,7 @@ def scale_bar(frame: Frame) -> tuple[float, str]:
     """A round length near a quarter of the image's width: (pixels, label)."""
     target = frame.width / 4 * frame.km_per_px()
     exp = math.floor(math.log10(target))
-    km = max(m * 10 ** exp for m in (1, 2, 5) if m * 10 ** exp <= target)
+    km = max(m * 10**exp for m in (1, 2, 5) if m * 10**exp <= target)
     label = f"{km:g} km" if km >= 1 else f"{km * 1000:g} m"
     return km / frame.km_per_px(), label
 
@@ -657,24 +787,33 @@ def map_svg(con, m: dict, url: str, frame: Frame) -> str:
     colour_of: dict[str | None, tuple[str, str, str]] = {}
     for u in m["units"]:
         label = u["unit_code"] or ""
-        title = " · ".join(p for p in (u["unit_code"], u["name"]) if p) or "No unit code"
+        title = (
+            " · ".join(p for p in (u["unit_code"], u["name"]) if p) or "No unit code"
+        )
         for c in u["codes"] or [None]:
             colour_of[c] = (u["colour"], label, title)
 
-    rows = con.execute(MAP_SVG_SQL, [*frame.affine(), SIMPLIFY_PX, url,
-                                     MIN_POLYGON_PX2]).fetchall()
+    rows = con.execute(
+        MAP_SVG_SQL, [*frame.affine(), SIMPLIFY_PX, url, MIN_POLYGON_PX2]
+    ).fetchall()
     paths: dict[tuple[str, str], list[str]] = defaultdict(list)
     labels = []
     placed: list[tuple[float, float, float, float]] = []
     for code, path, px_area, lx, ly in rows:
-        colour, label, title = colour_of.get(code, (NO_DATA, code or "", code or "No unit code"))
+        colour, label, title = colour_of.get(
+            code, (NO_DATA, code or "", code or "No unit code")
+        )
         paths[(colour, title)].append(path)
         if label and px_area >= LABEL_MIN_PX2 and len(labels) < MAX_LABELS:
             w, h = 5.6 * len(label) + 2, 11
             r = (lx - w / 2, ly - h / 2, lx + w / 2, ly + h / 2)
-            if all(r[2] < p[0] or r[0] > p[2] or r[3] < p[1] or r[1] > p[3] for p in placed):
+            if all(
+                r[2] < p[0] or r[0] > p[2] or r[3] < p[1] or r[1] > p[3] for p in placed
+            ):
                 placed.append(r)
-                labels.append(f'<text x="{lx:.1f}" y="{ly:.1f}">{html.escape(label)}</text>')
+                labels.append(
+                    f'<text x="{lx:.1f}" y="{ly:.1f}">{html.escape(label)}</text>'
+                )
 
     bar_px, bar_label = scale_bar(frame)
     w, h = frame.width, frame.height
@@ -685,15 +824,20 @@ def map_svg(con, m: dict, url: str, frame: Frame) -> str:
         '<g class="polys">',
     ]
     for (colour, title), ds in paths.items():
-        parts.append(f'<g fill="{colour}"><title>{html.escape(title)}</title>'
-                     + "".join(f'<path d="{d}"/>' for d in ds) + "</g>")
+        parts.append(
+            f'<g fill="{colour}"><title>{html.escape(title)}</title>'
+            + "".join(f'<path d="{d}"/>' for d in ds)
+            + "</g>"
+        )
     parts.append("</g>")
     if labels:
         parts.append('<g class="labels">' + "".join(labels) + "</g>")
     y = h - 10
-    parts.append(f'<g class="scale"><rect x="8" y="{y - 12}" width="{bar_px + 8:.1f}" height="18"/>'
-                 f'<path d="M12 {y} h{bar_px:.1f}"/>'
-                 f'<text x="12" y="{y - 3}">{html.escape(bar_label)}</text></g>')
+    parts.append(
+        f'<g class="scale"><rect x="8" y="{y - 12}" width="{bar_px + 8:.1f}" height="18"/>'
+        f'<path d="M12 {y} h{bar_px:.1f}"/>'
+        f'<text x="12" y="{y - 3}">{html.escape(bar_label)}</text></g>'
+    )
     parts.append(f'<rect class="frame" width="{w}" height="{h}"/></svg>')
     return "".join(parts)
 
@@ -789,7 +933,9 @@ def _age_text(u: dict) -> str:
 
 def _unit_heading(u: dict) -> str:
     name = u.get("full_name") or u.get("name")
-    code = f"<code>{_esc(u['unit_code'])}</code>" if u.get("unit_code") else "No unit code"
+    code = (
+        f"<code>{_esc(u['unit_code'])}</code>" if u.get("unit_code") else "No unit code"
+    )
     return code + (f" {_esc(name)}" if name else "")
 
 
@@ -811,8 +957,11 @@ def render_summary_html(summary: dict, svgs: dict[str, str] | None = None) -> st
         "<header><h1>Geologic map units in the area</h1>",
         f'<p class="meta">Box (longitude, latitude): {_esc(box_text)} · '
         f"{fmt_area(summary['area_km2'])} km²"
-        + (f" · {_esc(summary['classification'])} maps only"
-           if summary.get("classification") else "")
+        + (
+            f" · {_esc(summary['classification'])} maps only"
+            if summary.get("classification")
+            else ""
+        )
         + f" · generated {_esc(when)}</p></header>",
     ]
     if not maps:
@@ -822,19 +971,22 @@ def render_summary_html(summary: dict, svgs: dict[str, str] | None = None) -> st
             f"<h2>Source maps ({len(maps)})</h2>",
             '<p class="note">Each map is summarised on its own. Where maps overlap, '
             "the same ground appears under each.</p>",
-            '<table><thead><tr><th>#</th><th>Map</th><th>Scale</th><th>Kind</th>'
+            "<table><thead><tr><th>#</th><th>Map</th><th>Scale</th><th>Kind</th>"
             '<th class="num">Covers</th><th class="num">Units</th></tr></thead><tbody>',
         ]
         for i, m in enumerate(maps, 1):
             out.append(
                 f'<tr><td>{i}</td><td><a href="#map-{i}">{_esc(m["title"] or "Untitled map")}</a>'
-                f'</td><td>{_esc(scale_text(m["map_scale"]) or "")}</td>'
-                f'<td>{_esc(m["classification"] or "")}</td>'
+                f"</td><td>{_esc(scale_text(m['map_scale']) or '')}</td>"
+                f"<td>{_esc(m['classification'] or '')}</td>"
                 f'<td class="num">{fmt_share(m["share_of_area"])}</td>'
-                f'<td class="num">{len(m["units"])}</td></tr>')
+                f'<td class="num">{len(m["units"])}</td></tr>'
+            )
         out.append("</tbody></table>")
-        out += _groups_section(summary.get("unit_groups") or [],
-                               {m["dataset_id"]: i for i, m in enumerate(maps, 1)})
+        out += _groups_section(
+            summary.get("unit_groups") or [],
+            {m["dataset_id"]: i for i, m in enumerate(maps, 1)},
+        )
     for i, m in enumerate(maps, 1):
         out.append(_map_section(i, m, svgs.get(m["dataset_id"])))
     out += [
@@ -846,10 +998,15 @@ def render_summary_html(summary: dict, svgs: dict[str, str] | None = None) -> st
         "and may contain errors: check them against the source map. Areas are of the "
         "polygons cut to the box, on the WGS84 ellipsoid.</p>",
         "<p>The polygons themselves come with this report as a GeoPackage, GeoJSON or "
-        "shapefile." + (" Maps marked <em>not in the exports</em> are left out of those: "
-                        "their publishers haven't allowed RockTalk to redistribute their "
-                        "data, or haven't said whether it may."
-                        if any(not m.get("in_exports", True) for m in maps) else "") + "</p>",
+        "shapefile."
+        + (
+            " Maps marked <em>not in the exports</em> are left out of those: "
+            "their publishers haven't allowed RockTalk to redistribute their "
+            "data, or haven't said whether it may."
+            if any(not m.get("in_exports", True) for m in maps)
+            else ""
+        )
+        + "</p>",
         "</footer></body></html>",
     ]
     return "\n".join(out) + "\n"
@@ -864,18 +1021,22 @@ def _groups_section(groups: list[dict], number: dict[str, int]) -> list[str]:
         '<p class="note">Each is one unit that its publisher mapped on neighbouring maps, '
         "with its area summed over them. Where those maps overlap, the overlap counts under "
         "each.</p>",
-        '<table><thead><tr><th></th><th>Code</th><th>Unit</th><th>Maps</th>'
+        "<table><thead><tr><th></th><th>Code</th><th>Unit</th><th>Maps</th>"
         '<th class="num">km²</th><th class="num">Of box</th></tr></thead><tbody>',
     ]
     for g in groups:
-        on = ", ".join(f'<a href="#map-{number[m["dataset_id"]]}">{number[m["dataset_id"]]}</a>'
-                       for m in g["maps"] if m["dataset_id"] in number)
+        on = ", ".join(
+            f'<a href="#map-{number[m["dataset_id"]]}">{number[m["dataset_id"]]}</a>'
+            for m in g["maps"]
+            if m["dataset_id"] in number
+        )
         out.append(
             f'<tr><td><span class="sw" style="background:{g["colour"]}"></span></td>'
-            f'<td><code>{_esc(g["unit_code"] or "–")}</code></td><td>{_esc(g["name"] or "")}</td>'
+            f"<td><code>{_esc(g['unit_code'] or '–')}</code></td><td>{_esc(g['name'] or '')}</td>"
             f"<td>{on}</td>"
             f'<td class="num">{fmt_area(g["area_km2"])}</td>'
-            f'<td class="num">{fmt_share(g["share_of_area"])}</td></tr>')
+            f'<td class="num">{fmt_share(g["share_of_area"])}</td></tr>'
+        )
     out.append("</tbody></table>")
     return out
 
@@ -883,6 +1044,7 @@ def _groups_section(groups: list[dict], number: dict[str, int]) -> list[str]:
 def fmt_thickness(lo: float | None, hi: float | None) -> str:
     def m(v: float) -> str:
         return f"{v:.3g}" if v < 100 else f"{v:,.0f}"
+
     if lo is not None and hi is not None:
         return f"{m(lo)} m" if lo == hi else f"{m(lo)}–{m(hi)} m"
     if hi is not None:
@@ -898,23 +1060,34 @@ def _record_html(rec: dict | None) -> str:
     items = []
 
     def said(sentence: str) -> str:
-        return f' <q>{_esc(sentence)}</q>'
+        return f" <q>{_esc(sentence)}</q>"
 
     if rec["thickness"]:
         rng = fmt_thickness(rec["thickness_min_m"], rec["thickness_max_m"])
         first = rec["thickness"][0]
-        items.append(f"<li><strong>Thickness</strong>{': ' + _esc(rng) if rng else ''}"
-                     f"{said(first['sentence'])}</li>")
+        items.append(
+            f"<li><strong>Thickness</strong>{': ' + _esc(rng) if rng else ''}"
+            f"{said(first['sentence'])}</li>"
+        )
     for d in rec["deposition"]:
-        items.append(f"<li><strong>Deposition</strong>: {_esc(', '.join(d['environments']))}"
-                     + (" (inferred)" if d.get("basis") == "inferred" else "")
-                     + f"{said(d['sentence'])}</li>")
+        items.append(
+            f"<li><strong>Deposition</strong>: {_esc(', '.join(d['environments']))}"
+            + (" (inferred)" if d.get("basis") == "inferred" else "")
+            + f"{said(d['sentence'])}</li>"
+        )
     for h in rec["hazards"]:
-        items.append(f"<li><strong>Hazard</strong>: {_esc(h['type'])}{said(h['sentence'])}</li>")
-    who = ("labelled by hand" if rec["source"] == "human"
-           else f"read by a language model ({_esc(rec['model'])}); check against the text")
-    return (f'<ul class="record">{"".join(items)}</ul>'
-            f'<div class="note">From the description, {who}.</div>')
+        items.append(
+            f"<li><strong>Hazard</strong>: {_esc(h['type'])}{said(h['sentence'])}</li>"
+        )
+    who = (
+        "labelled by hand"
+        if rec["source"] == "human"
+        else f"read by a language model ({_esc(rec['model'])}); check against the text"
+    )
+    return (
+        f'<ul class="record">{"".join(items)}</ul>'
+        f'<div class="note">From the description, {who}.</div>'
+    )
 
 
 def _map_section(i: int, m: dict, svg: str | None) -> str:
@@ -922,66 +1095,96 @@ def _map_section(i: int, m: dict, svg: str | None) -> str:
     link = _href(m.get("source_url"))
     cite = _esc(m["citation"])
     if link:
-        cite = cite.replace(_esc(m["source_url"].strip()), f'<a href="{link}">{link}</a>')
+        cite = cite.replace(
+            _esc(m["source_url"].strip()), f'<a href="{link}">{link}</a>'
+        )
     out = [
         f'<section class="map" id="map-{i}">',
         f"<h2>{i}. {_esc(title)}</h2>",
         f'<p class="cite">{cite}</p>',
         f'<p class="meta">Covers {fmt_share(m["share_of_area"])} of the box '
-        f'({fmt_area(m["area_km2"])} km²) with {m["feature_count"]:,} '
-        f'polygon{"s" if m["feature_count"] != 1 else ""} in {len(m["units"])} '
-        f'unit{"s" if len(m["units"]) != 1 else ""}.</p>',
+        f"({fmt_area(m['area_km2'])} km²) with {m['feature_count']:,} "
+        f"polygon{'s' if m['feature_count'] != 1 else ''} in {len(m['units'])} "
+        f"unit{'s' if len(m['units']) != 1 else ''}.</p>",
     ]
     if not m.get("in_exports", True):
-        out.append('<p class="note"><strong>Not in the exports.</strong> Its publisher '
-                   "hasn't allowed RockTalk to redistribute the data, or hasn't said "
-                   "whether it may, so the GeoPackage, GeoJSON and shapefile leave this "
-                   "map out. The source link above has the publisher's own downloads.</p>")
+        out.append(
+            '<p class="note"><strong>Not in the exports.</strong> Its publisher '
+            "hasn't allowed RockTalk to redistribute the data, or hasn't said "
+            "whether it may, so the GeoPackage, GeoJSON and shapefile leave this "
+            "map out. The source link above has the publisher's own downloads.</p>"
+        )
     if svg:
         out.append(svg)
-    out.append('<table><thead><tr><th></th><th>Code</th><th>Unit</th><th>Age</th>'
-               '<th>Lithology</th><th class="num">km²</th><th class="num">Of box</th>'
-               '</tr></thead><tbody>')
+    out.append(
+        "<table><thead><tr><th></th><th>Code</th><th>Unit</th><th>Age</th>"
+        '<th>Lithology</th><th class="num">km²</th><th class="num">Of box</th>'
+        "</tr></thead><tbody>"
+    )
     for u in m["units"]:
         lith = u.get("geomaterial") or u.get("lithology") or ""
         out.append(
             f'<tr><td><span class="sw" style="background:{u["colour"]}"></span></td>'
-            f'<td><code>{_esc(u["unit_code"] or "–")}</code></td>'
-            f'<td>{_esc(u.get("name") or u.get("full_name") or "")}</td>'
+            f"<td><code>{_esc(u['unit_code'] or '–')}</code></td>"
+            f"<td>{_esc(u.get('name') or u.get('full_name') or '')}</td>"
             f"<td>{_esc(_age_text(u))}</td><td>{_esc(lith)}</td>"
             f'<td class="num">{fmt_area(u["area_km2"])}</td>'
-            f'<td class="num">{fmt_share(u["share_of_area"])}</td></tr>')
+            f'<td class="num">{fmt_share(u["share_of_area"])}</td></tr>'
+        )
     out.append("</tbody></table>")
     described = [u for u in m["units"] if u.get("description")]
     if described:
         out.append("<h3>Descriptions</h3>")
         for u in described:
-            facts = [f for f in (_age_text(u), u.get("lithology"),
-                                 u.get("geomaterial") and f"GeoMaterial: {u['geomaterial']}")
-                     if f]
+            facts = [
+                f
+                for f in (
+                    _age_text(u),
+                    u.get("lithology"),
+                    u.get("geomaterial") and f"GeoMaterial: {u['geomaterial']}",
+                )
+                if f
+            ]
             src = u.get("description_source")
-            badge = (' <span class="badge">machine-read</span>' if src in MACHINE_SOURCES else "")
-            borrowed = (f' Borrowed from {_esc(u["description_from"])}, a neighboring map by the '
-                        "same publisher: this map has no description of the unit."
-                        if u.get("description_from") else "")
+            badge = (
+                ' <span class="badge">machine-read</span>'
+                if src in MACHINE_SOURCES
+                else ""
+            )
+            borrowed = (
+                f" Borrowed from {_esc(u['description_from'])}, a neighboring map by the "
+                "same publisher: this map has no description of the unit."
+                if u.get("description_from")
+                else ""
+            )
             out.append(
                 f'<div class="unit"><strong>{_unit_heading(u)}</strong>'
-                + (f'<div class="meta">{_esc(" · ".join(facts))}</div>' if facts else "")
+                + (
+                    f'<div class="meta">{_esc(" · ".join(facts))}</div>'
+                    if facts
+                    else ""
+                )
                 + f'<p class="desc">{_esc(u["description"].strip())}</p>'
                 + _record_html(u.get("record"))
-                + (f'<div class="note">From {_esc(SOURCE_LABELS.get(src, src))}.{borrowed}'
-                   f'{badge}</div>' if src else "")
-                + "</div>")
+                + (
+                    f'<div class="note">From {_esc(SOURCE_LABELS.get(src, src))}.{borrowed}'
+                    f"{badge}</div>"
+                    if src
+                    else ""
+                )
+                + "</div>"
+            )
     out.append("</section>")
     return "\n".join(out)
 
 
 # ------------------------------------------------------------ driver
 
+
 @dataclass(frozen=True)
 class OutputFile:
     format: str
-    name: str             # file name in the output directory
+    name: str  # file name in the output directory
     content_type: str
     bytes: int
 
@@ -989,8 +1192,8 @@ class OutputFile:
 @dataclass
 class Outputs:
     files: list[OutputFile]
-    datasets_read: int    # candidate parquets
-    features: int         # polygons in the box
+    datasets_read: int  # candidate parquets
+    features: int  # polygons in the box
     summary: dict | None = None
     # Maps with polygons in the box that the exports leave out (#182).
     withheld: list[str] = field(default_factory=list)
@@ -1010,20 +1213,29 @@ def parse_formats(formats: Iterable[str] | None) -> tuple[str, ...]:
     ValueError on one it doesn't know."""
     wanted = set(formats or DEFAULT_FORMATS)
     if unknown := wanted - set(FORMATS):
-        raise ValueError(f"unknown output format(s): {', '.join(sorted(unknown))}; "
-                         f"choose from {', '.join(FORMATS)}")
+        raise ValueError(
+            f"unknown output format(s): {', '.join(sorted(unknown))}; "
+            f"choose from {', '.join(FORMATS)}"
+        )
     return tuple(f for f in FORMATS if f in wanted)
 
 
-def lookup_maps(conn, box: Box, feature_url: Callable[[str], str],
-                classification: str | None = None) -> list[SourceMap]:
-    return [SourceMap(url=feature_url(r["s3_feature_key"]), unit_column=r["unit_column"],
-                      **{k: r[k] for k in DATASET_INFO_KEYS})
-            for r in catalog(conn, box, classification=classification)]
+def lookup_maps(
+    conn, box: Box, feature_url: Callable[[str], str], classification: str | None = None
+) -> list[SourceMap]:
+    return [
+        SourceMap(
+            url=feature_url(r["s3_feature_key"]),
+            unit_column=r["unit_column"],
+            **{k: r[k] for k in DATASET_INFO_KEYS},
+        )
+        for r in catalog(conn, box, classification=classification)
+    ]
 
 
-def lookup_units(conn, maps: Sequence[SourceMap],
-                 codes: Iterable[tuple[str, str]]) -> list[MapUnit]:
+def lookup_units(
+    conn, maps: Sequence[SourceMap], codes: Iterable[tuple[str, str]]
+) -> list[MapUnit]:
     """The map unit of each ``(url, unit_code)``, by ``/report``'s rules."""
     by_url = {m.url: m for m in maps}
     codes = [(url, code) for url, code in codes if code is not None and url in by_url]
@@ -1033,15 +1245,23 @@ def lookup_units(conn, maps: Sequence[SourceMap],
     code_map, norms = code_units(conn, ids)
     info = unit_info(conn, ids, extra=UNIT_COLUMNS)
     borrowed = borrowed_descriptions(conn, ids)
-    unit_of = {(url, code): units_of_code(code_map, by_url[url].id, code,
-                                          norms.get(by_url[url].id, set()))
-               for url, code in codes}
+    unit_of = {
+        (url, code): units_of_code(
+            code_map, by_url[url].id, code, norms.get(by_url[url].id, set())
+        )
+        for url, code in codes
+    }
     named = {(by_url[url].id, us[0]) for (url, _), us in unit_of.items() if us}
     tables = group_tables(conn)
     groups = lookup_groups(conn, named, tables)
-    canonical = (canonical_descriptions(conn, groups.group_of, tables.numbers_differ)
-                 if tables.canonical else {})
-    records = (unit_records(conn, [r["id"] for r in info.values()]) if tables.records else {})
+    canonical = (
+        canonical_descriptions(conn, groups.group_of, tables.numbers_differ)
+        if tables.canonical
+        else {}
+    )
+    records = (
+        unit_records(conn, [r["id"] for r in info.values()]) if tables.records else {}
+    )
     out = []
     for url, code in codes:
         ds = by_url[url].id
@@ -1057,22 +1277,35 @@ def lookup_units(conn, maps: Sequence[SourceMap],
         # A code with no row here (all borrowed) is in no group.
         key = (ds, us[0]) if us else None
         g = groups.get(key) if key else None
-        out.append(MapUnit(
-            url=url, unit_code=code, unit_id=own["id"] if own else None,
-            unit_code_norm=r["unit_code_norm"],
-            name=r["name"], full_name=r["full_name"], age=r["age_text"],
-            age_min_ma=_float(r["age_min_ma"]), age_max_ma=_float(r["age_max_ma"]),
-            lithology=r["geomaterial"], geomaterial=r["geomaterial_std"],
-            geomaterial_key=r["geomaterial_std_hkey"], description=r["description"],
-            description_source=r["description_source"],
-            description_from=(sheet_label(lender["dataset"]["series"], lender["dataset"]["title"])
-                              if lender else None),
-            group_id=g.id if g else None,
-            group_code=g.label_code_norm if g else None,
-            group_name=g.label_name if g else None,
-            canonical_description=canonical.get(key) if key else None,
-            # The record reads this map's own description, not a borrowed one.
-            record=records.get(own["id"]) if own and not lender else None))
+        out.append(
+            MapUnit(
+                url=url,
+                unit_code=code,
+                unit_id=own["id"] if own else None,
+                unit_code_norm=r["unit_code_norm"],
+                name=r["name"],
+                full_name=r["full_name"],
+                age=r["age_text"],
+                age_min_ma=_float(r["age_min_ma"]),
+                age_max_ma=_float(r["age_max_ma"]),
+                lithology=r["geomaterial"],
+                geomaterial=r["geomaterial_std"],
+                geomaterial_key=r["geomaterial_std_hkey"],
+                description=r["description"],
+                description_source=r["description_source"],
+                description_from=(
+                    sheet_label(lender["dataset"]["series"], lender["dataset"]["title"])
+                    if lender
+                    else None
+                ),
+                group_id=g.id if g else None,
+                group_code=g.label_code_norm if g else None,
+                group_name=g.label_name if g else None,
+                canonical_description=canonical.get(key) if key else None,
+                # The record reads this map's own description, not a borrowed one.
+                record=records.get(own["id"]) if own and not lender else None,
+            )
+        )
     return out
 
 
@@ -1091,15 +1324,27 @@ def report_record(label_source: str, model: str | None, summary: dict) -> dict:
     hazards, each with the sentence it was read from."""
     t = summary.get("thickness") or {}
     return {
-        "source": label_source, "model": model,
-        "thickness_min_m": t.get("min_m"), "thickness_max_m": t.get("max_m"),
-        "thickness": [{"quote": v["quote"], "sentence": v["sentence"], "part": v.get("part")}
-                      for v in t.get("values") or []],
-        "deposition": [{"environments": d["environments"], "basis": d.get("basis"),
-                        "quote": d["quote"], "sentence": d["sentence"]}
-                       for d in summary.get("deposition") or []],
-        "hazards": [{"type": h["type"], "quote": h["quote"], "sentence": h["sentence"]}
-                    for h in summary.get("hazards") or []],
+        "source": label_source,
+        "model": model,
+        "thickness_min_m": t.get("min_m"),
+        "thickness_max_m": t.get("max_m"),
+        "thickness": [
+            {"quote": v["quote"], "sentence": v["sentence"], "part": v.get("part")}
+            for v in t.get("values") or []
+        ],
+        "deposition": [
+            {
+                "environments": d["environments"],
+                "basis": d.get("basis"),
+                "quote": d["quote"],
+                "sentence": d["sentence"],
+            }
+            for d in summary.get("deposition") or []
+        ],
+        "hazards": [
+            {"type": h["type"], "quote": h["quote"], "sentence": h["sentence"]}
+            for h in summary.get("hazards") or []
+        ],
     }
 
 
@@ -1111,7 +1356,9 @@ def unit_records(conn, ids: Iterable[str]) -> dict[str, dict]:
         return {}
     out = {}
     for r in conn.execute(text(RECORDS_SQL), {"ids": ids}).mappings():
-        summary = r["summary"] if isinstance(r["summary"], dict) else json.loads(r["summary"])
+        summary = (
+            r["summary"] if isinstance(r["summary"], dict) else json.loads(r["summary"])
+        )
         rec = report_record(r["label_source"], r["version"], summary)
         if rec["thickness"] or rec["deposition"] or rec["hazards"]:
             out[r["map_unit_id"]] = rec
@@ -1122,12 +1369,18 @@ def _float(v) -> float | None:
     return None if v is None else float(v)
 
 
-def build_outputs(engine, con, box: Box, out_dir: str | Path, *,
-                  feature_url: Callable[[str], str],
-                  formats: Iterable[str] | None = None,
-                  classification: str | None = None,
-                  cache: CoveringCache | None = None,
-                  generated_at: datetime | None = None) -> Outputs:
+def build_outputs(
+    engine,
+    con,
+    box: Box,
+    out_dir: str | Path,
+    *,
+    feature_url: Callable[[str], str],
+    formats: Iterable[str] | None = None,
+    classification: str | None = None,
+    cache: CoveringCache | None = None,
+    generated_at: datetime | None = None,
+) -> Outputs:
     """Write the report's ``formats`` for ``box`` into ``out_dir``.
 
     ``engine`` is a SQLAlchemy engine on the catalog. ``con`` is a DuckDB
@@ -1162,20 +1415,40 @@ def build_outputs(engine, con, box: Box, out_dir: str | Path, *,
         names.append(("shp", f"{LAYER}_shp.zip"))
     summary = None
     if "summary" in wanted:
-        summary = summarize(box, box_area_km2(con, box), maps, units, stats,
-                            classification=classification, generated_at=generated_at)
+        summary = summarize(
+            box,
+            box_area_km2(con, box),
+            maps,
+            units,
+            stats,
+            classification=classification,
+            generated_at=generated_at,
+        )
         url_of = {m.id: m.url for m in maps}
         frame = Frame.fit(box)
-        svgs = {m["dataset_id"]: map_svg(con, m, url_of[m["dataset_id"]], frame)
-                for m in summary["maps"]}
-        (out / "summary.json").write_text(json.dumps(summary, indent=1, ensure_ascii=False))
+        svgs = {
+            m["dataset_id"]: map_svg(con, m, url_of[m["dataset_id"]], frame)
+            for m in summary["maps"]
+        }
+        (out / "summary.json").write_text(
+            json.dumps(summary, indent=1, ensure_ascii=False)
+        )
         (out / "summary.html").write_text(render_summary_html(summary, svgs))
         names += [("summary", "summary.html"), ("summary", "summary.json")]
 
-    files = [OutputFile(fmt, name, CONTENT_TYPES[Path(name).suffix], (out / name).stat().st_size)
-             for fmt, name in names]
+    files = [
+        OutputFile(
+            fmt, name, CONTENT_TYPES[Path(name).suffix], (out / name).stat().st_size
+        )
+        for fmt, name in names
+    ]
     with_polygons = {url for url, _, _, _ in stats}
-    return Outputs(files=files, datasets_read=len(maps),
-                   features=sum(n for _, _, n, _ in stats), summary=summary,
-                   withheld=sorted(m.id for m in maps
-                                   if not m.exportable and m.url in with_polygons))
+    return Outputs(
+        files=files,
+        datasets_read=len(maps),
+        features=sum(n for _, _, n, _ in stats),
+        summary=summary,
+        withheld=sorted(
+            m.id for m in maps if not m.exportable and m.url in with_polygons
+        ),
+    )

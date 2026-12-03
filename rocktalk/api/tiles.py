@@ -73,8 +73,8 @@ def parse_range(header: str | None) -> tuple[int, int]:
 class Chunk:
     data: bytes
     start: int
-    end: int       # inclusive; less than asked for at the end of the archive
-    size: int      # the whole archive
+    end: int  # inclusive; less than asked for at the end of the archive
+    size: int  # the whole archive
     etag: str | None
 
 
@@ -102,7 +102,9 @@ class S3Tiles:
         from botocore.exceptions import ClientError
 
         try:
-            r = self.client.get_object(Bucket=self.bucket, Key=self.key, Range=f"bytes={start}-{end}")
+            r = self.client.get_object(
+                Bucket=self.bucket, Key=self.key, Range=f"bytes={start}-{end}"
+            )
         except ClientError as e:
             code = e.response.get("Error", {}).get("Code")
             # Without s3:ListBucket (the instance role has none), S3 answers
@@ -123,7 +125,9 @@ class S3Tiles:
 
     def _size(self) -> int | None:
         try:
-            return self.client.head_object(Bucket=self.bucket, Key=self.key)["ContentLength"]
+            return self.client.head_object(Bucket=self.bucket, Key=self.key)[
+                "ContentLength"
+            ]
         except Exception:
             return None
 
@@ -166,8 +170,13 @@ class Tilesets:
     tables are served) or it names none. A local ``path`` overrides both,
     for development."""
 
-    def __init__(self, s3_client_factory, bucket: str | None, path: str | None = None,
-                 default_key: str = DEFAULT_TILES_KEY):
+    def __init__(
+        self,
+        s3_client_factory,
+        bucket: str | None,
+        path: str | None = None,
+        default_key: str = DEFAULT_TILES_KEY,
+    ):
         self._file = FileTiles(path) if path else None
         self._client_factory = s3_client_factory
         self._client = None
@@ -183,7 +192,9 @@ class Tilesets:
         if tiles is None:
             if self._client is None:
                 self._client = self._client_factory()
-            tiles = self._by_key.setdefault(key, S3Tiles(self._client, self.bucket, key))
+            tiles = self._by_key.setdefault(
+                key, S3Tiles(self._client, self.bucket, key)
+            )
         return tiles
 
     def static_file(self, key: str | None, name: str):
@@ -193,11 +204,16 @@ class Tilesets:
         if self._file is not None:
             return FileTiles(files_dir(self._file.path) / name)
         from .releases import files_key
+
         return self.for_key(files_key(key or self.default_key, name))
 
 
 def tilesets_from_env(s3_client_factory, bucket: str | None) -> Tilesets:
     """``Tilesets`` with TILES_PATH's local file if it is set, and TILES_KEY
     (default ``tiles/features.pmtiles``) for when no release names a key."""
-    return Tilesets(s3_client_factory, bucket, os.getenv("TILES_PATH") or None,
-                    os.getenv("TILES_KEY") or DEFAULT_TILES_KEY)
+    return Tilesets(
+        s3_client_factory,
+        bucket,
+        os.getenv("TILES_PATH") or None,
+        os.getenv("TILES_KEY") or DEFAULT_TILES_KEY,
+    )

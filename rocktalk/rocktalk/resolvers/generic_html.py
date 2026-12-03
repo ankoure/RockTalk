@@ -52,7 +52,9 @@ class GenericHtmlResolver(Resolver):
         if outcome:
             raise Unresolvable(outcome)
         if not robots_allowed(url):
-            raise Unresolvable(Outcome("blocked", "robots.txt disallows our crawler", None, url))
+            raise Unresolvable(
+                Outcome("blocked", "robots.txt disallows our crawler", None, url)
+            )
         r = session().get(url, timeout=TIMEOUT, stream=True, allow_redirects=True)
         try:
             body = r.raw.read(_MAX_BYTES, decode_content=True)
@@ -63,11 +65,14 @@ class GenericHtmlResolver(Resolver):
             raise Unresolvable(outcome)
         ctype = (r.headers.get("Content-Type") or "").lower()
         if "html" not in ctype:
-            raise Unresolvable(Outcome(
-                "no_files",
-                f"non-HTML response ({ctype or 'no content-type'}); extensionless download? (#8)",
-                r.status_code, r.url,
-            ))
+            raise Unresolvable(
+                Outcome(
+                    "no_files",
+                    f"non-HTML response ({ctype or 'no content-type'}); extensionless download? (#8)",
+                    r.status_code,
+                    r.url,
+                )
+            )
 
         soup = BeautifulSoup(body, "html.parser")
         seen = set()

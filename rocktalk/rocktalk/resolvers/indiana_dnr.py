@@ -129,10 +129,14 @@ class CountyEntry:
         for role in ("shapefiles", "map_pdf", "text_pdf"):
             url = roles.get(role)
             if url:
-                out.append(FileCandidate(
-                    url=url, file_type=_extension_for(url), resolver=CATALOG,
-                    catalog_key=self.catalog_key(kind),
-                ))
+                out.append(
+                    FileCandidate(
+                        url=url,
+                        file_type=_extension_for(url),
+                        resolver=CATALOG,
+                        catalog_key=self.catalog_key(kind),
+                    )
+                )
         return out
 
 
@@ -141,11 +145,20 @@ def parse_catalog(html, base_url=CATALOG_URL):
     soup = BeautifulSoup(html, "html.parser")
     entries = {}
     for div in soup.select("div.county-intro-content"):
-        slug = next((c[len("county_"):] for c in div.get("class", []) if c.startswith("county_")), None)
+        slug = next(
+            (
+                c[len("county_") :]
+                for c in div.get("class", [])
+                if c.startswith("county_")
+            ),
+            None,
+        )
         key = county_key(slug)
         if not key:
             continue
-        entry = entries.setdefault(key, CountyEntry(key=key, name=slug.replace("_", " ").title()))
+        entry = entries.setdefault(
+            key, CountyEntry(key=key, name=slug.replace("_", " ").title())
+        )
         # Headings are usually <p><strong>…</strong></p>, but LaPorte's are
         # bare <p>. Its intro paragraph ("Unconsolidated and Bedrock Aquifer
         # Systems of …") is followed by another <p>, so requiring the very
@@ -161,7 +174,9 @@ def parse_catalog(html, base_url=CATALOG_URL):
             entry.name = m.group("county").strip()
             roles = entry.files.setdefault(kind, {})
             for a in ul.find_all("a", href=True):
-                role = _ROLES.get(re.sub(r"\s+", " ", a.get_text(" ", strip=True)).lower())
+                role = _ROLES.get(
+                    re.sub(r"\s+", " ", a.get_text(" ", strip=True)).lower()
+                )
                 if role and role not in roles:
                     roles[role] = _canonical(urljoin(base_url, a["href"].strip()))
     return entries
@@ -205,7 +220,12 @@ def match_record(title, link_urls, catalog):
 
     kind = kind or "unconsolidated"
     if not entry.candidates(kind):
-        return Match("unmatched", entry=entry, kind=kind, reason=f"no {kind} files listed for {entry.name}")
+        return Match(
+            "unmatched",
+            entry=entry,
+            kind=kind,
+            reason=f"no {kind} files listed for {entry.name}",
+        )
 
     reason = None
     if url_keys and key not in url_keys:
@@ -238,9 +258,14 @@ class IndianaDnrCatalogResolver(CatalogResolver):
             if m.status != "matched":
                 matches.append(CatalogMatch(seed.seed_page_id, None, reason=m.reason))
                 continue
-            matches.append(CatalogMatch(
-                seed.seed_page_id, m.entry.catalog_key(m.kind), method=m.method, reason=m.reason,
-            ))
+            matches.append(
+                CatalogMatch(
+                    seed.seed_page_id,
+                    m.entry.catalog_key(m.kind),
+                    method=m.method,
+                    reason=m.reason,
+                )
+            )
             for c in m.entry.candidates(m.kind):
                 if c.url not in seen:
                     seen.add(c.url)

@@ -31,7 +31,7 @@ import re
 import sys
 from pathlib import Path
 
-if __package__ in (None, ""):                       # run as a script: rocktalk/ on the path
+if __package__ in (None, ""):  # run as a script: rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from nlp import rules as R  # noqa: E402
@@ -49,8 +49,11 @@ def _covered(offsets: list[tuple[int, int]], start: int, end: int) -> list[int]:
     return [t for t, (s, e) in enumerate(offsets) if s < end and e > start]
 
 
-def label_tags(offsets: list[tuple[int, int]], spans: list[tuple[str, int, int]],
-               labels: tuple[str, ...] = R.LABELS) -> list[list[int]]:
+def label_tags(
+    offsets: list[tuple[int, int]],
+    spans: list[tuple[str, int, int]],
+    labels: tuple[str, ...] = R.LABELS,
+) -> list[list[int]]:
     """``[token][label]`` BIO tags. A token is in a span if their characters overlap."""
     out = [[O] * len(labels) for _ in offsets]
     index = {lab: k for k, lab in enumerate(labels)}
@@ -59,17 +62,20 @@ def label_tags(offsets: list[tuple[int, int]], spans: list[tuple[str, int, int]]
         for i, t in enumerate(_covered(offsets, s, e)):
             if i == 0:
                 out[t][k] = B
-            elif out[t][k] == O:          # a touching span of the same label keeps its own B
+            elif out[t][k] == O:  # a touching span of the same label keeps its own B
                 out[t][k] = I
     return out
 
 
-def flat_tags(offsets: list[tuple[int, int]], spans: list[tuple[str, int, int]]
-              ) -> tuple[list[str], list[str]]:
+def flat_tags(
+    offsets: list[tuple[int, int]], spans: list[tuple[str, int, int]]
+) -> tuple[list[str], list[str]]:
     """One tag per token, and the labels of spans dropped because they overlap another."""
     tags = ["O"] * len(offsets)
     dropped = []
-    for lab, s, e in sorted(spans, key=lambda x: (x[1], -(x[2] - x[1]), R.LABELS.index(x[0]))):
+    for lab, s, e in sorted(
+        spans, key=lambda x: (x[1], -(x[2] - x[1]), R.LABELS.index(x[0]))
+    ):
         toks = _covered(offsets, s, e)
         if not toks or any(tags[t] != "O" for t in toks):
             dropped.append(lab)
@@ -85,8 +91,13 @@ def bio_row(row: dict) -> tuple[dict, dict]:
     toks = tokenize(row["text"])
     offsets = [(s, e) for _, s, e in toks]
     starts, ends = {s for s, _ in offsets}, {e for _, e in offsets}
-    human = [s for s in row["spans"] if s["provenance"] == "human" and s["start"] is not None
-             and s["label"] in R.LABELS]
+    human = [
+        s
+        for s in row["spans"]
+        if s["provenance"] == "human"
+        and s["start"] is not None
+        and s["label"] in R.LABELS
+    ]
     spans = [(s["label"], s["start"], s["end"]) for s in human]
     flat, dropped = flat_tags(offsets, spans)
     stats = collections.Counter(spans=len(spans), tokens=len(toks))
@@ -96,19 +107,35 @@ def bio_row(row: dict) -> tuple[dict, dict]:
     for s in human:
         stats["misaligned"] += s["start"] not in starts or s["end"] not in ends
         cov = _covered(offsets, s["start"], s["end"])
-        out_spans.append({"label": s["label"], "start": s["start"], "end": s["end"],
-                          "token_start": cov[0] if cov else None,
-                          "token_end": cov[-1] + 1 if cov else None,
-                          "choices": json.loads(s["value"]) if s["value"] else {},
-                          "origin": s["origin"]})
-    line = {"text_id": row["text_id"], "split": row["split"], "tier": row["tier"],
-            "text": row["text"], "tokens": [t for t, _, _ in toks],
-            "starts": [s for s, _ in offsets], "ends": [e for _, e in offsets],
-            "tags": label_tags(offsets, spans), "ner_tags": flat, "spans": out_spans}
+        out_spans.append(
+            {
+                "label": s["label"],
+                "start": s["start"],
+                "end": s["end"],
+                "token_start": cov[0] if cov else None,
+                "token_end": cov[-1] + 1 if cov else None,
+                "choices": json.loads(s["value"]) if s["value"] else {},
+                "origin": s["origin"],
+            }
+        )
+    line = {
+        "text_id": row["text_id"],
+        "split": row["split"],
+        "tier": row["tier"],
+        "text": row["text"],
+        "tokens": [t for t, _, _ in toks],
+        "starts": [s for s, _ in offsets],
+        "ends": [e for _, e in offsets],
+        "tags": label_tags(offsets, spans),
+        "ner_tags": flat,
+        "spans": out_spans,
+    }
     return line, stats
 
 
-def export(version_dir: Path, out: Path | None = None) -> dict[str, collections.Counter]:
+def export(
+    version_dir: Path, out: Path | None = None
+) -> dict[str, collections.Counter]:
     out = out or version_dir / "bio"
     out.mkdir(parents=True, exist_ok=True)
     rows = read_rows(version_dir)
@@ -124,9 +151,14 @@ def export(version_dir: Path, out: Path | None = None) -> dict[str, collections.
                 total.update(stats)
                 fh.write(json.dumps(line, ensure_ascii=False) + "\n")
         report[split] = total
-    labels = {"labels": list(R.LABELS), "tags": ["O", "B", "I"],
-              "ner_tags": ["O"] + [f"{p}-{lab}" for lab in R.LABELS for p in ("B", "I")]}
-    (out / "labels.json").write_text(json.dumps(labels, indent=2) + "\n", encoding="utf-8")
+    labels = {
+        "labels": list(R.LABELS),
+        "tags": ["O", "B", "I"],
+        "ner_tags": ["O"] + [f"{p}-{lab}" for lab in R.LABELS for p in ("B", "I")],
+    }
+    (out / "labels.json").write_text(
+        json.dumps(labels, indent=2) + "\n", encoding="utf-8"
+    )
     return report
 
 
@@ -137,8 +169,10 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     for split, c in export(args.version_dir, args.out).items():
         dropped = sum(v for k, v in c.items() if k.startswith("dropped:"))
-        print(f"{split}: {c['rows']} texts, {c['tokens']} tokens, {c['spans']} spans, "
-              f"{dropped} left out of ner_tags (overlap), {c['misaligned']} misaligned")
+        print(
+            f"{split}: {c['rows']} texts, {c['tokens']} tokens, {c['spans']} spans, "
+            f"{dropped} left out of ner_tags (overlap), {c['misaligned']} misaligned"
+        )
     return 0
 
 

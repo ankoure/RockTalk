@@ -107,7 +107,9 @@ def main():
     engine = create_engine(connection)
 
     with engine.connect() as conn:
-        rows = conn.execute(text(SELECT_PAGES), {"keys": list(META_KEYS)}).mappings().all()
+        rows = (
+            conn.execute(text(SELECT_PAGES), {"keys": list(META_KEYS)}).mappings().all()
+        )
 
     log.info("candidate pages: %d", len(rows))
 
@@ -115,17 +117,20 @@ def main():
     with engine.begin() as conn:
         for r in rows:
             cls = classify(r["title"], r["series"])
-            result = conn.execute(INSERT_SQL, {
-                "page_id":          r["page_id"],
-                "page_url":         r["page_url"],
-                "title":            r["title"],
-                "authors":          r["authors"],
-                "publisher":        r["publisher"],
-                "series":           r["series"],
-                "publication_date": r["publication_date"],
-                "map_scale":        r["map_scale"],
-                "classification":   cls,
-            })
+            result = conn.execute(
+                INSERT_SQL,
+                {
+                    "page_id": r["page_id"],
+                    "page_url": r["page_url"],
+                    "title": r["title"],
+                    "authors": r["authors"],
+                    "publisher": r["publisher"],
+                    "series": r["series"],
+                    "publication_date": r["publication_date"],
+                    "map_scale": r["map_scale"],
+                    "classification": cls,
+                },
+            )
             inserted += result.rowcount or 0
 
     log.info("inserted=%d skipped=%d", inserted, len(rows) - inserted)

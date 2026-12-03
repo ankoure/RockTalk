@@ -32,11 +32,23 @@ def main() -> None:
     ap.add_argument("--threads", type=int, default=min(8, os.cpu_count() or 1))
     args = ap.parse_args()
     model = floret.train_unsupervised(
-        args.input, model="cbow", mode="floret", hashCount=2, bucket=args.bucket,
-        minn=4, maxn=5, minCount=args.min_count, dim=args.dim, epoch=args.epoch,
-        thread=args.threads, verbose=1)
+        args.input,
+        model="cbow",
+        mode="floret",
+        hashCount=2,
+        bucket=args.bucket,
+        minn=4,
+        maxn=5,
+        minCount=args.min_count,
+        dim=args.dim,
+        epoch=args.epoch,
+        thread=args.threads,
+        verbose=1,
+    )
     model.save_floret_vectors(args.output)
-    print(f"{len(model.words)} words, {args.bucket} hash rows x {args.dim} -> {args.output}")
+    print(
+        f"{len(model.words)} words, {args.bucket} hash rows x {args.dim} -> {args.output}"
+    )
     for w in ("diamicton", "colluvium", "plagioclase", "loess", "Pleistocene", "Qal"):
         print(w, "~", ", ".join(x for _, x in model.get_nearest_neighbors(w, k=6)))
 

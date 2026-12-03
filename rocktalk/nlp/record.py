@@ -54,10 +54,18 @@ SCHEME_VERSION = "1"
 
 ENVIRONMENTS = frozenset(e for e, _ in R.ENVIRONMENTS)
 HAZARD_TYPES = frozenset(R.HAZARD_TYPES)
-SENTENCE_MAX = 400       # characters of context served around a quote
+SENTENCE_MAX = 400  # characters of context served around a quote
 
-FIELDS = ("age", "thickness", "deposition", "lithology", "clast", "consolidation", "hazard",
-          "part")
+FIELDS = (
+    "age",
+    "thickness",
+    "deposition",
+    "lithology",
+    "clast",
+    "consolidation",
+    "hazard",
+    "part",
+)
 
 
 # ---------------------------------------------------------------------------
@@ -100,15 +108,20 @@ def _normalised(s: str) -> tuple[str, list[int]]:
     return "".join(out), where
 
 
-def locate(quote: str, text: str, start: int | None = None,
-           end: int | None = None) -> tuple[int, int] | None:
+def locate(
+    quote: str, text: str, start: int | None = None, end: int | None = None
+) -> tuple[int, int] | None:
     """Where ``quote`` is in ``text``, as (start, end) offsets of ``text``,
     or None. Given offsets are used when they hold the quote exactly;
     otherwise the first normalised match counts."""
     if not quote or not quote.strip() or not text:
         return None
-    if (isinstance(start, int) and isinstance(end, int) and 0 <= start < end <= len(text)
-            and text[start:end] == quote):
+    if (
+        isinstance(start, int)
+        and isinstance(end, int)
+        and 0 <= start < end <= len(text)
+        and text[start:end] == quote
+    ):
         return start, end
     nt, where = _normalised(text)
     nq, _ = _normalised(quote.strip())
@@ -122,14 +135,18 @@ def locate(quote: str, text: str, start: int | None = None,
 
 _SENT_END = re.compile(r";(?=\s)|[.!?](?=\s+[\"'(]?[A-Z0-9])|\n\s*\n")
 # Abbreviations whose period doesn't end a sentence.
-_ABBREV = re.compile(r"(?:\b(?:ca|approx|cf|e\.g|i\.e|Fm|Mbr|Gp|Mtn|Mt|St|no|Fig|fig|pl|vs|et al"
-                     r"|U\.S|B\.P|[A-Z])\.)$")
+_ABBREV = re.compile(
+    r"(?:\b(?:ca|approx|cf|e\.g|i\.e|Fm|Mbr|Gp|Mtn|Mt|St|no|Fig|fig|pl|vs|et al"
+    r"|U\.S|B\.P|[A-Z])\.)$"
+)
 
 
 def sentence(text: str, s: int, e: int) -> str:
     """The sentence (or clause, at ';') of ``text`` around offsets s:e,
     cut to SENTENCE_MAX characters around them."""
-    bounds = [m.end() for m in _SENT_END.finditer(text) if not _ABBREV.search(text[:m.end()])]
+    bounds = [
+        m.end() for m in _SENT_END.finditer(text) if not _ABBREV.search(text[: m.end()])
+    ]
     k = bisect.bisect_right(bounds, s)
     a = bounds[k - 1] if k else 0
     b = next((x for x in bounds[k:] if x >= e), len(text))
@@ -143,28 +160,56 @@ def sentence(text: str, s: int, e: int) -> str:
 # Thickness in metres
 # ---------------------------------------------------------------------------
 
-_M_PER = {"m": 1.0, "meter": 1.0, "metre": 1.0, "ft": 0.3048, "feet": 0.3048, "foot": 0.3048,
-          "cm": 0.01, "centimeter": 0.01, "centimetre": 0.01, "km": 1000.0, "kilometer": 1000.0,
-          "kilometre": 1000.0, "mm": 0.001, "in": 0.0254, "inch": 0.0254, "inches": 0.0254}
+_M_PER = {
+    "m": 1.0,
+    "meter": 1.0,
+    "metre": 1.0,
+    "ft": 0.3048,
+    "feet": 0.3048,
+    "foot": 0.3048,
+    "cm": 0.01,
+    "centimeter": 0.01,
+    "centimetre": 0.01,
+    "km": 1000.0,
+    "kilometer": 1000.0,
+    "kilometre": 1000.0,
+    "mm": 0.001,
+    "in": 0.0254,
+    "inch": 0.0254,
+    "inches": 0.0254,
+}
 _NUM = r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+"
-_UNIT = (r"(?:m|meters?|metres?|ft|feet|foot|cm|centimeters?|centimetres?|km|kilometers?"
-         r"|kilometres?|mm|in\.|inch(?:es)?)(?![a-z])")
+_UNIT = (
+    r"(?:m|meters?|metres?|ft|feet|foot|cm|centimeters?|centimetres?|km|kilometers?"
+    r"|kilometres?|mm|in\.|inch(?:es)?)(?![a-z])"
+)
 _LENGTH = re.compile(
     rf"(?P<a>{_NUM})\s*(?P<ua>{_UNIT})?"
-    rf"(?:\s*(?:-|to|and|or)\s*(?P<b>{_NUM}))?\s*(?P<u>{_UNIT})", re.I)
-_AT_MOST = re.compile(r"(?:as much as|up to|as thick as|less than|under|at most|not more than"
-                      r"|no more than|maximum(?: of)?|max\.|<|≤)\s*$", re.I)
-_AT_LEAST = re.compile(r"(?:at least|more than|greater than|over|in excess of|minimum(?: of)?"
-                       r"|exceeds?|>|≥)\s*$", re.I)
-_ABOUT = re.compile(r"(?:about|approximately|approx\.|roughly|nearly|almost|around|~|"
-                    r"averages?(?: of)?|average of)\s*$", re.I)
+    rf"(?:\s*(?:-|to|and|or)\s*(?P<b>{_NUM}))?\s*(?P<u>{_UNIT})",
+    re.I,
+)
+_AT_MOST = re.compile(
+    r"(?:as much as|up to|as thick as|less than|under|at most|not more than"
+    r"|no more than|maximum(?: of)?|max\.|<|≤)\s*$",
+    re.I,
+)
+_AT_LEAST = re.compile(
+    r"(?:at least|more than|greater than|over|in excess of|minimum(?: of)?"
+    r"|exceeds?|>|≥)\s*$",
+    re.I,
+)
+_ABOUT = re.compile(
+    r"(?:about|approximately|approx\.|roughly|nearly|almost|around|~|"
+    r"averages?(?: of)?|average of)\s*$",
+    re.I,
+)
 
 
 @dataclass(frozen=True)
 class Thickness:
     min_m: float | None
     max_m: float | None
-    qualifier: str          # range | about | at_most | at_least | exact
+    qualifier: str  # range | about | at_most | at_least | exact
 
 
 def _metres(num: str, unit: str) -> float:
@@ -186,7 +231,7 @@ def parse_thickness(quote: str | None) -> Thickness | None:
     unit = m.group("u")
     a = _metres(m.group("a"), m.group("ua") or unit)
     b = _metres(m.group("b"), unit) if m.group("b") else None
-    before = quote[:m.start()]
+    before = quote[: m.start()]
     if b is not None:
         lo, hi = min(a, b), max(a, b)
         if _AT_MOST.search(before):
@@ -203,6 +248,7 @@ def parse_thickness(quote: str | None) -> Thickness | None:
 # ---------------------------------------------------------------------------
 # Summary
 # ---------------------------------------------------------------------------
+
 
 def _round_ma(v: float | None) -> float | None:
     return None if v is None else round(v, 6)
@@ -242,8 +288,13 @@ class Summary:
         return find_term(self.geomaterial["term"]) if self.geomaterial else None
 
     def as_json(self) -> dict[str, Any]:
-        return {"geomaterial": self.geomaterial, "age": self.age, "thickness": self.thickness,
-                "deposition": self.deposition, "hazards": self.hazards}
+        return {
+            "geomaterial": self.geomaterial,
+            "age": self.age,
+            "thickness": self.thickness,
+            "deposition": self.deposition,
+            "hazards": self.hazards,
+        }
 
 
 def _items(record: dict, key: str) -> list[dict]:
@@ -274,13 +325,17 @@ def summarise(record: dict, text: str) -> Summary:
 
     def grounded(fld: str, item: dict) -> tuple[int, int] | None:
         q = item.get("quote")
-        at = locate(q, text, item.get("start"), item.get("end")) if isinstance(q, str) else None
+        at = (
+            locate(q, text, item.get("start"), item.get("end"))
+            if isinstance(q, str)
+            else None
+        )
         if at is None:
             out.dropped.append({"field": fld, "quote": q, "why": "quote not in text"})
         return at
 
     def quoted(at: tuple[int, int]) -> dict:
-        return {"quote": text[at[0]:at[1]], "sentence": sentence(text, *at)}
+        return {"quote": text[at[0] : at[1]], "sentence": sentence(text, *at)}
 
     # Lithology first: the dominant GeoMaterial needs one of these.
     liths = []
@@ -293,20 +348,37 @@ def summarise(record: dict, text: str) -> Summary:
     term_name = record.get("geomaterial")
     if isinstance(term_name, dict):
         term_name = term_name.get("term")
-    if not term_name:   # the dominant part's term
-        term_name = next((_choice(it, "geomaterial") for it, _ in liths
-                          if _choice(it, "role") == "dominant" and _choice(it, "geomaterial")),
-                         None)
+    if not term_name:  # the dominant part's term
+        term_name = next(
+            (
+                _choice(it, "geomaterial")
+                for it, _ in liths
+                if _choice(it, "role") == "dominant" and _choice(it, "geomaterial")
+            ),
+            None,
+        )
     if term_name:
         t = find_term(term_name)
         if t is None:
-            out.dropped.append({"field": "geomaterial", "quote": term_name,
-                                "why": "not a GeoMaterial term"})
+            out.dropped.append(
+                {
+                    "field": "geomaterial",
+                    "quote": term_name,
+                    "why": "not a GeoMaterial term",
+                }
+            )
         elif not liths:
-            out.dropped.append({"field": "geomaterial", "quote": term_name,
-                                "why": "no lithology quote in the text"})
+            out.dropped.append(
+                {
+                    "field": "geomaterial",
+                    "quote": term_name,
+                    "why": "no lithology quote in the text",
+                }
+            )
         else:
-            it, at = next(((i, a) for i, a in liths if _choice(i, "role") == "dominant"), liths[0])
+            it, at = next(
+                ((i, a) for i, a in liths if _choice(i, "role") == "dominant"), liths[0]
+            )
             out.geomaterial = {"term": t.name, "hkey": t.hkey, **quoted(at)}
             out.kept += 1
 
@@ -315,46 +387,87 @@ def summarise(record: dict, text: str) -> Summary:
         at = grounded("age", it)
         if at is None:
             continue
-        res = parse_age(text[at[0]:at[1]])
+        res = parse_age(text[at[0] : at[1]])
         if res is None:
-            out.dropped.append({"field": "age", "quote": text[at[0]:at[1]],
-                                "why": "no age read from the quote"})
+            out.dropped.append(
+                {
+                    "field": "age",
+                    "quote": text[at[0] : at[1]],
+                    "why": "no age read from the quote",
+                }
+            )
             continue
         out.kept += 1
-        ages.append((res, {**quoted(at), "certainty": _choice(it, "certainty"),
-                           "method": _choice(it, "method"), "max_ma": _round_ma(res.max_ma),
-                           "min_ma": _round_ma(res.min_ma)}))
+        ages.append(
+            (
+                res,
+                {
+                    **quoted(at),
+                    "certainty": _choice(it, "certainty"),
+                    "method": _choice(it, "method"),
+                    "max_ma": _round_ma(res.max_ma),
+                    "min_ma": _round_ma(res.min_ma),
+                },
+            )
+        )
     if ages:
         # Every age the unit is given, together: the oldest bound of any and
         # the youngest of any. Never more precise than what's stated.
         old = max(ages, key=lambda a: a[0].max_ma)[0]
         young = min(ages, key=lambda a: a[0].min_ma)[0]
-        out.age = {"max_ma": _round_ma(old.max_ma), "min_ma": _round_ma(young.min_ma),
-                   "max_name": old.max_name or None, "min_name": young.min_name or None,
-                   "values": [v for _, v in ages]}
+        out.age = {
+            "max_ma": _round_ma(old.max_ma),
+            "min_ma": _round_ma(young.min_ma),
+            "max_name": old.max_name or None,
+            "min_name": young.min_name or None,
+            "values": [v for _, v in ages],
+        }
 
     thick = []
     for it in _items(record, "thickness"):
         at = grounded("thickness", it)
         if at is None:
             continue
-        th = parse_thickness(text[at[0]:at[1]])
+        th = parse_thickness(text[at[0] : at[1]])
         if th is None:
-            out.dropped.append({"field": "thickness", "quote": text[at[0]:at[1]],
-                                "why": "no length read from the quote"})
+            out.dropped.append(
+                {
+                    "field": "thickness",
+                    "quote": text[at[0] : at[1]],
+                    "why": "no length read from the quote",
+                }
+            )
             continue
         out.kept += 1
-        part = it.get("part") if isinstance(it.get("part"), str) and it.get("part") else None
-        thick.append({**quoted(at), "kind": _choice(it, "kind"), "part": part,
-                      "min_m": th.min_m, "max_m": th.max_m, "qualifier": th.qualifier})
+        part = (
+            it.get("part")
+            if isinstance(it.get("part"), str) and it.get("part")
+            else None
+        )
+        thick.append(
+            {
+                **quoted(at),
+                "kind": _choice(it, "kind"),
+                "part": part,
+                "min_m": th.min_m,
+                "max_m": th.max_m,
+                "qualifier": th.qualifier,
+            }
+        )
     whole = [v for v in thick if v["part"] is None]
     if thick:
         lows = [v["min_m"] for v in whole if v["min_m"] is not None]
         highs = [v["max_m"] for v in whole if v["max_m"] is not None]
-        out.thickness = {"min_m": min(lows) if lows else None,
-                         "max_m": max(highs) if highs else None, "values": thick}
-        if out.thickness["min_m"] is not None and out.thickness["max_m"] is not None \
-                and out.thickness["min_m"] > out.thickness["max_m"]:
+        out.thickness = {
+            "min_m": min(lows) if lows else None,
+            "max_m": max(highs) if highs else None,
+            "values": thick,
+        }
+        if (
+            out.thickness["min_m"] is not None
+            and out.thickness["max_m"] is not None
+            and out.thickness["min_m"] > out.thickness["max_m"]
+        ):
             # "at least 30 m" with "as much as 20 m": the statements disagree.
             out.thickness["min_m"] = None
 
@@ -365,12 +478,18 @@ def summarise(record: dict, text: str) -> Summary:
         envs = _choices(it, "environment")
         good = sorted({e for e in envs if e in ENVIRONMENTS})
         if not good:
-            out.dropped.append({"field": "deposition", "quote": text[at[0]:at[1]],
-                                "why": f"no environment in the vocabulary: {envs}"})
+            out.dropped.append(
+                {
+                    "field": "deposition",
+                    "quote": text[at[0] : at[1]],
+                    "why": f"no environment in the vocabulary: {envs}",
+                }
+            )
             continue
         out.kept += 1
-        out.deposition.append({**quoted(at), "environments": good,
-                               "basis": _choice(it, "basis")})
+        out.deposition.append(
+            {**quoted(at), "environments": good, "basis": _choice(it, "basis")}
+        )
 
     for it in _items(record, "hazard"):
         at = grounded("hazard", it)
@@ -378,8 +497,13 @@ def summarise(record: dict, text: str) -> Summary:
             continue
         t = _choice(it, "type")
         if t not in HAZARD_TYPES:
-            out.dropped.append({"field": "hazard", "quote": text[at[0]:at[1]],
-                                "why": f"not a hazard type: {t!r}"})
+            out.dropped.append(
+                {
+                    "field": "hazard",
+                    "quote": text[at[0] : at[1]],
+                    "why": f"not a hazard type: {t!r}",
+                }
+            )
             continue
         out.kept += 1
         out.hazards.append({**quoted(at), "type": t})
@@ -397,8 +521,13 @@ def summarise(record: dict, text: str) -> Summary:
 
 # Label Studio control name (nlp.labelstudio) -> the record's key, per label.
 _LS_CHOICES = {
-    "age_certainty": "certainty", "age_method": "method", "thickness_kind": "kind",
-    "environment": "environment", "basis": "basis", "role": "role", "hazard_type": "type",
+    "age_certainty": "certainty",
+    "age_method": "method",
+    "thickness_kind": "kind",
+    "environment": "environment",
+    "basis": "basis",
+    "role": "role",
+    "hazard_type": "type",
 }
 _LIST_CHOICES = {"environment"}
 
@@ -426,9 +555,13 @@ def record_from_ls(text: str, result: list[dict]) -> dict:
             lab = str(v["labels"][0]).lower()
             if lab not in FIELDS:
                 continue
-            item = {"quote": v.get("text") if isinstance(v.get("text"), str)
-                    else text[v.get("start", 0):v.get("end", 0)],
-                    "start": v.get("start"), "end": v.get("end")}
+            item = {
+                "quote": v.get("text")
+                if isinstance(v.get("text"), str)
+                else text[v.get("start", 0) : v.get("end", 0)],
+                "start": v.get("start"),
+                "end": v.get("end"),
+            }
             if isinstance(it.get("score"), (int, float)):
                 item["score"] = float(it["score"])
             regions[it.get("id")] = item
@@ -442,22 +575,34 @@ def record_from_ls(text: str, result: list[dict]) -> dict:
             flags = list(v.get("choices") or [])
         elif name == "note":
             note = " ".join(v.get("text") or [])
-    for it in result:   # per-span choices and relations, now that every region is known
+    for it in result:  # per-span choices and relations, now that every region is known
         v = it.get("value") or {}
         key = _LS_CHOICES.get(it.get("from_name"))
         if it.get("type") == "choices" and key and it.get("id") in regions:
             vals = list(v.get("choices") or [])
-            regions[it["id"]][key] = vals if it["from_name"] in _LIST_CHOICES else (
-                vals[0] if vals else None)
-        elif it.get("type") == "relation" and label_of.get(it.get("from_id")) == "thickness" \
-                and label_of.get(it.get("to_id")) == "part":
+            regions[it["id"]][key] = (
+                vals
+                if it["from_name"] in _LIST_CHOICES
+                else (vals[0] if vals else None)
+            )
+        elif (
+            it.get("type") == "relation"
+            and label_of.get(it.get("from_id")) == "thickness"
+            and label_of.get(it.get("to_id")) == "part"
+        ):
             regions[it["from_id"]]["part"] = regions[it["to_id"]]["quote"]
     for item in rec["lithology"]:
         hit = classify_text(item["quote"])
         item["geomaterial"] = hit[0].name if hit else None
     if geomaterial is None:
-        geomaterial = next((x["geomaterial"] for x in rec["lithology"]
-                            if x.get("role") == "dominant" and x.get("geomaterial")), None)
+        geomaterial = next(
+            (
+                x["geomaterial"]
+                for x in rec["lithology"]
+                if x.get("role") == "dominant" and x.get("geomaterial")
+            ),
+            None,
+        )
     rec["geomaterial"], rec["flags"], rec["note"] = geomaterial, flags, note
     return rec
 
@@ -476,6 +621,8 @@ def score_of(summary: Summary, record: dict) -> float | None:
     if summary.geomaterial is None:
         return None
     for it in _items(record, "lithology"):
-        if it.get("quote") == summary.geomaterial["quote"] and isinstance(it.get("score"), (int, float)):
+        if it.get("quote") == summary.geomaterial["quote"] and isinstance(
+            it.get("score"), (int, float)
+        ):
             return max(0.0, min(1.0, float(it["score"])))
     return None

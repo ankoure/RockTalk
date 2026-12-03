@@ -76,7 +76,10 @@ from pathlib import Path
 from typing import Iterable
 from xml.etree import ElementTree
 
-if __package__ in (None, ""):   # run as rocktalk/descriptions/csd_units.py: put rocktalk/ on the path
+if __package__ in (
+    None,
+    "",
+):  # run as rocktalk/descriptions/csd_units.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import s3_cache  # noqa: E402
@@ -89,9 +92,11 @@ PUBLISHERS = (
     "University of Nebraska Conservation and Survey Division",
     "Nebraska Geological Survey",
 )
-MIN_TEXT_WORDS = 50          # fewer words in a PDF's text layer -> needs OCR
-REVIEW_THRESHOLD = 0.7       # rows below it go to the review queue (#6), e.g. all OCR rows
-DEFAULT_REVIEW_CSV = Path(__file__).resolve().parents[2] / "review" / "csd_units_queue.csv"
+MIN_TEXT_WORDS = 50  # fewer words in a PDF's text layer -> needs OCR
+REVIEW_THRESHOLD = 0.7  # rows below it go to the review queue (#6), e.g. all OCR rows
+DEFAULT_REVIEW_CSV = (
+    Path(__file__).resolve().parents[2] / "review" / "csd_units_queue.csv"
+)
 
 # --------------------------------------------------------------------------
 # Rows: the common shape of every input
@@ -101,15 +106,15 @@ DEFAULT_REVIEW_CSV = Path(__file__).resolve().parents[2] / "review" / "csd_units
 @dataclass
 class Row:
     text: str
-    page: int | None = None                 # 1-based (PDF)
+    page: int | None = None  # 1-based (PDF)
     bbox: tuple[float, float, float, float] | None = None
-    para: int | None = None                 # paragraph index (Word)
+    para: int | None = None  # paragraph index (Word)
     size: float = 12.0
-    new_para: bool = True                   # a paragraph break comes before this row
-    new_column: bool = False                # first row of a legend column (PDF)
-    sheet: bool = False                     # on a map sheet, not a letter-size page
-    x_text: float | None = None             # where the text starts, right of a box label
-    gap: float = 0.0                        # vertical gap above, in line heights (PDF)
+    new_para: bool = True  # a paragraph break comes before this row
+    new_column: bool = False  # first row of a legend column (PDF)
+    sheet: bool = False  # on a map sheet, not a letter-size page
+    x_text: float | None = None  # where the text starts, right of a box label
+    gap: float = 0.0  # vertical gap above, in line heights (PDF)
 
 
 # --------------------------------------------------------------------------
@@ -118,10 +123,19 @@ class Row:
 
 # Word's in-text control characters: paragraph/cell/row ends, line and page
 # breaks, field markers, pictures, footnote refs, soft hyphens.
-_WORD_CTRL = str.maketrans({
-    "\x07": "\r", "\x0b": " ", "\x0c": "\r", "\x01": "", "\x02": "", "\x08": "",
-    "\x1e": "-", "\x1f": "", "\xa0": " ",
-})
+_WORD_CTRL = str.maketrans(
+    {
+        "\x07": "\r",
+        "\x0b": " ",
+        "\x0c": "\r",
+        "\x01": "",
+        "\x02": "",
+        "\x08": "",
+        "\x1e": "-",
+        "\x1f": "",
+        "\xa0": " ",
+    }
+)
 
 
 def _strip_fields(text: str) -> str:
@@ -169,14 +183,14 @@ def read_doc_text(path: Path) -> str:
     pos = rglw + cslw * 4
     fc_clx, lcb_clx = struct.unpack_from("<II", wd, pos + 2 + 33 * 8)
 
-    clx = table[fc_clx:fc_clx + lcb_clx]
+    clx = table[fc_clx : fc_clx + lcb_clx]
     i = 0
-    while i < len(clx) and clx[i] == 0x01:          # Prc: skip property modifiers
+    while i < len(clx) and clx[i] == 0x01:  # Prc: skip property modifiers
         i += 3 + struct.unpack_from("<h", clx, i + 1)[0]
     if i >= len(clx) or clx[i] != 0x02:
         raise ValueError(f"{path.name}: no piece table")
     lcb = struct.unpack_from("<I", clx, i + 1)[0]
-    plc = clx[i + 5:i + 5 + lcb]
+    plc = clx[i + 5 : i + 5 + lcb]
     n = (lcb - 4) // 12
     cps = struct.unpack_from(f"<{n + 1}i", plc, 0)
     parts = []
@@ -188,10 +202,12 @@ def read_doc_text(path: Path) -> str:
         count = cp_end - cps[k]
         if fc & 0x40000000:
             off = (fc & 0x3FFFFFFF) // 2
-            parts.append(wd[off:off + count].decode("cp1252", errors="replace"))
+            parts.append(wd[off : off + count].decode("cp1252", errors="replace"))
         else:
             off = fc & 0x3FFFFFFF
-            parts.append(wd[off:off + 2 * count].decode("utf-16-le", errors="replace"))
+            parts.append(
+                wd[off : off + 2 * count].decode("utf-16-le", errors="replace")
+            )
     return _strip_fields("".join(parts))
 
 
@@ -252,7 +268,7 @@ def _pdf_lines(page) -> list[tuple]:
     for block in page.get_text("dict", flags=flags)["blocks"]:
         for line in block.get("lines", []):
             if abs(line["dir"][1]) > 0.05 or line["dir"][0] < 0:
-                continue                      # rotated map-face labels
+                continue  # rotated map-face labels
             spans = [s for s in line["spans"] if s["text"].strip()]
             if not spans:
                 continue
@@ -296,23 +312,45 @@ def _merge_baselines(lines: list[tuple]) -> list[Row]:
                 # left of its head; anything longer is a separate column.
                 label = bool(re.fullmatch(r"\s*[A-Za-z][\w/.]{0,14}\s*", cur[1]))
                 if gap < (6.0 if label else 1.0) * max(size, cur[2]):
-                    sep = "\t" if gap > 0.5 * size else ("" if cur[1].endswith(" ") else " ")
+                    sep = (
+                        "\t"
+                        if gap > 0.5 * size
+                        else ("" if cur[1].endswith(" ") else " ")
+                    )
                     if label and sep == "\t":
                         cur[3] = bbox[0]
                     pb = cur[0]
-                    cur[0] = (pb[0], min(pb[1], bbox[1]), max(pb[2], bbox[2]), max(pb[3], bbox[3]))
-                    cur[1] = cur[1].rstrip() + sep + text.lstrip() if sep == "\t" else cur[1] + sep + text
+                    cur[0] = (
+                        pb[0],
+                        min(pb[1], bbox[1]),
+                        max(pb[2], bbox[2]),
+                        max(pb[3], bbox[3]),
+                    )
+                    cur[1] = (
+                        cur[1].rstrip() + sep + text.lstrip()
+                        if sep == "\t"
+                        else cur[1] + sep + text
+                    )
                     cur[2] = max(cur[2], size)
                     continue
             cur = [bbox, text, size, bbox[0]]
             rows.append(cur)
-    return [Row(text=t.rstrip(), bbox=tuple(round(v, 1) for v in b), size=s, x_text=round(x, 1))
-            for b, t, s, x in rows]
+    return [
+        Row(
+            text=t.rstrip(),
+            bbox=tuple(round(v, 1) for v in b),
+            size=s,
+            x_text=round(x, 1),
+        )
+        for b, t, s, x in rows
+    ]
 
 
 _DMU_TITLE_RE = re.compile(
     r"^\s*(description of (the )?(map(ping)?|stratigraphic|geologic) units|"
-    r"(geologic )?map(ping)? units|explanation)\b", re.I)
+    r"(geologic )?map(ping)? units|explanation)\b",
+    re.I,
+)
 
 
 def _columns(rows: list[Row]) -> list[float]:
@@ -375,7 +413,7 @@ def _label_text(out: str) -> str | None:
     t = re.sub(r"[|\[\]{}()’'\".,:;!]+", " ", out).strip(" -")
     t = re.sub(r"\s*_\s*|\s+", "_", t.strip()).strip("_")
     if re.match(r"O[a-z]", t):
-        t = "Q" + t[1:]                          # Q read as O
+        t = "Q" + t[1:]  # Q read as O
     return t if _PLAUSIBLE_CODE_RE.fullmatch(t) and t not in _NOT_CODES else None
 
 
@@ -396,20 +434,30 @@ def _ocr_label(page, rect) -> str | None:
     pix = page.get_pixmap(dpi=400, clip=rect, colorspace=pymupdf.csGRAY)
     if pix.width < 10 or pix.height < 10:
         return None
-    a = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.stride)[:, :pix.width]
+    a = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.stride)[
+        :, : pix.width
+    ]
     with tempfile.TemporaryDirectory(prefix="csd_label_") as tmp:
         png = Path(tmp) / "label.png"
         for k, threshold in ((3, 110), (3, 90), (5, 110), (7, 110)):
-            m = np.median(sliding_window_view(np.pad(a, k // 2, mode="edge"), (k, k)), axis=(2, 3))
+            m = np.median(
+                sliding_window_view(np.pad(a, k // 2, mode="edge"), (k, k)), axis=(2, 3)
+            )
             b = np.where(m < threshold, 0, 255).astype(np.uint8)
             b[:, (b == 0).mean(axis=0) > 0.6] = 255
             b[(b == 0).mean(axis=1) > 0.6, :] = 255
             if not (b == 0).any():
                 continue
-            pymupdf.Pixmap(pymupdf.csGRAY, b.shape[1], b.shape[0], b.tobytes(), False).save(png)
+            pymupdf.Pixmap(
+                pymupdf.csGRAY, b.shape[1], b.shape[0], b.tobytes(), False
+            ).save(png)
             try:
-                out = subprocess.run(["tesseract", str(png), "stdout", "--psm", "7"],
-                                     capture_output=True, text=True, timeout=60).stdout
+                out = subprocess.run(
+                    ["tesseract", str(png), "stdout", "--psm", "7"],
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                ).stdout
             except (OSError, subprocess.SubprocessError):
                 return None
             code = _label_text(out)
@@ -430,23 +478,39 @@ def _relabel_heads(page, rows: list[Row]) -> None:
 
     # Sub-unit boxes (Qp_al, Qp_Todd) come out as a separate junk row on the
     # same baseline, just left of the sub-unit's sentence: re-read the box.
-    junk = [j for j in rows if "\t" not in j.text and len(j.text) <= 12
-            and not _PLAUSIBLE_CODE_RE.fullmatch(j.text.strip())]
+    junk = [
+        j
+        for j in rows
+        if "\t" not in j.text
+        and len(j.text) <= 12
+        and not _PLAUSIBLE_CODE_RE.fullmatch(j.text.strip())
+    ]
     for r in rows:
-        if "\t" in r.text or len(r.text) < 25 or not r.text[:1].isupper() \
-                or _PLAUSIBLE_CODE_RE.fullmatch(r.text.split(" ", 1)[0]):
+        if (
+            "\t" in r.text
+            or len(r.text) < 25
+            or not r.text[:1].isupper()
+            or _PLAUSIBLE_CODE_RE.fullmatch(r.text.split(" ", 1)[0])
+        ):
             continue
         for j in junk:
             if j is r or not j.text or not (0 <= r.bbox[0] - j.bbox[2] <= 40):
                 continue
-            if min(r.bbox[3], j.bbox[3]) - max(r.bbox[1], j.bbox[1]) < 0.5 * (r.bbox[3] - r.bbox[1]):
+            if min(r.bbox[3], j.bbox[3]) - max(r.bbox[1], j.bbox[1]) < 0.5 * (
+                r.bbox[3] - r.bbox[1]
+            ):
                 continue
             code = _ocr_label(page, pymupdf.Rect(j.bbox) + (-6, -5, 4, 5))
             if code:
                 r.text = code + "\t" + r.text
-                r.bbox = (j.bbox[0], min(r.bbox[1], j.bbox[1]), r.bbox[2], max(r.bbox[3], j.bbox[3]))
+                r.bbox = (
+                    j.bbox[0],
+                    min(r.bbox[1], j.bbox[1]),
+                    r.bbox[2],
+                    max(r.bbox[3], j.bbox[3]),
+                )
                 r.new_para = True
-                j.text = ""                      # dropped by the caller
+                j.text = ""  # dropped by the caller
             break
     rows[:] = [r for r in rows if r.text]
 
@@ -454,7 +518,7 @@ def _relabel_heads(page, rows: list[Row]) -> None:
         if "\t" in r.text or not r.new_para or len(r.text) > 140:
             continue
         if match_head(r, None) is not None:
-            continue                             # "Qal2 Loup River Alluvium (Holocene)"
+            continue  # "Qal2 Loup River Alluvium (Holocene)"
         toks = r.text.split()
         k = 0
         while k < min(3, len(toks)) and not re.fullmatch(r"[A-Z][a-z]{3,}\W?", toks[k]):
@@ -462,10 +526,12 @@ def _relabel_heads(page, rows: list[Row]) -> None:
         name_text = " ".join(toks[k:])
         name, age, rest = split_head(name_text)
         if not (name and age) or len(rest) > 5 or not _title_like(name):
-            continue                             # (allow OCR crumbs after the age: "oe,")
-        name_text = name_text[:len(name_text) - len(rest)].rstrip() if rest else name_text
+            continue  # (allow OCR crumbs after the age: "oe,")
+        name_text = (
+            name_text[: len(name_text) - len(rest)].rstrip() if rest else name_text
+        )
         x_name = r.bbox[0]
-        if k:                                    # find where the name starts on the page
+        if k:  # find where the name starts on the page
             words = page.get_text("words", clip=pymupdf.Rect(r.bbox) + (-2, -2, 2, 2))
             hit = [w for w in words if w[4] == toks[k]]
             if not hit:
@@ -497,8 +563,11 @@ def read_pdf(path: Path, *, ocr: bool = False) -> list[Row]:
                     r.new_para, r.new_column, r.gap = True, True, 0.0
                 else:
                     r.gap = (r.bbox[1] - prev.bbox[3]) / max(r.size, 1.0)
-                    r.new_para = (r.gap > 0.6 or r.bbox[1] < prev.bbox[1]
-                                  or abs(r.bbox[0] - prev.bbox[0]) > 4 * r.size)
+                    r.new_para = (
+                        r.gap > 0.6
+                        or r.bbox[1] < prev.bbox[1]
+                        or abs(r.bbox[0] - prev.bbox[0]) > 4 * r.size
+                    )
                 prev = r
             if ocr and sheet:
                 _relabel_heads(page, page_rows)
@@ -522,20 +591,25 @@ def pdf_word_count(path: Path) -> int:
 _PLAUSIBLE_CODE_RE = re.compile(
     r"(?:Q|T|K|J|P|IP|M|D|S|O|C|pC|TR|N)[a-z]{1,4}|"
     r"(?:Q|T|K|J|P|N)[a-z]{0,6}[0-9_][A-Za-z0-9_]{0,8}|W|F|P|Fill|Pits?|"
-    r"[A-Za-z][A-Za-z0-9_]*(?:/[A-Za-z][A-Za-z0-9_]*)+")
+    r"[A-Za-z][A-Za-z0-9_]*(?:/[A-Za-z][A-Za-z0-9_]*)+"
+)
 # A token that would be a code, never a name word: has a digit or "_", or
 # is a short Q-word (Qa, Qes, Qlp).
 _CODEISH_WORD_RE = re.compile(r"[A-Za-z]{1,6}[0-9_][A-Za-z0-9_]*|Q[a-z]{1,4}")
 # Capitalised words that start prose lines and fit the code shape.
-_NOT_CODES = frozenset("""
+_NOT_CODES = frozenset(
+    """
     The This These Those That There Then They Thin Thick Tan Pale Pink Pit Peat Part Parts
     South North East West Most Some Much Many Map Maps Mid Pre Post Plate Plates Silt Sand
     Soil Soils Till Clay Note Notes Old Older Data Dark Deep Many Mostly Sheet Site Sites
     Table Figure Fig Section Cross Lower Upper Late Early Small Large Light Thus Only Over
     Both Due Then Each Most Near Note Quad Quarry
-""".split())
+""".split()
+)
 # Codes that OCR / typing confuse: Qal_pl vs Qal_p1.
-_CONFUSABLE = str.maketrans({"l": "1", "I": "1", "O": "0", "o": "0", "_": None, "-": None})
+_CONFUSABLE = str.maketrans(
+    {"l": "1", "I": "1", "O": "0", "o": "0", "_": None, "-": None}
+)
 
 # Legend entries that have no code in the document (a graphic box held it).
 ALIASES: dict[str, tuple[str, ...]] = {
@@ -554,8 +628,8 @@ class CodeIndex:
     """The dataset's feature codes (raw values of its unit column)."""
 
     def __init__(self, raw_codes: Iterable[str]):
-        self.norms: dict[str, str] = {}             # norm -> raw
-        self.components: dict[str, str] = {}        # component norm -> owning norm
+        self.norms: dict[str, str] = {}  # norm -> raw
+        self.components: dict[str, str] = {}  # component norm -> owning norm
         for raw in raw_codes:
             u = parse_unit_code(raw)
             if u is None:
@@ -624,7 +698,11 @@ class CodeIndex:
             return False
         for k in self.norms:
             key = k.lower().translate(_CONFUSABLE)
-            if key.startswith(n) and re.fullmatch(r"[a-z0-9]{1,4}", key[len(n):]) and " " not in k:
+            if (
+                key.startswith(n)
+                and re.fullmatch(r"[a-z0-9]{1,4}", key[len(n) :])
+                and " " not in k
+            ):
                 return True
         return False
 
@@ -641,11 +719,14 @@ _AGE_WORDS = (
 )
 AGE_RE = re.compile(rf"\b({_AGE_WORDS})\b", re.I)
 _AGE_START_RE = re.compile(
-    rf"^((latest|late|early|middle|mid|upper|lower|pre|post)[- ]+)*({_AGE_WORDS})", re.I)
+    rf"^((latest|late|early|middle|mid|upper|lower|pre|post)[- ]+)*({_AGE_WORDS})", re.I
+)
 
 _AGE_TOKEN_RE = re.compile(
     rf"(?:(?:latest|late|early|middle|mid|upper|lower|pre|post|to|and|or|through|"
-    rf"{_AGE_WORDS})(?:\(\?\)|\?)?|\(\?\)|\?|\[[^\]]{{1,40}}\]|[-–—/;,])", re.I)
+    rf"{_AGE_WORDS})(?:\(\?\)|\?)?|\(\?\)|\?|\[[^\]]{{1,40}}\]|[-–—/;,])",
+    re.I,
+)
 
 
 def _age_prefix(text: str) -> tuple[str, str]:
@@ -656,9 +737,12 @@ def _age_prefix(text: str) -> tuple[str, str]:
         m = re.compile(r"\s*").match(text, pos)
         pos = m.end()
         t = _AGE_TOKEN_RE.match(text, pos)
-        if not t or (t.group(0)[-1:].isalpha() and t.end() < len(text)
-                     and text[t.end()].isalnum()):
-            break                                # "to" in "tons" is not a token
+        if not t or (
+            t.group(0)[-1:].isalpha()
+            and t.end() < len(text)
+            and text[t.end()].isalnum()
+        ):
+            break  # "to" in "tons" is not a token
         pos = t.end()
         if t.group(0).strip("-–—/;,"):
             end = pos
@@ -671,27 +755,36 @@ _STOP_RE = re.compile(
     r"(modern |historic )?test[- ]hole|figure \d|table \d|explanation\b|"
     r"correlation of (the )?map units|acknowledg|sources? of (data|information)|"
     r"base map|projection|contour interval|scale 1|disclaimer|map unit contact|"
-    r"(geologic )?contact\b)", re.I)
-_END_RE = re.compile(r"^\s*(references( cited)?|selected references|literature cited)\s*$", re.I)
+    r"(geologic )?contact\b)",
+    re.I,
+)
+_END_RE = re.compile(
+    r"^\s*(references( cited)?|selected references|literature cited)\s*$", re.I
+)
 _SECTION_RE = re.compile(
     r"^\s*((quaternary|tertiary|neogene|paleogene|cretaceous|permian|pennsylvanian|"
     r"cenozoic|mesozoic|paleozoic)( system| period| era| deposits| units)?|"
     r"[A-Z][A-Za-z]+( [A-Z][A-Za-z]+)* group( \(undifferentiated\))?|"
     r"(alluvial|eolian|lacustrine|glacial|upland|valley|bedrock) (deposits|units)|"
-    r"description of .*units.*|(geologic )?map(ping)? units.*)\s*:?\s*$", re.I)
+    r"description of .*units.*|(geologic )?map(ping)? units.*)\s*:?\s*$",
+    re.I,
+)
 _HEAD_RE = re.compile(
     r"^\s*[\[(|]?(?P<code>[A-Za-z][A-Za-z0-9_]{0,14}(?:/[A-Za-z][A-Za-z0-9_]{0,8})*)[\])|]?\.?"
-    r"(?P<sep>\s*\t[\s\-–—]*|\s*[-–—:]\s*|\s{2,}|\s)(?P<rest>\S.*)$")
+    r"(?P<sep>\s*\t[\s\-–—]*|\s*[-–—:]\s*|\s{2,}|\s)(?P<rest>\S.*)$"
+)
 # "Qap2Quaternary alluvium ..." (no space): split only at a known code.
-_GLUED_RE = re.compile(r"^\s*(?P<code>[A-Za-z][A-Za-z0-9_]*?)(?P<rest>[A-Z][a-z]{2,}\b.*)$")
+_GLUED_RE = re.compile(
+    r"^\s*(?P<code>[A-Za-z][A-Za-z0-9_]*?)(?P<rest>[A-Z][a-z]{2,}\b.*)$"
+)
 
 
 @dataclass
 class Head:
-    code: str | None          # as written (None: alias entry)
-    rest: str                 # text after the code on the head row
-    resolved: str | None      # feature-side norm (B mode)
-    method: str               # exact / fold / confusable / parent / alias / unverified
+    code: str | None  # as written (None: alias entry)
+    rest: str  # text after the code on the head row
+    resolved: str | None  # feature-side norm (B mode)
+    method: str  # exact / fold / confusable / parent / alias / unverified
     strong_sep: bool
 
 
@@ -705,14 +798,20 @@ def match_head(row: Row, codes: CodeIndex | None) -> Head | None:
     text = row.text.strip()
     key = re.sub(r"[.:\s]+$", "", text).lower()
     if len(text) < 40 and key in ALIASES:
-        if not codes:      # C: the usual CSD code for it
+        if not codes:  # C: the usual CSD code for it
             return Head(None, text, ALIASES[key][0], "unverified", True)
         hit = codes.resolve_alias(None, text)
         return Head(None, text, hit, "alias", True) if hit else None
     m = re.match(r"^\s*\S{1,5}\t(?P<name>[A-Za-z ]{4,30}?)[.:\s]*$", text)
     if m and m.group("name").lower() in ALIASES and not codes:
         # C: an OCR-garbled box label ("WwW  Water"): the usual CSD code.
-        return Head(None, m.group("name"), ALIASES[m.group("name").lower()][0], "unverified", True)
+        return Head(
+            None,
+            m.group("name"),
+            ALIASES[m.group("name").lower()][0],
+            "unverified",
+            True,
+        )
 
     m = _HEAD_RE.match(text)
     if codes and (m is None or not codes.resolve(m.group("code"))):
@@ -723,15 +822,15 @@ def match_head(row: Row, codes: CodeIndex | None) -> Head | None:
     if not m:
         return None
     code, sep, rest = m.group("code"), m.group("sep"), m.group("rest")
-    if rest.startswith(code + " "):              # box label + "Qal2 Loup River Alluvium"
-        rest = rest[len(code):].lstrip()
+    if rest.startswith(code + " "):  # box label + "Qal2 Loup River Alluvium"
+        rest = rest[len(code) :].lstrip()
     if not rest[0].isupper() and rest[0] not in "(":
-        return None                              # "Qasc1 is underlain by ..."
+        return None  # "Qasc1 is underlain by ..."
     word = _first_word(rest)
     if not word or _CODEISH_WORD_RE.fullmatch(word):
-        return None                              # "Qap1   Qae1" (a figure)
+        return None  # "Qap1   Qae1" (a figure)
     if re.match(r"[A-Z]\.(\s|$)", rest):
-        return None                              # "P. R. Hanson and A. R. Young" (authors)
+        return None  # "P. R. Hanson and A. R. Young" (authors)
     if codes and codes.resolve(word):
         return None
     # A tab, a run of spaces or a spaced dash sets a code apart; "Mid-Pleistocene" does not.
@@ -745,14 +844,20 @@ def match_head(row: Row, codes: CodeIndex | None) -> Head | None:
             return Head(code, rest, alias, "alias", strong)
         if codes.is_parent(code) and _PLAUSIBLE_CODE_RE.fullmatch(code):
             return Head(code, rest, None, "parent", strong)
-    if _PLAUSIBLE_CODE_RE.fullmatch(code) and code not in _NOT_CODES and len(word) >= 3 and \
-            re.search(r"[A-Za-z]{4,}", " ".join(rest.split()[:5])):
+    if (
+        _PLAUSIBLE_CODE_RE.fullmatch(code)
+        and code not in _NOT_CODES
+        and len(word) >= 3
+        and re.search(r"[A-Za-z]{4,}", " ".join(rest.split()[:5]))
+    ):
         if strong:
             return Head(code, rest, None, "unverified", True)
         if codes:
             return None
         name, age, _ = split_head(rest)
-        if name and age and _title_like(name):   # OCR keeps one space: "Qal2 Loup River Alluvium (Holocene)"
+        if (
+            name and age and _title_like(name)
+        ):  # OCR keeps one space: "Qal2 Loup River Alluvium (Holocene)"
             return Head(code, rest, None, "unverified", False)
     return None
 
@@ -762,8 +867,25 @@ def _title_like(name: str) -> bool:
     words = re.sub(r"\([^)]*\)", " ", name).split()
     if not words or len(words) > 10 or not words[0][:1].isupper():
         return False
-    lower = [w for w in words if w[:1].islower() and w.lower() not in
-             ("of", "and", "in", "the", "to", "on", "with", "near", "at", "or", "from")]
+    lower = [
+        w
+        for w in words
+        if w[:1].islower()
+        and w.lower()
+        not in (
+            "of",
+            "and",
+            "in",
+            "the",
+            "to",
+            "on",
+            "with",
+            "near",
+            "at",
+            "or",
+            "from",
+        )
+    ]
     return len(lower) <= 4
 
 
@@ -791,33 +913,41 @@ def split_head(text: str) -> tuple[str | None, str | None, str]:
     t = re.sub(r"\s+", " ", text.replace("\t", " ")).strip(" -–—:")
     pm = re.match(r"^\((?P<age>[^()]{3,80})\)\.?\s*(?P<desc>.*)$", t)
     if pm and AGE_RE.search(pm.group("age")):
-        return None, pm.group("age").strip(), pm.group("desc")     # "Qp2    (Late Pleistocene)"
+        return (
+            None,
+            pm.group("age").strip(),
+            pm.group("desc"),
+        )  # "Qp2    (Late Pleistocene)"
     # Name (Age) ...
     for m in re.finditer(r"\)", t[:400]):
         i = _close_paren(t, m.start())
         if i <= 0:
             continue
-        inner = t[i + 1:m.start()]
+        inner = t[i + 1 : m.start()]
         if AGE_RE.search(inner) and len(inner) < 120:
             name = t[:i].strip(" ,-–—")
-            desc = t[m.end():].lstrip(" .;:-–—")
+            desc = t[m.end() :].lstrip(" .;:-–—")
             if name and len(name.split()) <= 16:
                 return name, inner.strip(), desc
             break
     # Head sentence: up to the first ". X" / "- X" / end.
     sm = re.search(r"\.\s+(?=[A-Z0-9(])|\s[-–—]\s+(?=[A-Z])", t)
-    head, desc = (t[:sm.start()], t[sm.end():]) if sm else (t.rstrip("."), "")
+    head, desc = (t[: sm.start()], t[sm.end() :]) if sm else (t.rstrip("."), "")
     head = head.strip()
     # Name, late Pleistocene
     for cm in re.finditer(r",\s*", head):
-        name, age = head[:cm.start()].strip(), head[cm.end():].strip(" .")
+        name, age = head[: cm.start()].strip(), head[cm.end() :].strip(" .")
         if 2 <= len(name) <= 120 and _AGE_START_RE.match(age):
-            age, more = _age_prefix(age)         # "..., Middle Pleistocene(?) to modern Silty sand"
+            age, more = _age_prefix(
+                age
+            )  # "..., Middle Pleistocene(?) to modern Silty sand"
             return name, age, " ".join(t for t in (more, desc) if t)
     words = head.split()
-    if len(words) <= 7 and not re.search(r"\b(is|are|have|has|was|were|include|includes)\b", head):
+    if len(words) <= 7 and not re.search(
+        r"\b(is|are|have|has|was|were|include|includes)\b", head
+    ):
         return head or None, None, desc
-    return None, None, t                         # a sentence: sub-unit description
+    return None, None, t  # a sentence: sub-unit description
 
 
 @dataclass
@@ -836,7 +966,7 @@ class Entry:
             else:
                 last = paras[-1][-1]
                 if last.endswith("-") and not last.endswith(" -") and t[:1].islower():
-                    paras[-1][-1] = last + t       # keep the hyphen: "loess-\ncovered"
+                    paras[-1][-1] = last + t  # keep the hyphen: "loess-\ncovered"
                 else:
                     paras[-1].append(t)
         return [re.sub(r"\s+", " ", " ".join(p)).strip() for p in paras]
@@ -846,11 +976,14 @@ def _is_noise(row: Row, codes: CodeIndex | None) -> bool:
     """Figure / chart rows: only codes, numbers and a few short words."""
     toks = re.findall(r"\S+", row.text)
     if not toks or len(re.findall(r"[A-Za-z]", row.text)) < 3:
-        return True                              # "C)", "©", "5" (OCR'd symbols)
+        return True  # "C)", "©", "5" (OCR'd symbols)
     prose = [t for t in toks if re.fullmatch(r"[a-z][a-z,.;:'’()-]*", t)]
-    codeish = [t for t in toks
-               if all(_CODEISH_WORD_RE.fullmatch(p) for p in t.strip("()[],.?|").split("/"))
-               or re.fullmatch(r"[\d.,'\"°?|-]+", t)]
+    codeish = [
+        t
+        for t in toks
+        if all(_CODEISH_WORD_RE.fullmatch(p) for p in t.strip("()[],.?|").split("/"))
+        or re.fullmatch(r"[\d.,'\"°?|-]+", t)
+    ]
     if not prose:
         return len(codeish) >= max(1, len(toks) - 1)
     return len(prose) == 1 and len(codeish) >= 2 and len(codeish) >= len(toks) - 1
@@ -859,11 +992,13 @@ def _is_noise(row: Row, codes: CodeIndex | None) -> bool:
 def segment(rows: list[Row], codes: CodeIndex | None) -> list[Entry]:
     """Cut rows into entries: each starts at a head row."""
     start = 0
-    for i, r in enumerate(rows):                 # skip a report's front matter
-        if re.match(r"^\s*description of (the )?(stratigraphic|map(ping)?) units", r.text, re.I):
+    for i, r in enumerate(rows):  # skip a report's front matter
+        if re.match(
+            r"^\s*description of (the )?(stratigraphic|map(ping)?) units", r.text, re.I
+        ):
             start = i + 1
             break
-    else:                                        # title and authors above "Mapping Units"
+    else:  # title and authors above "Mapping Units"
         for i, r in enumerate(rows[:15]):
             if _DMU_TITLE_RE.match(r.text) and len(r.text) < 60:
                 start = i + 1
@@ -883,10 +1018,16 @@ def segment(rows: list[Row], codes: CodeIndex | None) -> list[Entry]:
         if _STOP_RE.match(r.text) or _SECTION_RE.match(r.text):
             cur = None
             continue
-        if r.page is not None and cur.rows and (
-                (r.sheet and r.page != cur.rows[-1].page) or r.gap > 4
-                or (r.new_column and not r.text.lstrip()[:1].islower())):
-            cur = None                           # a large gap or a new column ends an entry
+        if (
+            r.page is not None
+            and cur.rows
+            and (
+                (r.sheet and r.page != cur.rows[-1].page)
+                or r.gap > 4
+                or (r.new_column and not r.text.lstrip()[:1].islower())
+            )
+        ):
+            cur = None  # a large gap or a new column ends an entry
             continue
         if _is_noise(r, codes):
             continue
@@ -919,15 +1060,29 @@ def _bbox_union(rows: list[Row]) -> list[float] | None:
     boxes = [r.bbox for r in rows if r.bbox]
     if not boxes:
         return None
-    return [round(min(b[0] for b in boxes), 1), round(min(b[1] for b in boxes), 1),
-            round(max(b[2] for b in boxes), 1), round(max(b[3] for b in boxes), 1)]
+    return [
+        round(min(b[0] for b in boxes), 1),
+        round(min(b[1] for b in boxes), 1),
+        round(max(b[2] for b in boxes), 1),
+        round(max(b[3] for b in boxes), 1),
+    ]
 
 
-_CONFIDENCE = {"exact": 0.9, "fold": 0.8, "confusable": 0.75, "alias": 0.8,
-               "parent": 0.75, "unverified": 0.75, "family": 0.7, "child": 0.65}
+_CONFIDENCE = {
+    "exact": 0.9,
+    "fold": 0.8,
+    "confusable": 0.75,
+    "alias": 0.8,
+    "parent": 0.75,
+    "unverified": 0.75,
+    "family": 0.7,
+    "child": 0.65,
+}
 
 
-def entries_to_units(entries: list[Entry], codes: CodeIndex | None, *, ocr: bool) -> list[Unit]:
+def entries_to_units(
+    entries: list[Entry], codes: CodeIndex | None, *, ocr: bool
+) -> list[Unit]:
     units: list[Unit] = []
     for e in entries:
         head_rows = [e.rows[0]]
@@ -935,19 +1090,23 @@ def entries_to_units(entries: list[Entry], codes: CodeIndex | None, *, ocr: bool
             if r.new_para:
                 break
             head_rows.append(r)
-        paras = e.text_paragraphs()              # paragraph 0 is the head paragraph
-        if len(head_rows) > 1 and _head_row_complete(e.head.rest, sheet=bool(e.rows[0].sheet)):
+        paras = e.text_paragraphs()  # paragraph 0 is the head paragraph
+        if len(head_rows) > 1 and _head_row_complete(
+            e.head.rest, sheet=bool(e.rows[0].sheet)
+        ):
             # "Qal  Quaternary alluvium, Latest Holocene to modern" with the
             # lithology line right under it: the line is description.
             name, age, head_desc = split_head(e.head.rest)
             more = " ".join(r.text.replace("\t", " ").strip() for r in head_rows[1:])
             head_desc = " ".join(t for t in (head_desc, more) if t)
         else:
-            head_text = " ".join([e.head.rest] + [r.text.strip() for r in head_rows[1:]])
+            head_text = " ".join(
+                [e.head.rest] + [r.text.strip() for r in head_rows[1:]]
+            )
             name, age, head_desc = split_head(head_text)
         desc = "\n".join(p for p in [head_desc] + paras[1:] if p) or None
         if desc is None and name and age is None and len(name.split()) >= 5:
-            desc = name     # a sub-unit line: "Qal_st  Silty alluvium sourced primarily from Peoria Loess"
+            desc = name  # a sub-unit line: "Qal_st  Silty alluvium sourced primarily from Peoria Loess"
         if e.head.code is None:
             raw = norm = e.head.resolved
         elif e.head.resolved:
@@ -964,15 +1123,25 @@ def entries_to_units(entries: list[Entry], codes: CodeIndex | None, *, ocr: bool
         if ocr:
             conf *= 0.85
         pages = {r.page for r in e.rows if r.page}
-        units.append(Unit(
-            unit_code_raw=raw, unit_code_norm=norm, name=name, age_text=age,
-            description=desc, match_method=method,
-            verified=method not in ("unverified", "parent"),
-            extraction_confidence=round(conf, 2),
-            page=min(pages) if pages else None,
-            bbox=_bbox_union([r for r in e.rows if r.page == min(pages)]) if pages else None,
-            paragraphs=[e.rows[0].para, e.rows[-1].para] if e.rows[0].para is not None else None,
-        ))
+        units.append(
+            Unit(
+                unit_code_raw=raw,
+                unit_code_norm=norm,
+                name=name,
+                age_text=age,
+                description=desc,
+                match_method=method,
+                verified=method not in ("unverified", "parent"),
+                extraction_confidence=round(conf, 2),
+                page=min(pages) if pages else None,
+                bbox=_bbox_union([r for r in e.rows if r.page == min(pages)])
+                if pages
+                else None,
+                paragraphs=[e.rows[0].para, e.rows[-1].para]
+                if e.rows[0].para is not None
+                else None,
+            )
+        )
     if ocr and not codes:
         _repair_ocr_codes(units)
     units = _dedupe(units)
@@ -993,8 +1162,11 @@ def _repair_ocr_codes(units: list[Unit]) -> None:
         m = re.fullmatch(r"(?P<pre>[A-Z][a-z_]{1,6})l(?P<suf>[a-z]?)", c)
         pre = m.group("pre") if m else ""
         siblings = any(pre + d in found for d in "23456")
-        if m and (c.endswith("ll") or (m.group("suf") and (pre + "1" in found or siblings))
-                  or (not m.group("suf") and len(pre) >= 3 and siblings)):
+        if m and (
+            c.endswith("ll")
+            or (m.group("suf") and (pre + "1" in found or siblings))
+            or (not m.group("suf") and len(pre) >= 3 and siblings)
+        ):
             c = m.group("pre") + "1" + m.group("suf")
         if c != u.unit_code_norm:
             u.unit_code_norm = c
@@ -1014,15 +1186,22 @@ def _head_row_complete(rest: str, *, sheet: bool) -> bool:
     name, age, _ = split_head(t)
     if name and age:
         return True
-    return sheet and bool(name) and not re.search(
-        r"([,(\-–—]|\b(of|and|the|to|with|in|on|at|or|from))\s*$", t, re.I)
+    return (
+        sheet
+        and bool(name)
+        and not re.search(
+            r"([,(\-–—]|\b(of|and|the|to|with|in|on|at|or|from))\s*$", t, re.I
+        )
+    )
 
 
 def _dedupe(units: list[Unit]) -> list[Unit]:
     """One unit per code: a head with an age and name beats one without,
     then the longer description wins."""
+
     def quality(u):
         return (u.age_text is not None, u.name is not None, len(u.description or ""))
+
     best: dict[str, Unit] = {}
     for u in units:
         cur = best.get(u.unit_code_norm)
@@ -1042,7 +1221,11 @@ def _derived_units(units: list[Unit], codes: CodeIndex) -> list[Unit]:
     have ..."), so a bare prefix (``Qal1`` vs ``Qal``) never matches.
     """
     have = {u.unit_code_norm for u in units}
-    by_conf = {u.unit_code_norm.lower().translate(_CONFUSABLE): u for u in units if u.description}
+    by_conf = {
+        u.unit_code_norm.lower().translate(_CONFUSABLE): u
+        for u in units
+        if u.description
+    }
     out = []
     for norm in codes.norms:
         if norm in have:
@@ -1057,21 +1240,32 @@ def _derived_units(units: list[Unit], codes: CodeIndex) -> list[Unit]:
             for k in sorted(by_conf, key=len, reverse=True):
                 if len(k) >= 2 and key.startswith(k) and key != k:
                     cand = by_conf[k]
-                    if re.search(rf"(?<![A-Za-z0-9_]){re.escape(norm)}(?![A-Za-z0-9_])",
-                                 cand.description or ""):
+                    if re.search(
+                        rf"(?<![A-Za-z0-9_]){re.escape(norm)}(?![A-Za-z0-9_])",
+                        cand.description or "",
+                    ):
                         parent, method = cand, "child"
                     break
         if parent is None:
             continue
         qual = m.group("q") if m else None
         name = f"{parent.name} ({qual})" if (qual and parent.name) else parent.name
-        out.append(Unit(
-            unit_code_raw=codes.norms[norm], unit_code_norm=norm, name=name,
-            age_text=parent.age_text, description=parent.description, match_method=method,
-            verified=True, extraction_confidence=_CONFIDENCE[method],
-            page=parent.page, bbox=parent.bbox, paragraphs=parent.paragraphs,
-            parent=parent.unit_code_norm,
-        ))
+        out.append(
+            Unit(
+                unit_code_raw=codes.norms[norm],
+                unit_code_norm=norm,
+                name=name,
+                age_text=parent.age_text,
+                description=parent.description,
+                match_method=method,
+                verified=True,
+                extraction_confidence=_CONFIDENCE[method],
+                page=parent.page,
+                bbox=parent.bbox,
+                paragraphs=parent.paragraphs,
+                parent=parent.unit_code_norm,
+            )
+        )
         have.add(norm)
     return out
 
@@ -1097,13 +1291,16 @@ def read_rows(path: Path, *, ocr: bool = False) -> tuple[list[Row], str]:
 
 def needs_ocr(path: Path) -> bool:
     ext = path.suffix.lower()
-    return ext in IMAGE_EXTS or (ext == ".pdf" and pdf_word_count(path) < MIN_TEXT_WORDS)
+    return ext in IMAGE_EXTS or (
+        ext == ".pdf" and pdf_word_count(path) < MIN_TEXT_WORDS
+    )
 
 
 def ocr_pdf(path: Path, workdir: Path, cache: Path | None = None) -> Path:
     """Searchable PDF via ocrmypdf (extract_pdf_dmu's settings), kept in
     ``cache`` when given: a sheet takes 30-60 s to OCR."""
     from descriptions.extract_pdf_dmu import ocr_to_pdf
+
     if cache is not None:
         hit = cache / (path.stem + ".ocr.pdf")
         if hit.exists():
@@ -1112,16 +1309,23 @@ def ocr_pdf(path: Path, workdir: Path, cache: Path | None = None) -> Path:
     return ocr_to_pdf(path, workdir)
 
 
-def extract_file(path: Path, codes: CodeIndex | None = None, *,
-                 allow_ocr: bool = False, force_ocr: bool = False,
-                 ocr_cache: Path | None = None) -> tuple[list[Unit], dict]:
+def extract_file(
+    path: Path,
+    codes: CodeIndex | None = None,
+    *,
+    allow_ocr: bool = False,
+    force_ocr: bool = False,
+    ocr_cache: Path | None = None,
+) -> tuple[list[Unit], dict]:
     """Units from one file. ``force_ocr`` re-reads a PDF whose text layer
     is there but unusable (Hire SW's is partial and garbled)."""
     path = Path(path)
     report: dict = {"file": path.name}
     with tempfile.TemporaryDirectory(prefix="csd_units_") as tmp:
         target, ocr = path, False
-        if needs_ocr(path) or (force_ocr and path.suffix.lower() in IMAGE_EXTS | {".pdf"}):
+        if needs_ocr(path) or (
+            force_ocr and path.suffix.lower() in IMAGE_EXTS | {".pdf"}
+        ):
             if not (allow_ocr or force_ocr):
                 report.update(status="needs_ocr", units=0)
                 return [], report
@@ -1132,15 +1336,21 @@ def extract_file(path: Path, codes: CodeIndex | None = None, *,
     entries = segment(rows, codes)
     units = entries_to_units(entries, codes, ocr=ocr)
     described = {u.unit_code_norm for u in units if u.description}
-    report.update(status="ok", description_source=source, rows=len(rows),
-                  units=len(units), described=len(described))
+    report.update(
+        status="ok",
+        description_source=source,
+        rows=len(rows),
+        units=len(units),
+        described=len(described),
+    )
     if codes:
         covered = codes.covered(described)
         report["feature_codes"] = len(codes.norms)
         report["feature_codes_described"] = len(covered)
         report["feature_codes_missing"] = sorted(set(codes.norms) - covered)
-        report["extra_codes"] = sorted({u.unit_code_norm for u in units} - set(codes.norms)
-                                       - set(codes.components))
+        report["extra_codes"] = sorted(
+            {u.unit_code_norm for u in units} - set(codes.norms) - set(codes.components)
+        )
     return units, {**report, "source": source}
 
 
@@ -1159,22 +1369,31 @@ SHEET_RE = re.compile(r"_quad\.(pdf|jpe?g)$", re.I)
 # those quads are offered OFR 68 too; the best-scoring document wins.
 SHARED_UNITS_DOCS = {
     "https://snr.unl.edu/csd-esic/download/geologysoils/digitalgeologicmapscleaned/"
-    "Arlington/Arlington_Geologic_Units.pdf":
-        ("Fremont_East", "Arlington", "Valley", "Wann", "Ashland_East"),
+    "Arlington/Arlington_Geologic_Units.pdf": (
+        "Fremont_East",
+        "Arlington",
+        "Valley",
+        "Wann",
+        "Ashland_East",
+    ),
 }
 
 
 def shared_docs_for(files: list[dict]) -> list[str]:
     """URLs of shared units documents that cover the quad of ``files``."""
     from rocktalk.resolvers.nebraska_csd import parse_url
+
     folders = set()
     for f in files:
         parsed = parse_url(f["url"])
         if parsed:
             folders.add(re.sub(r"_Stk$", "", parsed[0], flags=re.I).lower())
     have = {f["url"] for f in files}
-    return [url for url, quads in SHARED_UNITS_DOCS.items()
-            if url not in have and folders & {q.lower() for q in quads}]
+    return [
+        url
+        for url, quads in SHARED_UNITS_DOCS.items()
+        if url not in have and folders & {q.lower() for q in quads}
+    ]
 
 
 def rank_files(files: list[dict]) -> list[dict]:
@@ -1183,6 +1402,7 @@ def rank_files(files: list[dict]) -> list[dict]:
     Supplements are narrative overviews with no unit entries; shapefiles
     and the rest are skipped.
     """
+
     def key(f):
         name = f["url"].rsplit("/", 1)[-1]
         if UNITS_DOC_RE.search(name):
@@ -1190,12 +1410,19 @@ def rank_files(files: list[dict]) -> list[dict]:
         if SHEET_RE.search(name):
             return (1, 0 if name.lower().endswith(".pdf") else 1)
         return None
+
     keyed = [(key(f), f) for f in files]
-    return [f for k, f in sorted((kf for kf in keyed if kf[0] is not None), key=lambda kf: kf[0])]
+    return [
+        f
+        for k, f in sorted(
+            (kf for kf in keyed if kf[0] is not None), key=lambda kf: kf[0]
+        )
+    ]
 
 
 def load_datasets(conn, dataset_ids: list[str] | None = None) -> list[dict]:
     from sqlalchemy import text
+
     sql = """
         SELECT d.id::text AS dataset_id, i.ngmdb_id, i.title, d.unit_column,
                d.s3_feature_key, d.status
@@ -1209,26 +1436,44 @@ def load_datasets(conn, dataset_ids: list[str] | None = None) -> list[dict]:
     if dataset_ids:
         sql += " AND d.id::text = ANY(:ids)"
         params["ids"] = dataset_ids
-    datasets = [dict(r) for r in conn.execute(text(sql + " ORDER BY i.ngmdb_id"), params).mappings()]
+    datasets = [
+        dict(r)
+        for r in conn.execute(text(sql + " ORDER BY i.ngmdb_id"), params).mappings()
+    ]
     for d in datasets:
-        d["files"] = [dict(r) for r in conn.execute(text("""
+        d["files"] = [
+            dict(r)
+            for r in conn.execute(
+                text("""
             SELECT DISTINCT fr.id::text AS id, fr.url, fr.storage_key, fr.checksum
               FROM dataset_file df JOIN filereference fr ON fr.id = df.filereference_id
              WHERE df.dataset_id = :id AND fr.status = 'downloaded' AND fr.storage_key IS NOT NULL
-        """), {"id": d["dataset_id"]}).mappings()]
+        """),
+                {"id": d["dataset_id"]},
+            ).mappings()
+        ]
         shared = shared_docs_for(d["files"])
         if shared:
-            d["files"] += [dict(r) for r in conn.execute(text("""
+            d["files"] += [
+                dict(r)
+                for r in conn.execute(
+                    text("""
                 SELECT fr.id::text AS id, fr.url, fr.storage_key, fr.checksum
                   FROM filereference fr
                  WHERE fr.url = ANY(:urls) AND fr.status = 'downloaded'
                    AND fr.storage_key IS NOT NULL
-            """), {"urls": shared}).mappings()]
+            """),
+                    {"urls": shared},
+                ).mappings()
+            ]
     return datasets
 
 
-def feature_codes(s3, bucket: str, s3_key: str, unit_column: str, workdir: Path) -> list[str]:
+def feature_codes(
+    s3, bucket: str, s3_key: str, unit_column: str, workdir: Path
+) -> list[str]:
     import pandas as pd
+
     local = s3_cache.download_file(s3, bucket, s3_key, workdir / "features.parquet")
     attrs = pd.read_parquet(local, columns=["attrs"])["attrs"]
     out: dict[str, None] = {}
@@ -1239,23 +1484,40 @@ def feature_codes(s3, bucket: str, s3_key: str, unit_column: str, workdir: Path)
     return list(out)
 
 
-def write_units(conn, dataset_id: str, filereference_id: str, units: list[Unit], *,
-                source: str, file_format: str) -> int:
+def write_units(
+    conn,
+    dataset_id: str,
+    filereference_id: str,
+    units: list[Unit],
+    *,
+    source: str,
+    file_format: str,
+) -> int:
     """Replace this extractor's rows for the dataset with ``units``."""
     from sqlalchemy import text
-    conn.execute(text("""
+
+    conn.execute(
+        text("""
         DELETE FROM map_unit WHERE dataset_id = :id AND source_locator->>'extractor' = :ex
-    """), {"id": dataset_id, "ex": EXTRACTOR})
+    """),
+        {"id": dataset_id, "ex": EXTRACTOR},
+    )
     for u in units:
-        loc = {"extractor": EXTRACTOR, "filereference_id": filereference_id,
-               "format": file_format, "match_method": u.match_method, "verified": u.verified}
+        loc = {
+            "extractor": EXTRACTOR,
+            "filereference_id": filereference_id,
+            "format": file_format,
+            "match_method": u.match_method,
+            "verified": u.verified,
+        }
         if u.page is not None:
             loc.update(page=u.page, bbox=u.bbox)
         if u.paragraphs is not None:
             loc["paragraphs"] = u.paragraphs
         if u.parent:
             loc["parent"] = u.parent
-        conn.execute(text("""
+        conn.execute(
+            text("""
             INSERT INTO map_unit (dataset_id, unit_code_raw, unit_code_norm, unit_code_fold,
                                   name, age_text, description, description_source,
                                   source_filereference_id, source_locator, extraction_confidence)
@@ -1269,23 +1531,40 @@ def write_units(conn, dataset_id: str, filereference_id: str, units: list[Unit],
                    source_locator = EXCLUDED.source_locator,
                    extraction_confidence = EXCLUDED.extraction_confidence,
                    updated_at = NOW()
-        """), {"id": dataset_id, "raw": u.unit_code_raw, "norm": u.unit_code_norm,
-               "fold": fold_unit_code(u.unit_code_norm), "name": u.name, "age": u.age_text,
-               "descr": u.description, "src": source, "frid": filereference_id,
-               "loc": json.dumps(loc), "conf": u.extraction_confidence})
+        """),
+            {
+                "id": dataset_id,
+                "raw": u.unit_code_raw,
+                "norm": u.unit_code_norm,
+                "fold": fold_unit_code(u.unit_code_norm),
+                "name": u.name,
+                "age": u.age_text,
+                "descr": u.description,
+                "src": source,
+                "frid": filereference_id,
+                "loc": json.dumps(loc),
+                "conf": u.extraction_confidence,
+            },
+        )
     return len(units)
 
 
-def write_review_queue(path: Path, d: dict, filereference_id: str, units: list[Unit]) -> int:
+def write_review_queue(
+    path: Path, d: dict, filereference_id: str, units: list[Unit]
+) -> int:
     """Append the units under REVIEW_THRESHOLD to the review CSV."""
     import csv
+
     pending = [u for u in units if u.extraction_confidence < REVIEW_THRESHOLD]
     if not pending:
         return 0
     path.parent.mkdir(parents=True, exist_ok=True)
     new = not path.exists()
-    context = {"ngmdb_id": d["ngmdb_id"], "dataset_id": d["dataset_id"],
-               "filereference_id": filereference_id}
+    context = {
+        "ngmdb_id": d["ngmdb_id"],
+        "dataset_id": d["dataset_id"],
+        "filereference_id": filereference_id,
+    }
     with path.open("a", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=list(context) + list(asdict(pending[0])))
         if new:
@@ -1299,12 +1578,28 @@ def write_review_queue(path: Path, d: dict, filereference_id: str, units: list[U
 
 
 def _score(units: list[Unit], report: dict) -> tuple:
-    return (report.get("feature_codes_described", 0), sum(1 for u in units if u.description))
+    return (
+        report.get("feature_codes_described", 0),
+        sum(1 for u in units if u.description),
+    )
 
 
-def run_dataset(engine, s3, bucket: str, d: dict, *, dry_run: bool, allow_ocr: bool,
-                cache: Path | None = None, review_csv: Path | None = None) -> dict:
-    out = {"dataset_id": d["dataset_id"], "ngmdb_id": d["ngmdb_id"], "title": d["title"]}
+def run_dataset(
+    engine,
+    s3,
+    bucket: str,
+    d: dict,
+    *,
+    dry_run: bool,
+    allow_ocr: bool,
+    cache: Path | None = None,
+    review_csv: Path | None = None,
+) -> dict:
+    out = {
+        "dataset_id": d["dataset_id"],
+        "ngmdb_id": d["ngmdb_id"],
+        "title": d["title"],
+    }
     files = rank_files(d["files"])
     if not files:
         return {**out, "status": "skipped", "reason": "no units document or map sheet"}
@@ -1312,18 +1607,20 @@ def run_dataset(engine, s3, bucket: str, d: dict, *, dry_run: bool, allow_ocr: b
         work = Path(tmp)
         codes = None
         if d["unit_column"] and d["s3_feature_key"]:
-            codes = CodeIndex(feature_codes(s3, bucket, d["s3_feature_key"], d["unit_column"], work))
+            codes = CodeIndex(
+                feature_codes(s3, bucket, d["s3_feature_key"], d["unit_column"], work)
+            )
         best = None
         tried = []
         seen: set = set()
-        unread: set = set()          # PDFs/images whose text layer gave no described unit
+        unread: set = set()  # PDFs/images whose text layer gave no described unit
         for ocr_pass in (False, True):
             if ocr_pass and (best is not None or not allow_ocr):
                 break
             for f in files:
                 name = f["url"].rsplit("/", 1)[-1]
                 key = f.get("checksum") or f["storage_key"]
-                if (key, ocr_pass) in seen:      # Leshara_Units.pdf is Leshara_Quad.pdf
+                if (key, ocr_pass) in seen:  # Leshara_Units.pdf is Leshara_Quad.pdf
                     continue
                 seen.add((key, ocr_pass))
                 if ocr_pass and key not in unread:
@@ -1337,17 +1634,24 @@ def run_dataset(engine, s3, bucket: str, d: dict, *, dry_run: bool, allow_ocr: b
                     unread.add(key)
                     continue
                 try:
-                    units, rep = extract_file(local, codes, force_ocr=ocr_pass, ocr_cache=cache)
+                    units, rep = extract_file(
+                        local, codes, force_ocr=ocr_pass, ocr_cache=cache
+                    )
                 except Exception as e:  # one unreadable file must not stop the dataset
                     log.warning("%s: %s failed: %s", d["ngmdb_id"], name, e)
                     tried.append({"file": name, "status": "error", "error": str(e)})
                     continue
                 rep["file"] = name
-                tried.append({k: v for k, v in rep.items() if k != "feature_codes_missing"})
+                tried.append(
+                    {k: v for k, v in rep.items() if k != "feature_codes_missing"}
+                )
                 if ocr_able and not any(u.description for u in units):
                     unread.add(key)
-                if units and any(u.description for u in units) and (
-                        best is None or _score(units, rep) > _score(best[1], best[2])):
+                if (
+                    units
+                    and any(u.description for u in units)
+                    and (best is None or _score(units, rep) > _score(best[1], best[2]))
+                ):
                     best = (f, units, rep)
                 if ocr_pass and best is not None:
                     break
@@ -1358,34 +1662,68 @@ def run_dataset(engine, s3, bucket: str, d: dict, *, dry_run: bool, allow_ocr: b
     written = queued = 0
     if not dry_run:
         with engine.begin() as conn:
-            written = write_units(conn, d["dataset_id"], f["id"], units,
-                                  source=rep["source"], file_format=fmt)
+            written = write_units(
+                conn,
+                d["dataset_id"],
+                f["id"],
+                units,
+                source=rep["source"],
+                file_format=fmt,
+            )
         if review_csv is not None:
             queued = write_review_queue(review_csv, d, f["id"], units)
-    return {**out, "status": "ok", "filereference_id": f["id"], "file": rep["file"],
-            "written": written, "queued_for_review": queued, "tried": tried, **{k: v for k, v in rep.items() if k != "file"},
-            "units_detail": [asdict(u) for u in units]}
+    return {
+        **out,
+        "status": "ok",
+        "filereference_id": f["id"],
+        "file": rep["file"],
+        "written": written,
+        "queued_for_review": queued,
+        "tried": tried,
+        **{k: v for k, v in rep.items() if k != "file"},
+        "units_detail": [asdict(u) for u in units],
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s")
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s"
+    )
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("path", nargs="?", help="a local units document or map sheet")
     ap.add_argument("--codes", help="comma-separated feature codes (archetype B)")
-    ap.add_argument("--all", action="store_true", help="every Nebraska CSD dataset in the DB")
+    ap.add_argument(
+        "--all", action="store_true", help="every Nebraska CSD dataset in the DB"
+    )
     ap.add_argument("--dataset-id", action="append", help="one dataset (repeatable)")
-    ap.add_argument("--dry-run", action="store_true", help="extract and report, write nothing")
-    ap.add_argument("--ocr", action="store_true", help="OCR image-only sheets (needs ocrmypdf)")
-    ap.add_argument("--report", type=Path, help="write the per-dataset JSON report here")
-    ap.add_argument("--cache", type=Path, help="keep downloaded files (and OCR output) here")
-    ap.add_argument("--review-csv", type=Path, default=DEFAULT_REVIEW_CSV,
-                    help="append units under the review threshold here")
+    ap.add_argument(
+        "--dry-run", action="store_true", help="extract and report, write nothing"
+    )
+    ap.add_argument(
+        "--ocr", action="store_true", help="OCR image-only sheets (needs ocrmypdf)"
+    )
+    ap.add_argument(
+        "--report", type=Path, help="write the per-dataset JSON report here"
+    )
+    ap.add_argument(
+        "--cache", type=Path, help="keep downloaded files (and OCR output) here"
+    )
+    ap.add_argument(
+        "--review-csv",
+        type=Path,
+        default=DEFAULT_REVIEW_CSV,
+        help="append units under the review threshold here",
+    )
     args = ap.parse_args(argv)
 
     if args.path:
-        codes = CodeIndex(c.strip() for c in args.codes.split(",")) if args.codes else None
+        codes = (
+            CodeIndex(c.strip() for c in args.codes.split(",")) if args.codes else None
+        )
         units, rep = extract_file(Path(args.path), codes, allow_ocr=args.ocr)
-        print(json.dumps({"report": rep, "units": [asdict(u) for u in units]}, indent=2))
+        print(
+            json.dumps({"report": rep, "units": [asdict(u) for u in units]}, indent=2)
+        )
         return 0
     if not (args.all or args.dataset_id):
         ap.error("give a path, --all or --dataset-id")
@@ -1393,12 +1731,15 @@ def main(argv: list[str] | None = None) -> int:
     import boto3
     from dotenv import load_dotenv
     from sqlalchemy import create_engine
+
     load_dotenv()
     connection, bucket = os.getenv("CONNECTION_STRING"), os.getenv("BUCKET_NAME")
     if not (connection and bucket):
         raise SystemExit("CONNECTION_STRING and BUCKET_NAME env vars are required")
     profile = os.getenv("AWS_PROFILE")
-    s3 = (boto3.Session(profile_name=profile) if profile else boto3.Session()).client("s3")
+    s3 = (boto3.Session(profile_name=profile) if profile else boto3.Session()).client(
+        "s3"
+    )
     engine = create_engine(connection)
     if args.cache:
         args.cache.mkdir(parents=True, exist_ok=True)
@@ -1406,15 +1747,33 @@ def main(argv: list[str] | None = None) -> int:
         datasets = load_datasets(conn, args.dataset_id)
     results = []
     for d in datasets:
-        r = run_dataset(engine, s3, bucket, d, dry_run=args.dry_run, allow_ocr=args.ocr,
-                        cache=args.cache, review_csv=args.review_csv)
+        r = run_dataset(
+            engine,
+            s3,
+            bucket,
+            d,
+            dry_run=args.dry_run,
+            allow_ocr=args.ocr,
+            cache=args.cache,
+            review_csv=args.review_csv,
+        )
         results.append(r)
-        log.info("%s %s: %s %s %s/%s described", r["ngmdb_id"], r.get("file", "-"), r["status"],
-                 r.get("source", ""), r.get("feature_codes_described", r.get("described", 0)),
-                 r.get("feature_codes", "?"))
+        log.info(
+            "%s %s: %s %s %s/%s described",
+            r["ngmdb_id"],
+            r.get("file", "-"),
+            r["status"],
+            r.get("source", ""),
+            r.get("feature_codes_described", r.get("described", 0)),
+            r.get("feature_codes", "?"),
+        )
     n_ok = sum(1 for r in results if r["status"] == "ok")
-    log.info("done%s: %d/%d datasets with described units",
-             " (dry run)" if args.dry_run else "", n_ok, len(results))
+    log.info(
+        "done%s: %d/%d datasets with described units",
+        " (dry run)" if args.dry_run else "",
+        n_ok,
+        len(results),
+    )
     if args.report:
         args.report.write_text(json.dumps(results, indent=1, default=str))
     return 0

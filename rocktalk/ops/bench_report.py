@@ -40,7 +40,10 @@ import requests
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
-if __package__ in (None, ""):   # run as rocktalk/ops/bench_report.py: put rocktalk/ on the path
+if __package__ in (
+    None,
+    "",
+):  # run as rocktalk/ops/bench_report.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from api.queries import CATALOG_SQL
@@ -64,8 +67,9 @@ def percentile(values: list[float], p: float) -> float:
     return s[max(0, min(len(s) - 1, round(p / 100 * len(s)) - 1))]
 
 
-def sample_boxes(centres: list[tuple[float, float]], n: int, seed: int,
-                 max_area_km2: float) -> list[tuple[float, float, float, float]]:
+def sample_boxes(
+    centres: list[tuple[float, float]], n: int, seed: int, max_area_km2: float
+) -> list[tuple[float, float, float, float]]:
     rng = random.Random(seed)
     boxes = []
     for i in range(n * 3):
@@ -73,8 +77,12 @@ def sample_boxes(centres: list[tuple[float, float]], n: int, seed: int,
             break
         x, y = rng.choice(centres)
         h = SIZES_DEG[i % len(SIZES_DEG)] / 2
-        box = (round(max(-180, x - h), 4), round(max(-90, y - h), 4),
-               round(min(180, x + h), 4), round(min(90, y + h), 4))
+        box = (
+            round(max(-180, x - h), 4),
+            round(max(-90, y - h), 4),
+            round(min(180, x + h), 4),
+            round(min(90, y + h), 4),
+        )
         if max_area_km2 and bbox_area_km2(*box) > max_area_km2:
             continue
         boxes.append(box)
@@ -84,29 +92,45 @@ def sample_boxes(centres: list[tuple[float, float]], n: int, seed: int,
 def count_candidates(conn, box) -> int:
     minx, miny, maxx, maxy = box
     sql = CATALOG_SQL.format(classification_clause="", dataset_clause="")
-    return conn.execute(text(f"SELECT count(*) FROM ({sql}) c"),
-                        {"minx": minx, "miny": miny, "maxx": maxx, "maxy": maxy}).scalar()
+    return conn.execute(
+        text(f"SELECT count(*) FROM ({sql}) c"),
+        {"minx": minx, "miny": miny, "maxx": maxx, "maxy": maxy},
+    ).scalar()
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--base-url", default=os.getenv("ROCKTALK_API_URL",
-                                                    "https://rocktalk.gtfscast.com"))
-    ap.add_argument("--key-file", type=Path, help="file holding the API key; "
-                                                  "else ROCKTALK_API_KEY")
+    ap.add_argument(
+        "--base-url",
+        default=os.getenv("ROCKTALK_API_URL", "https://rocktalk.gtfscast.com"),
+    )
+    ap.add_argument(
+        "--key-file", type=Path, help="file holding the API key; else ROCKTALK_API_KEY"
+    )
     ap.add_argument("--boxes", type=int, default=45)
     ap.add_argument("--seed", type=int, default=185)
-    ap.add_argument("--max-area-km2", type=float, default=250_000,
-                    help="skip boxes larger than this (0: none)")
-    ap.add_argument("--target-s", type=float, default=10.0,
-                    help="the inline answer time the suggested threshold keeps p90 under")
+    ap.add_argument(
+        "--max-area-km2",
+        type=float,
+        default=250_000,
+        help="skip boxes larger than this (0: none)",
+    )
+    ap.add_argument(
+        "--target-s",
+        type=float,
+        default=10.0,
+        help="the inline answer time the suggested threshold keeps p90 under",
+    )
     ap.add_argument("--timeout-s", type=float, default=300.0)
     ap.add_argument("--csv", type=Path, help="also write each box's row here")
     args = ap.parse_args(argv)
 
     load_dotenv()
-    key = (args.key_file.expanduser().read_text().strip() if args.key_file
-           else os.getenv("ROCKTALK_API_KEY"))
+    key = (
+        args.key_file.expanduser().read_text().strip()
+        if args.key_file
+        else os.getenv("ROCKTALK_API_KEY")
+    )
     if not key:
         raise SystemExit("give --key-file or set ROCKTALK_API_KEY")
     engine = create_engine(os.environ["CONNECTION_STRING"])
@@ -122,16 +146,32 @@ def main(argv: list[str] | None = None) -> int:
     for box, n in zip(boxes, files):
         params = dict(zip(("minx", "miny", "maxx", "maxy"), box))
         t0 = time.monotonic()
-        r = session.get(f"{args.base_url.rstrip('/')}/api/report", params=params,
-                        timeout=args.timeout_s)
+        r = session.get(
+            f"{args.base_url.rstrip('/')}/api/report",
+            params=params,
+            timeout=args.timeout_s,
+        )
         dt = time.monotonic() - t0
         hit = len(r.json().get("datasets", [])) if r.ok else None
-        rows.append({"minx": box[0], "miny": box[1], "maxx": box[2], "maxy": box[3],
-                     "area_km2": round(bbox_area_km2(*box)), "candidates": n,
-                     "datasets_hit": hit, "status": r.status_code, "seconds": round(dt, 2),
-                     "bytes": len(r.content)})
-        print(f"{n:5d} files  {rows[-1]['area_km2']:>9,} km²  {r.status_code}  {dt:7.2f} s  "
-              f"{hit if hit is not None else r.text[:80]}", flush=True)
+        rows.append(
+            {
+                "minx": box[0],
+                "miny": box[1],
+                "maxx": box[2],
+                "maxy": box[3],
+                "area_km2": round(bbox_area_km2(*box)),
+                "candidates": n,
+                "datasets_hit": hit,
+                "status": r.status_code,
+                "seconds": round(dt, 2),
+                "bytes": len(r.content),
+            }
+        )
+        print(
+            f"{n:5d} files  {rows[-1]['area_km2']:>9,} km²  {r.status_code}  {dt:7.2f} s  "
+            f"{hit if hit is not None else r.text[:80]}",
+            flush=True,
+        )
 
     if args.csv:
         args.csv.parent.mkdir(parents=True, exist_ok=True)
@@ -147,8 +187,10 @@ def main(argv: list[str] | None = None) -> int:
         times = [r["seconds"] for r in ok if lo < r["candidates"] <= edge]
         lo = edge
         if times:
-            print(f"{edge:>8} {len(times):>6} {statistics.median(times):>9.2f} "
-                  f"{percentile(times, 90):>7.2f} {max(times):>7.2f}")
+            print(
+                f"{edge:>8} {len(times):>6} {statistics.median(times):>9.2f} "
+                f"{percentile(times, 90):>7.2f} {max(times):>7.2f}"
+            )
     # The largest edge such that every bucket up to it keeps p90 under target.
     suggested, lo = 0, -1
     for edge in BUCKETS:

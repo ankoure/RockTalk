@@ -78,7 +78,10 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-if __package__ in (None, ""):   # run as rocktalk/units/borrow_descriptions.py: put rocktalk/ on the path
+if __package__ in (
+    None,
+    "",
+):  # run as rocktalk/units/borrow_descriptions.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from api.catalog import scale_denominator, sheet_label
@@ -98,14 +101,32 @@ MIN_SHARED_LENGTH_M = 100.0
 DESCRIPTION_PREVIEW = 800
 
 REVIEW_COLUMNS = (
-    "dataset_id", "unit_code_norm", "sheet", "sheet_scale", "own_name", "own_age",
-    "evidence", "score", "lender_dataset_id", "lender_unit_code_norm", "lender_sheet",
-    "lender_scale", "lender_name", "lender_age", "lender_description",
-    "donor_dataset_id", "donor_unit_code_norm", "group_id", "publisher", "verdict", "note",
+    "dataset_id",
+    "unit_code_norm",
+    "sheet",
+    "sheet_scale",
+    "own_name",
+    "own_age",
+    "evidence",
+    "score",
+    "lender_dataset_id",
+    "lender_unit_code_norm",
+    "lender_sheet",
+    "lender_scale",
+    "lender_name",
+    "lender_age",
+    "lender_description",
+    "donor_dataset_id",
+    "donor_unit_code_norm",
+    "group_id",
+    "publisher",
+    "verdict",
+    "note",
 )
 
 
 # ------------------------------------------------------------ the inputs
+
 
 @dataclass(frozen=True)
 class Sheet:
@@ -144,8 +165,10 @@ class Row:
         """Whether the row names its unit. A name that is only the code
         (``Zi``, ``Tb``) is no name, as in #220's unit_grouping.name_keys."""
         code = "".join(self.unit_code_norm.split()).lower()
-        return any((v := "".join((n or "").split()).lower()) and v != code
-                   for n in (self.name, self.full_name))
+        return any(
+            (v := "".join((n or "").split()).lower()) and v != code
+            for n in (self.name, self.full_name)
+        )
 
 
 @dataclass(frozen=True)
@@ -165,8 +188,8 @@ class Gap:
     """A feature code whose best match has no description."""
 
     dataset_id: str
-    unit_code_norm: str                 # feature_unit_codes.unit_code_norm
-    own: Row | None = None              # its best (undescribed) match, if any
+    unit_code_norm: str  # feature_unit_codes.unit_code_norm
+    own: Row | None = None  # its best (undescribed) match, if any
 
     @property
     def named(self) -> bool:
@@ -179,12 +202,12 @@ class Borrow:
 
     dataset_id: str
     unit_code_norm: str
-    map_unit_id: str                    # the lender: the row whose text is served
+    map_unit_id: str  # the lender: the row whose text is served
     lender_dataset_id: str
     lender_unit_code_norm: str
-    donor_dataset_id: str               # the occurrence that links them
+    donor_dataset_id: str  # the occurrence that links them
     donor_unit_code_norm: str
-    evidence: str                       # 'group' | 'seam'
+    evidence: str  # 'group' | 'seam'
     score: float | None = None
     group_id: int | None = None
 
@@ -194,12 +217,20 @@ class Corpus:
     """What a run reads for one publisher."""
 
     sheets: dict[str, Sheet]
-    rows: dict[str, dict[str, Row]]               # dataset -> unit_code_norm -> row
-    feature_codes: dict[str, list[tuple[str, tuple[str, ...]]]]  # dataset -> (norm, components)
-    member_of: dict[tuple[str, str], int] = field(default_factory=dict)  # (dataset, norm) -> group
+    rows: dict[str, dict[str, Row]]  # dataset -> unit_code_norm -> row
+    feature_codes: dict[
+        str, list[tuple[str, tuple[str, ...]]]
+    ]  # dataset -> (norm, components)
+    member_of: dict[tuple[str, str], int] = field(
+        default_factory=dict
+    )  # (dataset, norm) -> group
     members: dict[int, list[tuple[str, str]]] = field(default_factory=dict)
-    canonical: dict[int, str | None] = field(default_factory=dict)       # group -> map_unit id
-    via: dict[tuple[str, str], tuple[str, str]] = field(default_factory=dict)  # member -> joined via
+    canonical: dict[int, str | None] = field(
+        default_factory=dict
+    )  # group -> map_unit id
+    via: dict[tuple[str, str], tuple[str, str]] = field(
+        default_factory=dict
+    )  # member -> joined via
     seams: dict[tuple[str, str], list[Seam]] = field(default_factory=dict)
     wrong: set[tuple[str, str, str, str]] = field(default_factory=set)
     has_groups: bool = False
@@ -209,8 +240,9 @@ class Corpus:
         self.rows_by_id = {r.id: r for by in self.rows.values() for r in by.values()}
         self._fold: dict[str, dict[str, list[dict]]] = {}
 
-    def native_match(self, dataset_id: str, norm: str,
-                     components: Sequence[str] = ()) -> Row | None:
+    def native_match(
+        self, dataset_id: str, norm: str, components: Sequence[str] = ()
+    ) -> Row | None:
         """The code's best row on its own sheet, by feature_unit_match's
         rules (unit_coverage.match_code), or None if nothing matches."""
         best = self._best(dataset_id)
@@ -220,8 +252,10 @@ class Corpus:
     def _best(self, dataset_id: str) -> dict[str, dict]:
         # match_code reads description and paragraph_style; `described` is
         # already the view's test, done in SQL.
-        return {n: {"row": r, "description": "x" if r.described else ""}
-                for n, r in self.rows.get(dataset_id, {}).items()}
+        return {
+            n: {"row": r, "description": "x" if r.described else ""}
+            for n, r in self.rows.get(dataset_id, {}).items()
+        }
 
     def _by_fold(self, dataset_id: str) -> dict[str, list[dict]]:
         if dataset_id not in self._fold:
@@ -233,6 +267,7 @@ class Corpus:
 
 
 # ------------------------------------------------------------ the decision
+
 
 def find_gaps(corpus: Corpus, dataset_ids: Iterable[str]) -> list[Gap]:
     """Each distinct feature code of these datasets whose best match has no
@@ -267,14 +302,22 @@ def neighbors(a: Sheet, b: Sheet, tol: float = NEIGHBOR_TOLERANCE_DEG) -> bool:
     """#219's test: bboxes within ``tol`` degrees of each other."""
     if a.bbox is None or b.bbox is None:
         return False
-    return (b.bbox[0] <= a.bbox[2] + tol and b.bbox[2] >= a.bbox[0] - tol
-            and b.bbox[1] <= a.bbox[3] + tol and b.bbox[3] >= a.bbox[1] - tol)
+    return (
+        b.bbox[0] <= a.bbox[2] + tol
+        and b.bbox[2] >= a.bbox[0] - tol
+        and b.bbox[1] <= a.bbox[3] + tol
+        and b.bbox[3] >= a.bbox[1] - tol
+    )
 
 
 def _lendable(corpus: Corpus, gap: Gap, row: Row | None) -> bool:
-    return (row is not None and row.described and row.dataset_id != gap.dataset_id
-            and (gap.dataset_id, gap.unit_code_norm, row.dataset_id, row.unit_code_norm)
-            not in corpus.wrong)
+    return (
+        row is not None
+        and row.described
+        and row.dataset_id != gap.dataset_id
+        and (gap.dataset_id, gap.unit_code_norm, row.dataset_id, row.unit_code_norm)
+        not in corpus.wrong
+    )
 
 
 def _group_lenders(corpus: Corpus, gap: Gap, group_id: int) -> list[Row]:
@@ -286,40 +329,74 @@ def _group_lenders(corpus: Corpus, gap: Gap, group_id: int) -> list[Row]:
     if _lendable(corpus, gap, canonical):
         out.append(canonical)
     if gap.own is not None:  # the member the gap's row joined the group through
-        ds, norm = corpus.via.get((gap.dataset_id, gap.own.unit_code_norm), (None, None))
+        ds, norm = corpus.via.get(
+            (gap.dataset_id, gap.own.unit_code_norm), (None, None)
+        )
         via = corpus.rows.get(ds or "", {}).get(norm or "")
         if via is not None and via not in out and _lendable(corpus, gap, via):
             out.append(via)
     sheet = corpus.sheets.get(gap.dataset_id)
-    members = [corpus.rows.get(ds, {}).get(norm) for ds, norm in corpus.members.get(group_id, [])]
+    members = [
+        corpus.rows.get(ds, {}).get(norm)
+        for ds, norm in corpus.members.get(group_id, [])
+    ]
     members = [r for r in members if _lendable(corpus, gap, r) and r not in out]
+
     def scale(ds: str) -> int | None:
         other = corpus.sheets.get(ds)
         return other.scale if other else None
 
-    members.sort(key=lambda r: (
-        sheet is None or scale(r.dataset_id) != sheet.scale,
-        _distance(sheet, corpus.sheets.get(r.dataset_id)), r.source_rank, r.dataset_id))
+    members.sort(
+        key=lambda r: (
+            sheet is None or scale(r.dataset_id) != sheet.scale,
+            _distance(sheet, corpus.sheets.get(r.dataset_id)),
+            r.source_rank,
+            r.dataset_id,
+        )
+    )
     return out + members
 
 
-def choose(corpus: Corpus, gap: Gap, *, min_share: float = MIN_SHARE,
-           min_length_m: float = MIN_SHARED_LENGTH_M) -> Borrow | None:
+def choose(
+    corpus: Corpus,
+    gap: Gap,
+    *,
+    min_share: float = MIN_SHARE,
+    min_length_m: float = MIN_SHARED_LENGTH_M,
+) -> Borrow | None:
     """The description a gap borrows, or None (see the module docstring)."""
     if gap.own is not None and corpus.has_groups:
         group_id = corpus.member_of.get((gap.dataset_id, gap.own.unit_code_norm))
         if group_id is not None:
             for r in _group_lenders(corpus, gap, group_id):
-                return Borrow(gap.dataset_id, gap.unit_code_norm, r.id, r.dataset_id,
-                              r.unit_code_norm, r.dataset_id, r.unit_code_norm, "group",
-                              None, group_id)
+                return Borrow(
+                    gap.dataset_id,
+                    gap.unit_code_norm,
+                    r.id,
+                    r.dataset_id,
+                    r.unit_code_norm,
+                    r.dataset_id,
+                    r.unit_code_norm,
+                    "group",
+                    None,
+                    group_id,
+                )
     if gap.named or not corpus.has_seams:
         return None
-    seams = [s for s in corpus.seams.get((gap.dataset_id, gap.unit_code_norm), [])
-             if s.share >= min_share and s.other_share >= min_share
-             and s.shared_length_m >= min_length_m]
-    seams.sort(key=lambda s: (-min(s.share, s.other_share), -s.shared_length_m,
-                              s.other_dataset_id))
+    seams = [
+        s
+        for s in corpus.seams.get((gap.dataset_id, gap.unit_code_norm), [])
+        if s.share >= min_share
+        and s.other_share >= min_share
+        and s.shared_length_m >= min_length_m
+    ]
+    seams.sort(
+        key=lambda s: (
+            -min(s.share, s.other_share),
+            -s.shared_length_m,
+            s.other_dataset_id,
+        )
+    )
     for s in seams:
         donor = corpus.native_match(s.other_dataset_id, gap.unit_code_norm)
         if donor is None or not donor.described:
@@ -334,38 +411,68 @@ def choose(corpus: Corpus, gap: Gap, *, min_share: float = MIN_SHARE,
             if not _lendable(corpus, gap, donor):
                 continue
             lender = donor
-        return Borrow(gap.dataset_id, gap.unit_code_norm, lender.id, lender.dataset_id,
-                      lender.unit_code_norm, donor.dataset_id, donor.unit_code_norm, "seam",
-                      round(min(s.share, s.other_share), 4), group_id)
+        return Borrow(
+            gap.dataset_id,
+            gap.unit_code_norm,
+            lender.id,
+            lender.dataset_id,
+            lender.unit_code_norm,
+            donor.dataset_id,
+            donor.unit_code_norm,
+            "seam",
+            round(min(s.share, s.other_share), 4),
+            group_id,
+        )
     return None
 
 
-def decide(corpus: Corpus, dataset_ids: Iterable[str], **kw) -> tuple[list[Gap], list[Borrow]]:
+def decide(
+    corpus: Corpus, dataset_ids: Iterable[str], **kw
+) -> tuple[list[Gap], list[Borrow]]:
     gaps = find_gaps(corpus, dataset_ids)
     borrows = [b for b in (choose(corpus, g, **kw) for g in gaps) if b is not None]
     return gaps, borrows
 
 
-def has_neighbor_text(corpus: Corpus, gap: Gap,
-                      described_at: Mapping[str, list[str]]) -> bool:
+def has_neighbor_text(
+    corpus: Corpus, gap: Gap, described_at: Mapping[str, list[str]]
+) -> bool:
     """Whether a neighboring sheet describes a unit with the gap's code: the
     candidates #219 counted (1,939 on 2026-11-23)."""
     sheet = corpus.sheets.get(gap.dataset_id)
     if sheet is None:
         return False
-    return any(ds != gap.dataset_id and neighbors(sheet, corpus.sheets[ds])
-               for ds in described_at.get(gap.unit_code_norm, []))
+    return any(
+        ds != gap.dataset_id and neighbors(sheet, corpus.sheets[ds])
+        for ds in described_at.get(gap.unit_code_norm, [])
+    )
 
 
 # --------------------------------------------------------------- the report
 
-REPORT_COLUMNS = ("publisher", "datasets", "codes_in_features", "codes_with_description",
-                  "gaps", "gaps_with_neighbor_text", "unnamed_gaps", "codes_described_via_group",
-                  "via_group", "via_seam", "description_rate", "description_rate_with_groups")
+REPORT_COLUMNS = (
+    "publisher",
+    "datasets",
+    "codes_in_features",
+    "codes_with_description",
+    "gaps",
+    "gaps_with_neighbor_text",
+    "unnamed_gaps",
+    "codes_described_via_group",
+    "via_group",
+    "via_seam",
+    "description_rate",
+    "description_rate_with_groups",
+)
 
 
-def summarize(publisher: str, corpus: Corpus, gaps: Sequence[Gap],
-              borrows: Sequence[Borrow], scope: Iterable[str] | None = None) -> dict:
+def summarize(
+    publisher: str,
+    corpus: Corpus,
+    gaps: Sequence[Gap],
+    borrows: Sequence[Borrow],
+    scope: Iterable[str] | None = None,
+) -> dict:
     """One publisher's line of the report: native coverage, as
     unit_join_coverage counts it, and what borrowing adds. ``scope``, the
     datasets counted, defaults to all of the publisher's."""
@@ -386,13 +493,17 @@ def summarize(publisher: str, corpus: Corpus, gaps: Sequence[Gap],
         "codes_in_features": codes,
         "codes_with_description": native,
         "gaps": len(gaps),
-        "gaps_with_neighbor_text": sum(has_neighbor_text(corpus, g, described_at) for g in gaps),
+        "gaps_with_neighbor_text": sum(
+            has_neighbor_text(corpus, g, described_at) for g in gaps
+        ),
         "unnamed_gaps": sum(not g.named for g in gaps),
         "codes_described_via_group": len(borrowed),
         "via_group": by_evidence.get("group", 0),
         "via_seam": by_evidence.get("seam", 0),
         "description_rate": round(native / codes, 4) if codes else None,
-        "description_rate_with_groups": round((native + len(borrowed)) / codes, 4) if codes else None,
+        "description_rate_with_groups": round((native + len(borrowed)) / codes, 4)
+        if codes
+        else None,
     }
 
 
@@ -401,15 +512,24 @@ def total(lines: Sequence[Mapping]) -> dict:
     for k in REPORT_COLUMNS[1:-2]:
         out[k] = sum(line[k] for line in lines)
     codes = out["codes_in_features"]
-    out["description_rate"] = round(out["codes_with_description"] / codes, 4) if codes else None
+    out["description_rate"] = (
+        round(out["codes_with_description"] / codes, 4) if codes else None
+    )
     out["description_rate_with_groups"] = (
-        round((out["codes_with_description"] + out["codes_described_via_group"]) / codes, 4)
-        if codes else None)
+        round(
+            (out["codes_with_description"] + out["codes_described_via_group"]) / codes,
+            4,
+        )
+        if codes
+        else None
+    )
     return out
 
 
 def print_table(lines: Sequence[Mapping], out=sys.stdout) -> None:
-    w = csv.DictWriter(out, fieldnames=REPORT_COLUMNS, delimiter="\t", extrasaction="ignore")
+    w = csv.DictWriter(
+        out, fieldnames=REPORT_COLUMNS, delimiter="\t", extrasaction="ignore"
+    )
     w.writeheader()
     for line in lines:
         w.writerow(line)
@@ -417,7 +537,10 @@ def print_table(lines: Sequence[Mapping], out=sys.stdout) -> None:
 
 # ---------------------------------------------------------- sample, evaluate
 
-def stratified_sample(rows: Sequence[Mapping], n: int, seed: int = 224) -> list[Mapping]:
+
+def stratified_sample(
+    rows: Sequence[Mapping], n: int, seed: int = 224
+) -> list[Mapping]:
     """``n`` rows, spread over (evidence, publisher) strata: one from each
     stratum first, so small publishers are seen, then the rest in
     proportion to stratum size. Deterministic for a seed."""
@@ -441,7 +564,7 @@ def stratified_sample(rows: Sequence[Mapping], n: int, seed: int = 224) -> list[
             break
         take[k] += 1
         left -= 1
-    return [r for k in keys for r in strata[k][:take[k]]]
+    return [r for k in keys for r in strata[k][: take[k]]]
 
 
 def evaluate(rows: Iterable[Mapping]) -> list[dict]:
@@ -452,13 +575,27 @@ def evaluate(rows: Iterable[Mapping]) -> list[dict]:
         v = (r.get("verdict") or "").strip().lower()
         if v not in ("right", "wrong"):
             continue
-        for key in (("all", "all"), ("evidence", r["evidence"]), ("publisher", r["publisher"])):
+        for key in (
+            ("all", "all"),
+            ("evidence", r["evidence"]),
+            ("publisher", r["publisher"]),
+        ):
             tallies[key][v] += 1
     out = []
-    for (kind, value), c in sorted(tallies.items(), key=lambda kv: (kv[0][0] != "all", kv[0])):
+    for (kind, value), c in sorted(
+        tallies.items(), key=lambda kv: (kv[0][0] != "all", kv[0])
+    ):
         n = c["right"] + c["wrong"]
-        out.append({"by": kind, "value": value, "reviewed": n, "right": c["right"],
-                    "wrong": c["wrong"], "precision": round(c["right"] / n, 4) if n else None})
+        out.append(
+            {
+                "by": kind,
+                "value": value,
+                "reviewed": n,
+                "right": c["right"],
+                "wrong": c["wrong"],
+                "precision": round(c["right"] / n, 4) if n else None,
+            }
+        )
     return out
 
 
@@ -526,6 +663,7 @@ SELECT id::text AS id, age_text FROM map_unit WHERE id = ANY(CAST(:ids AS uuid[]
 def _engine():
     from dotenv import load_dotenv
     from sqlalchemy import create_engine
+
     load_dotenv()
     conn = os.getenv("CONNECTION_STRING")
     if not conn:
@@ -535,46 +673,75 @@ def _engine():
 
 def _exists(conn, name: str) -> bool:
     from sqlalchemy import text
-    return conn.execute(text("SELECT to_regclass(:n) IS NOT NULL"), {"n": name}).scalar()
+
+    return conn.execute(
+        text("SELECT to_regclass(:n) IS NOT NULL"), {"n": name}
+    ).scalar()
 
 
 def load_corpus(conn, publisher: str) -> Corpus:
     """Everything a run reads for one publisher. Lenders are always the
     same publisher's: groups (#220) and seams (#223) never cross one."""
     from sqlalchemy import text
+
     sheets = {}
     for r in conn.execute(text(SHEETS_SQL), {"publisher": publisher}).mappings():
         bbox = (r["bbox_minx"], r["bbox_miny"], r["bbox_maxx"], r["bbox_maxy"])
-        sheets[r["id"]] = Sheet(r["id"], publisher, r["title"], r["series"], r["map_scale"],
-                                None if None in bbox else bbox)
+        sheets[r["id"]] = Sheet(
+            r["id"],
+            publisher,
+            r["title"],
+            r["series"],
+            r["map_scale"],
+            None if None in bbox else bbox,
+        )
     p = {"ids": sorted(sheets)}
     rows: dict[str, dict[str, Row]] = defaultdict(dict)
     for r in conn.execute(text(ROWS_SQL), p).mappings():
         rows[r["dataset_id"]][r["unit_code_norm"]] = Row(
-            r["id"], r["dataset_id"], r["unit_code_norm"], r["name"], r["full_name"],
-            bool(r["described"]), r["source_rank"] if r["source_rank"] is not None else 99)
+            r["id"],
+            r["dataset_id"],
+            r["unit_code_norm"],
+            r["name"],
+            r["full_name"],
+            bool(r["described"]),
+            r["source_rank"] if r["source_rank"] is not None else 99,
+        )
     codes: dict[str, list] = defaultdict(list)
     for r in conn.execute(text(FEATURE_CODES_SQL), p).mappings():
-        codes[r["dataset_id"]].append((r["unit_code_norm"], tuple(r["components"] or ())))
+        codes[r["dataset_id"]].append(
+            (r["unit_code_norm"], tuple(r["components"] or ()))
+        )
     corpus = Corpus(sheets, dict(rows), dict(codes))
 
-    corpus.has_groups = _exists(conn, "unit_group_member") and _exists(conn, "unit_group")
+    corpus.has_groups = _exists(conn, "unit_group_member") and _exists(
+        conn, "unit_group"
+    )
     if corpus.has_groups:
         for r in conn.execute(text(GROUPS_SQL), p).mappings():
             corpus.member_of[(r["dataset_id"], r["unit_code_norm"])] = r["group_id"]
             corpus.members.setdefault(r["group_id"], []).append(
-                (r["dataset_id"], r["unit_code_norm"]))
+                (r["dataset_id"], r["unit_code_norm"])
+            )
             corpus.canonical[r["group_id"]] = r["canonical"]
             if r["via_dataset_id"]:
                 corpus.via[(r["dataset_id"], r["unit_code_norm"])] = (
-                    r["via_dataset_id"], r["via_unit_code_norm"])
+                    r["via_dataset_id"],
+                    r["via_unit_code_norm"],
+                )
     corpus.has_seams = _exists(conn, "seam_match_directed")
     if corpus.has_seams:
         for r in conn.execute(text(SEAMS_SQL), p).mappings():
-            corpus.seams.setdefault((r["dataset_id"], r["unit_code_norm"]), []).append(Seam(
-                r["dataset_id"], r["unit_code_norm"], r["other_dataset_id"],
-                float(r["shared_length_m"] or 0), float(r["share"] or 0),
-                float(r["other_share"] or 0)))
+            corpus.seams.setdefault((r["dataset_id"], r["unit_code_norm"]), []).append(
+                Seam(
+                    r["dataset_id"],
+                    r["unit_code_norm"],
+                    r["other_dataset_id"],
+                    float(r["shared_length_m"] or 0),
+                    float(r["share"] or 0),
+                    float(r["other_share"] or 0),
+                )
+            )
     if _exists(conn, "unit_description_borrow_verdict"):
         corpus.wrong = {tuple(r) for r in conn.execute(text(WRONG_SQL), p)}
     return corpus
@@ -582,86 +749,139 @@ def load_corpus(conn, publisher: str) -> Corpus:
 
 def publishers_for(conn, args) -> list[str]:
     from sqlalchemy import text
+
     if args.publisher:
         return [args.publisher]
     if args.dataset_id:
-        rows = conn.execute(text(
-            "SELECT DISTINCT publisher FROM dataset WHERE id = ANY(CAST(:ids AS uuid[])) "
-            "AND status = 'ingested' AND publisher IS NOT NULL"), {"ids": args.dataset_id})
+        rows = conn.execute(
+            text(
+                "SELECT DISTINCT publisher FROM dataset WHERE id = ANY(CAST(:ids AS uuid[])) "
+                "AND status = 'ingested' AND publisher IS NOT NULL"
+            ),
+            {"ids": args.dataset_id},
+        )
         return sorted(r[0] for r in rows)
-    return sorted(r[0] for r in conn.execute(text(
-        "SELECT DISTINCT publisher FROM dataset WHERE status = 'ingested' "
-        "AND publisher IS NOT NULL AND EXISTS (SELECT 1 FROM feature_unit_codes f "
-        "WHERE f.dataset_id = dataset.id)")))
+    return sorted(
+        r[0]
+        for r in conn.execute(
+            text(
+                "SELECT DISTINCT publisher FROM dataset WHERE status = 'ingested' "
+                "AND publisher IS NOT NULL AND EXISTS (SELECT 1 FROM feature_unit_codes f "
+                "WHERE f.dataset_id = dataset.id)"
+            )
+        )
+    )
 
 
 def write_borrows(conn, dataset_ids: Sequence[str], borrows: Sequence[Borrow]) -> None:
     """Replace these datasets' rows with ``borrows``."""
     from sqlalchemy import text
+
     conn.execute(text("SET LOCAL lock_timeout = '10s'"))
-    conn.execute(text("DELETE FROM unit_description_borrow "
-                      "WHERE dataset_id = ANY(CAST(:ids AS uuid[]))"), {"ids": list(dataset_ids)})
+    conn.execute(
+        text(
+            "DELETE FROM unit_description_borrow "
+            "WHERE dataset_id = ANY(CAST(:ids AS uuid[]))"
+        ),
+        {"ids": list(dataset_ids)},
+    )
     if borrows:
-        conn.execute(text("""
+        conn.execute(
+            text("""
             INSERT INTO unit_description_borrow (
                 dataset_id, unit_code_norm, map_unit_id, donor_dataset_id,
                 donor_unit_code_norm, evidence, score, group_id, method_version)
             VALUES (CAST(:dataset_id AS uuid), :unit_code_norm, CAST(:map_unit_id AS uuid),
                     CAST(:donor_dataset_id AS uuid), :donor_unit_code_norm, :evidence,
                     :score, :group_id, :method_version)
-        """), [{**asdict(b), "method_version": METHOD_VERSION} for b in borrows])
+        """),
+            [{**asdict(b), "method_version": METHOD_VERSION} for b in borrows],
+        )
 
 
-def review_rows(conn, corpus: Corpus, gaps: Sequence[Gap],
-                borrows: Sequence[Borrow]) -> list[dict]:
+def review_rows(
+    conn, corpus: Corpus, gaps: Sequence[Gap], borrows: Sequence[Borrow]
+) -> list[dict]:
     """``REVIEW_COLUMNS`` rows for these borrows: the sheet's own name, if
     it has one, beside the lender's name and text."""
     from sqlalchemy import text
+
     own = {(g.dataset_id, g.unit_code_norm): g.own for g in gaps}
-    lenders = {r["id"]: r for r in conn.execute(text(LENDER_SQL), {
-        "ids": sorted({b.map_unit_id for b in borrows}), "preview": DESCRIPTION_PREVIEW}).mappings()}
+    lenders = {
+        r["id"]: r
+        for r in conn.execute(
+            text(LENDER_SQL),
+            {
+                "ids": sorted({b.map_unit_id for b in borrows}),
+                "preview": DESCRIPTION_PREVIEW,
+            },
+        ).mappings()
+    }
     own_ids = sorted({o.id for o in own.values() if o is not None})
-    own_age = {r["id"]: r["age_text"] for r in conn.execute(text(OWN_SQL), {"ids": own_ids}).mappings()}
+    own_age = {
+        r["id"]: r["age_text"]
+        for r in conn.execute(text(OWN_SQL), {"ids": own_ids}).mappings()
+    }
     out = []
     for b in borrows:
         o = own.get((b.dataset_id, b.unit_code_norm))
         lr = lenders.get(b.map_unit_id, {})
         s, ls = corpus.sheets.get(b.dataset_id), corpus.sheets.get(b.lender_dataset_id)
-        out.append({
-            "dataset_id": b.dataset_id, "unit_code_norm": b.unit_code_norm,
-            "sheet": s.label if s else "", "sheet_scale": s.map_scale if s else "",
-            "own_name": (o.name or o.full_name or "") if o else "",
-            "own_age": (own_age.get(o.id) or "") if o else "",
-            "evidence": b.evidence, "score": "" if b.score is None else b.score,
-            "lender_dataset_id": b.lender_dataset_id,
-            "lender_unit_code_norm": b.lender_unit_code_norm,
-            "lender_sheet": ls.label if ls else "", "lender_scale": ls.map_scale if ls else "",
-            "lender_name": lr.get("name") or lr.get("full_name") or "",
-            "lender_age": lr.get("age_text") or "",
-            "lender_description": " ".join((lr.get("description") or "").split()),
-            "donor_dataset_id": b.donor_dataset_id, "donor_unit_code_norm": b.donor_unit_code_norm,
-            "group_id": "" if b.group_id is None else b.group_id,
-            "publisher": s.publisher if s else "", "verdict": "", "note": "",
-        })
+        out.append(
+            {
+                "dataset_id": b.dataset_id,
+                "unit_code_norm": b.unit_code_norm,
+                "sheet": s.label if s else "",
+                "sheet_scale": s.map_scale if s else "",
+                "own_name": (o.name or o.full_name or "") if o else "",
+                "own_age": (own_age.get(o.id) or "") if o else "",
+                "evidence": b.evidence,
+                "score": "" if b.score is None else b.score,
+                "lender_dataset_id": b.lender_dataset_id,
+                "lender_unit_code_norm": b.lender_unit_code_norm,
+                "lender_sheet": ls.label if ls else "",
+                "lender_scale": ls.map_scale if ls else "",
+                "lender_name": lr.get("name") or lr.get("full_name") or "",
+                "lender_age": lr.get("age_text") or "",
+                "lender_description": " ".join((lr.get("description") or "").split()),
+                "donor_dataset_id": b.donor_dataset_id,
+                "donor_unit_code_norm": b.donor_unit_code_norm,
+                "group_id": "" if b.group_id is None else b.group_id,
+                "publisher": s.publisher if s else "",
+                "verdict": "",
+                "note": "",
+            }
+        )
     return out
 
 
 def stored_borrows(conn, corpus: Corpus) -> list[Borrow]:
     from sqlalchemy import text
+
     if not _exists(conn, "unit_description_borrow"):
         return []
     out = []
     for r in conn.execute(text(STORED_SQL), {"ids": sorted(corpus.sheets)}).mappings():
         lender = corpus.rows_by_id.get(r["map_unit_id"])
-        out.append(Borrow(r["dataset_id"], r["unit_code_norm"], r["map_unit_id"],
-                          lender.dataset_id if lender else r["donor_dataset_id"],
-                          lender.unit_code_norm if lender else r["donor_unit_code_norm"],
-                          r["donor_dataset_id"], r["donor_unit_code_norm"], r["evidence"],
-                          r["score"], r["group_id"]))
+        out.append(
+            Borrow(
+                r["dataset_id"],
+                r["unit_code_norm"],
+                r["map_unit_id"],
+                lender.dataset_id if lender else r["donor_dataset_id"],
+                lender.unit_code_norm if lender else r["donor_unit_code_norm"],
+                r["donor_dataset_id"],
+                r["donor_unit_code_norm"],
+                r["evidence"],
+                r["score"],
+                r["group_id"],
+            )
+        )
     return out
 
 
 # --------------------------------------------------------------------- CLI
+
 
 def _write_csv(path: Path, rows: Sequence[Mapping], columns: Sequence[str]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -684,20 +904,32 @@ def cmd_run(args) -> int:
     for pub in pubs:
         with engine.begin() as conn:
             corpus = load_corpus(conn, pub)
-            scope = [d for d in corpus.sheets if not args.dataset_id or d in args.dataset_id]
-            gaps, borrows = decide(corpus, scope, min_share=args.min_share,
-                                   min_length_m=args.min_length_m)
+            scope = [
+                d for d in corpus.sheets if not args.dataset_id or d in args.dataset_id
+            ]
+            gaps, borrows = decide(
+                corpus, scope, min_share=args.min_share, min_length_m=args.min_length_m
+            )
             if not corpus.has_groups:
-                log.warning("%s: no unit_group tables (#220), so no group evidence", pub)
+                log.warning(
+                    "%s: no unit_group tables (#220), so no group evidence", pub
+                )
             if not corpus.has_seams:
-                log.warning("%s: no seam_match_directed (#223), so no seam evidence", pub)
+                log.warning(
+                    "%s: no seam_match_directed (#223), so no seam evidence", pub
+                )
             if args.csv:
                 review += review_rows(conn, corpus, gaps, borrows)
             if not args.dry_run:
                 write_borrows(conn, scope, borrows)
             lines.append(summarize(pub, corpus, gaps, borrows, scope))
-            log.info("%s: %d gaps, %d borrow%s", pub, len(gaps), len(borrows),
-                     " (dry run)" if args.dry_run else "")
+            log.info(
+                "%s: %d gaps, %d borrow%s",
+                pub,
+                len(gaps),
+                len(borrows),
+                " (dry run)" if args.dry_run else "",
+            )
     print_table(lines + [total(lines)])
     if args.csv:
         _write_csv(Path(args.csv), review, REVIEW_COLUMNS)
@@ -736,8 +968,11 @@ def cmd_sample(args) -> int:
 
 def cmd_evaluate(args) -> int:
     out = evaluate(_read_csv(Path(args.csv)))
-    w = csv.DictWriter(sys.stdout, fieldnames=("by", "value", "reviewed", "right", "wrong",
-                                               "precision"), delimiter="\t")
+    w = csv.DictWriter(
+        sys.stdout,
+        fieldnames=("by", "value", "reviewed", "right", "wrong", "precision"),
+        delimiter="\t",
+    )
     w.writeheader()
     w.writerows(out)
     return 0
@@ -745,12 +980,17 @@ def cmd_evaluate(args) -> int:
 
 def cmd_apply_review(args) -> int:
     from sqlalchemy import text
-    rows = [r for r in _read_csv(Path(args.csv))
-            if (r.get("verdict") or "").strip().lower() in ("right", "wrong")]
+
+    rows = [
+        r
+        for r in _read_csv(Path(args.csv))
+        if (r.get("verdict") or "").strip().lower() in ("right", "wrong")
+    ]
     engine = _engine()
     with engine.begin() as conn:
         for r in rows:
-            conn.execute(text("""
+            conn.execute(
+                text("""
                 INSERT INTO unit_description_borrow_verdict (
                     dataset_id, unit_code_norm, lender_dataset_id, lender_unit_code_norm,
                     verdict, note)
@@ -759,17 +999,33 @@ def cmd_apply_review(args) -> int:
                 ON CONFLICT (dataset_id, unit_code_norm, lender_dataset_id, lender_unit_code_norm)
                 DO UPDATE SET verdict = EXCLUDED.verdict, note = EXCLUDED.note,
                               reviewed_at = NOW()
-            """), {**{k: r[k] for k in ("dataset_id", "unit_code_norm", "lender_dataset_id",
-                                        "lender_unit_code_norm")},
-                   "verdict": r["verdict"].strip().lower(), "note": r.get("note") or None})
+            """),
+                {
+                    **{
+                        k: r[k]
+                        for k in (
+                            "dataset_id",
+                            "unit_code_norm",
+                            "lender_dataset_id",
+                            "lender_unit_code_norm",
+                        )
+                    },
+                    "verdict": r["verdict"].strip().lower(),
+                    "note": r.get("note") or None,
+                },
+            )
     wrong = sum(r["verdict"].strip().lower() == "wrong" for r in rows)
-    print(f"stored {len(rows)} verdicts ({wrong} wrong). Rerun `run` for their publishers "
-          "to drop the wrong ones.")
+    print(
+        f"stored {len(rows)} verdicts ({wrong} wrong). Rerun `run` for their publishers "
+        "to drop the wrong ones."
+    )
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
+    )
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -796,7 +1052,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--n", type=int, default=100)
     p.add_argument("--seed", type=int, default=224)
     p.add_argument("--out", required=True)
-    p.add_argument("--from", dest="from_csv", help="a `run --csv` file instead of the database")
+    p.add_argument(
+        "--from", dest="from_csv", help="a `run --csv` file instead of the database"
+    )
     p.set_defaults(func=cmd_sample)
 
     p = sub.add_parser("evaluate", help="precision of a reviewed sample")

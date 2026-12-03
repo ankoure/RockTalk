@@ -42,6 +42,7 @@ Text rules (from the schema notes):
   that says it uses the Unified Soil Classification (USCS_CONTEXT); without
   that, "SW" is a direction and "SC" a sample number.
 """
+
 from __future__ import annotations
 
 import json
@@ -59,40 +60,161 @@ SCHEMA_VERSION = 2
 KEYWORDS: dict[str, list[list[str]]] = {
     # How the unit formed: the process or environment that laid it down.
     "genesis": [
-        ["Alluvium", "Alluvial", "Alluviated", "Fluvium", "Fluvial", "Fluviatile",
-         "Water laid", "Water worked", "Water deposited", "Water sorted", "Overbank",
-         "Stream deposits", "Stream alluvium", "Floodplain deposits", "Flood plain deposits",
-         "Channel deposits", "Alluvial fan deposits", "River deposits", "Stream gravel",
-         "Stream gravels", "Stream sediments", "Deposited by water", "Deposited by streams",
-         "Deposits in channels", "Sheetflood", "Sheetflood deposits", "Sheet flood"],
-        ["Artificial", "Artificial or Modified", "Artificial Fill", "Made land", "Made ground",
-         "Altered Materials", "Coal Ash", "Cut and Fill", "Disturbed Areas",
-         "Disturbed Materials", "Dredge", "Dredged Material", "Dredge spoil", "Dump",
-         "Excavated", "Fill Material", "Human transported", "Man made", "Mine Spoil",
-         "Mining Spoil", "Mine Tailings", "Oil Waste", "Quarry Waste", "Tailing", "Tailings",
-         "Waste Material", "Waste Rock", "Landfill", "Sanitary landfill"],
-        ["Coastal", "Beach", "Beach deposits", "Shoreline deposits", "Barrier island",
-         "Nearshore", "Lagoon", "Lagoonal", "Washover"],
+        [
+            "Alluvium",
+            "Alluvial",
+            "Alluviated",
+            "Fluvium",
+            "Fluvial",
+            "Fluviatile",
+            "Water laid",
+            "Water worked",
+            "Water deposited",
+            "Water sorted",
+            "Overbank",
+            "Stream deposits",
+            "Stream alluvium",
+            "Floodplain deposits",
+            "Flood plain deposits",
+            "Channel deposits",
+            "Alluvial fan deposits",
+            "River deposits",
+            "Stream gravel",
+            "Stream gravels",
+            "Stream sediments",
+            "Deposited by water",
+            "Deposited by streams",
+            "Deposits in channels",
+            "Sheetflood",
+            "Sheetflood deposits",
+            "Sheet flood",
+        ],
+        [
+            "Artificial",
+            "Artificial or Modified",
+            "Artificial Fill",
+            "Made land",
+            "Made ground",
+            "Altered Materials",
+            "Coal Ash",
+            "Cut and Fill",
+            "Disturbed Areas",
+            "Disturbed Materials",
+            "Dredge",
+            "Dredged Material",
+            "Dredge spoil",
+            "Dump",
+            "Excavated",
+            "Fill Material",
+            "Human transported",
+            "Man made",
+            "Mine Spoil",
+            "Mining Spoil",
+            "Mine Tailings",
+            "Oil Waste",
+            "Quarry Waste",
+            "Tailing",
+            "Tailings",
+            "Waste Material",
+            "Waste Rock",
+            "Landfill",
+            "Sanitary landfill",
+        ],
+        [
+            "Coastal",
+            "Beach",
+            "Beach deposits",
+            "Shoreline deposits",
+            "Barrier island",
+            "Nearshore",
+            "Lagoon",
+            "Lagoonal",
+            "Washover",
+        ],
         ["Bedrock", "Exposed Bedrock", "Bedrock Outcrop", "Rock outcrop"],
         ["Colluvium", "Colluvial", "Slopewash", "Slope wash", "Hillslope deposits"],
         ["Glacial", "Drift", "Glacial Drift", "Glacial deposits", "Glacial Deposit"],
-        ["Till", "Glacial Till", "Basal Till", "Lodgement Till", "Lodgment till", "Melt out Till",
-         "Meltout Till", "Subglacial Till", "Supraglacial Till", "Ablation till", "Ablation"],
-        ["Glaciofluvial", "Outwash", "Meltwater", "Ice Contact", "Ice contact deposits",
-         "Stratified drift", "Valley train", "Proglacial"],
+        [
+            "Till",
+            "Glacial Till",
+            "Basal Till",
+            "Lodgement Till",
+            "Lodgment till",
+            "Melt out Till",
+            "Meltout Till",
+            "Subglacial Till",
+            "Supraglacial Till",
+            "Ablation till",
+            "Ablation",
+        ],
+        [
+            "Glaciofluvial",
+            "Outwash",
+            "Meltwater",
+            "Ice Contact",
+            "Ice contact deposits",
+            "Stratified drift",
+            "Valley train",
+            "Proglacial",
+        ],
         ["Glaciolacustrine", "Glacial lake deposits", "Glacial lake sediment"],
         ["Glaciomarine", "Glaciomarine Deposit"],
-        ["Eolian", "Aeolian", "Loess", "Loess like", "Wind Reworked", "Wind deposited",
-         "Wind sorted", "Wind blown", "Windblown", "Dune sand"],
+        [
+            "Eolian",
+            "Aeolian",
+            "Loess",
+            "Loess like",
+            "Wind Reworked",
+            "Wind deposited",
+            "Wind sorted",
+            "Wind blown",
+            "Windblown",
+            "Dune sand",
+        ],
         ["Lacustrine", "Lake deposits", "Lake sediment", "Lake sediments", "Lake bed"],
         ["Playa", "Playa deposits"],
-        ["Landslide", "Landslides", "Scree", "Talus", "Avalanche", "Debris Flow", "Debris Slide",
-         "Debris Spread", "Debris Topple", "Earth Spread", "Earthspread", "Earth Flow",
-         "Earthflow", "Mass Movement", "Mass wasting", "Lateral Spread", "Mudflow", "Mud Flow",
-         "Rock Fall", "Rockfall", "Rock Spread", "Rockspread", "Earth Slide", "Earthslide",
-         "Rotational Earth Slide", "Rotational Slide", "Slump", "Slumps", "Sand Flow",
-         "Sandflow", "Slide Deposits", "Topple Deposits"],
-        ["Marine", "Estuarine", "Tidal", "Fluviomarine", "Fluvio Marine", "Shallow marine"],
+        [
+            "Landslide",
+            "Landslides",
+            "Scree",
+            "Talus",
+            "Avalanche",
+            "Debris Flow",
+            "Debris Slide",
+            "Debris Spread",
+            "Debris Topple",
+            "Earth Spread",
+            "Earthspread",
+            "Earth Flow",
+            "Earthflow",
+            "Mass Movement",
+            "Mass wasting",
+            "Lateral Spread",
+            "Mudflow",
+            "Mud Flow",
+            "Rock Fall",
+            "Rockfall",
+            "Rock Spread",
+            "Rockspread",
+            "Earth Slide",
+            "Earthslide",
+            "Rotational Earth Slide",
+            "Rotational Slide",
+            "Slump",
+            "Slumps",
+            "Sand Flow",
+            "Sandflow",
+            "Slide Deposits",
+            "Topple Deposits",
+        ],
+        [
+            "Marine",
+            "Estuarine",
+            "Tidal",
+            "Fluviomarine",
+            "Fluvio Marine",
+            "Shallow marine",
+        ],
         ["Wetland", "Swamp", "Bog", "Marsh", "Fen", "Swamp deposits", "Marsh deposits"],
         ["Residual", "Residuum", "Saprolite"],
         ["Volcanic", "Pyroclastic", "Cinders", "Tephra"],
@@ -101,8 +223,14 @@ KEYWORDS: dict[str, list[list[str]]] = {
     # The unit's shape on the ground. Deposits named for a landform
     # ("terrace deposits") say nothing of genesis here.
     "landform": [
-        ["Moraine", "Moraines", "End moraine", "Terminal moraine", "Recessional moraine",
-         "Ground moraine"],
+        [
+            "Moraine",
+            "Moraines",
+            "End moraine",
+            "Terminal moraine",
+            "Recessional moraine",
+            "Ground moraine",
+        ],
         ["Esker", "Eskers"],
         ["Kame", "Kames", "Kame terrace"],
         ["Drumlin", "Drumlins"],
@@ -120,7 +248,15 @@ KEYWORDS: dict[str, list[list[str]]] = {
         ["Bluff", "Bluffs"],
         ["Escarpment"],
         ["Hummocky", "Hummock", "Hummocks"],
-        ["Plain", "Plains", "Till Plain", "Outwash plain", "Alluvial Plain", "Lake plain", "Flats"],
+        [
+            "Plain",
+            "Plains",
+            "Till Plain",
+            "Outwash plain",
+            "Alluvial Plain",
+            "Lake plain",
+            "Flats",
+        ],
         ["Gully", "Gullies", "Gullied"],
         ["Karst", "Sinkhole", "Sinkholes"],
         ["Boulder Field"],
@@ -182,9 +318,21 @@ KEYWORDS: dict[str, list[list[str]]] = {
     ],
     # Bedding and internal structure.
     "structure": [
-        ["Bedded", "Thin bedded", "Thick bedded", "Thickly Bedded", "Thinly bedded",
-         "Well bedded"],
-        ["Cross-bedded", "Cross bedded", "Crossbedded", "Cross stratified", "Cross laminated"],
+        [
+            "Bedded",
+            "Thin bedded",
+            "Thick bedded",
+            "Thickly Bedded",
+            "Thinly bedded",
+            "Well bedded",
+        ],
+        [
+            "Cross-bedded",
+            "Cross bedded",
+            "Crossbedded",
+            "Cross stratified",
+            "Cross laminated",
+        ],
         ["Interbedded", "Interlayered", "Interleaved"],
         ["Laminated", "Laminae", "Lamination", "Laminations"],
         ["Lenticular", "Lenses", "Lens", "Lense"],
@@ -199,12 +347,17 @@ KEYWORDS: dict[str, list[list[str]]] = {
     ],
     "consolidation": [
         ["Unconsolidated"],
-        ["Semi-consolidated", "Semiconsolidated", "Poorly consolidated", "Weakly consolidated"],
+        [
+            "Semi-consolidated",
+            "Semiconsolidated",
+            "Poorly consolidated",
+            "Weakly consolidated",
+        ],
         ["Consolidated"],
         ["Cemented", "Strongly Cemented", "Well cemented"],
         ["Indurated", "Lithified"],
-        ["Compact", "Compactness"],        # sands only (SAND_ONLY)
-        ["Not Compact"],                   # sands only
+        ["Compact", "Compactness"],  # sands only (SAND_ONLY)
+        ["Not Compact"],  # sands only
     ],
     # Relative density: sands and gravels only.
     "density": [
@@ -266,7 +419,8 @@ KEYWORDS: dict[str, list[list[str]]] = {
     "uscs": [
         ["GW", "Well-Graded Gravel", "Well Graded Gravel"],
         ["GP", "Poorly-Graded Gravel", "Poorly Graded Gravel"],
-        ["GM"], ["GC"],
+        ["GM"],
+        ["GC"],
         ["GW-GM", "GW/GM", "Well Graded Gravel with Silt"],
         ["GW-GC", "GW/GC", "Well Graded Gravel with Clay"],
         ["GP-GM", "GP/GM", "Poorly Graded Gravel with Silt"],
@@ -274,7 +428,8 @@ KEYWORDS: dict[str, list[list[str]]] = {
         ["GC-GM", "GC/GM"],
         ["SW", "Well Graded Sand"],
         ["SP", "Poorly Graded Sand"],
-        ["SM"], ["SC"],
+        ["SM"],
+        ["SC"],
         ["SW-SM", "SW/SM", "Well Graded Sand with Silt"],
         ["SW-SC", "SW/SC", "Well Graded Sand with Clay"],
         ["SP-SM", "SP/SM", "Poorly Graded Sand with Silt"],
@@ -293,12 +448,25 @@ KEYWORDS: dict[str, list[list[str]]] = {
     ],
     # Geologic hazards the text names (#241's HAZARD label).
     "hazard": [
-        ["Expansive", "Shrink swell", "Swelling clay", "Swelling clays", "Swelling soils",
-         "Expansive clay", "Expansive soils"],
+        [
+            "Expansive",
+            "Shrink swell",
+            "Swelling clay",
+            "Swelling clays",
+            "Swelling soils",
+            "Expansive clay",
+            "Expansive soils",
+        ],
         ["Collapsible", "Collapse prone", "Hydrocompaction", "Hydrocollapse"],
         ["Liquefaction", "Liquefiable", "Liquefaction susceptibility"],
-        ["Slope Instability", "Landslide prone", "Slope failure", "Slope failures",
-         "Unstable slopes", "Landsliding"],
+        [
+            "Slope Instability",
+            "Landslide prone",
+            "Slope failure",
+            "Slope failures",
+            "Unstable slopes",
+            "Landsliding",
+        ],
         ["Subsidence"],
         ["Flooding", "Subject to flooding", "Flood prone", "Floodprone", "Inundation"],
         ["Erosion", "Erodible", "Highly erodible", "Easily eroded"],
@@ -312,23 +480,72 @@ KEYWORDS: dict[str, list[list[str]]] = {
     # unit's GeMS GeoMaterial (``geomaterial_key``); these go in the units
     # file only (MENTION_ONLY).
     "lithology": [
-        ["Amphibolite"], ["Andesite", "Andesitic"], ["Arkose", "Arkosic"], ["Basalt", "Basaltic"],
-        ["Breccia"], ["Calcrete", "Calcret"], ["Chalk"], ["Chert"], ["Claystone"], ["Coal"],
-        ["Conglomerate"], ["Dacite"], ["Diabase"], ["Diorite"], ["Dolostone"], ["Dolomite"],
-        ["Gabbro"], ["Gneiss"], ["Granite"], ["Granitoid"], ["Granodiorite"],
-        ["Greensand", "Greensands"], ["Gypsum"], ["Lava"], ["Lignite"], ["Limestone"],
-        ["Marble"], ["Metabasalt"], ["Metaconglomerate"], ["Metagabbro"], ["Mudstone"],
-        ["Phyllite"], ["Porphyry", "Porphyritic", "Porphory"], ["Pumice", "Pumiceous"],
-        ["Quartzite"], ["Rhyolite", "Rhyolitic"], ["Sandstone"], ["Scoria"], ["Schist"],
-        ["Serpentinite", "Serpentine"], ["Shale"], ["Siltstone"], ["Slate"], ["Tuff"],
-        ["Mica", "Micaceous"], ["Muscovite"], ["Sericite", "Sericitic", "Sericity"],
-        ["Hornblende"], ["Olivine"], ["Quartz"], ["Calcite"],
+        ["Amphibolite"],
+        ["Andesite", "Andesitic"],
+        ["Arkose", "Arkosic"],
+        ["Basalt", "Basaltic"],
+        ["Breccia"],
+        ["Calcrete", "Calcret"],
+        ["Chalk"],
+        ["Chert"],
+        ["Claystone"],
+        ["Coal"],
+        ["Conglomerate"],
+        ["Dacite"],
+        ["Diabase"],
+        ["Diorite"],
+        ["Dolostone"],
+        ["Dolomite"],
+        ["Gabbro"],
+        ["Gneiss"],
+        ["Granite"],
+        ["Granitoid"],
+        ["Granodiorite"],
+        ["Greensand", "Greensands"],
+        ["Gypsum"],
+        ["Lava"],
+        ["Lignite"],
+        ["Limestone"],
+        ["Marble"],
+        ["Metabasalt"],
+        ["Metaconglomerate"],
+        ["Metagabbro"],
+        ["Mudstone"],
+        ["Phyllite"],
+        ["Porphyry", "Porphyritic", "Porphory"],
+        ["Pumice", "Pumiceous"],
+        ["Quartzite"],
+        ["Rhyolite", "Rhyolitic"],
+        ["Sandstone"],
+        ["Scoria"],
+        ["Schist"],
+        ["Serpentinite", "Serpentine"],
+        ["Shale"],
+        ["Siltstone"],
+        ["Slate"],
+        ["Tuff"],
+        ["Mica", "Micaceous"],
+        ["Muscovite"],
+        ["Sericite", "Sericitic", "Sericity"],
+        ["Hornblende"],
+        ["Olivine"],
+        ["Quartz"],
+        ["Calcite"],
     ],
     # Rock texture and fossil terms (units file only).
     "rock_descriptor": [
-        ["Porcelaneous"], ["Aphanitic"], ["Recrystallized"], ["Rudistid"], ["Miliolid"],
-        ["Exogyra", "Exgyra"], ["Exogyra texana", "Exogyratexana"], ["Cherty"],
-        ["Oxytropidocerid"], ["Fossiliferous"], ["Oolitic", "Ooids"], ["Argillaceous"],
+        ["Porcelaneous"],
+        ["Aphanitic"],
+        ["Recrystallized"],
+        ["Rudistid"],
+        ["Miliolid"],
+        ["Exogyra", "Exgyra"],
+        ["Exogyra texana", "Exogyratexana"],
+        ["Cherty"],
+        ["Oxytropidocerid"],
+        ["Fossiliferous"],
+        ["Oolitic", "Ooids"],
+        ["Argillaceous"],
     ],
 }
 
@@ -409,15 +626,17 @@ def merge_fields(fields: dict[str, str]) -> str:
     return clean_description(f"{names}: {values}")
 
 
-_SENTENCE_END = re.compile(r"(?<![A-Z])(?<!\b[a-z])(?<!\bca)(?<!\bft)(?<!\bin)(?<!\bno)"
-                           r"(?<!\bvs)(?<!\bsp)(?<!\bpl)(?<!\bp)\.\s+(?=[A-Z(])")
+_SENTENCE_END = re.compile(
+    r"(?<![A-Z])(?<!\b[a-z])(?<!\bca)(?<!\bft)(?<!\bin)(?<!\bno)"
+    r"(?<!\bvs)(?<!\bsp)(?<!\bpl)(?<!\bp)\.\s+(?=[A-Z(])"
+)
 
 
 def first_sentence(text: str) -> str:
     """The description's first sentence: up to the first full stop that
     isn't an abbreviation or an initial ("ft.", "J.D.")."""
     m = _SENTENCE_END.search(text or "")
-    return text[:m.start() + 1] if m else (text or "")
+    return text[: m.start() + 1] if m else (text or "")
 
 
 # ---------------------------------------------------------------------------
@@ -447,7 +666,7 @@ class _Term:
     regex: re.Pattern
     case_sensitive: bool
     length: int
-    tokens: frozenset   # every word the text must have for this term to match
+    tokens: frozenset  # every word the text must have for this term to match
 
 
 def _build_index() -> dict[str, list[_Term]]:
@@ -464,9 +683,17 @@ def _build_index() -> dict[str, list[_Term]]:
                     continue  # first group wins; validate() reports these
                 seen[key] = canonical
                 flags = 0 if cs else re.IGNORECASE
-                terms.append(_Term(attr, canonical, syn,
-                                   re.compile(_term_pattern(syn, cs), flags),
-                                   cs, len(key), frozenset(_TOKEN.findall(key))))
+                terms.append(
+                    _Term(
+                        attr,
+                        canonical,
+                        syn,
+                        re.compile(_term_pattern(syn, cs), flags),
+                        cs,
+                        len(key),
+                        frozenset(_TOKEN.findall(key)),
+                    )
+                )
         # Longest phrases first so "Very Dense" wins over "Dense".
         terms.sort(key=lambda t: -t.length)
         index[attr] = terms
@@ -519,28 +746,55 @@ def match_attribute(attr: str, text: str, codes: bool = True) -> list[Match]:
 # Thickness and clast size
 # ---------------------------------------------------------------------------
 
-_UNIT_WORDS = r"meters?|metres?|m|feet|foot|ft|inches|inch|in|centimeters?|cm|millimeters?|mm"
+_UNIT_WORDS = (
+    r"meters?|metres?|m|feet|foot|ft|inches|inch|in|centimeters?|cm|millimeters?|mm"
+)
 # parse_depths drops "m" read from "m.y." (millions of years) and "in" that
 # is the preposition ("2 in places").
 _UNIT = rf"(?P<unit>{_UNIT_WORDS})\.?(?![A-Za-z])"
 _UNIT_NC = rf"(?:{_UNIT_WORDS})\.?(?![A-Za-z])"
 _NUM = r"\d+(?:,\d{3})*(?:\.\d+)?"
 
-_TO_FT = {"m": 3.28084, "meter": 3.28084, "meters": 3.28084, "metre": 3.28084,
-          "metres": 3.28084, "ft": 1.0, "foot": 1.0, "feet": 1.0,
-          "in": 1 / 12, "inch": 1 / 12, "inches": 1 / 12,
-          "cm": 0.0328084, "centimeter": 0.0328084, "centimeters": 0.0328084,
-          "mm": 0.00328084, "millimeter": 0.00328084, "millimeters": 0.00328084}
+_TO_FT = {
+    "m": 3.28084,
+    "meter": 3.28084,
+    "meters": 3.28084,
+    "metre": 3.28084,
+    "metres": 3.28084,
+    "ft": 1.0,
+    "foot": 1.0,
+    "feet": 1.0,
+    "in": 1 / 12,
+    "inch": 1 / 12,
+    "inches": 1 / 12,
+    "cm": 0.0328084,
+    "centimeter": 0.0328084,
+    "centimeters": 0.0328084,
+    "mm": 0.00328084,
+    "millimeter": 0.00328084,
+    "millimeters": 0.00328084,
+}
 
 # (name, pattern, kind), tried in this order; each claims its text.
 _DEPTH_PATTERNS = [
-    ("from_to_more", rf"(?P<a>{_NUM})\s*(?:{_UNIT_NC})?\s+to\s+(?:more|greater)\s+than\s+(?P<b>{_NUM})\s*{_UNIT}",
-     "range"),
+    (
+        "from_to_more",
+        rf"(?P<a>{_NUM})\s*(?:{_UNIT_NC})?\s+to\s+(?:more|greater)\s+than\s+(?P<b>{_NUM})\s*{_UNIT}",
+        "range",
+    ),
     ("up_to_or", rf"up\s+to\s+(?P<a>{_NUM})\s+or\s+(?P<b>{_NUM})\s*{_UNIT}", "range"),
-    ("range_to", rf"(?P<a>{_NUM})\s*(?:{_UNIT_NC})?\s+(?:to|and)\s+(?P<b>{_NUM})\s*{_UNIT}", "range"),
+    (
+        "range_to",
+        rf"(?P<a>{_NUM})\s*(?:{_UNIT_NC})?\s+(?:to|and)\s+(?P<b>{_NUM})\s*{_UNIT}",
+        "range",
+    ),
     ("range_space", rf"(?P<a>{_NUM})\s+(?P<b>{_NUM})\s*{_UNIT}", "range"),
     ("less_than", rf"(?:less\s+than|under|<)\s*(?P<b>{_NUM})\s*{_UNIT}", "max_only"),
-    ("more_than", rf"(?:(?:more|greater)\s+than\s+|>\s*)(?P<a>{_NUM})\s*{_UNIT}", "min_only"),
+    (
+        "more_than",
+        rf"(?:(?:more|greater)\s+than\s+|>\s*)(?P<a>{_NUM})\s*{_UNIT}",
+        "min_only",
+    ),
     ("to_n", rf"(?<![0-9]\s)\bto\s+(?P<b>{_NUM})\s*{_UNIT}", "max_only"),
     ("single", rf"(?P<a>{_NUM})\s*{_UNIT}", "single"),
 ]
@@ -548,14 +802,23 @@ _DEPTH_RES = [(n, re.compile(p, re.IGNORECASE), k) for n, p, k in _DEPTH_PATTERN
 
 # What a measurement measures, from the words around it.
 _THICK_CUE = re.compile(r"thick|thin(?:s|ning|ner)?\b|depth|deep\b", re.I)
-_CLAST_CUE = re.compile(r"diameter|across|in\s+size|clasts?\b|boulders?\b|cobbles?\b|pebbles?\b"
-                        r"|blocks?\b|fragments?\b|phenocrysts?|crystals?|grains?\b|nodules?", re.I)
-_OTHER_CUE = re.compile(r"\babove\b|\bbelow\b|altitude|elevation|\bhigh\b|higher|\blower\b"
-                        r"|relief|\blevel\b|\blong\b|\bwide\b|\bwidth|\blength|\bfrom\s+the\b"
-                        r"|\bdistance|\baway\b|\bscarps?\b|\bsea\b", re.I)
-_IN_PREPOSITION = re.compile(r"\s+(?:places?|the|a|an|this|that|some|most|many|parts?|areas?|sec"
-                             r"|section|which|order|general|addition|age|turn|height|thickness"
-                             r"|diameter|length|width)\b", re.I)
+_CLAST_CUE = re.compile(
+    r"diameter|across|in\s+size|clasts?\b|boulders?\b|cobbles?\b|pebbles?\b"
+    r"|blocks?\b|fragments?\b|phenocrysts?|crystals?|grains?\b|nodules?",
+    re.I,
+)
+_OTHER_CUE = re.compile(
+    r"\babove\b|\bbelow\b|altitude|elevation|\bhigh\b|higher|\blower\b"
+    r"|relief|\blevel\b|\blong\b|\bwide\b|\bwidth|\blength|\bfrom\s+the\b"
+    r"|\bdistance|\baway\b|\bscarps?\b|\bsea\b",
+    re.I,
+)
+_IN_PREPOSITION = re.compile(
+    r"\s+(?:places?|the|a|an|this|that|some|most|many|parts?|areas?|sec"
+    r"|section|which|order|general|addition|age|turn|height|thickness"
+    r"|diameter|length|width)\b",
+    re.I,
+)
 _MY = re.compile(r"\.?\s*(?:y|yr|yrs|years?|ka|ma)\b", re.I)
 _CLAUSE = re.compile(r"[.;]\s+|\n")
 
@@ -575,7 +838,7 @@ class Depth:
     max_ft: float | None
     source_text: str
     pattern: str
-    kind: str = "thickness"      # thickness | clast | other
+    kind: str = "thickness"  # thickness | clast | other
     start: int = 0
 
     def as_string(self) -> str:
@@ -588,8 +851,11 @@ class Depth:
         return _fmt(hi if hi is not None else lo)
 
     def as_dict(self) -> dict:
-        return {"text": self.source_text, "min_ft": _round(self.min_ft),
-                "max_ft": _round(self.max_ft)}
+        return {
+            "text": self.source_text,
+            "min_ft": _round(self.min_ft),
+            "max_ft": _round(self.max_ft),
+        }
 
 
 def _round(x: float | None) -> float | None:
@@ -609,7 +875,9 @@ def _kind(work: str, start: int, end: int) -> str:
     near_after, near_before = after[:40], before[-50:]
     if _CLAST_CUE.search(near_after) or _CLAST_CUE.search(near_before[-30:]):
         return "clast"
-    if _OTHER_CUE.search(near_after[:30]) or re.search(r"(altitude|elevation)\D{0,25}$", near_before):
+    if _OTHER_CUE.search(near_after[:30]) or re.search(
+        r"(altitude|elevation)\D{0,25}$", near_before
+    ):
         return "other"
     if _THICK_CUE.search(before + after):
         return "thickness"
@@ -627,10 +895,13 @@ def parse_depths(text: str, kinds: tuple[str, ...] = ("thickness",)) -> list[Dep
     for name, rx, kind in _DEPTH_RES:
         for m in rx.finditer(work):
             unit = m.group("unit").lower()
-            tail = work[m.end():m.end() + 6]
+            tail = work[m.end() : m.end() + 6]
             if unit in ("m", "meter", "meters", "metre", "metres") and _MY.match(tail):
                 continue
-            if unit == "in" and (_IN_PREPOSITION.match(work[m.end():]) or not tail[:1] in (".", ",", ";", " ", ")", "")):
+            if unit == "in" and (
+                _IN_PREPOSITION.match(work[m.end() :])
+                or not tail[:1] in (".", ",", ";", " ", ")", "")
+            ):
                 continue
             f = _TO_FT[unit]
             g = m.groupdict()
@@ -645,17 +916,27 @@ def parse_depths(text: str, kinds: tuple[str, ...] = ("thickness",)) -> list[Dep
                 lo, hi = a, None
             else:
                 lo = hi = a
-            out.append(Depth(lo, hi, text[idx[m.start()]:idx[m.end()]], name,
-                             _kind(work, m.start(), m.end()), idx[m.start()]))
+            out.append(
+                Depth(
+                    lo,
+                    hi,
+                    text[idx[m.start()] : idx[m.end()]],
+                    name,
+                    _kind(work, m.start(), m.end()),
+                    idx[m.start()],
+                )
+            )
             work = _mask(work, [(m.start(), m.end())])
     out.sort(key=lambda d: d.start)
     kept: list[Depth] = []
     for d in out:
         prev = kept[-1] if kept else None
         if prev is not None:
-            between = text[prev.start + len(prev.source_text):d.start]
-            if re.fullmatch(r"\s*\(\s*(?:about|approx\.?|approximately|~|ca\.?)?\s*", between):
-                continue   # "3 m (10 ft)": the same measurement again
+            between = text[prev.start + len(prev.source_text) : d.start]
+            if re.fullmatch(
+                r"\s*\(\s*(?:about|approx\.?|approximately|~|ca\.?)?\s*", between
+            ):
+                continue  # "3 m (10 ft)": the same measurement again
         kept.append(d)
     return [d for d in kept if d.kind in kinds]
 
@@ -664,20 +945,98 @@ def parse_depths(text: str, kinds: tuple[str, ...] = ("thickness",)) -> list[Dep
 # Formation names
 # ---------------------------------------------------------------------------
 
-_RANKS = ("Formation", "Member", "Group", "Supergroup", "Complex", "Suite", "Loess", "Till",
-          "Drift", "Alluvium", "Gravel", "Gravels", "Sand", "Clay", "Sandstone", "Limestone",
-          "Shale", "Dolomite", "Dolostone", "Conglomerate", "Quartzite", "Siltstone", "Mudstone",
-          "Claystone", "Marl", "Chalk", "Granite", "Granodiorite", "Diorite", "Gabbro", "Basalt",
-          "Rhyolite", "Andesite", "Dacite", "Tuff", "Schist", "Gneiss", "Monzonite", "Batholith",
-          "Pluton", "Volcanics", "Beds")
-_FORMATION = re.compile(
-    r"\b((?:[A-Z][a-z][\w'.]*\s+)+(?:" + "|".join(_RANKS) + r"))\b")
-_NOT_NAMES = {"Holocene", "Pleistocene", "Quaternary", "Tertiary", "Late", "Early", "Middle",
-              "Upper", "Lower", "Glacial", "Older", "Younger", "Young", "Old", "Undivided",
-              "Undifferentiated", "Unnamed", "Modern", "Recent", "Basal", "Alluvial", "Eolian",
-              "Lacustrine", "Marine", "Fluvial", "Terrace", "Fan", "Stream", "Valley", "Outwash",
-              "Ice", "The", "Coarse", "Fine", "Silty", "Sandy", "Clayey", "Gravelly", "Mixed",
-              "Wisconsinan", "Illinoian", "Pre", "Mesozoic", "Paleozoic", "Cenozoic"}
+_RANKS = (
+    "Formation",
+    "Member",
+    "Group",
+    "Supergroup",
+    "Complex",
+    "Suite",
+    "Loess",
+    "Till",
+    "Drift",
+    "Alluvium",
+    "Gravel",
+    "Gravels",
+    "Sand",
+    "Clay",
+    "Sandstone",
+    "Limestone",
+    "Shale",
+    "Dolomite",
+    "Dolostone",
+    "Conglomerate",
+    "Quartzite",
+    "Siltstone",
+    "Mudstone",
+    "Claystone",
+    "Marl",
+    "Chalk",
+    "Granite",
+    "Granodiorite",
+    "Diorite",
+    "Gabbro",
+    "Basalt",
+    "Rhyolite",
+    "Andesite",
+    "Dacite",
+    "Tuff",
+    "Schist",
+    "Gneiss",
+    "Monzonite",
+    "Batholith",
+    "Pluton",
+    "Volcanics",
+    "Beds",
+)
+_FORMATION = re.compile(r"\b((?:[A-Z][a-z][\w'.]*\s+)+(?:" + "|".join(_RANKS) + r"))\b")
+_NOT_NAMES = {
+    "Holocene",
+    "Pleistocene",
+    "Quaternary",
+    "Tertiary",
+    "Late",
+    "Early",
+    "Middle",
+    "Upper",
+    "Lower",
+    "Glacial",
+    "Older",
+    "Younger",
+    "Young",
+    "Old",
+    "Undivided",
+    "Undifferentiated",
+    "Unnamed",
+    "Modern",
+    "Recent",
+    "Basal",
+    "Alluvial",
+    "Eolian",
+    "Lacustrine",
+    "Marine",
+    "Fluvial",
+    "Terrace",
+    "Fan",
+    "Stream",
+    "Valley",
+    "Outwash",
+    "Ice",
+    "The",
+    "Coarse",
+    "Fine",
+    "Silty",
+    "Sandy",
+    "Clayey",
+    "Gravelly",
+    "Mixed",
+    "Wisconsinan",
+    "Illinoian",
+    "Pre",
+    "Mesozoic",
+    "Paleozoic",
+    "Cenozoic",
+}
 
 
 def formation_name(name: str | None) -> str | None:
@@ -699,6 +1058,7 @@ def formation_name(name: str | None) -> str | None:
 # Top level
 # ---------------------------------------------------------------------------
 
+
 def _dedupe(items: list[str]) -> list[str]:
     seen, out = set(), []
     for i in items:
@@ -713,12 +1073,15 @@ def _applies(values: dict[str, list[str]]) -> tuple[bool, bool, bool]:
     uscs = set(values.get("uscs", []))
     clay = any("clay" in m for m in mat) or bool(uscs & CLAY_USCS)
     sand = any("sand" in m for m in mat) or bool(uscs & SAND_USCS)
-    gravel = (any(w in m for m in mat for w in ("gravel", "cobble", "boulder", "pebble"))
-              or bool(uscs & GRAVEL_USCS))
+    gravel = any(
+        w in m for m in mat for w in ("gravel", "cobble", "boulder", "pebble")
+    ) or bool(uscs & GRAVEL_USCS)
     return clay, sand, gravel
 
 
-def _filter(values: dict[str, list[str]], clay: bool, sand: bool, gravel: bool) -> dict[str, list[str]]:
+def _filter(
+    values: dict[str, list[str]], clay: bool, sand: bool, gravel: bool
+) -> dict[str, list[str]]:
     out = dict(values)
     for f in CLAY_ONLY:
         if not clay:
@@ -758,6 +1121,7 @@ def parse_description(text: str) -> dict[str, list[str]]:
 @dataclass
 class UnitFields:
     """One unit's schema fields: see the module docstring."""
+
     primary: dict[str, str] = field(default_factory=dict)
     mentions: dict[str, list[str]] = field(default_factory=dict)
     thickness: list[Depth] = field(default_factory=list)
@@ -777,13 +1141,19 @@ class UnitFields:
         return _round(max(sizes)) if sizes else None
 
 
-def parse_unit(name: str | None = None, full_name: str | None = None,
-               age_text: str | None = None, geomaterial: str | None = None,
-               description: str | None = None) -> UnitFields:
+def parse_unit(
+    name: str | None = None,
+    full_name: str | None = None,
+    age_text: str | None = None,
+    geomaterial: str | None = None,
+    description: str | None = None,
+) -> UnitFields:
     """A unit's fields from its columns. Primary values come from the name,
     full name, stated age and stated lithology, then the description's first
     sentence; mentions from all of it."""
-    head = [s.strip() for s in (name, full_name, age_text, geomaterial) if s and s.strip()]
+    head = [
+        s.strip() for s in (name, full_name, age_text, geomaterial) if s and s.strip()
+    ]
     desc = (description or "").strip()
     whole = ". ".join([*head, desc]) if desc else ". ".join(head)
     uscs_codes = bool(USCS_CONTEXT.search(whole))
@@ -797,10 +1167,13 @@ def parse_unit(name: str | None = None, full_name: str | None = None,
     primary = {f: v[0] for f, v in first.items() if f not in MENTION_ONLY}
 
     depths = parse_depths(desc, kinds=("thickness", "clast"))
-    return UnitFields(primary=primary, mentions=mentions,
-                      thickness=[d for d in depths if d.kind == "thickness"],
-                      clasts=[d for d in depths if d.kind == "clast"],
-                      formation=formation_name(name) or formation_name(full_name))
+    return UnitFields(
+        primary=primary,
+        mentions=mentions,
+        thickness=[d for d in depths if d.kind == "thickness"],
+        clasts=[d for d in depths if d.kind == "clast"],
+        formation=formation_name(name) or formation_name(full_name),
+    )
 
 
 def validate() -> list[str]:
@@ -813,7 +1186,9 @@ def validate() -> list[str]:
             for syn in group:
                 key = " ".join(normalize(syn, keep_case=is_code_term(syn)).split())
                 if key in seen and seen[key] != group[0]:
-                    problems.append(f"{attr}: '{syn}' is in both '{seen[key]}' and '{group[0]}'")
+                    problems.append(
+                        f"{attr}: '{syn}' is in both '{seen[key]}' and '{group[0]}'"
+                    )
                 seen.setdefault(key, group[0])
     return problems
 
@@ -841,6 +1216,14 @@ if __name__ == "__main__":
     else:
         text = " ".join(sys.argv[1:]) or sys.stdin.read()
         u = parse_unit(description=text)
-        print(json.dumps({"primary": u.primary, "mentions": u.mentions,
-                          "thickness": [d.as_dict() for d in u.thickness],
-                          "clasts": [d.as_dict() for d in u.clasts]}, indent=2))
+        print(
+            json.dumps(
+                {
+                    "primary": u.primary,
+                    "mentions": u.mentions,
+                    "thickness": [d.as_dict() for d in u.thickness],
+                    "clasts": [d.as_dict() for d in u.clasts],
+                },
+                indent=2,
+            )
+        )

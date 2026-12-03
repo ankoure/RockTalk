@@ -26,9 +26,20 @@ from fastapi import APIRouter, Depends, FastAPI, Request, Security
 from fastapi.testclient import TestClient
 
 from api.auth import (
-    API_KEY_HEADER, KEY_PREFIX, SHOWN_PREFIX_LEN, ApiKeys, Principal, TokenError,
-    TokenServiceUnavailable, TokenVerifier, Users, discovery_url, hash_key, new_key,
-    require_principal, unprotected_routes,
+    API_KEY_HEADER,
+    KEY_PREFIX,
+    SHOWN_PREFIX_LEN,
+    ApiKeys,
+    Principal,
+    TokenError,
+    TokenServiceUnavailable,
+    TokenVerifier,
+    Users,
+    discovery_url,
+    hash_key,
+    new_key,
+    require_principal,
+    unprotected_routes,
 )
 
 
@@ -58,19 +69,24 @@ LAPTOP = Principal(api_key_id=str(uuid.uuid4()), api_key_name="laptop")
 
 # ------------------------------------------------------------ keys and hashes
 
+
 def test_new_key_shape():
     k = new_key()
     assert k.startswith(KEY_PREFIX)
-    assert len(k) == len(KEY_PREFIX) + 43     # 32 bytes, base64url without padding
+    assert len(k) == len(KEY_PREFIX) + 43  # 32 bytes, base64url without padding
     assert new_key() != k
-    assert len(k[:SHOWN_PREFIX_LEN]) <= 16    # fits api_key.key_prefix
+    assert len(k[:SHOWN_PREFIX_LEN]) <= 16  # fits api_key.key_prefix
 
 
 def test_hash_key_is_sha256_hex():
-    assert hash_key("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    assert (
+        hash_key("abc")
+        == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    )
 
 
 # -------------------------------------------------------------------- ApiKeys
+
 
 def test_known_key_is_cached():
     table, clock = FakeTable({GOOD: LAPTOP}), FakeClock()
@@ -92,7 +108,7 @@ def test_revocation_takes_effect_after_ttl():
     table, clock = FakeTable({GOOD: LAPTOP}), FakeClock()
     keys = ApiKeys(table, ttl=60, clock=clock)
     assert keys.principal_for(GOOD) == LAPTOP
-    table.rows.clear()                        # revoked
+    table.rows.clear()  # revoked
     clock.t += 59
     assert keys.principal_for(GOOD) == LAPTOP  # still cached
     clock.t += 2
@@ -143,8 +159,11 @@ class FakeProvider:
         if self.down:
             raise OSError("network unreachable")
         if url == discovery_url(ISSUER):
-            return {"issuer": self.issuer, "jwks_uri": ISSUER + "/.well-known/jwks.json",
-                    "userinfo_endpoint": USERINFO}
+            return {
+                "issuer": self.issuer,
+                "jwks_uri": ISSUER + "/.well-known/jwks.json",
+                "userinfo_endpoint": USERINFO,
+            }
         if url == ISSUER + "/.well-known/jwks.json":
             return {"keys": [_jwk(k, kid) for kid, k in self.keys.items()]}
         if url == USERINFO:
@@ -161,20 +180,33 @@ class FakeProvider:
 def token(key=KEY1, kid="k1", alg="RS256", **overrides):
     """A Cognito-style access token: the app client in client_id, no aud."""
     now = int(time.time())
-    claims = {"iss": ISSUER, "sub": "user-1", "client_id": CLIENT, "token_use": "access",
-              "scope": "openid email", "iat": now, "exp": now + 3600,
-              "username": "user-1"}
+    claims = {
+        "iss": ISSUER,
+        "sub": "user-1",
+        "client_id": CLIENT,
+        "token_use": "access",
+        "scope": "openid email",
+        "iat": now,
+        "exp": now + 3600,
+        "username": "user-1",
+    }
     claims.update(overrides)
     claims = {k: v for k, v in claims.items() if v is not None}
     return jwt.encode(claims, key, algorithm=alg, headers={"kid": kid} if kid else None)
 
 
 def verifier(provider=None, clock=None, **kw):
-    return TokenVerifier(ISSUER, [CLIENT], fetch=provider or FakeProvider(),
-                         clock=clock or FakeClock(), **kw)
+    return TokenVerifier(
+        ISSUER,
+        [CLIENT],
+        fetch=provider or FakeProvider(),
+        clock=clock or FakeClock(),
+        **kw,
+    )
 
 
 # --------------------------------------------------------------- TokenVerifier
+
 
 def test_good_token_gives_its_claims():
     claims = verifier().verify(token())
@@ -187,18 +219,27 @@ def test_aud_claim_names_the_client_too():
     assert v.verify(token(aud=["other-api", CLIENT], client_id=None))["sub"] == "user-1"
 
 
-@pytest.mark.parametrize("bad, why", [
-    (dict(client_id="someone-else"), "not issued for this API"),
-    (dict(client_id=None), "not issued for this API"),
-    (dict(aud="someone-else", client_id=CLIENT), "not issued for this API"),  # aud wins
-    (dict(token_use="id", aud=CLIENT, client_id=None), "not the ID token"),
-    (dict(iss="https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Other"), "issuer"),
-    (dict(exp=int(time.time()) - 120), "expired"),
-    (dict(exp=None), "exp"),
-    (dict(sub=None), "sub"),
-    (dict(iat=int(time.time()) + 3600), "iat"),
-    (dict(nbf=int(time.time()) + 3600), "not yet valid"),
-])
+@pytest.mark.parametrize(
+    "bad, why",
+    [
+        (dict(client_id="someone-else"), "not issued for this API"),
+        (dict(client_id=None), "not issued for this API"),
+        (
+            dict(aud="someone-else", client_id=CLIENT),
+            "not issued for this API",
+        ),  # aud wins
+        (dict(token_use="id", aud=CLIENT, client_id=None), "not the ID token"),
+        (
+            dict(iss="https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Other"),
+            "issuer",
+        ),
+        (dict(exp=int(time.time()) - 120), "expired"),
+        (dict(exp=None), "exp"),
+        (dict(sub=None), "sub"),
+        (dict(iat=int(time.time()) + 3600), "iat"),
+        (dict(nbf=int(time.time()) + 3600), "not yet valid"),
+    ],
+)
 def test_bad_claims_are_refused(bad, why):
     with pytest.raises(TokenError, match=why):
         verifier().verify(token(**bad))
@@ -229,9 +270,18 @@ def test_malformed_tokens_are_refused(raw):
 
 def test_alg_none_is_refused():
     now = int(time.time())
-    unsigned = jwt.encode({"iss": ISSUER, "sub": "user-1", "client_id": CLIENT,
-                           "iat": now, "exp": now + 60}, None, algorithm="none",
-                          headers={"kid": "k1"})
+    unsigned = jwt.encode(
+        {
+            "iss": ISSUER,
+            "sub": "user-1",
+            "client_id": CLIENT,
+            "iat": now,
+            "exp": now + 60,
+        },
+        None,
+        algorithm="none",
+        headers={"kid": "k1"},
+    )
     with pytest.raises(TokenError, match="algorithm"):
         verifier().verify(unsigned)
 
@@ -243,12 +293,23 @@ def _b64(b: bytes) -> str:
 def test_hs256_with_the_public_key_as_secret_is_refused():
     """The classic key-confusion attack: HMAC-sign with the RSA public key,
     which anyone can read from the JWKS. Built by hand: PyJWT won't sign it."""
-    pem = KEY1.public_key().public_bytes(serialization.Encoding.PEM,
-                                         serialization.PublicFormat.SubjectPublicKeyInfo)
+    pem = KEY1.public_key().public_bytes(
+        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+    )
     now = int(time.time())
     head = _b64(json.dumps({"alg": "HS256", "typ": "JWT", "kid": "k1"}).encode())
-    body = _b64(json.dumps({"iss": ISSUER, "sub": "user-1", "client_id": CLIENT,
-                            "token_use": "access", "iat": now, "exp": now + 60}).encode())
+    body = _b64(
+        json.dumps(
+            {
+                "iss": ISSUER,
+                "sub": "user-1",
+                "client_id": CLIENT,
+                "token_use": "access",
+                "iat": now,
+                "exp": now + 60,
+            }
+        ).encode()
+    )
     sig = _b64(hmac.new(pem, f"{head}.{body}".encode(), hashlib.sha256).digest())
     with pytest.raises(TokenError, match="algorithm"):
         verifier().verify(f"{head}.{body}.{sig}")
@@ -281,7 +342,7 @@ def test_rotated_key_is_picked_up():
     provider, clock = FakeProvider(), FakeClock()
     v = verifier(provider, clock, min_refresh=60)
     v.verify(token())
-    provider.keys = {"k1": KEY1, "k2": KEY2}   # the provider publishes a new key
+    provider.keys = {"k1": KEY1, "k2": KEY2}  # the provider publishes a new key
     clock.t += 61
     assert v.verify(token(key=KEY2, kid="k2"))
     assert provider.jwks_fetches() == 2
@@ -294,11 +355,11 @@ def test_unknown_key_ids_cant_hammer_the_provider():
     for i in range(20):
         with pytest.raises(TokenError, match="unknown key"):
             v.verify(token(kid=f"made-up-{i}"))
-    assert provider.jwks_fetches() == 1        # within min_refresh: no refetch
+    assert provider.jwks_fetches() == 1  # within min_refresh: no refetch
     clock.t += 61
     with pytest.raises(TokenError, match="unknown key"):
         v.verify(token(kid="made-up-again"))
-    assert provider.jwks_fetches() == 2        # one refetch, then refused
+    assert provider.jwks_fetches() == 2  # one refetch, then refused
 
 
 def test_provider_down_before_any_keys_is_unavailable():
@@ -313,9 +374,9 @@ def test_provider_down_later_keeps_the_cached_keys():
     v = verifier(provider, clock, jwks_ttl=3600, min_refresh=60)
     v.verify(token())
     provider.down = True
-    clock.t += 4000                            # keys are stale, refetch fails
+    clock.t += 4000  # keys are stale, refetch fails
     assert v.verify(token())
-    assert v.verify(token())                   # and it doesn't retry on every request
+    assert v.verify(token())  # and it doesn't retry on every request
     assert provider.jwks_fetches() == 2
     provider.down = False
     clock.t += 61
@@ -346,6 +407,7 @@ def test_userinfo_asks_the_provider_with_the_token():
 
 # -------------------------------------------------------------------- Users
 
+
 class FakeUsers:
     """Stands in for the app_user table."""
 
@@ -359,8 +421,9 @@ class FakeUsers:
 
     def create(self, issuer, subject, email):
         self.creates += 1
-        return self.rows.setdefault((issuer, subject),
-                                    Principal(user_id=str(uuid.uuid4()), email=email))
+        return self.rows.setdefault(
+            (issuer, subject), Principal(user_id=str(uuid.uuid4()), email=email)
+        )
 
 
 def test_first_request_creates_the_user_then_it_is_cached():
@@ -382,16 +445,23 @@ def test_known_user_is_not_created_again():
     table = FakeUsers()
     known = table.create(ISSUER, "user-1", "ada@example.org")
     users = Users(table.lookup, table.create, clock=FakeClock())
-    assert users.principal_for({"iss": ISSUER, "sub": "user-1"},
-                               lambda: pytest.fail("userinfo only for new users")) == known
+    assert (
+        users.principal_for(
+            {"iss": ISSUER, "sub": "user-1"},
+            lambda: pytest.fail("userinfo only for new users"),
+        )
+        == known
+    )
     assert table.creates == 1
 
 
 def test_email_claim_saves_the_userinfo_call():
     table = FakeUsers()
     users = Users(table.lookup, table.create, clock=FakeClock())
-    p = users.principal_for({"iss": ISSUER, "sub": "u", "email": "bo@example.org"},
-                            lambda: pytest.fail("not needed"))
+    p = users.principal_for(
+        {"iss": ISSUER, "sub": "u", "email": "bo@example.org"},
+        lambda: pytest.fail("not needed"),
+    )
     assert p.email == "bo@example.org"
 
 
@@ -410,7 +480,9 @@ def test_same_subject_from_another_issuer_is_another_user():
     table = FakeUsers()
     users = Users(table.lookup, table.create, clock=FakeClock())
     a = users.principal_for({"iss": ISSUER, "sub": "u", "email": "a@x.org"}, dict)
-    b = users.principal_for({"iss": "https://other.example", "sub": "u", "email": "a@x.org"}, dict)
+    b = users.principal_for(
+        {"iss": "https://other.example", "sub": "u", "email": "a@x.org"}, dict
+    )
     assert a.user_id != b.user_id
 
 
@@ -422,11 +494,21 @@ OWNED = new_key()
 
 def _app(keys=None, provider=None, tokens=True, users=None):
     app = FastAPI()
-    app.state.api_keys = ApiKeys(FakeTable(keys if keys is not None else {
-        GOOD: LAPTOP,
-        OWNED: Principal(user_id=OWNER, email="ada@example.org",
-                         api_key_id=str(uuid.uuid4()), api_key_name="script"),
-    }))
+    app.state.api_keys = ApiKeys(
+        FakeTable(
+            keys
+            if keys is not None
+            else {
+                GOOD: LAPTOP,
+                OWNED: Principal(
+                    user_id=OWNER,
+                    email="ada@example.org",
+                    api_key_id=str(uuid.uuid4()),
+                    api_key_name="script",
+                ),
+            }
+        )
+    )
     app.state.tokens = verifier(provider) if tokens else None
     app.state.users_table = users = users or FakeUsers()
     app.state.users = Users(users.lookup, users.create)
@@ -473,8 +555,12 @@ def test_wrong_key_is_401(client):
 def test_good_key_passes_and_names_itself(client):
     r = client.get("/data", headers={API_KEY_HEADER: GOOD})
     assert r.status_code == 200
-    assert r.json() == {"user_id": None, "email": None, "api_key_id": LAPTOP.api_key_id,
-                        "api_key_name": "laptop"}
+    assert r.json() == {
+        "user_id": None,
+        "email": None,
+        "api_key_id": LAPTOP.api_key_id,
+        "api_key_name": "laptop",
+    }
 
 
 def test_owned_key_carries_its_owner(client):
@@ -504,13 +590,16 @@ def test_good_token_passes_and_creates_the_user_once():
     assert app.state.users_table.creates == 1
 
 
-@pytest.mark.parametrize("tok, why", [
-    (lambda: token(exp=int(time.time()) - 120), "expired token"),
-    (lambda: token(key=KEY2), "invalid token"),
-    (lambda: token(client_id="someone-else"), "not issued for this API"),
-    (lambda: token(token_use="id", aud=CLIENT, client_id=None), "ID token"),
-    (lambda: "not-a-jwt", "not a JWT"),
-])
+@pytest.mark.parametrize(
+    "tok, why",
+    [
+        (lambda: token(exp=int(time.time()) - 120), "expired token"),
+        (lambda: token(key=KEY2), "invalid token"),
+        (lambda: token(client_id="someone-else"), "not issued for this API"),
+        (lambda: token(token_use="id", aud=CLIENT, client_id=None), "ID token"),
+        (lambda: "not-a-jwt", "not a JWT"),
+    ],
+)
 def test_bad_tokens_are_401(client, tok, why):
     r = client.get("/data", headers=bearer(tok()))
     assert r.status_code == 401
@@ -526,7 +615,10 @@ def test_bad_token_doesnt_fall_back_to_a_good_key(client):
 def test_other_authorization_schemes_fall_through_to_the_key(client):
     headers = {"Authorization": "Basic dXNlcjpwdw==", API_KEY_HEADER: GOOD}
     assert client.get("/data", headers=headers).status_code == 200
-    assert client.get("/data", headers={"Authorization": "Basic dXNlcjpwdw=="}).status_code == 401
+    assert (
+        client.get("/data", headers={"Authorization": "Basic dXNlcjpwdw=="}).status_code
+        == 401
+    )
 
 
 def test_tokens_refused_when_not_configured():
@@ -548,16 +640,24 @@ def test_provider_outage_is_503_and_keys_still_work():
 def test_openapi_offers_both_credentials(client):
     spec = client.get("/openapi.json").json()
     schemes = spec["components"]["securitySchemes"]
-    assert schemes["APIKeyHeader"] == {"type": "apiKey", "in": "header", "name": API_KEY_HEADER,
-                                       "description": schemes["APIKeyHeader"]["description"]}
+    assert schemes["APIKeyHeader"] == {
+        "type": "apiKey",
+        "in": "header",
+        "name": API_KEY_HEADER,
+        "description": schemes["APIKeyHeader"]["description"],
+    }
     assert schemes["HTTPBearer"]["scheme"] == "bearer"
     assert schemes["HTTPBearer"]["bearerFormat"] == "JWT"
     # A list of alternatives: either one will do.
-    assert spec["paths"]["/data"]["get"]["security"] == [{"HTTPBearer": []}, {"APIKeyHeader": []}]
+    assert spec["paths"]["/data"]["get"]["security"] == [
+        {"HTTPBearer": []},
+        {"APIKeyHeader": []},
+    ]
     assert "security" not in spec["paths"]["/healthz"]["get"]
 
 
 # --------------------------------------------------------- unprotected_routes
+
 
 def test_unprotected_routes_finds_open_data_routes():
     app = _app()
@@ -601,7 +701,7 @@ def test_unprotected_routes_looks_inside_included_routers():
     def leak():
         return {}
 
-    guarded.include_router(inner, prefix="/in")   # inherits guarded's dependency
+    guarded.include_router(inner, prefix="/in")  # inherits guarded's dependency
     app.include_router(guarded)
     app.include_router(exposed)
 

@@ -29,10 +29,17 @@ from pathlib import Path
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
-if __package__ in (None, ""):   # run as rocktalk/links/match_usgs_pubs.py: put rocktalk/ on the path
+if __package__ in (
+    None,
+    "",
+):  # run as rocktalk/links/match_usgs_pubs.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from rocktalk.resolvers.usgs_pubs import UsgsPubsResolver, index_id_from_series, titles_match
+from rocktalk.resolvers.usgs_pubs import (
+    UsgsPubsResolver,
+    index_id_from_series,
+    titles_match,
+)
 
 load_dotenv()
 
@@ -87,7 +94,9 @@ def match_record(resolver, title, series):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--dry-run", action="store_true", help="match and log, write nothing")
+    ap.add_argument(
+        "--dry-run", action="store_true", help="match and log, write nothing"
+    )
     args = ap.parse_args()
 
     connection = os.getenv("CONNECTION_STRING")
@@ -111,15 +120,25 @@ def main():
             if args.dry_run:
                 continue
             page_id = conn.execute(
-                UPSERT_PAGE_SQL, {"id": str(uuid.uuid4()), "url": url, "title": detail[:512]},
+                UPSERT_PAGE_SQL,
+                {"id": str(uuid.uuid4()), "url": url, "title": detail[:512]},
             ).scalar_one()
             conn.execute(
                 INSERT_LINK_SQL,
-                {"id": str(uuid.uuid4()), "src": r.seed_page_id, "dst": page_id,
-                 "anchor": f"{ANCHOR_PREFIX}{index_id}"},
+                {
+                    "id": str(uuid.uuid4()),
+                    "src": r.seed_page_id,
+                    "dst": page_id,
+                    "anchor": f"{ANCHOR_PREFIX}{index_id}",
+                },
             )
-    log.info("matched %d of %d unlinked %s records%s", matched, len(records), PUBLISHER,
-             " (dry run)" if args.dry_run else "")
+    log.info(
+        "matched %d of %d unlinked %s records%s",
+        matched,
+        len(records),
+        PUBLISHER,
+        " (dry run)" if args.dry_run else "",
+    )
 
 
 if __name__ == "__main__":
