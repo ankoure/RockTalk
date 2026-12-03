@@ -117,6 +117,7 @@ class Span:
     text: str
     choices: dict[str, list[str]] = field(default_factory=dict)
     rule: str = ""
+    score: float | None = None   # a model's confidence in the span (rules leave it None)
 
 
 @dataclass
@@ -593,9 +594,17 @@ def suggest(text: str) -> Suggestions:
     spans = [s for s in spans if s.end > s.start]
     spans.sort(key=lambda s: (s.start, -s.end))
 
-    # THICKNESS in parentheses right after a named part applies to that part:
-    # "the Lytle Sandstone, a white ... sandstone ... (approximately 11 m thick)".
-    relations = []
+    return Suggestions(spans, relations(text, spans))
+
+
+def relations(text: str, spans: list[Span]) -> list[tuple[int, int]]:
+    """THICKNESS -> PART links among ``spans`` (sorted by position), as index pairs.
+
+    A THICKNESS in parentheses right after a named part applies to that part:
+    "the Lytle Sandstone, a white ... sandstone ... (approximately 11 m thick)".
+    The model in the loop (:mod:`nlp.encoder`) links its own spans with this too.
+    """
+    out = []
     for i, sp in enumerate(spans):
         in_parens = text[:sp.start].rstrip().endswith("(")
         if sp.label != "THICKNESS" or not in_parens:
@@ -605,5 +614,5 @@ def suggest(text: str) -> Suggestions:
                  and sp.start - p.end < 160
                  and not any(q.label == "THICKNESS" and p.end <= q.start < sp.start for q in spans)]
         if cands:
-            relations.append((i, cands[-1]))
-    return Suggestions(spans, relations)
+            out.append((i, cands[-1]))
+    return out
