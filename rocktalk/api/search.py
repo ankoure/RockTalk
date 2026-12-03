@@ -19,6 +19,10 @@ tsquery as a value:
   4. rank + LIMIT in an inner query, so ``ts_headline`` (which re-parses the
      description) only runs on the rows returned.
 
+Where the data has the units' records (#236), the query also returns each
+hit's (``map_unit_extraction.summary``, via ``unit_record``), and the record
+filters (``max_thickness_m``, ``environments``, ``hazards``) join it.
+
 After it, ``FEATURE_CODES_SQL`` and ``UNIT_CODES_SQL`` fetch the feature
 unit codes of the datasets on the page (``feature_unit_codes``, #7), and
 ``match_feature_codes`` decides which polygons belong to each unit.
@@ -33,6 +37,7 @@ without fetching its polygons (#101).
 from __future__ import annotations
 
 import html
+import json
 import math
 import re
 from collections import defaultdict
@@ -159,6 +164,17 @@ class UnitSearch:
     limit: int = 50
     offset: int = 0
     collapse: bool = True   # one hit per unit group (#222), where the data has groups
+    # On the units' records (#236): only units whose record has a thickness
+    # of at most this many metres, any of these environments, any of these
+    # hazard types.
+    max_thickness_m: float | None = None
+    environments: list[str] = field(default_factory=list)
+    hazards: list[str] = field(default_factory=list)
+
+    @property
+    def on_records(self) -> bool:
+        return (self.max_thickness_m is not None or bool(self.environments)
+                or bool(self.hazards))
 
 
 def _tsquery_sql(s: UnitSearch, params: dict) -> str:
@@ -190,7 +206,7 @@ def build_tsquery_sql(s: UnitSearch) -> tuple[str, dict]:
 
 
 def build_units_sql(s: UnitSearch, tsquery: str, groups: bool = False,
-                    no_description: bool = False) -> tuple[str, dict]:
+                    no_description: bool = False, records: bool = False) -> tuple[str, dict]:
     """SQL + bind params for GET /units. ``tsquery`` is the search's
     tsquery as ``build_tsquery_sql`` gave it.
 
@@ -204,7 +220,12 @@ def build_units_sql(s: UnitSearch, tsquery: str, groups: bool = False,
     ``no_description`` says ``map_unit`` has that column (migration 031).
     The check for a better row of the same unit then reads only
     ``idx_map_unit_best``. Without it, the check reads each sibling row
-    from the table, which cost 2 of the 3 s 'sand' took on live (#201)."""
+    from the table, which cost 2 of the 3 s 'sand' took on live (#201).
+
+    ``records`` says the data has the units' records (``map_unit_extraction``
+    and ``model_run``, #236): each hit then carries its record's summary,
+    and the record filters apply. Without them a record filter matches
+    nothing, since no unit has a record."""
     params: dict = {"tsq": tsquery, "limit": s.limit, "offset": s.offset}
     if no_description:
         better = """(b.no_description, map_unit_source_rank(b.description_source))
@@ -257,6 +278,21 @@ def build_units_sql(s: UnitSearch, tsquery: str, groups: bool = False,
         # Curated sources carry no confidence; only machine extraction does.
         where.append("(mu.extraction_confidence IS NULL"
                      " OR mu.extraction_confidence >= :min_confidence)")
+    record_join = ""
+    if s.on_records and not records:
+        where.append("FALSE")
+    elif s.on_records:
+        record_join = "\n      JOIN map_unit_extraction x ON x.map_unit_id = mu.id"
+        if s.max_thickness_m is not None:
+            # Stated as at most this thick: "at least 30 m" has no upper bound.
+            params["max_thickness_m"] = s.max_thickness_m
+            where.append("x.thickness_max_m <= :max_thickness_m")
+        if s.environments:
+            params["environments"] = list(s.environments)
+            where.append("x.environments && CAST(:environments AS text[])")
+        if s.hazards:
+            params["hazards"] = list(s.hazards)
+            where.append("x.hazards && CAST(:hazards AS text[])")
 
     params["hl_opts"] = HEADLINE_OPTIONS
     conditions = "\n       AND ".join(where)
@@ -272,7 +308,7 @@ def build_units_sql(s: UnitSearch, tsquery: str, groups: bool = False,
         hits = f"""matches AS (
     SELECT mu.id, mu.dataset_id, mu.unit_code_norm, gm.group_id, {score} AS rank
       FROM map_unit mu
-      JOIN dataset d ON d.id = mu.dataset_id
+      JOIN dataset d ON d.id = mu.dataset_id{record_join}
       LEFT JOIN unit_group_member gm
              ON gm.dataset_id = mu.dataset_id AND gm.unit_code_norm = mu.unit_code_norm
      CROSS JOIN tq
@@ -301,12 +337,22 @@ hits AS (
     SELECT {unit_cols},
            {score} AS rank, {group_col} AS group_id
       FROM map_unit mu
-      JOIN dataset d ON d.id = mu.dataset_id{group_join}
+      JOIN dataset d ON d.id = mu.dataset_id{record_join}{group_join}
      CROSS JOIN tq
      WHERE {conditions}
      ORDER BY rank DESC, mu.dataset_id, mu.unit_code_norm
      LIMIT :limit OFFSET :offset
 )"""
+    if records:
+        record_cols = ("xr.label_source AS record_source, xr.scheme_version AS record_scheme, "
+                       "xr.summary AS record_summary, mr.version AS record_model")
+        record_out = """
+  LEFT JOIN map_unit_extraction xr ON xr.map_unit_id = h.id
+  LEFT JOIN model_run mr ON mr.id = xr.model_run_id"""
+    else:
+        record_cols = ("NULL::text AS record_source, NULL::text AS record_scheme, "
+                       "NULL::jsonb AS record_summary, NULL::text AS record_model")
+        record_out = ""
     sql = f"""
 WITH tq AS NOT MATERIALIZED (SELECT CAST(:tsq AS tsquery) AS q),
 {hits}
@@ -318,13 +364,30 @@ SELECT h.id::text AS id, h.dataset_id::text AS dataset_id,
                    :hl_opts) AS snippet,
        d.title, d.authors, d.publisher, d.series, d.publication_date,
        d.map_scale, d.source_url, d.classification,
-       d.s3_feature_key IS NOT NULL AS has_parquet, d.unit_column
+       d.s3_feature_key IS NOT NULL AS has_parquet, d.unit_column,
+       {record_cols}
   FROM hits h
-  JOIN dataset d ON d.id = h.dataset_id
+  JOIN dataset d ON d.id = h.dataset_id{record_out}
  CROSS JOIN tq
  ORDER BY h.rank DESC, h.dataset_id, h.unit_code_norm
 """
     return sql, params
+
+
+def unit_record(r: Mapping) -> dict | None:
+    """A ``build_units_sql`` row's record, as ``models.UnitRecord`` has it;
+    None when the unit has none."""
+    if r.get("record_source") is None:
+        return None
+    summary = r.get("record_summary") or {}
+    if isinstance(summary, str):
+        summary = json.loads(summary)
+    return {"source": r["record_source"], "model": r.get("record_model"),
+            "scheme_version": r.get("record_scheme"),
+            "geomaterial": summary.get("geomaterial"), "age": summary.get("age"),
+            "thickness": summary.get("thickness"),
+            "deposition": summary.get("deposition") or [],
+            "hazards": summary.get("hazards") or []}
 
 
 def build_snippets_sql(tsquery: str, unit_ids: Iterable[str]) -> tuple[str, dict]:

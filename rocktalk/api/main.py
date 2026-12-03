@@ -41,9 +41,12 @@ POST /session/tiles -> sets the signed cookies CloudFront wants on /tiles/*
     when the tiles need a login (rocktalk/api/tile_cookies.py, #184); 204 when
     they don't, which is the default: the tiles are public.
 
-GET /units?q=&bbox=|minx..maxy&geomaterial=&source=&min_confidence=&fuzzy=&synonyms=&collapse=&limit=
+GET /units?q=&bbox=|minx..maxy&geomaterial=&source=&min_confidence=&fuzzy=&synonyms=&collapse=
+          &max_thickness_m=&environment=&hazard=&limit=
     -> full-text search over map unit descriptions (issue #11); a unit mapped
-       on several neighbouring maps is one hit, with the others in `group` (#222)
+       on several neighbouring maps is one hit, with the others in `group` (#222).
+       Each hit carries its record where it has one (#236): thickness,
+       deposition, hazards, age and lithology from its description
 GET /units/{id}/features?bbox=|minx..maxy
     -> GeoJSON FeatureCollection of that unit's polygons (DuckDB over parquet,
        filtered by the feature codes feature_unit_codes ties to the unit, #7)
@@ -135,8 +138,9 @@ from rocktalk.api.features import (
     query_feature_files,
 )
 from rocktalk.api.models import (
-    Classification, Coverage, DataRelease, DescriptionSource, Error, FeaturesAt, Health,
-    Me, Ready, Report, TileSession, UnitExtent, UnitFeatureCollection, UnitSearchResults,
+    Classification, Coverage, DataRelease, DescriptionSource, Environment, Error, FeaturesAt,
+    HazardType, Health, Me, Ready, Report, TileSession, UnitExtent, UnitFeatureCollection,
+    UnitSearchResults,
 )
 from rocktalk.api.queries import COVERAGE_SQL
 from rocktalk.api.ready import Readiness
@@ -154,7 +158,7 @@ from rocktalk.api.bbox_report import (
 from rocktalk.api.search import (
     MAX_LIMIT, UNIT_DETAIL_COLUMNS, UNIT_LOOKUP_SQL, UnitSearch, build_features_sql,
     build_snippets_sql, build_tsquery_sql, build_units_sql, locate_unit_features, parse_bbox,
-    snippet_html, text_snippet_html, units_of_code,
+    snippet_html, text_snippet_html, unit_record, units_of_code,
 )
 from rocktalk.api.unit_groups import (
     GroupTables, GroupTablesCache, canonical_units, group_dict, load_groups, lookup_groups,
@@ -732,6 +736,16 @@ def search_units(
                                              "mapped on several neighbouring maps comes back "
                                              "once, with the others in `group`. False lists "
                                              "the unit on each map as its own hit."),
+    max_thickness_m: float | None = Query(
+        None, ge=0, description="Only units whose record says they are at most this many "
+                                "metres thick (`record.thickness.max_m`). Units with no "
+                                "record, or no upper bound on their thickness, are left out."),
+    environment: list[Environment] = Query(
+        [], description="Only units whose record names one of these depositional "
+                        "environments. Repeat the parameter for several."),
+    hazard: list[HazardType] = Query(
+        [], description="Only units whose record names one of these hazards. Repeat the "
+                        "parameter for several."),
     limit: int = Query(50, ge=1, le=MAX_LIMIT),
     offset: int = Query(0, ge=0),
     rel: Release = Depends(current_release),
@@ -744,20 +758,26 @@ def search_units(
     A unit that one publisher mapped on several neighbouring maps is one hit
     (unless `collapse=false`): the map whose unit matched best, with the
     unit's other maps in `group`. Its snippet comes from the cleanest copy
-    of its description (`text_unit_id`)."""
+    of its description (`text_unit_id`).
+
+    Each hit carries its `record` where it has one: thickness, deposition,
+    hazards, age and lithology read from its description (#236), which
+    `max_thickness_m`, `environment` and `hazard` filter on."""
     box = _bbox_or_400(bbox, minx, miny, maxx, maxy)
 
     search = UnitSearch(
         q=q, bbox=box, geomaterial=geomaterial, sources=source,
         min_confidence=min_confidence, fuzzy=fuzzy, synonyms=synonyms,
-        limit=limit, offset=offset, collapse=collapse,
+        limit=limit, offset=offset, collapse=collapse, max_thickness_m=max_thickness_m,
+        environments=list(environment), hazards=list(hazard),
     )
     with _db(rel) as conn:
         tables = _groups_in(rel, conn)
         tsq_sql, tsq_params = build_tsquery_sql(search)
         tsquery = conn.execute(text(tsq_sql), tsq_params).one().tsquery
         sql, params = build_units_sql(search, tsquery, groups=tables.groups,
-                                      no_description=tables.no_description)
+                                      no_description=tables.no_description,
+                                      records=tables.records)
         rows = conn.execute(text(sql), params).mappings().all()
         groups = load_groups(conn, {r["group_id"] for r in rows if r["group_id"] is not None})
         keys = [(r["dataset_id"], r["unit_code_norm"]) for r in rows if r["group_id"] in groups]
@@ -809,6 +829,7 @@ def search_units(
             "extraction_confidence": t["extraction_confidence"],
             "text_unit_id": b["unit_id"] if b else t["id"],
             "group": group_dict(g, codes, members, first=key) if g else None,
+            "record": unit_record(r),
             "has_features": found is not None and feature_count != 0,
             "feature_count": feature_count,
             "feature_codes": list(found.raw_codes) if found else [],
