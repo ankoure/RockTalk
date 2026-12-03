@@ -37,7 +37,9 @@ Formats:
 - ``summary``: ``summary.html``, a page for people, and ``summary.json``,
   the data behind it. For each source map, most detailed first, it gives
   the citation, a map image of its units in the box, and the units ordered
-  by share of the box, with their descriptions, ages and lithology. Maps
+  by share of the box, with their descriptions, ages and lithology. A unit
+  whose description has a record (#236) also lists its thickness range,
+  deposition and hazards, each with the sentence it was read from. Maps
   that overlap are summarised separately, so no area is counted twice.
   Then each unit that is on several of those maps, once, with its area
   and polygons summed over them (``unit_groups``).
@@ -70,6 +72,7 @@ from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
+from sqlalchemy import text
 
 from .catalog import (
     DATASET_INFO_KEYS, borrowed_descriptions, catalog, code_units, exportable_ids,
@@ -135,6 +138,8 @@ class MapUnit:
     group_code: str | None = None         # the group's label, when one was chosen (#221)
     group_name: str | None = None
     canonical_description: str | None = None   # its text's canonical copy (#221)
+    # What its own description says, read into fields (#236): report_record()
+    record: dict | None = None
 
 
 MAP_SCHEMA = pa.schema([
@@ -464,6 +469,7 @@ class UnitSummary:
     description: str | None = None
     description_source: str | None = None
     description_from: str | None = None   # a neighboring map's, borrowed (#224)
+    record: dict | None = None            # thickness, deposition, hazards (#236)
     area_km2: float = 0.0
     feature_count: int = 0
     share_of_area: float = 0.0    # of the box
@@ -504,7 +510,7 @@ def summarize(box: Box, area_km2: float, maps: Sequence[SourceMap], units: Itera
                         age_max_ma=u.age_max_ma, lithology=u.lithology,
                         geomaterial=u.geomaterial, geomaterial_key=u.geomaterial_key,
                         description=u.description, description_source=u.description_source,
-                        description_from=u.description_from,
+                        description_from=u.description_from, record=u.record,
                         colour=lithology_colour(u.geomaterial_key), group_id=u.group_id)
             else:
                 key = ("code", code)
@@ -726,6 +732,9 @@ svg .scale path { stroke: #1d232a; stroke-width: 2; }
 svg .scale text { font: 10px system-ui, sans-serif; fill: #1d232a; }
 .unit { margin: 0 0 14px; break-inside: avoid; }
 .unit .desc { white-space: pre-line; margin: 4px 0 0; }
+.record { margin: 6px 0 0; padding: 0; list-style: none; font-size: 13px; }
+.record li { margin: 2px 0; }
+.record q { color: #4d5864; }
 .badge { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 8px;
          background: #fff3cd; color: #6b4e00; border: 1px solid #e9d48f; }
 footer { margin-top: 40px; border-top: 1px solid #dde2e7; padding-top: 10px; }
@@ -871,6 +880,43 @@ def _groups_section(groups: list[dict], number: dict[str, int]) -> list[str]:
     return out
 
 
+def fmt_thickness(lo: float | None, hi: float | None) -> str:
+    def m(v: float) -> str:
+        return f"{v:.3g}" if v < 100 else f"{v:,.0f}"
+    if lo is not None and hi is not None:
+        return f"{m(lo)} m" if lo == hi else f"{m(lo)}–{m(hi)} m"
+    if hi is not None:
+        return f"up to {m(hi)} m"
+    return f"at least {m(lo)} m" if lo is not None else ""
+
+
+def _record_html(rec: dict | None) -> str:
+    """A unit's thickness, deposition and hazards (#236), each with the
+    sentence of the description it was read from."""
+    if not rec:
+        return ""
+    items = []
+
+    def said(sentence: str) -> str:
+        return f' <q>{_esc(sentence)}</q>'
+
+    if rec["thickness"]:
+        rng = fmt_thickness(rec["thickness_min_m"], rec["thickness_max_m"])
+        first = rec["thickness"][0]
+        items.append(f"<li><strong>Thickness</strong>{': ' + _esc(rng) if rng else ''}"
+                     f"{said(first['sentence'])}</li>")
+    for d in rec["deposition"]:
+        items.append(f"<li><strong>Deposition</strong>: {_esc(', '.join(d['environments']))}"
+                     + (" (inferred)" if d.get("basis") == "inferred" else "")
+                     + f"{said(d['sentence'])}</li>")
+    for h in rec["hazards"]:
+        items.append(f"<li><strong>Hazard</strong>: {_esc(h['type'])}{said(h['sentence'])}</li>")
+    who = ("labelled by hand" if rec["source"] == "human"
+           else f"read by a language model ({_esc(rec['model'])}); check against the text")
+    return (f'<ul class="record">{"".join(items)}</ul>'
+            f'<div class="note">From the description, {who}.</div>')
+
+
 def _map_section(i: int, m: dict, svg: str | None) -> str:
     title = m["title"] or "Untitled map"
     link = _href(m.get("source_url"))
@@ -922,6 +968,7 @@ def _map_section(i: int, m: dict, svg: str | None) -> str:
                 f'<div class="unit"><strong>{_unit_heading(u)}</strong>'
                 + (f'<div class="meta">{_esc(" · ".join(facts))}</div>' if facts else "")
                 + f'<p class="desc">{_esc(u["description"].strip())}</p>'
+                + _record_html(u.get("record"))
                 + (f'<div class="note">From {_esc(SOURCE_LABELS.get(src, src))}.{borrowed}'
                    f'{badge}</div>' if src else "")
                 + "</div>")
@@ -994,6 +1041,7 @@ def lookup_units(conn, maps: Sequence[SourceMap],
     groups = lookup_groups(conn, named, tables)
     canonical = (canonical_descriptions(conn, groups.group_of, tables.numbers_differ)
                  if tables.canonical else {})
+    records = (unit_records(conn, [r["id"] for r in info.values()]) if tables.records else {})
     out = []
     for url, code in codes:
         ds = by_url[url].id
@@ -1022,7 +1070,51 @@ def lookup_units(conn, maps: Sequence[SourceMap],
             group_id=g.id if g else None,
             group_code=g.label_code_norm if g else None,
             group_name=g.label_name if g else None,
-            canonical_description=canonical.get(key) if key else None))
+            canonical_description=canonical.get(key) if key else None,
+            # The record reads this map's own description, not a borrowed one.
+            record=records.get(own["id"]) if own and not lender else None))
+    return out
+
+
+# The records of some map units (#236), where the data has them
+# (unit_groups.group_tables().records).
+RECORDS_SQL = """
+SELECT x.map_unit_id::text AS map_unit_id, x.label_source, x.summary, r.version
+  FROM map_unit_extraction x
+  LEFT JOIN model_run r ON r.id = x.model_run_id
+ WHERE x.map_unit_id = ANY(CAST(:ids AS uuid[]))
+"""
+
+
+def report_record(label_source: str, model: str | None, summary: dict) -> dict:
+    """The parts of a record the report lists: thickness, deposition and
+    hazards, each with the sentence it was read from."""
+    t = summary.get("thickness") or {}
+    return {
+        "source": label_source, "model": model,
+        "thickness_min_m": t.get("min_m"), "thickness_max_m": t.get("max_m"),
+        "thickness": [{"quote": v["quote"], "sentence": v["sentence"], "part": v.get("part")}
+                      for v in t.get("values") or []],
+        "deposition": [{"environments": d["environments"], "basis": d.get("basis"),
+                        "quote": d["quote"], "sentence": d["sentence"]}
+                       for d in summary.get("deposition") or []],
+        "hazards": [{"type": h["type"], "quote": h["quote"], "sentence": h["sentence"]}
+                    for h in summary.get("hazards") or []],
+    }
+
+
+def unit_records(conn, ids: Iterable[str]) -> dict[str, dict]:
+    """``report_record`` of each map unit id that has a record with
+    something to list."""
+    ids = sorted({str(i) for i in ids})
+    if not ids:
+        return {}
+    out = {}
+    for r in conn.execute(text(RECORDS_SQL), {"ids": ids}).mappings():
+        summary = r["summary"] if isinstance(r["summary"], dict) else json.loads(r["summary"])
+        rec = report_record(r["label_source"], r["version"], summary)
+        if rec["thickness"] or rec["deposition"] or rec["hazards"]:
+            out[r["map_unit_id"]] = rec
     return out
 
 
