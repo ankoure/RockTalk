@@ -4408,9 +4408,20 @@ def archive_refs(refs: list[dict]) -> list[dict]:
     return [r for r in refs if _ref_ext(r) == ".zip"]
 
 
+def _is_appledouble(name: str) -> bool:
+    """Whether a zip member is macOS's AppleDouble metadata for another file
+    (__MACOSX/Plates/._Plate1.pdf): a few KB of resource fork named like the
+    file it describes, not a PDF. Archives zipped on a Mac carry one per
+    member (most Colorado GS zips do)."""
+    parts = name.replace("\\", "/").split("/")
+    return "__MACOSX" in parts[:-1] or parts[-1].startswith("._")
+
+
 def is_pdf_member(entry) -> bool:
     """Whether a zip member (an s3_cache.ZipEntry) is a PDF worth reading."""
     if entry.filename.endswith("/") or not entry.filename.lower().endswith(".pdf"):
+        return False
+    if _is_appledouble(entry.filename):
         return False
     if entry.file_size > MAX_MEMBER_BYTES:
         log.info("skipping zip member %s: %d bytes", entry.filename, entry.file_size)
@@ -4448,6 +4459,8 @@ def pdf_members(zip_path: Path, out_dir: Path) -> list[tuple[str, Path]]:
     with zipfile.ZipFile(zip_path) as zf:
         for i, info in enumerate(zf.infolist()):
             if info.is_dir() or not info.filename.lower().endswith(".pdf"):
+                continue
+            if _is_appledouble(info.filename):
                 continue
             if info.file_size > MAX_MEMBER_BYTES:
                 log.info("skipping %s in %s: %d bytes", info.filename, zip_path.name, info.file_size)
@@ -4710,13 +4723,15 @@ def run_dataset(dataset_id: str, *, review_csv: Path, allow_ocr: bool = True, ll
         tried, best, ocr_skipped = [], None, False
         for ref, local, member in candidates():
             label = {"filereference_id": str(ref["id"]), **({"member": member} if member else {})}
-            if not allow_ocr and needs_ocr(local):
-                tried.append({**label, "skipped": "needs OCR"})
-                ocr_skipped = True
-                continue
             # OCR output is cached beside the file: zip members of different
-            # archives share names (member_0.pdf).
+            # archives share names (member_0.pdf). needs_ocr opens the file
+            # too, so it is inside the try: an unreadable member is one
+            # candidate's error, not the dataset's.
             try:
+                if not allow_ocr and needs_ocr(local):
+                    tried.append({**label, "skipped": "needs OCR"})
+                    ocr_skipped = True
+                    continue
                 rows, report = extract_file(local, codes, allow_ocr=allow_ocr,
                                             ocr_dir=local.parent, reference=reference)
             except Exception as e:  # one bad sibling must not stop the others
