@@ -5772,7 +5772,12 @@ def pdf_members(zip_path: Path, out_dir: Path) -> list[tuple[str, Path]]:
     return out
 
 
-def write_review_queue(rows: list[UnitRow], path: Path, *, context: dict) -> int:
+def write_review_queue(
+    rows, path: Path, *, context: dict, json_fields: tuple[str, ...] = ("bbox",)
+) -> int:
+    """Append the rows under REVIEW_THRESHOLD to the CSV at ``path``, each
+    after the ``context`` columns; the header goes in when the file is new.
+    The row fields named in ``json_fields`` are written as JSON."""
     pending = [r for r in rows if r.extraction_confidence < REVIEW_THRESHOLD]
     if not pending:
         return 0
@@ -5785,7 +5790,8 @@ def write_review_queue(rows: list[UnitRow], path: Path, *, context: dict) -> int
             w.writeheader()
         for r in pending:
             d = asdict(r)
-            d["bbox"] = json.dumps(d["bbox"])
+            for k in json_fields:
+                d[k] = json.dumps(d[k])
             w.writerow({**context, **d})
     return len(pending)
 
@@ -5794,8 +5800,67 @@ PDF_SOURCES = ("pdf_text", "pdf_ocr")
 
 
 def _db_text(v):
-    """PostgreSQL text can't hold NUL, which some PDF text layers carry."""
+    """PostgreSQL text can't hold NUL, which some PDF text layers and Word
+    .doc files carry."""
     return v.replace("\x00", "") if isinstance(v, str) else v
+
+
+_MAP_UNIT_UPSERT = """
+    INSERT INTO map_unit (dataset_id, unit_code_raw, unit_code_norm, unit_code_fold,
+                          name, age_text, description, description_source,
+                          source_filereference_id, source_locator, extraction_confidence)
+    VALUES (:dataset_id, :raw, :norm, :fold, :name, :age, :descr, :src, :frid,
+            CAST(:loc AS jsonb), :conf)
+    ON CONFLICT (dataset_id, unit_code_norm, description_source) DO UPDATE
+       SET unit_code_raw = EXCLUDED.unit_code_raw, unit_code_fold = EXCLUDED.unit_code_fold,
+           name = EXCLUDED.name, age_text = EXCLUDED.age_text,
+           description = EXCLUDED.description,
+           source_filereference_id = EXCLUDED.source_filereference_id,
+           source_locator = EXCLUDED.source_locator,
+           extraction_confidence = EXCLUDED.extraction_confidence,
+           updated_at = NOW()
+"""
+
+
+def upsert_map_unit(
+    conn,
+    dataset_id,
+    *,
+    raw,
+    norm,
+    name,
+    age,
+    description,
+    source,
+    filereference_id,
+    locator: dict,
+    confidence,
+    only_untagged: bool = False,
+) -> None:
+    """Insert or update one map_unit row (#3), keyed on (dataset, code,
+    source); vgs_legend and csd_units write theirs through it too. Strings
+    lose NUL bytes (``_db_text``). With ``only_untagged`` an existing row
+    another extractor tagged as its own (``source_locator.extractor``) is
+    left as it is."""
+    from sqlalchemy import text
+
+    sql = _MAP_UNIT_UPSERT
+    if only_untagged:
+        sql += "     WHERE map_unit.source_locator->>'extractor' IS NULL\n"
+    params = {
+        "dataset_id": dataset_id,
+        "raw": raw,
+        "norm": norm,
+        "fold": fold_unit_code(norm),
+        "name": name,
+        "age": age,
+        "descr": description,
+        "src": source,
+        "frid": filereference_id,
+        "loc": json.dumps(locator),
+        "conf": confidence,
+    }
+    conn.execute(text(sql), {k: _db_text(v) for k, v in params.items()})
 
 
 def write_map_units(
@@ -5829,53 +5894,29 @@ def write_map_units(
             or r.extraction_confidence > best[r.unit_code_norm].extraction_confidence
         ):
             best[r.unit_code_norm] = r
-    n = 0
     for r in best.values():
-        conn.execute(
-            text("""
-            INSERT INTO map_unit (dataset_id, unit_code_raw, unit_code_norm, unit_code_fold,
-                                  name, age_text,
-                                  description, description_source, source_filereference_id,
-                                  source_locator, extraction_confidence)
-            VALUES (:dataset_id, :raw, :norm, :fold, :name, :age, :descr, :src, :frid,
-                    CAST(:loc AS jsonb), :conf)
-            ON CONFLICT (dataset_id, unit_code_norm, description_source) DO UPDATE
-               SET unit_code_raw = EXCLUDED.unit_code_raw, name = EXCLUDED.name,
-                   age_text = EXCLUDED.age_text, description = EXCLUDED.description,
-                   source_filereference_id = EXCLUDED.source_filereference_id,
-                   source_locator = EXCLUDED.source_locator,
-                   extraction_confidence = EXCLUDED.extraction_confidence,
-                   updated_at = NOW()
-             WHERE map_unit.source_locator->>'extractor' IS NULL
-        """),
-            {
-                k: _db_text(v)
-                for k, v in {
-                    "dataset_id": dataset_id,
-                    "raw": r.unit_code_raw or r.unit_code_norm,
-                    "norm": r.unit_code_norm,
-                    "fold": fold_unit_code(r.unit_code_norm),
-                    "name": r.name,
-                    "age": r.age_text,
-                    "descr": r.description or None,
-                    "src": r.description_source,
-                    "frid": filereference_id,
-                    "loc": json.dumps(
-                        {
-                            "filereference_id": str(filereference_id),
-                            **({"member": member} if member else {}),
-                            "page": r.page,
-                            "bbox": r.bbox,
-                            "match_method": r.match_method,
-                            "verified": r.verified,
-                        }
-                    ),
-                    "conf": r.extraction_confidence,
-                }.items()
+        upsert_map_unit(
+            conn,
+            dataset_id,
+            raw=r.unit_code_raw or r.unit_code_norm,
+            norm=r.unit_code_norm,
+            name=r.name,
+            age=r.age_text,
+            description=r.description or None,
+            source=r.description_source,
+            filereference_id=filereference_id,
+            locator={
+                "filereference_id": str(filereference_id),
+                **({"member": member} if member else {}),
+                "page": r.page,
+                "bbox": r.bbox,
+                "match_method": r.match_method,
+                "verified": r.verified,
             },
+            confidence=r.extraction_confidence,
+            only_untagged=True,
         )
-        n += 1
-    return n
+    return len(best)
 
 
 def _codes_from_dataset(conn, s3, bucket, dataset_id, workdir: Path) -> CodeSet | None:

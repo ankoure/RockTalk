@@ -87,10 +87,10 @@ from descriptions.extract_pdf_dmu import (
     archive_refs,
     normalize_code,
     rank_sibling_docs,
+    upsert_map_unit,
     write_review_queue,
     zip_pdfs,
 )
-from units.unit_codes import fold_unit_code
 
 log = logging.getLogger("vgs_legend")
 
@@ -1279,33 +1279,18 @@ def write_rows(conn, dataset_id: str, rows: list[UnitRow]) -> dict:
             "labels": getattr(r, "labels", []),
             **({"group": True} if getattr(r, "group", False) else {}),
         }
-        conn.execute(
-            text("""
-            INSERT INTO map_unit (dataset_id, unit_code_raw, unit_code_norm, unit_code_fold,
-                                  name, age_text, description, description_source,
-                                  source_filereference_id, source_locator, extraction_confidence)
-            VALUES (:id, :raw, :norm, :fold, :name, :age, :descr, 'pdf_ocr', :frid,
-                    CAST(:loc AS jsonb), :conf)
-            ON CONFLICT (dataset_id, unit_code_norm, description_source) DO UPDATE
-               SET unit_code_raw = EXCLUDED.unit_code_raw, name = EXCLUDED.name,
-                   age_text = EXCLUDED.age_text, description = EXCLUDED.description,
-                   source_filereference_id = EXCLUDED.source_filereference_id,
-                   source_locator = EXCLUDED.source_locator,
-                   extraction_confidence = EXCLUDED.extraction_confidence,
-                   updated_at = NOW()
-        """),
-            {
-                "id": dataset_id,
-                "raw": r.unit_code_raw,
-                "norm": r.unit_code_norm,
-                "fold": fold_unit_code(r.unit_code_norm),
-                "name": r.name,
-                "age": r.age_text,
-                "descr": r.description,
-                "frid": str(r.filereference_id),
-                "loc": json.dumps(loc),
-                "conf": r.extraction_confidence,
-            },
+        upsert_map_unit(
+            conn,
+            dataset_id,
+            raw=r.unit_code_raw,
+            norm=r.unit_code_norm,
+            name=r.name,
+            age=r.age_text,
+            description=r.description,
+            source="pdf_ocr",
+            filereference_id=str(r.filereference_id),
+            locator=loc,
+            confidence=r.extraction_confidence,
         )
         written += 1
     return {

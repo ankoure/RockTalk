@@ -8,13 +8,15 @@ Woodsville VG2022-5, Plainfield VG11-4). Tests that OCR need the tesseract
 binary and are skipped without it.
 """
 
+import json
 import shutil
+from types import SimpleNamespace
 
 import pymupdf
 import pytest
 
 from descriptions import vgs_legend as V
-from descriptions.extract_pdf_dmu import CodeSet
+from descriptions.extract_pdf_dmu import CodeSet, UnitRow
 
 needs_tesseract = pytest.mark.skipif(
     shutil.which("tesseract") is None, reason="tesseract is not installed"
@@ -501,3 +503,67 @@ def test_clean_label(raw, want):
 )
 def test_inherits(name, group, ok):
     assert V._inherits(name, group) is ok
+
+
+# --- writing ------------------------------------------------------------------
+
+
+class _Conn:
+    """Records statements; the SELECT of other sources' rows returns ``existing``."""
+
+    def __init__(self, existing):
+        self.existing = existing
+        self.calls = []
+
+    def execute(self, sql, params):
+        self.calls.append((" ".join(str(sql).split()), params))
+        return SimpleNamespace(mappings=lambda: self.existing)
+
+
+def _row(code, description):
+    r = UnitRow(
+        code, code, "Name", None, description, 1, [0, 0, 1, 1], 0.8, "box", True
+    )
+    r.filereference_id, r.member = "fr-1", None
+    r.labels = [code]
+    return r
+
+
+def test_write_rows_replaces_kerning_split_text_and_keeps_other_sources():
+    split = "Silt, sa nd , a nd gra vel de posite d by mode rn stre a ms"
+    conn = _Conn(
+        [
+            {
+                "id": "m1",
+                "unit_code_norm": "Qa",
+                "description_source": "pdf_text",
+                "description": split,
+            },
+            {
+                "id": "m2",
+                "unit_code_norm": "Qt",
+                "description_source": "gis",
+                "description": "Sand.",
+            },
+        ]
+    )
+    rows = [
+        _row("Qa", "Silt, sand and gravel."),
+        _row("Qt", "Sand."),
+        _row("Qm", "Mu\x00ck."),
+    ]
+    assert V.write_rows(conn, "ds-1", rows) == {
+        "written": 2,
+        "kept_other_source": 1,
+        "replaced_kerning_split": 1,
+    }
+    sql, params = conn.calls[0]
+    assert sql.startswith("DELETE FROM map_unit")
+    assert params == {"id": "ds-1", "ex": "vgs_legend"}
+    assert ("DELETE FROM map_unit WHERE id = :id", {"id": "m1"}) in conn.calls
+    inserts = [p for sql, p in conn.calls if sql.startswith("INSERT INTO map_unit")]
+    assert [(p["norm"], p["src"], p["descr"]) for p in inserts] == [
+        ("Qa", "pdf_ocr", "Silt, sand and gravel."),
+        ("Qm", "pdf_ocr", "Muck."),
+    ]
+    assert json.loads(inserts[0]["loc"])["extractor"] == "vgs_legend"
