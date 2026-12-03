@@ -13,6 +13,12 @@ labeller accepts, fixes or deletes the suggested spans.
 
 ``build`` only reads the database, in a read-only transaction.
 
+Use terms (#233, ``nlp.terms``): tasks are the private dataset's, so by
+default they hold every class. Each task says whether its text may go in a
+public release (``public``: any of its copies comes from a source that
+allows it). ``--release public`` keeps only those copies; ``--terms`` keeps
+only some classes.
+
 Not done yet (#234): line-break hyphen joining and the other text cleaning,
 near-duplicate clusters, and splits. Task text is the description with
 whitespace runs collapsed, and every offset points into it.
@@ -32,19 +38,22 @@ from pathlib import Path
 
 from nlp import labelstudio as LS
 from nlp import rules as R
+from nlp import terms as T
 
 MODEL_VERSION = "rules-v1"
 SOURCE_ORDER = ("gems_dmu", "lookup_table", "attribute", "fgdc_metadata", "doc_text", "pdf_text",
                 "pdf_ocr", "llm_extracted", "manual")
 TEMPLATE = re.compile(r"\[MSU:")
 
-UNITS_SQL = """
+UNITS_SQL = f"""
 SELECT m.id::text AS id, m.unit_code_raw, m.name, m.age_text, m.description,
        m.description_source, m.geomaterial_std, m.geomaterial_method, m.geomaterial_score,
-       d.publisher, d.title, d.source_url, coalesce(t.terms_class, 'unclassified') AS terms_class
+       d.publisher, d.title, d.source_url, coalesce(t.terms_class, 'unclassified') AS terms_class,
+       {T.PUBLIC_SQL} AS public
   FROM map_unit m
   JOIN dataset d ON d.id = m.dataset_id
   LEFT JOIN dataset_terms t ON t.dataset_id = m.dataset_id
+  LEFT JOIN publisher_terms p ON p.publisher = d.publisher
  WHERE m.description <> ''
 """
 
@@ -76,8 +85,11 @@ def _geomaterial(rows: list[dict]) -> str | None:
 
 
 def make_task(rows: list[dict]) -> dict:
-    rows = sorted(rows, key=lambda r: SOURCE_ORDER.index(r["description_source"])
-                  if r["description_source"] in SOURCE_ORDER else 99)
+    # The representative's source and terms are shown, so a public copy
+    # comes first when there is one.
+    rows = sorted(rows, key=lambda r: (not r.get("public"),
+                                       SOURCE_ORDER.index(r["description_source"])
+                                       if r["description_source"] in SOURCE_ORDER else 99))
     rep = rows[0]
     text = clean(rep["description"])
     header = " — ".join(x for x in (rep["unit_code_raw"], rep["name"]) if x)
@@ -94,13 +106,14 @@ def make_task(rows: list[dict]) -> dict:
             "text_id": text_key(rep["description"]), "unit_ids": [r["id"] for r in rows],
             "unit_code": rep["unit_code_raw"], "name": rep["name"], "age_text": rep["age_text"],
             "publisher": rep["publisher"], "description_source": rep["description_source"],
-            "terms_class": rep["terms_class"],
+            "terms_class": rep["terms_class"], "public": bool(rep.get("public")),
         },
         "predictions": [pred],
     }
 
 
-def load_units(terms: set[str] | None) -> dict[str, list[dict]]:
+def load_units(terms: set[str] | None,
+               release: str = T.DEFAULT_RELEASE) -> dict[str, list[dict]]:
     from dotenv import find_dotenv, load_dotenv
     from sqlalchemy import create_engine, text as sql
     load_dotenv(find_dotenv(usecwd=True))
@@ -110,6 +123,8 @@ def load_units(terms: set[str] | None) -> dict[str, list[dict]]:
         conn.execute(sql("SET TRANSACTION READ ONLY"))
         for r in conn.execute(sql(UNITS_SQL)).mappings():
             if TEMPLATE.search(r["description"]) or (terms and r["terms_class"] not in terms):
+                continue
+            if not T.in_release(release, r["public"]):
                 continue
             groups[text_key(r["description"])].append(dict(r))
     return groups
@@ -178,6 +193,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--terms", default=None,
                    help="comma-separated terms classes to keep, e.g. public_domain,attribution")
+    p.add_argument("--release", choices=T.RELEASES, default=T.DEFAULT_RELEASE,
+                   help="private (default): every class; public: only text a public release "
+                        "may carry (#233)")
     p.add_argument("--report", action="store_true")
     p.add_argument("--examples", type=int, default=0)
     p = sub.add_parser("report", help="coverage of the suggestions in a tasks file")
@@ -196,7 +214,7 @@ def main(argv: list[str] | None = None) -> int:
             sys.stdout.write(xml)
     elif args.cmd == "build":
         terms = set(args.terms.split(",")) if args.terms else None
-        groups = load_units(terms)
+        groups = load_units(terms, args.release)
         keys = sorted(groups)
         if args.limit and args.limit < len(keys):
             keys = random.Random(args.seed).sample(keys, args.limit)
@@ -204,7 +222,8 @@ def main(argv: list[str] | None = None) -> int:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(tasks, ensure_ascii=False), encoding="utf-8")
         print(f"{len(tasks)} tasks from {sum(len(g) for g in groups.values())} units "
-              f"({len(groups)} distinct texts) -> {args.out}")
+              f"({len(groups)} distinct texts; {sum(t['data']['public'] for t in tasks)} "
+              f"public) -> {args.out}")
         if args.report or args.examples:
             report(tasks, args.examples, args.seed)
     elif args.cmd == "report":
