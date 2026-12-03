@@ -78,7 +78,9 @@ def test_every_crosswalk_column_has_a_tier():
 
 
 def test_tier_order():
-    rank = lambda c: t.COLUMN_RANK[c][0]
+    def rank(c):
+        return t.COLUMN_RANK[c][0]
+
     assert (
         rank("mapunit")
         < rank("unitsymbol")

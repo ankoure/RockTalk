@@ -183,7 +183,7 @@ def test_static_files_beside_the_tiles(tmp_path):
     # As the bucket holds them: gzipped, which the client undoes.
     (files / "units" / f"{DS2}.json").write_bytes(gzip.compress(b'{"units": {}}'))
     paths = [
-        f"/tiles/20261122-153000/datasets.json",
+        "/tiles/20261122-153000/datasets.json",
         "/tiles/vocab.json",
         f"/tiles/20261122-153000/units/{DS}.json",
         f"/tiles/units/{DS}.json",

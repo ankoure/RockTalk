@@ -621,7 +621,7 @@ def parse_text_units(
     def flush():
         if cur_code is None:
             return
-        lines_ = [l for l in buf if l]
+        lines_ = [ln for ln in buf if ln]
         title = None
         if (
             buf

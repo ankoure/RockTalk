@@ -152,11 +152,14 @@ def test_wrong_state_is_refused():
 
 def test_login_error_is_reported():
     provider = FakeProvider()
-    answer = lambda q: {
-        "error": "access_denied",
-        "error_description": "user cancelled",  # noqa: E731
-        "state": q["state"],
-    }
+
+    def answer(q):
+        return {
+            "error": "access_denied",
+            "error_description": "user cancelled",
+            "state": q["state"],
+        }
+
     with pytest.raises(RuntimeError, match="user cancelled"):
         login.login(
             ISSUER,

@@ -947,7 +947,7 @@ def _read_rows(doc: pymupdf.Document, glyph_map: dict[str, str]) -> list[Row]:
             # Cluster lines into baselines (superscripts and word-per-line
             # PDFs split one visual line into several), then merge pieces
             # that touch horizontally.
-            lines.sort(key=lambda l: (l[0][1] + l[0][3]) / 2)
+            lines.sort(key=lambda ln: (ln[0][1] + ln[0][3]) / 2)
             bands: list[list] = []
             for ln in lines:
                 bb = ln[0]
@@ -961,8 +961,8 @@ def _read_rows(doc: pymupdf.Document, glyph_map: dict[str, str]) -> list[Row]:
                 else:
                     bands.append([ln])
             merged: list[list] = []
-            for band in sorted(bands, key=lambda b: min(l[0][1] for l in b)):
-                band.sort(key=lambda l: l[0][0])
+            for band in sorted(bands, key=lambda b: min(ln[0][1] for ln in b)):
+                band.sort(key=lambda ln: ln[0][0])
                 cur = None
                 for bbox, text, size, b0, ball, bpre, label in band:
                     # A box label set larger than the text it touches stays

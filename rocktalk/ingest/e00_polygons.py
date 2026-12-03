@@ -89,8 +89,8 @@ def polygons_from_arcs(
         li, fi = shapely.STRtree(faces).query(
             np.asarray(labs.geometry.array), predicate="within"
         )
-        for l, f in zip(li[::-1], fi[::-1]):
-            face_lab[f] = l
+        for lab, f in zip(li[::-1], fi[::-1]):
+            face_lab[f] = lab
     face_id = np.full(len(faces), -1, dtype=np.int64)
     face_id[face_lab >= 0] = poly_ids[face_lab[face_lab >= 0]]
 

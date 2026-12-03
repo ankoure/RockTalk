@@ -757,7 +757,7 @@ class Selection:
     @property
     def polygon_layer_names(self) -> set[str]:
         """``source_layer`` values of the map-unit features in the parquet."""
-        names = {l.name for _, l in self.unit_layers} or {self.polygon.name}
+        names = {lyr.name for _, lyr in self.unit_layers} or {self.polygon.name}
         return names.union(*(p.polygon_layer_names for p in self.plates))
 
     def polygon_label(self) -> str:
@@ -766,7 +766,7 @@ class Selection:
                 f"{p.group.path.name}:{p.polygon.label()}" for p in self.all_plates
             )
         if self.unit_layers:
-            return f"{UNIT_LAYERS_NAME} ({', '.join(l.label() for _, l in self.unit_layers)})"
+            return f"{UNIT_LAYERS_NAME} ({', '.join(lyr.label() for _, lyr in self.unit_layers)})"
         return self.polygon.label()
 
 
@@ -937,7 +937,7 @@ def _count_arcinfo_polygons(layers: list[Layer]) -> None:
     shares its items (MBMG 585: landslides.shp next to the contacts
     coverage, both coded POLYCODE / MBMG_CODE; see _export_of).
     """
-    by_name = {l.layer: l for l in layers}
+    by_name = {lyr.layer: lyr for lyr in layers}
     pal, cnt = by_name.get("PAL"), by_name.get("CNT")
     if (
         pal is not None
@@ -1044,7 +1044,7 @@ CSV_SNIFF_BYTES = 64 * 1024
 def csv_delimiter(sample: str) -> str:
     """The delimiter that splits the most of the sample's first lines into
     the same number (>1) of fields. ',' wins ties, and when none does."""
-    lines = [l for l in sample.splitlines()[:20] if l.strip()]
+    lines = [ln for ln in sample.splitlines()[:20] if ln.strip()]
     best, top = CSV_DELIMITERS[0], (0, 0)
     for d in CSV_DELIMITERS:
         try:
@@ -1121,7 +1121,13 @@ def inventory(root: Path, workdir: Path | None = None) -> list[Group]:
         if ext in LOOSE_VECTOR_EXTS:
             g = _loose_group(root.parent, [])
             return (
-                [Group("loose", root.parent, [l for l in g.layers if l.path == root])]
+                [
+                    Group(
+                        "loose",
+                        root.parent,
+                        [lyr for lyr in g.layers if lyr.path == root],
+                    )
+                ]
                 if g
                 else []
             )
@@ -1228,36 +1234,36 @@ def _open_pgeo(mdb: Path, workdir: Path) -> Group | None:
 
 
 def _matching(layers: list[Layer], pat: re.Pattern) -> list[Layer]:
-    return [l for l in layers if pat.match(normalize_name(l.name))]
+    return [lyr for lyr in layers if pat.match(normalize_name(lyr.name))]
 
 
-def _nesting(l: Layer) -> int:
+def _nesting(lyr: Layer) -> int:
     """How many nested archives deep the layer sits (the ingester expands
     a nested ``foo.zip`` to ``foo_unz/``)."""
-    return sum(1 for part in l.path.parts if part.endswith("_unz"))
+    return sum(1 for part in lyr.path.parts if part.endswith("_unz"))
 
 
-def _rank_match(l: Layer, pat: re.Pattern) -> tuple:
+def _rank_match(lyr: Layer, pat: re.Pattern) -> tuple:
     """Prefer the archive's own layer over one from an archive nested in it,
     then the plain name, then GM_ prefix, then non-auxiliary, then most
     features. VGS's Calais zip (#30) packs the Proctor quad's release
     inside it; its plain-named SurficialGeologicMapUnits must not beat the
     town's own CalaisContactPolygons."""
-    n = normalize_name(l.name)
+    n = normalize_name(lyr.name)
     m = pat.match(n)
     exact = bool(m) and m.group("prefix") is None
     return (
-        -_nesting(l),
+        -_nesting(lyr),
         exact,
         n.startswith("gm_"),
-        not is_auxiliary_layer(l.name),
-        l.feature_count,
+        not is_auxiliary_layer(lyr.name),
+        lyr.feature_count,
     )
 
 
 def _best(layers: list[Layer], pat: re.Pattern) -> Layer | None:
     hits = _matching(layers, pat)
-    return max(hits, key=lambda l: _rank_match(l, pat)) if hits else None
+    return max(hits, key=lambda lyr: _rank_match(lyr, pat)) if hits else None
 
 
 def _family_polygons(group: Group) -> list[Layer]:
@@ -1265,9 +1271,9 @@ def _family_polygons(group: Group) -> list[Layer]:
     layer: SDGS cross sections ('Spearfish_Cross_Section_AA_Geology') match
     the '<Quad>_Geology' signature too."""
     return [
-        l
-        for l in group.layers
-        if l.is_polygon and not is_reference_name(_hint_name(group, l))
+        lyr
+        for lyr in group.layers
+        if lyr.is_polygon and not is_reference_name(_hint_name(group, lyr))
     ]
 
 
@@ -1290,7 +1296,8 @@ def detect_family(group: Group) -> Family | None:
             continue
         if (
             fam.unit_table is not None
-            and _best([l for l in group.layers if l.is_table], fam.unit_table) is None
+            and _best([lyr for lyr in group.layers if lyr.is_table], fam.unit_table)
+            is None
         ):
             continue
         return fam
@@ -1317,17 +1324,17 @@ def _fallback_polygon(group: Group) -> tuple[int, Layer] | None:
     if _is_reference_container(group):
         return None
     cands = []
-    for l in group.layers:
-        name = _hint_name(group, l)
+    for lyr in group.layers:
+        name = _hint_name(group, lyr)
         if (
-            not l.is_polygon
-            or l.feature_count == 0
-            or is_auxiliary_layer(l.name)
-            or is_basemap_name(l.name)
+            not lyr.is_polygon
+            or lyr.feature_count == 0
+            or is_auxiliary_layer(lyr.name)
+            or is_basemap_name(lyr.name)
             or is_reference_name(name)
         ):
             continue
-        cands.append((name_hint(name), l))
+        cands.append((name_hint(name), lyr))
     return max(cands, key=lambda c: (c[0], c[1].feature_count), default=None)
 
 
@@ -1415,21 +1422,21 @@ def unit_layers(group: Group) -> list[tuple[str, Layer]]:
     if group.kind in ARCINFO_KINDS or _is_reference_container(group):
         return []
     polys = [
-        l
-        for l in group.layers
-        if l.is_polygon
-        and l.feature_count != 0
-        and not is_auxiliary_layer(l.name)
-        and not is_basemap_name(l.name)
-        and not is_reference_name(l.name)
+        lyr
+        for lyr in group.layers
+        if lyr.is_polygon
+        and lyr.feature_count != 0
+        and not is_auxiliary_layer(lyr.name)
+        and not is_basemap_name(lyr.name)
+        and not is_reference_name(lyr.name)
     ]
-    if any(name_hint(l.name) >= 2 for l in polys):
+    if any(name_hint(lyr.name) >= 2 for lyr in polys):
         return []
-    coded = [(code, l) for l in polys if (code := unit_layer_code(l.name))]
+    coded = [(code, lyr) for lyr in polys if (code := unit_layer_code(lyr.name))]
     capital = sum(1 for code, _ in coded if _CAPITAL_CODE.match(code))
     if capital < MIN_UNIT_LAYERS or len(coded) * 2 <= len(polys):
         return []
-    if not all(_attribute_poor(l) for _, l in coded):
+    if not all(_attribute_poor(lyr) for _, lyr in coded):
         return []
     return coded
 
@@ -1437,7 +1444,7 @@ def unit_layers(group: Group) -> list[tuple[str, Layer]]:
 def _unit_layers_polygon(group: Group, members: list[tuple[str, Layer]]) -> Layer:
     """A stand-in Layer for the union of a group's per-unit layers."""
     fields = dict.fromkeys(
-        [UNIT_LAYER_COLUMN] + [f for _, l in members for f in l.fields]
+        [UNIT_LAYER_COLUMN] + [f for _, lyr in members for f in lyr.fields]
     )
     return Layer(
         path=group.path,
@@ -1445,7 +1452,7 @@ def _unit_layers_polygon(group: Group, members: list[tuple[str, Layer]]) -> Laye
         name=UNIT_LAYERS_NAME,
         geom_type="Polygon",
         fields=tuple(fields),
-        feature_count=sum(max(l.feature_count, 0) for _, l in members),
+        feature_count=sum(max(lyr.feature_count, 0) for _, lyr in members),
     )
 
 
@@ -1488,16 +1495,16 @@ def _export_of(pal: Layer, group: Group) -> Layer | None:
     if not items:
         return None
     hits = [
-        l
-        for l in group.layers
-        if l.is_polygon
-        and not is_auxiliary_layer(l.name)
-        and not is_basemap_name(l.name)
-        and items <= {_dbf_name(f) for f in l.fields}
-        and (pal.feature_count < 0 or l.feature_count == pal.feature_count)
-        and (l.crs or not pal.crs)
+        lyr
+        for lyr in group.layers
+        if lyr.is_polygon
+        and not is_auxiliary_layer(lyr.name)
+        and not is_basemap_name(lyr.name)
+        and items <= {_dbf_name(f) for f in lyr.fields}
+        and (pal.feature_count < 0 or lyr.feature_count == pal.feature_count)
+        and (lyr.crs or not pal.crs)
     ]
-    return max(hits, key=lambda l: l.feature_count, default=None)
+    return max(hits, key=lambda lyr: lyr.feature_count, default=None)
 
 
 def _has_polygon_columns(fam: Family, layer: Layer) -> bool:
@@ -1509,7 +1516,9 @@ def _has_polygon_columns(fam: Family, layer: Layer) -> bool:
 def _contacts(g: Group, with_contacts: bool) -> Layer | None:
     if not with_contacts:
         return None
-    return _best([l for l in g.layers if l.geom_type and not l.is_polygon], _CONTACTS)
+    return _best(
+        [lyr for lyr in g.layers if lyr.geom_type and not lyr.is_polygon], _CONTACTS
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1568,7 +1577,7 @@ def _polygon_extent(s: Selection) -> tuple[float, float, float, float] | None:
     it takes hours to bound PAL (#88)."""
     layer = s.polygon
     if s.group.kind in ARCINFO_KINDS:
-        layer = next((l for l in s.group.layers if l.layer == "ARC"), None)
+        layer = next((lyr for lyr in s.group.layers if lyr.layer == "ARC"), None)
     return layer_extent(layer) if layer is not None else None
 
 
@@ -1748,7 +1757,7 @@ def select(groups: list[Group], with_contacts: bool = False) -> Selection | None
         if fam:
             poly = _best(_family_polygons(g), fam.polygon)
             table = (
-                _best([l for l in g.layers if l.is_table], fam.unit_table)
+                _best([lyr for lyr in g.layers if lyr.is_table], fam.unit_table)
                 if fam.unit_table is not None
                 else None
             )

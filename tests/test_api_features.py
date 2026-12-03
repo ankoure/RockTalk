@@ -248,7 +248,10 @@ def test_query_retries_without_covering_and_remembers(files):
 
     cache = CoveringCache()
     fs = [FeatureFile(old, "MapUnit"), FeatureFile(new, "MapUnit")]
-    build = lambda fs: build_report_counts_sql(fs, (-0.5, -0.5, 1.5, 1.5))
+
+    def build(fs):
+        return build_report_counts_sql(fs, (-0.5, -0.5, 1.5, 1.5))
+
     rows = query_feature_files(fs, build, query, cache)
     assert sorted(n for _, _, n in rows) == [1, 1, 1, 1, 2, 2]
     assert cache.get(old) is False and cache.get(new) is True
