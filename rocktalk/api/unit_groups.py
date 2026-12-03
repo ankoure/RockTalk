@@ -38,9 +38,10 @@ from .search import locate_unit_features
 
 
 # Each table counts only if it resolves to the schema map_unit resolves to:
-# the release's own, or the pipeline's when it's read directly. The last
-# column isn't about groups: it says whether that map_unit has migration
-# 031's no_description, which the search reads (search.build_units_sql).
+# the release's own, or the pipeline's when it's read directly. The last two
+# columns aren't about groups: whether that map_unit has migration 031's
+# no_description, which the search reads (search.build_units_sql), and
+# whether the data has the units' records (#236, migration 033).
 GROUP_TABLES_SQL = """
 SELECT coalesce(g.relnamespace = mu.relnamespace AND m.relnamespace = mu.relnamespace, FALSE)
            AS groups,
@@ -50,11 +51,15 @@ SELECT coalesce(g.relnamespace = mu.relnamespace AND m.relnamespace = mu.relname
            AS numbers_differ,
        EXISTS (SELECT 1 FROM pg_attribute a
                 WHERE a.attrelid = mu.oid AND a.attname = 'no_description' AND NOT a.attisdropped)
-           AS no_description
+           AS no_description,
+       coalesce(x.relnamespace = mu.relnamespace AND r.relnamespace = mu.relnamespace, FALSE)
+           AS records
   FROM pg_class mu
   LEFT JOIN pg_class g ON g.oid = to_regclass('unit_group')
   LEFT JOIN pg_class m ON m.oid = to_regclass('unit_group_member')
   LEFT JOIN pg_class c ON c.oid = to_regclass('map_unit_canonical')
+  LEFT JOIN pg_class x ON x.oid = to_regclass('map_unit_extraction')
+  LEFT JOIN pg_class r ON r.oid = to_regclass('model_run')
  WHERE mu.oid = to_regclass('map_unit')
 """
 
@@ -116,6 +121,7 @@ class GroupTables:
     canonical: bool = False   # map_unit_canonical (#221)
     numbers_differ: bool = False   # ... with its numbers_differ column
     no_description: bool = False   # map_unit.no_description (migration 031, #201)
+    records: bool = False          # map_unit_extraction and model_run (migration 033, #236)
 
 
 NO_GROUPS = GroupTables()
@@ -128,7 +134,7 @@ def group_tables(conn) -> GroupTables:
     canonical = bool(row[0]) and bool(row[1])
     return GroupTables(groups=bool(row[0]), canonical=canonical,
                        numbers_differ=canonical and bool(row[2]),
-                       no_description=bool(row[3]))
+                       no_description=bool(row[3]), records=bool(row[4]))
 
 
 class GroupTablesCache:
