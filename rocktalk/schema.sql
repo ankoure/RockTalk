@@ -675,8 +675,9 @@ CREATE UNIQUE INDEX idx_data_release_current ON data_release(is_current) WHERE i
 -- metadata_terms / publisher_terms / dataset_terms Tables
 -- Each source's use constraints and attribution terms (#182, migration 025):
 -- what each metadata file says, what each publisher's website says
--- (rocktalk/publisher_terms.csv), and one class per ingested dataset, the
--- stricter of the two. Filled by source_terms.py.
+-- (rocktalk/publisher_terms.csv), and one class per dataset RockTalk serves
+-- (ingested, or with map units), the stricter of the two. Filled by
+-- source_terms.py.
 -- ==========================
 CREATE TABLE metadata_terms (
     filereference_id UUID NOT NULL REFERENCES FileReference(id) ON DELETE CASCADE,
@@ -707,6 +708,11 @@ CREATE TABLE publisher_terms (
         CHECK (decision IN ('none', 'pending', 'ask_permission', 'permitted',
                             'exclude_paid', 'drop')),
     decision_note TEXT,
+    -- Its text in a public release of the training dataset (#233, migration
+    -- 032): 'permitted' (it agreed, or its terms allow it), 'refused', or
+    -- NULL (not asked, no answer). decision_note says which.
+    dataset_use VARCHAR(16)
+        CHECK (dataset_use IN ('permitted', 'refused')),
     loaded_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
 

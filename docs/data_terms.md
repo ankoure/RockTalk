@@ -1,10 +1,12 @@
-# Source use terms (#182)
+# Source use terms (#182, #233)
 
 RockTalk serves other publishers' polygons and unit descriptions, so it has
 to know which sources allow that. USGS data is public domain. State surveys'
 terms vary: many ask for credit, and some reserve their copyright or forbid
 commercial reuse. This page says how each dataset's terms are recorded, what
-they came to on 2026-11-22, and what still needs deciding.
+they came to on 2026-11-22, and what still needs deciding. The last
+section covers the hand-labelled training dataset and models built from the
+descriptions (#232, #233).
 
 RockTalk is free behind a login and funded by sponsors who cover its running
 costs; nothing is sold (#181). That avoids the clauses aimed at commercial
@@ -13,7 +15,9 @@ needs its publisher's permission, free or not.
 
 ## Classes
 
-Every ingested dataset gets one class in `dataset_terms.terms_class`:
+Every dataset RockTalk serves gets one class in `dataset_terms.terms_class`:
+the ingested ones, and the skipped or failed ones that still hold map units
+(read from a PDF's DMU, for example).
 
 | Class | Meaning |
 |---|---|
@@ -109,6 +113,23 @@ All 1,518 ingested datasets have a class. Polygons are `dataset.feature_count`.
 
 `source_terms.py report` prints the same table per publisher.
 
+**Update, 2026-12-03 (#233).** `extract` and `classify` covered only
+`status = 'ingested'`, so 241 skipped or failed datasets that hold map
+units had no class. Most are PDF-only maps whose units came from the DMU
+readers. That left 4,015 described units unclassified. Both now cover
+every dataset with map units: 1,759 datasets, of which 233 are
+`public_domain`, 296 `attribution`, 457 `restricted` and 773 `unknown`.
+The per-publisher dataset counts below are from 2026-11-22; `report` gives
+current ones (California GS, for example, now has 29 restricted datasets,
+21 of them PDF-only).
+
+Nine publishers of those PDF-only datasets have no row in
+`publisher_terms.csv`, so their 51 datasets (906 described units) are
+`unknown`: Nevada BMG (16 datasets), North Dakota GS (14), Arkansas GS (11),
+Iowa GS (4), Alabama GS (2), and one each for Michigan GLMD, Massachusetts,
+Ohio and South Carolina GS. Researching their websites, as #182 did for the
+others, would settle them.
+
 **Where the classes came from.** 1,174 datasets have at least one metadata
 file; `extract` read 3,679 files out of 1,730 downloads. 2,146 files state
 some terms text (FGDC 1,780, ArcGIS 364, ISO 19115 2), but most of it is
@@ -202,5 +223,132 @@ uv run python rocktalk/source_terms.py show some_metadata.xml   # test the parse
 
 `extract` skips downloads it has already read (rows with no `read_error`);
 `--refresh` re-reads them. `classify` rewrites `dataset_terms` for every
-ingested dataset and is cheap, so run it after every `extract` or CSV
-change.
+served dataset (ingested, or holding map units) and is cheap, so run it
+after every `extract` or CSV change, and after new datasets are ingested.
+`report`'s acceptance lines count served datasets and described units
+without a class; both should be 0.
+
+## Datasets and models (#233)
+
+Decided 2026-12-03, for the hand-labelled training dataset (#232). The
+labels are RockTalk's, but the text belongs to its publishers, under the
+terms above. A dataset that holds the text redistributes it. A model
+trained on it derives from it, and published weights can reproduce
+passages the model memorised. `rocktalk/nlp/terms.py` holds the rule, so the
+corpus (#234), the Label Studio tasks (`ls_tasks.py`, #244) and the packaged
+dataset (#243) all filter the same way.
+
+### What each release carries
+
+| Release | Where | Text |
+|---|---|---|
+| `private` (the default) | S3 (`nlp/`), a private Hugging Face repo, the self-hosted Label Studio | Every class: the same text RockTalk already stores and shows behind its login |
+| `public` | A public Hugging Face repo, optionally with a Zenodo DOI | `public_domain` and `attribution` datasets, unless their publisher refused; and any dataset whose publisher agreed (`dataset_use = 'permitted'`) |
+
+- A unit with no `dataset_terms` row is never public: the rule fails
+  closed.
+- A text that several units share is public if any of its copies is, and
+  is credited to those copies' sources. `ls_tasks.py` marks each task
+  `public` and shows a public copy first; `--release public` keeps only
+  public copies.
+- Every public row carries its source's citation (title, authors,
+  publisher, URL), its `terms_class` and its licence. Attribution rows need
+  the credit; the others get it anyway, since RockTalk cites every map.
+- `restricted` and `unknown` text stays private until its publisher agrees
+  to dataset use. If a public release is the aim, label those texts last
+  (#245).
+
+Described units on 2026-12-03 (`source_terms.py report`). Texts are
+distinct prose descriptions, grouped as `ls_tasks.py` groups them:
+lowercased, with whitespace collapsed and the OGDC-8 attribute templates
+left out.
+
+| Class | Described units | Distinct texts | Public texts |
+|---|---:|---:|---:|
+| `public_domain` | 12,005 | 6,918 | 6,918 |
+| `attribution` | 10,078 | 8,982 | 8,982 |
+| `restricted` | 9,144 | 6,746 | 355 (Vermont) |
+| `unknown` | 24,886 | 20,416 | 0 |
+
+A public release can carry 16,155 distinct texts (19,444 units). The
+column sums to more because a few texts occur in two classes.
+
+### Recording a publisher's answer
+
+`publisher_terms.dataset_use` (migration 032; the CSV's `dataset_use`
+column):
+
+| Value | Meaning |
+|---|---|
+| empty | Not asked, or no answer yet |
+| `permitted` | The publisher agreed, or its published terms allow it |
+| `refused` | The publisher said no. Its text stays private, even if its class is `public_domain` or `attribution` |
+
+`decision_note` says why. `decision` stays about RockTalk's map and
+exports, so a publisher can allow one and not the other. Both letter drafts
+in `docs/permission_requests.md` ask about the dataset too. After editing
+the CSV, run `source_terms.py load-publishers`. Nothing else needs
+re-running: the rule reads `publisher_terms` whenever a corpus or dataset
+is built.
+
+Vermont is `permitted`. Its open geodata policy allows free, value-added
+reproduction, the same grounds as its `decision` for the map. Rows from
+records licensed CC BY-SA 4.0 keep that licence, labels included.
+
+### The labels' licence
+
+The annotations are licensed CC BY 4.0 (`nlp.terms.LABEL_LICENSE`). That
+covers the spans, the per-span choices, the relations and the records
+derived from them. The text in each row keeps its source's terms, recorded
+per row (`terms_class`, `license`, `attribution`; #243).
+
+- CC BY asks for a credit, which attribution rows need anyway, and it
+  credits everyone who labelled.
+- Material under CC BY can go into CC BY-SA work, so Vermont's BY-SA rows
+  can carry their labels under BY-SA.
+
+### Models (#239)
+
+- Weights may be published only for a model trained on public rows alone.
+  Its card lists every source in its training data, with licence and
+  citation (from #243's per-row fields).
+- Models trained on the private dataset stay private, in
+  `s3://$BUCKET/nlp/models/`. They run only inside RockTalk:
+  pre-annotations in Label Studio (#245), and records for units not
+  labelled yet (#236).
+- Scores from either kind can be published, in the dataset card and
+  `docs/nlp/results.md`. A score reproduces no text.
+
+### Model output served in RockTalk (#236)
+
+This follows the split the rules-derived fields use today
+(`tile_schema.py`):
+
+- **Values** a model reads from a description are facts about the unit:
+  ages in Ma, thickness in metres, a GeoMaterial term, a deposition
+  environment. They are served for every class, like the harmonised values.
+- **Quoted spans**, the words a value was read from, follow the description
+  they come from. They appear wherever the description appears. They stay
+  out of the tiles and exports wherever `api.catalog.exportable_ids`
+  withholds the description.
+
+### If an LLM ever writes pre-annotations
+
+#245 doesn't use one by default. If Claude's suggestions are used,
+Anthropic's terms apply (read 2026-11-24):
+
+- The **Consumer Terms** (effective 2025-10-08) cover Pro and Max, and
+  `claude -p` run under them. They forbid using the services "To develop
+  any products or services that compete with our Services, including to
+  develop or train any artificial intelligence or machine learning
+  algorithms or models".
+- The **Commercial Terms** (effective 2025-06-17, the API) forbid building
+  "a competing product or service, including to train competing AI
+  models".
+
+So use the API, not a subscription. Ask Anthropic for confirmation before
+publishing a dataset that Claude's suggestions shaped. #243 records which
+pre-annotator each value's suggestion came from (`from_suggestion`), so
+those rows can be left out of a public release if needed.
+
+This isn't legal advice.
