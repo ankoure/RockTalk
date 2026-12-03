@@ -41,7 +41,7 @@ if __package__ in (
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import connect
-from rocktalk.pipelines import _upsert_link, _upsert_page
+from rocktalk.pipelines import upsert_link, upsert_page
 from rocktalk.resolvers.nebraska_csd import (
     build_index,
     fetch_catalog,
@@ -59,7 +59,6 @@ PUBLISHERS = (
     "University of Nebraska Conservation and Survey Division",
     "Nebraska Geological Survey",
 )
-SEED_URL = "https://ngmdb.usgs.gov/Prodesc/proddesc_{ngmdb_id}.htm"
 ANCHOR_TEXT = "CSD STATEMAP quad folder (catalog match)"
 
 
@@ -121,10 +120,8 @@ def main():
             counts["linked"] += 1
             if args.dry_run:
                 continue
-            dest_id = _upsert_page(
-                conn, url=target, title=None, crawl_run_id=None, is_seed=False
-            )
-            _upsert_link(
+            dest_id = upsert_page(conn, url=target)
+            upsert_link(
                 conn,
                 source_page_id=seed_id,
                 destination_page_id=dest_id,
