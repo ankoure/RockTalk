@@ -54,13 +54,10 @@ Usage::
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import logging
 import re
-import shutil
 import statistics
-import subprocess
 import sys
 import tempfile
 from dataclasses import asdict, dataclass, field
@@ -90,6 +87,13 @@ from descriptions.extract_pdf_dmu import (
     upsert_map_unit,
     write_review_queue,
     zip_pdfs,
+)
+from descriptions.ocr import (
+    REGION_TIMEOUT,
+    OcrWord,
+    require_tesseract,
+    tesseract,
+    tsv_words,
 )
 
 log = logging.getLogger("vgs_legend")
@@ -381,31 +385,23 @@ def box_columns(boxes: list[Box]) -> list[list[Box]]:
 # --------------------------------------------------------------------------
 
 
-def _tesseract() -> str:
-    exe = shutil.which("tesseract")
-    if exe is None:
-        raise RuntimeError("tesseract is not installed (apt install tesseract-ocr)")
-    return exe
-
-
 def _ocr_image(gray: np.ndarray, psm: int, extra: list[str] | None = None) -> str:
     """Tesseract TSV for a grey image."""
-    with tempfile.TemporaryDirectory(prefix="vgs_ocr_") as tmp:
-        png = Path(tmp) / "img.png"
-        pymupdf.Pixmap(
-            pymupdf.csGRAY,
-            gray.shape[1],
-            gray.shape[0],
-            np.ascontiguousarray(gray).tobytes(),
-            False,
-        ).save(png)
-        res = subprocess.run(
-            [_tesseract(), str(png), "-", "--psm", str(psm), *(extra or []), "tsv"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-    return res.stdout
+    png = pymupdf.Pixmap(
+        pymupdf.csGRAY,
+        gray.shape[1],
+        gray.shape[0],
+        np.ascontiguousarray(gray).tobytes(),
+        False,
+    ).tobytes("png")
+    return tesseract(
+        png,
+        psm=psm,
+        config=extra or (),
+        tsv=True,
+        timeout=REGION_TIMEOUT,
+        required=True,
+    )
 
 
 _LABEL_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-/"
@@ -441,13 +437,7 @@ def read_labels(page: pymupdf.Page, box: Box) -> list[str]:
         pad = np.full((ink.shape[0] + 40, ink.shape[1] + 40), 255, np.uint8)
         pad[20:-20, 20:-20] = np.where(ink, 0, 255)
         tsv = _ocr_image(pad, 7, ["-c", f"tessedit_char_whitelist={_LABEL_CHARS}"])
-        text = "".join(
-            w["text"]
-            for w in csv.DictReader(
-                tsv.splitlines(), delimiter="\t", quoting=csv.QUOTE_NONE
-            )
-            if w.get("level") == "5" and (w.get("text") or "").strip()
-        )
+        text = "".join(w.text for w in tsv_words(tsv, min_conf=None))
         if text and text not in out:
             out.append(text)
     return out
@@ -491,44 +481,34 @@ def ocr_lines(
     rgb = render(page, rect, dpi)
     gray = rgb.mean(2).astype(np.uint8)
     tsv = _ocr_image(gray, 4)
-    scale = 72 / dpi
-    groups: dict[tuple, list[dict]] = {}
-    for w in csv.DictReader(tsv.splitlines(), delimiter="\t", quoting=csv.QUOTE_NONE):
-        if w.get("level") != "5" or not (w.get("text") or "").strip():
-            continue
-        if float(w.get("conf") or -1) < 10:
-            continue
-        x0 = rect.x0 + int(w["left"]) * scale
-        y0 = rect.y0 + int(w["top"]) * scale
-        x1 = x0 + int(w["width"]) * scale
-        y1 = y0 + int(w["height"]) * scale
-        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    groups: dict[tuple, list[OcrWord]] = {}
+    for w in tsv_words(tsv, origin=(rect.x0, rect.y0), scale=dpi / 72):
+        cx, cy = (w.bbox[0] + w.bbox[2]) / 2, (w.bbox[1] + w.bbox[3]) / 2
         if any(b.x0 <= cx <= b.x1 and b.y0 <= cy <= b.y1 for b in skip):
             continue
-        w["bbox"] = (x0, y0, x1, y1)
-        groups.setdefault((w["block_num"], w["par_num"], w["line_num"]), []).append(w)
+        groups.setdefault(w.line, []).append(w)
     out = []
     for words in groups.values():
-        words.sort(key=lambda w: w["bbox"][0])
+        words.sort(key=lambda w: w.bbox[0])
         # A line Tesseract ran across a wide gap (box column to text) is
         # split there: the gap is wider than three median word gaps.
         pieces = [[words[0]]]
         for w in words[1:]:
             prev = pieces[-1][-1]
-            gap = w["bbox"][0] - prev["bbox"][2]
-            hgt = prev["bbox"][3] - prev["bbox"][1]
+            gap = w.bbox[0] - prev.bbox[2]
+            hgt = prev.bbox[3] - prev.bbox[1]
             if gap > 2.5 * hgt:
                 pieces.append([w])
             else:
                 pieces[-1].append(w)
         for p in pieces:
             bb = (
-                min(w["bbox"][0] for w in p),
-                min(w["bbox"][1] for w in p),
-                max(w["bbox"][2] for w in p),
-                max(w["bbox"][3] for w in p),
+                min(w.bbox[0] for w in p),
+                min(w.bbox[1] for w in p),
+                max(w.bbox[2] for w in p),
+                max(w.bbox[3] for w in p),
             )
-            out.append(Line(" ".join(w["text"] for w in p), bb))
+            out.append(Line(" ".join(w.text for w in p), bb))
     return sorted(out, key=lambda ln: (ln.y0, ln.x0))
 
 
@@ -1432,7 +1412,7 @@ def run(
     run_log: Path | None,
 ) -> list[dict]:
     engine, s3, bucket = connect.engine_s3_bucket()
-    _tesseract()
+    require_tesseract()
     with engine.connect() as conn:
         ids = vgs_datasets(conn, dataset_ids)
     log.info("%d Vermont GS datasets", len(ids))

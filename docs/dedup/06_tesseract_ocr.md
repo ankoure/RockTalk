@@ -121,11 +121,23 @@ for w in tsv_words(tsv, origin=(rect.x0, rect.y0), scale=dpi / 72):
 
 ## Steps
 
-- [ ] Add `descriptions/ocr.py` with `tesseract` and `tsv_words`, and `tests/test_ocr.py`. Test `tsv_words` on a hand-written TSV string; it doesn't need tesseract. Test `tesseract` behind the same `skipif` as `tests/test_vgs_legend.py:19`.
-- [ ] dmu: `_tesseract` → `ocr.tesseract`.
-- [ ] csd: the `subprocess.run` in `_ocr_label` → `ocr.tesseract`.
-- [ ] kgs: `ocr_lines` runs `ocr.tesseract`, and `parse_tsv` builds on `ocr.tsv_words`. Keep `parse_tsv`'s name, since the tests use it.
-- [ ] vgs: `_tesseract` and `_ocr_image` → `ocr.tesseract`; the `ocr_lines` loop → `ocr.tsv_words`.
+- [x] `descriptions/ocr.py`: `tesseract`, `tsv_words` and `OcrWord`, plus `require_tesseract` and `REGION_TIMEOUT`. `tests/test_ocr.py` covers `tsv_words` on a hand-written TSV, the command and failure policy with a fake `subprocess.run`, and one real read behind the `skipif`.
+- [x] dmu: `_tesseract` stays as a three-line wrapper (whitelist → `config`, whitespace stripped) over `ocr.tesseract`, so its four call sites are unchanged.
+- [x] csd: `_ocr_label` passes each filtered crop to `ocr.tesseract(png, psm=7)` as PNG bytes; the temp directory is gone.
+- [x] kgs: `ocr_lines` calls `ocr.tesseract(..., tsv=True, required=True)`, and `parse_tsv` (same name and signature) groups `ocr.tsv_words`.
+- [x] vgs: `_tesseract` is gone and `_ocr_image` calls `ocr.tesseract`; `ocr_lines` and `read_labels` read `ocr.tsv_words`. The preflight in `run` calls `ocr.require_tesseract()`.
+
+### What changed from the design
+
+- **kgs and vgs get 300 s, not 60 s** (`ocr.REGION_TIMEOUT`). They OCR whole legend regions, not labels. Timed on two large cached sheets (MBMG 480, OGQ-87) at the sizes they read, the slowest was 11 s for a 63 Mpx panel at 300 dpi (vgs's code-led panel); a KGS-sized strip at 600 dpi took 1.6–3.5 s, on a 32-core machine. Text-dense legends and smaller batch machines are slower, so 60 s was too close. 300 s still ends a hung run. dmu and csd keep 60 s for single labels.
+- **`require_tesseract()`** is public: vgs's `run` calls it before the first dataset, so a missing binary stops the run at once.
+- **A third TSV reader.** `vgs_legend.read_labels` filtered TSV itself too (not in the table above), with no confidence floor. It calls `tsv_words(tsv, min_conf=None)`, so its readings don't change.
+- **Every call reads the PNG from stdin**, as dmu already did; tesseract 5.3.4 accepts it, so there's no temp-file fallback. Output is decoded as UTF-8 with replacement, as dmu did; kgs, vgs and csd used the locale's decoding.
+- **Small behaviour changes:**
+  - csd: a failed or timed-out run used to give up on the label; now, like an empty read, it moves on to the next filter setting. A missing binary is now caught by `shutil.which` rather than an `OSError`; the result is the same `None`.
+  - kgs: a missing binary raises the same `RuntimeError`, but after the region is rendered rather than before.
+  - dmu: the log line is "tesseract failed: …", no longer "… on a box label".
+- **Scale direction.** `tsv_words` divides by pixels per point. kgs did the same; vgs multiplied by `72 / dpi`.
 
 ## Tests
 
@@ -135,7 +147,14 @@ for w in tsv_words(tsv, origin=(rect.x0, rect.y0), scale=dpi / 72):
 
 Run the suite with tesseract installed. With it missing, the OCR tests skip, and the refactor wouldn't be checked.
 
+Done with tesseract 5.3.4 installed: the vgs and dmu OCR tests ran rather than skipped. The 12 dmu tests that need `DMU_TEST_PDF_DIR` (Michigan and Nevada sheets) did not run; those sheets aren't in the local S3 cache.
+
+Compared with the previous code (HEAD) on the same input, on three cached sheets (MBMG 480, OGQ-40, OGQ-87):
+
+- kgs `ocr_lines` and vgs `ocr_lines`, on two regions per sheet at 300 dpi: kgs's lines are identical; vgs's have the same text and boxes equal to 1e-9 points (the scale direction).
+- csd `_ocr_label` and dmu `_tesseract` (both its reads), on 12 word-sized crops per sheet: the same result on all 36.
+
 ## Done when
 
-- `grep -rn 'tesseract' rocktalk/descriptions --include=*.py | grep -v ocr.py` finds no `subprocess` calls or `shutil.which("tesseract")`.
-- `grep -rn 'DictReader(.*delimiter="\\\\t"' rocktalk/descriptions` finds only `ocr.py`.
+- `grep -rn 'tesseract' rocktalk/descriptions --include=*.py | grep -v ocr.py` finds no `subprocess` calls or `shutil.which("tesseract")`. ✓
+- `grep -rn 'DictReader(.*delimiter="\\t"' rocktalk/descriptions` finds only `ocr.py`. ✓
