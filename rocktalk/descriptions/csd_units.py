@@ -88,6 +88,7 @@ from descriptions.extract_pdf_dmu import (  # noqa: E402
     upsert_map_unit,
     write_review_queue,
 )
+from descriptions.ocr import tesseract  # noqa: E402
 from units.unit_codes import normalize_unit_code, parse_unit_code  # noqa: E402
 
 log = logging.getLogger("csd_units")
@@ -429,8 +430,6 @@ def _ocr_label(page, rect) -> str | None:
     blanked, and Tesseract reads the crop as a single line; a few filter
     sizes and thresholds are tried until one reads as a code.
     """
-    import subprocess
-
     import numpy as np
     import pymupdf
     from numpy.lib.stride_tricks import sliding_window_view
@@ -441,32 +440,21 @@ def _ocr_label(page, rect) -> str | None:
     a = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.stride)[
         :, : pix.width
     ]
-    with tempfile.TemporaryDirectory(prefix="csd_label_") as tmp:
-        png = Path(tmp) / "label.png"
-        for k, threshold in ((3, 110), (3, 90), (5, 110), (7, 110)):
-            m = np.median(
-                sliding_window_view(np.pad(a, k // 2, mode="edge"), (k, k)), axis=(2, 3)
-            )
-            b = np.where(m < threshold, 0, 255).astype(np.uint8)
-            b[:, (b == 0).mean(axis=0) > 0.6] = 255
-            b[(b == 0).mean(axis=1) > 0.6, :] = 255
-            if not (b == 0).any():
-                continue
-            pymupdf.Pixmap(
-                pymupdf.csGRAY, b.shape[1], b.shape[0], b.tobytes(), False
-            ).save(png)
-            try:
-                out = subprocess.run(
-                    ["tesseract", str(png), "stdout", "--psm", "7"],
-                    capture_output=True,
-                    text=True,
-                    timeout=60,
-                ).stdout
-            except (OSError, subprocess.SubprocessError):
-                return None
-            code = _label_text(out)
-            if code:
-                return code
+    for k, threshold in ((3, 110), (3, 90), (5, 110), (7, 110)):
+        m = np.median(
+            sliding_window_view(np.pad(a, k // 2, mode="edge"), (k, k)), axis=(2, 3)
+        )
+        b = np.where(m < threshold, 0, 255).astype(np.uint8)
+        b[:, (b == 0).mean(axis=0) > 0.6] = 255
+        b[(b == 0).mean(axis=1) > 0.6, :] = 255
+        if not (b == 0).any():
+            continue
+        png = pymupdf.Pixmap(
+            pymupdf.csGRAY, b.shape[1], b.shape[0], b.tobytes(), False
+        ).tobytes("png")
+        code = _label_text(tesseract(png, psm=7))
+        if code:
+            return code
     return None
 
 

@@ -137,6 +137,7 @@ if __package__ in (
 
 import connect
 import s3_cache
+from descriptions.ocr import tesseract
 from units.unit_codes import (
     AGES_FONT_MAP,
     AGES_FONT_RE,
@@ -3711,19 +3712,10 @@ def _render_paths(paths: list[dict], scale: float, pad: float = 4.0) -> bytes:
 
 
 def _tesseract(png: bytes, psm: int, whitelist: str | None = None) -> str:
-    """One line of text from a PNG; '' when Tesseract isn't installed."""
-    exe = shutil.which("tesseract")
-    if exe is None:
-        return ""
-    cmd = [exe, "stdin", "stdout", "--psm", str(psm)]
-    if whitelist:
-        cmd += ["-c", f"tessedit_char_whitelist={whitelist}"]
-    try:
-        res = subprocess.run(cmd, input=png, capture_output=True, timeout=60)
-    except (OSError, subprocess.SubprocessError) as e:
-        log.warning("tesseract failed on a box label: %s", e)
-        return ""
-    return re.sub(r"\s+", "", res.stdout.decode("utf-8", "replace"))
+    """One line of text from a PNG, without whitespace; '' when Tesseract
+    isn't installed or fails."""
+    config = ["-c", f"tessedit_char_whitelist={whitelist}"] if whitelist else []
+    return re.sub(r"\s+", "", tesseract(png, psm=psm, config=config))
 
 
 def _read_glyph_label(paths: list[dict]) -> tuple[str, ...]:
