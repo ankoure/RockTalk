@@ -176,26 +176,36 @@ def test_gdb_folder_that_also_holds_shapefiles(tmp_path):
     import pyogrio
     from shapely.geometry import LineString, box
 
-    import detect_schema as ds
-    import ingest_features as ing
+    from ingest import detect_schema as ds
+    from ingest import ingest_features as ing
 
     root = tmp_path / "GQ250K-4_2023"
     root.mkdir()
     gdb = root / "RapidCity_250k.gdb"
-    geology = gpd.GeoDataFrame({"Formation_Symbol": ["Qal", "Kp"]},
-                               geometry=[box(-103, 44, -102.9, 44.1), box(-102.9, 44, -102.8, 44.1)],
-                               crs=4269)
-    pyogrio.write_dataframe(geology, gdb, layer="RapidCity_Geology", driver="OpenFileGDB")
-    roads = gpd.GeoDataFrame({"NAME": ["a"]}, geometry=[LineString([(-103, 44), (-102.9, 44.1)])],
-                             crs=4269)
+    geology = gpd.GeoDataFrame(
+        {"Formation_Symbol": ["Qal", "Kp"]},
+        geometry=[box(-103, 44, -102.9, 44.1), box(-102.9, 44, -102.8, 44.1)],
+        crs=4269,
+    )
+    pyogrio.write_dataframe(
+        geology, gdb, layer="RapidCity_Geology", driver="OpenFileGDB"
+    )
+    roads = gpd.GeoDataFrame(
+        {"NAME": ["a"]}, geometry=[LineString([(-103, 44), (-102.9, 44.1)])], crs=4269
+    )
     pyogrio.write_dataframe(roads, gdb / "Local_Roads.shp")
     work = tmp_path / "work"
     work.mkdir()
 
     sel = ds.select(ds.inventory(root, work))
-    assert (sel.family.name, sel.polygon.name, sel.polygon.feature_count) == \
-        ("sdgs", "RapidCity_Geology", 2)
-    assert work in sel.polygon.path.parents          # linked outside the archive
+    assert (sel.family.name, sel.polygon.name, sel.polygon.feature_count) == (
+        "sdgs",
+        "RapidCity_Geology",
+        2,
+    )
+    assert work in sel.polygon.path.parents  # linked outside the archive
     gdf, _ = ing.read_layer(sel.polygon, root)
     assert sorted(gdf["Formation_Symbol"]) == ["Kp", "Qal"]
-    assert sorted(p.name for p in root.rglob("*") if p.parent == root) == ["RapidCity_250k.gdb"]
+    assert sorted(p.name for p in root.rglob("*") if p.parent == root) == [
+        "RapidCity_250k.gdb"
+    ]

@@ -9,7 +9,12 @@ it isn't used here.
 import re
 from urllib.parse import unquote, urlparse
 
-from rocktalk.resolvers.handle import IdentifierError, hop, follow_redirects, lookup_handle
+from rocktalk.resolvers.handle import (
+    IdentifierError,
+    hop,
+    follow_redirects,
+    lookup_handle,
+)
 
 
 _DOI_HOSTS = {"doi.org", "dx.doi.org", "www.doi.org"}

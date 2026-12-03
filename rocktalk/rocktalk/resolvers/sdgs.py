@@ -55,31 +55,31 @@ _HREF_RE = re.compile(r'href="([^"]+)"', re.IGNORECASE)
 # Deadwood South (107417) and Spearfish (107419) records link the same zip
 # URL as their replacements, so they map to the current ID.
 _OTHER_ZIP_IDS = {
-    "rapid_city_west": "GQ24K-01",     # 61593
-    "rockerville": "GQ24K-03",         # 61595
-    "custer": "GQ24K-04",              # 61596
-    "blackhawk": "GQ24K-05",           # 96362
-    "maurice": "GQ24K-07",             # 96363
-    "pactola_dam": "GQ24K-08",         # 96364
-    "jewel_cave": "GQ24K-09",          # 96365
-    "piedmont": "GQ24K-10",            # 96366, 114407
-    "deadwood_south": "GQ24K-13",      # 107417, 114409
-    "hermosa": "GQ24K-17",             # 107416
-    "spearfish": "GQ24K-21",           # 107419, 114408
-    "tilford": "GQ24K-22",             # 107420
-    "rapid_city_east": "GQ24K-28",     # 114395
-    "signal_hill": "GQ24K-29",         # 114396
-    "pringle": "GQ24K-30",             # 114398
-    "nemo": "GQ24K-31",                # 114399
-    "fourmile": "GQ24K-32",            # 114402
-    "deerfield": "GQ24K-33",           # 114404
-    "nahant": "GQ24K-34",              # 114403
-    "minnesota_ridge": "GQ24K-35",     # 114401
-    "deadman_mountain": "GQ24K-36",    # 114405
-    "martin_250k": "GQ250K-2",         # 114400
-    "mcintosh_250k": "GQ250K-3",       # 114406
+    "rapid_city_west": "GQ24K-01",  # 61593
+    "rockerville": "GQ24K-03",  # 61595
+    "custer": "GQ24K-04",  # 61596
+    "blackhawk": "GQ24K-05",  # 96362
+    "maurice": "GQ24K-07",  # 96363
+    "pactola_dam": "GQ24K-08",  # 96364
+    "jewel_cave": "GQ24K-09",  # 96365
+    "piedmont": "GQ24K-10",  # 96366, 114407
+    "deadwood_south": "GQ24K-13",  # 107417, 114409
+    "hermosa": "GQ24K-17",  # 107416
+    "spearfish": "GQ24K-21",  # 107419, 114408
+    "tilford": "GQ24K-22",  # 107420
+    "rapid_city_east": "GQ24K-28",  # 114395
+    "signal_hill": "GQ24K-29",  # 114396
+    "pringle": "GQ24K-30",  # 114398
+    "nemo": "GQ24K-31",  # 114399
+    "fourmile": "GQ24K-32",  # 114402
+    "deerfield": "GQ24K-33",  # 114404
+    "nahant": "GQ24K-34",  # 114403
+    "minnesota_ridge": "GQ24K-35",  # 114401
+    "deadman_mountain": "GQ24K-36",  # 114405
+    "martin_250k": "GQ250K-2",  # 114400
+    "mcintosh_250k": "GQ250K-3",  # 114406
     "mccook_aquifer_materials": "AM-37",  # 114397
-    "ur-92-gis": "UR-92",              # 107457
+    "ur-92-gis": "UR-92",  # 107457
 }
 
 
@@ -120,7 +120,9 @@ def pick(listing, pub_id, ext):
     """The listing URL for `pub_id` with extension `ext`, or None."""
     pattern = re.compile(rf"^{re.escape(pub_id)}(?:_[^.]*)?\.{ext}$", re.IGNORECASE)
     hits = [u for u in listing if pattern.match(_basename(u))]
-    current = [u for u in hits if not _basename(u).rsplit(".", 1)[0].lower().endswith("old")]
+    current = [
+        u for u in hits if not _basename(u).rsplit(".", 1)[0].lower().endswith("old")
+    ]
     hits = current or hits
     return sorted(hits, key=lambda u: _basename(u).lower())[-1] if hits else None
 
@@ -144,9 +146,13 @@ class SdgsResolver(Resolver):
     def resolve(self, url: str):
         pub_id, kind = publication_id(url)
         if kind is None:
-            raise SdgsFileUnavailable(f"{url}: not a pubs/pdf or pubs/other file on the dead SDGS host")
+            raise SdgsFileUnavailable(
+                f"{url}: not a pubs/pdf or pubs/other file on the dead SDGS host"
+            )
         if pub_id is None:
-            raise SdgsFileUnavailable(f"{url}: no known sddenr.net publication ID for {_basename(url)}")
+            raise SdgsFileUnavailable(
+                f"{url}: no known sddenr.net publication ID for {_basename(url)}"
+            )
 
         found = pick(self._listing(kind), pub_id, kind)
         if found is None:

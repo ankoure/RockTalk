@@ -164,7 +164,9 @@ def extract_downloads(html: str, base_url: str):
     out = _buttons(soup, base_url)
     if not out:
         title = _title(soup) or base_url
-        raise CgsPublicationUnavailable(f"no download button on CGS publication page: {title}")
+        raise CgsPublicationUnavailable(
+            f"no download button on CGS publication page: {title}"
+        )
     return out
 
 
@@ -186,7 +188,7 @@ def media_files(series: str, items: list) -> list:
             continue
         found.append((ext.lower() != "zip", item.get("date") or "", url, ext.lower()))
     found.sort(key=lambda t: t[1], reverse=True)  # newest upload first
-    found.sort(key=lambda t: t[0])                # stable: zips before PDFs
+    found.sort(key=lambda t: t[0])  # stable: zips before PDFs
     out = []
     for _, _, url, ext in found:
         if ext not in {e for _, e in out}:
@@ -229,8 +231,10 @@ def match_seed(seed, pub: Publication) -> CatalogMatch:
         return CatalogMatch(seed.seed_page_id, pub.key, method="place")
     if s_seed and s_page:
         record = f"{s_seed} ({p_seed})" if p_seed else s_seed
-        reason = (f"NGMDB link is to another publication: the record is {record}, "
-                  f"the page is {pub.title} ({pub.url})")
+        reason = (
+            f"NGMDB link is to another publication: the record is {record}, "
+            f"the page is {pub.title} ({pub.url})"
+        )
         return CatalogMatch(seed.seed_page_id, None, reason=reason[:500])
     return CatalogMatch(seed.seed_page_id, pub.key, method="link")
 
@@ -250,15 +254,20 @@ def fetch_publication(url: str) -> Publication:
     if not is_publication_page(final):
         # A CGS DOI that lands somewhere other than a publication
         # page; we don't know that page's layout.
-        raise CgsPublicationUnavailable(f"{url} redirected to non-publication page {final}")
+        raise CgsPublicationUnavailable(
+            f"{url} redirected to non-publication page {final}"
+        )
 
-    soup = BeautifulSoup(body.decode(r.encoding or "utf-8", errors="replace"), "html.parser")
+    soup = BeautifulSoup(
+        body.decode(r.encoding or "utf-8", errors="replace"), "html.parser"
+    )
     title = _title(soup)
     files = _buttons(soup, final)
     series = title_series(title)
     if not files and series:
-        m = session().get(MEDIA_API, params={"search": series, "per_page": 100},
-                          timeout=_TIMEOUT)
+        m = session().get(
+            MEDIA_API, params={"search": series, "per_page": 100}, timeout=_TIMEOUT
+        )
         try:
             files = media_files(series, m.json()) if m.ok else []
         except ValueError:  # not JSON
@@ -267,7 +276,8 @@ def fetch_publication(url: str) -> Publication:
         raise CgsPublicationUnavailable(
             f"no download button on CGS publication page"
             f"{' and no ' + series + ' file in its media library' if series else ''}: "
-            f"{title or final}")
+            f"{title or final}"
+        )
     return Publication(final, title, files)
 
 
@@ -285,4 +295,6 @@ class ColoradoPublicationResolver(CatalogResolver):
         if not any(m.catalog_key for m in matches):
             return CatalogResult(matches=matches, candidates=[])
         files = [(file_type, url) for url, file_type in pub.files]
-        return CatalogResult(matches=matches, candidates=candidates_for(pub.key, files, self.name))
+        return CatalogResult(
+            matches=matches, candidates=candidates_for(pub.key, files, self.name)
+        )

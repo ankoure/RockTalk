@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 import requests
 
-import resolve_links
+from links import resolve_links
 from rocktalk.resolvers.base import Unobtainable
 from rocktalk.resolvers.beg_store import (
     BegStoreCatalogResolver,
@@ -54,13 +54,22 @@ BEG = "https://store.beg.utexas.edu"
 
 @pytest.fixture(scope="module")
 def records():
-    return {r["ngmdb_id"]: r for r in json.loads((FIX / "long_tail_b/ngmdb_records.json").read_text())}
+    return {
+        r["ngmdb_id"]: r
+        for r in json.loads((FIX / "long_tail_b/ngmdb_records.json").read_text())
+    }
 
 
 def seeds_for(records, url):
     return [
-        SeedRecord(seed_page_id=str(r["ngmdb_id"]), title=r["title"], series=r["series"], year=r["year"])
-        for r in records.values() if url in r["links"]
+        SeedRecord(
+            seed_page_id=str(r["ngmdb_id"]),
+            title=r["title"],
+            series=r["series"],
+            year=r["year"],
+        )
+        for r in records.values()
+        if url in r["links"]
     ]
 
 
@@ -74,30 +83,40 @@ def http_error(code):
 # BEG store
 # --------------------------------------------------------------------------
 
+
 def _beg_fixture(name):
     html = (FIX / "beg_store" / name).read_text()
     return parse_product(html, f"{BEG}/publications/open-file-map/{name[:-5]}")
 
 
-@pytest.mark.parametrize("url, product, root", [
-    (f"{BEG}/publications/open-file-map/ofm0284", True, False),
-    (f"{BEG}/publications/open-file-map/OFM0297", True, False),
-    (f"{BEG}/product/3980", True, False),
-    (f"{BEG}/", False, True),
-    (BEG, False, True),
-    (f"{BEG}/publications/open-file-map", False, False),  # series listing
-    (f"{BEG}/files/BEG-OFM0272D.pdf", False, False),
-    ("https://www.beg.utexas.edu/publications/open-file-map/ofm0284", False, False),
-])
+@pytest.mark.parametrize(
+    "url, product, root",
+    [
+        (f"{BEG}/publications/open-file-map/ofm0284", True, False),
+        (f"{BEG}/publications/open-file-map/OFM0297", True, False),
+        (f"{BEG}/product/3980", True, False),
+        (f"{BEG}/", False, True),
+        (BEG, False, True),
+        (f"{BEG}/publications/open-file-map", False, False),  # series listing
+        (f"{BEG}/files/BEG-OFM0272D.pdf", False, False),
+        ("https://www.beg.utexas.edu/publications/open-file-map/ofm0284", False, False),
+    ],
+)
 def test_beg_url_kinds(url, product, root):
     assert is_product_url(url) is product
     assert is_store_root(url) is root
 
 
-@pytest.mark.parametrize("series, n", [
-    ("Open-File Map No. 266", 266), ("Open-File Map 284", 284), ("Open File Map no 7", 7),
-    ("Geologic Quadrangle Map 23", None), (None, None),
-])
+@pytest.mark.parametrize(
+    "series, n",
+    [
+        ("Open-File Map No. 266", 266),
+        ("Open-File Map 284", 284),
+        ("Open File Map no 7", 7),
+        ("Geologic Quadrangle Map 23", None),
+        (None, None),
+    ],
+)
 def test_ofm_number(series, n):
     assert ofm_number(series) == n
 
@@ -151,7 +170,8 @@ def test_beg_catalog_matches_root_linked_records_by_ofm(records):
     unmatched = [m for m in result.matches if m.catalog_key is None]
     assert len(unmatched) == 7
     assert by_seed["115875"].reason == (
-        f"OFM 280 has no BEG store page ({BEG}/publications/open-file-map/ofm0280 -> HTTP 404)")
+        f"OFM 280 has no BEG store page ({BEG}/publications/open-file-map/ofm0280 -> HTTP 404)"
+    )
 
 
 def test_beg_catalog_propagates_server_errors(records):
@@ -159,7 +179,9 @@ def test_beg_catalog_propagates_server_errors(records):
         raise http_error(503)
 
     with pytest.raises(requests.HTTPError):
-        BegStoreCatalogResolver(fetch=fetch).resolve_catalog(f"{BEG}/", seeds_for(records, f"{BEG}/"))
+        BegStoreCatalogResolver(fetch=fetch).resolve_catalog(
+            f"{BEG}/", seeds_for(records, f"{BEG}/")
+        )
 
 
 def test_beg_doi_is_followed_not_claimed():
@@ -170,6 +192,7 @@ def test_beg_doi_is_followed_not_claimed():
 # --------------------------------------------------------------------------
 # Wyoming SGS
 # --------------------------------------------------------------------------
+
 
 @pytest.fixture(scope="module")
 def sheet():
@@ -183,12 +206,21 @@ def wsgs(sheet, item=None):
     return WsgsResolver(fetch_sheet=lambda: sheet, fetch_item=item or no_fetch)
 
 
-@pytest.mark.parametrize("url, pub", [
-    ("https://www.wsgs.wyo.gov/pubs-maps/publication-search.aspx?PubID=MS-110", "MS-110"),
-    ("https://www.wsgs.wyo.gov/pubs-maps/publication-search.aspx?pubid=OFR-2024-1", "OFR-2024-1"),
-    ("https://www.wsgs.wyo.gov/pubs-maps/publication-search.aspx", None),
-    ("https://www.wsgs.wyo.gov/products/wsgs-2025-ms-110.pdf", None),
-])
+@pytest.mark.parametrize(
+    "url, pub",
+    [
+        (
+            "https://www.wsgs.wyo.gov/pubs-maps/publication-search.aspx?PubID=MS-110",
+            "MS-110",
+        ),
+        (
+            "https://www.wsgs.wyo.gov/pubs-maps/publication-search.aspx?pubid=OFR-2024-1",
+            "OFR-2024-1",
+        ),
+        ("https://www.wsgs.wyo.gov/pubs-maps/publication-search.aspx", None),
+        ("https://www.wsgs.wyo.gov/products/wsgs-2025-ms-110.pdf", None),
+    ],
+)
 def test_wsgs_pub_id(url, pub):
     assert pub_id_from_url(url) == pub
 
@@ -203,8 +235,11 @@ def test_wsgs_matches_both_link_kinds(sheet, records):
 
 
 def test_wsgs_pub_id_resolves_gis_and_pdf(sheet):
-    out = list(wsgs(sheet).resolve(
-        "https://www.wsgs.wyo.gov/pubs-maps/publication-search.aspx?PubID=MS-110"))
+    out = list(
+        wsgs(sheet).resolve(
+            "https://www.wsgs.wyo.gov/pubs-maps/publication-search.aspx?PubID=MS-110"
+        )
+    )
     pending = [(c.file_type, c.url) for c in out if c.status == "pending"]
     assert pending == [
         ("zip", "https://www.wsgs.wyo.gov/products/wsgs-2025-ms-110-gdb.zip"),
@@ -217,23 +252,36 @@ def test_wsgs_pub_id_resolves_gis_and_pdf(sheet):
 
 
 def test_wsgs_store_url_resolves_via_sheet(sheet):
-    url = ("https://sales.wsgs.wyo.gov/preliminary-surficial-geologic-map-of-the-west-half-of-the-"
-           "jackson-lake-30-x-60-quadrangle-teton-county-wyoming-2021/")
+    url = (
+        "https://sales.wsgs.wyo.gov/preliminary-surficial-geologic-map-of-the-west-half-of-the-"
+        "jackson-lake-30-x-60-quadrangle-teton-county-wyoming-2021/"
+    )
     out = list(wsgs(sheet).resolve(url))
-    assert "https://www.wsgs.wyo.gov/products/wsgs-2021-ofr-03-gdb.zip" in [c.url for c in out]
+    assert "https://www.wsgs.wyo.gov/products/wsgs-2021-ofr-03-gdb.zip" in [
+        c.url for c in out
+    ]
 
 
 def test_wsgs_unknown_store_url_falls_back_to_item_page(sheet):
     html = (FIX / "wsgs/sales_wsgs-2021-ofr-03.html").read_text()
     item = parse_sales_item(html)
-    assert item == {"sku": "wsgs-2021-ofr-03", "pub_id": "OFR-2021-3", "price": "$25.00"}
+    assert item == {
+        "sku": "wsgs-2021-ofr-03",
+        "pub_id": "OFR-2021-3",
+        "price": "$25.00",
+    }
     r = wsgs(sheet, item=lambda url: item)
     out = list(r.resolve("https://sales.wsgs.wyo.gov/renamed-slug/"))
-    assert "https://www.wsgs.wyo.gov/products/wsgs-2021-ofr-03.pdf" in [c.url for c in out]
+    assert "https://www.wsgs.wyo.gov/products/wsgs-2021-ofr-03.pdf" in [
+        c.url for c in out
+    ]
 
 
 def test_wsgs_store_item_missing_from_sheet_is_paywalled(sheet):
-    r = wsgs(sheet, item=lambda url: {"sku": "wsgs-1900-x", "pub_id": None, "price": "$25.00"})
+    r = wsgs(
+        sheet,
+        item=lambda url: {"sku": "wsgs-1900-x", "pub_id": None, "price": "$25.00"},
+    )
     with pytest.raises(Unobtainable) as e:
         list(r.resolve("https://sales.wsgs.wyo.gov/something-else/"))
     assert e.value.status == "paywalled" and "$25.00" in e.value.reason
@@ -241,8 +289,11 @@ def test_wsgs_store_item_missing_from_sheet_is_paywalled(sheet):
 
 def test_wsgs_unknown_pub_id(sheet):
     with pytest.raises(WsgsPubUnavailable):
-        list(wsgs(sheet).resolve(
-            "https://www.wsgs.wyo.gov/pubs-maps/publication-search.aspx?PubID=MS-9999"))
+        list(
+            wsgs(sheet).resolve(
+                "https://www.wsgs.wyo.gov/pubs-maps/publication-search.aspx?PubID=MS-9999"
+            )
+        )
 
 
 def test_wsgs_registered_before_generic():
@@ -261,12 +312,19 @@ AL_GSA = "https://www.gsa.state.al.us/gsa/geologic/mapping"
 
 @pytest.fixture(scope="module")
 def al_catalog():
-    return al_parse(json.loads((FIX / "gsa_alabama/geo_maps.json").read_text(encoding="utf-8-sig")))
+    return al_parse(
+        json.loads((FIX / "gsa_alabama/geo_maps.json").read_text(encoding="utf-8-sig"))
+    )
 
 
-@pytest.mark.parametrize("series, pub", [
-    ("Quadrangle Series 46", "QS46"), ("Quadrangle Map Series 70", "QS70"), ("Bulletin 3", None),
-])
+@pytest.mark.parametrize(
+    "series, pub",
+    [
+        ("Quadrangle Series 46", "QS46"),
+        ("Quadrangle Map Series 70", "QS70"),
+        ("Bulletin 3", None),
+    ],
+)
 def test_al_pub_id(series, pub):
     assert pub_id_from_series(series) == pub
 
@@ -274,8 +332,18 @@ def test_al_pub_id(series, pub):
 def test_al_catalog_skips_placeholders(al_catalog):
     assert len(al_catalog) == 90
     qs46 = al_catalog["QS46"]
-    assert [r for r, _ in qs46.files] == ["geodb", "shapefiles", "map", "explanation", "metadata", "readme"]
-    assert qs46.files[2][1] == "https://www.gsa.state.al.us/img/Geological/Quads/QS46/QS46_Plate%201.pdf"
+    assert [r for r, _ in qs46.files] == [
+        "geodb",
+        "shapefiles",
+        "map",
+        "explanation",
+        "metadata",
+        "readme",
+    ]
+    assert (
+        qs46.files[2][1]
+        == "https://www.gsa.state.al.us/img/Geological/Quads/QS46/QS46_Plate%201.pdf"
+    )
     # GIS "under construction": only the plate PDF.
     assert [r for r, _ in al_catalog["QS66"].files] == ["map"]
     # explanation == map: emitted once.
@@ -295,7 +363,9 @@ def test_al_all_linked_records_match(records, al_catalog):
         seeds = seeds_for(records, url)
         assert len(seeds) == n
         result = r.resolve_catalog(url, seeds)
-        assert all(m.status == "matched" and m.reason is None for m in result.matches), result.matches
+        assert all(
+            m.status == "matched" and m.reason is None for m in result.matches
+        ), result.matches
         keys = {c.catalog_key for c in result.candidates}
         assert keys == {m.catalog_key for m in result.matches}
     # The two no-link records (attached via curated_links) are in the catalog too.
@@ -306,7 +376,9 @@ def test_al_all_linked_records_match(records, al_catalog):
 
 
 def test_al_title_mismatch_is_noted(al_catalog):
-    entry, method, reason = al_match("Quadrangle Series 46", "Geology of the Moontown quadrangle", al_catalog)
+    entry, method, reason = al_match(
+        "Quadrangle Series 46", "Geology of the Moontown quadrangle", al_catalog
+    )
     assert entry.pub_id == "QS46" and "Cottondale" in reason
 
 
@@ -330,7 +402,12 @@ def test_mn_parse_part_b(mn_catalog):
     mower = mn_catalog[11]
     assert mower.county == "Mower"
     assert [u.rsplit("/", 1)[1] for _, u in mower.pdfs] == [
-        "plate07.pdf", "plate08.pdf", "plate09.pdf", "plate10.pdf", "mower_techapp.pdf"]
+        "plate07.pdf",
+        "plate08.pdf",
+        "plate09.pdf",
+        "plate10.pdf",
+        "mower_techapp.pdf",
+    ]
     assert mower.gis_page.endswith("/c11_mower/c11b_met.html")
     assert len(mn_catalog[14].pdfs) == 3 and len(mn_catalog[15].pdfs) == 4
 
@@ -339,7 +416,8 @@ def test_mn_gis_page_links_shapefile_zip():
     html = (FIX / "mn_dnr/c11b_met.html").read_bytes()  # UTF-16 with BOM
     base = "https://files.dnr.state.mn.us/waters/groundwater_section/mapping/cga/c11_mower/c11b_met.html"
     assert parse_gis_page(html, base) == [
-        "https://files.dnr.state.mn.us/waters/groundwater_section/mapping/cga/c11_mower/c11b_shape.zip"]
+        "https://files.dnr.state.mn.us/waters/groundwater_section/mapping/cga/c11_mower/c11b_shape.zip"
+    ]
 
 
 def test_mn_records_match(records, mn_catalog):
@@ -351,7 +429,9 @@ def test_mn_records_match(records, mn_catalog):
         gis[page] = True
         return [page.replace("_met.html", "_shape.zip")]
 
-    result = MnDnrCgaCatalogResolver(fetch=lambda: mn_catalog, fetch_gis=fetch_gis).resolve_catalog(MN, seeds)
+    result = MnDnrCgaCatalogResolver(
+        fetch=lambda: mn_catalog, fetch_gis=fetch_gis
+    ).resolve_catalog(MN, seeds)
     assert sorted(m.catalog_key for m in result.matches) == ["C-11B", "C-14B", "C-15B"]
     assert len(gis) == 3
     zips = [c for c in result.candidates if c.file_type == "zip"]
@@ -359,10 +439,17 @@ def test_mn_records_match(records, mn_catalog):
 
 
 def test_mn_part_a_and_wrong_county_unmatched(mn_catalog):
-    entry, reason = mn_match("County Atlas Series C-11", "Geologic atlas of Mower County, Minnesota", mn_catalog)
+    entry, reason = mn_match(
+        "County Atlas Series C-11",
+        "Geologic atlas of Mower County, Minnesota",
+        mn_catalog,
+    )
     assert entry is None and "Part B" in reason
-    entry, reason = mn_match("County Atlas Series C-11 [Part B]",
-                             "Geologic atlas of Pope County, Minnesota [Part B]", mn_catalog)
+    entry, reason = mn_match(
+        "County Atlas Series C-11 [Part B]",
+        "Geologic atlas of Pope County, Minnesota [Part B]",
+        mn_catalog,
+    )
     assert entry is None and "disagrees" in reason
 
 

@@ -132,18 +132,26 @@ class EsploroResolver(Resolver):
             registered = lookup_handle("doi.org", doi_from_url(url))
             target = asset_from_url(registered)
             if target is None:
-                raise EsploroLinkError(f"{url} registers {registered}, not an Esploro asset page")
+                raise EsploroLinkError(
+                    f"{url} registers {registered}, not an Esploro asset page"
+                )
         host, mms_id = target
 
         r = session().get(
             _API.format(host=host, mms_id=mms_id),
-            params={"institution": REPOSITORIES[host], "language": "en",
-                    "forceView": "false", "userId": ""},
+            params={
+                "institution": REPOSITORIES[host],
+                "language": "en",
+                "forceView": "false",
+                "userId": "",
+            },
             headers={"Accept": "application/json"},
             timeout=TIMEOUT,
         )
         r.raise_for_status()
         files = files_from_asset(r.json(), host)
         if not files:
-            raise EsploroAssetUnavailable(f"Esploro asset {mms_id} on {host} has no open files")
+            raise EsploroAssetUnavailable(
+                f"Esploro asset {mms_id} on {host} has no open files"
+            )
         yield from files

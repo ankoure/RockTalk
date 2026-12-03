@@ -98,7 +98,8 @@ def parse_product_page(html: str) -> dict:
         "price": _text(soup, "UnitCost"),
         "stock": _text(soup, "lblStock"),
         "add_to_cart": soup.find(id="addToCart") is not None,
-        "free_download_button": soup.find(attrs={"name": "cmdFreeDownload"}) is not None,
+        "free_download_button": soup.find(attrs={"name": "cmdFreeDownload"})
+        is not None,
         "data_on_request": bool(_ON_REQUEST_RE.search(desc)),
         "description": desc or None,
     }
@@ -168,14 +169,24 @@ def _post_free_download(s, page_url, html, timeout=TIMEOUT):
     form = free_download_form(html)
     if form is None:
         return None
-    r = s.post(page_url, data=form, headers={"Referer": page_url},
-               timeout=timeout, allow_redirects=False)
+    r = s.post(
+        page_url,
+        data=form,
+        headers={"Referer": page_url},
+        timeout=timeout,
+        allow_redirects=False,
+    )
     r.close()
     target = urljoin(page_url, r.headers.get("Location", ""))
     if not r.is_redirect or not _DOWNLOAD_PATH_RE.search(urlparse(target).path):
         return None
-    d = s.get(target, stream=True, timeout=timeout, allow_redirects=False,
-              headers={"Referer": page_url})
+    d = s.get(
+        target,
+        stream=True,
+        timeout=timeout,
+        allow_redirects=False,
+        headers={"Referer": page_url},
+    )
     is_file, file_type, filename = classify_response(d.headers, target)
     if d.status_code != 200 or not is_file or not filename:
         d.close()
@@ -196,7 +207,9 @@ def open_free_download(url: str, timeout=TIMEOUT) -> requests.Response:
     page_url, html = _get_product(s, pid)
     opened = _post_free_download(s, page_url, html, timeout=timeout)
     if opened is None:
-        raise Unobtainable("paywalled", describe(parse_product_page(html)), evidence_url=page_url)
+        raise Unobtainable(
+            "paywalled", describe(parse_product_page(html)), evidence_url=page_url
+        )
     return opened[0]
 
 
@@ -221,4 +234,6 @@ class VaEnergyStoreResolver(Resolver):
             raise Unobtainable("paywalled", describe(product), evidence_url=url)
         response, file_type, _filename = opened
         response.close()  # the downloader fetches the body
-        yield FileCandidate(url=free_download_url(pid), file_type=file_type, resolver=self.name)
+        yield FileCandidate(
+            url=free_download_url(pid), file_type=file_type, resolver=self.name
+        )

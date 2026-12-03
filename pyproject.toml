@@ -76,7 +76,7 @@ api = [
 ]
 
 # OCR for scanned map sheets and pamphlets (extract_pdf_dmu.py, #6):
-#   uv run --group ocr python rocktalk/extract_pdf_dmu.py ...
+#   uv run --group ocr python rocktalk/descriptions/extract_pdf_dmu.py ...
 # Not in the API image. ocrmypdf 17 rasterises with pypdfium, so Ghostscript
 # is not needed for the plain-PDF output used here.
 ocr = [
@@ -91,7 +91,7 @@ nlp = [
 ]
 # The encoder span tagger in the labelling loop (#239): train and predict on
 # the local GPU.
-#   uv run --group encoder python rocktalk/ls_model.py ...
+#   uv run --group encoder python rocktalk/nlp/ls_model.py ...
 # Not in any image. The PyPI torch wheels for Linux are CUDA builds (a few GB).
 encoder = [
     "torch>=2.9",

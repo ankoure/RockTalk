@@ -6,8 +6,8 @@ from urllib.parse import urlparse
 
 import pytest
 
-import add_curated_links
-from download_worker import _pick_basename
+from links import add_curated_links
+from ingest.download_worker import _pick_basename
 from rocktalk.resolvers.arcgis_item import (
     ArcGISItemResolver,
     candidates_for_item,
@@ -23,19 +23,34 @@ MUSKEGON = "9f3936163d444d79aad732ccb6f7300c"
 
 # --- ArcGIS item URLs -------------------------------------------------------
 
+
 @pytest.mark.parametrize(
     "url, expected",
     [
         # Every ArcGIS form NGMDB uses for Michigan records.
-        (f"https://wmugeography.maps.arcgis.com/sharing/rest/content/items/{MUSKEGON}/data", MUSKEGON),
-        ("https://wmugeography.maps.arcgis.com/home/item.html?id=080d58b6fad64bef960cbac3a35d9a47",
-         "080d58b6fad64bef960cbac3a35d9a47"),
-        ("https://michigan-geological-survey-hub-wmugeography.hub.arcgis.com/documents/"
-         "596ede4737d3487a8008fd5d1e227ada/about", "596ede4737d3487a8008fd5d1e227ada"),
-        (f"https://www.arcgis.com/sharing/rest/content/items/{MUSKEGON.upper()}", MUSKEGON),
+        (
+            f"https://wmugeography.maps.arcgis.com/sharing/rest/content/items/{MUSKEGON}/data",
+            MUSKEGON,
+        ),
+        (
+            "https://wmugeography.maps.arcgis.com/home/item.html?id=080d58b6fad64bef960cbac3a35d9a47",
+            "080d58b6fad64bef960cbac3a35d9a47",
+        ),
+        (
+            "https://michigan-geological-survey-hub-wmugeography.hub.arcgis.com/documents/"
+            "596ede4737d3487a8008fd5d1e227ada/about",
+            "596ede4737d3487a8008fd5d1e227ada",
+        ),
+        (
+            f"https://www.arcgis.com/sharing/rest/content/items/{MUSKEGON.upper()}",
+            MUSKEGON,
+        ),
         # Not item URLs (a Hub slug is matched, but via hub_slug_from_url).
         ("https://wmugeography.maps.arcgis.com/home/item.html?id=nope", None),
-        ("https://services.arcgis.com/x/arcgis/rest/services/Geo/FeatureServer/0", None),
+        (
+            "https://services.arcgis.com/x/arcgis/rest/services/Geo/FeatureServer/0",
+            None,
+        ),
         (f"https://example.com/sharing/rest/content/items/{MUSKEGON}/data", None),
     ],
 )
@@ -67,8 +82,11 @@ def test_gis_items_are_zip_files(item_type, name, file_type):
 
 
 def test_document_link_follows_file_url():
-    item = {"id": "87b001bf" + "0" * 24, "type": "Document Link",
-            "url": "https://www.nj.gov/dep/njgs/geodata/dgs99-3.zip"}
+    item = {
+        "id": "87b001bf" + "0" * 24,
+        "type": "Document Link",
+        "url": "https://www.nj.gov/dep/njgs/geodata/dgs99-3.zip",
+    }
     [c] = candidates_for_item(item, "arcgis_item")
     assert (c.url, c.file_type) == (item["url"], "zip")
 
@@ -81,16 +99,23 @@ def test_unsupported_item_type_raises():
 
 # --- Known dead ends ------------------------------------------------------
 
+
 @pytest.mark.parametrize(
     "url, reason_prefix",
     [
-        ("https://secure.touchnet.net/C21782_ustores/web/product_detail.jsp?PRODUCTID=1979&SINGLESTORE=true",
-         "paywalled:"),
-        ("https://secure.touchnet.net/C21782_ustores/web/product_detail.jsp?PRODUCTID=3926&SINGLESTORE=true",
-         "paywalled:"),
+        (
+            "https://secure.touchnet.net/C21782_ustores/web/product_detail.jsp?PRODUCTID=1979&SINGLESTORE=true",
+            "paywalled:",
+        ),
+        (
+            "https://secure.touchnet.net/C21782_ustores/web/product_detail.jsp?PRODUCTID=3926&SINGLESTORE=true",
+            "paywalled:",
+        ),
         # The store's current host.
-        ("https://secure.touchnet.com/C21782_ustores/web/product_detail.jsp?PRODUCTID=2569&SINGLESTORE=true",
-         "paywalled:"),
+        (
+            "https://secure.touchnet.com/C21782_ustores/web/product_detail.jsp?PRODUCTID=2569&SINGLESTORE=true",
+            "paywalled:",
+        ),
         ("https://wmich.edu/geologysurvey", "needs_catalog_match:"),
     ],
 )
@@ -122,9 +147,15 @@ def test_wmu_quad_pdfs_are_direct_files():
 
 # --- Downloader object names -------------------------------------------------
 
+
 def test_basename_prefers_content_disposition():
-    disposition = 'attachment; filename="MI_2021_Allegan_County_1-submittal.zip"; size=90884008'
-    assert _pick_basename(data_url("b" * 32), "zip", disposition) == "MI_2021_Allegan_County_1-submittal.zip"
+    disposition = (
+        'attachment; filename="MI_2021_Allegan_County_1-submittal.zip"; size=90884008'
+    )
+    assert (
+        _pick_basename(data_url("b" * 32), "zip", disposition)
+        == "MI_2021_Allegan_County_1-submittal.zip"
+    )
 
 
 def test_basename_appends_file_type_to_extensionless_url():
@@ -137,6 +168,7 @@ def test_basename_keeps_url_name_with_extension():
 
 
 # --- Curated links -------------------------------------------------------------
+
 
 def test_curated_links_are_valid_and_resolvable():
     rows = list(add_curated_links.load_rows())
@@ -156,9 +188,23 @@ def test_curated_links_are_valid_and_resolvable():
 
 
 def test_curated_links_cover_michigan_records_without_usable_links():
-    ids = {r["ngmdb_id"] for r in add_curated_links.load_rows() if r["source"] == "michigan_gs.csv"}
+    ids = {
+        r["ngmdb_id"]
+        for r in add_curated_links.load_rows()
+        if r["source"] == "michigan_gs.csv"
+    }
     # Allegan and Cass (no NGMDB link), St. Joseph (homepage link only),
     # Kent County 2000 (store link only; a free PDF on esrs).
     assert {115256, 118093, 116276, 109558} <= ids
     # GIS packages for the nine quads NGMDB links only as PDFs.
-    assert {117210, 117225, 117226, 117227, 117236, 117237, 117238, 117239, 117317} <= ids
+    assert {
+        117210,
+        117225,
+        117226,
+        117227,
+        117236,
+        117237,
+        117238,
+        117239,
+        117317,
+    } <= ids

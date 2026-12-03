@@ -84,12 +84,24 @@ def bitstream_ids(candidates):
 @pytest.mark.parametrize(
     "url, expected",
     [
-        ("https://conservancy.umn.edu/handle/11299/60085", (API, "handle", "11299/60085")),
-        ("http://conservancy.umn.edu/handle/11299/60085/", (API, "handle", "11299/60085")),
+        (
+            "https://conservancy.umn.edu/handle/11299/60085",
+            (API, "handle", "11299/60085"),
+        ),
+        (
+            "http://conservancy.umn.edu/handle/11299/60085/",
+            (API, "handle", "11299/60085"),
+        ),
         ("https://hdl.handle.net/11299/256920", (API, "handle", "11299/256920")),
-        ("http://hdl.handle.net/11299/256920?locatt=view", (API, "handle", "11299/256920")),
+        (
+            "http://hdl.handle.net/11299/256920?locatt=view",
+            (API, "handle", "11299/256920"),
+        ),
         (f"https://conservancy.umn.edu/items/{S1_UUID}", (API, "item", S1_UUID)),
-        (f"https://conservancy.umn.edu/entities/publication/{S1_UUID.upper()}", (API, "item", S1_UUID)),
+        (
+            f"https://conservancy.umn.edu/entities/publication/{S1_UUID.upper()}",
+            (API, "item", S1_UUID),
+        ),
         ("https://hdl.handle.net/2027.42/12345", None),  # prefix not registered
         ("https://conservancy.umn.edu/search?query=geology", None),
         ("https://conservancy.umn.edu/server/api/core/bitstreams/x/content", None),
@@ -120,7 +132,10 @@ def test_file_type_for(name, ext):
 def test_s1_emits_original_and_drops_empty_text(monkeypatch):
     out, calls = resolve(monkeypatch, "https://conservancy.umn.edu/handle/11299/60085")
 
-    assert [(c.file_type, c.resolver) for c in out] == [("zip", "dspace7"), ("pdf", "dspace7")]
+    assert [(c.file_type, c.resolver) for c in out] == [
+        ("zip", "dspace7"),
+        ("pdf", "dspace7"),
+    ]
     assert bitstream_ids(out) == [
         "4b7e0e84-933b-4f1b-b212-a827954e6797",  # S1 Extras.zip
         "13e88427-9938-4375-9aaf-b55c97ec2cb9",  # umn22618[1].pdf
@@ -150,7 +165,9 @@ def test_item_uuid_url_skips_pid_lookup(monkeypatch):
 def test_paged_bitstreams_are_fetched(monkeypatch):
     routes = default_routes()
     bundles = load("umn_bundles_256920.json")
-    original = next(b for b in bundles["_embedded"]["bundles"] if b["name"] == "ORIGINAL")
+    original = next(
+        b for b in bundles["_embedded"]["bundles"] if b["name"] == "ORIGINAL"
+    )
     embedded = original["_embedded"]["bitstreams"]
     page0 = embedded["_embedded"]["bitstreams"][:5]
     embedded["_embedded"]["bitstreams"] = page0
@@ -200,9 +217,12 @@ def test_non_item_handle_raises(monkeypatch):
 
 
 def test_resolve_links_routes_handle_without_redirect(monkeypatch):
-    import resolve_links
+    from links import resolve_links
 
-    assert resolve_links.RESOLVERS.index(resolve_links.DSPACE7) < len(resolve_links.RESOLVERS) - 2
+    assert (
+        resolve_links.RESOLVERS.index(resolve_links.DSPACE7)
+        < len(resolve_links.RESOLVERS) - 2
+    )
     url = "https://hdl.handle.net/11299/256920"
     # Claimed, so canonicalize() does not follow it to the (403) UI page.
     assert resolve_links.claims_identifier(url)

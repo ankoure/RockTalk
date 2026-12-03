@@ -12,7 +12,7 @@ The site is live at **https://rocktalk.gtfscast.com**: anyone can explore the
 map and click a polygon for its unit; a free account adds a box's report,
 saved reports to download, and search across unit descriptions. The API is at
 **https://rocktalk.gtfscast.com/api**; its `/api/docs` pages and `/api/release`
-are open, and data endpoints need a login token (`rocktalk/login.py`) or an
+are open, and data endpoints need a login token (`rocktalk/ops/login.py`) or an
 API key.
 
 ## Support RockTalk
@@ -37,27 +37,28 @@ Two stores divide the work:
 The API narrows a bbox to candidate datasets in Postgres, then reads only
 those datasets' features from S3 with DuckDB.
 
-The pipeline is a chain of scripts in `rocktalk/`. Each reads from and writes
-to Postgres, and the workers claim rows by status, so any stage can be
+The pipeline is a chain of scripts in `rocktalk/`, in one folder per group of
+stages (see [Repository layout](#repository-layout)). Each reads from and
+writes to Postgres, and the workers claim rows by status, so any stage can be
 stopped and rerun.
 
 | # | Stage | Script(s) | Result |
 |---|---|---|---|
-| 1 | Seed | `seed_ngmdb_items.py` | `ngmdb_item`: NGMDB catalog entries with GIS data |
+| 1 | Seed | `links/seed_ngmdb_items.py` | `ngmdb_item`: NGMDB catalog entries with GIS data |
 | 2 | Crawl | `run_spiders.py` (Scrapy) | `page`, `metadata`, `link` from each fact page |
-| 3 | Match | `match_fgs_catalog.py`, `match_mdeq_catalog.py`, `match_usgs_pubs.py`, `link_nebraska_csd.py`, `add_curated_links.py` | Links for records whose NGMDB link is missing, shared or dead |
-| 4 | Resolve | `resolve_links.py` | `filereference` rows to download, or a `page.resolve_status` saying why there are none |
-| 5 | Download | `download_worker.py` | Archives in S3, deduplicated by SHA-256 |
-| 6 | Catalog | `backfill_datasets.py` | One `dataset` row per record |
-| 7 | Ingest | `ingest_features.py` | GeoParquet per dataset; bbox and feature count; `map_unit` rows from description tables and sidecar files |
-| 8 | Units | `tag_unit_columns.py`, `extract_pdf_dmu.py`, `kgs_legend.py`, `vgs_legend.py`, `csd_units.py`, `extract_fgs_ofr80.py` | Unit columns for unrecognised layouts; unit descriptions from PDFs, scans and Word documents |
-| 9 | Harmonise | `harmonize_units.py` | GeMS GeoMaterial lithology and ICS age (Ma) per unit |
-| | Unit groups | `group_units.py` | One publisher's occurrences of the same unit across neighboring sheets, grouped (#220): `unit_group`, `unit_group_member` |
-| | Canonical text | `canonical_units.py` | One canonical description per text variant of a unit group (#221): `unit_text_variant`, `map_unit_canonical` |
-| 10 | Triage | `triage_status.py` | `record_triage`: every record ends with a download or a reason it has none |
-| | Terms | `source_terms.py` | `dataset_terms`: each dataset's use terms (public domain, attribution, restricted, unknown) from its metadata and its publisher's website; see `docs/data_terms.md` |
-| 11 | Tiles | `build_tiles.py` | `tiles/features.pmtiles` in S3: the vector tiles the web app's map draws |
-| | Serve | `rocktalk/api/`, `web/` | `GET /api/report`, `GET /api/units`; the web app |
+| 3 | Match | `links/match_fgs_catalog.py`, `match_mdeq_catalog.py`, `match_usgs_pubs.py`, `link_nebraska_csd.py`, `add_curated_links.py` | Links for records whose NGMDB link is missing, shared or dead |
+| 4 | Resolve | `links/resolve_links.py` | `filereference` rows to download, or a `page.resolve_status` saying why there are none |
+| 5 | Download | `ingest/download_worker.py` | Archives in S3, deduplicated by SHA-256 |
+| 6 | Catalog | `ingest/backfill_datasets.py` | One `dataset` row per record |
+| 7 | Ingest | `ingest/ingest_features.py` | GeoParquet per dataset; bbox and feature count; `map_unit` rows from description tables and sidecar files |
+| 8 | Units | `ingest/tag_unit_columns.py`; `descriptions/extract_pdf_dmu.py`, `kgs_legend.py`, `vgs_legend.py`, `csd_units.py`, `extract_fgs_ofr80.py` | Unit columns for unrecognised layouts; unit descriptions from PDFs, scans and Word documents |
+| 9 | Harmonise | `units/harmonize_units.py` | GeMS GeoMaterial lithology and ICS age (Ma) per unit |
+| | Unit groups | `units/group_units.py` | One publisher's occurrences of the same unit across neighboring sheets, grouped (#220): `unit_group`, `unit_group_member` |
+| | Canonical text | `units/canonical_units.py` | One canonical description per text variant of a unit group (#221): `unit_text_variant`, `map_unit_canonical` |
+| 10 | Triage | `links/triage_status.py` | `record_triage`: every record ends with a download or a reason it has none |
+| | Terms | `publish/source_terms.py` | `dataset_terms`: each dataset's use terms (public domain, attribution, restricted, unknown) from its metadata and its publisher's website; see `docs/data_terms.md` |
+| 11 | Tiles | `publish/build_tiles.py` | `tiles/features.pmtiles` in S3: the vector tiles the web app's map draws |
+| | Serve | `api/`, `web/` | `GET /api/report`, `GET /api/units`; the web app |
 
 Resolving (stage 4) is where most source-specific code lives: an ordered
 chain of 37 resolvers in `rocktalk/rocktalk/resolvers/`, one per host or
@@ -65,26 +66,37 @@ repository type (ArcGIS, DSpace, ScienceBase, the USGS Pubs Warehouse, state
 survey sites, ...), ending in a direct-file check, a content-type sniffer and
 a generic HTML scraper. The ingester (stage 7) expands zip, tar and 7-zip
 archives, recognises schema families (GeMS, NCGMP09, NPS GRI and several
-publisher-specific layouts) in `detect_schema.py`, and picks the geologic
+publisher-specific layouts) in `ingest/detect_schema.py`, and picks the geologic
 polygon layer. A database that holds many maps with one shared unit table
 (Alaska DGGS DDS 24) is split into one dataset per map, so each map's codes
 join only its own units.
 
-`unit_coverage.py` reports the project's acceptance metric: how many of a
+`units/unit_coverage.py` reports the project's acceptance metric: how many of a
 dataset's feature unit codes join to a `map_unit` row, and how many of those
 have a description.
 
 ## Repository layout
 
 ```
-rocktalk/                 pipeline scripts (see the table above)
+rocktalk/                 pipeline code (see the table above)
+  links/                  seed, match and resolve records' links; triage (stages 1-4, 10)
+    curated_links/        hand-researched links, one CSV per publisher
+  ingest/                 download, catalog, ingest; schema detection, sidecars (5-7)
+  descriptions/           unit descriptions from PDFs, scans, legends, Word documents (8)
+  units/                  unit-code joins and coverage, harmonising, unit groups,
+                          canonical text, seam matching, borrowed descriptions (9)
+  publish/                use terms, map tiles and their schema, data releases (11)
+  ops/                    workstation and AWS tools: .env, login, API keys, batch
+                          runner, cost report, benchmarks, report jobs
+  nlp/                    labelling loop and span models on unit descriptions
   rocktalk/               Scrapy project and shared library code
     spiders/              the NGMDB fact-page spider
     parsers/              HTML parsers for fact pages and publisher catalogs
     resolvers/            link resolvers, one module per host or repository type
   api/                    FastAPI app: bbox report, unit search
   harmonize/              lithology and age vocabularies and rules
-  curated_links/          hand-researched links, one CSV per publisher
+  s3_cache.py, remote_zip.py, duckdb_s3.py   S3 access every stage shares
+  run_spiders.py          the crawl (stage 2); run it from rocktalk/, beside scrapy.cfg
   migrations/             numbered SQL migrations for existing databases
   schema.sql              full schema for a fresh database
 web/                      the web app: the public map, and login for reports and search (web/README.md)
@@ -93,6 +105,13 @@ docs/                     design plan, runbook, deployment, per-source notes
 Dockerfile, compose.yaml  API image and its Caddy front end
 deploy/, terraform/       API deployment (see docs/deploy.md)
 ```
+
+Run scripts by path from the repo root (`uv run python
+rocktalk/ingest/ingest_features.py ...`). `rocktalk/` is the import root: code
+imports `from ingest import detect_schema`, `import s3_cache`, and a script run
+by path puts `rocktalk/` on `sys.path` first (`if __package__ in (None, "")`
+at the top of its imports). pytest does the same through `pythonpath` in
+`pyproject.toml`.
 
 ## Setup
 
@@ -121,13 +140,13 @@ files in `rocktalk/migrations/` that it doesn't have yet, in order.
 
 For the existing deployment, skip the copy. The settings are already in
 Parameter Store (the batch runner reads them there), and
-`rocktalk/pull_env.py` writes them to one shared file for every checkout and
+`rocktalk/ops/pull_env.py` writes them to one shared file for every checkout and
 worktree:
 
 ```sh
-uv run python rocktalk/pull_env.py --profile <aws-profile>  # ~/.config/rocktalk/env, mode 600; links .env to it
-uv run python rocktalk/pull_env.py hook   # once: `git worktree add` links each new worktree's .env
-uv run python rocktalk/pull_env.py link   # an existing worktree, with no AWS call
+uv run python rocktalk/ops/pull_env.py --profile <aws-profile>  # ~/.config/rocktalk/env, mode 600; links .env to it
+uv run python rocktalk/ops/pull_env.py hook   # once: `git worktree add` links each new worktree's .env
+uv run python rocktalk/ops/pull_env.py link   # an existing worktree, with no AWS call
 ```
 
 It takes `CONNECTION_STRING`, `BUCKET_NAME` and `AWS_REGION` from
@@ -142,31 +161,31 @@ Run the scripts from the repo root, except the spider, which needs
 `rocktalk/scrapy.cfg` in its working directory:
 
 ```sh
-uv run python rocktalk/seed_ngmdb_items.py
+uv run python rocktalk/links/seed_ngmdb_items.py
 (cd rocktalk && uv run python run_spiders.py)
 
-uv run python rocktalk/match_mdeq_catalog.py      # catalog matchers run before resolving
-uv run python rocktalk/match_fgs_catalog.py
-uv run python rocktalk/match_usgs_pubs.py
-uv run python rocktalk/link_nebraska_csd.py
-uv run python rocktalk/add_curated_links.py
+uv run python rocktalk/links/match_mdeq_catalog.py      # catalog matchers run before resolving
+uv run python rocktalk/links/match_fgs_catalog.py
+uv run python rocktalk/links/match_usgs_pubs.py
+uv run python rocktalk/links/link_nebraska_csd.py
+uv run python rocktalk/links/add_curated_links.py
 
-uv run python rocktalk/resolve_links.py
-uv run python rocktalk/download_worker.py
-uv run python rocktalk/backfill_datasets.py
-uv run python rocktalk/ingest_features.py
-uv run python rocktalk/tag_unit_columns.py
-uv run --group ocr python rocktalk/extract_pdf_dmu.py --all
-uv run python rocktalk/harmonize_units.py run
+uv run python rocktalk/links/resolve_links.py
+uv run python rocktalk/ingest/download_worker.py
+uv run python rocktalk/ingest/backfill_datasets.py
+uv run python rocktalk/ingest/ingest_features.py
+uv run python rocktalk/ingest/tag_unit_columns.py
+uv run --group ocr python rocktalk/descriptions/extract_pdf_dmu.py --all
+uv run python rocktalk/units/harmonize_units.py run
 uv run python rocktalk/nlp/extract.py run --backend records:<model dir> --all   # docs/nlp/models.md
-uv run python rocktalk/group_units.py run --all
-uv run python rocktalk/canonical_units.py run --all
+uv run python rocktalk/units/group_units.py run --all
+uv run python rocktalk/units/canonical_units.py run --all
 
-uv run python rocktalk/triage_status.py rollup
-uv run python rocktalk/triage_status.py report
-uv run python rocktalk/unit_coverage.py
+uv run python rocktalk/links/triage_status.py rollup
+uv run python rocktalk/links/triage_status.py report
+uv run python rocktalk/units/unit_coverage.py
 
-uv run python rocktalk/batch_run.py submit --name publish -- python rocktalk/publish_release.py publish
+uv run python rocktalk/ops/batch_run.py submit --name publish -- python rocktalk/publish/publish_release.py publish
 ```
 
 The API doesn't read the tables and parquets these scripts write. It serves
@@ -189,7 +208,7 @@ area without publishing, build tiles to a local file and point the API at
 it:
 
 ```sh
-uv run python rocktalk/build_tiles.py --bbox=-73.6,41.2,-69.9,42.9 --out ma.pmtiles
+uv run python rocktalk/publish/build_tiles.py --bbox=-73.6,41.2,-69.9,42.9 --out ma.pmtiles
 TILES_PATH=ma.pmtiles uv run uvicorn rocktalk.api.main:app
 ```
 
@@ -246,12 +265,12 @@ reach it through the site any more.
 | `GET /api/docs`, `/api/redoc`, `/api/openapi.json` | The OpenAPI spec |
 
 Data endpoints need either a login token, as `Authorization: Bearer <token>`
-(users log in through Amazon Cognito; `rocktalk/login.py` prints a token),
+(users log in through Amazon Cognito; `rocktalk/ops/login.py` prints a token),
 or an API key in the `X-API-Key` header. A user's first request with a token
 creates their account. To run the API locally:
 
 ```sh
-uv run python rocktalk/api_keys.py create "laptop"    # prints the key once
+uv run python rocktalk/ops/api_keys.py create "laptop"    # prints the key once
 uv run uvicorn rocktalk.api.main:app --reload
 curl -H "X-API-Key: $KEY" 'http://localhost:8000/api/report?minx=-111.95&miny=33.40&maxx=-111.85&maxy=33.49'
 ```

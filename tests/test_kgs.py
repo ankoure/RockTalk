@@ -51,7 +51,10 @@ def resolve(monkeypatch, url, routes):
     [
         (GEO + "County/nop/phillips.html", True),
         ("http://www.kgs.ku.edu/Publications/Bulletins/37/index.html", True),
-        ("https://kgs.ku.edu/Publications/OFR/2023/KsGS_OFR_2023-23_BellePlaine.pdf", True),
+        (
+            "https://kgs.ku.edu/Publications/OFR/2023/KsGS_OFR_2023-23_BellePlaine.pdf",
+            True,
+        ),
         ("https://www.kansasgis.org/", False),
         ("https://ngmdb.usgs.gov/Prodesc/proddesc_40502.htm", False),
     ],
@@ -61,7 +64,9 @@ def test_matches(url, ok):
 
 
 def test_ofr_pdf_passes_through(monkeypatch):
-    url = "https://www.kgs.ku.edu/Publications/OFR/2023/KsGS_OFR_2023-23_BellePlaine.pdf"
+    url = (
+        "https://www.kgs.ku.edu/Publications/OFR/2023/KsGS_OFR_2023-23_BellePlaine.pdf"
+    )
     files, _ = resolve(monkeypatch, url, {url: 200})
     assert files == [url]
 
@@ -92,7 +97,10 @@ def test_bulletin_follows_plates_page_and_drops_half_size(monkeypatch):
     files, _ = resolve(
         monkeypatch,
         url,
-        {url: "sumner_index.html", GEO + "Sumner/10_plates.html": "sumner_10_plates.html"},
+        {
+            url: "sumner_index.html",
+            GEO + "Sumner/10_plates.html": "sumner_10_plates.html",
+        },
     )
     assert files == [GEO + f"Sumner/gifs/plate{i}.pdf" for i in (1, 2, 3, 4)]
 
@@ -103,7 +111,10 @@ def test_bulletin_keeps_report_pdf_and_plates(monkeypatch):
     files, _ = resolve(
         monkeypatch,
         url,
-        {url: "thomas_index.html", GEO + "Thomas/10_plates.html": "thomas_10_plates.html"},
+        {
+            url: "thomas_index.html",
+            GEO + "Thomas/10_plates.html": "thomas_10_plates.html",
+        },
     )
     assert files == [
         GEO + "Thomas/Bull59.pdf",
@@ -115,7 +126,9 @@ def test_bulletin_keeps_report_pdf_and_plates(monkeypatch):
 def test_moved_pdf_found_on_county_page(monkeypatch):
     # NGMDB links M-126_Miami_2022.pdf (404); miami.html links M-126-Miami_2022.pdf.
     url = GEO + "County/klm/M-126_Miami_2022.pdf"
-    files, calls = resolve(monkeypatch, url, {GEO + "County/klm/miami.html": "county_klm_miami.html"})
+    files, calls = resolve(
+        monkeypatch, url, {GEO + "County/klm/miami.html": "county_klm_miami.html"}
+    )
     assert files == [GEO + "County/klm/M-126-Miami_2022.pdf"]
     assert GEO + "County/klm/miami.html" in calls
 
@@ -137,7 +150,12 @@ def test_http_upgraded_and_index_404_retries_directory(monkeypatch):
 def test_select_files_rules():
     base = GEO + "X/gifs/"
     assert select_files(
-        [base + "plate1.pdf", base + "plate1_sm.pdf", base + "plate2sm.pdf", base + "map.jpg"]
+        [
+            base + "plate1.pdf",
+            base + "plate1_sm.pdf",
+            base + "plate2sm.pdf",
+            base + "map.jpg",
+        ]
     ) == [base + "plate1.pdf", base + "plate2sm.pdf"]
     # JPG survives when it's the only file.
     assert select_files([base + "map.jpg"]) == [base + "map.jpg"]

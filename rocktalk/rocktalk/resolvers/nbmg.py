@@ -56,7 +56,10 @@ _CRAWL_DELAY = 2.0
 # series letters, number (with optional -NN part), optional variant letter
 _CODE_RE = re.compile(r"^([a-z]+)(\d+(?:-\d+)?)([a-z]?)$")
 # Paid digital editions of a base product.
-_DIGITAL_SUFFIXES = {"z": "complete digital product with GIS", "y": "digital/software edition"}
+_DIGITAL_SUFFIXES = {
+    "z": "complete digital product with GIS",
+    "y": "digital/software edition",
+}
 
 _last_store_fetch = 0.0
 _store_lock = threading.Lock()
@@ -121,7 +124,7 @@ def scan_store_page(html: str, base_url: str, code: str):
     for a in soup.find_all("a", href=True):
         href = urljoin(base_url, a["href"].strip())
         if href.startswith("http://data."):
-            href = "https://" + href[len("http://"):]
+            href = "https://" + href[len("http://") :]
         if href.startswith(_FREE_BASE) and _file_type(href) in ("zip", "pdf"):
             if href not in free:
                 free.append(href)
@@ -141,7 +144,9 @@ def _get_store_page(url):
         if wait > 0:
             time.sleep(wait)
         try:
-            r = requests.get(url, headers=_HEADERS, timeout=_TIMEOUT, allow_redirects=True)
+            r = requests.get(
+                url, headers=_HEADERS, timeout=_TIMEOUT, allow_redirects=True
+            )
         finally:
             _last_store_fetch = time.monotonic()
     r.raise_for_status()
@@ -177,7 +182,11 @@ class NbmgResolver(Resolver):
             if variant:
                 log.info(
                     "nbmg %s: %s%s (%s) is paid; using free PDFs %s",
-                    url, code.upper(), variant, _DIGITAL_SUFFIXES[variant], zip_url,
+                    url,
+                    code.upper(),
+                    variant,
+                    _DIGITAL_SUFFIXES[variant],
+                    zip_url,
                 )
             yield FileCandidate(url=zip_url, file_type="zip", resolver=self.name)
             return

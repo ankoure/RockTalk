@@ -22,38 +22,80 @@ Classification = Literal["surficial", "bedrock", "mixed", "other"]
 
 # search.DESCRIPTION_SOURCES, in the same order (tests check they agree).
 DescriptionSource = Literal[
-    "gems_dmu", "lookup_table", "attribute", "fgdc_metadata",
-    "pdf_text", "doc_text", "pdf_ocr", "llm_extracted", "manual",
+    "gems_dmu",
+    "lookup_table",
+    "attribute",
+    "fgdc_metadata",
+    "pdf_text",
+    "doc_text",
+    "pdf_ocr",
+    "llm_extracted",
+    "manual",
 ]
 
 # The record vocabularies (#236): nlp.record.ENVIRONMENTS and HAZARD_TYPES,
 # in nlp.rules' order (tests check they agree). The API image doesn't ship
 # rocktalk/nlp, so the lists are repeated here.
 Environment = Literal[
-    "fluvial", "alluvial fan", "debris flow", "lacustrine", "playa", "paludal", "spring",
-    "eolian", "glacial: till", "glacial: ice-contact", "glacial: outwash",
-    "glacial: glaciolacustrine", "glacial: glaciomarine", "glacial", "colluvial",
-    "mass wasting", "residual", "deltaic", "estuarine", "shoreline", "tidal",
-    "marginal marine", "marine", "nonmarine", "volcanic", "anthropogenic",
+    "fluvial",
+    "alluvial fan",
+    "debris flow",
+    "lacustrine",
+    "playa",
+    "paludal",
+    "spring",
+    "eolian",
+    "glacial: till",
+    "glacial: ice-contact",
+    "glacial: outwash",
+    "glacial: glaciolacustrine",
+    "glacial: glaciomarine",
+    "glacial",
+    "colluvial",
+    "mass wasting",
+    "residual",
+    "deltaic",
+    "estuarine",
+    "shoreline",
+    "tidal",
+    "marginal marine",
+    "marine",
+    "nonmarine",
+    "volcanic",
+    "anthropogenic",
 ]
 HazardType = Literal[
-    "flooding", "collapse", "swelling", "landslide", "liquefaction", "subsidence", "other",
+    "flooding",
+    "collapse",
+    "swelling",
+    "landslide",
+    "liquefaction",
+    "subsidence",
+    "other",
 ]
 
 UUIDStr = Annotated[str, Field(json_schema_extra={"format": "uuid"})]
-Bbox = Annotated[tuple[float, float, float, float],
-                 Field(description="minx, miny, maxx, maxy in EPSG:4326 degrees")]
+Bbox = Annotated[
+    tuple[float, float, float, float],
+    Field(description="minx, miny, maxx, maxy in EPSG:4326 degrees"),
+]
 
 # Every data response says which data release answered it (#192).
-ReleaseId = Annotated[str | None, Field(
-    description="The data release that answered (see `/release`). Null while the API "
-                "reads the pipeline's tables, before any release has been published.",
-    examples=["20261122-153000"])]
+ReleaseId = Annotated[
+    str | None,
+    Field(
+        description="The data release that answered (see `/release`). Null while the API "
+        "reads the pipeline's tables, before any release has been published.",
+        examples=["20261122-153000"],
+    ),
+]
 
 # Attribute values straight from the source data. Unparseable attrs come
 # back as {"_raw": <the stored string>}.
-Attrs = Annotated[dict[str, Any], Field(
-    description="The feature's attributes, as the source data has them")]
+Attrs = Annotated[
+    dict[str, Any],
+    Field(description="The feature's attributes, as the source data has them"),
+]
 
 
 class Geometry(RootModel[dict[str, Any]]):
@@ -62,16 +104,27 @@ class Geometry(RootModel[dict[str, Any]]):
 
     # Validated as a plain dict, so a big /report isn't checked coordinate
     # by coordinate; the schema still describes the GeoJSON shape.
-    model_config = ConfigDict(json_schema_extra={
-        "required": ["type"],
-        "properties": {
-            "type": {"type": "string", "enum": [
-                "Point", "MultiPoint", "LineString", "MultiLineString",
-                "Polygon", "MultiPolygon", "GeometryCollection"]},
-            "coordinates": {"type": "array", "items": {}},
-            "geometries": {"type": "array", "items": {"type": "object"}},
-        },
-    })
+    model_config = ConfigDict(
+        json_schema_extra={
+            "required": ["type"],
+            "properties": {
+                "type": {
+                    "type": "string",
+                    "enum": [
+                        "Point",
+                        "MultiPoint",
+                        "LineString",
+                        "MultiLineString",
+                        "Polygon",
+                        "MultiPolygon",
+                        "GeometryCollection",
+                    ],
+                },
+                "coordinates": {"type": "array", "items": {}},
+                "geometries": {"type": "array", "items": {"type": "object"}},
+            },
+        }
+    )
 
 
 class Error(BaseModel):
@@ -91,26 +144,36 @@ class DataRelease(BaseModel):
 
     id: str | None = Field(
         description="The release's id, which data responses give as `release`. Null while "
-                    "the API reads the pipeline's tables, before any release has been published.",
-        examples=["20261122-153000"])
+        "the API reads the pipeline's tables, before any release has been published.",
+        examples=["20261122-153000"],
+    )
     snapshot_at: datetime | None = Field(
-        description="When the release's tables were read from the pipeline")
-    current_since: datetime | None = Field(description="When it became the served release")
+        description="When the release's tables were read from the pipeline"
+    )
+    current_since: datetime | None = Field(
+        description="When it became the served release"
+    )
     datasets: int | None = Field(description="Datasets in the release")
     map_units: int | None = Field(description="Map unit descriptions in the release")
-    features: int | None = Field(description="Polygons and other features in the release")
+    features: int | None = Field(
+        description="Polygons and other features in the release"
+    )
     tiles_url: str = Field(
         description="The release's map tiles: a PMTiles archive on this site, read with HTTP "
-                    "range requests and no credentials. Its path never changes, so it can be "
-                    "cached for as long as the release is served.",
-        examples=["/tiles/20261122-153000/features.pmtiles"])
+        "range requests and no credentials. Its path never changes, so it can be "
+        "cached for as long as the release is served.",
+        examples=["/tiles/20261122-153000/features.pmtiles"],
+    )
+
+
 class Ready(BaseModel):
     """Whether the API can reach what its data endpoints need."""
 
     ok: bool = Field(description="True when every check passed")
     checks: dict[str, bool] = Field(
         description="Each check and whether it passed: `postgres` (log in and run the "
-                    "credential lookups every request needs) and `s3` (read the data bucket)")
+        "credential lookups every request needs) and `s3` (read the data bucket)"
+    )
 
 
 class DatasetInfo(BaseModel):
@@ -122,10 +185,13 @@ class DatasetInfo(BaseModel):
     publisher: str | None
     series: str | None
     publication_date: str | None = Field(
-        description="As the source gives it: usually a year, sometimes a full date or free text")
+        description="As the source gives it: usually a year, sometimes a full date or free text"
+    )
     map_scale: str | None = Field(description="As the source gives it, e.g. `1:24,000`")
     classification: Classification
-    source_url: str | None = Field(description="The publication's page at its publisher")
+    source_url: str | None = Field(
+        description="The publication's page at its publisher"
+    )
 
 
 class DescriptionFrom(BaseModel):
@@ -135,27 +201,35 @@ class DescriptionFrom(BaseModel):
     a shared code, which neighboring maps sometimes reuse for different
     units: see `via`."""
 
-    unit_id: UUIDStr = Field(description="The lending unit, on the other map: a `/units` id")
+    unit_id: UUIDStr = Field(
+        description="The lending unit, on the other map: a `/units` id"
+    )
     unit_code_norm: str = Field(description="Its normalised code")
     via: Literal["group", "seam"] = Field(
         description="The evidence that it's the same unit. `group`: the sheet names the "
-                    "unit, and the name agrees with the other map's, so both are in one "
-                    "unit group. `seam`: the sheet doesn't name it, but its polygons "
-                    "continue across the shared map edge into the same code on the "
-                    "touching map.")
+        "unit, and the name agrees with the other map's, so both are in one "
+        "unit group. `seam`: the sheet doesn't name it, but its polygons "
+        "continue across the shared map edge into the same code on the "
+        "touching map."
+    )
     dataset: DatasetInfo = Field(description="The map the description is from")
     label: str = Field(
         description="A caption to show with the text, e.g. `Description from Open-File "
-                    "Report 22-15D, a neighboring map`")
+        "Report 22-15D, a neighboring map`"
+    )
 
 
 # -------------------------------------------------------------- unit groups
 
-GroupKind = Annotated[str, Field(
-    description="How the members are one unit: `same_text`, copies of one description "
-                "(editorial edits, PDF or OCR variants); or `same_unit`, one unit that each "
-                "map describes in its own words",
-    examples=["same_text"])]
+GroupKind = Annotated[
+    str,
+    Field(
+        description="How the members are one unit: `same_text`, copies of one description "
+        "(editorial edits, PDF or OCR variants); or `same_unit`, one unit that each "
+        "map describes in its own words",
+        examples=["same_text"],
+    ),
+]
 
 
 class UnitGroupMember(BaseModel):
@@ -168,13 +242,16 @@ class UnitGroupMember(BaseModel):
     has_features: bool = Field(description="Whether this map has polygons of the unit")
     feature_count: int | None = Field(
         description="How many polygons on this map carry the unit's code. Null when the "
-                    "map's codes haven't been indexed.")
+        "map's codes haven't been indexed."
+    )
     feature_codes: list[str] = Field(
         description="The codes those polygons carry. The map tiles' `unit_code` property "
-                    "holds the same values: filter on `dataset_id` and these to draw it.")
+        "holds the same values: filter on `dataset_id` and these to draw it."
+    )
     text_variant: int | None = Field(
         description="Which of the group's texts this map has: maps whose descriptions are "
-                    "copies of one text share the number")
+        "copies of one text share the number"
+    )
     dataset: DatasetInfo
 
 
@@ -192,27 +269,39 @@ class UnitGroup(BaseModel):
     overlapping sheets. The tiles' `unit_group` property holds `id`, so a
     filter on it draws the unit on every map at once."""
 
-    id: int = Field(description="The group's id in this data release. Ids can change "
-                                "between releases.")
+    id: int = Field(
+        description="The group's id in this data release. Ids can change "
+        "between releases."
+    )
     kind: GroupKind | None
-    member_count: int = Field(description="Maps the unit is on: the length of `members`")
+    member_count: int = Field(
+        description="Maps the unit is on: the length of `members`"
+    )
     text_variants: int = Field(
         description="How many different texts its maps describe it with: 1 when they carry "
-                    "copies of one description. A `/units` hit shows the text that matched "
-                    "best; each map's own is on that map (`/features/at`, or "
-                    "`collapse=false`).")
+        "copies of one description. A `/units` hit shows the text that matched "
+        "best; each map's own is on that map (`/features/at`, or "
+        "`collapse=false`)."
+    )
     label: UnitGroupLabel | None = Field(
-        description="The row chosen to name the group, when one has been")
-    members: list[UnitGroupMember] = Field(description="The unit on each map, this one first")
+        description="The row chosen to name the group, when one has been"
+    )
+    members: list[UnitGroupMember] = Field(
+        description="The unit on each map, this one first"
+    )
 
 
 # ------------------------------------------------------------------ /report
 
+
 class ReportFeature(BaseModel):
     unit_label: str | int | float | None = Field(
         description="The feature's map unit code: `attrs[unit_column]`. "
-                    "Null when the dataset has no `unit_column`.")
-    source_layer: str | None = Field(description="Layer the feature came from in the source data")
+        "Null when the dataset has no `unit_column`."
+    )
+    source_layer: str | None = Field(
+        description="Layer the feature came from in the source data"
+    )
     attrs: Attrs
     geometry: Geometry | None
 
@@ -222,25 +311,34 @@ class ReportUnit(BaseModel):
 
     unit_code: str = Field(
         description="The code as the features carry it in `unit_column`, trimmed, a whole "
-                    "number without `.0`. The map tiles' `unit_code` property holds the same.")
-    feature_count: int = Field(description="Features with this code that intersect the bbox")
+        "number without `.0`. The map tiles' `unit_code` property holds the same."
+    )
+    feature_count: int = Field(
+        description="Features with this code that intersect the bbox"
+    )
     unit_id: UUIDStr | None = Field(
         description="The map unit the code belongs to, as a `/units` id. Null when no unit "
-                    "in the dataset's description of map units has the code. A composite "
-                    "label (`Qal/Tb`) gives its first described unit: its own, else the "
-                    "first of its parts that is described, else its own undescribed row, "
-                    "else its first part.")
+        "in the dataset's description of map units has the code. A composite "
+        "label (`Qal/Tb`) gives its first described unit: its own, else the "
+        "first of its parts that is described, else its own undescribed row, "
+        "else its first part."
+    )
     unit_code_norm: str | None = Field(description="That unit's normalised code")
     name: str | None = Field(
         description="That unit's name. When the sheet doesn't name it and `description_from` "
-                    "is set, the other map's name.")
+        "is set, the other map's name."
+    )
     description_from: DescriptionFrom | None = Field(
-        None, description="Set when the sheet has no description for this code and borrows "
-                          "the same unit's from a neighboring map. Null when it has its own, "
-                          "or has none at all.")
+        None,
+        description="Set when the sheet has no description for this code and borrows "
+        "the same unit's from a neighboring map. Null when it has its own, "
+        "or has none at all.",
+    )
     group_id: int | None = Field(
-        None, description="The unit group that unit is in: `unit_groups` has it once, with "
-                          "its features on every map in the bbox. Null when it's on one map.")
+        None,
+        description="The unit group that unit is in: `unit_groups` has it once, with "
+        "its features on every map in the bbox. Null when it's on one map.",
+    )
 
 
 class ReportGroupMap(BaseModel):
@@ -261,38 +359,52 @@ class ReportUnitGroup(BaseModel):
     kind: GroupKind | None
     unit_id: UUIDStr | None = Field(
         description="The unit that names the group: its chosen label, else the member with "
-                    "the most features in the bbox")
+        "the most features in the bbox"
+    )
     unit_code_norm: str
     name: str | None
-    member_count: int = Field(description="Maps the unit is on in all, in the bbox or not")
-    feature_count: int = Field(description="Its features in the bbox, summed over its maps")
+    member_count: int = Field(
+        description="Maps the unit is on in all, in the bbox or not"
+    )
+    feature_count: int = Field(
+        description="Its features in the bbox, summed over its maps"
+    )
     maps: list[ReportGroupMap] = Field(
-        description="Its maps with features in the bbox, most features first")
+        description="Its maps with features in the bbox, most features first"
+    )
 
 
 class ReportDataset(DatasetInfo):
     unit_column: str | None = Field(
-        description="The attribute in `attrs` that holds each feature's map unit code")
-    extent: Bbox = Field(description="The whole dataset's extent, not just the part in the bbox")
+        description="The attribute in `attrs` that holds each feature's map unit code"
+    )
+    extent: Bbox = Field(
+        description="The whole dataset's extent, not just the part in the bbox"
+    )
     feature_count: int | None = Field(description="Features in the whole dataset")
     feature_count_in_bbox: int
     units: list[ReportUnit] = Field(
         description="The unit codes of the features in the bbox, most features first. "
-                    "Empty when the dataset has no `unit_column`.")
+        "Empty when the dataset has no `unit_column`."
+    )
     features: list[ReportFeature] | None = Field(
-        None, description="Only with `geometry=true`: every feature in the bbox, with geometry")
+        None,
+        description="Only with `geometry=true`: every feature in the bbox, with geometry",
+    )
 
 
 class Report(BaseModel):
     bbox: Bbox
     geometry: bool = Field(description="Whether `features` were asked for")
     datasets: list[ReportDataset] = Field(
-        description="Datasets with at least one feature in the bbox, most features first")
+        description="Datasets with at least one feature in the bbox, most features first"
+    )
     unit_groups: list[ReportUnitGroup] = Field(
         default_factory=list,
         description="The units in the bbox that are mapped on several maps (unit groups), "
-                    "each once, most features first. The same units are in `datasets`, "
-                    "split by map, with their `group_id`.")
+        "each once, most features first. The same units are in `datasets`, "
+        "split by map, with their `group_id`.",
+    )
     release: ReleaseId
 
 
@@ -311,10 +423,13 @@ class ReportRequest(BaseModel):
     maxx: float = Field(ge=-180, le=180, description="East edge; greater than minx")
     maxy: float = Field(ge=-90, le=90, description="North edge; greater than miny")
     classification: Classification | None = Field(
-        None, description="Only datasets mapped as this kind of geology")
+        None, description="Only datasets mapped as this kind of geology"
+    )
     geometry: bool = Field(
-        False, description="Also return every feature in the box with its GeoJSON geometry. "
-                           "An area cap applies (10,000 km² by default).")
+        False,
+        description="Also return every feature in the box with its GeoJSON geometry. "
+        "An area cap applies (10,000 km² by default).",
+    )
 
 
 class ReportJob(BaseModel):
@@ -324,12 +439,14 @@ class ReportJob(BaseModel):
     kind: Literal["report"]
     status: ReportStatus = Field(
         description="`queued`, then `running`, then `done` or `failed`. Poll until it is "
-                    "one of the last two.")
+        "one of the last two."
+    )
     params: ReportRequest
     release: str | None = Field(
         description="The data release the report reads: the one being served when it was "
-                    "submitted, which its result names too. Null before any release has "
-                    "been published.")
+        "submitted, which its result names too. Null before any release has "
+        "been published."
+    )
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
@@ -340,11 +457,12 @@ class ReportJob(BaseModel):
     result_bytes: int | None = Field(description="Size of the gzipped result file")
     download_url: str | None = Field(
         description="Only when `done`: a presigned link to the result, the JSON "
-                    "`GET /report` returns for these parameters, served gzipped "
-                    "(`Content-Encoding: gzip`) as an attachment named "
-                    "`rocktalk-report-<id>.json`. It needs no API key and expires at "
-                    "`download_expires_at`; ask for the report again for a fresh one. "
-                    "`GET /reports/{id}/result` serves the same through the API.")
+        "`GET /report` returns for these parameters, served gzipped "
+        "(`Content-Encoding: gzip`) as an attachment named "
+        "`rocktalk-report-<id>.json`. It needs no API key and expires at "
+        "`download_expires_at`; ask for the report again for a fresh one. "
+        "`GET /reports/{id}/result` serves the same through the API."
+    )
     download_expires_at: datetime | None
 
 
@@ -356,9 +474,11 @@ class ReportJobList(BaseModel):
 
 # ------------------------------------------------------------- /features/at
 
+
 class ReportDatasetInfo(DatasetInfo):
     unit_column: str | None = Field(
-        description="The attribute in `attrs` that holds each feature's map unit code")
+        description="The attribute in `attrs` that holds each feature's map unit code"
+    )
 
 
 class FeatureUnit(BaseModel):
@@ -368,36 +488,49 @@ class FeatureUnit(BaseModel):
 
     id: UUIDStr | None = Field(
         description="The unit's id on this map, as `/units` gives it. Null when this map "
-                    "has no row for the code, so everything here is borrowed "
-                    "(`description_from`).")
+        "has no row for the code, so everything here is borrowed "
+        "(`description_from`)."
+    )
     unit_code_norm: str
     name: str | None
     full_name: str | None
     age: str | None = Field(description="Age as the source states it")
     geomaterial: str | None = Field(description="Lithology as the source states it")
     geomaterial_std: str | None = Field(
-        description="The GeMS GeoMaterialDict term the unit's lithology was harmonised to")
+        description="The GeMS GeoMaterialDict term the unit's lithology was harmonised to"
+    )
     description: str | None
     description_source: DescriptionSource = Field(
         description="Where the description came from: the other map's source when it's "
-                    "borrowed")
+        "borrowed"
+    )
     description_from: DescriptionFrom | None = Field(
-        None, description="Set when the description is borrowed from the same unit on a "
-                          "neighboring map. Name, age and lithology are then this map's own "
-                          "where it has them, and the other map's where it doesn't.")
+        None,
+        description="Set when the description is borrowed from the same unit on a "
+        "neighboring map. Name, age and lithology are then this map's own "
+        "where it has them, and the other map's where it doesn't.",
+    )
     group: UnitGroup | None = Field(
-        description="The same unit on neighbouring maps; null when it's on this map only")
+        description="The same unit on neighbouring maps; null when it's on this map only"
+    )
 
 
 class FeatureHere(BaseModel):
     dataset: ReportDatasetInfo
-    source_layer: str | None = Field(description="Layer the feature came from in the source data")
-    unit_code: str | None = Field(description="`attrs[unit_column]`, as `/report` gives it")
+    source_layer: str | None = Field(
+        description="Layer the feature came from in the source data"
+    )
+    unit_code: str | None = Field(
+        description="`attrs[unit_column]`, as `/report` gives it"
+    )
     unit: FeatureUnit | None = Field(
         description="The map unit the code belongs to; null when none has it and no "
-                    "neighboring map's description is borrowed for it. For a composite "
-                    "label, the unit `/report` gives as its `unit_id`")
-    distance: float = Field(description="Degrees from the point to the feature: 0 inside it")
+        "neighboring map's description is borrowed for it. For a composite "
+        "label, the unit `/report` gives as its `unit_id`"
+    )
+    distance: float = Field(
+        description="Degrees from the point to the feature: 0 inside it"
+    )
     attrs: Attrs
 
 
@@ -407,32 +540,44 @@ class FeaturesAt(BaseModel):
     tolerance: float
     features: list[FeatureHere] = Field(
         description="Per dataset, the features that contain the point, or else the nearest "
-                    "within the tolerance. In the order of `dataset_id` when it is given.")
+        "within the tolerance. In the order of `dataset_id` when it is given."
+    )
     release: ReleaseId
 
 
 # ------------------------------------------------------------------- /units
 
+
 class RecordQuote(BaseModel):
-    quote: str = Field(description="The words of the description the value was read from")
-    sentence: str = Field(description="The sentence (or clause) of the description around them")
+    quote: str = Field(
+        description="The words of the description the value was read from"
+    )
+    sentence: str = Field(
+        description="The sentence (or clause) of the description around them"
+    )
 
 
 class RecordGeoMaterial(RecordQuote):
-    term: str = Field(description="The dominant lithology as a GeMS GeoMaterialDict term")
+    term: str = Field(
+        description="The dominant lithology as a GeMS GeoMaterialDict term"
+    )
     hkey: str = Field(description="Its HierarchyKey")
 
 
 class RecordAgeValue(RecordQuote):
     certainty: str | None = Field(description="stated, queried or inferred")
-    method: str | None = Field(description="How a numeric age was measured: radiocarbon, "
-                                           "Ar-Ar, ... or unstated")
+    method: str | None = Field(
+        description="How a numeric age was measured: radiocarbon, "
+        "Ar-Ar, ... or unstated"
+    )
     max_ma: float = Field(description="Oldest bound, Ma")
     min_ma: float = Field(description="Youngest bound, Ma")
 
 
 class RecordAge(BaseModel):
-    max_ma: float = Field(description="The oldest bound of any age the description gives, Ma")
+    max_ma: float = Field(
+        description="The oldest bound of any age the description gives, Ma"
+    )
     min_ma: float = Field(description="The youngest bound of any, Ma")
     max_name: str | None
     min_name: str | None
@@ -441,24 +586,31 @@ class RecordAge(BaseModel):
 
 class RecordThicknessValue(RecordQuote):
     kind: str | None = Field(description="total, typical, local, exposed or maximum")
-    part: str | None = Field(description="The named member or part it applies to; null for "
-                                         "the whole unit")
+    part: str | None = Field(
+        description="The named member or part it applies to; null for the whole unit"
+    )
     min_m: float | None
     max_m: float | None
     qualifier: Literal["range", "about", "at_most", "at_least", "exact"]
 
 
 class RecordThickness(BaseModel):
-    min_m: float | None = Field(description="The least the unit is said to be, in metres, "
-                                            "over the statements about the whole unit")
-    max_m: float | None = Field(description="The most it is said to be. Null when no "
-                                            "statement bounds it (\"at least 30 m\")")
+    min_m: float | None = Field(
+        description="The least the unit is said to be, in metres, "
+        "over the statements about the whole unit"
+    )
+    max_m: float | None = Field(
+        description="The most it is said to be. Null when no "
+        'statement bounds it ("at least 30 m")'
+    )
     values: list[RecordThicknessValue]
 
 
 class RecordDeposition(RecordQuote):
     environments: list[Environment]
-    basis: str | None = Field(description="stated, or inferred from evidence the text gives")
+    basis: str | None = Field(
+        description="stated, or inferred from evidence the text gives"
+    )
 
 
 class RecordHazard(RecordQuote):
@@ -471,8 +623,9 @@ class UnitRecord(BaseModel):
     a model's values are kept only where those words are in the text."""
 
     source: Literal["human", "model"] = Field(description="Hand-labelled, or a model's")
-    model: str | None = Field(description="The model version that wrote it; null for a "
-                                          "hand-labelled record")
+    model: str | None = Field(
+        description="The model version that wrote it; null for a hand-labelled record"
+    )
     scheme_version: str | None
     geomaterial: RecordGeoMaterial | None
     age: RecordAge | None
@@ -486,56 +639,75 @@ class Unit(BaseModel):
     description available for it."""
 
     id: UUIDStr
-    unit_code: str | None = Field(description="The unit's code exactly as the source gives it, e.g. `Qal?`")
+    unit_code: str | None = Field(
+        description="The unit's code exactly as the source gives it, e.g. `Qal?`"
+    )
     unit_code_norm: str = Field(
-        description="Normalised code: the key that joins the unit to its features")
+        description="Normalised code: the key that joins the unit to its features"
+    )
     name: str | None
     full_name: str | None
     age: str | None = Field(description="Age as the source states it")
     geomaterial: str | None = Field(
         description="Lithology as the source states it: a GeMS GeoMaterial, an NCGMP09 "
-                    "GeneralLithology, or the source's own term")
+        "GeneralLithology, or the source's own term"
+    )
     geomaterial_std: str | None = Field(
-        description="The GeMS GeoMaterialDict term the unit's lithology was harmonised to")
-    rank: float = Field(description="Relevance score; results are sorted by it, highest first")
+        description="The GeMS GeoMaterialDict term the unit's lithology was harmonised to"
+    )
+    rank: float = Field(
+        description="Relevance score; results are sorted by it, highest first"
+    )
     snippet_html: str | None = Field(
         description="Up to two fragments of the description around the matched terms, "
-                    "HTML-escaped, with matches wrapped in `<mark>`. For a borrowed "
-                    "description (`description_from`), its start, HTML-escaped.")
+        "HTML-escaped, with matches wrapped in `<mark>`. For a borrowed "
+        "description (`description_from`), its start, HTML-escaped."
+    )
     description_source: DescriptionSource = Field(
         description="Where the description came from. When a unit has several, "
-                    "only the most trusted one is searched. For a borrowed description, "
-                    "the other map's source.")
+        "only the most trusted one is searched. For a borrowed description, "
+        "the other map's source."
+    )
     description_from: DescriptionFrom | None = Field(
-        None, description="Set when this map has no description for the unit (it was found "
-                          "by its name) and borrows the same unit's from a neighboring map.")
+        None,
+        description="Set when this map has no description for the unit (it was found "
+        "by its name) and borrows the same unit's from a neighboring map.",
+    )
     extraction_confidence: float | None = Field(
-        description="0 to 1, for machine-extracted descriptions. Null for curated sources.")
+        description="0 to 1, for machine-extracted descriptions. Null for curated sources."
+    )
     has_features: bool = Field(
-        description="Whether `/units/{unit_id}/features` returns any polygons for this unit")
+        description="Whether `/units/{unit_id}/features` returns any polygons for this unit"
+    )
     feature_codes: list[str] = Field(
         description="The codes the unit's polygons carry: its own, also queried (`Qal?`), "
-                    "composite labels that name it (`Qal/Tb`), another letter case. The map "
-                    "tiles' `unit_code` property holds the same values, so a style filter "
-                    "on `dataset_id` and these codes draws the unit.")
+        "composite labels that name it (`Qal/Tb`), another letter case. The map "
+        "tiles' `unit_code` property holds the same values, so a style filter "
+        "on `dataset_id` and these codes draws the unit."
+    )
     feature_count: int | None = Field(
         description="How many polygons carry this unit's code, with no bbox applied. "
-                    "Null when the dataset's codes haven't been indexed, so only "
-                    "`/units/{unit_id}/features` can tell.")
+        "Null when the dataset's codes haven't been indexed, so only "
+        "`/units/{unit_id}/features` can tell."
+    )
     dataset: DatasetInfo
     text_unit_id: UUIDStr = Field(
         description="The unit whose description `snippet_html`, `description_source` and "
-                    "`extraction_confidence` are from: for a unit mapped on several maps "
-                    "with copies of one text, the cleanest copy, which can be another map's; "
-                    "else `id`")
+        "`extraction_confidence` are from: for a unit mapped on several maps "
+        "with copies of one text, the cleanest copy, which can be another map's; "
+        "else `id`"
+    )
     group: UnitGroup | None = Field(
         description="The same unit on neighbouring maps; null when it's on this map only. "
-                    "With `collapse`, the group is this one hit: the member that matched "
-                    "best, listed first in `members`.")
+        "With `collapse`, the group is this one hit: the member that matched "
+        "best, listed first in `members`."
+    )
     record: UnitRecord | None = Field(
-        None, description="Thickness, deposition, hazards, age and lithology read from this "
-                          "unit's own description, each with its quote. Null for a unit with "
-                          "no record yet.")
+        None,
+        description="Thickness, deposition, hazards, age and lithology read from this "
+        "unit's own description, each with its quote. Null for a unit with "
+        "no record yet.",
+    )
 
 
 class UnitSearchResults(BaseModel):
@@ -585,6 +757,7 @@ class UnitExtent(BaseModel):
 
 # ---------------------------------------------------------------- /coverage
 
+
 class DatasetCoverage(BaseModel):
     """How well a dataset's feature unit codes join to its map units."""
 
@@ -592,19 +765,26 @@ class DatasetCoverage(BaseModel):
     title: str | None
     codes_in_features: int = Field(description="Distinct unit codes in the features")
     codes_matched: int = Field(description="Codes that match a map unit")
-    codes_with_description: int = Field(description="Codes whose map unit has a description")
+    codes_with_description: int = Field(
+        description="Codes whose map unit has a description"
+    )
     match_rate: float | None = Field(description="codes_matched / codes_in_features")
-    description_rate: float | None = Field(description="codes_with_description / codes_in_features")
+    description_rate: float | None = Field(
+        description="codes_with_description / codes_in_features"
+    )
     features: int
     features_matched: int
     codes_matched_fallback: int = Field(
-        description="Codes matched only after case-folding or splitting a composite label")
+        description="Codes matched only after case-folding or splitting a composite label"
+    )
     unmatched_codes: list[str]
     codes_described_via_group: int = Field(
         description="Codes with no description of their own that borrow the same unit's "
-                    "from a neighboring map (#224). Not in codes_with_description.")
+        "from a neighboring map (#224). Not in codes_with_description."
+    )
     description_rate_with_groups: float | None = Field(
-        description="(codes_with_description + codes_described_via_group) / codes_in_features")
+        description="(codes_with_description + codes_described_via_group) / codes_in_features"
+    )
 
 
 class Coverage(BaseModel):
@@ -615,20 +795,32 @@ class Me(BaseModel):
     """Who a request's credentials belong to. A login token gives the user;
     an API key gives the key, plus its owner if it has one."""
 
-    user_id: UUIDStr | None = Field(description="The user's account: theirs, or the key owner's")
-    email: str | None = Field(description="The user's email, as the identity provider gave it")
-    api_key_id: UUIDStr | None = Field(description="The API key that was sent, if one was")
-    api_key_name: str | None = Field(description="What the key is for, as its creator named it")
+    user_id: UUIDStr | None = Field(
+        description="The user's account: theirs, or the key owner's"
+    )
+    email: str | None = Field(
+        description="The user's email, as the identity provider gave it"
+    )
+    api_key_id: UUIDStr | None = Field(
+        description="The API key that was sent, if one was"
+    )
+    api_key_name: str | None = Field(
+        description="What the key is for, as its creator named it"
+    )
 
 
 # ----------------------------------------------------------- /session/tiles
+
 
 class TileSession(BaseModel):
     """The signed cookies the response sets for the map tiles (#184)."""
 
     expires_at: datetime = Field(
-        description="When the cookies stop working. Ask for new ones before then")
+        description="When the cookies stop working. Ask for new ones before then"
+    )
     resource: str = Field(
-        description="The URLs they open, as a CloudFront policy resource: `*` matches anything")
+        description="The URLs they open, as a CloudFront policy resource: `*` matches anything"
+    )
     cookies: dict[str, str] = Field(
-        description="The cookies, by name, for clients that send a `Cookie` header themselves")
+        description="The cookies, by name, for clients that send a `Cookie` header themselves"
+    )

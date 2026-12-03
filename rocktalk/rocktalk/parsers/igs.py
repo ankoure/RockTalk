@@ -23,7 +23,9 @@ _BLOCK_ID = "ContentPlaceHolder1_DigitalDownloadsBlock"
 _ROW_PREFIX = "ContentPlaceHolder1_Documents_"
 _LINK_ID = re.compile(r"^" + _ROW_PREFIX + r"(DownloadLink|ReadMe)_(\d+)$")
 # "GIS Data (Zip | 16,514 KB)" -> label, format, size
-_INFO = re.compile(r"^(?P<label>.*?)\s*\((?P<format>[^|)]+)\|\s*(?P<size>[\d,.]+)\s*KB\s*\)\s*$", re.I)
+_INFO = re.compile(
+    r"^(?P<label>.*?)\s*\((?P<format>[^|)]+)\|\s*(?P<size>[\d,.]+)\s*KB\s*\)\s*$", re.I
+)
 
 
 def _text(soup, element_id):

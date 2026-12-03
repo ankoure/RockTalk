@@ -116,19 +116,19 @@ OCR limits: Hire SW reads only 3 of its units, because most of its box labels OC
 ## Running it
 
 ```
-uv run python rocktalk/seed_ngmdb_items.py   # if not already
+uv run python rocktalk/links/seed_ngmdb_items.py   # if not already
 cd rocktalk && uv run python run_spiders.py
-uv run python link_nebraska_csd.py        # --dry-run to preview
-uv run python resolve_links.py
-uv run python download_worker.py
-uv run python ingest_features.py          # the new shapefiles
-uv run python tag_unit_columns.py         # then fix Wynot/Obert/stack maps by hand (see notes)
+uv run python links/link_nebraska_csd.py        # --dry-run to preview
+uv run python links/resolve_links.py
+uv run python ingest/download_worker.py
+uv run python ingest/ingest_features.py          # the new shapefiles
+uv run python ingest/tag_unit_columns.py         # then fix Wynot/Obert/stack maps by hand (see notes)
 cd ..
 psql "$CONNECTION_STRING" -f rocktalk/migrations/019_map_unit_doc_text.sql
-uv run --with ocrmypdf python rocktalk/csd_units.py --all --ocr --dry-run --report csd_units.json
-uv run --with ocrmypdf python rocktalk/csd_units.py --all --ocr
-uv run python rocktalk/unit_coverage.py --refresh
-uv run python rocktalk/triage_status.py
+uv run --with ocrmypdf python rocktalk/descriptions/csd_units.py --all --ocr --dry-run --report csd_units.json
+uv run --with ocrmypdf python rocktalk/descriptions/csd_units.py --all --ocr
+uv run python rocktalk/units/unit_coverage.py --refresh
+uv run python rocktalk/links/triage_status.py
 ```
 
 `--ocr` needs ocrmypdf (`uv run --with ocrmypdf`, or the `ocr` dependency group once it lands) and the `tesseract` binary. A sheet takes 30–60 s to OCR. `--cache DIR` keeps downloads and OCR output between runs.

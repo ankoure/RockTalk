@@ -28,6 +28,7 @@ def counting(fn=lambda: None):
     def check():
         calls.append(1)
         return fn()
+
     return check, calls
 
 
@@ -44,7 +45,10 @@ def test_a_raising_check_fails_alone(caplog):
     r = Readiness({"postgres": boom, "s3": lambda: None})
     assert r.status() == {"postgres": False, "s3": True}
     # One line, with the exception type; the details stay in the log.
-    assert "postgres check failed: ConnectionError: could not connect to server" in caplog.text
+    assert (
+        "postgres check failed: ConnectionError: could not connect to server"
+        in caplog.text
+    )
     assert "second line" not in caplog.text
 
 
@@ -80,7 +84,9 @@ def test_slow_check_fails_by_the_deadline_and_isnt_restarted(caplog):
     release = threading.Event()
     clock = Clock()
     slow, calls = counting(lambda: release.wait(5))
-    r = Readiness({"postgres": slow, "s3": lambda: None}, timeout=0.05, ttl=10, clock=clock)
+    r = Readiness(
+        {"postgres": slow, "s3": lambda: None}, timeout=0.05, ttl=10, clock=clock
+    )
     try:
         assert r.status() == {"postgres": False, "s3": True}
         assert "postgres check took longer than 0.1 s" in caplog.text
@@ -111,7 +117,9 @@ def test_concurrent_callers_share_one_run():
     check, calls = counting(slow)
     r = Readiness({"postgres": check}, timeout=5)
     results = []
-    threads = [threading.Thread(target=lambda: results.append(r.status())) for _ in range(5)]
+    threads = [
+        threading.Thread(target=lambda: results.append(r.status())) for _ in range(5)
+    ]
     threads[0].start()
     assert started.wait(5)
     for t in threads[1:]:
@@ -161,7 +169,9 @@ def test_probes_fail_until_the_migrations_the_code_needs_are_applied():
     try:
         with e.begin() as c:
             c.exec_driver_sql((MIGRATIONS / "016_api_key.sql").read_text())
-            c.execute(text("SELECT 1 FROM api_key LIMIT 1")).all()   # what the old check ran
+            c.execute(
+                text("SELECT 1 FROM api_key LIMIT 1")
+            ).all()  # what the old check ran
         assert not probe()
         with e.begin() as c:
             c.exec_driver_sql((MIGRATIONS / "022_app_user.sql").read_text())

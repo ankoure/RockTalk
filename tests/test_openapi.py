@@ -15,7 +15,12 @@ from typing import get_args
 from pydantic import TypeAdapter
 
 from api.models import (
-    DataRelease, DescriptionSource, FeaturesAt, Report, UnitExtent, UnitFeatureCollection,
+    DataRelease,
+    DescriptionSource,
+    FeaturesAt,
+    Report,
+    UnitExtent,
+    UnitFeatureCollection,
 )
 from api.search import DESCRIPTION_SOURCES
 
@@ -33,9 +38,15 @@ def _operations():
 
 # --------------------------------------------------------------- the spec
 
+
 def test_committed_spec_is_current():
-    r = subprocess.run([sys.executable, "-m", "rocktalk.api.openapi", "--check"],
-                       cwd=ROOT, capture_output=True, text=True, timeout=120)
+    r = subprocess.run(
+        [sys.executable, "-m", "rocktalk.api.openapi", "--check"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
     assert r.returncode == 0, r.stdout + r.stderr
 
 
@@ -61,17 +72,32 @@ def test_data_endpoints_document_both_credentials():
             continue
         assert op.get("security") == [{"HTTPBearer": []}, {"APIKeyHeader": []}], path
         assert "401" in op["responses"], path
-        assert "503" in op["responses"], path   # the identity provider's keys unreachable
+        assert "503" in op["responses"], (
+            path
+        )  # the identity provider's keys unreachable
     schemes = SPEC["components"]["securitySchemes"]
     assert schemes["APIKeyHeader"]["name"] == "X-API-Key"
-    assert schemes["HTTPBearer"] == {**schemes["HTTPBearer"], "type": "http",
-                                     "scheme": "bearer", "bearerFormat": "JWT"}
+    assert schemes["HTTPBearer"] == {
+        **schemes["HTTPBearer"],
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+    }
 
 
 def test_operation_ids_are_function_names():
     ids = {op["operationId"] for _, _, op in _operations()}
-    assert {"report", "features_at", "search_units", "unit_features", "unit_extent",
-            "me", "data_release", "healthz", "readyz"} <= ids
+    assert {
+        "report",
+        "features_at",
+        "search_units",
+        "unit_features",
+        "unit_extent",
+        "me",
+        "data_release",
+        "healthz",
+        "readyz",
+    } <= ids
 
 
 def test_data_responses_name_their_release():
@@ -81,8 +107,12 @@ def test_data_responses_name_their_release():
         # /session/tiles hands out tile cookies (#184) and /me says who you are
         # (#188): not data.
         # GET /reports lists jobs, each naming the release it reads (#185).
-        if path in PUBLIC or path in {"/api/release", "/api/session/tiles", "/api/me",
-                                      "/api/reports"}:
+        if path in PUBLIC or path in {
+            "/api/release",
+            "/api/session/tiles",
+            "/api/me",
+            "/api/reports",
+        }:
             continue
         ref = op["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
         model = schemas[ref.rsplit("/", 1)[1]]
@@ -95,8 +125,15 @@ def test_release_endpoint():
     op = SPEC["paths"]["/api/release"]["get"]
     assert "security" not in op
     props = SPEC["components"]["schemas"]["DataRelease"]["properties"]
-    assert {"id", "snapshot_at", "current_since", "datasets", "map_units", "features",
-            "tiles_url"} <= set(props)
+    assert {
+        "id",
+        "snapshot_at",
+        "current_since",
+        "datasets",
+        "map_units",
+        "features",
+        "tiles_url",
+    } <= set(props)
 
 
 def test_tiles_left_out():
@@ -106,10 +143,11 @@ def test_tiles_left_out():
 
 
 def test_coverage_left_out():
-    assert "/coverage" not in SPEC["paths"]   # off unless ENABLE_COVERAGE_ENDPOINT
+    assert "/coverage" not in SPEC["paths"]  # off unless ENABLE_COVERAGE_ENDPOINT
 
 
 # ------------------------------------------------------------- the models
+
 
 def test_description_sources_agree():
     assert get_args(DescriptionSource) == DESCRIPTION_SOURCES
@@ -118,26 +156,49 @@ def test_description_sources_agree():
 def _roundtrip(model, payload: dict, exclude_unset: bool = False) -> dict:
     """What FastAPI sends for `payload` under `model`: validate, dump JSON."""
     ta = TypeAdapter(model)
-    return json.loads(ta.dump_json(ta.validate_python(payload), exclude_unset=exclude_unset))
+    return json.loads(
+        ta.dump_json(ta.validate_python(payload), exclude_unset=exclude_unset)
+    )
 
 
 DATASET = {
-    "id": "e6a06cc1-9c53-4ae9-be94-f698f0003883", "title": "Big Hole Battlefield",
-    "authors": None, "publisher": "MBMG", "series": None, "publication_date": "2004",
-    "map_scale": "1:24,000", "classification": "bedrock", "source_url": None,
+    "id": "e6a06cc1-9c53-4ae9-be94-f698f0003883",
+    "title": "Big Hole Battlefield",
+    "authors": None,
+    "publisher": "MBMG",
+    "series": None,
+    "publication_date": "2004",
+    "map_scale": "1:24,000",
+    "classification": "bedrock",
+    "source_url": None,
 }
-POLYGON = {"type": "Polygon",
-           "coordinates": [[[-113.6, 45.6], [-113.5, 45.6], [-113.5, 45.7], [-113.6, 45.6]]]}
+POLYGON = {
+    "type": "Polygon",
+    "coordinates": [[[-113.6, 45.6], [-113.5, 45.6], [-113.5, 45.7], [-113.6, 45.6]]],
+}
 
 
 REPORT_DATASET = {
-    **DATASET, "unit_column": "MapUnit", "extent": [-113.8, 45.4, -113.3, 45.9],
-    "feature_count": 120, "feature_count_in_bbox": 3,
+    **DATASET,
+    "unit_column": "MapUnit",
+    "extent": [-113.8, 45.4, -113.3, 45.9],
+    "feature_count": 120,
+    "feature_count_in_bbox": 3,
     "units": [
-        {"unit_code": "Qal", "feature_count": 2, "unit_id": DATASET["id"],
-         "unit_code_norm": "Qal", "name": "Alluvium"},
-        {"unit_code": "12", "feature_count": 1, "unit_id": None, "unit_code_norm": None,
-         "name": None},
+        {
+            "unit_code": "Qal",
+            "feature_count": 2,
+            "unit_id": DATASET["id"],
+            "unit_code_norm": "Qal",
+            "name": "Alluvium",
+        },
+        {
+            "unit_code": "12",
+            "feature_count": 1,
+            "unit_id": None,
+            "unit_code_norm": None,
+            "name": None,
+        },
     ],
 }
 
@@ -145,81 +206,170 @@ REPORT_DATASET = {
 def test_report_summary_has_no_features_key():
     """/report is served with response_model_exclude_unset: without
     geometry=true a dataset has no `features` key at all."""
-    payload = {"bbox": [-113.7, 45.5, -113.4, 45.8], "geometry": False,
-               "datasets": [REPORT_DATASET], "release": "20261122-153000"}
+    payload = {
+        "bbox": [-113.7, 45.5, -113.4, 45.8],
+        "geometry": False,
+        "datasets": [REPORT_DATASET],
+        "release": "20261122-153000",
+    }
     assert _roundtrip(Report, payload, exclude_unset=True) == payload
 
 
 def test_report_passes_through_unchanged():
-    payload = {"bbox": [-113.7, 45.5, -113.4, 45.8], "geometry": True, "datasets": [{
-        **REPORT_DATASET,
-        "features": [
-            {"unit_label": "Qal", "source_layer": "MapUnitPolys",
-             "attrs": {"MapUnit": "Qal", "Shape_Area": 1.5, "Notes": None}, "geometry": POLYGON},
-            # numeric unit codes stay numbers; unparseable attrs come back as _raw
-            {"unit_label": 12, "source_layer": None, "attrs": {"_raw": "{bad"}, "geometry": None},
-            {"unit_label": None, "source_layer": "x",
-             "attrs": {"nested": {"a": [1, 2]}},
-             "geometry": {"type": "GeometryCollection", "geometries": [POLYGON]}},
+    payload = {
+        "bbox": [-113.7, 45.5, -113.4, 45.8],
+        "geometry": True,
+        "datasets": [
+            {
+                **REPORT_DATASET,
+                "features": [
+                    {
+                        "unit_label": "Qal",
+                        "source_layer": "MapUnitPolys",
+                        "attrs": {"MapUnit": "Qal", "Shape_Area": 1.5, "Notes": None},
+                        "geometry": POLYGON,
+                    },
+                    # numeric unit codes stay numbers; unparseable attrs come back as _raw
+                    {
+                        "unit_label": 12,
+                        "source_layer": None,
+                        "attrs": {"_raw": "{bad"},
+                        "geometry": None,
+                    },
+                    {
+                        "unit_label": None,
+                        "source_layer": "x",
+                        "attrs": {"nested": {"a": [1, 2]}},
+                        "geometry": {
+                            "type": "GeometryCollection",
+                            "geometries": [POLYGON],
+                        },
+                    },
+                ],
+            }
         ],
-    }], "release": None}
+        "release": None,
+    }
     out = _roundtrip(Report, payload, exclude_unset=True)
     assert out == payload
-    assert list(out["datasets"][0]) == list(payload["datasets"][0])   # key order kept
+    assert list(out["datasets"][0]) == list(payload["datasets"][0])  # key order kept
 
 
 def test_unit_features_pass_through_unchanged():
-    payload = {"type": "FeatureCollection", "unit_id": DATASET["id"],
-               "dataset_id": DATASET["id"], "unit_code": "Qal", "truncated": False,
-               "features": [{"type": "Feature", "geometry": POLYGON, "properties": {
-                   "unit_id": DATASET["id"], "dataset_id": DATASET["id"], "unit_code": "Qal",
-                   "source_layer": "MapUnitPolys", "attrs": {"MapUnit": "Qal"}}}],
-               "release": "20261122-153000"}
+    payload = {
+        "type": "FeatureCollection",
+        "unit_id": DATASET["id"],
+        "dataset_id": DATASET["id"],
+        "unit_code": "Qal",
+        "truncated": False,
+        "features": [
+            {
+                "type": "Feature",
+                "geometry": POLYGON,
+                "properties": {
+                    "unit_id": DATASET["id"],
+                    "dataset_id": DATASET["id"],
+                    "unit_code": "Qal",
+                    "source_layer": "MapUnitPolys",
+                    "attrs": {"MapUnit": "Qal"},
+                },
+            }
+        ],
+        "release": "20261122-153000",
+    }
     assert _roundtrip(UnitFeatureCollection, payload) == payload
 
 
 def test_features_at_pass_through_unchanged():
-    payload = {"lon": -113.55, "lat": 45.65, "tolerance": 0.0001, "features": [{
-        "dataset": {**DATASET, "unit_column": "MapUnit"},
-        "source_layer": "MapUnitPolys", "unit_code": "Qal?",
-        "unit": {"id": DATASET["id"], "unit_code_norm": "Qal", "name": "Alluvium",
-                 "full_name": None, "age": "Holocene", "geomaterial": "sand",
-                 "geomaterial_std": "Alluvial sediment", "description": "Sand and gravel.",
-                 "description_source": "gems_dmu", "description_from": None, "group": None},
-        "distance": 0.0, "attrs": {"MapUnit": "Qal?"},
-    }, {
-        "dataset": {**DATASET, "unit_column": None}, "source_layer": None, "unit_code": None,
-        "unit": None, "distance": 0.00004, "attrs": {},
-    }, {
-        # No row for Qel on this map: everything is borrowed from a neighbor (#224).
-        "dataset": {**DATASET, "unit_column": "MapUnit"},
-        "source_layer": "MapUnitPolys", "unit_code": "Qel",
-        "unit": {"id": None, "unit_code_norm": "Qel", "name": "Loess", "full_name": None,
-                 "age": "Holocene", "geomaterial": None, "geomaterial_std": None,
-                 "description": "Wind-blown silt.", "description_source": "gems_dmu",
-                 "description_from": {
-                     "unit_id": DATASET["id"], "unit_code_norm": "Qel", "via": "seam",
-                     "dataset": DATASET,
-                     "label": "Description from Open-File Report 22-15D, a neighboring map"},
-                 "group": None},
-        "distance": 0.0, "attrs": {"MapUnit": "Qel"},
-    }], "release": "20261122-153000"}
+    payload = {
+        "lon": -113.55,
+        "lat": 45.65,
+        "tolerance": 0.0001,
+        "features": [
+            {
+                "dataset": {**DATASET, "unit_column": "MapUnit"},
+                "source_layer": "MapUnitPolys",
+                "unit_code": "Qal?",
+                "unit": {
+                    "id": DATASET["id"],
+                    "unit_code_norm": "Qal",
+                    "name": "Alluvium",
+                    "full_name": None,
+                    "age": "Holocene",
+                    "geomaterial": "sand",
+                    "geomaterial_std": "Alluvial sediment",
+                    "description": "Sand and gravel.",
+                    "description_source": "gems_dmu",
+                    "description_from": None,
+                    "group": None,
+                },
+                "distance": 0.0,
+                "attrs": {"MapUnit": "Qal?"},
+            },
+            {
+                "dataset": {**DATASET, "unit_column": None},
+                "source_layer": None,
+                "unit_code": None,
+                "unit": None,
+                "distance": 0.00004,
+                "attrs": {},
+            },
+            {
+                # No row for Qel on this map: everything is borrowed from a neighbor (#224).
+                "dataset": {**DATASET, "unit_column": "MapUnit"},
+                "source_layer": "MapUnitPolys",
+                "unit_code": "Qel",
+                "unit": {
+                    "id": None,
+                    "unit_code_norm": "Qel",
+                    "name": "Loess",
+                    "full_name": None,
+                    "age": "Holocene",
+                    "geomaterial": None,
+                    "geomaterial_std": None,
+                    "description": "Wind-blown silt.",
+                    "description_source": "gems_dmu",
+                    "description_from": {
+                        "unit_id": DATASET["id"],
+                        "unit_code_norm": "Qel",
+                        "via": "seam",
+                        "dataset": DATASET,
+                        "label": "Description from Open-File Report 22-15D, a neighboring map",
+                    },
+                    "group": None,
+                },
+                "distance": 0.0,
+                "attrs": {"MapUnit": "Qel"},
+            },
+        ],
+        "release": "20261122-153000",
+    }
     assert _roundtrip(FeaturesAt, payload) == payload
 
 
 def test_unit_extent_pass_through_unchanged():
     for bbox in ([-113.6, 45.6, -113.5, 45.7], None):
-        payload = {"unit_id": DATASET["id"], "dataset_id": DATASET["id"], "unit_code": "Qal",
-                   "feature_count": 0 if bbox is None else 4, "bbox": bbox,
-                   "release": "20261122-153000"}
+        payload = {
+            "unit_id": DATASET["id"],
+            "dataset_id": DATASET["id"],
+            "unit_code": "Qal",
+            "feature_count": 0 if bbox is None else 4,
+            "bbox": bbox,
+            "release": "20261122-153000",
+        }
         assert _roundtrip(UnitExtent, payload) == payload
 
 
 def test_data_release_pass_through_unchanged():
-    payload = {"id": "20261122-153000", "snapshot_at": "2026-11-22T15:30:00Z",
-               "current_since": "2026-11-22T16:10:04.512000Z", "datasets": 1518,
-               "map_units": 70210, "features": 3080000,
-               "tiles_url": "/tiles/20261122-153000/features.pmtiles"}
+    payload = {
+        "id": "20261122-153000",
+        "snapshot_at": "2026-11-22T15:30:00Z",
+        "current_since": "2026-11-22T16:10:04.512000Z",
+        "datasets": 1518,
+        "map_units": 70210,
+        "features": 3080000,
+        "tiles_url": "/tiles/20261122-153000/features.pmtiles",
+    }
     assert _roundtrip(DataRelease, payload) == payload
     # Before any release is published: the pipeline's own tiles.
     live = {k: None for k in payload} | {"tiles_url": "/tiles/features.pmtiles"}

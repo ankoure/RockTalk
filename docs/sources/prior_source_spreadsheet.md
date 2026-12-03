@@ -8,7 +8,7 @@ note, so the spreadsheet itself isn't needed again.
 
 Matched on 2026-11-21 against the live DB: the records' links and their
 resolved URLs, their files (catalog matches included), and
-`rocktalk/curated_links/`. Rows were compared by:
+`rocktalk/links/curated_links/`. Rows were compared by:
 - exact URL;
 - ArcGIS service path;
 - ScienceBase, DGGS, WGNHS and USGS Pubs IDs;

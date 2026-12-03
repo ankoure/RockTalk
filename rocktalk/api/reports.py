@@ -57,20 +57,28 @@ from .report_store import Owner, utcnow
 
 # ------------------------------------------------------------------ results
 
+
 def s3_client(session, region: str):
     """An S3 client for report results, from a boto3 session. It signs with
     SigV4 explicitly: botocore still presigns S3 URLs with the legacy SigV2
     unless told otherwise, and S3 has deprecated SigV2 (newer buckets refuse
     it)."""
-    return session.client("s3", region_name=region,
-                          config=BotoConfig(signature_version="s3v4"))
+    return session.client(
+        "s3", region_name=region, config=BotoConfig(signature_version="s3v4")
+    )
 
 
 class S3Results:
     """Presigned links to report results in the bucket."""
 
-    def __init__(self, client, bucket: str, *, url_expires_s: int = 900,
-                 clock: Callable[[], datetime] = utcnow):
+    def __init__(
+        self,
+        client,
+        bucket: str,
+        *,
+        url_expires_s: int = 900,
+        clock: Callable[[], datetime] = utcnow,
+    ):
         self.client = client
         self.bucket = bucket
         self.url_expires_s = url_expires_s
@@ -86,7 +94,8 @@ class S3Results:
         if filename:
             params["ResponseContentDisposition"] = f'attachment; filename="{filename}"'
         url = self.client.generate_presigned_url(
-            "get_object", Params=params, ExpiresIn=self.url_expires_s)
+            "get_object", Params=params, ExpiresIn=self.url_expires_s
+        )
         return url, expires
 
     def open(self, key: str):
@@ -108,19 +117,29 @@ class ReportQueue:
 def job_message(row: dict) -> dict:
     """The queue message for a report row: report_job.Job's shape, plus the
     release it runs on."""
-    return {"id": row["id"], "kind": row["kind"], "params": row["params"],
-            "release": row["data_release"]}
+    return {
+        "id": row["id"],
+        "kind": row["kind"],
+        "params": row["params"],
+        "release": row["data_release"],
+    }
 
 
 # ------------------------------------------------------------------- the API
+
 
 def check_request(p: ReportRequest, caps: Caps) -> None:
     """400 for a box the worker would refuse (report_job.Caps), before it is
     queued."""
     try:
         params = ReportParams.from_json(p.model_dump())
-        check_area(params.box, params.geometry, max_area_km2=caps.max_area_km2,
-                   summary_max_area_km2=caps.summary_max_area_km2, what="a report job")
+        check_area(
+            params.box,
+            params.geometry,
+            max_area_km2=caps.max_area_km2,
+            summary_max_area_km2=caps.summary_max_area_km2,
+            what="a report job",
+        )
     except ReportError as e:
         raise HTTPException(400, str(e)) from None
 
@@ -133,20 +152,36 @@ def download_name(report_id: str) -> str:
 
 def job_view(row: dict, results: S3Results) -> dict:
     """A report row as ReportJob: timings, and a fresh link when done."""
-    created, started, finished = row["created_at"], row["started_at"], row["finished_at"]
+    created, started, finished = (
+        row["created_at"],
+        row["started_at"],
+        row["finished_at"],
+    )
     url = expires = None
     if row["status"] == "done" and row["result_key"]:
         url, expires = results.url(row["result_key"], download_name(row["id"]))
     return {
-        "id": row["id"], "kind": row["kind"], "status": row["status"],
-        "params": row["params"], "release": row["data_release"],
-        "created_at": created, "started_at": started, "finished_at": finished,
-        "queue_seconds": round((started - created).total_seconds(), 3) if started else None,
-        "run_seconds": (round((finished - started).total_seconds(), 3)
-                        if started and finished else None),
-        "attempts": row["attempts"], "error": row["error"],
+        "id": row["id"],
+        "kind": row["kind"],
+        "status": row["status"],
+        "params": row["params"],
+        "release": row["data_release"],
+        "created_at": created,
+        "started_at": started,
+        "finished_at": finished,
+        "queue_seconds": round((started - created).total_seconds(), 3)
+        if started
+        else None,
+        "run_seconds": (
+            round((finished - started).total_seconds(), 3)
+            if started and finished
+            else None
+        ),
+        "attempts": row["attempts"],
+        "error": row["error"],
         "result_bytes": row["result_bytes"],
-        "download_url": url, "download_expires_at": expires,
+        "download_url": url,
+        "download_expires_at": expires,
     }
 
 
@@ -166,19 +201,35 @@ def make_router(current_release: Callable) -> APIRouter:
     router = APIRouter(tags=["reports"])
 
     @router.post(
-        "/reports", status_code=202, response_model=ReportJob, summary="Submit a report job",
+        "/reports",
+        status_code=202,
+        response_model=ReportJob,
+        summary="Submit a report job",
         responses={
-            200: {"model": ReportJob, "description": "An identical report is already "
-                                                     "queued, running or done: that one"},
-            400: {"model": Error, "description": "Invalid bounding box, or one larger than "
-                                                 "a report job accepts"},
-            503: {"model": Error, "description": "Report jobs aren't set up on this server, "
-                                                 "or the job couldn't be queued"},
+            200: {
+                "model": ReportJob,
+                "description": "An identical report is already "
+                "queued, running or done: that one",
+            },
+            400: {
+                "model": Error,
+                "description": "Invalid bounding box, or one larger than "
+                "a report job accepts",
+            },
+            503: {
+                "model": Error,
+                "description": "Report jobs aren't set up on this server, "
+                "or the job couldn't be queued",
+            },
         },
     )
-    def submit_report(body: ReportRequest, request: Request, response: Response,
-                      principal: Principal = Depends(require_principal),
-                      rel=Depends(current_release)):
+    def submit_report(
+        body: ReportRequest,
+        request: Request,
+        response: Response,
+        principal: Principal = Depends(require_principal),
+        rel=Depends(current_release),
+    ):
         """Queue what `GET /report` would answer for these parameters, on the
         data release being served now. Use it for boxes `/report` won't
         answer inline, or to keep the result.
@@ -190,11 +241,13 @@ def make_router(current_release: Callable) -> APIRouter:
         answer 200."""
         state = request.app.state
         if state.report_queue is None:
-            raise HTTPException(503, "report jobs aren't set up on this server "
-                                     "(REPORT_QUEUE_URL)")
+            raise HTTPException(
+                503, "report jobs aren't set up on this server (REPORT_QUEUE_URL)"
+            )
         check_request(body, state.report_caps)
-        row, created = state.reports.submit(owner_of(principal), KIND_REPORT,
-                                            body.model_dump(), rel.id)
+        row, created = state.reports.submit(
+            owner_of(principal), KIND_REPORT, body.model_dump(), rel.id
+        )
         if created:
             try:
                 state.report_queue.send(job_message(row))
@@ -202,9 +255,13 @@ def make_router(current_release: Callable) -> APIRouter:
                 # Failed rather than left queued, so that submitting it again
                 # tries again instead of returning this row.
                 state.reports.mark_failed(row["id"], f"couldn't queue the job: {e}")
-                raise HTTPException(503, "couldn't queue the report job; try again") from None
+                raise HTTPException(
+                    503, "couldn't queue the report job; try again"
+                ) from None
         response.status_code = 202 if created else 200
-        response.headers["Location"] = str(request.url_for("get_report", report_id=row["id"]))
+        response.headers["Location"] = str(
+            request.url_for("get_report", report_id=row["id"])
+        )
         return job_view(row, state.report_results)
 
     def owned_row(request: Request, report_id: str, principal: Principal) -> dict:
@@ -220,11 +277,16 @@ def make_router(current_release: Callable) -> APIRouter:
         return row
 
     def report_id_param():
-        return PathParam(..., description="The `id` from `POST /reports`",
-                         json_schema_extra={"format": "uuid"})
+        return PathParam(
+            ...,
+            description="The `id` from `POST /reports`",
+            json_schema_extra={"format": "uuid"},
+        )
 
     @router.get(
-        "/reports/{report_id}", response_model=ReportJob, summary="A report job's status",
+        "/reports/{report_id}",
+        response_model=ReportJob,
+        summary="A report job's status",
         responses=NOT_FOUND,
     )
     def get_report(
@@ -235,16 +297,20 @@ def make_router(current_release: Callable) -> APIRouter:
         """Its status, timings and any error, and once it's done, a presigned
         link to download the result. The link expires within minutes; ask
         again for a new one."""
-        return job_view(owned_row(request, report_id, principal),
-                        request.app.state.report_results)
+        return job_view(
+            owned_row(request, report_id, principal), request.app.state.report_results
+        )
 
     @router.get(
-        "/reports/{report_id}/result", response_model=Report,
+        "/reports/{report_id}/result",
+        response_model=Report,
         summary="A done report's result",
-        responses={**NOT_FOUND,
-                   200: {"description": "The report, gzipped (`Content-Encoding: gzip`)"},
-                   409: {"model": Error, "description": "The report isn't done"},
-                   502: {"model": Error, "description": "The result couldn't be read"}},
+        responses={
+            **NOT_FOUND,
+            200: {"description": "The report, gzipped (`Content-Encoding: gzip`)"},
+            409: {"model": Error, "description": "The report isn't done"},
+            502: {"model": Error, "description": "The result couldn't be read"},
+        },
     )
     def get_report_result(
         request: Request,
@@ -261,16 +327,25 @@ def make_router(current_release: Callable) -> APIRouter:
         try:
             body = request.app.state.report_results.open(row["result_key"])
         except Exception:
-            raise HTTPException(502, "couldn't read the report's result; try again") from None
+            raise HTTPException(
+                502, "couldn't read the report's result; try again"
+            ) from None
 
         def chunks():
             try:
                 yield from body.iter_chunks(64 * 1024)
             finally:
                 body.close()
+
         # A result doesn't change once written, but it is the caller's own.
-        return StreamingResponse(chunks(), media_type="application/json", headers={
-            "Content-Encoding": "gzip", "Cache-Control": "private, max-age=3600"})
+        return StreamingResponse(
+            chunks(),
+            media_type="application/json",
+            headers={
+                "Content-Encoding": "gzip",
+                "Cache-Control": "private, max-age=3600",
+            },
+        )
 
     @router.get("/reports", response_model=ReportJobList, summary="Your report jobs")
     def list_reports(
@@ -283,8 +358,10 @@ def make_router(current_release: Callable) -> APIRouter:
         for the done ones."""
         rows = request.app.state.reports.list(owner_of(principal).id, limit, offset)
         results = request.app.state.report_results
-        return {"limit": limit, "offset": offset,
-                "reports": [job_view(r, results) for r in rows]}
+        return {
+            "limit": limit,
+            "offset": offset,
+            "reports": [job_view(r, results) for r in rows],
+        }
 
     return router
-

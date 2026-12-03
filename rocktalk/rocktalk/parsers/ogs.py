@@ -75,8 +75,13 @@ _NAME_RE = re.compile(
     r"(?P<name>.+?)\s"
     r"(?P<kind>7 5'?|30'? x 60'?|30x60 minute|2 degree|metro|quadrangle|sheet)\b"
 )
-_KINDS = {"7 5": "7.5", "30 x 60": "30x60", "30x60 minute": "30x60",
-          "2 degree": "2deg", "metro": "metro"}
+_KINDS = {
+    "7 5": "7.5",
+    "30 x 60": "30x60",
+    "30x60 minute": "30x60",
+    "2 degree": "2deg",
+    "metro": "metro",
+}
 
 
 def normalize_text(s: str) -> str:

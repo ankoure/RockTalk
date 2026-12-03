@@ -40,7 +40,7 @@ from harmonize.geomaterial import GeoResult, find_term, vocabulary
 log = logging.getLogger(__name__)
 
 DEFAULT_MODEL = "claude-opus-5-5"
-DEFAULT_EFFORT = "low"          # single-label classification
+DEFAULT_EFFORT = "low"  # single-label classification
 MAX_CONFIDENCE = 0.95
 UNVERIFIED_FACTOR = 0.6
 MAX_EVIDENCE = 3
@@ -71,7 +71,9 @@ GeoMaterial vocabulary (HierarchyKey | term | definition):
 
 
 def _system_prompt() -> str:
-    lines = [f"{t.hkey} | {t.name} | {t.definition.strip()}" for t in vocabulary().values()]
+    lines = [
+        f"{t.hkey} | {t.name} | {t.definition.strip()}" for t in vocabulary().values()
+    ]
     return _INSTRUCTIONS + "\n".join(lines)
 
 
@@ -108,7 +110,9 @@ def _squash(s: str) -> str:
 def verify_evidence(spans: list[str], unit: dict) -> list[str]:
     """Spans that occur verbatim (case/whitespace-insensitive) in the unit text."""
     hay = _squash(_unit_text(unit))
-    return [s.strip() for s in spans if s and s.strip() and _squash(s) in hay][:MAX_EVIDENCE]
+    return [s.strip() for s in spans if s and s.strip() and _squash(s) in hay][
+        :MAX_EVIDENCE
+    ]
 
 
 def to_result(payload: dict, unit: dict) -> GeoResult | None:
@@ -124,20 +128,30 @@ def to_result(payload: dict, unit: dict) -> GeoResult | None:
     spans = verify_evidence(list(payload.get("evidence") or []), unit)
     if not spans:
         conf *= UNVERIFIED_FACTOR
-    return GeoResult(t, "llm", round(conf, 3), "llm: " + " | ".join(repr(s) for s in spans))
+    return GeoResult(
+        t, "llm", round(conf, 3), "llm: " + " | ".join(repr(s) for s in spans)
+    )
 
 
 class ClaudeClassifier:
     """Callable ``unit -> GeoResult | None`` for harmonize_geomaterial(llm=...)."""
 
-    def __init__(self, model: str = DEFAULT_MODEL, effort: str = DEFAULT_EFFORT, client=None):
+    def __init__(
+        self, model: str = DEFAULT_MODEL, effort: str = DEFAULT_EFFORT, client=None
+    ):
         import anthropic
+
         self.anthropic = anthropic
         self.client = client or anthropic.Anthropic()
         self.model = model
         self.effort = effort
-        self.system = [{"type": "text", "text": _system_prompt(),
-                        "cache_control": {"type": "ephemeral"}}]
+        self.system = [
+            {
+                "type": "text",
+                "text": _system_prompt(),
+                "cache_control": {"type": "ephemeral"},
+            }
+        ]
         self.schema = _schema()
         self.calls = 0
         self.failures = 0
@@ -151,14 +165,20 @@ class ClaudeClassifier:
                 max_tokens=4096,
                 system=self.system,
                 messages=[{"role": "user", "content": _unit_text(unit)}],
-                output_config={"effort": self.effort,
-                               "format": {"type": "json_schema", "schema": self.schema}},
+                output_config={
+                    "effort": self.effort,
+                    "format": {"type": "json_schema", "schema": self.schema},
+                },
                 # On a policy decline, re-run on the API's default fallback model.
                 betas=["server-side-fallback-2026-07-01"],
                 fallbacks="default",
             )
-        except (a.BadRequestError, a.AuthenticationError, a.PermissionDeniedError,
-                a.NotFoundError):
+        except (
+            a.BadRequestError,
+            a.AuthenticationError,
+            a.PermissionDeniedError,
+            a.NotFoundError,
+        ):
             raise  # configuration problems: stop the run rather than skip every unit
         except (a.RateLimitError, a.APIStatusError, a.APIConnectionError) as e:
             self.failures += 1
@@ -167,7 +187,11 @@ class ClaudeClassifier:
 
         if resp.stop_reason in ("refusal", "max_tokens"):
             self.failures += 1
-            log.warning("LLM stop_reason=%s for %s", resp.stop_reason, unit.get("unit_code_norm"))
+            log.warning(
+                "LLM stop_reason=%s for %s",
+                resp.stop_reason,
+                unit.get("unit_code_norm"),
+            )
             return None
         text = next((b.text for b in resp.content if b.type == "text"), None)
         try:
@@ -197,17 +221,40 @@ class ClaudeCodeClassifier:
     MAX_CONSECUTIVE_FAILURES = 5
     FATAL_STATUSES = {400, 401, 403, 404}
 
-    def __init__(self, model: str = DEFAULT_MODEL, effort: str = DEFAULT_EFFORT,
-                 claude_bin: str = "claude", timeout: float = 300, run=subprocess.run):
+    def __init__(
+        self,
+        model: str = DEFAULT_MODEL,
+        effort: str = DEFAULT_EFFORT,
+        claude_bin: str = "claude",
+        timeout: float = 300,
+        run=subprocess.run,
+    ):
         self.cmd = [
-            claude_bin, "-p", "--model", model, "--effort", effort,
-            "--output-format", "json", "--json-schema", json.dumps(_schema()),
-            "--system-prompt", _system_prompt(),
-            "--tools", "", "--strict-mcp-config", "--setting-sources", "",
-            "--disable-slash-commands", "--no-session-persistence",
+            claude_bin,
+            "-p",
+            "--model",
+            model,
+            "--effort",
+            effort,
+            "--output-format",
+            "json",
+            "--json-schema",
+            json.dumps(_schema()),
+            "--system-prompt",
+            _system_prompt(),
+            "--tools",
+            "",
+            "--strict-mcp-config",
+            "--setting-sources",
+            "",
+            "--disable-slash-commands",
+            "--no-session-persistence",
         ]
-        self.env = {k: v for k, v in os.environ.items()
-                    if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
+        self.env = {
+            k: v
+            for k, v in os.environ.items()
+            if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+        }
         self.timeout = timeout
         self._run = run
         self.cwd = tempfile.mkdtemp(prefix="harmonize-claude-")
@@ -223,26 +270,43 @@ class ClaudeCodeClassifier:
         log.warning("claude -p failed for %s: %s", unit.get("unit_code_norm"), why)
         if self._consecutive >= self.MAX_CONSECUTIVE_FAILURES:
             # A usage limit or a broken login fails every later unit too.
-            raise RuntimeError(f"claude -p failed {self._consecutive} times in a row; last: {why}")
+            raise RuntimeError(
+                f"claude -p failed {self._consecutive} times in a row; last: {why}"
+            )
 
     def __call__(self, unit: dict) -> GeoResult | None:
         self.calls += 1
         try:
-            p = self._run(self.cmd, input=_unit_text(unit), capture_output=True, text=True,
-                          cwd=self.cwd, env=self.env, timeout=self.timeout)
+            p = self._run(
+                self.cmd,
+                input=_unit_text(unit),
+                capture_output=True,
+                text=True,
+                cwd=self.cwd,
+                env=self.env,
+                timeout=self.timeout,
+            )
         except subprocess.TimeoutExpired:
             self._fail(unit, f"timed out after {self.timeout}s")
             return None
         try:
             out = json.loads(p.stdout)
         except json.JSONDecodeError:
-            self._fail(unit, f"exit {p.returncode}: {(p.stderr or p.stdout).strip()[:300]}")
+            self._fail(
+                unit, f"exit {p.returncode}: {(p.stderr or p.stdout).strip()[:300]}"
+            )
             return None
         self.api_equivalent_usd += out.get("total_cost_usd") or 0.0
         if out.get("api_error_status") in self.FATAL_STATUSES:
-            raise RuntimeError(f"claude -p: API error {out['api_error_status']}: {out.get('result')}")
+            raise RuntimeError(
+                f"claude -p: API error {out['api_error_status']}: {out.get('result')}"
+            )
         payload = out.get("structured_output")
-        if out.get("is_error") or out.get("subtype") != "success" or not isinstance(payload, dict):
+        if (
+            out.get("is_error")
+            or out.get("subtype") != "success"
+            or not isinstance(payload, dict)
+        ):
             self._fail(unit, f"{out.get('subtype')}: {str(out.get('result'))[:300]}")
             return None
         self._consecutive = 0
