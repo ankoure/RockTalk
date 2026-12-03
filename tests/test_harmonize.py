@@ -91,6 +91,10 @@ def test_numeric_ages():
     assert A.parse_age("about 12,000 yr B.P.").max_ma == pytest.approx(0.012)
     assert A.parse_age("40 ka").min_ma == pytest.approx(0.04)
     assert A.parse_age("map unit") is None
+    r = A.parse_age("about 12–30 ka")             # en dash
+    assert (r.max_ma, r.min_ma) == (pytest.approx(0.03), pytest.approx(0.012))
+    r = A.parse_age("8,500 ± 120 yr B.P.")       # the error term isn't the age
+    assert (r.max_ma, r.min_ma) == (pytest.approx(0.0085), pytest.approx(0.0085))
 
 
 def test_intervals_overlap():
