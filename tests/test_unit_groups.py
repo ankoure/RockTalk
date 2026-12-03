@@ -11,7 +11,7 @@ from api.search import FeatureCode
 from api.unit_groups import (
     NO_GROUPS, Group, GroupTables, GroupTablesCache, Member, UnitGroups, group_dict,
 )
-from publish_release import group_table_problems
+from publish.publish_release import group_table_problems
 
 
 class FakeConn:

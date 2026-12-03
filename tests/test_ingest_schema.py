@@ -19,9 +19,9 @@ import pyogrio
 import pytest
 from shapely.geometry import LineString, box
 
-import detect_schema as ds
-import ingest_features as ing
-import read_dmu
+from ingest import detect_schema as ds
+from ingest import ingest_features as ing
+from ingest import read_dmu
 
 
 UTM = 26910  # NAD83 / UTM 10N
@@ -626,7 +626,7 @@ def test_sdc_gdb_is_logged_and_the_shapefile_copy_selected(tmp_path, caplog):
     assert g.unreadable == ("Surficial_materials",)
 
     caplog.clear()
-    with caplog.at_level(logging.WARNING, logger="detect_schema"):
+    with caplog.at_level(logging.WARNING, logger="ingest.detect_schema"):
         res = ing.ingest_local([shapes, gdb.parent])
     assert res.selection.group.kind == "loose"
     assert res.selection.polygon.label() == "Surficial_materials.shp"

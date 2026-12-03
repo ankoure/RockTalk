@@ -1,14 +1,14 @@
 # Unit groups across neighboring sheets (#220)
 
-Part of #219. When one publisher maps the same unit on several neighboring sheets, `rocktalk/group_units.py` puts its occurrences in one group. An occurrence is `(dataset_id, unit_code_norm)`, one `map_unit_best` row. Groups sit beside `map_unit` and never change it. #221 picks one canonical text per group and #222 serves the groups.
+Part of #219. When one publisher maps the same unit on several neighboring sheets, `rocktalk/units/group_units.py` puts its occurrences in one group. An occurrence is `(dataset_id, unit_code_norm)`, one `map_unit_best` row. Groups sit beside `map_unit` and never change it. #221 picks one canonical text per group and #222 serves the groups.
 
 - **Tables** (`migrations/026_unit_group.sql`):
   - `unit_group`: one row per group of two or more occurrences.
   - `unit_group_member`: one row per occurrence. An occurrence is in at most one group.
   - `unit_pair_verdict`: reviewers' verdicts on pairs of occurrences.
-- **Rules:** `rocktalk/unit_grouping.py`. Pure Python, no DB.
-- **CLI:** `rocktalk/group_units.py`. Postgres only, no parquet or S3 reads. A full-corpus build takes about 20 s.
-- **Labeled sample:** `rocktalk/unit_group_labels.csv`, with its strata in `unit_group_labels.strata.json`.
+- **Rules:** `rocktalk/units/unit_grouping.py`. Pure Python, no DB.
+- **CLI:** `rocktalk/units/group_units.py`. Postgres only, no parquet or S3 reads. A full-corpus build takes about 20 s.
+- **Labeled sample:** `rocktalk/units/unit_group_labels.csv`, with its strata in `unit_group_labels.strata.json`.
 
 ## How a group is made
 
@@ -46,9 +46,9 @@ Part of #219. When one publisher maps the same unit on several neighboring sheet
 - **When to rerun.** Rerun a publisher after a re-ingest, new PDF or OCR rows, or a harmonize pass. Then run #221's `canonical_units.py run --publisher P`. The step is in the per-source "Applying to the live DB" lists.
 
 ```sh
-uv run python rocktalk/group_units.py run --publisher 'Colorado Geological Survey'
-uv run python rocktalk/group_units.py run --all --dry-run --pairs-csv review/unit_pairs.csv   # every pair, its link and outcome
-uv run python rocktalk/group_units.py report
+uv run python rocktalk/units/group_units.py run --publisher 'Colorado Geological Survey'
+uv run python rocktalk/units/group_units.py run --all --dry-run --pairs-csv review/unit_pairs.csv   # every pair, its link and outcome
+uv run python rocktalk/units/group_units.py report
 ```
 
 ## Labeled sample and results

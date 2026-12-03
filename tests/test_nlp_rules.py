@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
-import ls_tasks
+from nlp import ls_tasks
 from nlp import labelstudio as LS
 from nlp import rules as R
 

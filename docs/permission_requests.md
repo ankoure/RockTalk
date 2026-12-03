@@ -7,7 +7,7 @@ publishers who state none. This page holds the email drafts and who to send
 them to. The owner is sending them (2026-11-22).
 
 Results and classes: `docs/data_terms.md`. When a publisher answers, update
-its row in `rocktalk/publisher_terms.csv`, then run
+its row in `rocktalk/publish/publisher_terms.csv`, then run
 `source_terms.py load-publishers && source_terms.py classify`:
 
 - `decision`: `permitted` or `drop`, for the map and exports;

@@ -1,4 +1,4 @@
-"""Tests for rocktalk/kgs_legend.py (KGS legends, #32 / #6).
+"""Tests for rocktalk/descriptions/kgs_legend.py (KGS legends, #32 / #6).
 
 The KGS sheets are 10-240 MB, so the layouts are rebuilt here: synthetic
 PDFs for the text-layer paths, and lists of lines (as the text layer or
@@ -10,9 +10,9 @@ Bulletin 66 (Scott) and Bulletin 163 (Franklin) plate 1.
 import pymupdf
 import pytest
 
-import kgs_legend as K
-from extract_pdf_dmu import CodeSet
-from unit_codes import normalize_unit_code
+from descriptions import kgs_legend as K
+from descriptions.extract_pdf_dmu import CodeSet
+from units.unit_codes import normalize_unit_code
 
 OFR = "https://www.kgs.ku.edu/Publications/OFR/2023/KsGS_OFR_2023-31_Cambridge.pdf"
 
@@ -298,7 +298,7 @@ def test_parse_tsv_groups_words_into_lines_in_pdf_points():
 # --- curated DASC links ---------------------------------------------------
 
 def test_dasc_curated_links_load_and_resolve_as_direct_files():
-    import add_curated_links
+    from links import add_curated_links
     from rocktalk.resolvers.direct_file import DirectFileResolver
 
     rows = [r for r in add_curated_links.load_rows() if r["source"] == "kansas_gs.csv"]

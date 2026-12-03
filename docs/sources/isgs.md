@@ -106,12 +106,12 @@ stay `skipped` for features, but their units are searchable.
 From `rocktalk/`:
 
 ```
-uv run python add_curated_links.py
-uv run python resolve_links.py
-uv run python download_worker.py --publisher 'Illinois State Geological Survey'
-uv run python triage_status.py load-manual && uv run python triage_status.py rollup
-uv run python ingest_features.py --publisher '%Illinois State Geological%'
-uv run python extract_pdf_dmu.py --pdf-only --publisher 'Illinois State Geological Survey'
+uv run python links/add_curated_links.py
+uv run python links/resolve_links.py
+uv run python ingest/download_worker.py --publisher 'Illinois State Geological Survey'
+uv run python links/triage_status.py load-manual && uv run python links/triage_status.py rollup
+uv run python ingest/ingest_features.py --publisher '%Illinois State Geological%'
+uv run python descriptions/extract_pdf_dmu.py --pdf-only --publisher 'Illinois State Geological Survey'
 ```
 
 Since main's newer text pass, a `--pdf-only` run also writes Metropolis-SG (54251) and

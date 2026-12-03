@@ -7,7 +7,7 @@ column after the 2026-11-18 ingest.
 import pytest
 from sqlalchemy import create_engine, text
 
-import tag_unit_columns as t
+from ingest import tag_unit_columns as t
 
 
 def _stats(**cols):

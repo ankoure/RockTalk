@@ -15,7 +15,7 @@ In a sample of name-only gaps, only about 20% of the names agreed exactly with t
 
 ## The evidence
 
-`rocktalk/borrow_descriptions.py` decides. A code borrows only on one of two kinds of evidence:
+`rocktalk/units/borrow_descriptions.py` decides. A code borrows only on one of two kinds of evidence:
 
 | Evidence | When | What it borrows |
 |---|---|---|
@@ -68,13 +68,13 @@ Wherever a code has no description of its own and borrows one, the response carr
 Rerun it, scoped to the publisher, after any of: `group_units.py` (#220), the seam match (#223), #221's canonical picks, a re-ingest, new PDF rows, or a harmonize pass. A run replaces the scope's rows. Without #220's or #223's tables, that evidence is off and the run logs a warning.
 
 ```sh
-uv run python rocktalk/borrow_descriptions.py run --publisher 'Colorado Geological Survey' --dry-run --csv /tmp/borrow.csv
-uv run python rocktalk/borrow_descriptions.py run --publisher 'Colorado Geological Survey'
-uv run python rocktalk/borrow_descriptions.py run --all
-uv run python rocktalk/borrow_descriptions.py report                     # per publisher, from the tables
-uv run python rocktalk/borrow_descriptions.py sample --n 100 --out review/borrow_sample.csv   # or --from /tmp/borrow.csv
-uv run python rocktalk/borrow_descriptions.py evaluate review/borrow_sample.csv
-uv run python rocktalk/borrow_descriptions.py apply-review review/borrow_sample.csv
+uv run python rocktalk/units/borrow_descriptions.py run --publisher 'Colorado Geological Survey' --dry-run --csv /tmp/borrow.csv
+uv run python rocktalk/units/borrow_descriptions.py run --publisher 'Colorado Geological Survey'
+uv run python rocktalk/units/borrow_descriptions.py run --all
+uv run python rocktalk/units/borrow_descriptions.py report                     # per publisher, from the tables
+uv run python rocktalk/units/borrow_descriptions.py sample --n 100 --out review/borrow_sample.csv   # or --from /tmp/borrow.csv
+uv run python rocktalk/units/borrow_descriptions.py evaluate review/borrow_sample.csv
+uv run python rocktalk/units/borrow_descriptions.py apply-review review/borrow_sample.csv
 ```
 
 `sample` stratifies by evidence × publisher: one row from each stratum first, then the rest in proportion to size. A reviewer sets `verdict` to `right` (the text describes the sheet's unit) or `wrong`. #224's acceptance is ≥95% right over 100. A wrong `group` borrow usually means a wrong group, so split it in #220's review (`group_units.py apply-review`) too.

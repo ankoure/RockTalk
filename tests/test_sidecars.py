@@ -20,11 +20,11 @@ import pyogrio
 import pytest
 from shapely.geometry import box
 
-import detect_schema as ds
-import fgdc_edom_report
-import ingest_features as ing
+from ingest import detect_schema as ds
+from ingest import fgdc_edom_report
+from ingest import ingest_features as ing
 import remote_zip
-import sidecars
+from ingest import sidecars
 
 
 UTM = 26910
@@ -254,7 +254,7 @@ def test_missing_excel_reader_warns_once(tmp_path, monkeypatch, caplog):
     monkeypatch.setattr(sidecars, "_excel_reader_warned", False)
     paths = [shutil.copy(EXCEL_FIXTURES / f"dmu.{ext}", tmp_path / f"dmu.{ext}")
              for ext in ("xls", "xlsx", "ods")]
-    with caplog.at_level(logging.INFO, logger="sidecars"):
+    with caplog.at_level(logging.INFO, logger="ingest.sidecars"):
         for p in paths:
             assert sidecars._read_tables(Path(p), Path(p).suffix[1:]) == []
     warnings = [r for r in caplog.records if r.levelno >= logging.WARNING]

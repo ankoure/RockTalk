@@ -14,7 +14,7 @@ import pytest
 from shapely import wkt as shapely_wkt
 from sqlalchemy import create_engine, select
 
-import feature_parquet
+from ingest import feature_parquet
 from api import lambda_worker, report_store
 from api.features import CoveringCache, query_feature_files
 from api.models import Report
@@ -551,7 +551,7 @@ def test_handler_marks_a_rejected_job_failed(worker, store):
 
 
 def test_handler_runs_jobs_without_a_row(worker, store):
-    """rocktalk/report_jobs.py queues jobs with no row: nothing to update."""
+    """rocktalk/ops/report_jobs.py queues jobs with no row: nothing to update."""
     job = _job()
     assert lambda_worker.handler(_sqs(job), FakeContext()) == {"batchItemFailures": []}
     assert worker.status(job["id"])["status"] == "done"

@@ -3,7 +3,7 @@
 import io
 import zipfile
 
-from ingest_features import MAX_ZIP_DEPTH, expand_archive
+from ingest.ingest_features import MAX_ZIP_DEPTH, expand_archive
 
 
 def _zip_bytes(files):

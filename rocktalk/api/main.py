@@ -1,7 +1,7 @@
 """Bbox report API.
 
 The map draws polygons from pre-built vector tiles (PMTiles, built by
-rocktalk/build_tiles.py, #101); these endpoints answer questions about them.
+rocktalk/publish/build_tiles.py, #101); these endpoints answer questions about them.
 
 Paths: the API is served under /api (API_PREFIX), because the web app takes
 / (#191). Each endpoint below is also answered at its old path, without the
@@ -62,7 +62,7 @@ GET /readyz -> readiness: Postgres and S3 answer, 503 if not (rocktalk/api/ready
     Route 53's health check watches it and emails on failure (#194)
 
 Data releases: the data endpoints and the tiles read a published snapshot
-(rocktalk/publish_release.py), not the tables and parquets the pipeline is
+(rocktalk/publish/publish_release.py), not the tables and parquets the pipeline is
 writing. Each request resolves the current release once (cached for
 RELEASE_TTL_S, rocktalk/api/releases.py) and every Postgres transaction it
 opens puts that release's schema first in its search_path. The release's
@@ -75,7 +75,7 @@ always read the pipeline's schema.
 
 Auth: every endpoint except /healthz, /readyz and the tiles (and the
 /api/docs pages) needs a login token (`Authorization: Bearer`, from the
-identity provider) or an API key (X-API-Key, from rocktalk/api_keys.py);
+identity provider) or an API key (X-API-Key, from rocktalk/ops/api_keys.py);
 rocktalk/api/auth.py checks both. A user's first request with a token creates
 its app_user row. Data endpoints go on the `api` router, which requires
 credentials; the app refuses to start if any other route lacks them.

@@ -1,8 +1,8 @@
-"""The unit schema's keyword vocabulary and parser (rocktalk/geo_keywords.py)."""
+"""The unit schema's keyword vocabulary and parser (rocktalk/publish/geo_keywords.py)."""
 
 import pytest
 
-from geo_keywords import (KEYWORDS, ascii_fold, clean_description, cross_field_terms,
+from publish.geo_keywords import (KEYWORDS, ascii_fold, clean_description, cross_field_terms,
                           first_sentence, formation_name, match_attribute, merge_fields,
                           normalize, parse_depths, parse_description, parse_unit, validate)
 

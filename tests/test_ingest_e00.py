@@ -16,10 +16,10 @@ import pytest
 import shapely
 from shapely.geometry import LineString, Point
 
-import detect_schema as ds
-import e00_polygons
-import ingest_features as ing
-from detect_schema import Group, Layer
+from ingest import detect_schema as ds
+from ingest import e00_polygons
+from ingest import ingest_features as ing
+from ingest.detect_schema import Group, Layer
 
 
 E00 = Path(__file__).parent / "fixtures" / "e00" / "of00-444_5a2.e00"

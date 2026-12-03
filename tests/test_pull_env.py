@@ -1,4 +1,4 @@
-"""rocktalk/pull_env.py: the shared .env from Parameter Store, its merge with
+"""rocktalk/ops/pull_env.py: the shared .env from Parameter Store, its merge with
 local lines, the per-checkout symlink, and the worktree hook."""
 
 import os
@@ -7,7 +7,7 @@ import subprocess
 
 import pytest
 
-import pull_env
+from ops import pull_env
 
 CONN = "postgresql://u:p@db.example:5432/surficialgeology?options=-csearch_path%3Drocktalk,public"
 RUNNER_SETTINGS = ("AWS_REGION=us-east-1\nBUCKET_NAME=surficialgeology\nROCKTALK_IN_AWS=1\n"

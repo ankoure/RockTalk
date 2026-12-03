@@ -7,7 +7,7 @@ import tarfile
 
 import pytest
 
-from ingest_features import expand_archive
+from ingest.ingest_features import expand_archive
 
 
 def _make_tar(path, members):

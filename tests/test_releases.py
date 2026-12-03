@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from botocore.exceptions import ClientError
 
-import publish_release as pr
+from publish import publish_release as pr
 from api.releases import (
     LIVE, CurrentRelease, Release, ReleaseMissing, check_release_id, new_release_id,
     published_parquet_key, release_from_row, schema_for, tiles_key_for,

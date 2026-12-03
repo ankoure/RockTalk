@@ -1,12 +1,12 @@
 """The map's unit schema: polygons, units files, datasets.json, vocab.json
-(rocktalk/tile_schema.py, docs/tile_schema.md)."""
+(rocktalk/publish/tile_schema.py, docs/tile_schema.md)."""
 
 import json
 
 import pytest
 
-import geo_keywords
-import tile_schema as T
+from publish import geo_keywords
+from publish import tile_schema as T
 
 
 def test_polygon_fields():

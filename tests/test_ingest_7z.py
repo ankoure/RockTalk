@@ -16,8 +16,8 @@ import pyogrio
 import pytest
 from shapely.geometry import box
 
-import ingest_features as ing
-from ingest_features import expand_archive
+from ingest import ingest_features as ing
+from ingest.ingest_features import expand_archive
 
 
 def _7z(path, files):

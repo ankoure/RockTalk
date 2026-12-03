@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-import group_units as G
-import unit_grouping as U
+from units import group_units as G
+from units import unit_grouping as U
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -367,7 +367,7 @@ def test_outcome():
 # ---------------------------------------------------------------------------
 
 def test_labelled_sample_meets_the_issue():
-    path = ROOT / "rocktalk" / "unit_group_labels.csv"
+    path = ROOT / "rocktalk" / "units" / "unit_group_labels.csv"
     with open(path, newline="", encoding="utf-8") as fh:
         rows = list(csv.DictReader(fh))
     assert len(rows) >= 200

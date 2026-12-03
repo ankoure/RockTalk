@@ -17,7 +17,7 @@ import geopandas as gpd
 import pytest
 from shapely import wkt as shapely_wkt
 
-import feature_parquet
+from ingest import feature_parquet
 from api import outputs
 from api.catalog import NO_BORROWED, Borrowed
 from api.features import CoveringCache, FeatureFile

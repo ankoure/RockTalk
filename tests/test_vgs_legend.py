@@ -1,4 +1,4 @@
-"""Tests for rocktalk/vgs_legend.py (Vermont GS map-sheet legends, #30 / #6).
+"""Tests for rocktalk/descriptions/vgs_legend.py (Vermont GS map-sheet legends, #30 / #6).
 
 The VGS sheets are 2-40 MB scans and vector PDFs, so a sheet is rebuilt
 here: a page with map polygons on the left and a legend column of coloured
@@ -13,8 +13,8 @@ import shutil
 import pymupdf
 import pytest
 
-import vgs_legend as V
-from extract_pdf_dmu import CodeSet
+from descriptions import vgs_legend as V
+from descriptions.extract_pdf_dmu import CodeSet
 
 needs_tesseract = pytest.mark.skipif(shutil.which("tesseract") is None,
                                      reason="tesseract is not installed")
