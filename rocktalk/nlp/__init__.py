@@ -3,6 +3,13 @@
 * :mod:`nlp.rules`: regex pre-annotations (suggested spans) for labelling (#245).
 * :mod:`nlp.labelstudio`: the Label Studio labelling config and the task /
   prediction JSON it imports (#244).
+* :mod:`nlp.ls_export`: reading Label Studio results, tasks and exports.
+* :mod:`nlp.near_dup`: near-duplicate clusters of texts (interim, #234).
+* :mod:`nlp.order`: the labelling order: tiers, priority, batches, blind
+  re-labels (#245).
+* :mod:`nlp.transfer`: sibling transfer of labels to near-duplicates (#245).
+* :mod:`nlp.ls_checks`: checks on labelled tasks, acceptance of suggestions.
+* :mod:`nlp.ls_progress`: the progress report (pace, acceptance, checks).
 * :mod:`nlp.build_dataset`: a Label Studio export -> the versioned dataset, with
   spans, provenance, splits, the card and hosting (#243).
 * :mod:`nlp.dataset_card`: fills in the card, docs/nlp/dataset_card.md.
@@ -13,5 +20,6 @@
 * :mod:`nlp.extract`: the pipeline step that runs a model over map units,
   stores its records and writes GeoMaterial and age back (#236).
 
-docs/nlp/models.md describes the last three.
+docs/nlp/labelling_plan.md describes the labelling plan, which ``ls_tasks.py``
+runs. docs/nlp/models.md describes record, artifacts and extract.
 """
