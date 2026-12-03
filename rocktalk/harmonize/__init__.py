@@ -5,6 +5,9 @@
 * :mod:`harmonize.age`: free-text age -> ICS interval in Ma.
 * :mod:`harmonize.llm`: Claude classifier for prose-only units.
 
+A fourth method, ``model``, is written by nlp/extract.py from a model's
+record where the rules score under REVIEW_THRESHOLD (#236).
+
 :func:`harmonize_unit` maps one ``map_unit`` row to the columns added by
 migrations/014_harmonize_map_unit.sql.
 """
@@ -15,6 +18,12 @@ from harmonize.age import AgeResult, harmonize_age, is_code_prior, lookup
 from harmonize.geomaterial import GeoResult, LLMClassifier, harmonize_geomaterial
 
 REVIEW_THRESHOLD = 0.7   # same cut as extract_pdf_dmu.REVIEW_THRESHOLD (#6)
+
+
+def above_cut(score: float | None) -> bool:
+    """A score at or above REVIEW_THRESHOLD. Scores are REAL in Postgres,
+    and 0.7 can come back as 0.699999988: it counts as 0.7."""
+    return score is not None and round(float(score), 6) >= REVIEW_THRESHOLD
 
 MADE_LAND = '"Made" or human-engineered land'
 # Not geologic units: no age to find, so a missing age doesn't need review.

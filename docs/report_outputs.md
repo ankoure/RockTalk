@@ -65,7 +65,11 @@ box, most detailed (largest scale) first. Each section has:
   the web app's map, labelled with unit codes where they fit, with a scale bar;
 - its units, ordered by share of the box, with age, lithology and area;
 - their descriptions, with where each came from. Descriptions read by OCR or
-  a language model are marked "machine-read".
+  a language model are marked "machine-read";
+- under a description that has a record (#236, `docs/nlp/models.md`), the
+  unit's thickness range, depositional environment and hazards, each with
+  the sentence it came from, and whether a person labelled it or a model
+  read it (and which model). `summary.json`'s units carry it as `record`.
 
 Overlapping maps are summarised separately, so no ground is counted twice
 within a section. `summary.json` holds the same data. Its units also carry

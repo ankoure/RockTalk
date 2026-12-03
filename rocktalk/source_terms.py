@@ -12,8 +12,10 @@ terms vary. This script records them in three tables
 * ``publisher_terms``: each publisher's website terms, researched by hand,
   with the URL and the date checked, and the decision taken for publishers
   whose terms restrict use. Loaded from ``publisher_terms.csv``.
-* ``dataset_terms``: one class per ingested dataset, the stricter of what
-  its metadata says and what its publisher's website says:
+* ``dataset_terms``: one class per dataset RockTalk serves (ingested, or
+  holding map units, such as the PDF-only datasets #34's DMU reader filled),
+  the stricter of what its metadata says and what its publisher's website
+  says:
 
   public_domain  no conditions on use: a public-domain statement, a US
                  federal work, CC0, or metadata saying there are no use
@@ -29,14 +31,14 @@ terms vary. This script records them in three tables
 
 Subcommands:
     extract [--publisher P] [--dataset-id ID ...] [--refresh] [--max-download-mb N]
-            read the metadata files of ingested datasets from S3 into
+            read the metadata files of served datasets from S3 into
             metadata_terms. Zip members are read with Range requests; other
             archives are downloaded whole only up to --max-download-mb
             (default 50), and the rest are recorded as unread. Files already
             read are skipped unless --refresh.
     load-publishers [CSV]   replace publisher_terms with the CSV
                             (default publisher_terms.csv next to this script)
-    classify                recompute dataset_terms for every ingested dataset
+    classify                recompute dataset_terms for every served dataset
     report [--csv OUT]      datasets and polygons per class by publisher, the
                             unknowns, and the restricted publishers' decisions
     show PATH ...           print the terms and class of local metadata files
@@ -45,11 +47,14 @@ Typical order:
     source_terms.py extract && source_terms.py load-publishers
     && source_terms.py classify && source_terms.py report
 
-Acceptance (#182):
+Acceptance (#182, #233):
     SELECT count(*) FROM dataset d LEFT JOIN dataset_terms t ON t.dataset_id = d.id
-     WHERE d.status = 'ingested' AND t.dataset_id IS NULL;            -- 0
+     WHERE (d.status = 'ingested' OR EXISTS (SELECT 1 FROM map_unit m
+                                               WHERE m.dataset_id = d.id))
+       AND t.dataset_id IS NULL;                                       -- 0
     and every publisher with a restricted dataset has a decision in
-    publisher_terms ('report' checks both).
+    publisher_terms ('report' checks both, and counts described units with
+    no class).
 """
 
 from __future__ import annotations
@@ -70,6 +75,7 @@ from pathlib import Path, PurePosixPath
 
 import s3_cache
 import sidecars
+from nlp import terms as NT
 
 
 log = logging.getLogger("source_terms")
@@ -83,6 +89,16 @@ RANK = {"unknown": 0, "public_domain": 1, "attribution": 2, "restricted": 3}
 # RockTalk's use as it is (free, credited, value-added), or the publisher
 # granted permission; decision_note says which.
 DECISIONS = ("none", "pending", "ask_permission", "permitted", "exclude_paid", "drop")
+# Whether the publisher's text may go in a public release of the training
+# dataset (#233, nlp/terms.py). Empty: not asked, or no answer yet.
+DATASET_USES = ("permitted", "refused")
+
+# The datasets that need a class: every one RockTalk serves text or
+# polygons from. That is the ingested ones, and also skipped or failed
+# datasets whose units came from somewhere else, such as a PDF's DMU
+# (#34, the PDF DMU gap run): 221 of them had no class on 2026-12-03.
+SERVED = """(d.status = 'ingested'
+       OR EXISTS (SELECT 1 FROM map_unit m WHERE m.dataset_id = d.id))"""
 
 # extract: metadata files read per downloaded file, at most, in priority
 # order; reading stops early once this many stated terms. A package's
@@ -690,14 +706,14 @@ def _s3():
     return (boto3.Session(profile_name=profile) if profile else boto3.Session()).client("s3")
 
 
-MEMBERS_SQL = """
+MEMBERS_SQL = f"""
 SELECT DISTINCT fr.id::text AS filereference_id, fr.storage_key, fr.file_size,
        am.path, am.kind
   FROM dataset d
   JOIN dataset_file df   ON df.dataset_id = d.id
   JOIN filereference fr  ON fr.id = df.filereference_id
   JOIN archive_member am ON am.filereference_id = fr.id
- WHERE d.status = 'ingested'
+ WHERE {SERVED}
    AND fr.status = 'downloaded' AND fr.storage_key IS NOT NULL
    AND am.kind IN ('xml-fgdc', 'xml')
 """
@@ -794,6 +810,11 @@ def read_publisher_csv(path: Path) -> list[dict]:
                 raise SystemExit(f"{path}:{i}: a researched class needs terms_url and checked_on")
             if not r.get("summary"):
                 raise SystemExit(f"{path}:{i}: summary is empty")
+            if r.get("dataset_use") not in (None,) + DATASET_USES:
+                raise SystemExit(f"{path}:{i}: dataset_use {r['dataset_use']!r} is not empty "
+                                 f"or one of {DATASET_USES}")
+            if r.get("dataset_use") and not r.get("decision_note"):
+                raise SystemExit(f"{path}:{i}: a dataset_use needs a decision_note saying why")
             rows.append(r)
     dup = {r["publisher"] for r in rows if sum(x["publisher"] == r["publisher"] for x in rows) > 1}
     if dup:
@@ -810,17 +831,18 @@ def cmd_load_publishers(args) -> None:
         for r in rows:
             conn.execute(text("""
                 INSERT INTO publisher_terms (publisher, terms_class, terms_url, checked_on,
-                                             summary, decision, decision_note)
+                                             summary, decision, decision_note, dataset_use)
                 VALUES (:publisher, :terms_class, :terms_url, :checked_on, :summary,
-                        :decision, :decision_note)
+                        :decision, :decision_note, :dataset_use)
             """), {k: r.get(k) for k in ("publisher", "terms_class", "terms_url", "checked_on",
-                                         "summary", "decision", "decision_note")})
+                                         "summary", "decision", "decision_note",
+                                         "dataset_use")})
         known = {r[0] for r in conn.execute(text(
-            "SELECT DISTINCT publisher FROM dataset WHERE status = 'ingested'"))}
+            f"SELECT DISTINCT publisher FROM dataset d WHERE {SERVED}"))}
     log.info("loaded %d publishers", len(rows))
     missing = sorted(p for p in known if p and p not in {r["publisher"] for r in rows})
     if missing:
-        log.warning("ingested publishers with no row in %s: %s", args.csv.name, missing)
+        log.warning("publishers with no row in %s: %s", args.csv.name, missing)
 
 
 def cmd_classify(args) -> None:
@@ -829,16 +851,16 @@ def cmd_classify(args) -> None:
     engine = _engine()
     with engine.connect() as conn:
         datasets = conn.execute(text(
-            "SELECT id::text AS id, publisher FROM dataset WHERE status = 'ingested'"
+            f"SELECT d.id::text AS id, d.publisher FROM dataset d WHERE {SERVED}"
         )).mappings().all()
-        files = conn.execute(text("""
+        files = conn.execute(text(f"""
             SELECT DISTINCT df.dataset_id::text AS dataset_id,
                    mt.filereference_id::text AS filereference_id, mt.member_path,
                    mt.use_constraints, mt.access_constraints, mt.distribution_liability
               FROM metadata_terms mt
               JOIN dataset_file df ON df.filereference_id = mt.filereference_id
-              JOIN dataset d ON d.id = df.dataset_id AND d.status = 'ingested'
-             WHERE mt.standard IS NOT NULL
+              JOIN dataset d ON d.id = df.dataset_id
+             WHERE mt.standard IS NOT NULL AND {SERVED}
         """)).mappings().all()
         pubs = {r["publisher"]: dict(r) for r in conn.execute(text(
             "SELECT publisher, terms_class, summary FROM publisher_terms")).mappings()}
@@ -848,10 +870,10 @@ def cmd_classify(args) -> None:
 
     counts: dict[str, int] = defaultdict(int)
     with engine.begin() as conn:
-        conn.execute(text("""
+        conn.execute(text(f"""
             DELETE FROM dataset_terms t
              USING dataset d
-             WHERE d.id = t.dataset_id AND d.status <> 'ingested'
+             WHERE d.id = t.dataset_id AND NOT {SERVED}
         """))
         for d in datasets:
             c = classify_dataset(by_ds.get(d["id"], []), pubs.get(d["publisher"]))
@@ -876,13 +898,39 @@ def cmd_classify(args) -> None:
              ", ".join(f"{k} {counts[k]}" for k in CLASSES))
 
 
-REPORT_SQL = """
+REPORT_SQL = f"""
 SELECT d.publisher, t.terms_class, t.basis, count(*) AS datasets,
        coalesce(sum(d.feature_count), 0) AS polygons
   FROM dataset d
   LEFT JOIN dataset_terms t ON t.dataset_id = d.id
- WHERE d.status = 'ingested'
+ WHERE {SERVED}
  GROUP BY 1, 2, 3
+"""
+
+# Described units per class (#233): what the training dataset (#232) can
+# carry. ``texts`` counts distinct prose descriptions as ls_tasks.py groups
+# them: lowercased, whitespace collapsed, OGDC-8 attribute templates left
+# out. ``public_texts``: those a public release may carry (nlp/terms.py).
+_TEXT_KEY = "md5(lower(regexp_replace(m.description, '\\s+', ' ', 'g')))"
+_PROSE = "m.description !~ '\\[MSU:'"
+UNITS_REPORT_SQL = f"""
+SELECT coalesce(t.terms_class, 'unclassified') AS terms_class, count(*) AS units,
+       count(DISTINCT {_TEXT_KEY}) FILTER (WHERE {_PROSE}) AS texts,
+       count(DISTINCT {_TEXT_KEY}) FILTER (WHERE {_PROSE} AND {NT.PUBLIC_SQL}) AS public_texts
+  FROM map_unit m
+  JOIN dataset d ON d.id = m.dataset_id
+  LEFT JOIN dataset_terms t ON t.dataset_id = m.dataset_id
+  LEFT JOIN publisher_terms p ON p.publisher = d.publisher
+ WHERE m.description <> ''
+ GROUP BY 1
+"""
+PUBLIC_TEXTS_SQL = f"""
+SELECT count(DISTINCT {_TEXT_KEY}) AS public_texts, count(*) AS public_units
+  FROM map_unit m
+  JOIN dataset d ON d.id = m.dataset_id
+  LEFT JOIN dataset_terms t ON t.dataset_id = m.dataset_id
+  LEFT JOIN publisher_terms p ON p.publisher = d.publisher
+ WHERE m.description <> '' AND {_PROSE} AND {NT.PUBLIC_SQL}
 """
 
 
@@ -894,12 +942,14 @@ def cmd_report(args) -> None:
         pubs = {r["publisher"]: dict(r) for r in conn.execute(text(
             "SELECT publisher, terms_class, decision, decision_note FROM publisher_terms"
         )).mappings()}
-        meta = conn.execute(text("""
+        meta = conn.execute(text(f"""
             SELECT count(DISTINCT d.id) FILTER (WHERE t.metadata_class IS NOT NULL) AS stated,
                    count(DISTINCT d.id) AS total
               FROM dataset d LEFT JOIN dataset_terms t ON t.dataset_id = d.id
-             WHERE d.status = 'ingested'
+             WHERE {SERVED}
         """)).mappings().one()
+        units = {r["terms_class"]: r for r in conn.execute(text(UNITS_REPORT_SQL)).mappings()}
+        public = conn.execute(text(PUBLIC_TEXTS_SQL)).mappings().one()
 
     table: dict[str, dict] = defaultdict(lambda: {c: [0, 0] for c in CLASSES + ("unclassified",)})
     totals = {c: [0, 0] for c in CLASSES + ("unclassified",)}
@@ -930,8 +980,19 @@ def cmd_report(args) -> None:
               f"polygons; decision {decision}" + (f" ({pt['decision_note']})"
                                                   if pt.get("decision_note") else ""))
 
-    print("\nAcceptance (#182):")
-    print(f"  ingested datasets without a class: {totals['unclassified'][0]}")
+    print("\nDescribed units by class (#233; texts: distinct prose descriptions; "
+          "public: may go in a public release):")
+    for c in CLASSES + ("unclassified",):
+        if c in units:
+            print(f"  {c:<14}{units[c]['units']:>8} units {units[c]['texts']:>8} texts "
+                  f"{units[c]['public_texts']:>8} public")
+    print(f"  a public release can carry {public['public_texts']} distinct texts "
+          f"({public['public_units']} units)")
+
+    print("\nAcceptance (#182, #233):")
+    print(f"  served datasets without a class: {totals['unclassified'][0]}")
+    print(f"  described units without a class: "
+          f"{units['unclassified']['units'] if 'unclassified' in units else 0}")
     print(f"  restricted publishers without a decision: {len(undecided)}"
           + (f" ({', '.join(undecided)})" if undecided else ""))
 
@@ -964,7 +1025,7 @@ def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s")
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("extract", help="read metadata files of ingested datasets from S3")
+    p = sub.add_parser("extract", help="read metadata files of served datasets from S3")
     p.add_argument("--publisher", help="only datasets whose publisher ILIKE this")
     p.add_argument("--dataset-id", action="append", help="only this dataset (repeatable)")
     p.add_argument("--refresh", action="store_true", help="re-read files already read")

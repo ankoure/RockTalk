@@ -32,7 +32,7 @@ class FakeConn:
 def test_group_tables_cache_keeps_a_releases_answer():
     clock = [0.0]
     cache = GroupTablesCache(ttl=30, clock=lambda: clock[0])
-    conn = FakeConn([(True, False, False, False), (False, False, False, False)])
+    conn = FakeConn([(True, False, False, False, False), (False, False, False, False, False)])
     assert cache.get("20261124-120000", conn) == GroupTables(True, False)
     clock[0] = 1e6                           # a release never changes
     assert cache.get("20261124-120000", conn) == GroupTables(True, False)
@@ -43,7 +43,7 @@ def test_group_tables_cache_asks_again_for_the_pipelines_tables():
     """The pipeline's tables gain the groups with a migration."""
     clock = [0.0]
     cache = GroupTablesCache(ttl=30, clock=lambda: clock[0])
-    conn = FakeConn([(False, False, False, False), (True, True, False, False)])
+    conn = FakeConn([(False, False, False, False, False), (True, True, False, False, False)])
     assert cache.get(None, conn) == NO_GROUPS
     clock[0] = 10
     assert cache.get(None, conn) == NO_GROUPS
@@ -54,19 +54,26 @@ def test_group_tables_cache_asks_again_for_the_pipelines_tables():
 
 def test_canonical_without_groups_is_no_canonical():
     from api.unit_groups import group_tables
-    assert group_tables(FakeConn([(False, True, True, False)])) == NO_GROUPS
-    assert group_tables(FakeConn([(True, False, True, False)])) == GroupTables(True, False, False)
-    assert group_tables(FakeConn([(True, True, True, False)])) == GroupTables(True, True, True)
+    assert group_tables(FakeConn([(False, True, True, False, False)])) == NO_GROUPS
+    assert group_tables(FakeConn([(True, False, True, False, False)])) == GroupTables(True, False, False)
+    assert group_tables(FakeConn([(True, True, True, False, False)])) == GroupTables(True, True, True)
     assert group_tables(FakeConn([None])) == NO_GROUPS          # no map_unit at all
 
 
 def test_group_tables_says_whether_map_unit_has_no_description():
     """Migration 031's column (#201), which the search reads where it exists."""
     from api.unit_groups import group_tables
-    assert group_tables(FakeConn([(False, False, False, True)])) == GroupTables(
+    assert group_tables(FakeConn([(False, False, False, True, False)])) == GroupTables(
         no_description=True)
-    assert group_tables(FakeConn([(True, True, True, True)])) == GroupTables(True, True, True, True)
-    assert not group_tables(FakeConn([(True, True, True, False)])).no_description
+    assert group_tables(FakeConn([(True, True, True, True, False)])) == GroupTables(True, True, True, True)
+    assert not group_tables(FakeConn([(True, True, True, False, False)])).no_description
+
+
+def test_group_tables_says_whether_the_data_has_records():
+    """map_unit_extraction and model_run beside map_unit (#236, migration 033)."""
+    from api.unit_groups import group_tables
+    assert group_tables(FakeConn([(False, False, False, True, True)])).records
+    assert not group_tables(FakeConn([(True, True, True, True, False)])).records
 
 
 def _ds(i):
