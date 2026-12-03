@@ -89,6 +89,16 @@ ocr = [
 nlp = [
     "spacy>=3.8",
 ]
+# The encoder span tagger in the labelling loop (#239): train and predict on
+# the local GPU.
+#   uv run --group encoder python rocktalk/ls_model.py ...
+# Not in any image. The PyPI torch wheels for Linux are CUDA builds (a few GB).
+encoder = [
+    "torch>=2.9",
+    "transformers>=5.0",
+    # DeBERTa-v3's tokeniser is a sentencepiece model
+    "sentencepiece>=0.2",
+]
 
 [tool.pytest.ini_options]
 # Scripts import the Scrapy project as `rocktalk.*` from inside rocktalk/.
