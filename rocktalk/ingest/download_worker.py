@@ -65,6 +65,7 @@ from rocktalk.arcgis_export import (
     is_layer_url,
     service_layer_urls,
 )
+from rocktalk.parsers.ngmdb import NGMDB_FACTPAGE_URL
 from rocktalk.resolvers import va_energy_store
 from rocktalk.resolvers.http import session
 from rocktalk.triage import EXPANDED_PREFIX, classify_exception
@@ -196,7 +197,7 @@ def _upload(s3, bucket, key, path):
 
 
 def seed_urls(ngmdb_ids) -> list[str]:
-    return [f"https://ngmdb.usgs.gov/Prodesc/proddesc_{i}.htm" for i in ngmdb_ids]
+    return [NGMDB_FACTPAGE_URL.format(ngmdb_id=i) for i in ngmdb_ids]
 
 
 # Files linked from the given NGMDB records (seed page -> link -> destination

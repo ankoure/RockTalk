@@ -24,7 +24,6 @@ Run (before resolve_links.py; idempotent):
 import argparse
 import logging
 import sys
-import uuid
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
@@ -38,6 +37,7 @@ if __package__ in (
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import connect
+from rocktalk.pipelines import upsert_link, upsert_page
 from rocktalk.resolvers.fgs import FgsCatalog, is_fgs_landing, match_record
 
 load_dotenv()
@@ -56,21 +56,6 @@ RECORDS_SQL = text("""
       JOIN page d ON d.id = l.destination_page_id
      WHERE d.url ILIKE '%floridadep.gov%' OR d.url ILIKE '%doi.org/10.35256/%'
      ORDER BY i.ngmdb_id
-""")
-
-UPSERT_PAGE_SQL = text("""
-    INSERT INTO page (id, url, title, is_seed)
-    VALUES (:id, :url, :title, FALSE)
-    ON CONFLICT (url) DO UPDATE
-        SET title = COALESCE(page.title, EXCLUDED.title),
-            updated_at = NOW()
-    RETURNING id
-""")
-
-INSERT_LINK_SQL = text("""
-    INSERT INTO link (id, source_page_id, destination_page_id, anchor_text)
-    VALUES (:id, :src, :dst, :anchor)
-    ON CONFLICT (source_page_id, destination_page_id) DO NOTHING
 """)
 
 
@@ -112,18 +97,14 @@ def main():
                     log.info("    %s", url)
                 continue
             for url in m.urls:
-                page_id = conn.execute(
-                    UPSERT_PAGE_SQL,
-                    {"id": str(uuid.uuid4()), "url": url, "title": _title_for(url)},
-                ).scalar_one()
-                conn.execute(
-                    INSERT_LINK_SQL,
-                    {
-                        "id": str(uuid.uuid4()),
-                        "src": r.seed_page_id,
-                        "dst": page_id,
-                        "anchor": f"{ANCHOR_PREFIX}{m.series}"[:512],
-                    },
+                page_id = upsert_page(
+                    conn, url=url, title=_title_for(url), keep_title=True
+                )
+                upsert_link(
+                    conn,
+                    source_page_id=r.seed_page_id,
+                    destination_page_id=page_id,
+                    anchor_text=f"{ANCHOR_PREFIX}{m.series}",
                 )
     log.info(
         "matched %d of %d records, %d file links%s",
