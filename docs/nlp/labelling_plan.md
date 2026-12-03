@@ -45,8 +45,14 @@ text's score is the sum of:
   `fgdc_metadata` after the core) is pulled forward until it reaches that.
 
 Each pick counts toward its source, so one rare source can't fill a batch.
-`restricted` texts (#233) go to the end of the queue, so a public release
-(#243) gets as many rows as it can. `--restricted-in-order` turns that off.
+Texts a public release can't carry go to the end of the queue, so the public
+dataset (#243) gets as many rows as it can. That's each task's `public` flag
+(#233, `nlp.terms.is_public`), not its class. A text is public when its class
+is public domain or attribution and the publisher hasn't refused dataset use,
+or when the publisher has permitted use. So `unknown` texts go last, and a
+`restricted` text whose publisher permits use doesn't (#259).
+`--nonpublic-in-order` turns that off. A plan made before the flag existed
+falls back to the class alone, and `batch` warns about it.
 
 At plan time, with nothing labelled yet, the first queue batch takes
 pdf_text 803, gems_dmu 446, lookup_table 211, pdf_ocr 177, attribute 171,

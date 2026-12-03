@@ -11,8 +11,9 @@ Every distinct text gets a ``tier`` and a ``priority`` (1 is labelled first):
 3. ``queue``: every other cluster's representative, in batches of about
    2,000. A batch takes first what the model in the loop is least sure of
    (once it exists), texts from sources with fewer than 300 labels so far,
-   and texts whose rule suggestions mention a thickness or a hazard. ``restricted``
-   texts (#233) come last when a public release is the aim.
+   and texts whose rule suggestions mention a thickness or a hazard. Texts a
+   public release can't carry (``public`` false, #233) come last, so the
+   public dataset (#243) grows as fast as it can.
 4. ``sibling``: the other members of each cluster, last. Each gets the
    labelled member's spans as a ``sibling-transfer`` suggestion.
 
@@ -33,6 +34,8 @@ import heapq
 import random
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
+
+from nlp import terms
 
 GOLD_N = 150
 CORE_N = 2000
@@ -85,6 +88,17 @@ def _d(t: dict) -> dict:
     return t.get("data", t)
 
 
+def is_public(t: dict) -> bool:
+    """May the task's text go in a public release (#233)? ``data.public``, which
+    ``ls_tasks.py`` sets from the class and the publisher's ``dataset_use``. A
+    plan written before that field existed falls back to the class alone, so
+    a restricted text whose publisher permits use counts as not public there."""
+    d = _d(t)
+    if "public" in d:
+        return bool(d["public"])
+    return terms.is_public(d.get("terms_class"), None)
+
+
 def representatives(tasks: Iterable[dict]) -> set[str]:
     """The text_id standing for each cluster."""
     best: dict[str, tuple] = {}
@@ -126,7 +140,7 @@ def shortfall(labelled: int) -> float:
 
 def queue_order(tasks: list[dict], labelled_by_source: Counter, rng: random.Random,
                 uncertainty: dict[str, float] | None = None,
-                restricted_last: bool = True) -> list[dict]:
+                public_first: bool = True) -> list[dict]:
     """``tasks`` in queue order: greedy on the score above, with each pick
     counting toward its source's labels."""
     uncertainty = uncertainty or {}
@@ -150,17 +164,17 @@ def queue_order(tasks: list[dict], labelled_by_source: Counter, rng: random.Rand
         return out
 
     counts = Counter(labelled_by_source)
-    if not restricted_last:
+    if not public_first:
         return greedy(tasks, counts)
-    open_, restricted = [], []
+    public, private = [], []
     for t in tasks:
-        (restricted if _d(t).get("terms_class") == "restricted" else open_).append(t)
-    return greedy(open_, counts) + greedy(restricted, counts)
+        (public if is_public(t) else private).append(t)
+    return greedy(public, counts) + greedy(private, counts)
 
 
 def assign(tasks: list[dict], seed: int = 1, n_gold: int = GOLD_N, n_core: int = CORE_N,
            fixed: dict[str, str] | None = None, gold_ids: Iterable[str] = (),
-           restricted_last: bool = True) -> Counter:
+           public_first: bool = True) -> Counter:
     """Set ``tier`` and ``priority`` on every task's data.
 
     ``fixed`` (text_id -> tier) keeps the tier of texts already imported into
@@ -210,7 +224,7 @@ def assign(tasks: list[dict], seed: int = 1, n_gold: int = GOLD_N, n_core: int =
     labelled = Counter(_d(by_id[k])["description_source"] for k in ordered)
     ordered += [_d(t)["text_id"] for t in
                 queue_order([by_id[k] for k in ids("queue")], labelled, rng,
-                            restricted_last=restricted_last)]
+                            public_first=public_first)]
     rank = {k: i for i, k in enumerate(ordered)}
     first_in_cluster: dict[str, int] = {}
     for k in ordered:
@@ -228,7 +242,7 @@ def assign(tasks: list[dict], seed: int = 1, n_gold: int = GOLD_N, n_core: int =
 
 def next_batch(plan: list[dict], exported: list[dict], n: int = BATCH_N, seed: int = 1,
                uncertainty: dict[str, float] | None = None, only: set[str] | None = None,
-               tier: str | None = None, restricted_last: bool = True
+               tier: str | None = None, public_first: bool = True
                ) -> tuple[str, list[dict], list[dict]]:
     """The next batch to import: (tier, plan tasks in order, tasks to re-label blind).
 
@@ -263,7 +277,7 @@ def next_batch(plan: list[dict], exported: list[dict], n: int = BATCH_N, seed: i
     if tier == "gold":
         batch = sorted(pool, key=lambda t: _d(t)["priority"])
     elif tier == "queue":
-        batch = queue_order(pool, labelled_src, rng, uncertainty, restricted_last)[:n]
+        batch = queue_order(pool, labelled_src, rng, uncertainty, public_first)[:n]
     elif tier == "sibling":
         clusters = {_d(t)["cluster_id"] for t in plan if _d(t)["text_id"] in done}
         batch = sorted((t for t in pool if _d(t)["cluster_id"] in clusters),
