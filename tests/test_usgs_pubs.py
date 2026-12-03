@@ -77,7 +77,9 @@ def fake_web(routes):
             status, final = name
             return FakeHTTPErrorResponse(final, status, b"", "text/html")
         body = (FIXTURES / name).read_bytes()
-        ctype = "application/json" if name.endswith(".json") else "text/html; charset=utf-8"
+        ctype = (
+            "application/json" if name.endswith(".json") else "text/html; charset=utf-8"
+        )
         return FakeResponse(url, 200, body, ctype)
 
     return get, calls
@@ -96,7 +98,9 @@ class FakeScienceBase:
         if url not in self.files:
             raise RuntimeError("404 Client Error")
         for f in self.files[url]:
-            yield FileCandidate(url=f, file_type=file_extension(f), resolver="sciencebase")
+            yield FileCandidate(
+                url=f, file_type=file_extension(f), resolver="sciencebase"
+            )
 
 
 def run(monkeypatch, url, routes, sciencebase=None, dois=None):
@@ -249,7 +253,12 @@ def test_imap_sheet_guess_verified_against_index_page(monkeypatch):
     assert calls[0] == API + "i1420(NK14)"
     found = urls(cands)
     base = "https://pubs.usgs.gov/imap/i-1420/nk-14/downloads/"
-    for name in ["I-1420_nk-14_textonly.pdf", "platAV.zip", "platGIS.zip", "platte.txt"]:
+    for name in [
+        "I-1420_nk-14_textonly.pdf",
+        "platAV.zip",
+        "platGIS.zip",
+        "platte.txt",
+    ]:
         assert base + name in found
     assert len(found) == len(set(found))
 
@@ -280,12 +289,16 @@ def test_record_without_files_raises_and_skips_ngmdb_index_page(monkeypatch):
             sciencebase=sb,
         )
     # scienceBaseUri was tried as a last resort; it 404s for legacy records.
-    assert sb.calls == ["https://www.sciencebase.gov/catalog/item/4f4e4a5fe4b07f02db63449e"]
+    assert sb.calls == [
+        "https://www.sciencebase.gov/catalog/item/4f4e4a5fe4b07f02db63449e"
+    ]
 
 
 def test_data_release_goes_to_sciencebase(monkeypatch):
     item = "https://www.sciencebase.gov/catalog/item/5d0a0e1fe4b0e3d311556b11"
-    sb = FakeScienceBase({item: ["https://www.sciencebase.gov/catalog/file/get/x?name=gems.zip"]})
+    sb = FakeScienceBase(
+        {item: ["https://www.sciencebase.gov/catalog/file/get/x?name=gems.zip"]}
+    )
     cands, _ = run(
         monkeypatch,
         "https://pubs.usgs.gov/publication/sim3480",
@@ -294,9 +307,10 @@ def test_data_release_goes_to_sciencebase(monkeypatch):
         dois={"https://doi.org/10.5066/P9338VHZ": item},
     )
     assert sb.calls == [item]
-    assert ("https://www.sciencebase.gov/catalog/file/get/x?name=gems.zip", "sciencebase") in [
-        (c.url, c.resolver) for c in cands
-    ]
+    assert (
+        "https://www.sciencebase.gov/catalog/file/get/x?name=gems.zip",
+        "sciencebase",
+    ) in [(c.url, c.resolver) for c in cands]
     found = urls(cands)
     assert "https://pubs.usgs.gov/sim/3480/sim3480_gis1.zip.001" in found
     assert "https://pubs.usgs.gov/sim/3480/sim3480_pamphlet.pdf" in found
@@ -311,7 +325,9 @@ def test_data_release_off_sciencebase_is_ignored(monkeypatch):
         "https://pubs.usgs.gov/publication/sim3480",
         {API + "sim3480": "api_sim3480.json"},
         sciencebase=sb,
-        dois={"https://doi.org/10.5066/P9338VHZ": "https://usgs.maps.arcgis.com/apps/webappviewer/index.html"},
+        dois={
+            "https://doi.org/10.5066/P9338VHZ": "https://usgs.maps.arcgis.com/apps/webappviewer/index.html"
+        },
     )
     assert sb.calls == []
     assert len(cands) == 7
@@ -415,7 +431,9 @@ def test_data_catalog_outside_publication_directory(monkeypatch):
     found = urls(cands)
     data = "http://pubs.usgs.gov/ds/781/OffshoreCoalOilPoint/data/"
     assert data + "Geology_OffshoreCoalOilPoint.zip" in found
-    assert not any(n in u for u in found for n in ("Bathymetry", "Backscatter", ".mxd.zip"))
+    assert not any(
+        n in u for u in found for n in ("Bathymetry", "Backscatter", ".mxd.zip")
+    )
     # Other SIMs of the series are linked but not opened.
     assert not any("/sim/3225/" in c for c in calls)
 
@@ -432,12 +450,17 @@ def test_series_wide_data_catalog_is_not_opened(monkeypatch):
                 "https://pubs.usgs.gov/ds/781/": "index_ds_781.html",
             },
         )
-    assert classify_exception(e.value, "https://doi.org/10.3133/ds781").status == "no_files"
+    assert (
+        classify_exception(e.value, "https://doi.org/10.3133/ds781").status
+        == "no_files"
+    )
 
 
 def test_superseded_publication_is_followed():
-    links = parse_page("https://pubs.usgs.gov/dds/dds38/",
-                       (FIXTURES / "index_dds_dds38.html").read_bytes())
+    links = parse_page(
+        "https://pubs.usgs.gov/dds/dds38/",
+        (FIXTURES / "index_dds_dds38.html").read_bytes(),
+    )
     assert links.files == []
     assert links.superseded_by == "https://pubs.usgs.gov/ds/656/"
 
@@ -450,7 +473,10 @@ def test_superseded_page_hands_back_a_follow(monkeypatch):
             "https://pubs.usgs.gov/dds/dds38/",
             {"https://pubs.usgs.gov/dds/dds38/": "index_dds_dds38.html"},
         )
-    assert (e.value.url, e.value.step) == ("https://pubs.usgs.gov/ds/656/", "superseded")
+    assert (e.value.url, e.value.step) == (
+        "https://pubs.usgs.gov/ds/656/",
+        "superseded",
+    )
 
 
 def test_retired_external_index_page_is_a_dead_link(monkeypatch):
@@ -475,35 +501,53 @@ def test_retired_external_index_page_is_a_dead_link(monkeypatch):
 def test_no_files_is_a_no_files_status(monkeypatch):
     sb = FakeScienceBase()
     with pytest.raises(UsgsPubsNoFiles) as e:
-        run(monkeypatch, "https://doi.org/10.3133/i819", {API + "i819": "api_i819.json"},
-            sciencebase=sb)
-    assert classify_exception(e.value, "https://doi.org/10.3133/i819").status == "no_files"
+        run(
+            monkeypatch,
+            "https://doi.org/10.3133/i819",
+            {API + "i819": "api_i819.json"},
+            sciencebase=sb,
+        )
+    assert (
+        classify_exception(e.value, "https://doi.org/10.3133/i819").status == "no_files"
+    )
 
 
 def test_drop_tar_twins():
     base = "https://pubs.usgs.gov/sim/2004/2836/"
-    got = drop_tar_twins([base + "2836.tar.gz", base + "2836.zip", base + "other.tar.Z",
-                          base + "x/2836.tgz"])
+    got = drop_tar_twins(
+        [
+            base + "2836.tar.gz",
+            base + "2836.zip",
+            base + "other.tar.Z",
+            base + "x/2836.tgz",
+        ]
+    )
     assert got == [base + "2836.zip", base + "other.tar.Z", base + "x/2836.tgz"]
 
 
-@pytest.mark.parametrize("url, skipped", [
-    ("https://pubs.usgs.gov/sim/2004/2836/2836_bases.zip", True),
-    ("https://pubs.usgs.gov/of/2006/1199/data/basemaps/coastline/coastline.zip", True),
-    ("http://pubs.usgs.gov/ds/781/X/data/Bathymetry_X.zip", True),
-    ("http://pubs.usgs.gov/ds/781/X/data/XGIS.mxd.zip", True),
-    ("https://pubs.usgs.gov/of/2008/1366/downloads/OF08-1366Map.pdf.md5", True),
-    ("https://pubs.usgs.gov/imap/i-1420/nk-16/downloads/chicagoIMG.zip", True),
-    ("https://pubs.usgs.gov/of/2006/1260/E/GIS/24k_basemaps/chatham.tif", True),
-    ("https://pubs.usgs.gov/of/2006/1260/A/clinton.tif.zip", True),
-    ("https://pubs.usgs.gov/of/2011/1121/Basemap.zip", True),
-    ("https://pubs.usgs.gov/sim/3069/3069_TopoBase.zip", True),
-    ("https://pubs.usgs.gov/sim/3312/Appendix_Photographs.zip", True),
-    ("https://pubs.usgs.gov/imap/i-1420/nk-16/downloads/chicagoAV.zip", False),
-    ("https://pubs.usgs.gov/sim/2004/2836/2836.zip", False),
-    ("https://pubs.usgs.gov/of/2006/1276/database.zip", False),
-    ("https://pubs.usgs.gov/sim/2004/2822/downloads/2822.met", False),
-])
+@pytest.mark.parametrize(
+    "url, skipped",
+    [
+        ("https://pubs.usgs.gov/sim/2004/2836/2836_bases.zip", True),
+        (
+            "https://pubs.usgs.gov/of/2006/1199/data/basemaps/coastline/coastline.zip",
+            True,
+        ),
+        ("http://pubs.usgs.gov/ds/781/X/data/Bathymetry_X.zip", True),
+        ("http://pubs.usgs.gov/ds/781/X/data/XGIS.mxd.zip", True),
+        ("https://pubs.usgs.gov/of/2008/1366/downloads/OF08-1366Map.pdf.md5", True),
+        ("https://pubs.usgs.gov/imap/i-1420/nk-16/downloads/chicagoIMG.zip", True),
+        ("https://pubs.usgs.gov/of/2006/1260/E/GIS/24k_basemaps/chatham.tif", True),
+        ("https://pubs.usgs.gov/of/2006/1260/A/clinton.tif.zip", True),
+        ("https://pubs.usgs.gov/of/2011/1121/Basemap.zip", True),
+        ("https://pubs.usgs.gov/sim/3069/3069_TopoBase.zip", True),
+        ("https://pubs.usgs.gov/sim/3312/Appendix_Photographs.zip", True),
+        ("https://pubs.usgs.gov/imap/i-1420/nk-16/downloads/chicagoAV.zip", False),
+        ("https://pubs.usgs.gov/sim/2004/2836/2836.zip", False),
+        ("https://pubs.usgs.gov/of/2006/1276/database.zip", False),
+        ("https://pubs.usgs.gov/sim/2004/2822/downloads/2822.met", False),
+    ],
+)
 def test_skip_names(url, skipped):
     assert bool(usgs_pubs._SKIP_NAMES_RE.search(url)) is skipped
     if not skipped:
@@ -516,8 +560,9 @@ def test_loose_shapefile_dbf_in_listing_is_dropped():
     <a href="units.dbf">units.dbf</a> <a href="geology.dbf">geology.dbf</a>
     <a href="geology.shp">geology.shp</a> <a href="geology.shx">geology.shx</a>
     <a href="SIM3260_GISdata.zip">SIM3260_GISdata.zip</a></body></html>"""
-    links = parse_page("https://pubs.usgs.gov/sim/3260/data/", html,
-                       scope="pubs.usgs.gov/sim/3260")
+    links = parse_page(
+        "https://pubs.usgs.gov/sim/3260/data/", html, scope="pubs.usgs.gov/sim/3260"
+    )
     names = [u.rsplit("/", 1)[-1] for u in links.files]
     # geology.dbf is a part of geology.shp; units.dbf is a table on its own.
     assert names == ["units.dbf", "SIM3260_GISdata.zip"]
@@ -527,71 +572,109 @@ def test_data_release_hosted_by_ngmdb_is_blocked(monkeypatch):
     # I-1125 (NGMDB 64): the record's only file link is a 10.5066 "Dataset"
     # DOI, which since 2025 lands on an NGMDB fact page; its GeMS download
     # is a form behind a Cloudflare Turnstile challenge.
-    record = {"indexId": "i1125", "links": [
-        {"type": {"text": "Dataset"}, "url": "https://doi.org/10.5066/P98R9JM3"},
-        {"type": {"text": "NGMDB Index Page"}, "url": "https://ngmdb.usgs.gov/Prodesc/proddesc_64.htm"},
-    ]}
+    record = {
+        "indexId": "i1125",
+        "links": [
+            {"type": {"text": "Dataset"}, "url": "https://doi.org/10.5066/P98R9JM3"},
+            {
+                "type": {"text": "NGMDB Index Page"},
+                "url": "https://ngmdb.usgs.gov/Prodesc/proddesc_64.htm",
+            },
+        ],
+    }
     resolver = UsgsPubsResolver(sciencebase=FakeScienceBase())
     monkeypatch.setattr(resolver, "fetch_record", lambda i: record)
-    monkeypatch.setattr(resolver, "follow_doi",
-                        lambda u: "https://ngmdb.usgs.gov/Prodesc/proddesc_116182.htm")
+    monkeypatch.setattr(
+        resolver,
+        "follow_doi",
+        lambda u: "https://ngmdb.usgs.gov/Prodesc/proddesc_116182.htm",
+    )
     with pytest.raises(Unobtainable) as e:
         list(resolver.resolve("https://pubs.usgs.gov/publication/i1125"))
     assert e.value.status == "blocked" and "Turnstile" in e.value.reason
 
 
-@pytest.mark.parametrize("series, index_id", [
-    ("Miscellaneous Field Studies Map MF-2354", "mf2354"),
-    ("Open-File Report OF-98-38", "ofr9838"),
-    ("Open-File Report OF-2006-1276", "ofr20061276"),
-    ("Miscellaneous Investigations Series Map I-1420(NG-14)", "i1420(NG14)"),
-    ("Miscellaneous Investigations Series Map I-856-H", "i856H"),
-    ("Scientific Investigations Map SIM-2899", "sim2899"),
-    ("Geologic Investigations Series Map I-2545", "i2545"),
-    ("Data Release ", None),
-    ("", None),
-])
+@pytest.mark.parametrize(
+    "series, index_id",
+    [
+        ("Miscellaneous Field Studies Map MF-2354", "mf2354"),
+        ("Open-File Report OF-98-38", "ofr9838"),
+        ("Open-File Report OF-2006-1276", "ofr20061276"),
+        ("Miscellaneous Investigations Series Map I-1420(NG-14)", "i1420(NG14)"),
+        ("Miscellaneous Investigations Series Map I-856-H", "i856H"),
+        ("Scientific Investigations Map SIM-2899", "sim2899"),
+        ("Geologic Investigations Series Map I-2545", "i2545"),
+        ("Data Release ", None),
+        ("", None),
+    ],
+)
 def test_index_id_from_series(series, index_id):
     assert usgs_pubs.index_id_from_series(series) == index_id
 
 
-@pytest.mark.parametrize("ngmdb, pubs, same", [
-    ("Quaternary geologic map of the Monterrey 4 degrees x 6 degrees quadrangle, United States",
-     "Quaternary geologic map of the Austin 4° x 6° quadrangle, United States", False),
-    ("Quaternary geologic map of the White Lake 4 degrees x 6 degrees quadrangle, United States",
-     "Quaternary geologic map of the White Lake 4° x 6° quadrangle, United States", True),
-    ("Geologic map of the Vidal, California, and Parker SW, California-Arizona quadrangles [GIS data]",
-     "Geologic map of the Vidal, California, and Parker SW, California-Arizona quadrangles", True),
-    ("Geologic map of the Chewelah 30' X 60' quadrangle, Washington and Idaho",
-     "Geologic map of the Chewelah 30' x 60' Quadrangle, Washington and Idaho", True),
-])
+@pytest.mark.parametrize(
+    "ngmdb, pubs, same",
+    [
+        (
+            "Quaternary geologic map of the Monterrey 4 degrees x 6 degrees quadrangle, United States",
+            "Quaternary geologic map of the Austin 4° x 6° quadrangle, United States",
+            False,
+        ),
+        (
+            "Quaternary geologic map of the White Lake 4 degrees x 6 degrees quadrangle, United States",
+            "Quaternary geologic map of the White Lake 4° x 6° quadrangle, United States",
+            True,
+        ),
+        (
+            "Geologic map of the Vidal, California, and Parker SW, California-Arizona quadrangles [GIS data]",
+            "Geologic map of the Vidal, California, and Parker SW, California-Arizona quadrangles",
+            True,
+        ),
+        (
+            "Geologic map of the Chewelah 30' X 60' quadrangle, Washington and Idaho",
+            "Geologic map of the Chewelah 30' x 60' Quadrangle, Washington and Idaho",
+            True,
+        ),
+    ],
+)
 def test_titles_match(ngmdb, pubs, same):
     assert usgs_pubs.titles_match(ngmdb, pubs) is same
 
 
 def test_rerun_resolver_selection():
-    import resolve_links as rl
+    from links import resolve_links as rl
+
     row = rl.PageRow
     # Pages picked up anyway (no files, never resolved) always go.
     assert rl.wanted_for_rerun(row("a", "https://example.org/x", 1), "usgs_pubs")
     # Pages usgs_pubs took files from go again.
-    assert rl.wanted_for_rerun(row("b", "https://pubs.usgs.gov/sim/3062/", 1, None, True, True),
-                               "usgs_pubs")
+    assert rl.wanted_for_rerun(
+        row("b", "https://pubs.usgs.gov/sim/3062/", 1, None, True, True), "usgs_pubs"
+    )
     # Pages without files go only if usgs_pubs claims their URL now
     # (DDS-38 used to fall through to generic_html).
-    assert rl.wanted_for_rerun(row("c", "https://pubs.usgs.gov/dds/dds38/", 1, None, True, False),
-                               "usgs_pubs")
-    assert not rl.wanted_for_rerun(row("d", "https://www.dggs.alaska.gov/pubs/id/1", 1, None, True,
-                                       False), "usgs_pubs")
+    assert rl.wanted_for_rerun(
+        row("c", "https://pubs.usgs.gov/dds/dds38/", 1, None, True, False), "usgs_pubs"
+    )
+    assert not rl.wanted_for_rerun(
+        row("d", "https://www.dggs.alaska.gov/pubs/id/1", 1, None, True, False),
+        "usgs_pubs",
+    )
 
 
 def test_data_release_landing_on_usgs_data_catalog(monkeypatch):
     # OFR 2016-1025 (Offshore of Aptos): the data release DOI lands on a
     # cmgds.marine.usgs.gov data catalog shaped like DS 781's.
     catalog = "https://cmgds.marine.usgs.gov/data/csmp/OffshoreAptos/data_catalog_OffshoreAptos.html"
-    record = {"indexId": "ofr20161025", "links": [
-        {"type": {"text": "Data Release"}, "url": "https://doi.org/10.5066/F7K35RQB"},
-    ]}
+    record = {
+        "indexId": "ofr20161025",
+        "links": [
+            {
+                "type": {"text": "Data Release"},
+                "url": "https://doi.org/10.5066/F7K35RQB",
+            },
+        ],
+    }
     get, _ = fake_web({catalog: "page_cmgds_offshore_aptos_catalog.html"})
     monkeypatch.setattr(usgs_pubs.requests, "get", get)
     resolver = UsgsPubsResolver(sciencebase=FakeScienceBase())
@@ -601,7 +684,9 @@ def test_data_release_landing_on_usgs_data_catalog(monkeypatch):
     base = "https://cmgds.marine.usgs.gov/data/csmp/OffshoreAptos/"
     assert base + "data/Geology_OffshoreAptos.zip" in found
     # Rasters and the ArcMap project are skipped; other blocks' files too.
-    assert not any("Bathymetry" in u or "Backscatter" in u or ".mxd" in u for u in found)
+    assert not any(
+        "Bathymetry" in u or "Backscatter" in u or ".mxd" in u for u in found
+    )
     assert all(u.startswith(base) for u in found)
 
 
@@ -623,7 +708,9 @@ def test_dataset_link_to_data_catalog_from_a_bare_listing(monkeypatch):
     found = urls(cands)
     data = "https://pubs.usgs.gov/ds/781/OffshoreBodegaHead/data/"
     assert data + "Geology_OffshoreBodegaHead.zip" in found
-    assert not any(n in u for u in found for n in ("Bathymetry", "Backscatter", ".mxd.zip"))
+    assert not any(
+        n in u for u in found for n in ("Bathymetry", "Backscatter", ".mxd.zip")
+    )
     assert catalog in calls
 
 
@@ -632,16 +719,19 @@ def test_archive_named_only_in_the_readme(monkeypatch):
     # readme.txt; the readme names of367.tar.gz (the .e00 coverages), which
     # is on the server but linked nowhere. The .e00 names inside it are not.
     base = "https://pubs.usgs.gov/of/2003/0367/"
-    get, _ = fake_web({
-        API + "ofr03367": "api_ofr03367.json",
-        base: "index_of_2003_0367.html",
-        base + "readme.txt": "readme_of_2003_0367.txt",
-    })
+    get, _ = fake_web(
+        {
+            API + "ofr03367": "api_ofr03367.json",
+            base: "index_of_2003_0367.html",
+            base + "readme.txt": "readme_of_2003_0367.txt",
+        }
+    )
     monkeypatch.setattr(usgs_pubs.requests, "get", get)
     resolver = UsgsPubsResolver(sciencebase=FakeScienceBase())
     probed = []
-    monkeypatch.setattr(resolver, "exists",
-                        lambda u: probed.append(u) or u == base + "of367.tar.gz")
+    monkeypatch.setattr(
+        resolver, "exists", lambda u: probed.append(u) or u == base + "of367.tar.gz"
+    )
     found = urls(resolver.resolve("https://doi.org/10.3133/ofr03367"))
     assert base + "of367.tar.gz" in found
     assert base + "noatakgeol.e00" in probed and base + "noatakgeol.e00" not in found
@@ -651,22 +741,47 @@ def test_archive_named_only_in_the_readme(monkeypatch):
 def test_readme_is_not_read_when_gis_is_linked(monkeypatch):
     resolver = UsgsPubsResolver(sciencebase=FakeScienceBase())
     monkeypatch.setattr(resolver, "fetch_text", lambda u: pytest.fail("readme read"))
-    monkeypatch.setattr(resolver, "fetch_record", lambda i: {"indexId": i, "links": [
-        {"type": {"text": "Read Me"}, "url": "https://pubs.usgs.gov/of/2003/0367/readme.txt"},
-        {"type": {"text": "Plate"}, "url": "https://pubs.usgs.gov/of/2003/0367/geo.zip"},
-    ]})
-    monkeypatch.setattr(resolver, "crawl", lambda pages, follow_subpages=True: usgs_pubs.CrawlResult())
+    monkeypatch.setattr(
+        resolver,
+        "fetch_record",
+        lambda i: {
+            "indexId": i,
+            "links": [
+                {
+                    "type": {"text": "Read Me"},
+                    "url": "https://pubs.usgs.gov/of/2003/0367/readme.txt",
+                },
+                {
+                    "type": {"text": "Plate"},
+                    "url": "https://pubs.usgs.gov/of/2003/0367/geo.zip",
+                },
+            ],
+        },
+    )
+    monkeypatch.setattr(
+        resolver, "crawl", lambda pages, follow_subpages=True: usgs_pubs.CrawlResult()
+    )
     assert "https://pubs.usgs.gov/of/2003/0367/geo.zip" in urls(
-        resolver.resolve("https://pubs.usgs.gov/publication/ofr03367"))
+        resolver.resolve("https://pubs.usgs.gov/publication/ofr03367")
+    )
 
 
-@pytest.mark.parametrize("text, names", [
-    ("of367.tar.gz   Tarred and compressed file", ["of367.tar.gz"]),
-    ("The following ARC/INFO files are included in shelbyGIS.zip:", ["shelbyGIS.zip"]),
-    ("see https://pubs.usgs.gov/of/x/data.zip or ../up/one.zip", []),
-    ("geology.e00 and points.E00.gz; db.mdb", ["geology.e00", "points.E00.gz", "db.mdb"]),
-    ("noatakmap.pdf and noatakmap.eps", []),
-])
+@pytest.mark.parametrize(
+    "text, names",
+    [
+        ("of367.tar.gz   Tarred and compressed file", ["of367.tar.gz"]),
+        (
+            "The following ARC/INFO files are included in shelbyGIS.zip:",
+            ["shelbyGIS.zip"],
+        ),
+        ("see https://pubs.usgs.gov/of/x/data.zip or ../up/one.zip", []),
+        (
+            "geology.e00 and points.E00.gz; db.mdb",
+            ["geology.e00", "points.E00.gz", "db.mdb"],
+        ),
+        ("noatakmap.pdf and noatakmap.eps", []),
+    ],
+)
 def test_named_archive_pattern(text, names):
     assert [m.group(1) for m in usgs_pubs._NAMED_ARCHIVE_RE.finditer(text)] == names
 
@@ -674,9 +789,23 @@ def test_named_archive_pattern(text, names):
 def test_database_link_to_a_directory_is_scraped():
     # NGMDB 110666, SIM 3443: no Index Page link; the GIS is under the
     # "Database" link, a directory (an Apache listing of zips).
-    record = {"indexId": "sim3443", "links": [
-        {"type": {"text": "Sheet"}, "url": "https://pubs.usgs.gov/sim/3443/sim3443_sheet1.pdf"},
-        {"type": {"text": "Database"}, "url": "https://pubs.usgs.gov/sim/3443/database"},
-        {"type": {"text": "Thumbnail"}, "url": "https://pubs.usgs.gov/sim/3443/covrthb.jpg"},
-    ]}
-    assert usgs_pubs.index_page_urls(record) == ["https://pubs.usgs.gov/sim/3443/database"]
+    record = {
+        "indexId": "sim3443",
+        "links": [
+            {
+                "type": {"text": "Sheet"},
+                "url": "https://pubs.usgs.gov/sim/3443/sim3443_sheet1.pdf",
+            },
+            {
+                "type": {"text": "Database"},
+                "url": "https://pubs.usgs.gov/sim/3443/database",
+            },
+            {
+                "type": {"text": "Thumbnail"},
+                "url": "https://pubs.usgs.gov/sim/3443/covrthb.jpg",
+            },
+        ],
+    }
+    assert usgs_pubs.index_page_urls(record) == [
+        "https://pubs.usgs.gov/sim/3443/database"
+    ]

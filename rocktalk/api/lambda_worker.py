@@ -55,7 +55,12 @@ from sqlalchemy import Connection, text
 
 from .features import CoveringCache, FeatureFile, query_feature_files
 from .bbox_report import (
-    ReportError, ReportParams, ReportStats, build_report, db_groups, db_units,
+    ReportError,
+    ReportParams,
+    ReportStats,
+    build_report,
+    db_groups,
+    db_units,
 )
 from .catalog import catalog
 from .releases import SEARCH_PATH_SQL, schema_for
@@ -90,11 +95,14 @@ class State:
         # The connection itself, not a cursor: one job at a time per
         # environment, and interrupt() reaches only the connection's query.
         import duckdb
+
         try:
             return self.duck.execute(sql, params).fetchall()
         except duckdb.InterruptException:
-            raise JobTimeout("the report ran out of time: stopped before Lambda's "
-                             "time limit. Try a smaller box.") from None
+            raise JobTimeout(
+                "the report ran out of time: stopped before Lambda's "
+                "time limit. Try a smaller box."
+            ) from None
 
     def query_files(self, files: list[FeatureFile], build) -> list[tuple]:
         return query_feature_files(files, build, self.query, self.covering)
@@ -104,22 +112,39 @@ class State:
         """A connection whose transaction reads ``release``'s tables, or the
         pipeline's for None (main.py's _db does the same for the API)."""
         with self.engine.connect() as conn:
-            if release and conn.execute(text(SEARCH_PATH_SQL), {
-                    "schema": schema_for(release), "is_local": True}).first() is None:
+            if (
+                release
+                and conn.execute(
+                    text(SEARCH_PATH_SQL),
+                    {"schema": schema_for(release), "is_local": True},
+                ).first()
+                is None
+            ):
                 # Final: retrying won't bring a pruned release back.
-                raise ReportError(f"data release {release} no longer exists; "
-                                  "submit the report again")
+                raise ReportError(
+                    f"data release {release} no longer exists; submit the report again"
+                )
             yield conn
 
-    def build(self, params: ReportParams, stats: ReportStats, release: str | None) -> dict:
+    def build(
+        self, params: ReportParams, stats: ReportStats, release: str | None
+    ) -> dict:
         def rows(box, classification: str | None) -> list:
             with self.db(release) as conn:
                 return catalog(conn, box, classification)
+
         return build_report(
-            params.box, classification=params.classification, geometry=params.geometry,
-            catalog=rows, query_files=self.query_files, feature_url=self.feature_url,
-            units=db_units(lambda: self.db(release)), groups=db_groups(lambda: self.db(release)),
-            release=release, stats=stats)
+            params.box,
+            classification=params.classification,
+            geometry=params.geometry,
+            catalog=rows,
+            query_files=self.query_files,
+            feature_url=self.feature_url,
+            units=db_units(lambda: self.db(release)),
+            groups=db_groups(lambda: self.db(release)),
+            release=release,
+            stats=stats,
+        )
 
 
 def duckdb_config() -> dict:
@@ -150,17 +175,32 @@ def connect() -> State:
     region = os.getenv("AWS_REGION") or "us-east-1"
     # NullPool: a frozen environment's pooled connections go stale, and a
     # report opens only two or three.
-    engine = create_engine(os.environ["CONNECTION_STRING"], poolclass=NullPool,
-                           connect_args={"connect_timeout": 10})
+    engine = create_engine(
+        os.environ["CONNECTION_STRING"],
+        poolclass=NullPool,
+        connect_args={"connect_timeout": 10},
+    )
     duck = duckdb.connect(database=":memory:", config=duckdb_config())
-    duck.execute("INSTALL spatial; LOAD spatial;")  # INSTALL: a no-op, it's in the image
+    duck.execute(
+        "INSTALL spatial; LOAD spatial;"
+    )  # INSTALL: a no-op, it's in the image
     provider = configure_s3(duck, region=region)
     s3 = boto3.client("s3", region_name=region)
     setup = round(time.perf_counter() - t, 3)
-    log.info("report worker ready in %.2f s (duckdb s3 credentials: %s)", setup, provider)
-    return State(engine, duck, s3, os.environ["BUCKET_NAME"],
-                 (os.getenv("FEATURES_BASE_URL") or "").rstrip("/") or None,
-                 provider, setup, CoveringCache(), ReportStore(engine))
+    log.info(
+        "report worker ready in %.2f s (duckdb s3 credentials: %s)", setup, provider
+    )
+    return State(
+        engine,
+        duck,
+        s3,
+        os.environ["BUCKET_NAME"],
+        (os.getenv("FEATURES_BASE_URL") or "").rstrip("/") or None,
+        provider,
+        setup,
+        CoveringCache(),
+        ReportStore(engine),
+    )
 
 
 _state: State | None = None
@@ -174,37 +214,68 @@ def _get_state() -> tuple[State, bool]:
     return _state, cold
 
 
-def run_one(state: State, body: Any, context: Any, *, attempt: int, max_attempts: int,
-            worker: dict) -> dict:
+def run_one(
+    state: State,
+    body: Any,
+    context: Any,
+    *,
+    attempt: int,
+    max_attempts: int,
+    worker: dict,
+) -> dict:
     """run_job, with a timer that interrupts DuckDB before Lambda's limit, and
     the job's ``report`` row kept up to date."""
-    job_id = Job.job_id(body)   # ValueError without one: nowhere to record anything
+    job_id = Job.job_id(body)  # ValueError without one: nowhere to record anything
     state.store.mark_running(job_id, attempt)
     remaining_ms = context.get_remaining_time_in_millis() if context else None
     timer = None
     if remaining_ms is not None:
-        timer = threading.Timer(max(1.0, remaining_ms / 1000 - TIMEOUT_MARGIN_S),
-                                state.duck.interrupt)
+        timer = threading.Timer(
+            max(1.0, remaining_ms / 1000 - TIMEOUT_MARGIN_S), state.duck.interrupt
+        )
         timer.daemon = True
         timer.start()
     try:
-        status = run_job(body, build=state.build, s3=state.s3, bucket=state.bucket,
-                         caps=caps_from_env(), attempt=attempt, max_attempts=max_attempts,
-                         worker=worker)
+        status = run_job(
+            body,
+            build=state.build,
+            s3=state.s3,
+            bucket=state.bucket,
+            caps=caps_from_env(),
+            attempt=attempt,
+            max_attempts=max_attempts,
+            worker=worker,
+        )
     except Exception as e:
         error = f"{type(e).__name__}: {e}"
         if attempt >= max_attempts:
             state.store.mark_failed(job_id, error)
         else:
-            state.store.mark_retrying(job_id, attempt,
-                                      f"attempt {attempt} of {max_attempts}: {error}")
+            state.store.mark_retrying(
+                job_id, attempt, f"attempt {attempt} of {max_attempts}: {error}"
+            )
         raise
     finally:
         if timer:
             timer.cancel()
     state.store.record(status)
-    log.info("job %s", json.dumps({k: status.get(k) for k in (
-        "id", "status", "seconds", "result_bytes", "error", "metrics", "attempt")}))
+    log.info(
+        "job %s",
+        json.dumps(
+            {
+                k: status.get(k)
+                for k in (
+                    "id",
+                    "status",
+                    "seconds",
+                    "result_bytes",
+                    "error",
+                    "metrics",
+                    "attempt",
+                )
+            }
+        ),
+    )
     return status
 
 
@@ -229,10 +300,21 @@ def handler(event: dict, context: Any) -> dict:
         attempt = int(record.get("attributes", {}).get("ApproximateReceiveCount") or 1)
         try:
             body = json.loads(record["body"])
-            run_one(state, body, context, attempt=attempt, max_attempts=max_attempts,
-                    worker=worker)
+            run_one(
+                state,
+                body,
+                context,
+                attempt=attempt,
+                max_attempts=max_attempts,
+                worker=worker,
+            )
         except Exception:
-            log.exception("message %s failed on attempt %d of %d; SQS retries it, then "
-                          "dead-letters it", record.get("messageId"), attempt, max_attempts)
+            log.exception(
+                "message %s failed on attempt %d of %d; SQS retries it, then "
+                "dead-letters it",
+                record.get("messageId"),
+                attempt,
+                max_attempts,
+            )
             failures.append({"itemIdentifier": record["messageId"]})
     return {"batchItemFailures": failures}

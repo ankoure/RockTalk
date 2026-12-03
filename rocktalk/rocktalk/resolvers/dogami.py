@@ -132,8 +132,11 @@ def select_files(urls):
     Falls back to every harvested link when nothing matches the naming
     conventions, because some files beat a silent zero.
     """
-    zips = [u for u in urls if _extension_for(u) != "pdf"
-            and not any(s in _file_name(u) for s in _SKIP_ZIP)]
+    zips = [
+        u
+        for u in urls
+        if _extension_for(u) != "pdf" and not any(s in _file_name(u) for s in _SKIP_ZIP)
+    ]
     pdfs = [u for u in urls if _extension_for(u) == "pdf"]
 
     chosen = []
@@ -167,7 +170,9 @@ class DogamiResolver(Resolver):
             if method == "head":
                 r = requests.head(candidate, timeout=_TIMEOUT, allow_redirects=True)
             else:
-                r = requests.get(candidate, timeout=_TIMEOUT, allow_redirects=True, stream=True)
+                r = requests.get(
+                    candidate, timeout=_TIMEOUT, allow_redirects=True, stream=True
+                )
             if r.status_code in _DEAD_STATUSES:
                 statuses.append(f"{candidate} -> HTTP {r.status_code}")
                 r.close()

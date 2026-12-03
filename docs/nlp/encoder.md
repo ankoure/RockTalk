@@ -16,14 +16,14 @@ After each batch of about 2,000 tasks, export the Label Studio project as JSON, 
 
 ```sh
 # retrain on every annotation in the export: about 5 min for 2,000 texts
-uv run --group encoder python rocktalk/ls_model.py train review/ls_export.json --corpus-version <#234 snapshot>
+uv run --group encoder python rocktalk/nlp/ls_model.py train review/ls_export.json --corpus-version <#234 snapshot>
 # gold scores, next to the rules (#235's gold tasks: tier gold or split test)
-uv run --group encoder python rocktalk/ls_model.py predict review/nlp/models/<version> review/ls_export.json \
+uv run --group encoder python rocktalk/nlp/ls_model.py predict review/nlp/models/<version> review/ls_export.json \
     --out review/ls_export.baseline.json
-uv run --group encoder python rocktalk/ls_model.py score review/ls_export.json --split gold \
+uv run --group encoder python rocktalk/nlp/ls_model.py score review/ls_export.json --split gold \
     --pred review/ls_export.baseline.json --pred-from prediction:rules-v1 --pred-from prediction:<version>
 # pre-annotate the next batch (#245: ls_tasks.py pending, then batch)
-uv run --group encoder python rocktalk/ls_model.py predict review/nlp/models/<version> queue.json --out queue.baseline.json
+uv run --group encoder python rocktalk/nlp/ls_model.py predict review/nlp/models/<version> queue.json --out queue.baseline.json
 # publish to s3://$BUCKET_NAME/nlp/models/baseline/<version>/ (#236)
 uv run python rocktalk/nlp/artifacts.py publish review/nlp/models/<version>
 ```

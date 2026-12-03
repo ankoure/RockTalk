@@ -68,7 +68,9 @@ def install(monkeypatch, packages, redirects=None):
 
 
 def resolve(url, permitted=True):
-    return [(c.url, c.file_type, c.resolver) for c in WgnhsResolver(permitted).resolve(url)]
+    return [
+        (c.url, c.file_type, c.resolver) for c in WgnhsResolver(permitted).resolve(url)
+    ]
 
 
 def res(url, **kw):
@@ -84,7 +86,10 @@ def res(url, **kw):
         ("http://dx.doi.org/10.54915/jkkg8792", True),
         ("https://doi.org/10.5066/P9XXXX", False),  # USGS DOI: not ours
         ("https://wgnhs.wisc.edu/maps-data/", False),
-        ("https://data.wgnhs.wisc.edu/pubshare/IC66.pdf", True),  # claimed so direct_file can't fetch it
+        (
+            "https://data.wgnhs.wisc.edu/pubshare/IC66.pdf",
+            True,
+        ),  # claimed so direct_file can't fetch it
         ("https://example.com/catalog/publication/000316", False),
     ],
 )
@@ -94,7 +99,12 @@ def test_matches(url, ok):
 
 def test_package_id():
     assert package_id("https://wgnhs.wisc.edu/catalog/publication/000316") == "000316"
-    assert package_id("https://wgnhs.wisc.edu/catalog/publication/001019/resource/m513?x=1") == "001019"
+    assert (
+        package_id(
+            "https://wgnhs.wisc.edu/catalog/publication/001019/resource/m513?x=1"
+        )
+        == "001019"
+    )
     assert package_id("https://wgnhs.wisc.edu/catalog/") is None
 
 
@@ -114,11 +124,20 @@ def test_doi_follows_redirect_to_package(monkeypatch):
     doi = "https://doi.org/10.54915/jpzs9081"
     calls = install(
         monkeypatch,
-        {"001019": {"success": True, "result": {"resources": [
-            res("https://data.wgnhs.wisc.edu/pubshare/M513.pdf"),
-            res("https://data.wgnhs.wisc.edu/pubshare/M513-dataset01.zip"),
-        ]}}},
-        redirects={doi: "https://wgnhs.wisc.edu/catalog/publication/001019/resource/m513"},
+        {
+            "001019": {
+                "success": True,
+                "result": {
+                    "resources": [
+                        res("https://data.wgnhs.wisc.edu/pubshare/M513.pdf"),
+                        res("https://data.wgnhs.wisc.edu/pubshare/M513-dataset01.zip"),
+                    ]
+                },
+            }
+        },
+        redirects={
+            doi: "https://wgnhs.wisc.edu/catalog/publication/001019/resource/m513"
+        },
     )
     out = resolve(doi)
     assert calls == ["001019"]
@@ -130,16 +149,18 @@ def test_doi_follows_redirect_to_package(monkeypatch):
 
 def test_select_keeps_newest_dataset_version():
     base = "https://data.wgnhs.wisc.edu/pubshare/"
-    out = select_resources([
-        res(base + "IC66-dataset01.zip"),
-        res(base + "IC66-dataset01-v2.zip"),
-        res(base + "IC66-dataset02.zip"),
-        res(base + "IC66.pdf"),
-        res(base + "IC66.pdf"),  # duplicate
-        res("https://wgnhs.wisc.edu/catalog/publication/000316"),  # no extension
-        res(""),
-        {"url": None},
-    ])
+    out = select_resources(
+        [
+            res(base + "IC66-dataset01.zip"),
+            res(base + "IC66-dataset01-v2.zip"),
+            res(base + "IC66-dataset02.zip"),
+            res(base + "IC66.pdf"),
+            res(base + "IC66.pdf"),  # duplicate
+            res("https://wgnhs.wisc.edu/catalog/publication/000316"),  # no extension
+            res(""),
+            {"url": None},
+        ]
+    )
     assert [u.rsplit("/", 1)[-1] for u, _ in out] == [
         "IC66-dataset01-v2.zip",
         "IC66-dataset02.zip",
@@ -154,9 +175,19 @@ def test_missing_package_raises(monkeypatch):
 
 
 def test_package_without_files_raises(monkeypatch):
-    install(monkeypatch, {"000001": {"success": True, "result": {"resources": [
-        res("https://wgnhs.wisc.edu/some/landing/page"),
-    ]}}})
+    install(
+        monkeypatch,
+        {
+            "000001": {
+                "success": True,
+                "result": {
+                    "resources": [
+                        res("https://wgnhs.wisc.edu/some/landing/page"),
+                    ]
+                },
+            }
+        },
+    )
     with pytest.raises(WgnhsPublicationUnavailable, match="none downloadable"):
         resolve("https://wgnhs.wisc.edu/catalog/publication/000001")
 
@@ -171,10 +202,15 @@ def test_doi_landing_elsewhere_raises(monkeypatch):
 @pytest.mark.parametrize(
     "url, robots",
     [
-        ("https://wgnhs.wisc.edu/catalog/publication/000316", "https://wgnhs.wisc.edu/robots.txt"),
+        (
+            "https://wgnhs.wisc.edu/catalog/publication/000316",
+            "https://wgnhs.wisc.edu/robots.txt",
+        ),
         ("https://doi.org/10.54915/jpzs9081", "https://wgnhs.wisc.edu/robots.txt"),
-        ("https://data.wgnhs.wisc.edu/pubshare/IC66-dataset01-v2.zip",
-         "https://data.wgnhs.wisc.edu/robots.txt"),
+        (
+            "https://data.wgnhs.wisc.edu/pubshare/IC66-dataset01-v2.zip",
+            "https://data.wgnhs.wisc.edu/robots.txt",
+        ),
     ],
 )
 def test_refuses_without_permission(monkeypatch, url, robots):
@@ -193,11 +229,15 @@ def test_refuses_without_permission(monkeypatch, url, robots):
 
 
 def test_unavailable_package_is_no_files():
-    outcome = classify_exception(WgnhsPublicationUnavailable("package 1 lists 0 resource(s)"), "u")
+    outcome = classify_exception(
+        WgnhsPublicationUnavailable("package 1 lists 0 resource(s)"), "u"
+    )
     assert outcome.status == "no_files"
 
 
-@pytest.mark.parametrize("value, ok", [("1", True), ("true", True), ("", False), ("0", False)])
+@pytest.mark.parametrize(
+    "value, ok", [("1", True), ("true", True), ("", False), ("0", False)]
+)
 def test_permission_env_var(monkeypatch, value, ok):
     monkeypatch.setenv("WGNHS_CRAWL_PERMITTED", value)
     assert WgnhsResolver().permitted is ok

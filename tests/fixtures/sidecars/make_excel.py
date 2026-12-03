@@ -26,15 +26,48 @@ HERE = Path(__file__).parent
 
 DMU = [
     ("PTYPE", "Name", "Age", "Description"),
-    ("af", "Artificial fill", "late Holocene", "Man-made deposits of varying composition."),
-    ("Qal", "Alluvium", "Holocene",
-     "Unconsolidated sand, silt and gravel deposited by modern streams."),
-    ("Qt", "Glacial till", "Pleistocene", "Poorly sorted, bouldery till of the Tioga glaciation."),
-    ("Tv", "Andesite flows", "Miocene", "Dark grey porphyritic andesite flows and breccias."),
-    ("Kgr", "Granodiorite", "Cretaceous", "Medium-grained hornblende-biotite granodiorite."),
-    ("Jm", "Metavolcanic rocks", "Jurassic", "Metamorphosed andesitic tuff and breccia."),
+    (
+        "af",
+        "Artificial fill",
+        "late Holocene",
+        "Man-made deposits of varying composition.",
+    ),
+    (
+        "Qal",
+        "Alluvium",
+        "Holocene",
+        "Unconsolidated sand, silt and gravel deposited by modern streams.",
+    ),
+    (
+        "Qt",
+        "Glacial till",
+        "Pleistocene",
+        "Poorly sorted, bouldery till of the Tioga glaciation.",
+    ),
+    (
+        "Tv",
+        "Andesite flows",
+        "Miocene",
+        "Dark grey porphyritic andesite flows and breccias.",
+    ),
+    (
+        "Kgr",
+        "Granodiorite",
+        "Cretaceous",
+        "Medium-grained hornblende-biotite granodiorite.",
+    ),
+    (
+        "Jm",
+        "Metavolcanic rocks",
+        "Jurassic",
+        "Metamorphosed andesitic tuff and breccia.",
+    ),
 ]
-NOTES = [("Note",), ("Compiled from 1:24,000 field maps.",), ("See the map sheet for sources.",)]
+NOTES = [
+    ("Note",),
+    ("Compiled from 1:24,000 field maps.",),
+    ("See the map sheet for sources.",),
+]
 
 
 def write_xls(path: Path) -> None:

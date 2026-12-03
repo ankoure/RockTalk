@@ -1,7 +1,7 @@
 """Bbox report API.
 
 The map draws polygons from pre-built vector tiles (PMTiles, built by
-rocktalk/build_tiles.py, #101); these endpoints answer questions about them.
+rocktalk/publish/build_tiles.py, #101); these endpoints answer questions about them.
 
 Paths: the API is served under /api (API_PREFIX), because the web app takes
 / (#191). Each endpoint below is also answered at its old path, without the
@@ -62,7 +62,7 @@ GET /readyz -> readiness: Postgres and S3 answer, 503 if not (rocktalk/api/ready
     Route 53's health check watches it and emails on failure (#194)
 
 Data releases: the data endpoints and the tiles read a published snapshot
-(rocktalk/publish_release.py), not the tables and parquets the pipeline is
+(rocktalk/publish/publish_release.py), not the tables and parquets the pipeline is
 writing. Each request resolves the current release once (cached for
 RELEASE_TTL_S, rocktalk/api/releases.py) and every Postgres transaction it
 opens puts that release's schema first in its search_path. The release's
@@ -75,7 +75,7 @@ always read the pipeline's schema.
 
 Auth: every endpoint except /healthz, /readyz and the tiles (and the
 /api/docs pages) needs a login token (`Authorization: Bearer`, from the
-identity provider) or an API key (X-API-Key, from rocktalk/api_keys.py);
+identity provider) or an API key (X-API-Key, from rocktalk/ops/api_keys.py);
 rocktalk/api/auth.py checks both. A user's first request with a token creates
 its app_user row. Data endpoints go on the `api` router, which requires
 credentials; the app refuses to start if any other route lacks them.
@@ -117,7 +117,15 @@ import duckdb
 from botocore.config import Config as BotoConfig
 from dotenv import load_dotenv
 from fastapi import (
-    APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request, Response, Security,
+    APIRouter,
+    Depends,
+    FastAPI,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    Security,
 )
 from fastapi import Path as PathParam
 from fastapi.responses import RedirectResponse
@@ -126,20 +134,51 @@ from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.pool import NullPool
 
 from rocktalk.api.auth import (
-    LOOKUP_SQL, READINESS_PROBES, USER_CREATE_SQL, USER_LOOKUP_SQL, ApiKeys, Principal,
-    TokenVerifier, Users, require_principal, unprotected_routes,
+    LOOKUP_SQL,
+    READINESS_PROBES,
+    USER_CREATE_SQL,
+    USER_LOOKUP_SQL,
+    ApiKeys,
+    Principal,
+    TokenVerifier,
+    Users,
+    require_principal,
+    unprotected_routes,
 )
 from rocktalk.api.catalog import (
-    borrowed_descriptions, catalog, code_units, dataset_info, description_from, feature_codes,
-    unit_info, with_borrowed,
+    borrowed_descriptions,
+    catalog,
+    code_units,
+    dataset_info,
+    description_from,
+    feature_codes,
+    unit_info,
+    with_borrowed,
 )
 from rocktalk.api.features import (
-    CoveringCache, FeatureFile, build_features_at_sql, build_unit_extent_sql, nearest_per_file,
+    CoveringCache,
+    FeatureFile,
+    build_features_at_sql,
+    build_unit_extent_sql,
+    nearest_per_file,
     query_feature_files,
 )
 from rocktalk.api.models import (
-    Classification, Coverage, DataRelease, DescriptionSource, Environment, Error, FeaturesAt,
-    HazardType, Health, Me, Ready, Report, TileSession, UnitExtent, UnitFeatureCollection,
+    Classification,
+    Coverage,
+    DataRelease,
+    DescriptionSource,
+    Environment,
+    Error,
+    FeaturesAt,
+    HazardType,
+    Health,
+    Me,
+    Ready,
+    Report,
+    TileSession,
+    UnitExtent,
+    UnitFeatureCollection,
     UnitSearchResults,
 )
 from rocktalk.api.queries import COVERAGE_SQL
@@ -148,26 +187,66 @@ from rocktalk.api.report_job import caps_from_env
 from rocktalk.api.report_store import ReportStore
 from rocktalk.api.reports import ReportQueue, S3Results, make_router, s3_client
 from rocktalk.api.releases import (
-    BY_ID_SQL, CURRENT_SQL, LIVE, RELEASE_TTL_S, SEARCH_PATH_SQL, TABLE_EXISTS_SQL,
-    STATIC_FILES, UNITS_DIR, CurrentRelease, Release, ReleaseMissing, check_release_id,
-    release_from_row, tiles_key_for,
+    BY_ID_SQL,
+    CURRENT_SQL,
+    LIVE,
+    RELEASE_TTL_S,
+    SEARCH_PATH_SQL,
+    TABLE_EXISTS_SQL,
+    STATIC_FILES,
+    UNITS_DIR,
+    CurrentRelease,
+    Release,
+    ReleaseMissing,
+    check_release_id,
+    release_from_row,
+    tiles_key_for,
 )
 from rocktalk.api.bbox_report import (
-    ReportError, build_report, check_area, db_groups, db_units, parse_attrs, validate_bbox,
+    ReportError,
+    build_report,
+    check_area,
+    db_groups,
+    db_units,
+    parse_attrs,
+    validate_bbox,
 )
 from rocktalk.api.search import (
-    MAX_LIMIT, UNIT_DETAIL_COLUMNS, UNIT_LOOKUP_SQL, UnitSearch, build_features_sql,
-    build_snippets_sql, build_tsquery_sql, build_units_sql, locate_unit_features, parse_bbox,
-    snippet_html, text_snippet_html, unit_record, units_of_code,
+    MAX_LIMIT,
+    UNIT_DETAIL_COLUMNS,
+    UNIT_LOOKUP_SQL,
+    UnitSearch,
+    build_features_sql,
+    build_snippets_sql,
+    build_tsquery_sql,
+    build_units_sql,
+    locate_unit_features,
+    parse_bbox,
+    snippet_html,
+    text_snippet_html,
+    unit_record,
+    units_of_code,
 )
 from rocktalk.api.unit_groups import (
-    GroupTables, GroupTablesCache, canonical_units, group_dict, load_groups, lookup_groups,
+    GroupTables,
+    GroupTablesCache,
+    canonical_units,
+    group_dict,
+    load_groups,
+    lookup_groups,
     member_details,
 )
 from rocktalk.api.tile_cookies import set_cookies, signer_from_env
 from rocktalk.api.tiles import (
-    CACHE_CONTROL, DEFAULT_TILES_KEY, MAX_RANGE_BYTES, RangeNotSatisfiable, Tilesets,
-    TilesNotFound, parse_range, response_headers, tilesets_from_env,
+    CACHE_CONTROL,
+    DEFAULT_TILES_KEY,
+    MAX_RANGE_BYTES,
+    RangeNotSatisfiable,
+    Tilesets,
+    TilesNotFound,
+    parse_range,
+    response_headers,
+    tilesets_from_env,
 )
 from rocktalk.duckdb_s3 import configure_s3
 
@@ -204,14 +283,17 @@ FEATURES_AT_MAX_DATASETS = 50
 FEATURES_BASE_URL = (os.getenv("FEATURES_BASE_URL") or "").rstrip("/") or None
 # /coverage computes the unit_join_coverage view on every call, about a
 # minute of Postgres time on the full corpus, so it is off unless asked for.
-ENABLE_COVERAGE_ENDPOINT = (os.getenv("ENABLE_COVERAGE_ENDPOINT", "").strip().lower()
-                            in ("1", "true", "yes"))
+ENABLE_COVERAGE_ENDPOINT = os.getenv(
+    "ENABLE_COVERAGE_ENDPOINT", ""
+).strip().lower() in ("1", "true", "yes")
 # Login tokens (#188): the identity provider's issuer URL, exactly as its
 # tokens' `iss` has it, and the app client ids a token may be for
 # (comma-separated). Terraform sets both from the Cognito user pool
 # (terraform/auth.tf). Without AUTH_ISSUER only API keys are accepted.
 AUTH_ISSUER = (os.getenv("AUTH_ISSUER") or "").strip() or None
-AUTH_AUDIENCE = [a.strip() for a in (os.getenv("AUTH_AUDIENCE") or "").split(",") if a.strip()]
+AUTH_AUDIENCE = [
+    a.strip() for a in (os.getenv("AUTH_AUDIENCE") or "").split(",") if a.strip()
+]
 # Signs the cookies for /tiles/* when CloudFront serves the tiles and they
 # need a login (rocktalk/api/tile_cookies.py, #184). None: they don't.
 tile_signer = signer_from_env()
@@ -270,13 +352,22 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     duck = _duckdb_connect()
     tilesets = tilesets_from_env(_s3_client, BUCKET)
     readiness = Readiness(_readiness_checks())
-    session = boto3.Session(profile_name=AWS_PROFILE) if AWS_PROFILE else boto3.Session()
-    app.state.reports = ReportStore(engine, reuse_max_age=timedelta(hours=REPORT_REUSE_HOURS),
-                                    give_up_after=timedelta(seconds=REPORT_JOB_GIVE_UP_S))
-    app.state.report_results = S3Results(s3_client(session, AWS_REGION), BUCKET,
-                                         url_expires_s=REPORT_URL_EXPIRES_S)
-    app.state.report_queue = (ReportQueue(session.client("sqs", region_name=AWS_REGION),
-                                          REPORT_QUEUE_URL) if REPORT_QUEUE_URL else None)
+    session = (
+        boto3.Session(profile_name=AWS_PROFILE) if AWS_PROFILE else boto3.Session()
+    )
+    app.state.reports = ReportStore(
+        engine,
+        reuse_max_age=timedelta(hours=REPORT_REUSE_HOURS),
+        give_up_after=timedelta(seconds=REPORT_JOB_GIVE_UP_S),
+    )
+    app.state.report_results = S3Results(
+        s3_client(session, AWS_REGION), BUCKET, url_expires_s=REPORT_URL_EXPIRES_S
+    )
+    app.state.report_queue = (
+        ReportQueue(session.client("sqs", region_name=AWS_REGION), REPORT_QUEUE_URL)
+        if REPORT_QUEUE_URL
+        else None
+    )
     try:
         yield
     finally:
@@ -290,10 +381,22 @@ def _readiness_checks() -> dict[str, Callable[[], object]]:
     pool nor sit through boto3's minute-long default timeouts and retries."""
     # A new connection per probe (one per Readiness ttl): it proves the API can
     # still connect and log in, and a hung connection isn't kept for the next.
-    db = create_engine(CONNECTION, poolclass=NullPool, connect_args={"connect_timeout": 2})
-    session = boto3.Session(profile_name=AWS_PROFILE) if AWS_PROFILE else boto3.Session()
-    s3 = session.client("s3", region_name=AWS_REGION, config=BotoConfig(
-        connect_timeout=1, read_timeout=1, retries={"max_attempts": 2, "mode": "standard"}))
+    db = create_engine(
+        CONNECTION, poolclass=NullPool, connect_args={"connect_timeout": 2}
+    )
+    session = (
+        boto3.Session(profile_name=AWS_PROFILE) if AWS_PROFILE else boto3.Session()
+    )
+    s3 = session.client(
+        "s3",
+        region_name=AWS_REGION,
+        config=BotoConfig(
+            connect_timeout=1,
+            read_timeout=1,
+            retries={"max_attempts": 2, "mode": "standard"},
+        ),
+    )
+
     # The credential lookups every authenticated request runs (auth.py).
     def postgres():
         with db.connect() as conn:
@@ -310,10 +413,13 @@ def _readiness_checks() -> dict[str, Callable[[], object]]:
 
 
 def _s3_client():
-    session = boto3.Session(profile_name=AWS_PROFILE) if AWS_PROFILE else boto3.Session()
+    session = (
+        boto3.Session(profile_name=AWS_PROFILE) if AWS_PROFILE else boto3.Session()
+    )
     # The map asks for a dozen tiles at once; boto3's default pool is 10.
-    return session.client("s3", region_name=AWS_REGION,
-                          config=BotoConfig(max_pool_connections=32))
+    return session.client(
+        "s3", region_name=AWS_REGION, config=BotoConfig(max_pool_connections=32)
+    )
 
 
 def _duck_query(sql: str, params: list[Any]) -> list[tuple]:
@@ -325,8 +431,9 @@ def _duck_query(sql: str, params: list[Any]) -> list[tuple]:
 _covering = CoveringCache()
 
 
-def _query_files(files: list[FeatureFile],
-                 build: Callable[[list[FeatureFile]], tuple[str, list]]) -> list[tuple]:
+def _query_files(
+    files: list[FeatureFile], build: Callable[[list[FeatureFile]], tuple[str, list]]
+) -> list[tuple]:
     return query_feature_files(files, build, _duck_query, _covering)
 
 
@@ -342,8 +449,11 @@ def _lookup_key(key_hash: str) -> Principal | None:
 
 def _lookup_user(issuer: str, subject: str) -> Principal | None:
     with engine.connect() as conn:
-        row = conn.execute(text(USER_LOOKUP_SQL),
-                           {"issuer": issuer, "subject": subject}).mappings().first()
+        row = (
+            conn.execute(text(USER_LOOKUP_SQL), {"issuer": issuer, "subject": subject})
+            .mappings()
+            .first()
+        )
     return Principal(**row) if row else None
 
 
@@ -367,13 +477,17 @@ def _lookup_release() -> Release:
     with engine.connect() as conn:
         if not conn.execute(text(TABLE_EXISTS_SQL)).scalar():
             if DATA_RELEASE:
-                raise ReleaseMissing(f"DATA_RELEASE={DATA_RELEASE}, but there is no data_release "
-                                     "table: apply migration 023")
+                raise ReleaseMissing(
+                    f"DATA_RELEASE={DATA_RELEASE}, but there is no data_release "
+                    "table: apply migration 023"
+                )
             return LIVE
         if DATA_RELEASE:
             row = conn.execute(text(BY_ID_SQL), {"id": DATA_RELEASE}).mappings().first()
             if row is None:
-                raise ReleaseMissing(f"DATA_RELEASE={DATA_RELEASE}: no such ready release")
+                raise ReleaseMissing(
+                    f"DATA_RELEASE={DATA_RELEASE}: no such ready release"
+                )
         else:
             row = conn.execute(text(CURRENT_SQL)).mappings().first()
             if row is None:
@@ -387,7 +501,9 @@ def current_release(request: Request, response: Response) -> Release:
     try:
         rel = request.app.state.release.get()
     except ReleaseMissing as e:
-        raise HTTPException(503, f"the data release to serve isn't available: {e}") from None
+        raise HTTPException(
+            503, f"the data release to serve isn't available: {e}"
+        ) from None
     if rel.id:
         response.headers["X-Data-Release"] = rel.id
     return rel
@@ -399,9 +515,16 @@ def _db(rel: Release) -> Iterator[Connection]:
     first in the search_path until the transaction ends, which it does when
     the block does (nothing here commits)."""
     with engine.connect() as conn:
-        if rel.schema and conn.execute(
-                text(SEARCH_PATH_SQL), {"schema": rel.schema, "is_local": True}).first() is None:
-            raise HTTPException(503, f"data release {rel.id}: its schema {rel.schema} is gone")
+        if (
+            rel.schema
+            and conn.execute(
+                text(SEARCH_PATH_SQL), {"schema": rel.schema, "is_local": True}
+            ).first()
+            is None
+        ):
+            raise HTTPException(
+                503, f"data release {rel.id}: its schema {rel.schema} is gone"
+            )
         yield conn
 
 
@@ -455,14 +578,25 @@ describes it.
 
 TAGS = [
     {"name": "report", "description": "Map features in a bounding box"},
-    {"name": "reports", "description": "Report jobs: submit a report, poll it, download "
-                                       "the result"},
+    {
+        "name": "reports",
+        "description": "Report jobs: submit a report, poll it, download the result",
+    },
     {"name": "features", "description": "The features at a point"},
-    {"name": "units", "description": "Search map unit descriptions, and fetch a unit's polygons"},
-    {"name": "coverage", "description": "How well feature unit codes join to map units (#7)"},
+    {
+        "name": "units",
+        "description": "Search map unit descriptions, and fetch a unit's polygons",
+    },
+    {
+        "name": "coverage",
+        "description": "How well feature unit codes join to map units (#7)",
+    },
     {"name": "account", "description": "Who the credentials belong to"},
     {"name": "tiles", "description": "Access to the map's vector tiles"},
-    {"name": "release", "description": "Which published snapshot of the data is served"},
+    {
+        "name": "release",
+        "description": "Which published snapshot of the data is served",
+    },
     {"name": "health"},
 ]
 
@@ -495,8 +629,9 @@ app.state.api_keys = ApiKeys(_lookup_key)
 # load offline.
 app.state.tokens = TokenVerifier(AUTH_ISSUER, AUTH_AUDIENCE) if AUTH_ISSUER else None
 app.state.users = Users(_lookup_user, _create_user)
-app.state.release = CurrentRelease(_lookup_release, ttl=float(os.getenv("RELEASE_TTL_S")
-                                                              or RELEASE_TTL_S))
+app.state.release = CurrentRelease(
+    _lookup_release, ttl=float(os.getenv("RELEASE_TTL_S") or RELEASE_TTL_S)
+)
 # The largest boxes a report job takes: the worker's caps (report_job.Caps),
 # checked here too, so a box over them is a 400 rather than a failed job.
 app.state.report_caps = caps_from_env()
@@ -507,25 +642,43 @@ app.state.report_queue = None
 # key. Only these paths may go without; startup fails if any other route does.
 # The tiles are public, as CloudFront serves them (#183), and so is /release,
 # which says where they are: anyone can explore the map without signing in.
-PUBLIC_PATHS = {f"{API_PREFIX}/healthz", "/healthz", f"{API_PREFIX}/readyz", "/readyz",
-                f"{API_PREFIX}/release", "/release",
-                "/tiles/features.pmtiles", "/tiles/{release_id}/features.pmtiles",
-                "/tiles/units/{dataset_id}.json", "/tiles/{name}.json",
-                "/tiles/{release_id}/units/{dataset_id}.json", "/tiles/{release_id}/{name}.json",
-                *OLD_DOCS_PATHS}
+PUBLIC_PATHS = {
+    f"{API_PREFIX}/healthz",
+    "/healthz",
+    f"{API_PREFIX}/readyz",
+    "/readyz",
+    f"{API_PREFIX}/release",
+    "/release",
+    "/tiles/features.pmtiles",
+    "/tiles/{release_id}/features.pmtiles",
+    "/tiles/units/{dataset_id}.json",
+    "/tiles/{name}.json",
+    "/tiles/{release_id}/units/{dataset_id}.json",
+    "/tiles/{release_id}/{name}.json",
+    *OLD_DOCS_PATHS,
+}
 api = APIRouter(
     dependencies=[Security(require_principal)],
-    responses={401: {"model": Error, "description":
-                     "Missing credentials, an invalid or expired login token, "
-                     "or an invalid or revoked API key"},
-               503: {"model": Error, "description":
-                     "The identity provider's signing keys can't be fetched, so login "
-                     "tokens can't be checked. API keys still work."}},
+    responses={
+        401: {
+            "model": Error,
+            "description": "Missing credentials, an invalid or expired login token, "
+            "or an invalid or revoked API key",
+        },
+        503: {
+            "model": Error,
+            "description": "The identity provider's signing keys can't be fetched, so login "
+            "tokens can't be checked. API keys still work.",
+        },
+    },
 )
 
 BAD_REQUEST = {400: {"model": Error, "description": "Invalid bounding box"}}
-BBOX_DESCRIPTION = ("Bounding box as `minx,miny,maxx,maxy`. Instead of `bbox`, "
-                    "you can give `minx`, `miny`, `maxx` and `maxy` separately.")
+BBOX_DESCRIPTION = (
+    "Bounding box as `minx,miny,maxx,maxy`. Instead of `bbox`, "
+    "you can give `minx`, `miny`, `maxx` and `maxy` separately."
+)
+
 
 def _validate_bbox(minx, miny, maxx, maxy):
     try:
@@ -534,18 +687,31 @@ def _validate_bbox(minx, miny, maxx, maxy):
         raise HTTPException(400, str(e)) from None
 
 
-def _catalog(rel: Release, box: tuple[float, float, float, float],
-             classification: str | None = None, dataset_ids: list[str] | None = None) -> list:
+def _catalog(
+    rel: Release,
+    box: tuple[float, float, float, float],
+    classification: str | None = None,
+    dataset_ids: list[str] | None = None,
+) -> list:
     """Ingested datasets whose extent overlaps the box, in `rel`."""
     with _db(rel) as conn:
-        return catalog(conn, box, classification=classification, dataset_ids=dataset_ids)
+        return catalog(
+            conn, box, classification=classification, dataset_ids=dataset_ids
+        )
 
 
 @api.get(
-    "/report", response_model=Report, response_model_exclude_unset=True, tags=["report"],
+    "/report",
+    response_model=Report,
+    response_model_exclude_unset=True,
+    tags=["report"],
     summary="What the maps in a bounding box hold",
-    responses={400: {"model": Error, "description":
-                     "Invalid bounding box, or one larger than the server's area cap"}},
+    responses={
+        400: {
+            "model": Error,
+            "description": "Invalid bounding box, or one larger than the server's area cap",
+        }
+    },
 )
 def report(
     minx: float = Query(..., description="West edge, -180 to 180"),
@@ -553,11 +719,14 @@ def report(
     maxx: float = Query(..., description="East edge; greater than minx"),
     maxy: float = Query(..., description="North edge; greater than miny"),
     classification: Classification | None = Query(
-        None, description="Only datasets mapped as this kind of geology"),
+        None, description="Only datasets mapped as this kind of geology"
+    ),
     geometry: bool = Query(
-        False, description="Also return every feature in the box with its attributes and "
-                           "GeoJSON geometry. Responses can then run to tens of megabytes, "
-                           "so a much smaller area cap applies (1,000 km² by default)."),
+        False,
+        description="Also return every feature in the box with its attributes and "
+        "GeoJSON geometry. Responses can then run to tens of megabytes, "
+        "so a much smaller area cap applies (1,000 km² by default).",
+    ),
     rel: Release = Depends(current_release),
 ):
     """Each ingested dataset with features intersecting the box: how many,
@@ -570,19 +739,31 @@ def report(
     _validate_bbox(minx, miny, maxx, maxy)
     box = (minx, miny, maxx, maxy)
     try:
-        check_area(box, geometry, max_area_km2=REPORT_MAX_AREA_KM2,
-                   summary_max_area_km2=REPORT_SUMMARY_MAX_AREA_KM2)
+        check_area(
+            box,
+            geometry,
+            max_area_km2=REPORT_MAX_AREA_KM2,
+            summary_max_area_km2=REPORT_SUMMARY_MAX_AREA_KM2,
+        )
     except ReportError as e:
         raise HTTPException(400, str(e)) from None
-    return build_report(box, classification=classification, geometry=geometry,
-                        catalog=lambda b, cls: _catalog(rel, b, classification=cls),
-                        query_files=_query_files, feature_url=_feature_url,
-                        units=db_units(lambda: _db(rel)), groups=db_groups(lambda: _db(rel)),
-                        release=rel.id)
+    return build_report(
+        box,
+        classification=classification,
+        geometry=geometry,
+        catalog=lambda b, cls: _catalog(rel, b, classification=cls),
+        query_files=_query_files,
+        feature_url=_feature_url,
+        units=db_units(lambda: _db(rel)),
+        groups=db_groups(lambda: _db(rel)),
+        release=rel.id,
+    )
 
 
 @api.get(
-    "/features/at", response_model=FeaturesAt, tags=["features"],
+    "/features/at",
+    response_model=FeaturesAt,
+    tags=["features"],
     summary="The features at a point",
     responses={400: {"model": Error, "description": "Invalid dataset id"}},
 )
@@ -590,14 +771,19 @@ def features_at(
     lon: float = Query(..., ge=-180, le=180),
     lat: float = Query(..., ge=-90, le=90),
     dataset_id: list[str] = Query(
-        [], description="Only these datasets, answered in this order. Repeat the parameter "
-                        "for several. Without it, every dataset whose extent holds the point "
-                        f"(the first {FEATURES_AT_MAX_DATASETS})."),
+        [],
+        description="Only these datasets, answered in this order. Repeat the parameter "
+        "for several. Without it, every dataset whose extent holds the point "
+        f"(the first {FEATURES_AT_MAX_DATASETS}).",
+    ),
     tolerance: float = Query(
-        0, ge=0, le=0.01,
+        0,
+        ge=0,
+        le=0.01,
         description="Degrees. When no polygon of a dataset holds the point, the nearest one "
-                    "within this distance answers instead: the map's tiles are simplified, "
-                    "so a click near an edge can land just outside the real polygon."),
+        "within this distance answers instead: the map's tiles are simplified, "
+        "so a click near an edge can land just outside the real polygon.",
+    ),
     limit: int = Query(5, ge=1, le=50, description="Most features per dataset"),
     rel: Release = Depends(current_release),
 ):
@@ -610,23 +796,39 @@ def features_at(
             uuid.UUID(d)
         except ValueError:
             raise HTTPException(400, f"invalid dataset_id: {d}") from None
-    box = (max(-180.0, lon - tolerance), max(-90.0, lat - tolerance),
-           min(180.0, lon + tolerance), min(90.0, lat + tolerance))
-    out = {"lon": lon, "lat": lat, "tolerance": tolerance, "features": [], "release": rel.id}
+    box = (
+        max(-180.0, lon - tolerance),
+        max(-90.0, lat - tolerance),
+        min(180.0, lon + tolerance),
+        min(90.0, lat + tolerance),
+    )
+    out = {
+        "lon": lon,
+        "lat": lat,
+        "tolerance": tolerance,
+        "features": [],
+        "release": rel.id,
+    }
     catalog = _catalog(rel, box, dataset_ids=dataset_id or None)
     if dataset_id:
         order = {d.lower(): i for i, d in reversed(list(enumerate(dataset_id)))}
         catalog = sorted(catalog, key=lambda r: order.get(r["id"], len(order)))
     else:  # most detailed first: the smallest extent
-        catalog = sorted(catalog, key=lambda r: (r["bbox_maxx"] - r["bbox_minx"])
-                         * (r["bbox_maxy"] - r["bbox_miny"]))
+        catalog = sorted(
+            catalog,
+            key=lambda r: (
+                (r["bbox_maxx"] - r["bbox_minx"]) * (r["bbox_maxy"] - r["bbox_miny"])
+            ),
+        )
     catalog = catalog[:FEATURES_AT_MAX_DATASETS]
     if not catalog:
         return out
 
     by_url = {_feature_url(r["s3_feature_key"]): r for r in catalog}
     files = [FeatureFile(url, r["unit_column"]) for url, r in by_url.items()]
-    rows = _query_files(files, lambda fs: build_features_at_sql(fs, lon, lat, tolerance))
+    rows = _query_files(
+        files, lambda fs: build_features_at_sql(fs, lon, lat, tolerance)
+    )
     nearest = nearest_per_file(rows, limit)
     if not nearest:
         return out
@@ -634,11 +836,16 @@ def features_at(
     ids = [by_url[u]["id"] for u in nearest]
     with _db(rel) as conn:
         code_map, norms = code_units(conn, ids)
-        units = {(by_url[url]["id"], code): units_of_code(code_map, by_url[url]["id"], code,
-                                                         norms.get(by_url[url]["id"], set()))
-                 for url, rs in nearest.items() for _, _, _, code, _ in rs}
-        info = unit_info(conn, ids, [us[0] for us in units.values() if us],
-                         extra=UNIT_DETAIL_COLUMNS)
+        units = {
+            (by_url[url]["id"], code): units_of_code(
+                code_map, by_url[url]["id"], code, norms.get(by_url[url]["id"], set())
+            )
+            for url, rs in nearest.items()
+            for _, _, _, code, _ in rs
+        }
+        info = unit_info(
+            conn, ids, [us[0] for us in units.values() if us], extra=UNIT_DETAIL_COLUMNS
+        )
         borrowed = borrowed_descriptions(conn, ids)
         named = {(ds, us[0]) for (ds, _), us in units.items() if us}
         groups = lookup_groups(conn, named, _groups_in(rel, conn))
@@ -650,25 +857,38 @@ def features_at(
             us = units[(r["id"], code)]
             # A code with no description here may borrow the same unit's
             # from a neighboring map (#224).
-            u = with_borrowed(info.get((r["id"], us[0])) if us else None,
-                              borrowed.for_code(r["id"], code))
-            out["features"].append({
-                "dataset": {**dataset_info(r), "unit_column": r["unit_column"]},
-                "source_layer": layer,
-                "unit_code": code,
-                "unit": {
-                    "id": u["id"], "unit_code_norm": u["unit_code_norm"], "name": u["name"],
-                    "full_name": u["full_name"], "age": u["age_text"],
-                    "geomaterial": u["geomaterial"], "geomaterial_std": u["geomaterial_std"],
-                    "description": u["description"],
-                    "description_source": u["description_source"],
-                    "description_from": u["description_from"],
-                    "group": (_group_of(groups, codes, members, (r["id"], us[0])) if us
-                              else None),
-                } if u else None,
-                "distance": float(distance),
-                "attrs": parse_attrs(attrs),
-            })
+            u = with_borrowed(
+                info.get((r["id"], us[0])) if us else None,
+                borrowed.for_code(r["id"], code),
+            )
+            out["features"].append(
+                {
+                    "dataset": {**dataset_info(r), "unit_column": r["unit_column"]},
+                    "source_layer": layer,
+                    "unit_code": code,
+                    "unit": {
+                        "id": u["id"],
+                        "unit_code_norm": u["unit_code_norm"],
+                        "name": u["name"],
+                        "full_name": u["full_name"],
+                        "age": u["age_text"],
+                        "geomaterial": u["geomaterial"],
+                        "geomaterial_std": u["geomaterial_std"],
+                        "description": u["description"],
+                        "description_source": u["description_source"],
+                        "description_from": u["description_from"],
+                        "group": (
+                            _group_of(groups, codes, members, (r["id"], us[0]))
+                            if us
+                            else None
+                        ),
+                    }
+                    if u
+                    else None,
+                    "distance": float(distance),
+                    "attrs": parse_attrs(attrs),
+                }
+            )
     return out
 
 
@@ -677,23 +897,38 @@ def _group_of(groups, codes, members, key):
     return group_dict(g, codes, members, first=key) if g else None
 
 
-def coverage(dataset_id: list[str] | None = Query(
-        None, description="Only these datasets. Repeat the parameter for several.")):
+def coverage(
+    dataset_id: list[str] | None = Query(
+        None, description="Only these datasets. Repeat the parameter for several."
+    ),
+):
     """Unit-code join coverage for each ingested dataset, worst match rate
     first. Slow: it computes the coverage view over the whole corpus, so the
     server only serves it when ENABLE_COVERAGE_ENDPOINT is set. It reads the
     pipeline's tables, not the data release: it's a tool for the pipeline."""
     where = "WHERE c.dataset_id::text = ANY(:ids)" if dataset_id else ""
     with engine.connect() as conn:
-        rows = conn.execute(text(COVERAGE_SQL.format(where=where)),
-                            {"ids": dataset_id or []}).mappings().all()
-    return {"datasets": [{**r, "unmatched_codes": list(r["unmatched_codes"] or [])}
-                         for r in rows]}
+        rows = (
+            conn.execute(
+                text(COVERAGE_SQL.format(where=where)), {"ids": dataset_id or []}
+            )
+            .mappings()
+            .all()
+        )
+    return {
+        "datasets": [
+            {**r, "unmatched_codes": list(r["unmatched_codes"] or [])} for r in rows
+        ]
+    }
 
 
 if ENABLE_COVERAGE_ENDPOINT:
-    api.get("/coverage", response_model=Coverage, tags=["coverage"],
-            summary="Unit-code join coverage per dataset")(coverage)
+    api.get(
+        "/coverage",
+        response_model=Coverage,
+        tags=["coverage"],
+        summary="Unit-code join coverage per dataset",
+    )(coverage)
 
 
 def _bbox_or_400(bbox, minx, miny, maxx, maxy):
@@ -704,48 +939,81 @@ def _bbox_or_400(bbox, minx, miny, maxx, maxy):
 
 
 @api.get(
-    "/units", response_model=UnitSearchResults, tags=["units"],
-    summary="Search map unit descriptions", responses=BAD_REQUEST,
+    "/units",
+    response_model=UnitSearchResults,
+    tags=["units"],
+    summary="Search map unit descriptions",
+    responses=BAD_REQUEST,
 )
 def search_units(
-    q: str = Query(..., min_length=1, max_length=500,
-                   description="Search terms in web-search syntax: words, \"quoted phrases\", "
-                               "`or`, and `-word` to exclude. English stemming applies.",
-                   examples=["glacial till"]),
-    bbox: str | None = Query(None, description=BBOX_DESCRIPTION, examples=["-112,33,-111,34"]),
+    q: str = Query(
+        ...,
+        min_length=1,
+        max_length=500,
+        description='Search terms in web-search syntax: words, "quoted phrases", '
+        "`or`, and `-word` to exclude. English stemming applies.",
+        examples=["glacial till"],
+    ),
+    bbox: str | None = Query(
+        None, description=BBOX_DESCRIPTION, examples=["-112,33,-111,34"]
+    ),
     minx: float | None = Query(None),
     miny: float | None = Query(None),
     maxx: float | None = Query(None),
     maxy: float | None = Query(None),
     geomaterial: str | None = Query(
-        None, max_length=200,
+        None,
+        max_length=200,
         description="Case-insensitive substring of the unit's lithology: the source's own "
-                    "term, or the GeMS GeoMaterial it was harmonised to"),
+        "term, or the GeMS GeoMaterial it was harmonised to",
+    ),
     source: list[DescriptionSource] = Query(
-        [], description="Only descriptions from these sources. Repeat the parameter for several."),
+        [],
+        description="Only descriptions from these sources. Repeat the parameter for several.",
+    ),
     min_confidence: float | None = Query(
-        None, ge=0, le=1, description="Drop machine-extracted descriptions below this "
-                                      "confidence. Curated descriptions always pass."),
-    fuzzy: bool = Query(False, description="Also match unit names by trigram similarity, "
-                                           "which tolerates typos"),
-    synonyms: bool = Query(True, description="Also match geologic synonyms and spelling "
-                                             "variants: alluvium and alluvial, till and "
-                                             "diamicton, gray and grey. False matches only "
-                                             "the words given."),
-    collapse: bool = Query(True, description="One hit per unit: a unit that a publisher "
-                                             "mapped on several neighbouring maps comes back "
-                                             "once, with the others in `group`. False lists "
-                                             "the unit on each map as its own hit."),
+        None,
+        ge=0,
+        le=1,
+        description="Drop machine-extracted descriptions below this "
+        "confidence. Curated descriptions always pass.",
+    ),
+    fuzzy: bool = Query(
+        False,
+        description="Also match unit names by trigram similarity, "
+        "which tolerates typos",
+    ),
+    synonyms: bool = Query(
+        True,
+        description="Also match geologic synonyms and spelling "
+        "variants: alluvium and alluvial, till and "
+        "diamicton, gray and grey. False matches only "
+        "the words given.",
+    ),
+    collapse: bool = Query(
+        True,
+        description="One hit per unit: a unit that a publisher "
+        "mapped on several neighbouring maps comes back "
+        "once, with the others in `group`. False lists "
+        "the unit on each map as its own hit.",
+    ),
     max_thickness_m: float | None = Query(
-        None, ge=0, description="Only units whose record says they are at most this many "
-                                "metres thick (`record.thickness.max_m`). Units with no "
-                                "record, or no upper bound on their thickness, are left out."),
+        None,
+        ge=0,
+        description="Only units whose record says they are at most this many "
+        "metres thick (`record.thickness.max_m`). Units with no "
+        "record, or no upper bound on their thickness, are left out.",
+    ),
     environment: list[Environment] = Query(
-        [], description="Only units whose record names one of these depositional "
-                        "environments. Repeat the parameter for several."),
+        [],
+        description="Only units whose record names one of these depositional "
+        "environments. Repeat the parameter for several.",
+    ),
     hazard: list[HazardType] = Query(
-        [], description="Only units whose record names one of these hazards. Repeat the "
-                        "parameter for several."),
+        [],
+        description="Only units whose record names one of these hazards. Repeat the "
+        "parameter for several.",
+    ),
     limit: int = Query(50, ge=1, le=MAX_LIMIT),
     offset: int = Query(0, ge=0),
     rel: Release = Depends(current_release),
@@ -766,100 +1034,162 @@ def search_units(
     box = _bbox_or_400(bbox, minx, miny, maxx, maxy)
 
     search = UnitSearch(
-        q=q, bbox=box, geomaterial=geomaterial, sources=source,
-        min_confidence=min_confidence, fuzzy=fuzzy, synonyms=synonyms,
-        limit=limit, offset=offset, collapse=collapse, max_thickness_m=max_thickness_m,
-        environments=list(environment), hazards=list(hazard),
+        q=q,
+        bbox=box,
+        geomaterial=geomaterial,
+        sources=source,
+        min_confidence=min_confidence,
+        fuzzy=fuzzy,
+        synonyms=synonyms,
+        limit=limit,
+        offset=offset,
+        collapse=collapse,
+        max_thickness_m=max_thickness_m,
+        environments=list(environment),
+        hazards=list(hazard),
     )
     with _db(rel) as conn:
         tables = _groups_in(rel, conn)
         tsq_sql, tsq_params = build_tsquery_sql(search)
         tsquery = conn.execute(text(tsq_sql), tsq_params).one().tsquery
-        sql, params = build_units_sql(search, tsquery, groups=tables.groups,
-                                      no_description=tables.no_description,
-                                      records=tables.records)
+        sql, params = build_units_sql(
+            search,
+            tsquery,
+            groups=tables.groups,
+            no_description=tables.no_description,
+            records=tables.records,
+        )
         rows = conn.execute(text(sql), params).mappings().all()
-        groups = load_groups(conn, {r["group_id"] for r in rows if r["group_id"] is not None})
-        keys = [(r["dataset_id"], r["unit_code_norm"]) for r in rows if r["group_id"] in groups]
+        groups = load_groups(
+            conn, {r["group_id"] for r in rows if r["group_id"] is not None}
+        )
+        keys = [
+            (r["dataset_id"], r["unit_code_norm"])
+            for r in rows
+            if r["group_id"] in groups
+        ]
         texts = {}
         if tables.canonical and keys:
             own = {(r["dataset_id"], r["unit_code_norm"]): r["id"] for r in rows}
-            other = {k: c for k, c in canonical_units(conn, keys, tables.numbers_differ).items()
-                     if c != own[k]}
-            if other:   # the canonical copy is another row: its snippet, for the same query
+            other = {
+                k: c
+                for k, c in canonical_units(conn, keys, tables.numbers_differ).items()
+                if c != own[k]
+            }
+            if (
+                other
+            ):  # the canonical copy is another row: its snippet, for the same query
                 snip_sql, snip_params = build_snippets_sql(tsquery, other.values())
-                by_id = {t["id"]: t for t in conn.execute(text(snip_sql), snip_params).mappings()}
+                by_id = {
+                    t["id"]: t
+                    for t in conn.execute(text(snip_sql), snip_params).mappings()
+                }
                 texts = {k: by_id[c] for k, c in other.items() if c in by_id}
         codes, members = member_details(conn, groups.values())
-        codes = {**codes, **feature_codes(conn, [r["dataset_id"] for r in rows
-                                                 if r["dataset_id"] not in codes])}
+        codes = {
+            **codes,
+            **feature_codes(
+                conn, [r["dataset_id"] for r in rows if r["dataset_id"] not in codes]
+            ),
+        }
         # A hit found by its name, with no description here, may borrow
         # the same unit's from a neighboring map (#224).
         borrowed = borrowed_descriptions(
-            conn, [r["dataset_id"] for r in rows if not r["described"]])
+            conn, [r["dataset_id"] for r in rows if not r["described"]]
+        )
 
     units = []
     for r in rows:
         key = (r["dataset_id"], r["unit_code_norm"])
-        found = locate_unit_features(codes, r["dataset_id"], r["unit_code_norm"],
-                                     has_parquet=r["has_parquet"],
-                                     dataset_unit_column=r["unit_column"])
+        found = locate_unit_features(
+            codes,
+            r["dataset_id"],
+            r["unit_code_norm"],
+            has_parquet=r["has_parquet"],
+            dataset_unit_column=r["unit_column"],
+        )
         feature_count = found.count if found else 0
         b = None if r["described"] else borrowed.by_norm.get(key)
         # Shown text: a borrowed description where the hit has none of its
         # own (#224), else its text's canonical copy (#221), else its own.
-        t = texts.get(key) or {"id": r["id"], "snippet": r["snippet"],
-                               "description_source": r["description_source"],
-                               "extraction_confidence": r["extraction_confidence"]}
-        g = groups.get(r["group_id"]) if r["group_id"] is not None else None
-        units.append({
+        t = texts.get(key) or {
             "id": r["id"],
-            "unit_code": r["unit_code_raw"],
-            "unit_code_norm": r["unit_code_norm"],
-            "name": r["name"],
-            "full_name": r["full_name"],
-            "age": r["age_text"],
-            "geomaterial": r["geomaterial"],
-            "geomaterial_std": r["geomaterial_std"],
-            "rank": float(r["rank"]),
-            "snippet_html": (text_snippet_html(b["description"]) if b
-                             else snippet_html(t["snippet"])),
-            "description_source": b["description_source"] if b else t["description_source"],
-            "description_from": description_from(b) if b else None,
-            "extraction_confidence": t["extraction_confidence"],
-            "text_unit_id": b["unit_id"] if b else t["id"],
-            "group": group_dict(g, codes, members, first=key) if g else None,
-            "record": unit_record(r),
-            "has_features": found is not None and feature_count != 0,
-            "feature_count": feature_count,
-            "feature_codes": list(found.raw_codes) if found else [],
-            "dataset": {
-                "id": r["dataset_id"],
-                "title": r["title"],
-                "authors": r["authors"],
-                "publisher": r["publisher"],
-                "series": r["series"],
-                "publication_date": r["publication_date"],
-                "map_scale": r["map_scale"],
-                "classification": r["classification"],
-                "source_url": r["source_url"],
-            },
-        })
-    return {"q": q, "bbox": list(box) if box else None, "collapse": collapse,
-            "limit": limit, "offset": offset, "units": units, "release": rel.id}
+            "snippet": r["snippet"],
+            "description_source": r["description_source"],
+            "extraction_confidence": r["extraction_confidence"],
+        }
+        g = groups.get(r["group_id"]) if r["group_id"] is not None else None
+        units.append(
+            {
+                "id": r["id"],
+                "unit_code": r["unit_code_raw"],
+                "unit_code_norm": r["unit_code_norm"],
+                "name": r["name"],
+                "full_name": r["full_name"],
+                "age": r["age_text"],
+                "geomaterial": r["geomaterial"],
+                "geomaterial_std": r["geomaterial_std"],
+                "rank": float(r["rank"]),
+                "snippet_html": (
+                    text_snippet_html(b["description"])
+                    if b
+                    else snippet_html(t["snippet"])
+                ),
+                "description_source": b["description_source"]
+                if b
+                else t["description_source"],
+                "description_from": description_from(b) if b else None,
+                "extraction_confidence": t["extraction_confidence"],
+                "text_unit_id": b["unit_id"] if b else t["id"],
+                "group": group_dict(g, codes, members, first=key) if g else None,
+                "record": unit_record(r),
+                "has_features": found is not None and feature_count != 0,
+                "feature_count": feature_count,
+                "feature_codes": list(found.raw_codes) if found else [],
+                "dataset": {
+                    "id": r["dataset_id"],
+                    "title": r["title"],
+                    "authors": r["authors"],
+                    "publisher": r["publisher"],
+                    "series": r["series"],
+                    "publication_date": r["publication_date"],
+                    "map_scale": r["map_scale"],
+                    "classification": r["classification"],
+                    "source_url": r["source_url"],
+                },
+            }
+        )
+    return {
+        "q": q,
+        "bbox": list(box) if box else None,
+        "collapse": collapse,
+        "limit": limit,
+        "offset": offset,
+        "units": units,
+        "release": rel.id,
+    }
 
 
 @api.get(
-    "/units/{unit_id}/features", response_model=UnitFeatureCollection, tags=["units"],
+    "/units/{unit_id}/features",
+    response_model=UnitFeatureCollection,
+    tags=["units"],
     summary="A map unit's polygons",
-    responses={**BAD_REQUEST,
-               404: {"model": Error, "description": "No such unit"},
-               409: {"model": Error, "description":
-                     "The unit's dataset has no features, or no way to tell their units apart"}},
+    responses={
+        **BAD_REQUEST,
+        404: {"model": Error, "description": "No such unit"},
+        409: {
+            "model": Error,
+            "description": "The unit's dataset has no features, or no way to tell their units apart",
+        },
+    },
 )
 def unit_features(
-    unit_id: str = PathParam(..., description="A unit `id` from `/units`",
-                             json_schema_extra={"format": "uuid"}),
+    unit_id: str = PathParam(
+        ...,
+        description="A unit `id` from `/units`",
+        json_schema_extra={"format": "uuid"},
+    ),
     bbox: str | None = Query(None, description=BBOX_DESCRIPTION),
     minx: float | None = Query(None),
     miny: float | None = Query(None),
@@ -878,29 +1208,54 @@ def unit_features(
     u, found = _unit_and_codes(rel, unit_id)
 
     rows = []
-    if found.raw_codes and found.unit_column:  # none: nothing on the map has this unit's code
+    if (
+        found.raw_codes and found.unit_column
+    ):  # none: nothing on the map has this unit's code
         rows = _query_files(
             [FeatureFile(_feature_url(u["s3_feature_key"]), found.unit_column)],
-            lambda fs: build_features_sql(fs[0].url, found.unit_column, found.raw_codes, box,
-                                          limit, has_covering=fs[0].has_covering))
+            lambda fs: build_features_sql(
+                fs[0].url,
+                found.unit_column,
+                found.raw_codes,
+                box,
+                limit,
+                has_covering=fs[0].has_covering,
+            ),
+        )
 
     features = []
     for source_layer, attrs, geom_json in rows:
-        features.append({
-            "type": "Feature",
-            "geometry": json.loads(geom_json) if geom_json else None,
-            "properties": {"unit_id": u["id"], "dataset_id": u["dataset_id"],
-                           "unit_code": u["unit_code_norm"],
-                           "source_layer": source_layer, "attrs": parse_attrs(attrs)},
-        })
-    return {"type": "FeatureCollection", "unit_id": u["id"],
-            "dataset_id": u["dataset_id"], "unit_code": u["unit_code_norm"],
-            "truncated": len(features) >= limit, "features": features, "release": rel.id}
+        features.append(
+            {
+                "type": "Feature",
+                "geometry": json.loads(geom_json) if geom_json else None,
+                "properties": {
+                    "unit_id": u["id"],
+                    "dataset_id": u["dataset_id"],
+                    "unit_code": u["unit_code_norm"],
+                    "source_layer": source_layer,
+                    "attrs": parse_attrs(attrs),
+                },
+            }
+        )
+    return {
+        "type": "FeatureCollection",
+        "unit_id": u["id"],
+        "dataset_id": u["dataset_id"],
+        "unit_code": u["unit_code_norm"],
+        "truncated": len(features) >= limit,
+        "features": features,
+        "release": rel.id,
+    }
 
 
-UNIT_ERRORS = {404: {"model": Error, "description": "No such unit"},
-               409: {"model": Error, "description":
-                     "The unit's dataset has no features, or no way to tell their units apart"}}
+UNIT_ERRORS = {
+    404: {"model": Error, "description": "No such unit"},
+    409: {
+        "model": Error,
+        "description": "The unit's dataset has no features, or no way to tell their units apart",
+    },
+}
 
 
 def _unit_and_codes(rel: Release, unit_id: str):
@@ -916,21 +1271,31 @@ def _unit_and_codes(rel: Release, unit_id: str):
             raise HTTPException(404, "unit not found")
         if not u["has_parquet"]:
             raise HTTPException(409, "dataset has no ingested features")
-        found = locate_unit_features(feature_codes(conn, [u["dataset_id"]]),
-                                     u["dataset_id"], u["unit_code_norm"],
-                                     has_parquet=True, dataset_unit_column=u["unit_column"])
+        found = locate_unit_features(
+            feature_codes(conn, [u["dataset_id"]]),
+            u["dataset_id"],
+            u["unit_code_norm"],
+            has_parquet=True,
+            dataset_unit_column=u["unit_column"],
+        )
     if found is None:
         raise HTTPException(409, "dataset has no unit_column; run tag_unit_columns.py")
     return u, found
 
 
 @api.get(
-    "/units/{unit_id}/extent", response_model=UnitExtent, tags=["units"],
-    summary="The extent of a map unit's polygons", responses=UNIT_ERRORS,
+    "/units/{unit_id}/extent",
+    response_model=UnitExtent,
+    tags=["units"],
+    summary="The extent of a map unit's polygons",
+    responses=UNIT_ERRORS,
 )
 def unit_extent(
-    unit_id: str = PathParam(..., description="A unit `id` from `/units`",
-                             json_schema_extra={"format": "uuid"}),
+    unit_id: str = PathParam(
+        ...,
+        description="A unit `id` from `/units`",
+        json_schema_extra={"format": "uuid"},
+    ),
     rel: Release = Depends(current_release),
 ):
     """The bounding box of the polygons `/units/{unit_id}/features` would
@@ -941,12 +1306,19 @@ def unit_extent(
     if found.raw_codes and found.unit_column:
         rows = _query_files(
             [FeatureFile(_feature_url(u["s3_feature_key"]), found.unit_column)],
-            lambda fs: build_unit_extent_sql(fs[0], found.raw_codes))
+            lambda fs: build_unit_extent_sql(fs[0], found.raw_codes),
+        )
         n, *box = rows[0]
         if n:
             bbox = box
-    return {"unit_id": u["id"], "dataset_id": u["dataset_id"], "unit_code": u["unit_code_norm"],
-            "feature_count": n, "bbox": bbox, "release": rel.id}
+    return {
+        "unit_id": u["id"],
+        "dataset_id": u["dataset_id"],
+        "unit_code": u["unit_code_norm"],
+        "feature_count": n,
+        "bbox": bbox,
+        "release": rel.id,
+    }
 
 
 # The map's vector tiles (rocktalk/api/tiles.py), for development: in
@@ -962,7 +1334,9 @@ def map_tiles(range_header: str | None = Header(None, alias="Range")):
 
 
 @app.get("/tiles/{release_id}/features.pmtiles", include_in_schema=False)
-def release_tiles(release_id: str, range_header: str | None = Header(None, alias="Range")):
+def release_tiles(
+    release_id: str, range_header: str | None = Header(None, alias="Range")
+):
     try:
         check_release_id(release_id)
     except ValueError:
@@ -973,7 +1347,9 @@ def release_tiles(release_id: str, range_header: str | None = Header(None, alias
 # The static files beside an archive (docs/tile_schema.md): the same, for
 # development. The units route comes first: "/tiles/units/x.json" would
 # otherwise read as release "units".
-_DATASET_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+_DATASET_ID = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+)
 
 
 @app.get("/tiles/units/{dataset_id}.json", include_in_schema=False)
@@ -1017,13 +1393,17 @@ def _static_name(name: str) -> str:
 
 def _static_response(release_id: str | None, name: str) -> Response:
     try:
-        chunk = tilesets.static_file(tiles_key_for(release_id) if release_id else None,
-                                     name).read(0, MAX_RANGE_BYTES - 1)
+        chunk = tilesets.static_file(
+            tiles_key_for(release_id) if release_id else None, name
+        ).read(0, MAX_RANGE_BYTES - 1)
     except (TilesNotFound, RangeNotSatisfiable):
-        raise HTTPException(404, f"no {name} beside these map tiles (built before it, or "
-                                 "not built)") from None
-    headers = {"Cache-Control": CACHE_CONTROL} | ({"ETag": chunk.etag} if chunk.etag else {})
-    if chunk.data[:2] == b"\x1f\x8b":   # uploaded gzipped (build_tiles.upload_files)
+        raise HTTPException(
+            404, f"no {name} beside these map tiles (built before it, or not built)"
+        ) from None
+    headers = {"Cache-Control": CACHE_CONTROL} | (
+        {"ETag": chunk.etag} if chunk.etag else {}
+    )
+    if chunk.data[:2] == b"\x1f\x8b":  # uploaded gzipped (build_tiles.upload_files)
         headers["Content-Encoding"] = "gzip"
     return Response(chunk.data, media_type="application/json", headers=headers)
 
@@ -1034,19 +1414,36 @@ def _tiles_response(release_id: str | None, range_header: str | None) -> Respons
     except ValueError as e:
         raise HTTPException(416, str(e)) from None
     try:
-        chunk = tilesets.for_key(tiles_key_for(release_id) if release_id else None).read(start, end)
+        chunk = tilesets.for_key(
+            tiles_key_for(release_id) if release_id else None
+        ).read(start, end)
     except TilesNotFound:
-        raise HTTPException(404, "the map tiles haven't been built, or the API can't read them: "
-                                 "see docs/deploy.md, Map tiles") from None
+        raise HTTPException(
+            404,
+            "the map tiles haven't been built, or the API can't read them: "
+            "see docs/deploy.md, Map tiles",
+        ) from None
     except RangeNotSatisfiable as e:
-        return Response(status_code=416,
-                        headers={"Content-Range": f"bytes */{e.size}"} if e.size is not None else {})
-    headers = response_headers(chunk) | ({"X-Data-Release": release_id} if release_id else {})
-    return Response(chunk.data, status_code=206, media_type="application/octet-stream",
-                    headers=headers)
+        return Response(
+            status_code=416,
+            headers={"Content-Range": f"bytes */{e.size}"}
+            if e.size is not None
+            else {},
+        )
+    headers = response_headers(chunk) | (
+        {"X-Data-Release": release_id} if release_id else {}
+    )
+    return Response(
+        chunk.data,
+        status_code=206,
+        media_type="application/octet-stream",
+        headers=headers,
+    )
 
 
-@api.get("/me", response_model=Me, tags=["account"], summary="Who the credentials belong to")
+@api.get(
+    "/me", response_model=Me, tags=["account"], summary="Who the credentials belong to"
+)
 def me(principal: Principal = Depends(require_principal)):
     """The user a login token belongs to, or the API key that was sent and its
     owner, if it has one. The first request with a user's token creates their
@@ -1055,7 +1452,9 @@ def me(principal: Principal = Depends(require_principal)):
 
 
 @api.post(
-    "/session/tiles", response_model=TileSession, tags=["tiles"],
+    "/session/tiles",
+    response_model=TileSession,
+    tags=["tiles"],
     summary="Cookies for the map tiles",
     responses={204: {"description": "The tiles need no cookies here"}},
 )
@@ -1077,8 +1476,11 @@ def tile_session(response: Response):
     c = tile_signer.sign()
     set_cookies(response, c)
     response.headers["Cache-Control"] = "no-store"
-    return {"expires_at": datetime.fromtimestamp(c.expires, UTC), "resource": c.resource,
-            "cookies": c.values}
+    return {
+        "expires_at": datetime.fromtimestamp(c.expires, UTC),
+        "resource": c.resource,
+        "cookies": c.values,
+    }
 
 
 # Endpoints that need no key. Like `api`, served under API_PREFIX and at the
@@ -1086,8 +1488,12 @@ def tile_session(response: Response):
 public = APIRouter()
 
 
-@public.get("/release", response_model=DataRelease, tags=["release"],
-            summary="The data release being served")
+@public.get(
+    "/release",
+    response_model=DataRelease,
+    tags=["release"],
+    summary="The data release being served",
+)
 def data_release(rel: Release = Depends(current_release)):
     """Every data endpoint answers from one published snapshot of the data,
     a release, and says which in its `release` field. The pipeline's work
@@ -1098,21 +1504,33 @@ def data_release(rel: Release = Depends(current_release)):
 
     Needs no credentials: the map, its tiles and their static files are
     public, and this is how a map finds them."""
-    return {"id": rel.id, "snapshot_at": rel.snapshot_at, "current_since": rel.current_since,
-            "datasets": rel.stats.get("datasets"), "map_units": rel.stats.get("map_units"),
-            "features": rel.stats.get("features"),
-            "tiles_url": "/" + (rel.tiles_key or TILES_KEY)}
+    return {
+        "id": rel.id,
+        "snapshot_at": rel.snapshot_at,
+        "current_since": rel.current_since,
+        "datasets": rel.stats.get("datasets"),
+        "map_units": rel.stats.get("map_units"),
+        "features": rel.stats.get("features"),
+        "tiles_url": "/" + (rel.tiles_key or TILES_KEY),
+    }
 
 
-@public.get("/healthz", response_model=Health, tags=["health"], summary="Liveness check")
+@public.get(
+    "/healthz", response_model=Health, tags=["health"], summary="Liveness check"
+)
 def healthz():
     """Answers as soon as the app is up, without touching the database.
     Needs no API key."""
     return {"ok": True}
 
 
-@public.get("/readyz", response_model=Ready, tags=["health"], summary="Readiness check",
-            responses={503: {"model": Ready, "description": "A check failed"}})
+@public.get(
+    "/readyz",
+    response_model=Ready,
+    tags=["health"],
+    summary="Readiness check",
+    responses={503: {"model": Ready, "description": "A check failed"}},
+)
 def readyz(response: Response):
     """Checks that the API can reach Postgres and S3, which every data
     endpoint needs, and answers 503 if either fails. Results are reused for
@@ -1143,5 +1561,7 @@ for _path in sorted(OLD_DOCS_PATHS):
 
 
 if _open := unprotected_routes(app.routes, PUBLIC_PATHS):
-    raise RuntimeError(f"routes without auth: {', '.join(_open)}. "
-                       "Put them on the `api` router, or add them to PUBLIC_PATHS.")
+    raise RuntimeError(
+        f"routes without auth: {', '.join(_open)}. "
+        "Put them on the `api` router, or add them to PUBLIC_PATHS."
+    )

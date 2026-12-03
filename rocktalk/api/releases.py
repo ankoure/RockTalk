@@ -1,7 +1,7 @@
 """Data releases (#192): which snapshot of the data the API reads.
 
 The pipeline writes the ``rocktalk`` schema and the feature parquets all day.
-The API reads a release instead, which ``rocktalk/publish_release.py``
+The API reads a release instead, which ``rocktalk/publish/publish_release.py``
 publishes. A release is:
 
 - a schema, ``release_<id>``, holding copies of the tables the API reads
@@ -159,9 +159,17 @@ def release_from_row(row: Mapping[str, Any]) -> Release:
     """A ``CURRENT_SQL`` / ``BY_ID_SQL`` row -> Release, or ReleaseMissing if
     its schema is gone."""
     if not row["schema_exists"]:
-        raise ReleaseMissing(f"release {row['id']}: schema {row['schema_name']} doesn't exist")
-    return Release(row["id"], row["schema_name"], row["tiles_key"], row["snapshot_at"],
-                   row["current_since"], dict(row["stats"] or {}))
+        raise ReleaseMissing(
+            f"release {row['id']}: schema {row['schema_name']} doesn't exist"
+        )
+    return Release(
+        row["id"],
+        row["schema_name"],
+        row["tiles_key"],
+        row["snapshot_at"],
+        row["current_since"],
+        dict(row["stats"] or {}),
+    )
 
 
 class CurrentRelease:
@@ -171,8 +179,12 @@ class CurrentRelease:
     the next re-read is a ``ttl`` later. Only the first read's error reaches
     the caller."""
 
-    def __init__(self, lookup: Callable[[], Release], ttl: float = RELEASE_TTL_S,
-                 clock: Callable[[], float] = time.monotonic):
+    def __init__(
+        self,
+        lookup: Callable[[], Release],
+        ttl: float = RELEASE_TTL_S,
+        clock: Callable[[], float] = time.monotonic,
+    ):
         self._lookup = lookup
         self._ttl = ttl
         self._clock = clock
@@ -192,13 +204,18 @@ class CurrentRelease:
             except Exception:
                 if self._value is None:
                     raise
-                log.warning("couldn't re-read the current data release; still serving %s",
-                            self._value.id or "the pipeline's tables", exc_info=True)
+                log.warning(
+                    "couldn't re-read the current data release; still serving %s",
+                    self._value.id or "the pipeline's tables",
+                    exc_info=True,
+                )
             else:
                 if self._value is not None and fresh.id != self._value.id:
-                    log.info("data release: now serving %s (was %s)",
-                             fresh.id or "the pipeline's tables",
-                             self._value.id or "the pipeline's tables")
+                    log.info(
+                        "data release: now serving %s (was %s)",
+                        fresh.id or "the pipeline's tables",
+                        self._value.id or "the pipeline's tables",
+                    )
                 self._value = fresh
             self._expires = self._clock() + self._ttl
             return self._value

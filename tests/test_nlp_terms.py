@@ -13,21 +13,24 @@ import pytest
 
 from nlp import terms as T
 
-CLASSES = [None, *T.CLASSES]          # None: the dataset has no dataset_terms row
+CLASSES = [None, *T.CLASSES]  # None: the dataset has no dataset_terms row
 USES = [None, "permitted", "refused"]  # None: not asked, or no answer
 
 
-@pytest.mark.parametrize("terms_class,dataset_use,public", [
-    ("public_domain", None, True),
-    ("attribution", None, True),
-    ("restricted", None, False),
-    ("unknown", None, False),
-    (None, None, False),
-    ("restricted", "permitted", True),     # the publisher agreed
-    ("unknown", "permitted", True),
-    ("attribution", "refused", False),     # the publisher said no
-    (None, "permitted", False),            # no class yet: fail closed
-])
+@pytest.mark.parametrize(
+    "terms_class,dataset_use,public",
+    [
+        ("public_domain", None, True),
+        ("attribution", None, True),
+        ("restricted", None, False),
+        ("unknown", None, False),
+        (None, None, False),
+        ("restricted", "permitted", True),  # the publisher agreed
+        ("unknown", "permitted", True),
+        ("attribution", "refused", False),  # the publisher said no
+        (None, "permitted", False),  # no class yet: fail closed
+    ],
+)
 def test_is_public(terms_class, dataset_use, public):
     assert T.is_public(terms_class, dataset_use) is public
 
@@ -44,12 +47,14 @@ def test_public_sql_agrees_with_is_public():
             con.execute("INSERT INTO dataset_terms VALUES (?, ?)", [i, cls])
         if use != "no row":
             con.execute("INSERT INTO publisher_terms VALUES (?, ?)", [f"pub{i}", use])
-    got = dict(con.execute(f"""
+    got = dict(
+        con.execute(f"""
         SELECT u.id, {T.PUBLIC_SQL}
           FROM unit u
           LEFT JOIN dataset_terms t ON t.dataset_id = u.dataset_id
           LEFT JOIN publisher_terms p ON p.publisher = u.publisher
-    """).fetchall())
+    """).fetchall()
+    )
     for i, (cls, use) in enumerate(cases):
         want = T.is_public(cls, None if use == "no row" else use)
         assert got[i] is want, (cls, use)
@@ -61,4 +66,3 @@ def test_in_release():
     assert T.DEFAULT_RELEASE == "private"
     with pytest.raises(ValueError):
         T.in_release("everything", True)
-

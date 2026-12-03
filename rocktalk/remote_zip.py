@@ -33,8 +33,8 @@ import requests
 log = logging.getLogger("remote_zip")
 
 BLOCK = 256 * 1024
-MAX_CACHED_BLOCKS = 64           # 16 MiB of read cache
-READAHEAD_BLOCKS = 16            # 4 MiB per request when reading a member
+MAX_CACHED_BLOCKS = 64  # 16 MiB of read cache
+READAHEAD_BLOCKS = 16  # 4 MiB per request when reading a member
 TIMEOUT = (15, 120)
 # Sidecar members bigger than this are not fetched by --sidecars.
 MAX_SIDECAR_BYTES = 50 * 1024 * 1024
@@ -47,6 +47,7 @@ class RangeNotSupported(Exception):
 def _session() -> requests.Session:
     try:
         from rocktalk.resolvers.http import session
+
         return session()
     except Exception:  # standalone use without the Scrapy settings on the path
         return requests.Session()
@@ -55,8 +56,9 @@ def _session() -> requests.Session:
 class RangeFile(io.RawIOBase):
     """Seekable read-only view of a remote file, fetched in cached blocks."""
 
-    def __init__(self, url: str, sess: requests.Session | None = None,
-                 block: int = BLOCK):
+    def __init__(
+        self, url: str, sess: requests.Session | None = None, block: int = BLOCK
+    ):
         self._session = sess
         self.block = block
         # Blocks fetched at once on a cache miss; s3_cache.zip_members lowers it
@@ -77,11 +79,18 @@ class RangeFile(io.RawIOBase):
 
     def _probe(self, url: str) -> tuple[str, int]:
         self.requests += 1
-        with self.session.get(url, headers={"Range": "bytes=0-0"}, stream=True,
-                              timeout=TIMEOUT, allow_redirects=True) as r:
+        with self.session.get(
+            url,
+            headers={"Range": "bytes=0-0"},
+            stream=True,
+            timeout=TIMEOUT,
+            allow_redirects=True,
+        ) as r:
             r.raise_for_status()
             if r.status_code != 206:
-                raise RangeNotSupported(f"{url}: HTTP {r.status_code} to a Range request")
+                raise RangeNotSupported(
+                    f"{url}: HTTP {r.status_code} to a Range request"
+                )
             m = re.search(r"/(\d+)\s*$", r.headers.get("Content-Range", ""))
             if not m:
                 raise RangeNotSupported(f"{url}: no total size in Content-Range")
@@ -107,11 +116,14 @@ class RangeFile(io.RawIOBase):
     def _fetch(self, start: int, end: int) -> bytes:
         """Bytes [start, end) in one request."""
         self.requests += 1
-        r = self.session.get(self.url, headers={"Range": f"bytes={start}-{end - 1}"},
-                             timeout=TIMEOUT)
+        r = self.session.get(
+            self.url, headers={"Range": f"bytes={start}-{end - 1}"}, timeout=TIMEOUT
+        )
         r.raise_for_status()
         if r.status_code != 206:
-            raise RangeNotSupported(f"{self.url}: HTTP {r.status_code} to a Range request")
+            raise RangeNotSupported(
+                f"{self.url}: HTTP {r.status_code} to a Range request"
+            )
         return r.content
 
     def _blocks(self, first: int, last: int) -> None:
@@ -127,7 +139,7 @@ class RangeFile(io.RawIOBase):
             data = self._fetch(i * self.block, min((j + 1) * self.block, self.size))
             for k in range(i, j + 1):
                 off = (k - i) * self.block
-                self._cache[k] = data[off:off + self.block]
+                self._cache[k] = data[off : off + self.block]
             i = j + 1
         while len(self._cache) > max(MAX_CACHED_BLOCKS, last - first + 1):
             self._cache.pop(next(iter(self._cache)))
@@ -145,12 +157,13 @@ class RangeFile(io.RawIOBase):
             if any(k not in self._cache for k in range(first, last + 1)):
                 # Sequential member reads: fetch ahead instead of one request
                 # per block.
-                fetch_to = min(max(last, first + self.readahead - 1),
-                               (self.size - 1) // self.block)
+                fetch_to = min(
+                    max(last, first + self.readahead - 1), (self.size - 1) // self.block
+                )
             self._blocks(first, fetch_to)
             data = b"".join(self._cache[k] for k in range(first, last + 1))
-            data = data[start - first * self.block:end - first * self.block]
-        b[:len(data)] = data
+            data = data[start - first * self.block : end - first * self.block]
+        b[: len(data)] = data
         self._pos += len(data)
         return len(data)
 
@@ -167,16 +180,46 @@ class RangeFile(io.RawIOBase):
 # ---------------------------------------------------------------------------
 
 _EXT_KIND = {
-    ".csv": "csv", ".mdb": "mdb", ".accdb": "mdb", ".xls": "xls", ".xlsx": "xlsx",
-    ".ods": "ods", ".txt": "txt", ".met": "txt", ".xml": "xml", ".pdf": "pdf", ".e00": "e00",
-    ".shp": "shp", ".zip": "archive", ".tar": "archive", ".gz": "archive",
-    ".tgz": "archive", ".z": "archive", ".7z": "archive",
-    ".tif": "raster", ".tiff": "raster", ".img": "raster", ".jp2": "raster",
-    ".ecw": "raster", ".sid": "raster", ".asc": "raster", ".dem": "raster",
+    ".csv": "csv",
+    ".mdb": "mdb",
+    ".accdb": "mdb",
+    ".xls": "xls",
+    ".xlsx": "xlsx",
+    ".ods": "ods",
+    ".txt": "txt",
+    ".met": "txt",
+    ".xml": "xml",
+    ".pdf": "pdf",
+    ".e00": "e00",
+    ".shp": "shp",
+    ".zip": "archive",
+    ".tar": "archive",
+    ".gz": "archive",
+    ".tgz": "archive",
+    ".z": "archive",
+    ".7z": "archive",
+    ".tif": "raster",
+    ".tiff": "raster",
+    ".img": "raster",
+    ".jp2": "raster",
+    ".ecw": "raster",
+    ".sid": "raster",
+    ".asc": "raster",
+    ".dem": "raster",
 }
 # Kinds that can hold unit descriptions (sidecars.py reads all but pdf/mdb;
 # pamphlet PDFs go to extract_pdf_dmu.py).
-SIDECAR_KINDS = {"csv", "dbf_without_shp", "xls", "xlsx", "ods", "txt", "xml", "pdf", "mdb"}
+SIDECAR_KINDS = {
+    "csv",
+    "dbf_without_shp",
+    "xls",
+    "xlsx",
+    "ods",
+    "txt",
+    "xml",
+    "pdf",
+    "mdb",
+}
 
 
 @dataclass
@@ -198,7 +241,9 @@ def kind_from_name(name: str, all_names: set[str]) -> str:
     if ext == ".dbf":
         stem = str(p.with_suffix("")).lower()
         return "shp" if f"{stem}.shp" in all_names else "dbf_without_shp"
-    if ext == ".gdbtable" or any(part.lower().endswith(".gdb") for part in p.parts[:-1]):
+    if ext == ".gdbtable" or any(
+        part.lower().endswith(".gdb") for part in p.parts[:-1]
+    ):
         return "gdb"
     if ext == ".adf":
         return "coverage"
@@ -211,24 +256,41 @@ def list_members(url: str, sess: requests.Session | None = None) -> list[RemoteM
     with zipfile.ZipFile(rf) as zf:
         infos = [i for i in zf.infolist() if not i.is_dir()]
     lowered = {i.filename.lower() for i in infos}
-    out = [RemoteMember(i.filename, i.file_size, i.compress_size,
-                        kind_from_name(i.filename, lowered)) for i in infos]
-    log.info("listed %d members of %s (%d bytes) in %d requests",
-             len(out), url, rf.size, rf.requests)
+    out = [
+        RemoteMember(
+            i.filename,
+            i.file_size,
+            i.compress_size,
+            kind_from_name(i.filename, lowered),
+        )
+        for i in infos
+    ]
+    log.info(
+        "listed %d members of %s (%d bytes) in %d requests",
+        len(out),
+        url,
+        rf.size,
+        rf.requests,
+    )
     return out
 
 
 def _safe_target(out: Path, name: str) -> Path | None:
     parts = PurePosixPath(name.replace("\\", "/")).parts
-    if not parts or name.startswith(("/", "\\")) or ".." in parts \
-            or re.match(r"^[A-Za-z]:", parts[0]):
+    if (
+        not parts
+        or name.startswith(("/", "\\"))
+        or ".." in parts
+        or re.match(r"^[A-Za-z]:", parts[0])
+    ):
         return None
     target = (out / Path(*parts)).resolve()
     return target if out.resolve() in target.parents else None
 
 
-def extract_members(url: str, names, out: Path,
-                    sess: requests.Session | None = None) -> list[Path]:
+def extract_members(
+    url: str, names, out: Path, sess: requests.Session | None = None
+) -> list[Path]:
     """Fetch only ``names`` from the remote zip into ``out``.
 
     Contents are untrusted data: written, never executed; names that would
@@ -251,23 +313,33 @@ def extract_members(url: str, names, out: Path,
             with zf.open(info) as src, open(target, "wb") as dst:
                 shutil.copyfileobj(src, dst, length=BLOCK)
             written.append(target)
-    log.info("extracted %d members from %s in %d requests", len(written), url, rf.requests)
+    log.info(
+        "extracted %d members from %s in %d requests", len(written), url, rf.requests
+    )
     return written
 
 
-def sidecar_members(members: list[RemoteMember],
-                    max_bytes: int = MAX_SIDECAR_BYTES) -> list[RemoteMember]:
+def sidecar_members(
+    members: list[RemoteMember], max_bytes: int = MAX_SIDECAR_BYTES
+) -> list[RemoteMember]:
     """Members worth fetching for a sidecar check: small non-spatial files."""
     return [m for m in members if m.kind in SIDECAR_KINDS and m.size <= max_bytes]
 
 
 def main():
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s")
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s"
+    )
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("url")
-    ap.add_argument("--sidecars", action="store_true",
-                    help="fetch every small table / text / metadata / PDF member")
-    ap.add_argument("--member", action="append", default=[], help="member path to fetch")
+    ap.add_argument(
+        "--sidecars",
+        action="store_true",
+        help="fetch every small table / text / metadata / PDF member",
+    )
+    ap.add_argument(
+        "--member", action="append", default=[], help="member path to fetch"
+    )
     ap.add_argument("--out", type=Path, help="directory to write fetched members to")
     args = ap.parse_args()
 
@@ -278,7 +350,9 @@ def main():
         return
     if not args.out:
         raise SystemExit("--out is required to fetch members")
-    names = set(args.member) | ({m.path for m in sidecar_members(members)} if args.sidecars else set())
+    names = set(args.member) | (
+        {m.path for m in sidecar_members(members)} if args.sidecars else set()
+    )
     for p in extract_members(args.url, names, args.out):
         print(p)
 

@@ -74,41 +74,60 @@ GMC_URL = "https://www.conservation.ca.gov/cgs/publications/gmc"
 
 # Generic CGS pages that NGMDB records link instead of their publication.
 # Every one is resolved against the combined catalog.
-ENTRY_PATHS = frozenset({
-    "/cgs",
-    "/cgs/publications",
-    "/cgs/publications/gmc",
-    "/cgs/rgm",
-    "/cgs/rgm/maps",
-    "/cgs/rgm/preliminary",
-    "/cgs/maps-data/rgm",
-    "/cgs/maps-data/rgm/preliminary",
-    "/cgs/about/history",
-})
+ENTRY_PATHS = frozenset(
+    {
+        "/cgs",
+        "/cgs/publications",
+        "/cgs/publications/gmc",
+        "/cgs/rgm",
+        "/cgs/rgm/maps",
+        "/cgs/rgm/preliminary",
+        "/cgs/maps-data/rgm",
+        "/cgs/maps-data/rgm/preliminary",
+        "/cgs/about/history",
+    }
+)
 
 # Publications listed on no catalog page, found by searching the CGS
 # file-request index (https://filerequest.conservation.ca.gov/?q=Daggett,
 # ?q=Oakdale) on 2026-11-19: (key, name, scale, year, [(role, file)], note).
 FILE_REQUEST_ONLY = (
     # NGMDB 119868 links only https://www.conservation.ca.gov/cgs.
-    ("MS-70", "Daggett and Minneola", 24000, 2026,
-     [("map", "MS_70_Daggett-Minneola_24k_v1_Map.pdf"),
-      ("pamphlet", "MS_70_Daggett-Minneola_24k_v1_Pamphlet.pdf")],
-     None),
+    (
+        "MS-70",
+        "Daggett and Minneola",
+        24000,
+        2026,
+        [
+            ("map", "MS_70_Daggett-Minneola_24k_v1_Map.pdf"),
+            ("pamphlet", "MS_70_Daggett-Minneola_24k_v1_Pamphlet.pdf"),
+        ],
+        None,
+    ),
     # NGMDB 111838. The preliminary page now lists only the full sheet.
-    ("PGM-21-04", "Oakdale east half", 100000, 2021,
-     [("map", "Preliminary-RGM-Oakdale-100k-east-v1-Map.pdf"),
-      ("pamphlet", "Preliminary-RGM-Oakdale-100k-east-v1-Pamphlet.pdf")],
-     "superseded by PGM-22-09, the full Oakdale 30' x 60' sheet, which is a direct download"),
+    (
+        "PGM-21-04",
+        "Oakdale east half",
+        100000,
+        2021,
+        [
+            ("map", "Preliminary-RGM-Oakdale-100k-east-v1-Map.pdf"),
+            ("pamphlet", "Preliminary-RGM-Oakdale-100k-east-v1-Pamphlet.pdf"),
+        ],
+        "superseded by PGM-22-09, the full Oakdale 30' x 60' sheet, which is a direct download",
+    ),
 )
 
 # Two-part numbers are only used by the PGM series. NGMDB writes them as
 # "PGM-22-10", "Preliminary Geologic Map 22-05" or (once) "Regional
 # Geologic Map 22-04"; a trailing ".2007" is a revision year.
 _PGM_RE = re.compile(
-    r"(?:\bPGM[-\s]?|(?:Preliminary|Regional) Geologic Map\s+)(\d{2})-(\d{2})\b", re.IGNORECASE
+    r"(?:\bPGM[-\s]?|(?:Preliminary|Regional) Geologic Map\s+)(\d{2})-(\d{2})\b",
+    re.IGNORECASE,
 )
-_RGM_RE = re.compile(r"Regional Geologic Map\s+(?:RGM[-\s]?|No\.?\s*)(\d+[A-Z]?)\b", re.IGNORECASE)
+_RGM_RE = re.compile(
+    r"Regional Geologic Map\s+(?:RGM[-\s]?|No\.?\s*)(\d+[A-Z]?)\b", re.IGNORECASE
+)
 _GDM_RE = re.compile(r"Geologic Data Map\s+(?:GDM[-\s]?)?(\d+)\b", re.IGNORECASE)
 _MS_RE = re.compile(r"\bMap Sheet\s+(\d+)\b", re.IGNORECASE)
 
@@ -170,8 +189,15 @@ def file_request_url(name):
 def file_request_entries():
     """Catalog entries for FILE_REQUEST_ONLY."""
     return [
-        CgsEntry(key=key, name=name, scale=scale, series=key, year=year,
-                 files=[(role, file_request_url(f)) for role, f in files], note=note)
+        CgsEntry(
+            key=key,
+            name=name,
+            scale=scale,
+            series=key,
+            year=year,
+            files=[(role, file_request_url(f)) for role, f in files],
+            note=note,
+        )
         for key, name, scale, year, files, note in FILE_REQUEST_ONLY
     ]
 
@@ -194,7 +220,11 @@ def match_seed(seed, entries):
     quad = quad_from_title(seed.title)
     if quad is None:
         if series:
-            return None, None, f"no catalog entry for {series}, and the title names no quadrangle"
+            return (
+                None,
+                None,
+                f"no catalog entry for {series}, and the title names no quadrangle",
+            )
         return None, None, "no series number and the title names no quadrangle"
     name, scale = quad
 
@@ -204,8 +234,10 @@ def match_seed(seed, entries):
     if hits:
         entry = hits[0]
         if series and entry.series and entry.series != series:
-            return None, None, (
-                f"quad name matches {entry.key}, but the record's series is {series}"
+            return (
+                None,
+                None,
+                (f"quad name matches {entry.key}, but the record's series is {series}"),
             )
         return entry, "quad_name", None
 
@@ -262,8 +294,11 @@ class CGSCatalogResolver(CatalogResolver):
             if entry is None:
                 matches.append(CatalogMatch(seed.seed_page_id, None, reason=reason))
                 continue
-            matches.append(CatalogMatch(seed.seed_page_id, entry.key, method=method,
-                                        reason=entry.note))
+            matches.append(
+                CatalogMatch(
+                    seed.seed_page_id, entry.key, method=method, reason=entry.note
+                )
+            )
             if entry.key not in emitted:
                 emitted.add(entry.key)
                 candidates += self.candidates_for_entry(entry)
@@ -273,8 +308,12 @@ class CGSCatalogResolver(CatalogResolver):
         """Every file of an entry; email-only ones are recorded as skipped."""
         out = []
         for role, url in entry.files:
-            c = FileCandidate(url=url, file_type=_file_type(url), resolver=self.name,
-                              catalog_key=entry.key)
+            c = FileCandidate(
+                url=url,
+                file_type=_file_type(url),
+                resolver=self.name,
+                catalog_key=entry.key,
+            )
             if is_email_gated(url):
                 c.status, c.reason = "skipped", file_request_reason(entry, role, url)
             out.append(c)
@@ -313,7 +352,11 @@ class CGSDocumentResolver(Resolver):
         entry = next((e for e in entries if e.series == series), None)
         direct = [u for _, u in entry.files if not is_email_gated(u)] if entry else []
         if not direct:
-            where = "is not in the catalog" if entry is None else "has no direct file in the catalog"
+            where = (
+                "is not in the catalog"
+                if entry is None
+                else "has no direct file in the catalog"
+            )
             raise CgsFileUnavailable(f"{url} returned HTTP {status}; {series} {where}")
         log.info("cgs: %s returned HTTP %s, relocated to %s", url, status, direct)
         for u in direct:

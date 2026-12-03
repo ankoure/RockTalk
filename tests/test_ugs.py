@@ -77,8 +77,13 @@ def test_gis_publication(monkeypatch):
     # GeoTIFF zip has a space in the filename; it must be encoded.
     tif = by_url[base + "geotifs/24k/UGMS_M-127_AntelopeIsland_%20plate1.zip"]
     assert tif.reason == "raster_only: GeoTiff - Zip"
-    assert by_url[base + "xsections/UGS_M-127.jpg"].reason == "raster_only: Cross Section"
-    assert by_url[base + "lithcolumns/UGS_M-127.jpg"].reason == "raster_only: Lithologic Column"
+    assert (
+        by_url[base + "xsections/UGS_M-127.jpg"].reason == "raster_only: Cross Section"
+    )
+    assert (
+        by_url[base + "lithcolumns/UGS_M-127.jpg"].reason
+        == "raster_only: Lithologic Column"
+    )
     assert len(out) == 5
 
 
@@ -89,13 +94,18 @@ def test_trailing_space_urls_are_stripped(monkeypatch):
         fixture("M-179dm"),
     )
     urls = [c.url for c in out]
-    assert "https://ugspub.nr.utah.gov/publications/xsections/M-179DM_UtahState_500k.jpg" in urls
+    assert (
+        "https://ugspub.nr.utah.gov/publications/xsections/M-179DM_UtahState_500k.jpg"
+        in urls
+    )
     assert all(" " not in u and "%20" not in u for u in urls)
 
 
 def test_report_only_publication(monkeypatch):
     # M-255DM: citation says "[contains gis data]" but only the PDF is online.
-    out, _ = resolve(monkeypatch, "https://doi.org/10.34191/M-255dm", fixture("M-255dm"))
+    out, _ = resolve(
+        monkeypatch, "https://doi.org/10.34191/M-255dm", fixture("M-255dm")
+    )
     assert [(c.url, c.file_type, c.reason) for c in out] == [
         ("https://ugspub.nr.utah.gov/publications/maps/m-255.pdf", "pdf", None)
     ]

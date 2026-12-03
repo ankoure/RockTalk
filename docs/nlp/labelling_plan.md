@@ -3,7 +3,7 @@
 Part of #232. How the 46,057 distinct unit descriptions go to Label Studio
 (#244): in what order, with which suggestions, and what gets checked after
 every batch. The code is in `rocktalk/nlp/` (`order.py`, `near_dup.py`,
-`transfer.py`, `ls_checks.py`, `ls_progress.py`). `rocktalk/ls_tasks.py`
+`transfer.py`, `ls_checks.py`, `ls_progress.py`). `rocktalk/nlp/ls_tasks.py`
 runs it.
 
 ## The size of the job
@@ -149,7 +149,7 @@ labeller, and they all show as Data Manager columns.
 ## The cycle
 
 ```sh
-L="uv run python rocktalk/ls_tasks.py"
+L="uv run python rocktalk/nlp/ls_tasks.py"
 $L plan --out review/ls_plan.json                      # once; with --export after re-ingests
 $L batch --plan review/ls_plan.json --out review/ls_batches/01.json        # gold
 # ... import into Label Studio, label, export JSON (all tasks) to ls_export.json

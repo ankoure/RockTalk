@@ -1,5 +1,5 @@
 """DuckDB SQL over the feature parquets (rocktalk/api/features.py, #101) and
-the sorted parquet layout it relies on (rocktalk/feature_parquet.py).
+the sorted parquet layout it relies on (rocktalk/ingest/feature_parquet.py).
 
 The queries run against small parquets written here, both in the sorted
 layout (with the ``bbox`` covering column) and in the layout written before
@@ -13,11 +13,19 @@ import pyarrow.parquet as pq
 import pytest
 from shapely import wkt as shapely_wkt
 
-import feature_parquet
+from ingest import feature_parquet
 from api.features import (
-    CoveringCache, FeatureFile, build_features_at_sql, build_report_counts_sql,
-    build_report_features_sql, build_unit_extent_sql, intersects_sql, missing_covering,
-    nearest_per_file, query_feature_files, unit_code_sql,
+    CoveringCache,
+    FeatureFile,
+    build_features_at_sql,
+    build_report_counts_sql,
+    build_report_features_sql,
+    build_unit_extent_sql,
+    intersects_sql,
+    missing_covering,
+    nearest_per_file,
+    query_feature_files,
+    unit_code_sql,
 )
 
 
@@ -48,11 +56,15 @@ ROWS = [
 
 
 def _frame(rows=ROWS):
-    return gpd.GeoDataFrame({
-        "source_layer": [r[0] for r in rows],
-        "attrs": [json.dumps(r[1]) for r in rows],
-        "geom": [shapely_wkt.loads(r[2]) for r in rows],
-    }, geometry="geom", crs="EPSG:4326")
+    return gpd.GeoDataFrame(
+        {
+            "source_layer": [r[0] for r in rows],
+            "attrs": [json.dumps(r[1]) for r in rows],
+            "geom": [shapely_wkt.loads(r[2]) for r in rows],
+        },
+        geometry="geom",
+        crs="EPSG:4326",
+    )
 
 
 @pytest.fixture
@@ -66,6 +78,7 @@ def files(tmp_path):
 
 # ----------------------------------------------------------- the layout
 
+
 def test_sorted_layout_has_covering_and_same_rows(files):
     old, new = files
     assert not feature_parquet.is_sorted_layout(pq.ParquetFile(old).metadata)
@@ -73,19 +86,28 @@ def test_sorted_layout_has_covering_and_same_rows(files):
     a, b = gpd.read_parquet(old), gpd.read_parquet(new)
     assert sorted(a["attrs"]) == sorted(b["attrs"])
     # geopandas hides the covering column when it reads the file back
-    assert pq.ParquetFile(new).schema_arrow.names == ["source_layer", "attrs", "geom", "bbox"]
+    assert pq.ParquetFile(new).schema_arrow.names == [
+        "source_layer",
+        "attrs",
+        "geom",
+        "bbox",
+    ]
 
 
 def test_hilbert_order_groups_neighbours():
     # Points along a line, shuffled: sorted, consecutive rows are close.
     import random
+
     rows = [("p", {"i": i}, _square(i % 10, i // 10, 0.5)) for i in range(100)]
     random.Random(1).shuffle(rows)
     out = feature_parquet.hilbert_sorted(_frame(rows))
     b = out.geometry.bounds
     x, y = (b.minx + b.maxx) / 2, (b.miny + b.maxy) / 2
-    steps = [((x[i] - x[i + 1]) ** 2 + (y[i] - y[i + 1]) ** 2) ** 0.5 for i in range(len(x) - 1)]
-    assert max(steps) < 3   # unsorted, neighbours are up to ~12 apart
+    steps = [
+        ((x[i] - x[i + 1]) ** 2 + (y[i] - y[i + 1]) ** 2) ** 0.5
+        for i in range(len(x) - 1)
+    ]
+    assert max(steps) < 3  # unsorted, neighbours are up to ~12 apart
 
 
 def test_row_groups_follow_bytes(monkeypatch):
@@ -102,7 +124,8 @@ def test_covering_lets_duckdb_skip_row_groups(tmp_path, monkeypatch):
     monkeypatch.setattr(feature_parquet, "ROW_GROUP_BYTES", 1)  # 10 rows a group
     path = str(tmp_path / "grid.parquet")
     feature_parquet.write_feature_parquet(
-        _frame([("p", {"i": i}, _square(i % 20, i // 20)) for i in range(400)]), path)
+        _frame([("p", {"i": i}, _square(i % 20, i // 20)) for i in range(400)]), path
+    )
     where, params = intersects_sql((0.2, 0.2, 0.8, 0.8), has_covering=True)
     sql = f"SELECT count(*) FROM read_parquet(?) WHERE {where}"
     assert con.execute(sql, [path, *params]).fetchone()[0] == 1
@@ -113,17 +136,20 @@ def test_covering_lets_duckdb_skip_row_groups(tmp_path, monkeypatch):
 
 # ------------------------------------------------------------ unit codes
 
+
 def test_unit_code_sql_matches_the_ingester(files):
     con = _duck()
     code, params = unit_code_sql("MapUnit")
-    got = con.execute(f"SELECT {code} FROM read_parquet(?) ORDER BY attrs->>'x'",
-                      [*params, files[1]]).fetchall()
+    got = con.execute(
+        f"SELECT {code} FROM read_parquet(?) ORDER BY attrs->>'x'", [*params, files[1]]
+    ).fetchall()
     # trimmed, 12.0 -> '12', '' and a missing key -> NULL
     assert [c for (c,) in got] == ["Qal", "Qal", "Tb", "12", None, None, "Qal/Tb"]
     assert unit_code_sql(None) == ("CAST(NULL AS VARCHAR)", [])
 
 
 # ---------------------------------------------------------------- /report
+
 
 @pytest.mark.parametrize("which", [0, 1])
 def test_report_counts(files, which):
@@ -139,7 +165,8 @@ def test_report_counts_mixed_layouts_and_no_unit_column(files):
     old, new = files
     sql, params = build_report_counts_sql(
         [FeatureFile(old, None, has_covering=False), FeatureFile(new, "MapUnit")],
-        (4, 4, 30, 30))
+        (4, 4, 30, 30),
+    )
     got = sorted(con.execute(sql, params).fetchall(), key=lambda r: (r[0], str(r[1])))
     assert got == [(new, None, 2), (new, "Qal/Tb", 1), (old, None, 3)]
 
@@ -147,11 +174,12 @@ def test_report_counts_mixed_layouts_and_no_unit_column(files):
 def test_report_features_carry_geometry(files):
     con = _duck()
     sql, params = build_report_features_sql([FeatureFile(files[1])], (19, 19, 23, 23))
-    (url, layer, attrs, geom), = con.execute(sql, params).fetchall()
+    ((url, layer, attrs, geom),) = con.execute(sql, params).fetchall()
     assert json.loads(attrs)["x"] == 7 and json.loads(geom)["type"] == "Polygon"
 
 
 # ----------------------------------------------------------- /features/at
+
 
 @pytest.mark.parametrize("which", [0, 1])
 def test_features_at_inside_and_near(files, which):
@@ -172,13 +200,17 @@ def test_features_at_inside_and_near(files, which):
 
 
 def test_nearest_per_file_limits_ties():
-    rows = [("a", None, "{}", "Q", 0.0)] * 4 + [("a", None, "{}", "T", 0.5), ("b", None, "{}", "T", 0.3)]
+    rows = [("a", None, "{}", "Q", 0.0)] * 4 + [
+        ("a", None, "{}", "T", 0.5),
+        ("b", None, "{}", "T", 0.3),
+    ]
     got = nearest_per_file(rows, limit=2)
     assert len(got["a"]) == 2 and all(r[4] == 0 for r in got["a"])
     assert got["b"][0][4] == 0.3
 
 
 # ------------------------------------------------------- /units/{id}/extent
+
 
 @pytest.mark.parametrize("which", [0, 1])
 def test_unit_extent(files, which):
@@ -193,9 +225,12 @@ def test_unit_extent(files, which):
 
 # ------------------------------------------------- old files, no covering
 
+
 def test_missing_covering_is_detected(files):
     con = _duck()
-    sql, params = build_report_counts_sql([FeatureFile(files[0], "MapUnit")], (0, 0, 1, 1))
+    sql, params = build_report_counts_sql(
+        [FeatureFile(files[0], "MapUnit")], (0, 0, 1, 1)
+    )
     with pytest.raises(Exception) as e:
         con.execute(sql, params)
     assert missing_covering(e.value)
@@ -213,14 +248,17 @@ def test_query_retries_without_covering_and_remembers(files):
 
     cache = CoveringCache()
     fs = [FeatureFile(old, "MapUnit"), FeatureFile(new, "MapUnit")]
-    build = lambda fs: build_report_counts_sql(fs, (-0.5, -0.5, 1.5, 1.5))
+
+    def build(fs):
+        return build_report_counts_sql(fs, (-0.5, -0.5, 1.5, 1.5))
+
     rows = query_feature_files(fs, build, query, cache)
     assert sorted(n for _, _, n in rows) == [1, 1, 1, 1, 2, 2]
     assert cache.get(old) is False and cache.get(new) is True
-    assert len(calls) == 3   # failed, probed, retried
+    assert len(calls) == 3  # failed, probed, retried
     calls.clear()
     query_feature_files(fs, build, query, cache)
-    assert len(calls) == 1   # answered from the cache
+    assert len(calls) == 1  # answered from the cache
 
 
 def test_covering_cache_expires():
@@ -229,5 +267,5 @@ def test_covering_cache_expires():
     cache.set("a", False)
     assert cache.get("a") is False
     t[0] = 11
-    assert cache.get("a") is True   # unknown again: assume the new layout
+    assert cache.get("a") is True  # unknown again: assume the new layout
     assert cache.get("never-seen") is True

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run one batch job (rocktalk/batch_run.py) on the runner, as user rocktalk,
+# Run one batch job (rocktalk/ops/batch_run.py) on the runner, as user rocktalk,
 # in the systemd unit start-job.sh made:
 #
 # 1. Write .env (mode 600) from Parameter Store: /rocktalk-batch/settings and
@@ -67,14 +67,14 @@ if ! settings=$(aws ssm get-parameter --name /rocktalk-batch/settings \
        "from Parameter Store (docs/deploy.md, \"Batch runner\")"
   finish 3
 fi
-# The parameter has the public host, for workstations (rocktalk/pull_env.py).
+# The parameter has the public host, for workstations (rocktalk/ops/pull_env.py).
 # The runner's public address changes with every box and isn't in the Crunchy
 # Bridge firewall, so it uses DB_HOST, the internal one, over the peering.
 # The connection string goes through stdin, never onto a command line.
 db_host=$(sed -n 's/^DB_HOST=//p' <<< "$settings")
 if [[ -z $db_host ]]; then
   echo "no DB_HOST in /rocktalk-batch/settings: connecting to the connection string's own host"
-elif ! conn=$(python3 "$src/rocktalk/batch_run.py" replace-host "$db_host" <<< "$conn"); then
+elif ! conn=$(python3 "$src/rocktalk/ops/batch_run.py" replace-host "$db_host" <<< "$conn"); then
   echo "the connection string has no host to replace with DB_HOST"
   finish 3
 fi

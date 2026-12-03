@@ -16,7 +16,11 @@ import requests
 
 from rocktalk.resolvers import azlibrary, dspace7, http
 from rocktalk.resolvers.azlibrary import AZLibraryItemUnavailable, AZLibraryResolver
-from rocktalk.resolvers.dspace7 import DSpace7Resolver, DSpaceItemUnavailable, parse_target
+from rocktalk.resolvers.dspace7 import (
+    DSpace7Resolver,
+    DSpaceItemUnavailable,
+    parse_target,
+)
 from rocktalk.settings import USER_AGENT
 from rocktalk.triage import Unresolvable, classify_exception
 
@@ -76,7 +80,7 @@ def install(monkeypatch, module, routes):
 # Apache's plain 403 page, as repository.arizona.edu serves it to the
 # python-requests User-Agent (#113).
 APACHE_403 = (
-    b"<!DOCTYPE HTML PUBLIC \"-//IETF//DTD HTML 2.0//EN\">\n<html><head>\n"
+    b'<!DOCTYPE HTML PUBLIC "-//IETF//DTD HTML 2.0//EN">\n<html><head>\n'
     b"<title>403 Forbidden</title>\n</head><body>\n<h1>Forbidden</h1>\n"
     b"<p>You don't have permission to access this resource.</p>\n</body></html>\n"
 )
@@ -128,7 +132,9 @@ def real_session(monkeypatch):
     return install_routes
 
 
-BUNDLES_URL = f"{AZ_API}/core/items/{ITEM_UUID}/bundles?embed=bitstreams/accessStatus&size=100"
+BUNDLES_URL = (
+    f"{AZ_API}/core/items/{ITEM_UUID}/bundles?embed=bitstreams/accessStatus&size=100"
+)
 
 
 def bitstreams_url(bundle_uuid):
@@ -177,12 +183,16 @@ def test_dspace_matches(url, ok):
 
 
 def test_parse_target():
-    assert parse_target("https://repository.arizona.edu/handle/10150/630944?show=full") == (
+    assert parse_target(
+        "https://repository.arizona.edu/handle/10150/630944?show=full"
+    ) == (
         AZ_API,
         "handle",
         "10150/630944",
     )
-    assert parse_target(f"https://repository.arizona.edu/entities/publication/{ITEM_UUID.upper()}") == (
+    assert parse_target(
+        f"https://repository.arizona.edu/entities/publication/{ITEM_UUID.upper()}"
+    ) == (
         AZ_API,
         "item",
         ITEM_UUID,
@@ -191,7 +201,9 @@ def test_parse_target():
 
 def test_dspace_handle_yields_original_and_text(monkeypatch):
     calls = install(monkeypatch, dspace7, dspace_routes())
-    cands = list(DSpace7Resolver().resolve("https://repository.arizona.edu/handle/10150/630944"))
+    cands = list(
+        DSpace7Resolver().resolve("https://repository.arizona.edu/handle/10150/630944")
+    )
 
     assert calls[0] == f"{AZ_API}/pid/find?id=hdl:10150/630944"
     # THUMBNAIL bundle's bitstreams are never listed.
@@ -224,7 +236,9 @@ def test_dspace_hdl_handle_net_skips_redirect(monkeypatch):
 
 def test_dspace_uuid_url(monkeypatch):
     calls = install(monkeypatch, dspace7, dspace_routes())
-    cands = list(DSpace7Resolver().resolve(f"https://repository.arizona.edu/items/{ITEM_UUID}"))
+    cands = list(
+        DSpace7Resolver().resolve(f"https://repository.arizona.edu/items/{ITEM_UUID}")
+    )
     assert calls[0] == f"{AZ_API}/core/items/{ITEM_UUID}"
     assert len(cands) == 10
 
@@ -233,7 +247,10 @@ def test_dspace_follows_bitstream_pagination(monkeypatch):
     page = load("dspace/bitstreams_original_630944.json")
     bitstreams = page["_embedded"]["bitstreams"]
     nxt = f"{AZ_API}/core/bundles/{ORIGINAL}/bitstreams?page=1&size=3"
-    first = {"_embedded": {"bitstreams": bitstreams[:3]}, "_links": {"next": {"href": nxt}}}
+    first = {
+        "_embedded": {"bitstreams": bitstreams[:3]},
+        "_links": {"next": {"href": nxt}},
+    }
     second = {"_embedded": {"bitstreams": bitstreams[3:]}, "_links": {}}
     install(
         monkeypatch,
@@ -246,22 +263,36 @@ def test_dspace_follows_bitstream_pagination(monkeypatch):
             }
         ),
     )
-    cands = list(DSpace7Resolver().resolve("https://repository.arizona.edu/handle/10150/630944"))
+    cands = list(
+        DSpace7Resolver().resolve("https://repository.arizona.edu/handle/10150/630944")
+    )
     assert len(cands) == 6
 
 
 def test_dspace_unknown_handle_raises(monkeypatch):
     install(monkeypatch, dspace7, {})
-    with pytest.raises(DSpaceItemUnavailable, match=r"handle 10150/999: item lookup HTTP 404"):
-        list(DSpace7Resolver().resolve("https://repository.arizona.edu/handle/10150/999"))
+    with pytest.raises(
+        DSpaceItemUnavailable, match=r"handle 10150/999: item lookup HTTP 404"
+    ):
+        list(
+            DSpace7Resolver().resolve("https://repository.arizona.edu/handle/10150/999")
+        )
 
 
 def test_dspace_withdrawn_item_raises(monkeypatch):
     item = load("dspace/item_630944.json")
     item["withdrawn"] = True
-    install(monkeypatch, dspace7, dspace_routes(**{f"{AZ_API}/pid/find?id=hdl:10150/630944": item}))
+    install(
+        monkeypatch,
+        dspace7,
+        dspace_routes(**{f"{AZ_API}/pid/find?id=hdl:10150/630944": item}),
+    )
     with pytest.raises(DSpaceItemUnavailable, match="withdrawn"):
-        list(DSpace7Resolver().resolve("https://repository.arizona.edu/handle/10150/630944"))
+        list(
+            DSpace7Resolver().resolve(
+                "https://repository.arizona.edu/handle/10150/630944"
+            )
+        )
 
 
 def test_dspace_no_kept_bundles_raises(monkeypatch):
@@ -271,7 +302,11 @@ def test_dspace_no_kept_bundles_raises(monkeypatch):
     ]
     install(monkeypatch, dspace7, dspace_routes(**{BUNDLES_URL: bundles}))
     with pytest.raises(DSpaceItemUnavailable, match="no open ORIGINAL bitstreams"):
-        list(DSpace7Resolver().resolve("https://repository.arizona.edu/handle/10150/630944"))
+        list(
+            DSpace7Resolver().resolve(
+                "https://repository.arizona.edu/handle/10150/630944"
+            )
+        )
 
 
 # --- #113: User-Agent and refusals ----------------------------------------
@@ -309,9 +344,15 @@ def test_dspace_403_is_blocked_not_no_files(real_session, route, what):
 
 
 def test_dspace_401_is_login_required(monkeypatch):
-    install(monkeypatch, dspace7, {f"{AZ_API}/pid/find?id=hdl:10150/630944": (401, b"")})
+    install(
+        monkeypatch, dspace7, {f"{AZ_API}/pid/find?id=hdl:10150/630944": (401, b"")}
+    )
     with pytest.raises(Unresolvable) as excinfo:
-        list(DSpace7Resolver().resolve("https://repository.arizona.edu/handle/10150/630944"))
+        list(
+            DSpace7Resolver().resolve(
+                "https://repository.arizona.edu/handle/10150/630944"
+            )
+        )
     assert excinfo.value.outcome.status == "login_required"
 
 
@@ -343,7 +384,11 @@ def test_azlibrary_matches(url, ok):
 
 
 def test_azlibrary_yields_per_file_urls_gis_first(monkeypatch):
-    calls = install(monkeypatch, azlibrary, {AZLIB_META: "azlibrary/metadata_ADGM-1726675994158-938.json"})
+    calls = install(
+        monkeypatch,
+        azlibrary,
+        {AZLIB_META: "azlibrary/metadata_ADGM-1726675994158-938.json"},
+    )
     cands = list(AZLibraryResolver().resolve(AZLIB_ITEM))
     assert calls == [AZLIB_META]
     base = f"{azlibrary.API}/collections/ADGM-1726675994158-938/"
@@ -359,7 +404,9 @@ def test_azlibrary_yields_per_file_urls_gis_first(monkeypatch):
 
 
 def test_azlibrary_requests_carry_crawler_user_agent(real_session):
-    adapter = real_session({AZLIB_META: "azlibrary/metadata_ADGM-1726675994158-938.json"})
+    adapter = real_session(
+        {AZLIB_META: "azlibrary/metadata_ADGM-1726675994158-938.json"}
+    )
     assert list(AZLibraryResolver().resolve(AZLIB_ITEM))
     assert [r.headers["User-Agent"] for r in adapter.sent] == [USER_AGENT]
 
@@ -367,7 +414,11 @@ def test_azlibrary_requests_carry_crawler_user_agent(real_session):
 def test_azlibrary_unknown_collection_raises(monkeypatch):
     install(monkeypatch, azlibrary, {})
     with pytest.raises(AZLibraryItemUnavailable, match="not found"):
-        list(AZLibraryResolver().resolve("https://library.azgs.arizona.edu/item/ADGM-0000-000"))
+        list(
+            AZLibraryResolver().resolve(
+                "https://library.azgs.arizona.edu/item/ADGM-0000-000"
+            )
+        )
 
 
 def test_azlibrary_private_or_empty_raises(monkeypatch):

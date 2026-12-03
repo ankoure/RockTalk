@@ -125,7 +125,7 @@ The FGDC metadata documents them unevenly:
 
 **The bug.** The sidecar PDF reader only knew bracketed codes (`[Qal]`), so the codeset was never a sidecar. `UNIT`'s domain covered 15% of its codes, below `MIN_COVERAGE`. The only qualifying sidecar was `SURFBED`'s domain, so every ingest made `SURFBED` the unit column, at a meaningless 2/2. PR #155 switched the three to `UNIT` by hand. The stored `fgdc_metadata` rows are still `SURFBED`'s `S` and `B`, and `b` only counts as described because it folds onto `B`. A `--reingest` clears the tag and would bring `SURFBED` back.
 
-**The fix** (`rocktalk/sidecars.py`):
+**The fix** (`rocktalk/ingest/sidecars.py`):
 - `parse_codeset_units` reads the `CODE: Name (age) — description` paragraphs of DGGS codesets.
 - The unit column's own FGDC domain is kept however few codes it lists.
 - The column is the one its sidecars describe best between them. `JUSTBED` ties `UNIT` on the codeset alone (16 codes); `UNIT`'s domain adds `b`, `bc` and `glacier`.

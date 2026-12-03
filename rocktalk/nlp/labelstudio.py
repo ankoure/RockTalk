@@ -28,17 +28,31 @@ from xml.sax.saxutils import quoteattr
 
 from nlp import rules as R
 
-GEOMATERIAL_DICT = (Path(__file__).resolve().parent.parent / "harmonize" / "vocab"
-                    / "geomaterial_dict.csv")
+GEOMATERIAL_DICT = (
+    Path(__file__).resolve().parent.parent
+    / "harmonize"
+    / "vocab"
+    / "geomaterial_dict.csv"
+)
 
-FLAGS = ("not a unit description", "fields swapped", "OCR garbage", "several units in one text",
-         "needs a second look")
+FLAGS = (
+    "not a unit description",
+    "fields swapped",
+    "OCR garbage",
+    "several units in one text",
+    "needs a second look",
+)
 
 # Label -> (background colour, hotkey)
 _LABEL_STYLE = {
-    "AGE": ("#7b61ff", "a"), "THICKNESS": ("#e5484d", "t"), "DEPOSITION": ("#12a594", "d"),
-    "LITHOLOGY": ("#f76b15", "l"), "CLAST": ("#ab4aba", "c"), "CONSOLIDATION": ("#3e63dd", "o"),
-    "HAZARD": ("#ffc53d", "h"), "PART": ("#8d8d86", "p"),
+    "AGE": ("#7b61ff", "a"),
+    "THICKNESS": ("#e5484d", "t"),
+    "DEPOSITION": ("#12a594", "d"),
+    "LITHOLOGY": ("#f76b15", "l"),
+    "CLAST": ("#ab4aba", "c"),
+    "CONSOLIDATION": ("#3e63dd", "o"),
+    "HAZARD": ("#ffc53d", "h"),
+    "PART": ("#8d8d86", "p"),
 }
 
 # (control name, label it belongs to, values, single/multiple)
@@ -46,7 +60,12 @@ PER_SPAN: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     ("age_certainty", "AGE", R.AGE_CERTAINTY, "single"),
     ("age_method", "AGE", R.AGE_METHODS, "single"),
     ("thickness_kind", "THICKNESS", R.THICKNESS_KINDS, "single"),
-    ("environment", "DEPOSITION", tuple(dict.fromkeys(e for e, _ in R.ENVIRONMENTS)), "multiple"),
+    (
+        "environment",
+        "DEPOSITION",
+        tuple(dict.fromkeys(e for e, _ in R.ENVIRONMENTS)),
+        "multiple",
+    ),
     ("basis", "DEPOSITION", R.DEPOSITION_BASIS, "single"),
     ("role", "LITHOLOGY", R.LITHOLOGY_ROLES, "single"),
     ("hazard_type", "HAZARD", R.HAZARD_TYPES, "single"),
@@ -57,7 +76,10 @@ PER_SPAN: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
 def geomaterial_tree() -> dict[str, list[str]]:
     """GeoMaterial term -> its path from the root (names), from the HierarchyKey."""
     with open(GEOMATERIAL_DICT, newline="", encoding="utf-8-sig") as fh:
-        rows = [(r["HierarchyKey"].strip(), r["GeoMaterial"].strip()) for r in csv.DictReader(fh)]
+        rows = [
+            (r["HierarchyKey"].strip(), r["GeoMaterial"].strip())
+            for r in csv.DictReader(fh)
+        ]
     by_key = dict(rows)
     out = {}
     for key, name in rows:
@@ -68,7 +90,7 @@ def geomaterial_tree() -> dict[str, list[str]]:
 
 def _taxonomy_xml() -> str:
     tree: dict = {}
-    for path in geomaterial_tree().values():   # CSV order: parents before children
+    for path in geomaterial_tree().values():  # CSV order: parents before children
         node = tree
         for name in path:
             node = node.setdefault(name, {})
@@ -76,8 +98,12 @@ def _taxonomy_xml() -> str:
     def render(node: dict, depth: int) -> str:
         pad = "  " * depth
         return "".join(
-            f"{pad}<Choice value={quoteattr(k)}>\n{render(v, depth + 1)}{pad}</Choice>\n" if v
-            else f"{pad}<Choice value={quoteattr(k)}/>\n" for k, v in node.items())
+            f"{pad}<Choice value={quoteattr(k)}>\n{render(v, depth + 1)}{pad}</Choice>\n"
+            if v
+            else f"{pad}<Choice value={quoteattr(k)}/>\n"
+            for k, v in node.items()
+        )
+
     return render(tree, 3)
 
 
@@ -85,7 +111,8 @@ def label_config() -> str:
     """The Label Studio labelling config (XML)."""
     labels = "".join(
         f'      <Label value="{lab}" background="{_LABEL_STYLE[lab][0]}" hotkey="{_LABEL_STYLE[lab][1]}"/>\n'
-        for lab in R.LABELS)
+        for lab in R.LABELS
+    )
     per_span = ""
     for name, lab, values, choice in PER_SPAN:
         opts = "".join(f"        <Choice value={quoteattr(v)}/>\n" for v in values)
@@ -93,7 +120,8 @@ def label_config() -> str:
             f'    <View visibleWhen="region-selected" whenTagName="label" whenLabelValue="{lab}">\n'
             f'      <Header value="{name.replace("_", " ")}" size="6"/>\n'
             f'      <Choices name="{name}" toName="text" perRegion="true" choice="{choice}"'
-            f' showInline="true">\n{opts}      </Choices>\n    </View>\n')
+            f' showInline="true">\n{opts}      </Choices>\n    </View>\n'
+        )
     flags = "".join(f"      <Choice value={quoteattr(f)}/>\n" for f in FLAGS)
     return f"""<View>
   <Header value="$header" size="5"/>
@@ -117,8 +145,13 @@ def label_config() -> str:
 """
 
 
-def prediction(sugg: R.Suggestions, model_version: str, geomaterial: str | None = None,
-               flags: list[str] | None = None, score: float | None = None) -> dict:
+def prediction(
+    sugg: R.Suggestions,
+    model_version: str,
+    geomaterial: str | None = None,
+    flags: list[str] | None = None,
+    score: float | None = None,
+) -> dict:
     """One Label Studio prediction from suggestions plus document-level values.
 
     ``score`` is the prediction's confidence: Label Studio sorts and filters
@@ -128,24 +161,57 @@ def prediction(sugg: R.Suggestions, model_version: str, geomaterial: str | None 
     for i, sp in enumerate(sugg.spans):
         rid = f"r{i}"
         where = {"start": sp.start, "end": sp.end, "text": sp.text}
-        item = {"id": rid, "from_name": "label", "to_name": "text", "type": "labels",
-                "value": {**where, "labels": [sp.label]}}
+        item = {
+            "id": rid,
+            "from_name": "label",
+            "to_name": "text",
+            "type": "labels",
+            "value": {**where, "labels": [sp.label]},
+        }
         if sp.score is not None:
             item["score"] = round(sp.score, 4)
         result.append(item)
         for name, values in sp.choices.items():
-            result.append({"id": rid, "from_name": name, "to_name": "text", "type": "choices",
-                           "value": {**where, "choices": values}})
+            result.append(
+                {
+                    "id": rid,
+                    "from_name": name,
+                    "to_name": "text",
+                    "type": "choices",
+                    "value": {**where, "choices": values},
+                }
+            )
     for a, b in sugg.relations:
-        result.append({"type": "relation", "from_id": f"r{a}", "to_id": f"r{b}",
-                       "direction": "right", "labels": ["applies_to"]})
+        result.append(
+            {
+                "type": "relation",
+                "from_id": f"r{a}",
+                "to_id": f"r{b}",
+                "direction": "right",
+                "labels": ["applies_to"],
+            }
+        )
     path = geomaterial_tree().get(geomaterial) if geomaterial else None
     if path:
-        result.append({"id": "doc-geomaterial", "from_name": "geomaterial", "to_name": "text",
-                       "type": "taxonomy", "value": {"taxonomy": [path]}})
+        result.append(
+            {
+                "id": "doc-geomaterial",
+                "from_name": "geomaterial",
+                "to_name": "text",
+                "type": "taxonomy",
+                "value": {"taxonomy": [path]},
+            }
+        )
     if flags:
-        result.append({"id": "doc-flags", "from_name": "flags", "to_name": "text",
-                       "type": "choices", "value": {"choices": flags}})
+        result.append(
+            {
+                "id": "doc-flags",
+                "from_name": "flags",
+                "to_name": "text",
+                "type": "choices",
+                "value": {"choices": flags},
+            }
+        )
     out = {"model_version": model_version, "result": result}
     if score is not None:
         out["score"] = round(score, 4)
@@ -156,20 +222,23 @@ def prediction(sugg: R.Suggestions, model_version: str, geomaterial: str | None 
 # Reading annotations and predictions back
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class Labelled:
     """One task's spans, from an annotation or a prediction."""
+
     text_id: str
     text: str
-    spans: list[R.Span]                 # sorted by position
-    relations: list[tuple[int, int]]    # THICKNESS -> PART, indexes into spans
-    data: dict = field(default_factory=dict)   # the task's data: publisher, split ...
+    spans: list[R.Span]  # sorted by position
+    relations: list[tuple[int, int]]  # THICKNESS -> PART, indexes into spans
+    data: dict = field(default_factory=dict)  # the task's data: publisher, split ...
     geomaterial: str | None = None
     flags: list[str] = field(default_factory=list)
 
 
-def parse_result(text: str, result: list[dict]) -> tuple[list[R.Span], list[tuple[int, int]],
-                                                         str | None, list[str]]:
+def parse_result(
+    text: str, result: list[dict]
+) -> tuple[list[R.Span], list[tuple[int, int]], str | None, list[str]]:
     """Spans, relations, GeoMaterial and flags from a Label Studio ``result`` list."""
     regions: dict[str, R.Span] = {}
     choices: dict[str, dict[str, list[str]]] = {}
@@ -180,14 +249,18 @@ def parse_result(text: str, result: list[dict]) -> tuple[list[R.Span], list[tupl
             rels.append((r["from_id"], r["to_id"]))
         elif r.get("from_name") == "label" and "start" in v:
             s, e = int(v["start"]), int(v["end"])
-            regions[r["id"]] = R.Span(v["labels"][0], s, e, text[s:e], score=r.get("score"))
+            regions[r["id"]] = R.Span(
+                v["labels"][0], s, e, text[s:e], score=r.get("score")
+            )
         elif r.get("from_name") == "geomaterial":
             paths = v.get("taxonomy") or []
             geomaterial = paths[0][-1] if paths and paths[0] else None
         elif r.get("from_name") == "flags":
             flags = list(v.get("choices") or [])
         elif r.get("type") == "choices" and "start" in v:
-            choices.setdefault(r["id"], {})[r["from_name"]] = list(v.get("choices") or [])
+            choices.setdefault(r["id"], {})[r["from_name"]] = list(
+                v.get("choices") or []
+            )
     for rid, ch in choices.items():
         if rid in regions:
             regions[rid].choices.update(ch)
@@ -210,11 +283,21 @@ def labelled(task: dict, source: str = "annotation") -> Labelled | None:
         anns = [a for a in task.get("annotations") or [] if not a.get("was_cancelled")]
         if not anns:
             return None
-        res = min(anns, key=lambda a: (not a.get("ground_truth"), a.get("created_at") or "",
-                                       a.get("id") or 0))["result"]
+        res = min(
+            anns,
+            key=lambda a: (
+                not a.get("ground_truth"),
+                a.get("created_at") or "",
+                a.get("id") or 0,
+            ),
+        )["result"]
     elif source.startswith("prediction:"):
         version = source.split(":", 1)[1]
-        preds = [p for p in task.get("predictions") or [] if p.get("model_version") == version]
+        preds = [
+            p
+            for p in task.get("predictions") or []
+            if p.get("model_version") == version
+        ]
         if not preds:
             return None
         res = preds[-1]["result"]
@@ -222,5 +305,12 @@ def labelled(task: dict, source: str = "annotation") -> Labelled | None:
         raise ValueError(f"unknown label source {source!r}")
     data = task["data"]
     spans, rels, geo, flags = parse_result(data["text"], res)
-    return Labelled(str(data.get("text_id") or task.get("id")), data["text"], spans, rels,
-                    data, geo, flags)
+    return Labelled(
+        str(data.get("text_id") or task.get("id")),
+        data["text"],
+        spans,
+        rels,
+        data,
+        geo,
+        flags,
+    )

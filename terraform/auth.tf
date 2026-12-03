@@ -109,7 +109,7 @@ resource "aws_cognito_identity_provider" "google" {
 }
 
 # One public client (no secret) for everything that logs people in: the web
-# app (#191) and rocktalk/login.py, both with the authorization code flow
+# app (#191) and rocktalk/ops/login.py, both with the authorization code flow
 # and PKCE. The API accepts its access tokens (AUTH_AUDIENCE). The site's
 # own URLs and var.web_other_origins' are always allowed; the variables add
 # login.py's and the web app's dev server's.

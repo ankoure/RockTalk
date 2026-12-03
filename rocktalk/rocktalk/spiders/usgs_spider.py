@@ -12,7 +12,9 @@ class UsgsSpider(scrapy.Spider):
     name = "usgs_spider"
     allowed_domains = ["ngmdb.usgs.gov"]
 
-    def __init__(self, db_url=None, aws_profile=None, bucket_name=None, *args, **kwargs):
+    def __init__(
+        self, db_url=None, aws_profile=None, bucket_name=None, *args, **kwargs
+    ):
         super().__init__(*args, **kwargs)
         self.db_url = db_url
         self.aws_profile = aws_profile

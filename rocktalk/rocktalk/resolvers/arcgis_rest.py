@@ -33,14 +33,21 @@ class ArcGISRestResolver(Resolver):
         split = arcgis_export.split_service_url(url)
         if split is None:
             # Matched mid-URL in a form we can't normalise; keep it as-is.
-            yield FileCandidate(url=url.rstrip("/"), file_type="arcgis_service", resolver=self.name)
+            yield FileCandidate(
+                url=url.rstrip("/"), file_type="arcgis_service", resolver=self.name
+            )
             return
         service, kind, _ = split
         layers = arcgis_export.service_layer_urls(url)
         if not layers:
             yield FileCandidate(
-                url=service, file_type="arcgis_service", resolver=self.name, status="skipped",
+                url=service,
+                file_type="arcgis_service",
+                resolver=self.name,
+                status="skipped",
                 reason=f"webmap_only: ArcGIS {kind} has no queryable layers",
             )
         for layer in layers:
-            yield FileCandidate(url=layer, file_type="arcgis_service", resolver=self.name)
+            yield FileCandidate(
+                url=layer, file_type="arcgis_service", resolver=self.name
+            )

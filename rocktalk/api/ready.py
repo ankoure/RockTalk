@@ -38,8 +38,14 @@ class Readiness:
     """Runs named checks (callables that raise on failure) concurrently, with
     a deadline, and caches the result for ``ttl`` seconds."""
 
-    def __init__(self, checks: dict[str, Callable[[], object]], *, timeout: float = 1.5,
-                 ttl: float = 10.0, clock: Callable[[], float] = time.monotonic):
+    def __init__(
+        self,
+        checks: dict[str, Callable[[], object]],
+        *,
+        timeout: float = 1.5,
+        ttl: float = 10.0,
+        clock: Callable[[], float] = time.monotonic,
+    ):
         self.checks = checks
         self.timeout = timeout
         self.ttl = ttl
@@ -50,8 +56,9 @@ class Readiness:
         self._inflight: dict[str, Future] = {}
         # One worker per check, and at most one run of each check at a time,
         # so nothing ever queues behind a hung check.
-        self._pool = ThreadPoolExecutor(max_workers=max(1, len(checks)),
-                                        thread_name_prefix="readyz")
+        self._pool = ThreadPoolExecutor(
+            max_workers=max(1, len(checks)), thread_name_prefix="readyz"
+        )
 
     def status(self) -> dict[str, bool]:
         """{check name: passed}, from cache if younger than ttl."""
@@ -66,7 +73,9 @@ class Readiness:
         for name, check in self.checks.items():
             prev = self._inflight.get(name)
             if prev is not None and not prev.done():
-                log.warning("readyz: %s check still running from an earlier probe", name)
+                log.warning(
+                    "readyz: %s check still running from an earlier probe", name
+                )
                 continue
             started[name] = self._inflight[name] = self._pool.submit(check)
         wait(started.values(), timeout=self.timeout)
@@ -81,8 +90,15 @@ class Readiness:
                     ok = True
                 else:
                     first = str(exc).splitlines()[0] if str(exc) else ""
-                    log.warning("readyz: %s check failed: %s: %s", name, type(exc).__name__, first)
+                    log.warning(
+                        "readyz: %s check failed: %s: %s",
+                        name,
+                        type(exc).__name__,
+                        first,
+                    )
             elif f is not None:
-                log.warning("readyz: %s check took longer than %.1f s", name, self.timeout)
+                log.warning(
+                    "readyz: %s check took longer than %.1f s", name, self.timeout
+                )
             result[name] = ok
         return result

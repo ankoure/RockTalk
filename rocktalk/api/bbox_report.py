@@ -35,17 +35,28 @@ from typing import Any, get_args
 from sqlalchemy import Connection
 
 from .catalog import (
-    NO_BORROWED, borrowed_descriptions, code_units, dataset_info, unit_info, with_borrowed,
+    NO_BORROWED,
+    borrowed_descriptions,
+    code_units,
+    dataset_info,
+    unit_info,
+    with_borrowed,
 )
-from .features import Box, FeatureFile, build_report_counts_sql, build_report_features_sql
+from .features import (
+    Box,
+    FeatureFile,
+    build_report_counts_sql,
+    build_report_features_sql,
+)
 from .models import Classification
 from .search import bbox_area_km2, units_of_code
 from .unit_groups import Key, UnitGroups, lookup_groups
 
 
 # Runs a features.py builder over some parquets (features.query_feature_files).
-QueryFiles = Callable[[list[FeatureFile], Callable[[list[FeatureFile]], tuple[str, list]]],
-                      list[tuple]]
+QueryFiles = Callable[
+    [list[FeatureFile], Callable[[list[FeatureFile]], tuple[str, list]]], list[tuple]
+]
 # Names the unit codes of these datasets: (group_code_units, each dataset's
 # unit_code_norms, map_unit_best rows by (dataset_id, unit_code_norm)), and
 # optionally a fourth item, the codes' borrowed descriptions (catalog.Borrowed,
@@ -94,7 +105,9 @@ class ReportParams:
             edges[k] = float(v)
         classification = d.get("classification")
         if classification is not None and classification not in CLASSIFICATIONS:
-            raise ReportError(f"classification must be one of {', '.join(CLASSIFICATIONS)}")
+            raise ReportError(
+                f"classification must be one of {', '.join(CLASSIFICATIONS)}"
+            )
         geometry = d.get("geometry", False)
         if not isinstance(geometry, bool):
             raise ReportError("geometry must be true or false")
@@ -103,8 +116,14 @@ class ReportParams:
         return p
 
     def to_json(self) -> dict:
-        return {"minx": self.minx, "miny": self.miny, "maxx": self.maxx, "maxy": self.maxy,
-                "classification": self.classification, "geometry": self.geometry}
+        return {
+            "minx": self.minx,
+            "miny": self.miny,
+            "maxx": self.maxx,
+            "maxy": self.maxy,
+            "classification": self.classification,
+            "geometry": self.geometry,
+        }
 
 
 def validate_bbox(minx: float, miny: float, maxx: float, maxy: float) -> None:
@@ -112,42 +131,60 @@ def validate_bbox(minx: float, miny: float, maxx: float, maxy: float) -> None:
         raise ReportError("invalid bbox")
 
 
-def check_area(box: Box, geometry: bool, *, max_area_km2: float,
-               summary_max_area_km2: float, what: str = "/report") -> None:
+def check_area(
+    box: Box,
+    geometry: bool,
+    *,
+    max_area_km2: float,
+    summary_max_area_km2: float,
+    what: str = "/report",
+) -> None:
     """ReportError if the box is over the cap that applies: ``max_area_km2``
     with geometry, ``summary_max_area_km2`` without. A cap of 0 is none."""
     area = bbox_area_km2(*box)
     cap = max_area_km2 if geometry else summary_max_area_km2
     if cap > 0 and area > cap:
         hint = " with geometry=true" if geometry else ""
-        raise ReportError(f"bbox covers {area:,.0f} km²; {what}{hint} accepts up to "
-                          f"{cap:,.0f} km². Draw a smaller box.")
+        raise ReportError(
+            f"bbox covers {area:,.0f} km²; {what}{hint} accepts up to "
+            f"{cap:,.0f} km². Draw a smaller box."
+        )
 
 
 # --------------------------------------------------------------- Postgres
+
 
 def db_units(connect: Callable[[], AbstractContextManager[Connection]]) -> UnitLookup:
     """The UnitLookup build_report names codes with, from the database.
     ``connect()`` opens the connection: ``engine.connect``, or main.py's
     ``_db(release)``."""
+
     def lookup(dataset_ids: list[str]):
         with connect() as conn:
             units, norms = code_units(conn, dataset_ids)
-            return (units, norms, unit_info(conn, dataset_ids),
-                    borrowed_descriptions(conn, dataset_ids))
+            return (
+                units,
+                norms,
+                unit_info(conn, dataset_ids),
+                borrowed_descriptions(conn, dataset_ids),
+            )
+
     return lookup
 
 
 def db_groups(connect: Callable[[], AbstractContextManager[Connection]]) -> GroupLookup:
     """The GroupLookup build_report finds unit groups with, from the
     database; none for data that has no groups (``unit_groups.group_tables``)."""
+
     def lookup(keys: set[Key]) -> UnitGroups:
         with connect() as conn:
             return lookup_groups(conn, keys)
+
     return lookup
 
 
 # ----------------------------------------------------------------- the report
+
 
 def parse_attrs(attrs) -> dict:
     try:
@@ -160,18 +197,26 @@ def parse_attrs(attrs) -> dict:
 class ReportStats:
     """What a report read, for a job's metrics."""
 
-    files: int = 0          # candidate parquets
-    datasets: int = 0       # of them, with features in the box
-    features: int = 0       # features in the box
+    files: int = 0  # candidate parquets
+    datasets: int = 0  # of them, with features in the box
+    features: int = 0  # features in the box
     seconds: dict[str, float] = field(default_factory=dict)
 
 
-def build_report(box: Box, *, classification: str | None, geometry: bool,
-                 catalog: Callable[[Box, str | None], list], query_files: QueryFiles,
-                 feature_url: Callable[[str], str], units: UnitLookup,
-                 groups: GroupLookup | None = None,
-                 release: str | None = None, stats: ReportStats | None = None,
-                 clock: Callable[[], float] | None = None) -> dict:
+def build_report(
+    box: Box,
+    *,
+    classification: str | None,
+    geometry: bool,
+    catalog: Callable[[Box, str | None], list],
+    query_files: QueryFiles,
+    feature_url: Callable[[str], str],
+    units: UnitLookup,
+    groups: GroupLookup | None = None,
+    release: str | None = None,
+    stats: ReportStats | None = None,
+    clock: Callable[[], float] | None = None,
+) -> dict:
     """The report GET /report returns, as a dict for models.Report. No area
     cap here; the caller checks it (``check_area``).
 
@@ -185,8 +230,13 @@ def build_report(box: Box, *, classification: str | None, geometry: bool,
     stats = stats if stats is not None else ReportStats()
     t0 = clock()
 
-    out: dict[str, Any] = {"bbox": list(box), "geometry": geometry, "datasets": [],
-                           "unit_groups": [], "release": release}
+    out: dict[str, Any] = {
+        "bbox": list(box),
+        "geometry": geometry,
+        "datasets": [],
+        "unit_groups": [],
+        "release": release,
+    }
     rows = catalog(box, classification)
     stats.seconds["catalog"] = round(clock() - t0, 3)
     if not rows:
@@ -203,7 +253,8 @@ def build_report(box: Box, *, classification: str | None, geometry: bool,
     if geometry:
         hit = [f for f in files if counts.get(f.url)]
         for url, layer, attrs, geom_json in query_files(
-                hit, lambda fs: build_report_features_sql(fs, box)):
+            hit, lambda fs: build_report_features_sql(fs, box)
+        ):
             features[url].append((layer, parse_attrs(attrs), geom_json))
     stats.seconds["duckdb"] = round(clock() - t, 3)
     stats.datasets = len(counts)
@@ -214,9 +265,14 @@ def build_report(box: Box, *, classification: str | None, geometry: bool,
     looked = units(hit_ids) if hit_ids else ({}, {}, {})
     code_units_, norms, info = looked[:3]
     borrowed = looked[3] if len(looked) > 3 else NO_BORROWED
-    unit_of = {(url, code): units_of_code(code_units_, by_url[url]["id"], code,
-                                          norms.get(by_url[url]["id"], set()))
-               for url, by_code in counts.items() for code in by_code if code is not None}
+    unit_of = {
+        (url, code): units_of_code(
+            code_units_, by_url[url]["id"], code, norms.get(by_url[url]["id"], set())
+        )
+        for url, by_code in counts.items()
+        for code in by_code
+        if code is not None
+    }
     named = {(by_url[url]["id"], us[0]) for (url, _), us in unit_of.items() if us}
     unit_groups = groups(named) if groups is not None and named else UnitGroups()
     stats.seconds["units"] = round(clock() - t, 3)
@@ -224,18 +280,23 @@ def build_report(box: Box, *, classification: str | None, geometry: bool,
     for url, by_code in counts.items():
         r = by_url[url]
         unit_rows = []
-        for code, n in sorted(((c, n) for c, n in by_code.items() if c is not None),
-                              key=lambda cn: (-cn[1], cn[0])):
+        for code, n in sorted(
+            ((c, n) for c, n in by_code.items() if c is not None),
+            key=lambda cn: (-cn[1], cn[0]),
+        ):
             us = unit_of[(url, code)]
             own = info.get((r["id"], us[0])) if us else None
             # A code with no description here may borrow the same unit's
             # from a neighboring map (#224); the id stays this map's.
             u = with_borrowed(own, borrowed.for_code(r["id"], code))
-            row = {"unit_code": code, "feature_count": n,
-                   "unit_id": own["id"] if own else None,
-                   "unit_code_norm": us[0] if us else None,
-                   "name": u["name"] if u else None,
-                   "group_id": unit_groups.group_of.get((r["id"], us[0])) if us else None}
+            row = {
+                "unit_code": code,
+                "feature_count": n,
+                "unit_id": own["id"] if own else None,
+                "unit_code_norm": us[0] if us else None,
+                "name": u["name"] if u else None,
+                "group_id": unit_groups.group_of.get((r["id"], us[0])) if us else None,
+            }
             if u and u["description_from"]:
                 row["description_from"] = u["description_from"]
             unit_rows.append(row)
@@ -249,12 +310,15 @@ def build_report(box: Box, *, classification: str | None, geometry: bool,
         }
         if geometry:
             unit_col = r["unit_column"]
-            d["features"] = [{
-                "unit_label": attrs.get(unit_col) if unit_col else None,
-                "source_layer": layer,
-                "attrs": attrs,
-                "geometry": json.loads(geom_json) if geom_json else None,
-            } for layer, attrs, geom_json in features[url]]
+            d["features"] = [
+                {
+                    "unit_label": attrs.get(unit_col) if unit_col else None,
+                    "source_layer": layer,
+                    "attrs": attrs,
+                    "geometry": json.loads(geom_json) if geom_json else None,
+                }
+                for layer, attrs, geom_json in features[url]
+            ]
         out["datasets"].append(d)
     out["datasets"].sort(key=lambda d: (-d["feature_count_in_bbox"], d["title"] or ""))
     out["unit_groups"] = report_groups(out["datasets"], unit_groups)
@@ -272,25 +336,43 @@ def report_groups(datasets: list[dict], unit_groups: UnitGroups) -> list[dict]:
             if gid is None:
                 continue
             maps = by_group.setdefault(gid, {})
-            m = maps.setdefault(d["id"], {
-                "dataset_id": d["id"], "title": d["title"], "unit_id": u["unit_id"],
-                "unit_code_norm": u["unit_code_norm"], "unit_codes": [], "feature_count": 0,
-                "name": u["name"]})
+            m = maps.setdefault(
+                d["id"],
+                {
+                    "dataset_id": d["id"],
+                    "title": d["title"],
+                    "unit_id": u["unit_id"],
+                    "unit_code_norm": u["unit_code_norm"],
+                    "unit_codes": [],
+                    "feature_count": 0,
+                    "name": u["name"],
+                },
+            )
             m["unit_codes"].append(u["unit_code"])
             m["feature_count"] += u["feature_count"]
     out = []
     for gid, maps in by_group.items():
         g = unit_groups.groups[gid]
-        ordered = sorted(maps.values(), key=lambda m: (-m["feature_count"], m["title"] or ""))
+        ordered = sorted(
+            maps.values(), key=lambda m: (-m["feature_count"], m["title"] or "")
+        )
         top = ordered[0]
-        label = ((g.label_unit_id, g.label_code_norm, g.label_name) if g.label_unit_id
-                 else (top["unit_id"], top["unit_code_norm"], top["name"]))
-        out.append({
-            "group_id": gid, "kind": g.kind,
-            "unit_id": label[0], "unit_code_norm": label[1], "name": label[2],
-            "member_count": len(g.members),
-            "feature_count": sum(m["feature_count"] for m in ordered),
-            "maps": [{k: v for k, v in m.items() if k != "name"} for m in ordered],
-        })
+        label = (
+            (g.label_unit_id, g.label_code_norm, g.label_name)
+            if g.label_unit_id
+            else (top["unit_id"], top["unit_code_norm"], top["name"])
+        )
+        out.append(
+            {
+                "group_id": gid,
+                "kind": g.kind,
+                "unit_id": label[0],
+                "unit_code_norm": label[1],
+                "name": label[2],
+                "member_count": len(g.members),
+                "feature_count": sum(m["feature_count"] for m in ordered),
+                "maps": [{k: v for k, v in m.items() if k != "name"} for m in ordered],
+            }
+        )
     out.sort(key=lambda g: (-g["feature_count"], g["unit_code_norm"] or ""))
     return out

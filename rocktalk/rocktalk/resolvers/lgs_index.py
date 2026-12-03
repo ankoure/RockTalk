@@ -129,9 +129,14 @@ class LgsIndexResolver(Resolver):
         if urlparse(url).path.lower().endswith(".zip"):
             wanted = [_box_link(row.get("shapefile_url"))]
             if not wanted[0]:
-                note = row.get("pamphlet_url") if not _box_link(row.get("pamphlet_url")) else None
+                note = (
+                    row.get("pamphlet_url")
+                    if not _box_link(row.get("pamphlet_url"))
+                    else None
+                )
                 raise LgsLinkUnavailable(
-                    f"LGS index has no shapefile for {quad}" + (f": {note}" if note else "")
+                    f"LGS index has no shapefile for {quad}"
+                    + (f": {note}" if note else "")
                 )
         else:
             wanted = [_box_link(row.get("map_url")), _box_link(row.get("pamphlet_url"))]
@@ -140,4 +145,6 @@ class LgsIndexResolver(Resolver):
 
         for shared in filter(None, wanted):
             f = box.resolve_shared_link(shared)
-            yield FileCandidate(url=f.download_url, file_type=f.extension, resolver=self.name)
+            yield FileCandidate(
+                url=f.download_url, file_type=f.extension, resolver=self.name
+            )

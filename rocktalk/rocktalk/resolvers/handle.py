@@ -81,7 +81,9 @@ def follow_redirects(url: str, chain=None) -> str:
         r = session().head(url, allow_redirects=True, timeout=_REDIRECT_TIMEOUT)
         if r.status_code >= 400:
             # Some servers only answer GET.
-            r = session().get(url, allow_redirects=True, stream=True, timeout=_REDIRECT_TIMEOUT)
+            r = session().get(
+                url, allow_redirects=True, stream=True, timeout=_REDIRECT_TIMEOUT
+            )
             r.close()
     except Exception as e:
         if chain is not None:

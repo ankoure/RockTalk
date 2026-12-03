@@ -67,9 +67,15 @@ _CONTENT_TYPES = {
     "application/x-gzip": "tar.gz",
     "application/gzip": "tar.gz",
 }
-_GENERIC_BINARY = {"application/octet-stream", "binary/octet-stream", "application/force-download"}
+_GENERIC_BINARY = {
+    "application/octet-stream",
+    "binary/octet-stream",
+    "application/force-download",
+}
 
-_CD_FILENAME_STAR_RE = re.compile(r"filename\*\s*=\s*[^']*'[^']*'([^;]+)", re.IGNORECASE)
+_CD_FILENAME_STAR_RE = re.compile(
+    r"filename\*\s*=\s*[^']*'[^']*'([^;]+)", re.IGNORECASE
+)
 _CD_FILENAME_RE = re.compile(r'filename\s*=\s*(?:"([^"]*)"|([^;]+))', re.IGNORECASE)
 
 
@@ -81,8 +87,10 @@ def email_only_reason(url: str) -> Optional[str]:
     """Skip reason (leading with the #9 status) for a link whose file is
     only sent by email, or None."""
     if any(r.search(url) for r in _EMAIL_ONLY_RES):
-        return ("login_required: a request form that emails the file to an address "
-                "entered in it; the file is not served for download")
+        return (
+            "login_required: a request form that emails the file to an address "
+            "entered in it; the file is not served for download"
+        )
     return None
 
 

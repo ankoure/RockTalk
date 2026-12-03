@@ -3,7 +3,7 @@
 import io
 import zipfile
 
-from ingest_features import MAX_ZIP_DEPTH, expand_archive
+from ingest.ingest_features import MAX_ZIP_DEPTH, expand_archive
 
 
 def _zip_bytes(files):
@@ -19,11 +19,15 @@ def test_nested_gdb_zip_is_found(tmp_path):
     inner = _zip_bytes({"eagle_a1.gdb/a00000001.gdbtable": b"x"})
     deeper = _zip_bytes({"too_deep.gdb/a00000001.gdbtable": b"x"})
     outer = tmp_path / "pir2002_001c_fed_gems.zip"
-    outer.write_bytes(_zip_bytes({
-        "eagle_a1_fed_gems_db_pkg.zip": inner,
-        "metadata/PIR2002-1C.xml": b"<metadata/>",
-        "README.txt": b"readme",
-    }))
+    outer.write_bytes(
+        _zip_bytes(
+            {
+                "eagle_a1_fed_gems_db_pkg.zip": inner,
+                "metadata/PIR2002-1C.xml": b"<metadata/>",
+                "README.txt": b"readme",
+            }
+        )
+    )
     nested_twice = _zip_bytes({"level2.zip": deeper})
     with zipfile.ZipFile(outer, "a") as zf:
         zf.writestr("extras/level1.zip", nested_twice)

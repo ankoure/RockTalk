@@ -89,8 +89,12 @@ class Sheet:
     def __init__(self, rows):
         self.rows = rows
         self.by_id = {_norm_id(r.get("Pub ID")): r for r in rows if r.get("Pub ID")}
-        self.by_sku = {(r.get("SKU") or "").strip().lower(): r for r in rows if r.get("SKU")}
-        self.by_store = {_norm_url(r["Link Print"]): r for r in rows if r.get("Link Print")}
+        self.by_sku = {
+            (r.get("SKU") or "").strip().lower(): r for r in rows if r.get("SKU")
+        }
+        self.by_store = {
+            _norm_url(r["Link Print"]): r for r in rows if r.get("Link Print")
+        }
 
     @classmethod
     def from_csv(cls, text):
@@ -132,13 +136,15 @@ def candidates_from_row(row, resolver="wsgs"):
         if not url.startswith(("http://", "https://")) or url in seen:
             continue
         seen.add(url)
-        out.append(FileCandidate(
-            url=url,
-            file_type=file_type_for(url),
-            resolver=resolver,
-            status="skipped" if skip_reason else "pending",
-            reason=skip_reason,
-        ))
+        out.append(
+            FileCandidate(
+                url=url,
+                file_type=file_type_for(url),
+                resolver=resolver,
+                status="skipped" if skip_reason else "pending",
+                reason=skip_reason,
+            )
+        )
     return out
 
 
@@ -164,15 +170,18 @@ class WsgsResolver(Resolver):
         if pub_id is not None:
             row = sheet.by_id.get(_norm_id(pub_id))
             if row is None:
-                raise WsgsPubUnavailable(f"PubID {pub_id} is not in the WSGS publication sheet")
+                raise WsgsPubUnavailable(
+                    f"PubID {pub_id} is not in the WSGS publication sheet"
+                )
             return row
         row = sheet.by_store.get(_norm_url(url))
         if row is not None:
             return row
         # Store URL not in the sheet (slug changed?): read the item page.
         item = self._fetch_item(url)
-        row = (sheet.by_id.get(_norm_id(item["pub_id"])) if item["pub_id"] else None) \
-            or sheet.by_sku.get((item["sku"] or "").lower())
+        row = (
+            sheet.by_id.get(_norm_id(item["pub_id"])) if item["pub_id"] else None
+        ) or sheet.by_sku.get((item["sku"] or "").lower())
         if row is None:
             raise Unobtainable(
                 "paywalled",
@@ -187,5 +196,6 @@ class WsgsResolver(Resolver):
         found = candidates_from_row(row, self.name)
         if not any(c.status == "pending" for c in found):
             raise WsgsPubUnavailable(
-                f"WSGS sheet row {row.get('Pub ID')} lists no free PDF/GIS download")
+                f"WSGS sheet row {row.get('Pub ID')} lists no free PDF/GIS download"
+            )
         yield from found

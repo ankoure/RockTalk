@@ -74,6 +74,7 @@ def is_category_page(url: str) -> bool:
 # Publication pages
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class UploadLink:
     url: str
@@ -122,8 +123,11 @@ class MDEQResolver(Resolver):
 
     def resolve(self, url: str) -> Iterator[FileCandidate]:
         if is_category_page(url):
-            log.info("mdeq: %s is the shared category listing; "
-                     "records are matched by match_mdeq_catalog.py", url)
+            log.info(
+                "mdeq: %s is the shared category listing; "
+                "records are matched by match_mdeq_catalog.py",
+                url,
+            )
             return
         r = self.session.get(url, timeout=_TIMEOUT, allow_redirects=True)
         r.raise_for_status()
@@ -157,6 +161,7 @@ class MDEQResolver(Resolver):
 # Category listing (catalog match for records that link the shared page)
 # ---------------------------------------------------------------------------
 
+
 @dataclass(frozen=True)
 class CatalogEntry:
     of_number: int
@@ -164,7 +169,9 @@ class CatalogEntry:
     url: str
 
 
-def parse_catalog_page(html: str, base_url: str) -> Tuple[List[CatalogEntry], Optional[str]]:
+def parse_catalog_page(
+    html: str, base_url: str
+) -> Tuple[List[CatalogEntry], Optional[str]]:
     """Return (entries, next_page_url) for one page of the category listing.
 
     Entries are keyed on the OF number in the anchor *text*: post slugs are
@@ -195,7 +202,9 @@ def of_number_from_series(series: Optional[str]) -> Optional[int]:
     return int(m.group(1)) if m else None
 
 
-def find_catalog_entries(start_url: str, wanted, session=None, delay_s=0.5, max_pages=100):
+def find_catalog_entries(
+    start_url: str, wanted, session=None, delay_s=0.5, max_pages=100
+):
     """Walk the paginated listing until every OF number in `wanted` is found.
 
     Returns {of_number: CatalogEntry}. The listing is not strictly ordered

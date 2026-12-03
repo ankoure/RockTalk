@@ -16,8 +16,8 @@ import pyogrio
 import pytest
 from shapely.geometry import box
 
-import ingest_features as ing
-from ingest_features import expand_archive
+from ingest import ingest_features as ing
+from ingest.ingest_features import expand_archive
 
 
 def _7z(path, files):
@@ -36,15 +36,20 @@ def _work(tmp_path):
 def test_mpk_layout_is_unpacked(tmp_path):
     # Shape of MagdalenaGap_GM44Plate2.mpk: the same gdb for two ArcGIS
     # versions, basemap shapefiles under commondata/, package metadata.
-    mpk = _7z(tmp_path / "MagdalenaGap_GM44Plate2.mpk", {
-        "v10/magdalenagap.gdb/a00000001.gdbtable": b"x",
-        "v105/magdalenagap.gdb/a00000001.gdbtable": b"x",
-        "commondata/basemap/nm_counties83.shp": b"shp",
-        "esriinfo/iteminfo.xml": b"<ESRI_ItemInformation/>",
-    })
+    mpk = _7z(
+        tmp_path / "MagdalenaGap_GM44Plate2.mpk",
+        {
+            "v10/magdalenagap.gdb/a00000001.gdbtable": b"x",
+            "v105/magdalenagap.gdb/a00000001.gdbtable": b"x",
+            "commondata/basemap/nm_counties83.shp": b"shp",
+            "esriinfo/iteminfo.xml": b"<ESRI_ItemInformation/>",
+        },
+    )
     root = expand_archive(mpk, _work(tmp_path) / "out")
     assert sorted(p.relative_to(root).as_posix() for p in root.rglob("*.gdb")) == [
-        "v10/magdalenagap.gdb", "v105/magdalenagap.gdb"]
+        "v10/magdalenagap.gdb",
+        "v105/magdalenagap.gdb",
+    ]
     assert (root / "commondata/basemap/nm_counties83.shp").read_bytes() == b"shp"
 
 
@@ -63,7 +68,8 @@ def test_package_nested_in_zip_is_unpacked(tmp_path):
         zf.writestr("GM-44.pdf", b"%PDF")
     root = expand_archive(outer, _work(tmp_path) / "out")
     assert [p.relative_to(root).as_posix() for p in root.rglob("*.gdb")] == [
-        "GISdata/inner_unz/v10/inner.gdb"]
+        "GISdata/inner_unz/v10/inner.gdb"
+    ]
 
 
 def _rename_member(path, old, new):
@@ -74,11 +80,11 @@ def _rename_member(path, old, new):
     old_b, new_b = old.encode("utf-16-le"), new.encode("utf-16-le")
     assert len(old_b) == len(new_b) and blob.count(old_b) == 1
     i = blob.index(old_b)
-    blob[i:i + len(old_b)] = new_b
+    blob[i : i + len(old_b)] = new_b
     # Start header: StartHeaderCRC(4) NextHeaderOffset(8) NextHeaderSize(8) NextHeaderCRC(4)
     off = int.from_bytes(blob[12:20], "little") + 32
     size = int.from_bytes(blob[20:28], "little")
-    blob[28:32] = zlib.crc32(blob[off:off + size]).to_bytes(4, "little")
+    blob[28:32] = zlib.crc32(blob[off : off + size]).to_bytes(4, "little")
     blob[8:12] = zlib.crc32(blob[12:32]).to_bytes(4, "little")
     path.write_bytes(bytes(blob))
 
@@ -151,22 +157,40 @@ def test_ingest_local_reads_gdb_from_mpk(tmp_path):
     gdb.parent.mkdir(parents=True)
     polys = gpd.GeoDataFrame(
         {"MapUnit": ["Qal", "Qc", "Qal"]},
-        geometry=[box(500_000 + i * 10, 3_600_000, 500_009 + i * 10, 3_600_009) for i in range(3)],
+        geometry=[
+            box(500_000 + i * 10, 3_600_000, 500_009 + i * 10, 3_600_009)
+            for i in range(3)
+        ],
         crs=26913,
     )
     pyogrio.write_dataframe(polys, gdb, layer="MapUnitPolys", driver="OpenFileGDB")
-    dmu = pd.DataFrame([
-        {"MapUnit": "Qal", "Name": "Alluvium", "Age": "Holocene",
-         "Description": "Sand and gravel", "ParagraphStyle": "DMUUnit1"},
-        {"MapUnit": "Qc", "Name": "Colluvium", "Age": "Pleistocene",
-         "Description": "Diamicton", "ParagraphStyle": "DMUUnit1"},
-    ])
-    pyogrio.write_dataframe(dmu, gdb, layer="DescriptionOfMapUnits", driver="OpenFileGDB")
+    dmu = pd.DataFrame(
+        [
+            {
+                "MapUnit": "Qal",
+                "Name": "Alluvium",
+                "Age": "Holocene",
+                "Description": "Sand and gravel",
+                "ParagraphStyle": "DMUUnit1",
+            },
+            {
+                "MapUnit": "Qc",
+                "Name": "Colluvium",
+                "Age": "Pleistocene",
+                "Description": "Diamicton",
+                "ParagraphStyle": "DMUUnit1",
+            },
+        ]
+    )
+    pyogrio.write_dataframe(
+        dmu, gdb, layer="DescriptionOfMapUnits", driver="OpenFileGDB"
+    )
     basemap = pkg / "commondata" / "24k"
     basemap.mkdir(parents=True)
     pyogrio.write_dataframe(
         gpd.GeoDataFrame({"NAME": ["quad"]}, geometry=[box(0, 0, 1, 1)], crs=4326),
-        basemap / "nm_outline.shp")
+        basemap / "nm_outline.shp",
+    )
 
     mpk = tmp_path / "quad.mpk"
     with py7zr.SevenZipFile(mpk, "w") as z:
@@ -175,5 +199,8 @@ def test_ingest_local_reads_gdb_from_mpk(tmp_path):
     res = ing.ingest_local([mpk])
     assert res.selection.group.path.name == "quad.gdb"
     assert res.selection.polygon.name == "MapUnitPolys"
-    assert {u["unit_code_raw"] for u in res.units if u.get("unit_code_raw")} == {"Qal", "Qc"}
+    assert {u["unit_code_raw"] for u in res.units if u.get("unit_code_raw")} == {
+        "Qal",
+        "Qc",
+    }
     assert len(res.features) == 3

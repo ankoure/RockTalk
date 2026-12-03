@@ -39,7 +39,9 @@ def span_f1(a: list, b: list) -> float | None:
     return 2 * sum((sa & sb).values()) / (sum(sa.values()) + sum(sb.values()))
 
 
-def progress(plan: list[dict], exported: list[dict], imported: dict | None = None) -> dict:
+def progress(
+    plan: list[dict], exported: list[dict], imported: dict | None = None
+) -> dict:
     pairs = labelled(exported)
     main = [(t, a) for t, a in pairs if not t["data"].get("relabel_of")]
     done_ids = {t["data"]["text_id"] for t, _ in main}
@@ -70,7 +72,9 @@ def progress(plan: list[dict], exported: list[dict], imported: dict | None = Non
         if s is not None:
             left[d["tier"]] += s / 3600
 
-    shown = {i: p for i, (t, _) in enumerate(main) if (p := shown_prediction(t, imported))}
+    shown = {
+        i: p for i, (t, _) in enumerate(main) if (p := shown_prediction(t, imported))
+    }
     acc = C.acceptance(main, shown)
 
     findings = C.run_checks(main)
@@ -80,19 +84,38 @@ def progress(plan: list[dict], exported: list[dict], imported: dict | None = Non
     for t, a in pairs:
         orig = first.get(t["data"].get("relabel_of") or "")
         if orig is not None and t["data"].get("relabel_of"):
-            f = span_f1(parse_result(orig.get("result")).regions, parse_result(a.get("result")).regions)
+            f = span_f1(
+                parse_result(orig.get("result")).regions,
+                parse_result(a.get("result")).regions,
+            )
             if f is not None:
                 f1s.append(f)
 
     return {
-        "labelled": len(main), "plan": len(plan),
-        "tiers": {k: (tiers_done[k], tiers[k], left_tasks[k], left.get(k)) for k in TIERS if tiers[k]},
-        "pace": {"overall_s": overall, "timed": len(every),
-                 "by_bucket": dict(sorted(per_bucket.items(), key=lambda kv: int(kv[0].split("-")[0].rstrip("+"))))},
+        "labelled": len(main),
+        "plan": len(plan),
+        "tiers": {
+            k: (tiers_done[k], tiers[k], left_tasks[k], left.get(k))
+            for k in TIERS
+            if tiers[k]
+        },
+        "pace": {
+            "overall_s": overall,
+            "timed": len(every),
+            "by_bucket": dict(
+                sorted(
+                    per_bucket.items(),
+                    key=lambda kv: int(kv[0].split("-")[0].rstrip("+")),
+                )
+            ),
+        },
         "acceptance": acc,
         "checks": C.summary(findings, len(main)),
         "findings": findings,
-        "relabel": {"tasks": len(f1s), "mean_f1": statistics.mean(f1s) if f1s else None},
+        "relabel": {
+            "tasks": len(f1s),
+            "mean_f1": statistics.mean(f1s) if f1s else None,
+        },
     }
 
 
@@ -102,31 +125,43 @@ def format_report(p: dict) -> str:
     total_h = 0.0
     for tier, (done, n, left, hours) in p["tiers"].items():
         total_h += hours or 0
-        lines.append(f"{tier:<9}{done:>7}{n:>8}{left:>8}{'' if hours is None else f'{hours:,.0f}':>12}")
+        lines.append(
+            f"{tier:<9}{done:>7}{n:>8}{left:>8}{'' if hours is None else f'{hours:,.0f}':>12}"
+        )
     pace = p["pace"]
     if pace["overall_s"] is None:
         lines.append("pace: no timed annotations yet")
     else:
         lines.append(f"hours left in all tiers: {total_h:,.0f}")
-        lines.append(f"pace: median {pace['overall_s']:.0f} s per task over {pace['timed']} timed")
+        lines.append(
+            f"pace: median {pace['overall_s']:.0f} s per task over {pace['timed']} timed"
+        )
         for b, (med, n) in pace["by_bucket"].items():
             lines.append(f"  {b + ' chars':<14}{med:>6.0f} s  ({n} tasks)")
     if p["acceptance"]:
         lines.append("acceptance of suggestions (spans kept unchanged):")
         for version, acc in sorted(p["acceptance"].items()):
             rate = acc.rate()
-            per = ", ".join(f"{lab} {r:.0%}" for lab in R.LABELS if (r := acc.rate(lab)) is not None)
-            lines.append(f"  {version}: {'-' if rate is None else f'{rate:.0%}'} over {acc.tasks} tasks, "
-                         f"{acc.unchanged_tasks} submitted unchanged; added {sum(acc.added.values())} spans")
+            per = ", ".join(
+                f"{lab} {r:.0%}" for lab in R.LABELS if (r := acc.rate(lab)) is not None
+            )
+            lines.append(
+                f"  {version}: {'-' if rate is None else f'{rate:.0%}'} over {acc.tasks} tasks, "
+                f"{acc.unchanged_tasks} submitted unchanged; added {sum(acc.added.values())} spans"
+            )
             if per:
                 lines.append(f"    {per}")
             if acc.geomaterial:
-                lines.append("    GeoMaterial: " + ", ".join(f"{k} {v}" for k, v in acc.geomaterial.most_common()))
+                lines.append(
+                    "    GeoMaterial: "
+                    + ", ".join(f"{k} {v}" for k, v in acc.geomaterial.most_common())
+                )
     lines.append("checks (labelled tasks listed):")
     for check, s in p["checks"].items():
         lines.append(f"  {check:<32}{s['tasks']:>6}  {s['rate']:.1%}")
     r = p["relabel"]
     if r["tasks"]:
-        lines.append(f"blind re-labels: {r['tasks']}, span F1 against the first label {r['mean_f1']:.2f}")
+        lines.append(
+            f"blind re-labels: {r['tasks']}, span F1 against the first label {r['mean_f1']:.2f}"
+        )
     return "\n".join(lines)
-

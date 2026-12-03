@@ -28,11 +28,11 @@ Use **USGS GeMS** as the reference target. Its `DescriptionOfMapUnits` (DMU) tab
 - `docs/bbox_report_app_plan.md`, `docs/next_steps.md`
 - `rocktalk/schema.sql` (tables `ngmdb_item`, `page`, `link`, `metadata`, `filereference`, `dataset`)
 - `rocktalk/rocktalk/spiders/usgs_spider.py`, `rocktalk/rocktalk/parsers/ngmdb.py`, `rocktalk/rocktalk/pipelines.py` (`NgmdbDbPipeline`)
-- `rocktalk/resolve_links.py` and `rocktalk/rocktalk/resolvers/*`. Existing resolvers: `arcgis_rest`, `sciencebase`, `azgs`, `direct_file` (it already emits `.pdf`), `generic_html`, plus `handle` redirect-following. **There is no DOI following.**
-- `rocktalk/download_worker.py`. It currently skips service-level ArcGIS URLs ("layer enumeration not implemented").
-- `rocktalk/backfill_datasets.py`. It builds `dataset` rows by pivoting the `metadata` table, and requires a title.
-- `rocktalk/ingest_features.py`. v1 handles single-layer vector formats only; rasters are skipped and PDFs aren't touched.
-- `rocktalk/tag_unit_columns.py`. It picks the unit column from tiered candidate names (`COLUMN_TIERS`: map unit, then symbol/code, then unit/label, then names) whose values look like unit codes; `--dry-run` reports what it would tag.
+- `rocktalk/links/resolve_links.py` and `rocktalk/rocktalk/resolvers/*`. Existing resolvers: `arcgis_rest`, `sciencebase`, `azgs`, `direct_file` (it already emits `.pdf`), `generic_html`, plus `handle` redirect-following. **There is no DOI following.**
+- `rocktalk/ingest/download_worker.py`. It currently skips service-level ArcGIS URLs ("layer enumeration not implemented").
+- `rocktalk/ingest/backfill_datasets.py`. It builds `dataset` rows by pivoting the `metadata` table, and requires a title.
+- `rocktalk/ingest/ingest_features.py`. v1 handles single-layer vector formats only; rasters are skipped and PDFs aren't touched.
+- `rocktalk/ingest/tag_unit_columns.py`. It picks the unit column from tiered candidate names (`COLUMN_TIERS`: map unit, then symbol/code, then unit/label, then names) whose values look like unit codes; `--dry-run` reports what it would tag.
 
 ## The current state of the data (re-derive all of this)
 

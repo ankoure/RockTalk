@@ -50,10 +50,15 @@ def fake_http(monkeypatch, routes):
             calls.append((method, url))
             entry = routes.get(url, 403)
             if isinstance(entry, int):
-                body = (FIXTURES / "access_denied_403.xml").read_bytes() if entry == 403 else b""
+                body = (
+                    (FIXTURES / "access_denied_403.xml").read_bytes()
+                    if entry == 403
+                    else b""
+                )
                 return FakeResponse(url, entry, body, "application/xml")
             final, name = entry if isinstance(entry, tuple) else (url, entry)
             return FakeResponse(final, 200, (FIXTURES / name).read_bytes())
+
         return handler
 
     monkeypatch.setattr(dogami.requests, "get", respond("get"))
@@ -102,7 +107,9 @@ def test_case_variants(url, fixed):
 
 def test_harvest_links_skips_site_chrome_and_decodes_entities():
     html = (FIXTURES / "p-GMS-130.aspx").read_bytes()
-    links = harvest_links(html, "https://www.oregon.gov/dogami/pubs/Pages/gms/p-GMS-130.aspx")
+    links = harvest_links(
+        html, "https://www.oregon.gov/dogami/pubs/Pages/gms/p-GMS-130.aspx"
+    )
     # hrefs are written "https&#58;//pubs.oregon.gov/..."
     assert f"{PUBS}/gms/GMS-130/Geodatabase-Only.zip" in links
     assert all(u.startswith(f"{PUBS}/gms/GMS-130/") for u in links)
@@ -119,13 +126,19 @@ def test_harvest_links_skips_site_chrome_and_decodes_entities():
         (
             "GMS-122.htm",
             f"{PUBS}/gms/GMS-122/GMS-122.htm",
-            ["gms/GMS-122/Geodatabase.zip", "gms/GMS-122/Pamphlet/GMS-122_pamphlet.pdf"],
+            [
+                "gms/GMS-122/Geodatabase.zip",
+                "gms/GMS-122/Pamphlet/GMS-122_pamphlet.pdf",
+            ],
         ),
         (
             "p-GMS-120.htm",
             f"{PUBS}/gms/p-GMS-120.htm",
             # .gdb.zip beats the GIS bundle; the low-res pamphlet is dropped.
-            ["gms/GMS-120/DRS2018_NCGMP09_v10.1.gdb.zip", "gms/GMS-120/GMS-120_pamphlet.pdf"],
+            [
+                "gms/GMS-120/DRS2018_NCGMP09_v10.1.gdb.zip",
+                "gms/GMS-120/GMS-120_pamphlet.pdf",
+            ],
         ),
         (
             "p-GMS-130.aspx",
@@ -176,7 +189,9 @@ def test_resolve_direct_zip_recovers_case(monkeypatch):
 def test_resolve_lowercased_page_recovers_case(monkeypatch):
     """NGMDB 111914 links gms/gms-122/gms-122.htm, which S3 answers with 403."""
     fixed = f"{PUBS}/gms/GMS-122/GMS-122.htm"
-    out, _ = resolve(monkeypatch, f"{PUBS}/gms/gms-122/gms-122.htm", {fixed: "GMS-122.htm"})
+    out, _ = resolve(
+        monkeypatch, f"{PUBS}/gms/gms-122/gms-122.htm", {fixed: "GMS-122.htm"}
+    )
     assert out == [
         ("zip", f"{PUBS}/gms/GMS-122/Geodatabase.zip"),
         ("pdf", f"{PUBS}/gms/GMS-122/Pamphlet/GMS-122_pamphlet.pdf"),
@@ -184,12 +199,16 @@ def test_resolve_lowercased_page_recovers_case(monkeypatch):
 
 
 def test_resolve_dead_link(monkeypatch):
-    with pytest.raises(DogamiUnavailable, match=r"^dead_link: .*p-O-80-03\.htm -> HTTP 403"):
+    with pytest.raises(
+        DogamiUnavailable, match=r"^dead_link: .*p-O-80-03\.htm -> HTTP 403"
+    ):
         resolve(monkeypatch, f"{PUBS}/ofr/p-O-80-03.htm", {})
 
 
 def test_resolve_slido_redirect_has_no_files(monkeypatch):
     url = "https://www.oregongeology.org/slido/"
     home = "https://www.oregon.gov/dogami/pages/default.aspx/slido"
-    with pytest.raises(DogamiUnavailable, match=r"^no_files: .*redirected to .*default\.aspx/slido"):
+    with pytest.raises(
+        DogamiUnavailable, match=r"^no_files: .*redirected to .*default\.aspx/slido"
+    ):
         resolve(monkeypatch, url, {url: (home, "slido_redirect.aspx")})

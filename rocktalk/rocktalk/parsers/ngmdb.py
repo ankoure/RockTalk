@@ -37,7 +37,7 @@ def extract_ngmdb_metadata(html_content):
             return None
         text = strong.parent.get_text(" ", strip=True)
         if text.startswith(label):
-            text = text[len(label):]
+            text = text[len(label) :]
         return text.strip() or None
 
     # Title
@@ -55,7 +55,11 @@ def extract_ngmdb_metadata(html_content):
     pub_strong = find_label("Publishing Organization:")
     if pub_strong:
         pub_link = pub_strong.parent.find("a")
-        publisher = pub_link.get_text(strip=True) if pub_link else field("Publishing Organization:")
+        publisher = (
+            pub_link.get_text(strip=True)
+            if pub_link
+            else field("Publishing Organization:")
+        )
         if publisher:
             record["publisher"] = publisher
 
@@ -91,7 +95,9 @@ def extract_ngmdb_metadata(html_content):
             if link.name == "button":
                 gems = _gems_download_url(link)
                 if gems:
-                    record["external_links"].append({"label": link.get_text(strip=True), "url": gems})
+                    record["external_links"].append(
+                        {"label": link.get_text(strip=True), "url": gems}
+                    )
                 continue
             href = link.get("href")
             if not href:
@@ -104,14 +110,14 @@ def extract_ngmdb_metadata(html_content):
             if href.startswith("/"):
                 href = "https://ngmdb.usgs.gov" + href
 
-            if href in ['https://ngmdb.usgs.gov/Info/standards/GeMS/#bk', 'https://ngmdb.usgs.gov/Geolex/search']:
+            if href in [
+                "https://ngmdb.usgs.gov/Info/standards/GeMS/#bk",
+                "https://ngmdb.usgs.gov/Geolex/search",
+            ]:
                 continue
 
             # Rather than classifying explicit types.
             # Save url, label to sort later
-            record["external_links"].append({
-                "label": label,
-                "url": href
-            })
+            record["external_links"].append({"label": label, "url": href})
 
     return record

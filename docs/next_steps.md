@@ -14,18 +14,18 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 
 ## 2. Repopulate upstream tables
 
-- [ ] `uv run python rocktalk/seed_ngmdb_items.py` to fill `ngmdb_item` (the spider's seed list; ~2,386 rows)
+- [ ] `uv run python rocktalk/links/seed_ngmdb_items.py` to fill `ngmdb_item` (the spider's seed list; ~2,386 rows)
 - [ ] `cd rocktalk && uv run python run_spiders.py` to refill `page`, `link`, `metadata`
-- [ ] `uv run python rocktalk/match_mdeq_catalog.py` to link the 4 MDEQ records that only point at the shared Open-File Reports listing (OF-320–323) to their own publication posts (#37). Run before `resolve_links.py`.
-- [ ] `uv run python rocktalk/match_fgs_catalog.py` to link the 69 Florida Geological Survey records (67 share a floridadep.gov login wall) to their files on `publicfiles.dep.state.fl.us` by series number, plus the MS146 ArcGIS layer (#25). Run before `resolve_links.py`.
-- [ ] `uv run python rocktalk/match_usgs_pubs.py` to link the 15 USGS records that have no NGMDB link to their Pubs Warehouse record, by series number with a title check (#14). Run it before `resolve_links.py`. The USGS runbook, including `resolve_links.py --rerun-resolver usgs_pubs` and the `--publisher` worker runs, is in `docs/sources/usgs_pubs.md`.
-- [ ] `uv run python rocktalk/resolve_links.py` to turn outbound links into `filereference` rows (`status='pending'`). The spider no longer writes `filereference` itself, so this is required.
-- [ ] `uv run python rocktalk/download_worker.py` to pull archives into S3 (`filereference.status='downloaded'`)
+- [ ] `uv run python rocktalk/links/match_mdeq_catalog.py` to link the 4 MDEQ records that only point at the shared Open-File Reports listing (OF-320–323) to their own publication posts (#37). Run before `resolve_links.py`.
+- [ ] `uv run python rocktalk/links/match_fgs_catalog.py` to link the 69 Florida Geological Survey records (67 share a floridadep.gov login wall) to their files on `publicfiles.dep.state.fl.us` by series number, plus the MS146 ArcGIS layer (#25). Run before `resolve_links.py`.
+- [ ] `uv run python rocktalk/links/match_usgs_pubs.py` to link the 15 USGS records that have no NGMDB link to their Pubs Warehouse record, by series number with a title check (#14). Run it before `resolve_links.py`. The USGS runbook, including `resolve_links.py --rerun-resolver usgs_pubs` and the `--publisher` worker runs, is in `docs/sources/usgs_pubs.md`.
+- [ ] `uv run python rocktalk/links/resolve_links.py` to turn outbound links into `filereference` rows (`status='pending'`). The spider no longer writes `filereference` itself, so this is required.
+- [ ] `uv run python rocktalk/ingest/download_worker.py` to pull archives into S3 (`filereference.status='downloaded'`)
   - `--ngmdb-id ID …` limits a run to the files of those records (one source issue at a time); `ingest_features.py` takes the same option
 
 ## 3. Catalog backfill (step 2)
 
-- [ ] `uv run python rocktalk/backfill_datasets.py`
+- [ ] `uv run python rocktalk/ingest/backfill_datasets.py`
 - [ ] Sanity check: `SELECT count(*), classification FROM dataset GROUP BY classification;` — expect ~2,305 rows based on prior scrape
 
 ## 4. Feature ingestion (steps 3–5) — smoke test first
@@ -38,16 +38,16 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 
 `resolve_links.py` records why a page gave no files in `page.resolve_status` / `resolve_error` (dead link, WAF block, login wall, store, robots.txt, deleted ArcGIS item, ...) and skips those pages on later runs (`--recheck` to retry). Shared pages (linked by ≥3 records, or hand-listed in `resolve_links.GENERIC_URL_PATTERNS`) are fetched only to diagnose them and never get `generic_html` files; catalog resolvers record per-record matches in `catalog_match`.
 
-- [ ] After downloads: `uv run python rocktalk/triage_status.py load-manual` (hand-researched statuses in `rocktalk/triage_manual.csv`: WVGES price-list records, MA ScholarWorks relocation), then `triage_status.py rollup`, then `triage_status.py report`
+- [ ] After downloads: `uv run python rocktalk/links/triage_status.py load-manual` (hand-researched statuses in `rocktalk/links/triage_manual.csv`: WVGES price-list records, MA ScholarWorks relocation), then `triage_status.py rollup`, then `triage_status.py report`
 - [ ] Acceptance: `SELECT count(*) FROM record_triage WHERE triage_state = 'untriaged';` is 0, and the report's "generic_html files from shared pages" is 0 (`triage_status.py purge-shared-generic --yes` removes any from earlier runs)
-- [ ] Debug one URL without the DB: `uv run python rocktalk/triage_status.py probe <url>`
-- [ ] Dry-run on a local archive first (no DB/S3): `uv run python rocktalk/ingest_features.py --local path/to/archive.zip` prints the detected schema family, chosen polygon layer, DMU row count and bbox
+- [ ] Debug one URL without the DB: `uv run python rocktalk/links/triage_status.py probe <url>`
+- [ ] Dry-run on a local archive first (no DB/S3): `uv run python rocktalk/ingest/ingest_features.py --local path/to/archive.zip` prints the detected schema family, chosen polygon layer, DMU row count and bbox
 
 - [ ] Pick **one** known shapefile-backed dataset, run ingester, manually verify:
   - parquet written to `s3://$BUCKET/features/dataset_id=<id>/part.parquet`
   - `dataset.bbox_*` matches `ogrinfo -so` extent
   - `dataset.feature_count` matches `ogrinfo` count
-- [ ] Then run full pass: `uv run python rocktalk/ingest_features.py`
+- [ ] Then run full pass: `uv run python rocktalk/ingest/ingest_features.py`
 - [ ] Investigate the `failed` pile — patterns likely fall into: missing CRS, corrupt zips, exotic formats, oversized files, and timeouts (`last_error` starting `timeout:`: reading the files took longer than `--timeout`, 10 min by default). Decide per-bucket whether to fix code or leave skipped.
 - [ ] Re-ingest datasets that got a reference or point/line layer before #87 (County Atlas PLS grids, QDI/CWI points, cross sections, lakes, annotation; Indiana PLSS grids; e00 `ARC`/`LAB`): reset them to `status='pending', attempts=0`. A successful re-ingest replaces the dataset's ingester-sourced `map_unit` rows, `feature_unit_codes` and a `unit_column` the new layer lacks; a dataset that now has no polygon layer goes to `skipped`, and one that ends `skipped` or finally `failed` loses its features key, bbox, counts and ingester-sourced unit rows (a reviewed `unit_column` is kept). The list (236 datasets, PR #142) comes from re-running `select()` over every ingested and failed dataset against its S3 archives. Run it with `ingest_features.py --reingest --dataset-id <ids> --shard K/N` rather than setting rows to `pending`: `--reingest` claims each id from its current status, so other sessions' unscoped workers never see it, and drops a `unit_column` chosen for the old layer
 - [ ] Re-ingest the 12 datasets whose maps ship as one package per plate (#133): NMBGMR GM-36 and GM-44, AZGS Santan, Sacaton, Agua Caliente/Baragan/Turtleback and Lower Agua Fria, MBMG Upper Clark Fork Valley, DOGAMI Dufur and Mill Creek, USGS OF 97-97, OF 97-98 and MF-2373. The ids are in the #133 PR. Run `ingest_features.py --reingest --dataset-id <ids>`, then `harmonize_units.py run --dataset-id <ids>` (a re-ingest replaces the `map_unit` rows and their harmonised values), then rebuild the tiles
@@ -72,7 +72,7 @@ All 69 FGS records have downloaded files via `match_fgs_catalog.py`. Only Map Se
    WHERE source_url = 'https://ngmdb.usgs.gov/Prodesc/proddesc_54101.htm';
   ```
 - [ ] `download_worker.py`, then `ingest_features.py`. Expect schema family `fgs`, 37 features and 37 `attribute` units. Those units carry the code, name, age and the LITHOLOGY rock list (as `geomaterial`), and no description.
-- [ ] `uv run python rocktalk/extract_fgs_ofr80.py` (use `--dry-run` first). It writes 37 `pdf_text` rows from Open-File Report 80, the map's companion text. Then run `harmonize_units.py run`.
+- [ ] `uv run python rocktalk/descriptions/extract_fgs_ofr80.py` (use `--dry-run` first). It writes 37 `pdf_text` rows from Open-File Report 80, the map's companion text. Then run `harmonize_units.py run`.
 - [ ] Coverage counts these descriptions only where `map_unit_best` puts described rows first (migration 018, #41). Otherwise the undescribed `attribute` rows rank first. The live DB already has that ordering: on 2026-11-19, 37/37 codes were matched and described.
 
 ### Known risks in the ingester that will surface here
@@ -83,23 +83,23 @@ All 69 FGS records have downloaded files via `match_fgs_catalog.py`. Only Map Se
 
 ## 5. Unit-column tagging (step 6)
 
-- [ ] `uv run python rocktalk/tag_unit_columns.py --dry-run --csv outcomes.csv` (auto / ambiguous / rejected / none counts, per publisher; writes nothing)
-- [ ] `uv run python rocktalk/tag_unit_columns.py` (auto pass)
-- [ ] `uv run python rocktalk/tag_unit_columns.py --review` for ambiguous and rejected rows
+- [ ] `uv run python rocktalk/ingest/tag_unit_columns.py --dry-run --csv outcomes.csv` (auto / ambiguous / rejected / none counts, per publisher; writes nothing)
+- [ ] `uv run python rocktalk/ingest/tag_unit_columns.py` (auto pass)
+- [ ] `uv run python rocktalk/ingest/tag_unit_columns.py --review` for ambiguous and rejected rows
 - [ ] Re-run the tagger after `extract_pdf_dmu.py` (#6) and other description extractors. When a dataset has `map_unit` rows, the tagger picks the column whose codes they document, whatever its name (#114). So new PDF rows can settle datasets that were ambiguous or had no candidate column
 - [ ] Spot-check: pick 5 datasets, confirm `unit_column` value is actually the map unit label
-- [ ] Kansas GS (#32): once the DASC historical county geology datasets are ingested and tagged (`Areal_Geol`/`Areal_Geog`), run `uv run python rocktalk/kgs_legend.py --all`. It reads the KGS sheet legends into `map_unit`. Run order and results: `docs/sources/kansas_gs.md`
-- [ ] Vermont GS (#30): after the Vermont datasets are ingested, run `uv run python rocktalk/vgs_legend.py --all` (needs the `tesseract` binary). It reads the map-sheet legends (scans and kerning-split sheets) into `map_unit` for codes nothing else describes. Its rows are tagged `source_locator.extractor = 'vgs_legend'`; `extract_pdf_dmu.py` leaves tagged rows alone. Results: `docs/sources/vermont.md`
+- [ ] Kansas GS (#32): once the DASC historical county geology datasets are ingested and tagged (`Areal_Geol`/`Areal_Geog`), run `uv run python rocktalk/descriptions/kgs_legend.py --all`. It reads the KGS sheet legends into `map_unit`. Run order and results: `docs/sources/kansas_gs.md`
+- [ ] Vermont GS (#30): after the Vermont datasets are ingested, run `uv run python rocktalk/descriptions/vgs_legend.py --all` (needs the `tesseract` binary). It reads the map-sheet legends (scans and kerning-split sheets) into `map_unit` for codes nothing else describes. Its rows are tagged `source_locator.extractor = 'vgs_legend'`; `extract_pdf_dmu.py` leaves tagged rows alone. Results: `docs/sources/vermont.md`
 
 ### Unit join coverage (#7)
 
 - [ ] Apply `rocktalk/migrations/012_unit_join_coverage.sql`
-- [ ] `uv run python rocktalk/unit_coverage.py --refresh` once: backfills `feature_unit_codes` for datasets ingested before 012 and renormalises existing `map_unit` codes (they were trim-only)
-- [ ] After #40 (a leading GeoAge period glyph is now mapped: `*a` → `IPa`, `_cu` → `Ccu`; overlay labels `Q on Ce` / `water CZl` list their parts): `uv run python rocktalk/unit_coverage.py --refresh` renormalises stored codes. 33 datasets have codes that start with a glyph. On the 2026-11-19 data, one dataset gains a match, none loses one, and no two codes collapse into one
+- [ ] `uv run python rocktalk/units/unit_coverage.py --refresh` once: backfills `feature_unit_codes` for datasets ingested before 012 and renormalises existing `map_unit` codes (they were trim-only)
+- [ ] After #40 (a leading GeoAge period glyph is now mapped: `*a` → `IPa`, `_cu` → `Ccu`; overlay labels `Q on Ce` / `water CZl` list their parts): `uv run python rocktalk/units/unit_coverage.py --refresh` renormalises stored codes. 33 datasets have codes that start with a glyph. On the 2026-11-19 data, one dataset gains a match, none loses one, and no two codes collapse into one
 - [ ] To re-ingest only some datasets, set them to `status='pending', attempts=0` and run `ingest_features.py --dataset-id <uuid> ...`. Other pending rows are left for a later run. `docs/sources/maryland_gs.md` lists the 22 Maryland GS datasets to re-ingest after #40
 - [ ] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/020_dataset_split.sql` before running the #157 ingester (dataset status `split`, unique `(source_page_id, source_layer)` for map rows; fresh DBs get it from `schema.sql`). Then re-ingest DDS 24 and finish its maps: see `docs/sources/alaska_dggs.md`
 - [ ] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/021_feature_unit_match_described.sql` (`feature_unit_match` takes a described match over an undescribed one, then method order; fresh DBs get it from `schema.sql`). Only composite labels change: a composite whose own row only names it (UGS `Qlgb/Qafo` from the GIS unit table, SDGS `Xqss - Inferred`) now matches a described part. The issue #16 estimate: 206 Utah codes, Utah from 104 to about 112 of 132 datasets at ≥90%. The API labels polygons by the same rule from the same deploy (`GET /features/at` shows the part's row, `Qlgb`, for such a polygon). Until 021 is applied, coverage lags the API on these codes. Take `unit_coverage.py --format csv` before and after to see which datasets move
-- [ ] `uv run python rocktalk/unit_coverage.py --unmatched` (or `GET /coverage`, served with `ENABLE_COVERAGE_ENDPOINT=1`): per-dataset match and description rates. Every source issue reports this as its acceptance metric
+- [ ] `uv run python rocktalk/units/unit_coverage.py --unmatched` (or `GET /coverage`, served with `ENABLE_COVERAGE_ENDPOINT=1`): per-dataset match and description rates. Every source issue reports this as its acceptance metric
 
 ### PDF descriptions for NPS GRI datasets (#41)
 
@@ -111,11 +111,11 @@ GRI gdbs name every unit in `<park>unit` (ingested as `lookup_table` rows) but d
   for id in $(psql "$CONNECTION_STRING" -Atc "SELECT DISTINCT df.dataset_id FROM dataset_file df
       JOIN filereference fr ON fr.id = df.filereference_id JOIN dataset d ON d.id = df.dataset_id
       WHERE fr.resolver = 'nps_datastore' AND d.status = 'ingested'"); do
-    uv run python rocktalk/extract_pdf_dmu.py --dataset-id "$id"
-    uv run python rocktalk/harmonize_units.py run --dataset-id "$id"
+    uv run python rocktalk/descriptions/extract_pdf_dmu.py --dataset-id "$id"
+    uv run python rocktalk/units/harmonize_units.py run --dataset-id "$id"
   done
   ```
-- [ ] `uv run python rocktalk/unit_coverage.py --unmatched`. A dry run on 2026-11-19 gave these description rates: FOBO 47/47, LISP 18/19, BLCA-CURE 175/182, COLM 32/33, GSAM 56/58, MCMO 25/27, FLFO 10/11, DINO 76/95. The misses are water, unmapped area and fault zone; units whose only text is "No (additional) description provided"; and BLCA-CURE's `Tfpg`, whose text GRI files under `Tfg`. DINO is under 90% because the 18 units from the Mellen Hill Quadrangle source map have only that placeholder, and the document reproduces that map's legend as images
+- [ ] `uv run python rocktalk/units/unit_coverage.py --unmatched`. A dry run on 2026-11-19 gave these description rates: FOBO 47/47, LISP 18/19, BLCA-CURE 175/182, COLM 32/33, GSAM 56/58, MCMO 25/27, FLFO 10/11, DINO 76/95. The misses are water, unmapped area and fault zone; units whose only text is "No (additional) description provided"; and BLCA-CURE's `Tfpg`, whose text GRI files under `Tfg`. DINO is under 90% because the 18 units from the Mellen Hill Quadrangle source map have only that placeholder, and the document reproduces that map's legend as images
 ### Montana BMG (#26)
 
 58 of the 60 MBMG records are downloaded. The vector datasets come in three shapes, and in none of them does the GIS carry the unit text: `MapUnitDesc` is empty in every `*_legacy.gdb`, and the ArcInfo `contacts` coverages have only `MBMG_CODE`. The descriptions are in the report PDF.
@@ -146,11 +146,11 @@ A dry run (local copies, read-only, `--no-ocr`, `map_unit_best` ordered as in mi
   ```sh
   for id in $(psql "$CONNECTION_STRING" -Atc "SELECT id FROM dataset
       WHERE publisher = 'Montana Bureau of Mines and Geology' AND status = 'ingested'"); do
-    uv run python rocktalk/extract_pdf_dmu.py --dataset-id "$id" --no-ocr
-    uv run python rocktalk/harmonize_units.py run --dataset-id "$id"
+    uv run python rocktalk/descriptions/extract_pdf_dmu.py --dataset-id "$id" --no-ocr
+    uv run python rocktalk/units/harmonize_units.py run --dataset-id "$id"
   done
   ```
-- [x] `uv run python rocktalk/unit_coverage.py --unmatched`, then report on #26. Done 2026-11-19: 1,566 of 1,861 codes described (84.1%), 33 of 53 datasets at ≥90%
+- [x] `uv run python rocktalk/units/unit_coverage.py --unmatched`, then report on #26. Done 2026-11-19: 1,566 of 1,861 codes described (84.1%), 33 of 53 datasets at ≥90%
 
 **Report label variants (2026-11-21).** MBMG reports print many codes differently from the GIS:
 - the Cambrian symbol as `Є` (Cyrillic) or `€`, or as a plain-font caret;
@@ -173,36 +173,36 @@ A dry run (local copies, read-only, `--no-ocr`, `map_unit_best` ordered as in mi
   for id in $(psql "$CONNECTION_STRING" -Atc "SELECT id FROM dataset
       WHERE publisher = 'Montana Bureau of Mines and Geology' AND status = 'ingested'
         AND schema_family IS DISTINCT FROM 'gems'"); do
-    uv run python rocktalk/extract_pdf_dmu.py --dataset-id "$id" --no-ocr
-    uv run python rocktalk/harmonize_units.py run --dataset-id "$id"
+    uv run python rocktalk/descriptions/extract_pdf_dmu.py --dataset-id "$id" --no-ocr
+    uv run python rocktalk/units/harmonize_units.py run --dataset-id "$id"
   done
   ```
-- [ ] `uv run python rocktalk/unit_coverage.py --unmatched`, then report on #26. If the offline gain carries over, expect about 1,644 of 1,861 codes (88.3%) and 39 of 53 datasets at ≥90%
+- [ ] `uv run python rocktalk/units/unit_coverage.py --unmatched`, then report on #26. If the offline gain carries over, expect about 1,644 of 1,861 codes (88.3%) and 39 of 53 datasets at ≥90%
 
 ### Descriptions from PDFs and scans (#6)
 
-`rocktalk/extract_pdf_dmu.py` reads the map-sheet legend or pamphlet DMU of datasets whose descriptions exist only in a PDF or a scan (archetypes B and C) and writes `map_unit` rows with `description_source` `pdf_text`, `pdf_ocr` or `llm_extracted`, and `source_locator` = `{filereference_id, page, bbox, match_method, verified}`. Codes are checked against the dataset's feature codes (B) or kept unverified (C). Rows below 0.7 confidence are written and also appended to `review/pdf_dmu_queue.csv`.
+`rocktalk/descriptions/extract_pdf_dmu.py` reads the map-sheet legend or pamphlet DMU of datasets whose descriptions exist only in a PDF or a scan (archetypes B and C) and writes `map_unit` rows with `description_source` `pdf_text`, `pdf_ocr` or `llm_extracted`, and `source_locator` = `{filereference_id, page, bbox, match_method, verified}`. Codes are checked against the dataset's feature codes (B) or kept unverified (C). Rows below 0.7 confidence are written and also appended to `review/pdf_dmu_queue.csv`.
 
 - [ ] OCR needs the `tesseract` binary (`apt install tesseract-ocr`) and the `ocr` dependency group, so run the commands below with `uv run --group ocr`. Without `ocrmypdf` the run stops at once; `--no-ocr` runs anyway and logs datasets whose only documents are scans as `needs_ocr`, which the next run retries.
-- [ ] Dry run on a few datasets first: `uv run --group ocr python rocktalk/extract_pdf_dmu.py --all --limit 20 --dry-run`. It prints per-dataset coverage and writes nothing.
-- [ ] Full run, rules only: `uv run --group ocr python rocktalk/extract_pdf_dmu.py --all`. Candidates are datasets with a downloaded PDF/image sibling and no description from GeMS, lookup tables, attributes or metadata (`--include-described` adds those). Each dataset is logged to `review/pdf_dmu_runs.jsonl`, and a rerun skips logged datasets (`--redo` to redo them), so a stopped run resumes. Errors and `needs_ocr` datasets are retried, and an `--llm` run also retries datasets that an earlier rules-only run (or one out of LLM budget) left under the LLM thresholds. Per dataset it tries up to `--max-docs 5` siblings (pamphlet/text/plate names first, skipping files over `--max-mb 200`) and keeps the one that matches the most codes.
+- [ ] Dry run on a few datasets first: `uv run --group ocr python rocktalk/descriptions/extract_pdf_dmu.py --all --limit 20 --dry-run`. It prints per-dataset coverage and writes nothing.
+- [ ] Full run, rules only: `uv run --group ocr python rocktalk/descriptions/extract_pdf_dmu.py --all`. Candidates are datasets with a downloaded PDF/image sibling and no description from GeMS, lookup tables, attributes or metadata (`--include-described` adds those). Each dataset is logged to `review/pdf_dmu_runs.jsonl`, and a rerun skips logged datasets (`--redo` to redo them), so a stopped run resumes. Errors and `needs_ocr` datasets are retried, and an `--llm` run also retries datasets that an earlier rules-only run (or one out of LLM budget) left under the LLM thresholds. Per dataset it tries up to `--max-docs 5` siblings (pamphlet/text/plate names first, skipping files over `--max-mb 200`) and keeps the one that matches the most codes.
 - [ ] Optional LLM pass for layouts the rules miss: add `--llm auto --llm-backend claude-code` (or `api`). `auto` asks only when the rules leave the best document under 90% code coverage (B) or under 3 units (C), with one request per dataset, on its best document. The model gets the lines with their boxes and returns line ids, so descriptions are verbatim PDF text. Codes outside the feature set are rejected, and codes it inferred because the legend box was unreadable land in the review queue. `--llm-max-usd` (default 5) caps the run's spend; the run output reports `llm_usd`.
-- [ ] Single files: `uv run --group ocr python rocktalk/extract_pdf_dmu.py sheet.pdf --gis Jolly.gdb --layer Jolly_Geology --code-col Formation_Symbol --name-col Formation_Name --out units.json`.
+- [ ] Single files: `uv run --group ocr python rocktalk/descriptions/extract_pdf_dmu.py sheet.pdf --gis Jolly.gdb --layer Jolly_Geology --code-col Formation_Symbol --name-col Formation_Name --out units.json`.
 - Acceptance checks against the issue's test PDFs: `DMU_TEST_PDF_DIR=<dir> uv run pytest tests/test_extract_pdf_dmu.py` (layout in the test file).
 - [ ] After the run: `harmonize_units.py run` picks up the new rows, and `unit_coverage.py` shows the description rate going up.
 - [ ] Oklahoma GS OGQ sheets (#24, `docs/sources/oklahoma_gs.md`): re-run the extractor on the 68 non-GeMS OGS datasets. It reads members described inside a formation's entry, composite boxes, the `IPMsg`/`TRtr` spellings and Cambrian `_` bars, and it stops a box's text at subsurface-only entries and the References. A dry run first:
   ```sh
   ids=$(psql "$CONNECTION_STRING" -Atc "SELECT '--dataset-id=' || id FROM dataset WHERE publisher = 'Oklahoma Geological Survey' AND status = 'ingested' AND schema_family IS NULL")
-  uv run --group ocr python rocktalk/extract_pdf_dmu.py $ids --dry-run
-  uv run --group ocr python rocktalk/extract_pdf_dmu.py $ids
-  uv run python rocktalk/unit_coverage.py --refresh $(echo "$ids" | sed 's/--dataset-id=/--dataset /g')
+  uv run --group ocr python rocktalk/descriptions/extract_pdf_dmu.py $ids --dry-run
+  uv run --group ocr python rocktalk/descriptions/extract_pdf_dmu.py $ids
+  uv run python rocktalk/units/unit_coverage.py --refresh $(echo "$ids" | sed 's/--dataset-id=/--dataset /g')
   ```
-  `--refresh` merges OGQ-88's `Xbr\r\nXbr` code into `Xbr`. Then `for i in $ids; do uv run python rocktalk/harmonize_units.py run --redo "$i"; done` (one `--dataset-id` per run; `--redo` because re-extracted rows keep their old harmonised values, and some descriptions changed unit: OGQ-44/59/60 `Pbv`, OGQ-58 `Qcs`, OGQ-77A `Pv`), and rebuild the tiles. Expect about 885 of 919 codes described across the 78 datasets (862 of 920 before). 30 of the misses are `Water`, which no OGQ legend describes.
+  `--refresh` merges OGQ-88's `Xbr\r\nXbr` code into `Xbr`. Then `for i in $ids; do uv run python rocktalk/units/harmonize_units.py run --redo "$i"; done` (one `--dataset-id` per run; `--redo` because re-extracted rows keep their old harmonised values, and some descriptions changed unit: OGQ-44/59/60 `Pbv`, OGQ-58 `Qcs`, OGQ-77A `Pv`), and rebuild the tiles. Expect about 885 of 919 codes described across the 78 datasets (862 of 920 before). 30 of the misses are `Water`, which no OGQ legend describes.
 - [ ] Before re-running other publishers, compare this branch with `main` on the non-OGS PDFs the live `--all` run extracted, as was done for #24's first change (89bb834). The box-legend changes (composite boxes, the cut at boxless caps heads, label pieces read left to right, the column's right edge from its full lines) apply to every box legend.
 
 ### Lithology and age harmonisation (issue #12)
 
-`rocktalk/harmonize_units.py` gives every `map_unit` row a GeMS GeoMaterial term (`geomaterial_std`) and an age interval in Ma (`age_max_ma` / `age_min_ma` plus the interval names). Each value records its method (`source|rule|llm|manual`), a 0–1 score, and the evidence that decided it. The source columns (`geomaterial`, `age_text`) are left as ingested.
+`rocktalk/units/harmonize_units.py` gives every `map_unit` row a GeMS GeoMaterial term (`geomaterial_std`) and an age interval in Ma (`age_max_ma` / `age_min_ma` plus the interval names). Each value records its method (`source|rule|llm|manual`), a 0–1 score, and the evidence that decided it. The source columns (`geomaterial`, `age_text`) are left as ingested.
 
 - Vocabularies live in `rocktalk/harmonize/vocab/`:
   - `geomaterial_dict.csv`: the GeMS tools' `GeoMaterialDict`, 101 terms.
@@ -210,8 +210,8 @@ A dry run (local copies, read-only, `--no-ocr`, `map_unit_best` ordered as in mi
   - `geologic_time.csv`: the ICS 2023/09 chart down to stages (Ordovician to Neogene), plus Tertiary, USGS Precambrian W/X/Y/Z, Wisconsinan/Illinoian, North American regional stages (Desmoinesian, Wolfcampian, Chesterian, ...; bounds are approximate ICS correlations) and Historical.
 - Age sources, best first: the age field (misspelt interval names are matched there), the unit name, a description parenthetical that holds only an age ("Morrison Formation (Upper Jurassic)"), "Historical" for `"Made" or human-engineered land`, and the unit-code prefix. Code prefixes that agree with the age field on 95%+ of units (Q, T, K, J, TR, Z, IP, pC and any two-symbol run such as QT; 98.5% together) score 0.5 and clear review; single letters other conventions reuse (M, P, O, C, D, S, W, X, Y) score 0.3 and stay in it. Water and unmapped areas never go to review for a missing age.
 - [ ] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/014_harmonize_map_unit.sql` (fresh DBs get it from `schema.sql`)
-- [ ] `uv run python rocktalk/harmonize_units.py run` runs the rules only, on rows not yet harmonised. Use `--redo` to recompute everything except `manual` values, or `--dry-run` to write nothing.
-- [ ] `uv run python rocktalk/harmonize_units.py report`. Acceptance: `gems_passthrough.rate` ≥ 0.95. `gems_values_not_in_vocab` and `top_unparsed_age_text` show what to add to the crosswalk and the time vocab (`top_unparsed_age_text` counts age fields whose age came from a fallback too).
+- [ ] `uv run python rocktalk/units/harmonize_units.py run` runs the rules only, on rows not yet harmonised. Use `--redo` to recompute everything except `manual` values, or `--dry-run` to write nothing.
+- [ ] `uv run python rocktalk/units/harmonize_units.py report`. Acceptance: `gems_passthrough.rate` ≥ 0.95. `gems_values_not_in_vocab` and `top_unparsed_age_text` show what to add to the crosswalk and the time vocab (`top_unparsed_age_text` counts age fields whose age came from a fallback too).
 - [ ] After changing the rules or vocabularies: `run --redo` (rules only; keeps `llm` and `manual` values) to recompute and refresh the review queue.
 - [ ] Optional: `run --redo --llm` classifies units the rules leave below 0.7 with Claude (`claude-opus-5-5`, effort `low`), one call per low-confidence unit; try `--dataset-id` or `--limit` first. Two backends:
   - `--llm-backend api` (default): the Messages API, billed per token. Needs `ANTHROPIC_API_KEY` or `ant auth login`.
@@ -230,17 +230,17 @@ A dry run (local copies, read-only, `--no-ocr`, `map_unit_best` ordered as in mi
 
 ### Unit groups across neighboring sheets (issue #220)
 
-`rocktalk/group_units.py` groups one publisher's occurrences of the same unit across neighboring sheets: same code, nearby bbox, and identical or near-identical text or agreeing names, never the code alone. `docs/unit_groups.md` has the rules, the labeled sample and the results.
+`rocktalk/units/group_units.py` groups one publisher's occurrences of the same unit across neighboring sheets: same code, nearby bbox, and identical or near-identical text or agreeing names, never the code alone. `docs/unit_groups.md` has the rules, the labeled sample and the results.
 
 - [ ] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/026_unit_group.sql` (`unit_group`, `unit_group_member`, `unit_pair_verdict`; fresh DBs get them from `schema.sql`)
-- [ ] `uv run python rocktalk/group_units.py run --all` (about a minute), then `group_units.py report`
+- [ ] `uv run python rocktalk/units/group_units.py run --all` (about a minute), then `group_units.py report`
 - [ ] After any re-ingest, new PDF/OCR rows or a harmonize pass: `group_units.py run --publisher P` (or `--dataset-id`), then #221's `canonical_units.py run --publisher P`. This is the last step of every per-source "Applying to the live DB" list.
 - [ ] Review: `run --dry-run --pairs-csv review/unit_pairs.csv` lists every candidate pair with its link and outcome. Write verdicts (`same_text`, `same_unit`, `different_unit`, `clear`) into a CSV keyed on both occurrences, load them with `group_units.py apply-review`, and rerun the publisher.
-- [ ] Evaluation: `group_units.py evaluate` scores `rocktalk/unit_group_labels.csv`; `group_units.py sample` draws a fresh stratified sample into `review/`.
+- [ ] Evaluation: `group_units.py evaluate` scores `rocktalk/units/unit_group_labels.csv`; `group_units.py sample` draws a fresh stratified sample into `review/`.
 
 ### Canonical descriptions per unit group (#221)
 
-A unit group (#220) joins one map unit's occurrences across neighboring sheets. Members whose texts are the same or nearly the same share a text variant. `rocktalk/canonical_units.py` picks one copy per variant to stand for it, using the rules in `rocktalk/canonical.py`:
+A unit group (#220) joins one map unit's occurrences across neighboring sheets. Members whose texts are the same or nearly the same share a text variant. `rocktalk/units/canonical_units.py` picks one copy per variant to stand for it, using the rules in `rocktalk/units/canonical.py`:
 
 1. a reviewer's choice;
 2. source tier: structured tables (GeMS DMU, lookup table, attribute, FGDC), then PDF text, then OCR;
@@ -251,7 +251,7 @@ A unit group (#220) joins one map unit's occurrences across neighboring sheets. 
 Copies still tied are the same text, and the lowest dataset id wins. Each pick records its reason. A `same_unit` group keeps each variant's own text, and one variant's canonical row labels the group (`unit_group.canonical_map_unit_id`). `map_unit` is never changed. `map_unit_canonical` gives each grouped occurrence its own row, its variant's canonical row, and one set of harmonised values: the canonical row's, unless the member's own value is `source` or `manual`.
 
 - [ ] Existing DBs, after 026: `psql "$CONNECTION_STRING" -f rocktalk/migrations/027_unit_canonical.sql` (fresh DBs get it from `schema.sql`).
-- [ ] `uv run python rocktalk/canonical_units.py run --all` straight after `group_units.py run`, then `report`. Acceptance: `coverage.multi_copy_without_pick` is 0, so every variant with two or more copies has a pick and a reason.
+- [ ] `uv run python rocktalk/units/canonical_units.py run --all` straight after `group_units.py run`, then `report`. Acceptance: `coverage.multi_copy_without_pick` is 0, so every variant with two or more copies has a pick and a reason.
 - [ ] Keep it current: a re-ingest nulls the picks' `map_unit` ids, and a `group_units.py run --publisher P` rebuild drops that publisher's picks. Until the next run, the view falls back to each occurrence's own row. Rerun `canonical_units.py run --publisher P` after `group_units.py`, scoped the same way. `report` counts stale picks (`picks_stale`).
 - [ ] Conflict report: `report --conflicts-csv review/canonical_conflicts.csv`. It lists groups whose members' lithology (`geomaterial_std`, and two hierarchy levels as `lithology_coarse`) or age intervals disagree, by publisher. `*_in_variant` counts disagreements inside one text variant. Those are copies of one text that `harmonize_units.py` labelled differently, and the `resolved_*` columns show how many remain after the shared values. The only remaining ones should be members' own `source` or `manual` values.
 - [ ] Review: `review --out review/canonical_review.csv` lists the copies of every variant whose copies differ, canonical first. To choose another copy, put `x` in `manual_canonical`, or `-` to clear a choice. Then run `apply-review review/canonical_review.csv`, which stores the choice per occurrence (`unit_canonical_choice`) and re-picks those groups.
@@ -263,7 +263,7 @@ Copies still tied are the same text, and the lowest dataset id wins. Each pick r
 - [ ] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/016_api_key.sql` (`api_key`; fresh DBs get it from `schema.sql`)
 - [ ] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/022_app_user.sql` before deploying #188 (`app_user`, `api_key.user_id`, and INSERT on `app_user` for `rocktalk_api`; fresh DBs get it from `schema.sql`). Then apply Terraform for the Cognito user pool and deploy: `docs/deploy.md`, "Login"
 - [ ] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/019_map_unit_doc_text.sql` (`doc_text` description source for Word units documents, #29; fresh DBs get it from `schema.sql`). Then run `csd_units.py --all` as in `docs/sources/nebraska_csd.md`.
-- [ ] `uv run python rocktalk/api_keys.py create "laptop"` for an API key (printed once). Every data endpoint wants it in the `X-API-Key` header, or a login token from `rocktalk/login.py` as `Authorization: Bearer`
+- [ ] `uv run python rocktalk/ops/api_keys.py create "laptop"` for an API key (printed once). Every data endpoint wants it in the `X-API-Key` header, or a login token from `rocktalk/ops/login.py` as `Authorization: Bearer`
 - [ ] `uv run uvicorn rocktalk.api.main:app --reload` (from the repo root)
 - [ ] `curl -H "X-API-Key: $KEY" 'http://localhost:8000/report?minx=-111.95&miny=33.40&maxx=-111.85&maxy=33.49'` — expect non-empty datasets over Phoenix, with feature counts and unit codes but no geometry. Boxes over `REPORT_SUMMARY_MAX_AREA_KM2` (250,000 km²) get a 400, and `POST /reports` (#185) runs the same report as a job; with `&geometry=true` the features come back too, and the cap is `REPORT_MAX_AREA_KM2` (1,000 km²)
 - [ ] Run the web app (`web/README.md`) and sign in: geology draws from the tiles (below). Draw a bbox and confirm the datasets list renders and its maps stand out; click a polygon for its unit and attributes
@@ -272,9 +272,9 @@ Copies still tied are the same text, and the lowest dataset id wins. Each pick r
 
 The map draws every polygon from one PMTiles archive instead of GeoJSON from the API, and the API answers questions about them: `/report` returns counts and unit codes, `/features/at` the attributes under a click, `/units/{id}/extent` where to zoom. Highlighting a unit or a report's datasets is a style filter on the tiles' `dataset_id` and `unit_code`.
 
-- [x] Sort the existing feature parquets once: `uv run python rocktalk/sort_feature_parquets.py --dry-run`, then without `--dry-run`. Done on the live bucket 2026-11-19: 1,542 parquets, 6.10 GB → 5.75 GB, 2,130 row groups, 8 minutes, no conflicts. It rewrites each parquet Hilbert-sorted, with a `bbox` covering column and ~8 MB row groups (`rocktalk/feature_parquet.py`), checks the rows are the same, and uploads it only if the object hasn't changed since it was read (S3 `If-Match`). Parquets that already have the column are skipped, so re-run it after a branch with the old ingester re-ingests anything. `ingest_features.py` writes the new layout itself. The API reads both layouts: a file without the column is found on the first query that names it and read without the row-group filter
+- [x] Sort the existing feature parquets once: `uv run python rocktalk/ingest/sort_feature_parquets.py --dry-run`, then without `--dry-run`. Done on the live bucket 2026-11-19: 1,542 parquets, 6.10 GB → 5.75 GB, 2,130 row groups, 8 minutes, no conflicts. It rewrites each parquet Hilbert-sorted, with a `bbox` covering column and ~8 MB row groups (`rocktalk/ingest/feature_parquet.py`), checks the rows are the same, and uploads it only if the object hasn't changed since it was read (S3 `If-Match`). Parquets that already have the column are skipped, so re-run it after a branch with the old ingester re-ingests anything. `ingest_features.py` writes the new layout itself. The API reads both layouts: a file without the column is found on the first query that names it and read without the row-group filter
 - [ ] Install tippecanoe, a system binary rather than a Python dependency: `apt install tippecanoe` (Ubuntu 24.04+; 2.49 was used here) or build github.com/felt/tippecanoe
-- [x] Build and upload the tiles: `uv run python rocktalk/build_tiles.py --upload` (first build uploaded 2026-11-19, with the since-retired `--cache-dir`). It reads every ingested dataset's parquet from S3 and its map units from Postgres, writes GeoJSONSeq, runs tippecanoe, and uploads `s3://$BUCKET_NAME/tiles/features.pmtiles`, which CloudFront serves at `/tiles/features.pmtiles` (#183; the API proxied it until then). The parquets come through the shared S3 cache (`rocktalk/s3_cache.py`), so a rebuild downloads only those whose ETag changed. Try `--bbox=-73.6,41.2,-69.9,42.9 --out ma.pmtiles` first (13 datasets, 233k polygons, 4 minutes, 346 MB); serve a local build with `TILES_PATH=ma.pmtiles uv run uvicorn rocktalk.api.main:app`
+- [x] Build and upload the tiles: `uv run python rocktalk/publish/build_tiles.py --upload` (first build uploaded 2026-11-19, with the since-retired `--cache-dir`). It reads every ingested dataset's parquet from S3 and its map units from Postgres, writes GeoJSONSeq, runs tippecanoe, and uploads `s3://$BUCKET_NAME/tiles/features.pmtiles`, which CloudFront serves at `/tiles/features.pmtiles` (#183; the API proxied it until then). The parquets come through the shared S3 cache (`rocktalk/s3_cache.py`), so a rebuild downloads only those whose ETag changed. Try `--bbox=-73.6,41.2,-69.9,42.9 --out ma.pmtiles` first (13 datasets, 233k polygons, 4 minutes, 346 MB); serve a local build with `TILES_PATH=ma.pmtiles uv run uvicorn rocktalk.api.main:app`
 - [ ] Rebuild after each ingest batch and after `harmonize_units.py` runs (the colours come from it). Every build is a full one; the corpus only grows
 - [x] The instance role needs `s3:GetObject` on `tiles/*` (`terraform/iam.tf`): applied 2026-11-19 (state serial 34)
 Measured on 2026-11-19 (32-core workstation, parquets already cached locally):
@@ -320,8 +320,8 @@ Answers to #101's open questions:
 Before charging for anything, every served dataset needs a terms class. Method, classes and results: `docs/data_terms.md`.
 
 - [x] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/025_source_terms.sql` (`metadata_terms`, `publisher_terms`, `dataset_terms`; fresh DBs get them from `schema.sql`). Applied live 2026-11-22
-- [ ] After each ingest batch: `uv run python rocktalk/source_terms.py extract --publisher P` (or `--dataset-id`), then `classify` and `report`. `extract` skips files it has read; zip members are read with Range requests, and other archives over `--max-download-mb` (50) are recorded as unread
-- [ ] After editing `rocktalk/publisher_terms.csv`: `source_terms.py load-publishers && source_terms.py classify`
+- [ ] After each ingest batch: `uv run python rocktalk/publish/source_terms.py extract --publisher P` (or `--dataset-id`), then `classify` and `report`. `extract` skips files it has read; zip members are read with Range requests, and other archives over `--max-download-mb` (50) are recorded as unread
+- [ ] After editing `rocktalk/publish/publisher_terms.csv`: `source_terms.py load-publishers && source_terms.py classify`
 - [ ] A batch-runner pass with `ROCKTALK_IN_AWS=1 ... extract --max-download-mb 4000` reads the archives the workstation pass left unread
 - [x] Record a decision for each restricted publisher in `publisher_terms.csv` (done 2026-11-22: Vermont `permitted`, 13 `ask_permission`). Email drafts and contacts: `docs/permission_requests.md`
 - [ ] As publishers answer, set `decision` to `permitted` or `drop`, then `load-publishers && classify`

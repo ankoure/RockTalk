@@ -109,6 +109,10 @@ class OjsResolver(Resolver):
         r.raise_for_status()
         galleys = parse_galleys(r.text, url)
         if not galleys:
-            raise OjsGalleysUnavailable(f"OJS article {article_id} on {p.netloc} lists no galleys")
+            raise OjsGalleysUnavailable(
+                f"OJS article {article_id} on {p.netloc} lists no galleys"
+            )
         for gid, _label, file_type in galleys:
-            yield FileCandidate(url=download_url(url, gid), file_type=file_type, resolver=self.name)
+            yield FileCandidate(
+                url=download_url(url, gid), file_type=file_type, resolver=self.name
+            )

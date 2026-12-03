@@ -45,7 +45,7 @@ Two sources, and the stricter one wins:
    `xml-fgdc`, plus `.shp.xml` and `*meta*.xml` members that weren't sniffed
    as FGDC). Up to five per download are read, the package's own metadata
    file first, stopping once two state terms.
-2. **The publisher's website.** `rocktalk/publisher_terms.csv`, researched by
+2. **The publisher's website.** `rocktalk/publish/publisher_terms.csv`, researched by
    hand: one row per `dataset.publisher` string, with the URL read, the date,
    a quote, and, for restricted publishers, the decision. `load-publishers`
    loads it into `publisher_terms`.
@@ -60,7 +60,7 @@ only make a dataset stricter. `dataset_terms` keeps both classes, the
 decided it (`evidence`) and the metadata file it came from.
 
 The classifier (`classify_terms`) is a list of regular expressions, in
-`rocktalk/source_terms.py`:
+`rocktalk/publish/source_terms.py`:
 
 - **restricted**: "all rights reserved", a copyright notice with a year or
   "by" ("Copyright ©2005 by the Louisiana Geological Survey"), "property of",
@@ -176,7 +176,7 @@ credit. The publisher's answer would settle all of them at once.
 ## Decisions (2026-11-22)
 
 Each publisher with restricted datasets has a decision in
-`rocktalk/publisher_terms.csv` (`decision`, with the reasoning in
+`rocktalk/publish/publisher_terms.csv` (`decision`, with the reasoning in
 `decision_note`), made for the free, sponsor-funded model. The owner is
 contacting the publishers; email drafts and contacts are in
 `docs/permission_requests.md`.
@@ -214,11 +214,11 @@ publishers with no decision; on 2026-11-22 there were none.
 ## Re-running
 
 ```sh
-uv run python rocktalk/source_terms.py extract [--publisher P | --dataset-id ID]
-uv run python rocktalk/source_terms.py load-publishers   # after editing the CSV
-uv run python rocktalk/source_terms.py classify
-uv run python rocktalk/source_terms.py report [--csv out.csv]
-uv run python rocktalk/source_terms.py show some_metadata.xml   # test the parser
+uv run python rocktalk/publish/source_terms.py extract [--publisher P | --dataset-id ID]
+uv run python rocktalk/publish/source_terms.py load-publishers   # after editing the CSV
+uv run python rocktalk/publish/source_terms.py classify
+uv run python rocktalk/publish/source_terms.py report [--csv out.csv]
+uv run python rocktalk/publish/source_terms.py show some_metadata.xml   # test the parser
 ```
 
 `extract` skips downloads it has already read (rows with no `read_error`);

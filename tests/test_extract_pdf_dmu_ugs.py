@@ -16,20 +16,34 @@ unknown code, or not at all:
 import pymupdf
 import pytest
 
-import extract_pdf_dmu as X
+from descriptions import extract_pdf_dmu as X
 
-BODY = ("Moderately to well-sorted sand, silt, and pebble to boulder gravel that "
-        "forms level to gently sloping surfaces above the present floodplains")
+BODY = (
+    "Moderately to well-sorted sand, silt, and pebble to boulder gravel that "
+    "forms level to gently sloping surfaces above the present floodplains"
+)
 
-UGS = X.CodeSet({
-    "Cdh": "Dome Limestone", "OCn": "Notch Peak Formation", "pCb": None,
-    "IPMowc": "Oquirrh Group, West Canyon Limestone", "IPMu": None, "PIPw": "Weber Sandstone",
-    "Qat2": "Stream-terrace deposits", "Qat3": "Stream-terrace deposits",
-    "Qat4": "Stream-terrace deposits", "Qat5": "Stream-terrace deposits",
-    "Qae": "Mixed alluvial and eolian deposits", "Qaeo": "Older mixed alluvial and eolian",
-    "Qlgp": "Lacustrine gravel", "Qlgbp": "Lacustrine gravel", "Qlay": None, "Qlao": None,
-    "Qal1": "Stream alluvium",
-})
+UGS = X.CodeSet(
+    {
+        "Cdh": "Dome Limestone",
+        "OCn": "Notch Peak Formation",
+        "pCb": None,
+        "IPMowc": "Oquirrh Group, West Canyon Limestone",
+        "IPMu": None,
+        "PIPw": "Weber Sandstone",
+        "Qat2": "Stream-terrace deposits",
+        "Qat3": "Stream-terrace deposits",
+        "Qat4": "Stream-terrace deposits",
+        "Qat5": "Stream-terrace deposits",
+        "Qae": "Mixed alluvial and eolian deposits",
+        "Qaeo": "Older mixed alluvial and eolian",
+        "Qlgp": "Lacustrine gravel",
+        "Qlgbp": "Lacustrine gravel",
+        "Qlay": None,
+        "Qlao": None,
+        "Qal1": "Stream alluvium",
+    }
+)
 
 
 def _sheet(tmp_path, draw, width=1200, height=900):
@@ -41,10 +55,18 @@ def _sheet(tmp_path, draw, width=1200, height=900):
     return out
 
 
-@pytest.mark.parametrize("printed,code", [
-    ("C-dh", "Cdh"), ("O-Cn", "OCn"), ("OC-n", "OCn"), ("pC-b", "pCb"),
-    ("PlMowc", "IPMowc"), ("lPMu", "IPMu"), ("PlPw", "PIPw"),
-])
+@pytest.mark.parametrize(
+    "printed,code",
+    [
+        ("C-dh", "Cdh"),
+        ("O-Cn", "OCn"),
+        ("OC-n", "OCn"),
+        ("pC-b", "pCb"),
+        ("PlMowc", "IPMowc"),
+        ("lPMu", "IPMu"),
+        ("PlPw", "PIPw"),
+    ],
+)
 def test_text_font_age_glyphs_resolve(printed, code):
     assert UGS.resolve(printed, None) == (code, "text_glyph", 0.95)
 
@@ -55,15 +77,18 @@ def test_text_font_age_glyphs_need_a_feature_code():
     assert UGS.resolve("Plq", None)[0] is None
 
 
-@pytest.mark.parametrize("label,codes,method", [
-    ("Qat2-5", ["Qat2", "Qat3", "Qat4", "Qat5"], "range"),
-    ("Qat2-Qat5", ["Qat2", "Qat3", "Qat4", "Qat5"], "range"),
-    ("Qat2-7", ["Qat2", "Qat3", "Qat4", "Qat5"], "range"),     # Qat6, Qat7 not mapped
-    ("Qae, Qaeo", ["Qae", "Qaeo"], "list"),
-    ("Qlay,Qlao", ["Qlay", "Qlao"], "list"),
-    ("QlgpQlgbp", ["Qlgp", "Qlgbp"], "stacked"),
-    ("O-Cn2O-Cn", None, None),           # OCn2 isn't a feature code: no partial split
-])
+@pytest.mark.parametrize(
+    "label,codes,method",
+    [
+        ("Qat2-5", ["Qat2", "Qat3", "Qat4", "Qat5"], "range"),
+        ("Qat2-Qat5", ["Qat2", "Qat3", "Qat4", "Qat5"], "range"),
+        ("Qat2-7", ["Qat2", "Qat3", "Qat4", "Qat5"], "range"),  # Qat6, Qat7 not mapped
+        ("Qae, Qaeo", ["Qae", "Qaeo"], "list"),
+        ("Qlay,Qlao", ["Qlay", "Qlao"], "list"),
+        ("QlgpQlgbp", ["Qlgp", "Qlgbp"], "stacked"),
+        ("O-Cn2O-Cn", None, None),  # OCn2 isn't a feature code: no partial split
+    ],
+)
 def test_expand_multi_unit_labels(label, codes, method):
     got = UGS.expand(label)
     if codes is None:
@@ -73,7 +98,9 @@ def test_expand_multi_unit_labels(label, codes, method):
         assert {m for _, m, _ in got} == {method}
 
 
-@pytest.mark.parametrize("label", ["Qal1", "sand, silt", "Qat9-12", "Qae, Qxx", "Qal1Qzz"])
+@pytest.mark.parametrize(
+    "label", ["Qal1", "sand, silt", "Qat9-12", "Qae, Qxx", "Qal1Qzz"]
+)
 def test_expand_rejects_single_and_unknown(label):
     assert UGS.expand(label) == []
 
@@ -90,11 +117,15 @@ def _booklet(page):
     y = 80
     page.insert_text((91, y), "DESCRIPTION OF MAP UNITS", fontsize=12, fontname="hebo")
     y += 30
-    for label, name, sub in [("Qal", "Stream alluvium (upper Holocene)", "1"),
-                             ("Qat", "Alluvial-terrace deposits (Holocene to lower Pleistocene)",
-                              "2-Qat5"),
-                             ("Qae, Qaeo", "Mixed alluvial and eolian deposits (Holocene to "
-                              "middle Pleistocene)", None)]:
+    for label, name, sub in [
+        ("Qal", "Stream alluvium (upper Holocene)", "1"),
+        ("Qat", "Alluvial-terrace deposits (Holocene to lower Pleistocene)", "2-Qat5"),
+        (
+            "Qae, Qaeo",
+            "Mixed alluvial and eolian deposits (Holocene to middle Pleistocene)",
+            None,
+        ),
+    ]:
         page.insert_text((55, y), label, fontsize=10, fontname="helv")
         if sub:
             # Subscripts set 3 pt low, 6.3 pt: the label line reaches into the head.
@@ -104,18 +135,26 @@ def _booklet(page):
                 w2 = pymupdf.get_text_length("2", fontname="helv", fontsize=6.3)
                 page.insert_text((55 + w + w2, y), "-Qat", fontsize=10, fontname="helv")
                 w3 = pymupdf.get_text_length("-Qat", fontname="helv", fontsize=10)
-                page.insert_text((55 + w + w2 + w3, y + 3), "5", fontsize=6.3, fontname="helv")
+                page.insert_text(
+                    (55 + w + w2 + w3, y + 3), "5", fontsize=6.3, fontname="helv"
+                )
             else:
                 page.insert_text((55 + w, y + 3), sub, fontsize=6.3, fontname="helv")
-        page.insert_text((91, y + 12), name.split(" (")[0] + " (" + name.split(" (")[1] + " - ",
-                         fontsize=10, fontname="hebo")
+        page.insert_text(
+            (91, y + 12),
+            name.split(" (")[0] + " (" + name.split(" (")[1] + " - ",
+            fontsize=10,
+            fontname="hebo",
+        )
         for i, ln in enumerate([BODY[:70], BODY[70:]], 1):
             page.insert_text((91, y + 12 + 12 * i), ln, fontsize=10, fontname="helv")
         y += 70
 
 
 def test_booklet_margin_ranges_and_lists(tmp_path):
-    rows, rep = X.extract_file(_sheet(tmp_path, _booklet, 612, 792), UGS, allow_ocr=False)
+    rows, rep = X.extract_file(
+        _sheet(tmp_path, _booklet, 612, 792), UGS, allow_ocr=False
+    )
     got = {r.unit_code_norm: r for r in rows}
     assert {"Qal1", "Qat2", "Qat3", "Qat4", "Qat5", "Qae", "Qaeo"} <= set(got)
     assert got["Qat3"].name.startswith("Alluvial-terrace deposits")
@@ -126,21 +165,27 @@ def test_booklet_margin_ranges_and_lists(tmp_path):
 
 
 def _box(page, x, y, lines, w=36, h=24, size=7):
-    page.draw_rect(pymupdf.Rect(x, y, x + w, y + h), color=(0, 0, 0), fill=(1, 1, 0.6), width=0.5)
+    page.draw_rect(
+        pymupdf.Rect(x, y, x + w, y + h), color=(0, 0, 0), fill=(1, 1, 0.6), width=0.5
+    )
     for i, t in enumerate(lines):
         tw = pymupdf.get_text_length(t, fontname="helv", fontsize=size)
-        page.insert_text((x + (w - tw) / 2, y + 9 + i * 8), t, fontsize=size, fontname="helv")
+        page.insert_text(
+            (x + (w - tw) / 2, y + 9 + i * 8), t, fontsize=size, fontname="helv"
+        )
 
 
 def _explanation(page):
     """M-208-style explanation: a box column beside "Name − text" entries,
     with Cambrian labels, a range, a stacked list and stacked labels."""
     y = 100
-    for lines, name in [(["C-dh"], "Dome Limestone (Middle Cambrian)"),
-                        (["O-Cn"], "Notch Peak Formation (Lower Ordovician and Upper Cambrian)"),
-                        (["Qat2-5"], "Stream-terrace deposits (Holocene to Pleistocene)"),
-                        (["Qlay,", "Qlao"], "Lacustrine and alluvial deposits (Holocene)"),
-                        (["Qlgp", "Qlgbp"], "Lacustrine gravel and sand (Upper Pleistocene)")]:
+    for lines, name in [
+        (["C-dh"], "Dome Limestone (Middle Cambrian)"),
+        (["O-Cn"], "Notch Peak Formation (Lower Ordovician and Upper Cambrian)"),
+        (["Qat2-5"], "Stream-terrace deposits (Holocene to Pleistocene)"),
+        (["Qlay,", "Qlao"], "Lacustrine and alluvial deposits (Holocene)"),
+        (["Qlgp", "Qlgbp"], "Lacustrine gravel and sand (Upper Pleistocene)"),
+    ]:
         _box(page, 900, y, lines)
         page.insert_text((950, y + 9), name + " - ", fontsize=8, fontname="helv")
         page.insert_text((960, y + 19), BODY[:60], fontsize=8, fontname="helv")
@@ -151,8 +196,18 @@ def _explanation(page):
 def test_box_legend_glyphs_ranges_and_stacked_labels(tmp_path):
     rows, rep = X.extract_file(_sheet(tmp_path, _explanation), UGS, allow_ocr=False)
     got = {r.unit_code_norm: r for r in rows}
-    assert {"Cdh", "OCn", "Qat2", "Qat3", "Qat4", "Qat5", "Qlay", "Qlao", "Qlgp", "Qlgbp"} \
-        <= set(got)
+    assert {
+        "Cdh",
+        "OCn",
+        "Qat2",
+        "Qat3",
+        "Qat4",
+        "Qat5",
+        "Qlay",
+        "Qlao",
+        "Qlgp",
+        "Qlgbp",
+    } <= set(got)
     assert got["Cdh"].description.startswith("Dome Limestone")
     assert got["Qlao"].description == got["Qlay"].description
     assert got["Qat4"].match_method == "box/range"
@@ -163,58 +218,104 @@ def test_box_legend_glyphs_ranges_and_stacked_labels(tmp_path):
 
 def test_merge_passes_adds_what_the_winner_lacks():
     def row(code, desc, conf=0.9, verified=True):
-        return X.UnitRow(code, code, None, None, desc, 1, [0, 0, 1, 1], conf, "x", verified)
+        return X.UnitRow(
+            code, code, None, None, desc, 1, [0, 0, 1, 1], conf, "x", verified
+        )
+
     win = [row("Pp", "Park City Formation."), row("Qlf", "")]
-    other = [row("Pp", "Other text."), row("Qlf", "Fine-grained lacustrine deposits."),
-             row("Cdh", "Dome Limestone.", 0.8), row("Cdh", "Dome, better.", 0.9),
-             row("Tsr", "Unverified.", verified=False)]
+    other = [
+        row("Pp", "Other text."),
+        row("Qlf", "Fine-grained lacustrine deposits."),
+        row("Cdh", "Dome Limestone.", 0.8),
+        row("Cdh", "Dome, better.", 0.9),
+        row("Tsr", "Unverified.", verified=False),
+    ]
     merged = {r.unit_code_norm: r.description for r in X._merge_passes(win, other)}
-    assert merged == {"Pp": "Park City Formation.", "Qlf": "Fine-grained lacustrine deposits.",
-                      "Cdh": "Dome, better."}
+    assert merged == {
+        "Pp": "Park City Formation.",
+        "Qlf": "Fine-grained lacustrine deposits.",
+        "Cdh": "Dome, better.",
+    }
 
 
-MEMBERS = X.CodeSet({"Qms": "Landslide deposits", "Qms(Jn)": "Landslide deposits (Navajo)",
-                     "Qms(Jn,TRcu)": None, "Tm(Ta)": None, "Tm(Tbh)": None, "Qal": None})
+MEMBERS = X.CodeSet(
+    {
+        "Qms": "Landslide deposits",
+        "Qms(Jn)": "Landslide deposits (Navajo)",
+        "Qms(Jn,TRcu)": None,
+        "Tm(Ta)": None,
+        "Tm(Tbh)": None,
+        "Qal": None,
+    }
+)
 
 
 def test_members_expand_from_a_parent_the_gis_does_not_map():
     got = MEMBERS.expand("Tm")
     assert [(c, m) for c, m, _ in got] == [("Tm(Ta)", "family"), ("Tm(Tbh)", "family")]
-    assert MEMBERS.expand("Qms") == []          # Qms is a feature code itself
+    assert MEMBERS.expand("Qms") == []  # Qms is a feature code itself
 
 
 def test_members_inherit_their_parents_description():
     def row(code, desc):
-        return X.UnitRow(code, code, "Landslide deposits", None, desc, 3, [0, 0, 1, 1], 0.9,
-                         "baseline/exact", True)
-    rows = X._inherit_members([row("Qms", "Unsorted debris."), row("Qal", "Sand.")], MEMBERS)
+        return X.UnitRow(
+            code,
+            code,
+            "Landslide deposits",
+            None,
+            desc,
+            3,
+            [0, 0, 1, 1],
+            0.9,
+            "baseline/exact",
+            True,
+        )
+
+    rows = X._inherit_members(
+        [row("Qms", "Unsorted debris."), row("Qal", "Sand.")], MEMBERS
+    )
     got = {r.unit_code_norm: r for r in rows}
     assert set(got) == {"Qms", "Qal", "Qms(Jn)", "Qms(Jn,TRcu)"}
     assert got["Qms(Jn)"].description == "Unsorted debris."
     assert got["Qms(Jn)"].match_method == "baseline/exact/member"
     assert got["Qms(Jn)"].extraction_confidence == round(0.9 * 0.85, 2)
     # A member described on its own keeps its own text.
-    rows = X._inherit_members([row("Qms", "Unsorted debris."), row("Qms(Jn)", "Navajo blocks.")],
-                              MEMBERS)
-    assert {r.unit_code_norm: r.description for r in rows}["Qms(Jn)"] == "Navajo blocks."
+    rows = X._inherit_members(
+        [row("Qms", "Unsorted debris."), row("Qms(Jn)", "Navajo blocks.")], MEMBERS
+    )
+    assert {r.unit_code_norm: r.description for r in rows}[
+        "Qms(Jn)"
+    ] == "Navajo blocks."
 
 
 SHARED = X.CodeSet({"Qa": None, "Qa1": None, "Qa2": None, "Kmjl": None, "Qal": None})
 
 
-@pytest.mark.parametrize("label,codes", [
-    ("Qa, Qa1, Qa2, Qa3", ["Qa", "Qa1", "Qa2"]),     # Qa3 is on another quadrangle
-    ("Kmj, Kmju, Kmjl", ["Kmjl"]),
-    ("Qal, Sand", None),                               # not a sibling: no list
-    ("Qal, Tg", None),
-])
+@pytest.mark.parametrize(
+    "label,codes",
+    [
+        ("Qa, Qa1, Qa2, Qa3", ["Qa", "Qa1", "Qa2"]),  # Qa3 is on another quadrangle
+        ("Kmj, Kmju, Kmjl", ["Kmjl"]),
+        ("Qal, Sand", None),  # not a sibling: no list
+        ("Qal, Tg", None),
+    ],
+)
 def test_expand_lists_shared_by_several_quadrangles(label, codes):
     got = [c for c, _, _ in SHARED.expand(label)]
     assert got == (codes or [])
 
 
-GLEN = X.CodeSet({"Jn": "Navajo Sandstone", "Jnl": None, "Qat2": None, "Qat3": None,
-                  "Qat4": None, "Qae": None, "Jk": None})
+GLEN = X.CodeSet(
+    {
+        "Jn": "Navajo Sandstone",
+        "Jnl": None,
+        "Qat2": None,
+        "Qat3": None,
+        "Qat4": None,
+        "Qae": None,
+        "Jk": None,
+    }
+)
 
 
 def _bold_head(page, x, y, head, rest, size=10):
@@ -227,32 +328,57 @@ def _ofr443(page):
     """OFR-443-style booklet: bold heads that open with the code(s), a table
     in the DMU whose column header reads "References", and a line of prose
     that starts with "references cited"."""
-    page.insert_text((241, 60), "Description of Map Units", fontsize=12, fontname="hebo")
+    page.insert_text(
+        (241, 60), "Description of Map Units", fontsize=12, fontname="hebo"
+    )
     y = 90
-    heads = [("Qat2 to Qat4   Alluvial river terrace deposits (age discussed below) - ", True),
-             ("Qae   Alluvial and eolian deposits (Holocene) - ", True)]
+    heads = [
+        (
+            "Qat2 to Qat4   Alluvial river terrace deposits (age discussed below) - ",
+            True,
+        ),
+        ("Qae   Alluvial and eolian deposits (Holocene) - ", True),
+    ]
     for head, _ in heads:
         _bold_head(page, 72, y, head, BODY[:30])
         page.insert_text((72, y + 12), BODY[30:], fontsize=10, fontname="helv")
         y += 40
     # Table header row inside the DMU.
-    for x, cell in [(72, "Incision rate"), (176, "Time interval"), (271, "Location"),
-                    (404, "References")]:
+    for x, cell in [
+        (72, "Incision rate"),
+        (176, "Time interval"),
+        (271, "Location"),
+        (404, "References"),
+    ]:
         page.insert_text((x, y), cell, fontsize=10, fontname="hebo")
-    page.insert_text((72, y + 14), "0.79 feet    3 million years    Glenwood Springs", fontsize=10,
-                     fontname="helv")
+    page.insert_text(
+        (72, y + 14),
+        "0.79 feet    3 million years    Glenwood Springs",
+        fontsize=10,
+        fontname="helv",
+    )
     y += 40
-    page.insert_text((72, y), "references cited therein; see also the discussion above.",
-                     fontsize=10, fontname="helv")
+    page.insert_text(
+        (72, y),
+        "references cited therein; see also the discussion above.",
+        fontsize=10,
+        fontname="helv",
+    )
     y += 30
-    for head in ["Jn, Jnl  Navajo Sandstone; limestone beds in Navajo Sandstone (Lower Jurassic) - ",
-                 "Jk   Kayenta Formation (Lower Jurassic) - "]:
+    for head in [
+        "Jn, Jnl  Navajo Sandstone; limestone beds in Navajo Sandstone (Lower Jurassic) - ",
+        "Jk   Kayenta Formation (Lower Jurassic) - ",
+    ]:
         _bold_head(page, 72, y, head, BODY[:30])
         page.insert_text((72, y + 12), BODY[30:], fontsize=10, fontname="helv")
         y += 40
     page.insert_text((250, y + 20), "References", fontsize=12, fontname="hebo")
-    page.insert_text((72, y + 40), "Jn Smith, 1999, Navajo Sandstone of the region: Bulletin 12.",
-                     fontsize=10, fontname="helv")
+    page.insert_text(
+        (72, y + 40),
+        "Jn Smith, 1999, Navajo Sandstone of the region: Bulletin 12.",
+        fontsize=10,
+        fontname="helv",
+    )
 
 
 def _two_pages(tmp_path, draw):
@@ -276,11 +402,16 @@ def test_booklet_heads_naming_several_units(tmp_path):
     assert got["Jk"].description.startswith("Moderately")
 
 
-@pytest.mark.parametrize("text,ends", [
-    ("References", True), ("REFERENCES CITED", True), ("Selected References", True),
-    ("references cited therein; see also", False),
-    ("References cited in the text of this report and its appendices", False),
-])
+@pytest.mark.parametrize(
+    "text,ends",
+    [
+        ("References", True),
+        ("REFERENCES CITED", True),
+        ("Selected References", True),
+        ("references cited therein; see also", False),
+        ("References cited in the text of this report and its appendices", False),
+    ],
+)
 def test_end_heading(text, ends):
     r = X.Row(0, 0, text, (72, 100, 300, 112), 12, True, True)
     assert X._end_heading(r, [r]) is ends
@@ -289,23 +420,34 @@ def test_end_heading(text, ends):
 def test_table_header_is_no_end_heading():
     def cell(x, t):
         return X.Row(0, 0, t, (x, 382, x + 70, 394), 12, True, True)
-    cells = [cell(72, "Incision rate"), cell(176, "Time interval"), cell(271, "Location"),
-             cell(404, "References")]
+
+    cells = [
+        cell(72, "Incision rate"),
+        cell(176, "Time interval"),
+        cell(271, "Location"),
+        cell(404, "References"),
+    ]
     assert X._end_heading(cells[-1], cells) is False
 
 
 def test_fill_names_from_the_unit_table():
     codes = X.CodeSet({"Qa": None, "Jk": "Kayenta", "Qes": None})
-    codes.fill_names({"Qa": ("Alluvium", "Holocene"), "Jk": ("Kayenta Formation", None),
-                      "Qes": (None, "Holocene")})
+    codes.fill_names(
+        {
+            "Qa": ("Alluvium", "Holocene"),
+            "Jk": ("Kayenta Formation", None),
+            "Qes": (None, "Holocene"),
+        }
+    )
     assert codes.name("Qa") == "Alluvium"
-    assert codes.name("Jk") == "Kayenta"            # the GIS name stands
+    assert codes.name("Jk") == "Kayenta"  # the GIS name stands
     assert codes.name("Qes") is None
     assert codes.by_name("Alluvium", set()) == "Qa"
 
 
-TWO_COLS = X.CodeSet({"Qaf3": None, "Qafo": None, "Qal1": None,
-                      "IPobp": None, "Mmc": None, "Mgb": None})
+TWO_COLS = X.CodeSet(
+    {"Qaf3": None, "Qafo": None, "Qal1": None, "IPobp": None, "Mmc": None, "Mgb": None}
+)
 
 
 def _fill(text, x0, x1, size=8):
@@ -322,33 +464,59 @@ def _fill(text, x0, x1, size=8):
 def _two_box_columns(page):
     """M-208-style explanation: surficial boxes at the left margin with text
     running up to the bedrock boxes, whose text is set right of them."""
-    for i, (code, text) in enumerate([("Qal1", "Stream deposits (Holocene)"),
-                                      ("Qaf3", "Level 3 alluvial-fan deposits (Upper Pleistocene)"),
-                                      ("Qafo", "Older alluvial-fan deposits (Upper Pleistocene)")]):
+    for i, (code, text) in enumerate(
+        [
+            ("Qal1", "Stream deposits (Holocene)"),
+            ("Qaf3", "Level 3 alluvial-fan deposits (Upper Pleistocene)"),
+            ("Qafo", "Older alluvial-fan deposits (Upper Pleistocene)"),
+        ]
+    ):
         y = 100 + 70 * i
         _box(page, 20, y, [code], w=28, h=14)
-        page.insert_text((55, y + 9), _fill(text + " - " + BODY, 55, 455), fontsize=8,
-                         fontname="helv")
+        page.insert_text(
+            (55, y + 9),
+            _fill(text + " - " + BODY, 55, 455),
+            fontsize=8,
+            fontname="helv",
+        )
         for k in range(1, 4):
-            page.insert_text((65, y + 9 + 10 * k), _fill(BODY + " " + BODY, 65, 455), fontsize=8,
-                             fontname="helv")
-    for i, (code, text) in enumerate([("PlObp", "Butterfield Peaks Formation (Middle Pennsylvanian)"),
-                                      ("Mmc", "Manning Canyon Shale (Upper Mississippian)"),
-                                      ("Mgb", "Great Blue Limestone (Upper Mississippian)")]):
+            page.insert_text(
+                (65, y + 9 + 10 * k),
+                _fill(BODY + " " + BODY, 65, 455),
+                fontsize=8,
+                fontname="helv",
+            )
+    for i, (code, text) in enumerate(
+        [
+            ("PlObp", "Butterfield Peaks Formation (Middle Pennsylvanian)"),
+            ("Mmc", "Manning Canyon Shale (Upper Mississippian)"),
+            ("Mgb", "Great Blue Limestone (Upper Mississippian)"),
+        ]
+    ):
         y = 100 + 70 * i
         _box(page, 477, y, [code.replace("PlObp", "Plobp")], w=28, h=14)
-        page.insert_text((513, y + 9), text + " - Interbedded limestone and sandstone,",
-                         fontsize=8, fontname="helv")
+        page.insert_text(
+            (513, y + 9),
+            text + " - Interbedded limestone and sandstone,",
+            fontsize=8,
+            fontname="helv",
+        )
         for k in range(1, 4):
-            page.insert_text((523, y + 9 + 10 * k), "thin to thick bedded, cliff forming, fossiliferous",
-                             fontsize=8, fontname="helv")
+            page.insert_text(
+                (523, y + 9 + 10 * k),
+                "thin to thick bedded, cliff forming, fossiliferous",
+                fontsize=8,
+                fontname="helv",
+            )
 
 
 def test_box_column_leaves_the_left_columns_text_alone(tmp_path):
     doc = pymupdf.open(_sheet(tmp_path, _two_box_columns))
     rows = X.read_rows(doc, X.GEOAGE_GLYPHS)
     box_rows, boxes = X.extract_box_legend(doc, rows, TWO_COLS, allow_ocr=False)
-    got = {r.unit_code_norm: f"{r.name or ''} {r.description}".strip() for r in box_rows}
+    got = {
+        r.unit_code_norm: f"{r.name or ''} {r.description}".strip() for r in box_rows
+    }
     assert got["IPobp"].startswith("Butterfield Peaks Formation")
     assert got["Mmc"].startswith("Manning Canyon Shale")
     assert got["Qaf3"].startswith("Level 3 alluvial-fan")
@@ -359,22 +527,32 @@ def test_box_column_leaves_the_left_columns_text_alone(tmp_path):
 def _hanging_indent(page):
     """M-180-style column: a box, then "NAME (AGE) - text" at the box's
     right edge with the entry's other lines indented 36 pt."""
-    for i, (code, head) in enumerate([("Tu", "UINTA FORMATION (EOCENE) - Light-gray mudstone and"),
-                                      ("Tg", "GREEN RIVER FORMATION (EOCENE) - Soft to moderately"),
-                                      ("Kf", "FRONTIER SANDSTONE (UPPER CRETACEOUS) - Upper part")]):
+    for i, (code, head) in enumerate(
+        [
+            ("Tu", "UINTA FORMATION (EOCENE) - Light-gray mudstone and"),
+            ("Tg", "GREEN RIVER FORMATION (EOCENE) - Soft to moderately"),
+            ("Kf", "FRONTIER SANDSTONE (UPPER CRETACEOUS) - Upper part"),
+        ]
+    ):
         y = 100 + 60 * i
         _box(page, 862, y, [code], w=36, h=24)
         page.insert_text((902, y + 8), head, fontsize=8, fontname="helv")
-        for k, line in enumerate(["resistant, light-brown sandstone with interbeds of gray",
-                                  "shale; forms ledges and slopes; 40-120 m thick."], 1):
+        for k, line in enumerate(
+            [
+                "resistant, light-brown sandstone with interbeds of gray",
+                "shale; forms ledges and slopes; 40-120 m thick.",
+            ],
+            1,
+        ):
             page.insert_text((938, y + 8 + 12 * k), line, fontsize=8, fontname="helv")
 
 
 def test_box_column_hanging_indent(tmp_path):
     doc = pymupdf.open(_sheet(tmp_path, _hanging_indent))
     rows = X.read_rows(doc, X.GEOAGE_GLYPHS)
-    box_rows, _ = X.extract_box_legend(doc, rows, X.CodeSet({"Tu": None, "Tg": None, "Kf": None}),
-                                       allow_ocr=False)
+    box_rows, _ = X.extract_box_legend(
+        doc, rows, X.CodeSet({"Tu": None, "Tg": None, "Kf": None}), allow_ocr=False
+    )
     got = {r.unit_code_norm: r.description for r in box_rows}
     assert set(got) == {"Tu", "Tg", "Kf"}
     assert all(d.endswith("40-120 m thick.") for d in got.values()), got
@@ -382,13 +560,24 @@ def test_box_column_hanging_indent(tmp_path):
 
 def test_score_prefers_the_document_that_describes_more():
     def row(code, desc):
-        return X.UnitRow(code, code, None, None, desc, 1, [0, 0, 1, 1], 0.95, "box/exact", True)
-    sheet = [row(c, "Sandstone.") for c in "ABCDE"] + [row("F", "")]       # 6 rows, 5 described
-    booklet = [row(c, "Sandstone.") for c in "ABCDEF"]                     # 6 rows, 6 described
+        return X.UnitRow(
+            code, code, None, None, desc, 1, [0, 0, 1, 1], 0.95, "box/exact", True
+        )
+
+    sheet = [row(c, "Sandstone.") for c in "ABCDE"] + [
+        row("F", "")
+    ]  # 6 rows, 5 described
+    booklet = [row(c, "Sandstone.") for c in "ABCDEF"]  # 6 rows, 6 described
     assert X._score({"matched": 6}, booklet) > X._score({"matched": 6}, sheet)
     # Archetype C (no "matched" in the report): units with a description.
-    assert X._score({}, [X.UnitRow("Qa", "Qa", None, None, "Sand.", 1, [0, 0, 1, 1], 0.8,
-                                   "box", False)]) == (1, 0)
+    assert X._score(
+        {},
+        [
+            X.UnitRow(
+                "Qa", "Qa", None, None, "Sand.", 1, [0, 0, 1, 1], 0.8, "box", False
+            )
+        ],
+    ) == (1, 0)
 
 
 def test_contents_line_does_not_open_the_dmu(tmp_path):
@@ -401,22 +590,36 @@ def test_contents_line_does_not_open_the_dmu(tmp_path):
     toc.insert_text((72, 110), "DESCRIPTION OF MAP UNITS" + "." * 40 + "4", fontsize=10)
     toc.insert_text((72, 125), "STRATIGRAPHY" + "." * 50 + "2", fontsize=10)
     report = doc.new_page(width=612, height=792)
-    for i in range(14):        # prose paragraphs that segment into many "entries"
+    for i in range(14):  # prose paragraphs that segment into many "entries"
         y = 80 + 48 * i
-        report.insert_text((72, y), f"Basin {i} history - The basin subsided during the Miocene as",
-                           fontsize=10, fontname="helv")
-        report.insert_text((72, y + 12), "faults on its margins grew and coarse fans prograded into it.",
-                           fontsize=10, fontname="helv")
+        report.insert_text(
+            (72, y),
+            f"Basin {i} history - The basin subsided during the Miocene as",
+            fontsize=10,
+            fontname="helv",
+        )
+        report.insert_text(
+            (72, y + 12),
+            "faults on its margins grew and coarse fans prograded into it.",
+            fontsize=10,
+            fontname="helv",
+        )
     report.insert_text((72, 760), "REFERENCES", fontsize=12, fontname="hebo")
     dmu = doc.new_page(width=612, height=792)
     dmu.insert_text((72, 60), "DESCRIPTION OF MAP UNITS", fontsize=12, fontname="hebo")
-    for i, (code, name) in enumerate([("Qafy", "Younger fan alluvium (Holocene)"),
-                                      ("Jk", "Kayenta Formation (Lower Jurassic)")]):
+    for i, (code, name) in enumerate(
+        [
+            ("Qafy", "Younger fan alluvium (Holocene)"),
+            ("Jk", "Kayenta Formation (Lower Jurassic)"),
+        ]
+    ):
         y = 100 + 50 * i
         dmu.insert_text((36, y), code, fontsize=10, fontname="helv")
         _bold_head(dmu, 72, y, name + " - ", BODY[:30])
         dmu.insert_text((72, y + 12), BODY[30:], fontsize=10, fontname="helv")
     out = tmp_path / "booklet.pdf"
     doc.save(out)
-    rows, rep = X.extract_file(out, X.CodeSet({"Qafy": None, "Jk": None}), allow_ocr=False)
+    rows, rep = X.extract_file(
+        out, X.CodeSet({"Qafy": None, "Jk": None}), allow_ocr=False
+    )
     assert {r.unit_code_norm for r in rows if r.description} == {"Qafy", "Jk"}

@@ -31,7 +31,7 @@ The resolver records each such file as a `skipped` filereference whose reason st
 - **No GIS for any 24k PGM** outside the email gate. The DOC ArcGIS server (`gis.conservation.ca.gov/server/rest/services/CGS`) and the DOC ArcGIS Online org have no per-quad geology.
 - **The CGS data list** (`maps.conservation.ca.gov/cgs/#datalist`, data in `/js/datasets.js`) sits behind an Azure WAF JS challenge that refuses non-browser clients. It is not used as a catalog. Its only GIS link that the catalog pages lack is the GMC zip, which is added as a curated link (below). The zip itself is on `www.conservation.ca.gov`, which has no WAF.
 
-## Curated links (`rocktalk/curated_links/california_cgs.csv`)
+## Curated links (`rocktalk/links/curated_links/california_cgs.csv`)
 
 | NGMDB | File | Why |
 |---|---|---|
@@ -67,7 +67,7 @@ The 21 PDF-only records (19 PGM maps, RGM-5 Stockton, MS-68) have no geometry to
 
 Every step below writes to the live DB. Scope each one to CGS rows: other sources have pending work in the same tables.
 
-1. `uv run python rocktalk/add_curated_links.py` (idempotent).
+1. `uv run python rocktalk/links/add_curated_links.py` (idempotent).
 2. Re-resolve the seven CGS catalog pages. `catalog_match` rows exist for them, so `resolve_links.py` won't pick them up again. Also resolve the two new curated-link pages: for each page, `canonicalize` the URL, then use `_resolve_catalog` for catalog pages or `_outcome_for` + `insert_file_reference` + `record_outcome` for the others.
 3. Download the two new pending files (the GMC zip and the SR 217 gdb).
 4. Reset RGM 1–4, 96750 and 115626 to `status='pending', attempts=0`, then ingest them.

@@ -137,6 +137,9 @@ class NpsDataStoreResolver(Resolver):
         for f in chosen:
             yield FileCandidate(
                 url=f["downloadLink"],
-                file_type=(f.get("extension") or _extension_of(f["fileName"]) or "").lower() or None,
+                file_type=(
+                    f.get("extension") or _extension_of(f["fileName"]) or ""
+                ).lower()
+                or None,
                 resolver=self.name,
             )

@@ -104,4 +104,6 @@ class PaDcnrResolver(Resolver):
         stream = stream_link(r.text, r.url)
         if stream is None:
             raise PaDcnrFileUnavailable(f"no PDFProvider.ashx stream on {r.url}")
-        yield FileCandidate(url=stream, file_type=stream_file_type(stream), resolver=self.name)
+        yield FileCandidate(
+            url=stream, file_type=stream_file_type(stream), resolver=self.name
+        )

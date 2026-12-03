@@ -17,7 +17,7 @@ import geopandas as gpd
 import pytest
 from shapely import wkt as shapely_wkt
 
-import feature_parquet
+from ingest import feature_parquet
 from api import outputs
 from api.catalog import NO_BORROWED, Borrowed
 from api.features import CoveringCache, FeatureFile
@@ -43,11 +43,11 @@ def _rect(x0, y0, x1, y1):
 
 # Map 1, sorted layout. Areas in the box, in square degrees: 0.25 + 1 + 0.3 + 0.25.
 MAP1 = [
-    ("poly", {"MapUnit": "Qal"}, _rect(0.5, 0.5, 1, 1)),        # inside: kept as is
-    ("poly", {"MapUnit": "Qal?"}, _rect(1, 1, 3, 3)),           # crosses: cut to 1 x 1
-    ("poly", {"MapUnit": "Tb"}, _rect(2, 0, 3, 1)),             # touches the east edge
-    ("poly", {"MapUnit": "Xx"}, _rect(0, 1, 0.5, 1.6)),         # no unit has this code
-    ("poly", {"MapUnit": ""}, _rect(0, 0, 0.5, 0.5)),           # no code
+    ("poly", {"MapUnit": "Qal"}, _rect(0.5, 0.5, 1, 1)),  # inside: kept as is
+    ("poly", {"MapUnit": "Qal?"}, _rect(1, 1, 3, 3)),  # crosses: cut to 1 x 1
+    ("poly", {"MapUnit": "Tb"}, _rect(2, 0, 3, 1)),  # touches the east edge
+    ("poly", {"MapUnit": "Xx"}, _rect(0, 1, 0.5, 1.6)),  # no unit has this code
+    ("poly", {"MapUnit": ""}, _rect(0, 0, 0.5, 0.5)),  # no code
     ("contacts", {"Type": "contact"}, "LINESTRING(0 0, 2 2)"),  # a line: dropped
 ]
 # Map 2, old layout. Kg is cut to 0..1 x 0..2; the bowtie crosses itself at
@@ -59,11 +59,15 @@ MAP2 = [
 
 
 def _frame(rows):
-    return gpd.GeoDataFrame({
-        "source_layer": [r[0] for r in rows],
-        "attrs": [json.dumps(r[1]) for r in rows],
-        "geom": [shapely_wkt.loads(r[2]) for r in rows],
-    }, geometry="geom", crs="EPSG:4326")
+    return gpd.GeoDataFrame(
+        {
+            "source_layer": [r[0] for r in rows],
+            "attrs": [json.dumps(r[1]) for r in rows],
+            "geom": [shapely_wkt.loads(r[2]) for r in rows],
+        },
+        geometry="geom",
+        crs="EPSG:4326",
+    )
 
 
 @pytest.fixture
@@ -75,37 +79,81 @@ def parquets(tmp_path):
 
 
 CATALOG = [
-    {"id": "d1", "s3_feature_key": "d1.parquet", "unit_column": "MapUnit",
-     "title": "Surficial geology of the Test quadrangle", "authors": "Doe, J.",
-     "publisher": "Test Geological Survey", "series": "Map 12",
-     "publication_date": "2004-05-01", "map_scale": "24000", "classification": "surficial",
-     "source_url": "https://example.org/map12"},
-    {"id": "d2", "s3_feature_key": "d2.parquet", "unit_column": "UNIT",
-     "title": "Bedrock <b>map</b>", "authors": None, "publisher": None, "series": None,
-     "publication_date": None, "map_scale": "1:250,000", "classification": "bedrock",
-     "source_url": "javascript:alert(1)"},
+    {
+        "id": "d1",
+        "s3_feature_key": "d1.parquet",
+        "unit_column": "MapUnit",
+        "title": "Surficial geology of the Test quadrangle",
+        "authors": "Doe, J.",
+        "publisher": "Test Geological Survey",
+        "series": "Map 12",
+        "publication_date": "2004-05-01",
+        "map_scale": "24000",
+        "classification": "surficial",
+        "source_url": "https://example.org/map12",
+    },
+    {
+        "id": "d2",
+        "s3_feature_key": "d2.parquet",
+        "unit_column": "UNIT",
+        "title": "Bedrock <b>map</b>",
+        "authors": None,
+        "publisher": None,
+        "series": None,
+        "publication_date": None,
+        "map_scale": "1:250,000",
+        "classification": "bedrock",
+        "source_url": "javascript:alert(1)",
+    },
 ]
-CODE_MAP = {"d1": {"Qal": ["Qal"], "Qal?": ["Qal"], "Tb": ["Tb"], "Xx": []},
-            "d2": {"Kg": ["Kg"], "Tb": ["Tb"]}}
+CODE_MAP = {
+    "d1": {"Qal": ["Qal"], "Qal?": ["Qal"], "Tb": ["Tb"], "Xx": []},
+    "d2": {"Kg": ["Kg"], "Tb": ["Tb"]},
+}
 
 
 def _unit(ds, norm, **kw):
-    row = {"id": f"{ds}-{norm}", "dataset_id": ds, "unit_code_norm": norm, "name": None,
-           "full_name": None, "age_text": None, "age_min_ma": None, "age_max_ma": None,
-           "geomaterial": None, "geomaterial_std": None, "geomaterial_std_hkey": None,
-           "description": None, "description_source": "gems_dmu"}
+    row = {
+        "id": f"{ds}-{norm}",
+        "dataset_id": ds,
+        "unit_code_norm": norm,
+        "name": None,
+        "full_name": None,
+        "age_text": None,
+        "age_min_ma": None,
+        "age_max_ma": None,
+        "geomaterial": None,
+        "geomaterial_std": None,
+        "geomaterial_std_hkey": None,
+        "description": None,
+        "description_source": "gems_dmu",
+    }
     return row | kw
 
 
 UNITS = {
-    ("d1", "Qal"): _unit("d1", "Qal", name="Alluvium", age_text="Holocene",
-                         geomaterial="sand, gravel", geomaterial_std="Alluvium",
-                         geomaterial_std_hkey="01.01.01.03",
-                         description="Sand and gravel. <script>alert(1)</script>"),
+    ("d1", "Qal"): _unit(
+        "d1",
+        "Qal",
+        name="Alluvium",
+        age_text="Holocene",
+        geomaterial="sand, gravel",
+        geomaterial_std="Alluvium",
+        geomaterial_std_hkey="01.01.01.03",
+        description="Sand and gravel. <script>alert(1)</script>",
+    ),
     ("d1", "Tb"): _unit("d1", "Tb", name="Basalt"),
-    ("d2", "Kg"): _unit("d2", "Kg", name="Granite", age_min_ma=66.0, age_max_ma=100.5,
-                        geomaterial_std="Granitic rock", geomaterial_std_hkey="03.02.01",
-                        description=LONG, description_source="llm_extracted"),
+    ("d2", "Kg"): _unit(
+        "d2",
+        "Kg",
+        name="Granite",
+        age_min_ma=66.0,
+        age_max_ma=100.5,
+        geomaterial_std="Granitic rock",
+        geomaterial_std_hkey="03.02.01",
+        description=LONG,
+        description_source="llm_extracted",
+    ),
     ("d2", "Tb"): _unit("d2", "Tb", name="Basalt dike"),
 }
 
@@ -125,12 +173,28 @@ class _Engine:
 
 @pytest.fixture
 def fake_db(monkeypatch):
-    monkeypatch.setattr(outputs, "catalog", lambda conn, box, classification=None: [
-        r for r in CATALOG if classification in (None, r["classification"])])
-    monkeypatch.setattr(outputs, "code_units", lambda conn, ids: (
-        {d: CODE_MAP[d] for d in ids}, {d: {n for (ds, n) in UNITS if ds == d} for d in ids}))
-    monkeypatch.setattr(outputs, "unit_info", lambda conn, ids, norms=None, extra="": {
-        k: v for k, v in UNITS.items() if k[0] in ids})
+    monkeypatch.setattr(
+        outputs,
+        "catalog",
+        lambda conn, box, classification=None: [
+            r for r in CATALOG if classification in (None, r["classification"])
+        ],
+    )
+    monkeypatch.setattr(
+        outputs,
+        "code_units",
+        lambda conn, ids: (
+            {d: CODE_MAP[d] for d in ids},
+            {d: {n for (ds, n) in UNITS if ds == d} for d in ids},
+        ),
+    )
+    monkeypatch.setattr(
+        outputs,
+        "unit_info",
+        lambda conn, ids, norms=None, extra="": {
+            k: v for k, v in UNITS.items() if k[0] in ids
+        },
+    )
     # Both maps' terms allow exports (#182) unless a test says otherwise.
     monkeypatch.setattr(outputs, "exportable_ids", lambda conn, ids: set(ids))
     # No borrowed descriptions (#224) unless a test says otherwise.
@@ -143,9 +207,14 @@ def fake_db(monkeypatch):
 def grouped(monkeypatch, fake_db):
     """Map 1's Qal and map 2's Kg are one unit (a unit group, #222), labelled
     by map 1's row, with a canonical text."""
-    group = Group(5, "same_text", (Member("d1", "Qal", {"id": "d1"}),
-                                   Member("d2", "Kg", {"id": "d2"})),
-                  label_unit_id="d1-Qal", label_code_norm="Qal", label_name="Alluvium")
+    group = Group(
+        5,
+        "same_text",
+        (Member("d1", "Qal", {"id": "d1"}), Member("d2", "Kg", {"id": "d2"})),
+        label_unit_id="d1-Qal",
+        label_code_norm="Qal",
+        label_name="Alluvium",
+    )
     asked = []
 
     def lookup(conn, keys, tables=None):
@@ -154,8 +223,11 @@ def grouped(monkeypatch, fake_db):
 
     monkeypatch.setattr(outputs, "group_tables", lambda conn: GroupTables(True, True))
     monkeypatch.setattr(outputs, "lookup_groups", lookup)
-    monkeypatch.setattr(outputs, "canonical_descriptions",
-                        lambda conn, keys, numbers_differ=False: {k: "Canonical text." for k in keys})
+    monkeypatch.setattr(
+        outputs,
+        "canonical_descriptions",
+        lambda conn, keys, numbers_differ=False: {k: "Canonical text." for k in keys},
+    )
     return asked
 
 
@@ -163,24 +235,40 @@ WHEN = datetime(2026, 11, 22, 12, 0, tzinfo=timezone.utc)
 
 
 def _build(con, tmp_path, parquets, formats=outputs.FORMATS, **kw):
-    return outputs.build_outputs(_Engine(), con, BOX, tmp_path / "out",
-                                 feature_url=lambda key: str(tmp_path / key),
-                                 formats=formats, generated_at=WHEN, **kw)
+    return outputs.build_outputs(
+        _Engine(),
+        con,
+        BOX,
+        tmp_path / "out",
+        feature_url=lambda key: str(tmp_path / key),
+        formats=formats,
+        generated_at=WHEN,
+        **kw,
+    )
 
 
 # ------------------------------------------------------- the features
 
+
 def test_polygons_are_cut_to_the_box(parquets):
     con = _duck()
     p1, p2 = parquets
-    outputs.load_features(con, [FeatureFile(p1, "MapUnit"), FeatureFile(p2, "UNIT")], BOX)
+    outputs.load_features(
+        con, [FeatureFile(p1, "MapUnit"), FeatureFile(p2, "UNIT")], BOX
+    )
     rows = con.execute("""
         SELECT url, unit_code, ST_AsText(ST_Envelope(geom)), ST_GeometryType(geom), area_km2
           FROM report_feature ORDER BY url, unit_code NULLS FIRST""").fetchall()
     got = {(Path(u).stem, c): (env, t) for u, c, env, t, _ in rows}
     # Tb only touches the box and the contact line has no area: both dropped.
-    assert set(got) == {("d1", None), ("d1", "Qal"), ("d1", "Qal?"), ("d1", "Xx"),
-                        ("d2", "Kg"), ("d2", "Tb")}
+    assert set(got) == {
+        ("d1", None),
+        ("d1", "Qal"),
+        ("d1", "Qal?"),
+        ("d1", "Xx"),
+        ("d2", "Kg"),
+        ("d2", "Tb"),
+    }
     assert all(t == "MULTIPOLYGON" for _, t in got.values())
     assert got[("d1", "Qal?")][0] == "POLYGON ((1 1, 2 1, 2 2, 1 2, 1 1))"
     assert got[("d2", "Kg")][0] == "POLYGON ((0 0, 1 0, 1 2, 0 2, 0 0))"
@@ -202,7 +290,9 @@ def test_areas_are_geodesic():
     # 1 degree by 1 degree at 60-61 N: about 6,123 km² on WGS84 (12,309 at the equator)
     box = (0.0, 60.0, 1.0, 61.0)
     assert outputs.box_area_km2(con, box) == pytest.approx(6122.9, rel=1e-3)
-    assert outputs.box_area_km2(con, (0.0, 0.0, 1.0, 1.0)) == pytest.approx(12308.8, rel=1e-3)
+    assert outputs.box_area_km2(con, (0.0, 0.0, 1.0, 1.0)) == pytest.approx(
+        12308.8, rel=1e-3
+    )
 
 
 def test_no_maps_still_writes_every_format(tmp_path, monkeypatch, fake_db):
@@ -211,13 +301,22 @@ def test_no_maps_still_writes_every_format(tmp_path, monkeypatch, fake_db):
     result = _build(con, tmp_path, None)
     assert result.features == 0 and result.datasets_read == 0
     assert [f.name for f in result.files] == [
-        "geology.gpkg", "geology.geojson", "geology_shp.zip", "summary.html", "summary.json"]
-    assert "No ingested geologic map has polygons" in (tmp_path / "out/summary.html").read_text()
+        "geology.gpkg",
+        "geology.geojson",
+        "geology_shp.zip",
+        "summary.html",
+        "summary.json",
+    ]
+    assert (
+        "No ingested geologic map has polygons"
+        in (tmp_path / "out/summary.html").read_text()
+    )
     gpkg = tmp_path / "out" / "geology.gpkg"
     assert con.execute(f"SELECT count(*) FROM ST_Read('{gpkg}')").fetchone() == (0,)
 
 
 # ---------------------------------------------------------- end to end
+
 
 @pytest.fixture
 def built(tmp_path, parquets, fake_db):
@@ -252,14 +351,21 @@ def test_geopackage_has_unit_and_map_attributes(built):
          ORDER BY dataset_id, unit_code NULLS FIRST""").fetchall()
     by = {(r[0], r[1]): r for r in rows}
     qal = by[("d1", "Qal?")]
-    assert qal[2:9] == ("d1-Qal", "Alluvium", "Holocene", "sand, gravel", "Alluvium",
-                        "Sand and gravel. <script>alert(1)</script>", "gems_dmu")
+    assert qal[2:9] == (
+        "d1-Qal",
+        "Alluvium",
+        "Holocene",
+        "sand, gravel",
+        "Alluvium",
+        "Sand and gravel. <script>alert(1)</script>",
+        "gems_dmu",
+    )
     assert qal[9:12] == ("Surficial geology of the Test quadrangle", "24000", "poly")
     assert json.loads(qal[12]) == {"MapUnit": "Qal?"}
     assert qal[13] == pytest.approx(12308.8 * 1.0, rel=0.01)
-    assert by[("d1", "Xx")][2] is None          # no unit: unit fields empty
+    assert by[("d1", "Xx")][2] is None  # no unit: unit fields empty
     assert by[("d1", None)][2] is None
-    assert by[("d2", "Kg")][7] == LONG          # the full text, past 254 characters
+    assert by[("d2", "Kg")][7] == LONG  # the full text, past 254 characters
 
 
 def test_geojson_is_rfc7946(built):
@@ -267,8 +373,10 @@ def test_geojson_is_rfc7946(built):
     fc = json.loads((out / "geology.geojson").read_text())
     assert "crs" not in fc
     assert len(fc["features"]) == 6
-    props = {(f["properties"]["dataset_id"], f["properties"]["unit_code"]): f
-             for f in fc["features"]}
+    props = {
+        (f["properties"]["dataset_id"], f["properties"]["unit_code"]): f
+        for f in fc["features"]
+    }
     kg = props[("d2", "Kg")]
     assert kg["geometry"]["type"] == "MultiPolygon"
     assert kg["properties"]["unit_name"] == "Granite"
@@ -279,8 +387,14 @@ def test_shapefile_zip_has_short_names_and_a_readme(built, tmp_path):
     con, _, out = built
     with zipfile.ZipFile(out / "geology_shp.zip") as z:
         names = set(z.namelist())
-        assert {"geology.shp", "geology.shx", "geology.dbf", "geology.prj", "geology.cpg",
-                "README.txt"} <= names
+        assert {
+            "geology.shp",
+            "geology.shx",
+            "geology.dbf",
+            "geology.prj",
+            "geology.cpg",
+            "README.txt",
+        } <= names
         readme = z.read("README.txt").decode()
         z.extractall(tmp_path / "shp")
     assert "254 characters" in readme and "geology.gpkg" in readme
@@ -305,14 +419,19 @@ def test_summary_orders_maps_and_units_by_area(built):
     assert (d1["dataset_id"], d2["dataset_id"]) == ("d1", "d2")
     assert (d1["scale_denominator"], d2["scale_denominator"]) == (24_000, 250_000)
     assert d1["share_of_area"] == pytest.approx(1.8 / 4, rel=0.01)
-    assert d1["citation"] == ("Doe, J., 2004, Surficial geology of the Test quadrangle: "
-                              "Test Geological Survey, Map 12, scale 1:24,000, "
-                              "https://example.org/map12.")
+    assert d1["citation"] == (
+        "Doe, J., 2004, Surficial geology of the Test quadrangle: "
+        "Test Geological Survey, Map 12, scale 1:24,000, "
+        "https://example.org/map12."
+    )
 
     units = d1["units"]
     # Qal and Qal? are one unit; Xx (no unit) and the uncoded polygon stand alone.
     assert [(u["unit_code"], u["unit_id"], sorted(u["codes"])) for u in units] == [
-        ("Qal", "d1-Qal", ["Qal", "Qal?"]), ("Xx", None, ["Xx"]), (None, None, [])]
+        ("Qal", "d1-Qal", ["Qal", "Qal?"]),
+        ("Xx", None, ["Xx"]),
+        (None, None, []),
+    ]
     qal = units[0]
     assert qal["feature_count"] == 2
     assert qal["share_of_map"] == pytest.approx(1.25 / 1.8, rel=0.01)
@@ -333,7 +452,7 @@ def test_summary_page_escapes_and_draws(built):
     assert page.count("<svg ") == 2
     assert 'class="badge">machine-read' in page  # the LLM-extracted Kg description
     # each map's units are labelled on its image where they have room
-    svg1 = page[page.index('id="map-1"'):page.index('id="map-2"')]
+    svg1 = page[page.index('id="map-1"') : page.index('id="map-2"')]
     assert re.search(r"<text [^>]*>Qal</text>", svg1)
     # the table lists the units largest first
     assert svg1.index("<code>Qal</code>") < svg1.index("<code>Xx</code>")
@@ -352,47 +471,88 @@ def test_a_unit_on_two_maps_is_summed_once(tmp_path, parquets, grouped):
     con = _duck()
     result = _build(con, tmp_path, parquets)
     out = tmp_path / "out"
-    assert grouped == [{("d1", "Qal"), ("d2", "Kg"), ("d2", "Tb")}]   # map 1's Tb only touches
+    assert grouped == [
+        {("d1", "Qal"), ("d2", "Kg"), ("d2", "Tb")}
+    ]  # map 1's Tb only touches
     # The exports carry the group and its canonical text on both maps' polygons.
     rows = con.execute(f"""SELECT dataset_id, unit_code, unit_group, canonical_description
                              FROM ST_Read('{out}/geology.gpkg', layer='geology')
                             WHERE unit_group IS NOT NULL ORDER BY 1, 2""").fetchall()
-    assert rows == [("d1", "Qal", 5, "Canonical text."), ("d1", "Qal?", 5, "Canonical text."),
-                    ("d2", "Kg", 5, "Canonical text.")]
+    assert rows == [
+        ("d1", "Qal", 5, "Canonical text."),
+        ("d1", "Qal?", 5, "Canonical text."),
+        ("d2", "Kg", 5, "Canonical text."),
+    ]
     fc = json.loads((out / "geology.geojson").read_text())
     assert {f["properties"].get("unit_group") for f in fc["features"]} == {5, None}
     # The summary lists it once, its area summed: 1.25 + 2 square degrees.
     (g,) = result.summary["unit_groups"]
     assert (g["group_id"], g["unit_code"], g["name"]) == (5, "Qal", "Alluvium")
-    assert [m["dataset_id"] for m in g["maps"]] == ["d2", "d1"]   # largest first
+    assert [m["dataset_id"] for m in g["maps"]] == ["d2", "d1"]  # largest first
     assert g["feature_count"] == 3
     assert g["area_km2"] == pytest.approx(sum(m["area_km2"] for m in g["maps"]))
     assert g["share_of_area"] == pytest.approx(3.25 / 4, rel=0.01)
     page = (out / "summary.html").read_text()
     assert "Units on several maps (1)" in page
-    section = page[page.index("Units on several maps"):page.index('id="map-1"')]
+    section = page[page.index("Units on several maps") : page.index('id="map-1"')]
     assert '<a href="#map-2">2</a>, <a href="#map-1">1</a>' in section
 
 
 def test_summarize_groups_names_by_the_largest_map_without_a_label():
-    maps = [{"dataset_id": "a", "title": "A", "units": [
-                {"group_id": 1, "unit_code": "Qel", "name": "Loess", "colour": "#f1e3bd",
-                 "area_km2": 2.0, "feature_count": 3}]},
-            {"dataset_id": "b", "title": "B", "units": [
-                {"group_id": 1, "unit_code": "Qe", "name": "Eolian", "colour": "#f1e3bd",
-                 "area_km2": 5.0, "feature_count": 1},
-                {"group_id": 2, "unit_code": "Qa", "name": None, "colour": "#fff4a6",
-                 "area_km2": 9.0, "feature_count": 1}]}]
-    (g,) = outputs.summarize_groups(maps, 10.0, {})     # group 2: on one map, left out
-    assert (g["unit_code"], g["name"], g["area_km2"], g["share_of_area"]) == \
-        ("Qe", "Eolian", 7.0, 0.7)
+    maps = [
+        {
+            "dataset_id": "a",
+            "title": "A",
+            "units": [
+                {
+                    "group_id": 1,
+                    "unit_code": "Qel",
+                    "name": "Loess",
+                    "colour": "#f1e3bd",
+                    "area_km2": 2.0,
+                    "feature_count": 3,
+                }
+            ],
+        },
+        {
+            "dataset_id": "b",
+            "title": "B",
+            "units": [
+                {
+                    "group_id": 1,
+                    "unit_code": "Qe",
+                    "name": "Eolian",
+                    "colour": "#f1e3bd",
+                    "area_km2": 5.0,
+                    "feature_count": 1,
+                },
+                {
+                    "group_id": 2,
+                    "unit_code": "Qa",
+                    "name": None,
+                    "colour": "#fff4a6",
+                    "area_km2": 9.0,
+                    "feature_count": 1,
+                },
+            ],
+        },
+    ]
+    (g,) = outputs.summarize_groups(maps, 10.0, {})  # group 2: on one map, left out
+    assert (g["unit_code"], g["name"], g["area_km2"], g["share_of_area"]) == (
+        "Qe",
+        "Eolian",
+        7.0,
+        0.7,
+    )
     (g,) = outputs.summarize_groups(maps, 10.0, {1: ("Qel", "Loess")})
     assert (g["unit_code"], g["name"]) == ("Qel", "Loess")
 
 
 def test_classification_filters_the_maps(tmp_path, parquets, fake_db):
     con = _duck()
-    result = _build(con, tmp_path, parquets, formats=["summary"], classification="bedrock")
+    result = _build(
+        con, tmp_path, parquets, formats=["summary"], classification="bedrock"
+    )
     assert [m["dataset_id"] for m in result.summary["maps"]] == ["d2"]
     assert result.summary["classification"] == "bedrock"
     assert [f.name for f in result.files] == ["summary.html", "summary.json"]
@@ -400,8 +560,10 @@ def test_classification_filters_the_maps(tmp_path, parquets, fake_db):
 
 # ------------------------------------------------------------- pieces
 
-def test_maps_without_permission_stay_out_of_the_exports(tmp_path, parquets, fake_db,
-                                                         monkeypatch):
+
+def test_maps_without_permission_stay_out_of_the_exports(
+    tmp_path, parquets, fake_db, monkeypatch
+):
     # d2's publisher hasn't allowed redistribution (#182): no rows in any export,
     # but the summary still covers it and says so.
     monkeypatch.setattr(outputs, "exportable_ids", lambda conn, ids: {"d1"} & set(ids))
@@ -409,19 +571,29 @@ def test_maps_without_permission_stay_out_of_the_exports(tmp_path, parquets, fak
     result = _build(con, tmp_path, parquets)
     out = tmp_path / "out"
     assert result.withheld == ["d2"]
-    ids = {r[0] for r in con.execute(
-        f"SELECT dataset_id FROM ST_Read('{out}/geology.gpkg', layer='geology')").fetchall()}
+    ids = {
+        r[0]
+        for r in con.execute(
+            f"SELECT dataset_id FROM ST_Read('{out}/geology.gpkg', layer='geology')"
+        ).fetchall()
+    }
     assert ids == {"d1"}
     geojson = json.loads((out / "geology.geojson").read_text())
     assert {f["properties"]["dataset_id"] for f in geojson["features"]} == {"d1"}
     with zipfile.ZipFile(out / "geology_shp.zip") as zf:
         zf.extractall(tmp_path / "shp")
         assert "summary.html covers every map" in zf.read("README.txt").decode()
-    assert {r[0] for r in con.execute(
-        f"SELECT dataset_id FROM ST_Read('{tmp_path}/shp/geology.shp')").fetchall()} == {"d1"}
+    assert {
+        r[0]
+        for r in con.execute(
+            f"SELECT dataset_id FROM ST_Read('{tmp_path}/shp/geology.shp')"
+        ).fetchall()
+    } == {"d1"}
     summary = json.loads((out / "summary.json").read_text())
-    assert {m["dataset_id"]: m["in_exports"] for m in summary["maps"]} == {"d1": True,
-                                                                           "d2": False}
+    assert {m["dataset_id"]: m["in_exports"] for m in summary["maps"]} == {
+        "d1": True,
+        "d2": False,
+    }
     page = (out / "summary.html").read_text()
     assert page.count("Not in the exports.") == 1
     assert "Maps marked <em>not in the exports</em>" in page
@@ -441,8 +613,9 @@ def test_exportable_ids_fails_closed_without_the_terms_tables():
 
     class NoTables:
         def execute(self, *a, **k):
-            raise ProgrammingError("SELECT ...", {}, Exception('relation "dataset_terms" '
-                                                              "does not exist"))
+            raise ProgrammingError(
+                "SELECT ...", {}, Exception('relation "dataset_terms" does not exist')
+            )
 
     assert catalog.exportable_ids(NoTables(), ["d1"]) == set()
     assert catalog.exportable_ids(NoTables(), []) == set()
@@ -455,15 +628,30 @@ def test_parse_formats():
         outputs.parse_formats(["gpkg", "pdf"])
 
 
-@pytest.mark.parametrize("m, want", [
-    (outputs.SourceMap(url="u", id="i", title="Geology of X.", authors="Roe, R.",
-                       publication_date="circa 1998", series="OFR 98-1"),
-     "Roe, R., 1998, Geology of X: OFR 98-1."),
-    (outputs.SourceMap(url="u", id="i", title=None, map_scale="various"),
-     "Untitled map: scale various."),
-    (outputs.SourceMap(url="u", id="i", title="T", publication_date="n.d."),
-     "n.d., T."),
-])
+@pytest.mark.parametrize(
+    "m, want",
+    [
+        (
+            outputs.SourceMap(
+                url="u",
+                id="i",
+                title="Geology of X.",
+                authors="Roe, R.",
+                publication_date="circa 1998",
+                series="OFR 98-1",
+            ),
+            "Roe, R., 1998, Geology of X: OFR 98-1.",
+        ),
+        (
+            outputs.SourceMap(url="u", id="i", title=None, map_scale="various"),
+            "Untitled map: scale various.",
+        ),
+        (
+            outputs.SourceMap(url="u", id="i", title="T", publication_date="n.d."),
+            "n.d., T.",
+        ),
+    ],
+)
 def test_citation(m, want):
     assert outputs.citation(m) == want
 
@@ -477,9 +665,11 @@ def test_frame_keeps_proportions():
 
 
 def test_lithology_colours_match_the_web_app():
-    style = (Path(__file__).parents[1] / "web" / "src" / "explore" / "style.ts").read_text()
-    block = style[style.index("export const LITHOLOGY"):]
-    block = block[:block.index("];")]
+    style = (
+        Path(__file__).parents[1] / "web" / "src" / "explore" / "style.ts"
+    ).read_text()
+    block = style[style.index("export const LITHOLOGY") :]
+    block = block[: block.index("];")]
     rows = re.findall(r"\['([\d.]+)',\s*'(#[0-9a-f]{6})',\s*'([^']+)'\]", block)
     assert tuple(rows) == outputs.LITHOLOGY
     assert re.search(rf"export const NO_DATA = '{outputs.NO_DATA}'", style)
@@ -488,23 +678,43 @@ def test_lithology_colours_match_the_web_app():
 # ------------------------------------------------- borrowed descriptions (#224)
 
 LENDER = {
-    "dataset_id": "d1", "unit_code_norm": "Xx", "unit_code_raw": "Xx", "evidence": "seam",
-    "unit_id": "d9-Xx", "lender_unit_code_norm": "Xx", "name": "Loess", "full_name": None,
-    "age_text": "Holocene", "age_min_ma": 0.0, "age_max_ma": 0.0117, "geomaterial": "silt",
-    "geomaterial_std": "Loess", "geomaterial_std_hkey": "01.04.01",
-    "description": "Wind-blown silt.", "description_source": "gems_dmu",
-    "lender_dataset_id": "d9", "title": "OF-22-15D Digital Compilation", "authors": None,
-    "publisher": "Test Geological Survey", "series": "Open-File Report 22-15D",
-    "publication_date": "2023", "map_scale": "1:100,000", "classification": "surficial",
+    "dataset_id": "d1",
+    "unit_code_norm": "Xx",
+    "unit_code_raw": "Xx",
+    "evidence": "seam",
+    "unit_id": "d9-Xx",
+    "lender_unit_code_norm": "Xx",
+    "name": "Loess",
+    "full_name": None,
+    "age_text": "Holocene",
+    "age_min_ma": 0.0,
+    "age_max_ma": 0.0117,
+    "geomaterial": "silt",
+    "geomaterial_std": "Loess",
+    "geomaterial_std_hkey": "01.04.01",
+    "description": "Wind-blown silt.",
+    "description_source": "gems_dmu",
+    "lender_dataset_id": "d9",
+    "title": "OF-22-15D Digital Compilation",
+    "authors": None,
+    "publisher": "Test Geological Survey",
+    "series": "Open-File Report 22-15D",
+    "publication_date": "2023",
+    "map_scale": "1:100,000",
+    "classification": "surficial",
     "source_url": None,
 }
 
 
-def test_a_borrowed_description_is_exported_and_labelled(tmp_path, parquets, fake_db,
-                                                         monkeypatch):
+def test_a_borrowed_description_is_exported_and_labelled(
+    tmp_path, parquets, fake_db, monkeypatch
+):
     # Xx has no row on map 1; a neighboring map describes the same unit.
-    monkeypatch.setattr(outputs, "borrowed_descriptions", lambda conn, ids: Borrowed(
-        {("d1", "Xx"): LENDER}, {("d1", "Xx"): LENDER}))
+    monkeypatch.setattr(
+        outputs,
+        "borrowed_descriptions",
+        lambda conn, ids: Borrowed({("d1", "Xx"): LENDER}, {("d1", "Xx"): LENDER}),
+    )
     con = _duck()
     _build(con, tmp_path, parquets)
     out = tmp_path / "out"
@@ -512,7 +722,13 @@ def test_a_borrowed_description_is_exported_and_labelled(tmp_path, parquets, fak
         SELECT unit_id, unit_name, description, description_source, description_from
           FROM ST_Read('{out}/geology.gpkg', layer='geology')
          WHERE unit_code = 'Xx'""").fetchone()
-    assert xx == (None, "Loess", "Wind-blown silt.", "gems_dmu", "Open-File Report 22-15D")
+    assert xx == (
+        None,
+        "Loess",
+        "Wind-blown silt.",
+        "gems_dmu",
+        "Open-File Report 22-15D",
+    )
     qal = con.execute(f"""
         SELECT description_from FROM ST_Read('{out}/geology.gpkg', layer='geology')
          WHERE unit_code = 'Qal'""").fetchone()
@@ -520,11 +736,17 @@ def test_a_borrowed_description_is_exported_and_labelled(tmp_path, parquets, fak
 
     s = json.loads((out / "summary.json").read_text())
     [u] = [u for u in s["maps"][0]["units"] if u["unit_code"] == "Xx"]
-    assert (u["unit_id"], u["name"], u["description_from"]) == \
-        (None, "Loess", "Open-File Report 22-15D")
+    assert (u["unit_id"], u["name"], u["description_from"]) == (
+        None,
+        "Loess",
+        "Open-File Report 22-15D",
+    )
     assert u["colour"] != outputs.NO_DATA
     html = (out / "summary.html").read_text()
-    assert "Borrowed from Open-File Report 22-15D, a neighboring map by the same publisher" in html
+    assert (
+        "Borrowed from Open-File Report 22-15D, a neighboring map by the same publisher"
+        in html
+    )
 
 
 def test_shapefile_readme_lists_description_from(built, tmp_path):

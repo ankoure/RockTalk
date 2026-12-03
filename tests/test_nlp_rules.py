@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
-import ls_tasks
+from nlp import ls_tasks
 from nlp import labelstudio as LS
 from nlp import rules as R
 
@@ -20,21 +20,25 @@ DAKOTA = (
     "includes the Lytle Sandstone, a white, fine- to coarse-grained sandstone with variegated clay "
     "and pebbly beds (approximately 11 m thick), and the Glencairn Shale, which consists of "
     "olive-brown thin-bedded sandstone, gray and black shale, and clay (approximately 7.5 m thick). "
-    "Total thickness of the Dakota Group ranges from 53 to 70 m (Taylor, 1975).")
+    "Total thickness of the Dakota Group ranges from 53 to 70 m (Taylor, 1975)."
+)
 QTDL = (
     "Unconsolidated, little-weathered gravel and sand flanking Little Washougal River; as much as "
     "5 m thick. Gravel is poorly sorted, composed of subangular to well-rounded clasts derived from "
     "Tertiary volcanic and granitic rocks of Cascade Range, Columbia River Basalt Group, and "
-    "Troutdale Formation.")
+    "Troutdale Formation."
+)
 QT = (
     "Topographic benches less than 10.5 ft above modern stream channel of Core Creek. Thickness "
     "estimated to be between 5 and 10 ft. Age is Pleistocene. Area may be susceptible to periodic "
-    "flooding.")
+    "flooding."
+)
 TUC = (
     "A well-indurated, sandy cobble conglomerate is nonconformable upon the garnetiferous quartz "
     "monzonite of Pine Canyon. Cobble clasts include pink felsite, quartzite, and rare diabase. "
     "The general poor sorting and lack of marine fossils or of trace fossils suggest that this unit "
-    "is nonmarine.")
+    "is nonmarine."
+)
 
 
 def spans(text, label=None):
@@ -48,7 +52,7 @@ def texts(text, label):
 @pytest.mark.parametrize("text", [DAKOTA, QTDL, QT, TUC])
 def test_offsets_point_into_the_text(text):
     for s in spans(text):
-        assert text[s.start:s.end] == s.text and s.text.strip() == s.text
+        assert text[s.start : s.end] == s.text and s.text.strip() == s.text
 
 
 def test_dakota_deposition_thickness_and_parts():
@@ -56,14 +60,19 @@ def test_dakota_deposition_thickness_and_parts():
     assert dep[0].text == "Fluvial, deltaic, and marginal marine"
     assert dep[0].choices["environment"] == ["fluvial", "deltaic", "marginal marine"]
     thick = spans(DAKOTA, "THICKNESS")
-    assert [t.text for t in thick] == ["approximately 11 m thick", "approximately 7.5 m thick",
-                                       "ranges from 53 to 70 m"]
+    assert [t.text for t in thick] == [
+        "approximately 11 m thick",
+        "approximately 7.5 m thick",
+        "ranges from 53 to 70 m",
+    ]
     assert thick[2].choices["thickness_kind"] == ["total"]
     assert texts(DAKOTA, "PART") == ["lower part", "Lytle Sandstone", "Glencairn Shale"]
     sugg = R.suggest(DAKOTA)
     linked = {(sugg.spans[a].text, sugg.spans[b].text) for a, b in sugg.relations}
-    assert linked == {("approximately 11 m thick", "Lytle Sandstone"),
-                      ("approximately 7.5 m thick", "Glencairn Shale")}
+    assert linked == {
+        ("approximately 11 m thick", "Lytle Sandstone"),
+        ("approximately 7.5 m thick", "Glencairn Shale"),
+    }
     lith = spans(DAKOTA, "LITHOLOGY")
     assert lith[0].text == "sandstone" and lith[0].choices["role"] == ["dominant"]
     assert "chert-pebble conglomerate" in [s.text for s in lith]
@@ -71,9 +80,11 @@ def test_dakota_deposition_thickness_and_parts():
 
 
 def test_qtdl_clasts_are_not_the_unit():
-    assert texts(QTDL, "CLAST") == ["Tertiary volcanic and granitic rocks of Cascade Range, "
-                                    "Columbia River Basalt Group, and Troutdale Formation"]
-    assert texts(QTDL, "AGE") == []           # "Tertiary" dates the source rocks
+    assert texts(QTDL, "CLAST") == [
+        "Tertiary volcanic and granitic rocks of Cascade Range, "
+        "Columbia River Basalt Group, and Troutdale Formation"
+    ]
+    assert texts(QTDL, "AGE") == []  # "Tertiary" dates the source rocks
     assert "granitic" not in " ".join(texts(QTDL, "LITHOLOGY"))
     assert texts(QTDL, "THICKNESS") == ["as much as 5 m thick"]
     assert spans(QTDL, "THICKNESS")[0].choices["thickness_kind"] == ["maximum"]
@@ -84,30 +95,42 @@ def test_qt_height_above_stream_is_not_thickness():
     assert texts(QT, "THICKNESS") == ["between 5 and 10 ft"]
     assert texts(QT, "AGE") == ["Pleistocene"]
     hz = spans(QT, "HAZARD")
-    assert hz[0].text == "susceptible to periodic flooding" and hz[0].choices["hazard_type"] == ["flooding"]
+    assert hz[0].text == "susceptible to periodic flooding" and hz[0].choices[
+        "hazard_type"
+    ] == ["flooding"]
 
 
 def test_tuc_negation_inference_and_clasts():
     dep = spans(TUC, "DEPOSITION")
-    assert [d.text for d in dep] == ["nonmarine"]     # not the "marine" of "lack of marine fossils"
+    assert [d.text for d in dep] == [
+        "nonmarine"
+    ]  # not the "marine" of "lack of marine fossils"
     assert dep[0].choices["basis"] == ["inferred"]
     assert texts(TUC, "CLAST") == ["pink felsite, quartzite, and rare diabase"]
     assert texts(TUC, "CONSOLIDATION") == ["well-indurated"]
     lith = texts(TUC, "LITHOLOGY")
-    assert lith == ["sandy cobble conglomerate"]       # the quartz monzonite is the unit below
+    assert lith == [
+        "sandy cobble conglomerate"
+    ]  # the quartz monzonite is the unit below
 
 
-@pytest.mark.parametrize("text, expected", [
-    ("Gravel (late Pleistocene to Holocene) of the valley.", ["late Pleistocene to Holocene"]),
-    ("Deposits of early Late Devonian age.", ["early Late Devonian"]),
-    ("Older alluvium (Middle? Pleistocene).", ["Middle? Pleistocene"]),
-    ("Present in kames and kame terraces.", []),         # "Present" is not an age here
-    ("recent work by Smith and others.", []),
-    ("Alluvium (Recent).", ["Recent"]),
-    ("Peat dated at 8,500 ± 120 yr B.P. by radiocarbon.", ["8,500 ± 120 yr B.P."]),
-    ("Accumulated about 12–30 ka.", ["about 12–30 ka"]),
-    ("Flooded every 5 years.", []),
-])
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        (
+            "Gravel (late Pleistocene to Holocene) of the valley.",
+            ["late Pleistocene to Holocene"],
+        ),
+        ("Deposits of early Late Devonian age.", ["early Late Devonian"]),
+        ("Older alluvium (Middle? Pleistocene).", ["Middle? Pleistocene"]),
+        ("Present in kames and kame terraces.", []),  # "Present" is not an age here
+        ("recent work by Smith and others.", []),
+        ("Alluvium (Recent).", ["Recent"]),
+        ("Peat dated at 8,500 ± 120 yr B.P. by radiocarbon.", ["8,500 ± 120 yr B.P."]),
+        ("Accumulated about 12–30 ka.", ["about 12–30 ka"]),
+        ("Flooded every 5 years.", []),
+    ],
+)
 def test_age(text, expected):
     assert texts(text, "AGE") == expected
 
@@ -117,28 +140,44 @@ def test_numeric_age_method():
     assert s[0].choices["age_method"] == ["K-Ar"]
 
 
-@pytest.mark.parametrize("text, expected", [
-    ("Beds 1 to 3 m thick.", []),
-    ("Clasts as much as 2 m in diameter.", []),
-    ("Terrace about 3 m above the creek.", []),
-    ("A 1 ft to 2 ft thick deposit.", ["1 ft to 2 ft thick"]),
-    ("Thickness as much as 900 m (2,950 ft).", ["as much as 900 m (2,950 ft)"]),
-    ("Less than 3m (10 ft) thick, crudely stratified.", ["Less than 3m (10 ft) thick"]),
-])
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("Beds 1 to 3 m thick.", []),
+        ("Clasts as much as 2 m in diameter.", []),
+        ("Terrace about 3 m above the creek.", []),
+        ("A 1 ft to 2 ft thick deposit.", ["1 ft to 2 ft thick"]),
+        ("Thickness as much as 900 m (2,950 ft).", ["as much as 900 m (2,950 ft)"]),
+        (
+            "Less than 3m (10 ft) thick, crudely stratified.",
+            ["Less than 3m (10 ft) thick"],
+        ),
+    ],
+)
 def test_thickness(text, expected):
     assert texts(text, "THICKNESS") == expected
 
 
 def test_lithology_names_and_clast_sizes():
-    assert texts("Granite Wash Mountains: shale and siltstone.", "LITHOLOGY") == ["shale", "siltstone"]
+    assert texts("Granite Wash Mountains: shale and siltstone.", "LITHOLOGY") == [
+        "shale",
+        "siltstone",
+    ]
     assert texts("Cobble and pebble clasts are composed of basalt.", "LITHOLOGY") == []
-    assert texts("Cobble and pebble clasts are composed of basalt.", "CLAST") == ["basalt"]
-    assert texts("Pebble to cobble gravel and sand.", "LITHOLOGY") == ["Pebble to cobble gravel", "sand"]
+    assert texts("Cobble and pebble clasts are composed of basalt.", "CLAST") == [
+        "basalt"
+    ]
+    assert texts("Pebble to cobble gravel and sand.", "LITHOLOGY") == [
+        "Pebble to cobble gravel",
+        "sand",
+    ]
 
 
 def test_hazards():
     assert texts("Not prone to flooding.", "HAZARD") == []
-    assert spans("Contains collapsible soils.", "HAZARD")[0].choices["hazard_type"] == ["collapse"]
+    assert spans("Contains collapsible soils.", "HAZARD")[0].choices["hazard_type"] == [
+        "collapse"
+    ]
     assert texts("After which slope failure led to the slide.", "HAZARD") == []
 
 
@@ -146,12 +185,21 @@ def test_hazards():
 # Label Studio config and predictions
 # ---------------------------------------------------------------------------
 
+
 def _config_controls() -> dict[str, set[str]]:
     root = ET.fromstring(LS.label_config())
     out = {}
     for el in root.iter():
-        if el.get("name") and el.tag in ("Labels", "Choices", "Taxonomy", "Relations", "TextArea"):
-            out[el.get("name")] = {c.get("value") for c in el.iter() if c.get("value") is not None}
+        if el.get("name") and el.tag in (
+            "Labels",
+            "Choices",
+            "Taxonomy",
+            "Relations",
+            "TextArea",
+        ):
+            out[el.get("name")] = {
+                c.get("value") for c in el.iter() if c.get("value") is not None
+            }
     return out
 
 
@@ -166,7 +214,9 @@ def test_config_is_xml_with_every_control():
 @pytest.mark.parametrize("text", [DAKOTA, QTDL, QT, TUC])
 def test_predictions_use_only_config_values(text):
     controls = _config_controls()
-    pred = LS.prediction(R.suggest(text), "rules-v1", "Alluvial sediment", ["fields swapped"])
+    pred = LS.prediction(
+        R.suggest(text), "rules-v1", "Alluvial sediment", ["fields swapped"]
+    )
     ids = set()
     for r in pred["result"]:
         if r["type"] == "relation":
@@ -176,40 +226,89 @@ def test_predictions_use_only_config_values(text):
         v = r["value"]
         if r["type"] == "labels":
             assert set(v["labels"]) <= controls["label"]
-            assert text[v["start"]:v["end"]] == v["text"]
+            assert text[v["start"] : v["end"]] == v["text"]
         elif r["type"] == "choices":
             assert set(v["choices"]) <= controls[r["from_name"]]
         elif r["type"] == "taxonomy":
-            assert v["taxonomy"] == [["Sedimentary material", "Sediment", "Clastic sediment",
-                                      "Alluvial sediment"]]
+            assert v["taxonomy"] == [
+                [
+                    "Sedimentary material",
+                    "Sediment",
+                    "Clastic sediment",
+                    "Alluvial sediment",
+                ]
+            ]
 
 
 def test_make_task_merges_copies_and_prefers_source_geomaterial():
-    row = dict(id="u1", unit_code_raw="Qtdl", name="(Pleistocene)", age_text="Washougal River",
-               description=QTDL, description_source="pdf_text", geomaterial_std="Granitic rock",
-               geomaterial_method="rule", geomaterial_score=0.5, publisher="U.S. Geological Survey",
-               title="Washougal", source_url="https://example.org", terms_class="public_domain")
-    copy = dict(row, id="u2", description="  " + QTDL.replace(" ", "  ") + "\n",
-                description_source="gems_dmu", geomaterial_std="Alluvial sediment",
-                geomaterial_method="source", geomaterial_score=0.9)
-    assert ls_tasks.text_key(row["description"]) == ls_tasks.text_key(copy["description"])
+    row = dict(
+        id="u1",
+        unit_code_raw="Qtdl",
+        name="(Pleistocene)",
+        age_text="Washougal River",
+        description=QTDL,
+        description_source="pdf_text",
+        geomaterial_std="Granitic rock",
+        geomaterial_method="rule",
+        geomaterial_score=0.5,
+        publisher="U.S. Geological Survey",
+        title="Washougal",
+        source_url="https://example.org",
+        terms_class="public_domain",
+    )
+    copy = dict(
+        row,
+        id="u2",
+        description="  " + QTDL.replace(" ", "  ") + "\n",
+        description_source="gems_dmu",
+        geomaterial_std="Alluvial sediment",
+        geomaterial_method="source",
+        geomaterial_score=0.9,
+    )
+    assert ls_tasks.text_key(row["description"]) == ls_tasks.text_key(
+        copy["description"]
+    )
     task = ls_tasks.make_task([row, copy])
-    assert task["data"]["unit_ids"] == ["u2", "u1"]          # GeMS row first
+    assert task["data"]["unit_ids"] == ["u2", "u1"]  # GeMS row first
     res = task["predictions"][0]["result"]
-    assert [r["value"]["taxonomy"][0][-1] for r in res if r["from_name"] == "geomaterial"] == ["Alluvial sediment"]
-    assert [r["value"]["choices"] for r in res if r["from_name"] == "flags"] == [["fields swapped"]]
+    assert [
+        r["value"]["taxonomy"][0][-1] for r in res if r["from_name"] == "geomaterial"
+    ] == ["Alluvial sediment"]
+    assert [r["value"]["choices"] for r in res if r["from_name"] == "flags"] == [
+        ["fields swapped"]
+    ]
 
 
 def test_make_task_says_whether_its_text_is_public_and_shows_a_public_copy():
-    row = dict(id="u1", unit_code_raw="Qtdl", name="Terrace deposits", age_text=None,
-               description=QTDL, description_source="gems_dmu", geomaterial_std=None,
-               geomaterial_method=None, geomaterial_score=None, publisher="Strict Survey",
-               title="Restricted sheet", source_url="https://example.org/r",
-               terms_class="restricted", public=False)
-    copy = dict(row, id="u2", description_source="pdf_text", publisher="U.S. Geological Survey",
-                title="Federal sheet", terms_class="public_domain", public=True)
+    row = dict(
+        id="u1",
+        unit_code_raw="Qtdl",
+        name="Terrace deposits",
+        age_text=None,
+        description=QTDL,
+        description_source="gems_dmu",
+        geomaterial_std=None,
+        geomaterial_method=None,
+        geomaterial_score=None,
+        publisher="Strict Survey",
+        title="Restricted sheet",
+        source_url="https://example.org/r",
+        terms_class="restricted",
+        public=False,
+    )
+    copy = dict(
+        row,
+        id="u2",
+        description_source="pdf_text",
+        publisher="U.S. Geological Survey",
+        title="Federal sheet",
+        terms_class="public_domain",
+        public=True,
+    )
     task = ls_tasks.make_task([row, copy])
     assert task["data"]["public"] is True
-    assert task["data"]["terms_class"] == "public_domain"     # the public copy represents it
+    assert (
+        task["data"]["terms_class"] == "public_domain"
+    )  # the public copy represents it
     assert task["data"]["unit_ids"] == ["u2", "u1"]
     assert ls_tasks.make_task([row])["data"]["public"] is False

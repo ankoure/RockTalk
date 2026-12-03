@@ -4,7 +4,7 @@
 # $0.09/GB (docs/deploy.md, "S3 egress"); on an instance in us-east-1 the same
 # reads are free. There is no standing instance, only a launch template:
 #
-# - rocktalk/batch_run.py finds a running box by its Application tag, or
+# - rocktalk/ops/batch_run.py finds a running box by its Application tag, or
 #   launches one from this template, ships the current checkout's code through
 #   s3://<bucket>/batch/jobs/<id>/, and runs a command there under systemd
 #   (deploy/batch/*.sh).
@@ -33,12 +33,12 @@ locals {
     ROCKTALK_S3_CACHE_GB = "40"
     TMPDIR               = "/srv/rocktalk/tmp"
     # build_tiles.py --upload invalidates the CDN's copy of the tiles (cdn.tf).
-    # rocktalk/pull_env.py copies this one to the workstation too.
+    # rocktalk/ops/pull_env.py copies this one to the workstation too.
     TILES_DISTRIBUTION_ID = aws_cloudfront_distribution.site.id
     # The host deploy/batch/run-job.sh puts in CONNECTION_STRING: Crunchy
     # Bridge's internal name for the cluster, the public one with i. in place
     # of p., which resolves to its address across the peering. The parameter
-    # itself keeps the public host, because rocktalk/pull_env.py writes every
+    # itself keeps the public host, because rocktalk/ops/pull_env.py writes every
     # workstation's .env from it, and workstations are outside the VPC.
     DB_HOST = replace(var.db_host, "/^p\\./", "i.")
   }, var.extra_batch_env)
@@ -181,7 +181,7 @@ resource "aws_launch_template" "batch" {
       tags = {
         Name    = local.batch_name
         project = local.project
-        # rocktalk/batch_run.py finds the runner by this tag. The deploy role
+        # rocktalk/ops/batch_run.py finds the runner by this tag. The deploy role
         # can only command Application=<var.name> boxes, so it can't run jobs
         # here.
         Application = local.batch_name

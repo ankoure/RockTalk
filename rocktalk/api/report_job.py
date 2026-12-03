@@ -77,21 +77,26 @@ class Caps:
     the reports too big to answer inline, so these are looser than
     /report's."""
 
-    max_area_km2: float = 10_000          # with geometry: the result is GeoJSON
-    summary_max_area_km2: float = 0       # counts only
+    max_area_km2: float = 10_000  # with geometry: the result is GeoJSON
+    summary_max_area_km2: float = 0  # counts only
 
 
 def caps_from_env() -> Caps:
     """REPORT_JOB_MAX_AREA_KM2 and REPORT_JOB_SUMMARY_MAX_AREA_KM2, else the
     defaults. The worker enforces them; the API checks them too, so that a
     box over them gets a 400 instead of a failed job."""
+
     def num(name: str, default: float) -> float:
         v = os.getenv(name)
         return float(v) if v not in (None, "") else default
+
     d = Caps()
-    return Caps(max_area_km2=num("REPORT_JOB_MAX_AREA_KM2", d.max_area_km2),
-                summary_max_area_km2=num("REPORT_JOB_SUMMARY_MAX_AREA_KM2",
-                                         d.summary_max_area_km2))
+    return Caps(
+        max_area_km2=num("REPORT_JOB_MAX_AREA_KM2", d.max_area_km2),
+        summary_max_area_km2=num(
+            "REPORT_JOB_SUMMARY_MAX_AREA_KM2", d.summary_max_area_km2
+        ),
+    )
 
 
 @dataclass(frozen=True)
@@ -130,7 +135,9 @@ class Job:
 def encode_result(doc: dict) -> bytes:
     """The report as GET /report sends it (models.Report, unset fields left
     out, compact JSON), gzipped."""
-    out = Report.model_validate(doc).model_dump(mode="json", by_alias=True, exclude_unset=True)
+    out = Report.model_validate(doc).model_dump(
+        mode="json", by_alias=True, exclude_unset=True
+    )
     body = json.dumps(out, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
     return gzip.compress(body.encode(), mtime=0)
 
@@ -154,15 +161,27 @@ class _Status:
 
     def write(self, **changes) -> dict:
         self.doc.update(changes)
-        self.s3.put_object(Bucket=self.bucket, Key=status_key(self.job_id),
-                           Body=json.dumps(self.doc, indent=1).encode(),
-                           ContentType="application/json")
+        self.s3.put_object(
+            Bucket=self.bucket,
+            Key=status_key(self.job_id),
+            Body=json.dumps(self.doc, indent=1).encode(),
+            ContentType="application/json",
+        )
         return self.doc
 
 
-def run_job(body: Any, *, build: Callable[[ReportParams, ReportStats, str | None], dict],
-            s3: Any, bucket: str, caps: Caps = Caps(), attempt: int = 1, max_attempts: int = 1,
-            worker: Mapping | None = None, clock: Callable[[], float] = time.time) -> dict:
+def run_job(
+    body: Any,
+    *,
+    build: Callable[[ReportParams, ReportStats, str | None], dict],
+    s3: Any,
+    bucket: str,
+    caps: Caps = Caps(),
+    attempt: int = 1,
+    max_attempts: int = 1,
+    worker: Mapping | None = None,
+    clock: Callable[[], float] = time.time,
+) -> dict:
     """Run the job in ``body`` and return its final status.
 
     ``build(params, stats, release)`` makes the report dict
@@ -172,39 +191,55 @@ def run_job(body: Any, *, build: Callable[[ReportParams, ReportStats, str | None
     recorded as ``failed`` before it is raised."""
     job_id = Job.job_id(body)
     started = clock()
-    status = _Status(s3, bucket, job_id, {
-        "id": job_id,
-        "kind": body.get("kind", KIND_REPORT),
-        "params": body.get("params"),
-        "release": body.get("release"),
-        "status": "running",
-        "attempt": attempt,
-        "started_at": _iso(started),
-        "finished_at": None,
-        "seconds": None,
-        "result_key": None,
-        "result_bytes": None,
-        "error": None,
-        "metrics": None,
-        "worker": dict(worker or {}),
-    })
+    status = _Status(
+        s3,
+        bucket,
+        job_id,
+        {
+            "id": job_id,
+            "kind": body.get("kind", KIND_REPORT),
+            "params": body.get("params"),
+            "release": body.get("release"),
+            "status": "running",
+            "attempt": attempt,
+            "started_at": _iso(started),
+            "finished_at": None,
+            "seconds": None,
+            "result_key": None,
+            "result_bytes": None,
+            "error": None,
+            "metrics": None,
+            "worker": dict(worker or {}),
+        },
+    )
 
     def finish(state: str, **changes) -> dict:
         t = clock()
-        return status.write(status=state, finished_at=_iso(t),
-                            seconds=round(t - started, 3), **changes)
+        return status.write(
+            status=state, finished_at=_iso(t), seconds=round(t - started, 3), **changes
+        )
 
     stats = ReportStats()
 
     def metrics() -> dict:
-        return {"files": stats.files, "datasets": stats.datasets, "features": stats.features,
-                "seconds": stats.seconds, "peak_rss_mb": _peak_rss_mb()}
+        return {
+            "files": stats.files,
+            "datasets": stats.datasets,
+            "features": stats.features,
+            "seconds": stats.seconds,
+            "peak_rss_mb": _peak_rss_mb(),
+        }
 
     try:
         job = Job.parse(body)
         status.doc["params"] = job.params.to_json()
-        check_area(job.params.box, job.params.geometry, max_area_km2=caps.max_area_km2,
-                   summary_max_area_km2=caps.summary_max_area_km2, what="a report job")
+        check_area(
+            job.params.box,
+            job.params.geometry,
+            max_area_km2=caps.max_area_km2,
+            summary_max_area_km2=caps.summary_max_area_km2,
+            what="a report job",
+        )
     except ReportError as e:
         return finish("failed", error=str(e))
 
@@ -213,8 +248,13 @@ def run_job(body: Any, *, build: Callable[[ReportParams, ReportStats, str | None
         doc = build(job.params, stats, job.release)
         data = encode_result(doc)
         key = result_key(job_id)
-        s3.put_object(Bucket=bucket, Key=key, Body=data, ContentType="application/json",
-                      ContentEncoding="gzip")
+        s3.put_object(
+            Bucket=bucket,
+            Key=key,
+            Body=data,
+            ContentType="application/json",
+            ContentEncoding="gzip",
+        )
     except (ReportError, JobTimeout) as e:
         return finish("failed", error=str(e), metrics=metrics())
     except Exception as e:
@@ -222,7 +262,10 @@ def run_job(body: Any, *, build: Callable[[ReportParams, ReportStats, str | None
         if attempt >= max_attempts:
             finish("failed", error=error, metrics=metrics())
         else:
-            status.write(status="queued", error=f"attempt {attempt} of {max_attempts}: {error}",
-                         metrics=metrics())
+            status.write(
+                status="queued",
+                error=f"attempt {attempt} of {max_attempts}: {error}",
+                metrics=metrics(),
+            )
         raise
     return finish("done", result_key=key, result_bytes=len(data), metrics=metrics())

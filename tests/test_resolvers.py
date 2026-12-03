@@ -8,8 +8,20 @@ import io
 import pytest
 import requests
 
-import resolve_links
-from rocktalk.resolvers import cgs, colorado_gs, dggs, doi, fgs, handle, http, igs, mgs, sniff, ugs
+from links import resolve_links
+from rocktalk.resolvers import (
+    cgs,
+    colorado_gs,
+    dggs,
+    doi,
+    fgs,
+    handle,
+    http,
+    igs,
+    mgs,
+    sniff,
+    ugs,
+)
 from rocktalk.resolvers.base import FileCandidate, Resolver
 from rocktalk.resolvers.direct_file import DirectFileResolver, file_type_for
 from rocktalk.resolvers.wrappers import is_webmap_only, unwrap_ngmdb_wrapper
@@ -68,7 +80,11 @@ def fake_http(monkeypatch):
 
 def handle_api(url_value):
     return FakeResponse(
-        "", json_data={"responseCode": 1, "values": [{"index": 1, "type": "URL", "data": {"value": url_value}}]}
+        "",
+        json_data={
+            "responseCode": 1,
+            "values": [{"index": 1, "type": "URL", "data": {"value": url_value}}],
+        },
     )
 
 
@@ -82,9 +98,14 @@ KGS_WRAPPER = (
 
 
 def test_unwrap_ngmdb_wrapper():
-    assert unwrap_ngmdb_wrapper(KGS_WRAPPER) == "https://kgs.uky.edu/kgsmap/KGSGeoServer/viewer.asp?startLeft=-85"
     assert (
-        unwrap_ngmdb_wrapper("https://ngmdb.usgs.gov/ngm-bin/count_pub_refs.pl?url=https%3A%2F%2Fpubs.usgs.gov%2Fimap%2Fi-1420%2Fnj-17%2F")
+        unwrap_ngmdb_wrapper(KGS_WRAPPER)
+        == "https://kgs.uky.edu/kgsmap/KGSGeoServer/viewer.asp?startLeft=-85"
+    )
+    assert (
+        unwrap_ngmdb_wrapper(
+            "https://ngmdb.usgs.gov/ngm-bin/count_pub_refs.pl?url=https%3A%2F%2Fpubs.usgs.gov%2Fimap%2Fi-1420%2Fnj-17%2F"
+        )
         == "https://pubs.usgs.gov/imap/i-1420/nj-17/"
     )
     assert unwrap_ngmdb_wrapper("https://ngmdb.usgs.gov/Prodesc/proddesc_1.htm") is None
@@ -108,48 +129,79 @@ def test_kgs_viewer_is_webmap_only(fake_http):
 def test_doi_from_url():
     assert doi.doi_from_url("https://doi.org/10.14509/29718") == "10.14509/29718"
     assert doi.doi_from_url("http://dx.doi.org/10.3133%2Fi819") == "10.3133/i819"
-    assert doi.is_doi("https://doi.org/10.1/x") and not doi.is_doi("https://example.org/10.1/x")
+    assert doi.is_doi("https://doi.org/10.1/x") and not doi.is_doi(
+        "https://example.org/10.1/x"
+    )
     with pytest.raises(handle.IdentifierError):
         doi.doi_from_url("https://doi.org/")
 
 
 def test_follow_doi_uses_api_then_redirects(fake_http):
     registered = "http://www.dggs.alaska.gov/pubs/id/29718"
-    fake_http({
-        ("GET", "https://doi.org/api/handles/10.14509/29718"): handle_api(registered),
-        ("HEAD", "http://www.dggs.alaska.gov/"): FakeResponse(
-            "https://dggs.alaska.gov/pubs/id/29718",
-            history=[
-                FakeResponse(registered, status=301),
-                FakeResponse("https://www.dggs.alaska.gov/pubs/id/29718", status=301),
-            ],
-        ),
-    })
+    fake_http(
+        {
+            ("GET", "https://doi.org/api/handles/10.14509/29718"): handle_api(
+                registered
+            ),
+            ("HEAD", "http://www.dggs.alaska.gov/"): FakeResponse(
+                "https://dggs.alaska.gov/pubs/id/29718",
+                history=[
+                    FakeResponse(registered, status=301),
+                    FakeResponse(
+                        "https://www.dggs.alaska.gov/pubs/id/29718", status=301
+                    ),
+                ],
+            ),
+        }
+    )
     chain = []
-    assert doi.follow_doi("https://doi.org/10.14509/29718", chain) == "https://dggs.alaska.gov/pubs/id/29718"
+    assert (
+        doi.follow_doi("https://doi.org/10.14509/29718", chain)
+        == "https://dggs.alaska.gov/pubs/id/29718"
+    )
     assert chain == [
         {"step": "doi", "url": registered},
-        {"step": "redirect", "url": "https://www.dggs.alaska.gov/pubs/id/29718", "status": 301},
-        {"step": "redirect", "url": "https://dggs.alaska.gov/pubs/id/29718", "status": 200},
+        {
+            "step": "redirect",
+            "url": "https://www.dggs.alaska.gov/pubs/id/29718",
+            "status": 301,
+        },
+        {
+            "step": "redirect",
+            "url": "https://dggs.alaska.gov/pubs/id/29718",
+            "status": 200,
+        },
     ]
 
 
 def test_follow_handle_keeps_registered_url_when_landing_errors(fake_http):
     # repository.arizona.edu /handle/… redirects to an Angular page that 500s.
-    fake_http({
-        ("GET", "https://hdl.handle.net/api/handles/10150/630944"): handle_api(
-            "https://repository.arizona.edu/handle/10150/630944"
-        ),
-        ("HEAD", "https://repository.arizona.edu/"): FakeResponse("https://repository.arizona.edu/items/x", status=500),
-        ("GET", "https://repository.arizona.edu/"): FakeResponse("https://repository.arizona.edu/items/x", status=500),
-    })
+    fake_http(
+        {
+            ("GET", "https://hdl.handle.net/api/handles/10150/630944"): handle_api(
+                "https://repository.arizona.edu/handle/10150/630944"
+            ),
+            ("HEAD", "https://repository.arizona.edu/"): FakeResponse(
+                "https://repository.arizona.edu/items/x", status=500
+            ),
+            ("GET", "https://repository.arizona.edu/"): FakeResponse(
+                "https://repository.arizona.edu/items/x", status=500
+            ),
+        }
+    )
     chain = []
     registered = "https://repository.arizona.edu/handle/10150/630944"
-    assert handle.follow_handle("http://hdl.handle.net/10150/630944", chain) == registered
+    assert (
+        handle.follow_handle("http://hdl.handle.net/10150/630944", chain) == registered
+    )
     # The failed landing is kept in the chain even though the URL isn't used.
     assert chain == [
         {"step": "handle", "url": registered},
-        {"step": "redirect", "url": "https://repository.arizona.edu/items/x", "status": 500},
+        {
+            "step": "redirect",
+            "url": "https://repository.arizona.edu/items/x",
+            "status": 500,
+        },
     ]
 
 
@@ -161,20 +213,41 @@ def test_redirect_network_error_is_recorded(fake_http, monkeypatch):
 
     monkeypatch.setattr(http._session, "head", boom)
     chain = []
-    assert handle.follow_redirects("http://www.geo.umass.edu/x", chain) == "http://www.geo.umass.edu/x"
-    assert chain == [{"step": "redirect", "url": "http://www.geo.umass.edu/x", "error": "Name or service not known"}]
+    assert (
+        handle.follow_redirects("http://www.geo.umass.edu/x", chain)
+        == "http://www.geo.umass.edu/x"
+    )
+    assert chain == [
+        {
+            "step": "redirect",
+            "url": "http://www.geo.umass.edu/x",
+            "error": "Name or service not known",
+        }
+    ]
 
 
 def test_wrapped_doi_chain_and_error_keeps_partial_chain(fake_http):
     wrapped = "https://ngmdb.usgs.gov/ngm-bin/count_pub_refs.pl?url=https%3A%2F%2Fdoi.org%2F10.9999%2Fnope"
-    fake_http({("GET", "https://doi.org/api/handles/"): FakeResponse("", json_data={"responseCode": 100})})
+    fake_http(
+        {
+            ("GET", "https://doi.org/api/handles/"): FakeResponse(
+                "", json_data={"responseCode": 100}
+            )
+        }
+    )
     out = resolve_links.resolve_page(wrapped, 1)
     assert out.status == "dead_link"  # unregistered DOI
     assert out.chain == [{"step": "unwrap", "url": "https://doi.org/10.9999/nope"}]
 
 
 def test_unregistered_doi_is_dead_link(fake_http):
-    fake_http({("GET", "https://doi.org/api/handles/"): FakeResponse("", json_data={"responseCode": 100})})
+    fake_http(
+        {
+            ("GET", "https://doi.org/api/handles/"): FakeResponse(
+                "", json_data={"responseCode": 100}
+            )
+        }
+    )
     out = resolve_links.resolve_page("https://doi.org/10.9999/nope", 1)
     assert out.status == "dead_link" and out.resolved_url is None
     assert "responseCode=100" in out.error
@@ -187,7 +260,10 @@ def test_file_types():
     assert file_type_for("http://x/scan.JPG") == "image"
     assert file_type_for("http://x/scan.png") == "image"
     assert file_type_for("http://x/dem.tif") == "tif"
-    assert file_type_for("https://ngmdb.usgs.gov/docs/gis/118545_metadata.zip") == "metadata"
+    assert (
+        file_type_for("https://ngmdb.usgs.gov/docs/gis/118545_metadata.zip")
+        == "metadata"
+    )
     assert file_type_for("http://x/a.gdb.zip") == "gdb.zip"
     assert file_type_for("http://x/landing") is None
     assert DirectFileResolver().matches("http://snr.unl.edu/maps/scan.jpg")
@@ -208,20 +284,33 @@ def test_filename_from_disposition():
 def test_classify_response():
     c = sniff.classify_response
     assert c({"Content-Type": "text/html; charset=utf-8"}, "u") == (False, None, None)
-    assert c({"Content-Type": "application/zip;charset=UTF-8", "Content-Disposition": 'inline;filename="KMZ.zip"'}, "u") == (True, "zip", "KMZ.zip")
+    assert c(
+        {
+            "Content-Type": "application/zip;charset=UTF-8",
+            "Content-Disposition": 'inline;filename="KMZ.zip"',
+        },
+        "u",
+    ) == (True, "zip", "KMZ.zip")
     assert c({"Content-Type": "application/pdf"}, "u") == (True, "pdf", None)
-    assert c({"Content-Type": "application/octet-stream"}, "http://x/a.kmz") == (True, "kmz", None)
+    assert c({"Content-Type": "application/octet-stream"}, "http://x/a.kmz") == (
+        True,
+        "kmz",
+        None,
+    )
     assert c({"Content-Type": "application/json"}, "u") == (False, None, None)
 
 
-@pytest.mark.parametrize("url", [
-    "https://www.mbmg.mtech.edu/mbmgcat/public/FileDirector.asp?fn=3848&",
-    "https://repository.arizona.edu/server/api/core/bitstreams/7670521c-da56-4bb5-9c1d-cf26a121ebfe/content",
-    "https://irma.nps.gov/DataStore/DownloadFile/700406",
-    "https://uknowledge.uky.edu/cgi/viewcontent.cgi?article=1008&context=kgs_cr",
-    "https://lsu.box.com/s/abc123def",
-    "https://www.arcgis.com/sharing/rest/content/items/9cbdcc9d316d462cbc6c8c6714c8570d/data",
-])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.mbmg.mtech.edu/mbmgcat/public/FileDirector.asp?fn=3848&",
+        "https://repository.arizona.edu/server/api/core/bitstreams/7670521c-da56-4bb5-9c1d-cf26a121ebfe/content",
+        "https://irma.nps.gov/DataStore/DownloadFile/700406",
+        "https://uknowledge.uky.edu/cgi/viewcontent.cgi?article=1008&context=kgs_cr",
+        "https://lsu.box.com/s/abc123def",
+        "https://www.arcgis.com/sharing/rest/content/items/9cbdcc9d316d462cbc6c8c6714c8570d/data",
+    ],
+)
 def test_looks_like_download(url):
     assert sniff.looks_like_download(url)
 
@@ -237,8 +326,10 @@ def test_generic_html_records_email_only_links_as_skipped(fake_http):
     """SR 217's page: the downloader stored the file-request form page as
     each 'file' (#18). Such links are now skipped with a login_required reason."""
     page = "https://www.conservation.ca.gov/cgs/publications/sr217"
-    body = (b'<a href="/cgs/documents/publications/special-reports/sr_217/layer_files.zip">GIS</a>'
-            b'<a href="https&#58;//filerequest.conservation.ca.gov/?q=SR_217-REVISED.pdf">Report</a>')
+    body = (
+        b'<a href="/cgs/documents/publications/special-reports/sr_217/layer_files.zip">GIS</a>'
+        b'<a href="https&#58;//filerequest.conservation.ca.gov/?q=SR_217-REVISED.pdf">Report</a>'
+    )
 
     class Page(FakeResponse):
         def __init__(self):
@@ -254,19 +345,29 @@ def test_generic_html_records_email_only_links_as_skipped(fake_http):
 
 
 def test_looks_like_download_rejects_landing_pages():
-    assert not sniff.looks_like_download("https://www.mbmg.mtech.edu/mbmgcat/public/ListCitation.asp?pub_id=1")
-    assert not sniff.looks_like_download("https://coloradogeologicalsurvey.org/publications/foo/")
+    assert not sniff.looks_like_download(
+        "https://www.mbmg.mtech.edu/mbmgcat/public/ListCitation.asp?pub_id=1"
+    )
+    assert not sniff.looks_like_download(
+        "https://coloradogeologicalsurvey.org/publications/foo/"
+    )
 
 
 def test_sniffer_emits_file_and_falls_back_to_ranged_get(fake_http):
     url = "https://www.mbmg.mtech.edu/mbmgcat/public/FileDirector.asp?fn=3848&"
-    s = fake_http({
-        ("HEAD", url): FakeResponse(url, status=405),
-        ("GET", url): FakeResponse(url, status=206, headers={
-            "Content-Type": "application/x-zip-compressed",
-            "Content-Disposition": "attachment; filename=MBMG450_Belt.zip",
-        }),
-    })
+    s = fake_http(
+        {
+            ("HEAD", url): FakeResponse(url, status=405),
+            ("GET", url): FakeResponse(
+                url,
+                status=206,
+                headers={
+                    "Content-Type": "application/x-zip-compressed",
+                    "Content-Disposition": "attachment; filename=MBMG450_Belt.zip",
+                },
+            ),
+        }
+    )
     d = resolve_links.dispatch(url)
     assert (d.status, d.resolver) == ("resolved", "sniff")
     assert d.candidates == [FileCandidate(url=url, file_type="zip", resolver="sniff")]
@@ -280,7 +381,9 @@ def test_sniffer_falls_through_to_generic_html_for_html(fake_http, monkeypatch):
 
     def fake_generic(self, u):
         seen.append(u)
-        yield FileCandidate(url=u + "OF-21-01.zip", file_type="zip", resolver="generic_html")
+        yield FileCandidate(
+            url=u + "OF-21-01.zip", file_type="zip", resolver="generic_html"
+        )
 
     monkeypatch.setattr(resolve_links.GenericHtmlResolver, "resolve", fake_generic)
     d = resolve_links.dispatch(url, n_records=1)
@@ -298,9 +401,15 @@ def test_generic_html_files_dropped_on_shared_pages(fake_http, monkeypatch):
 
     monkeypatch.setattr(resolve_links.GenericHtmlResolver, "resolve", fake_generic)
     d = resolve_links.dispatch(url, n_records=21)
-    assert (d.status, d.resolver, d.candidates) == ("needs_catalog_match", "generic_html", [])
-    assert d.error == ("shared page linked by 21 record(s); page lists 1 file link(s); "
-                       "no catalog resolver yet")
+    assert (d.status, d.resolver, d.candidates) == (
+        "needs_catalog_match",
+        "generic_html",
+        [],
+    )
+    assert d.error == (
+        "shared page linked by 21 record(s); page lists 1 file link(s); "
+        "no catalog resolver yet"
+    )
 
 
 def test_exclusive_resolver_with_no_files_stops_chain(monkeypatch):
@@ -313,10 +422,16 @@ def test_exclusive_resolver_with_no_files_stops_chain(monkeypatch):
         def resolve(self, url):
             return iter(())
 
-    monkeypatch.setattr(resolve_links, "RESOLVERS", [Empty(), resolve_links.GenericHtmlResolver()])
+    monkeypatch.setattr(
+        resolve_links, "RESOLVERS", [Empty(), resolve_links.GenericHtmlResolver()]
+    )
     d = resolve_links.dispatch("https://x/")
     assert (d.status, d.resolver, d.candidates, d.error) == (
-        "no_files", "empty", [], "resolver empty returned no files")
+        "no_files",
+        "empty",
+        [],
+        "resolver empty returned no files",
+    )
 
 
 def test_resolver_exception_is_recorded(monkeypatch):
@@ -333,7 +448,11 @@ def test_resolver_exception_is_recorded(monkeypatch):
     monkeypatch.setattr(resolve_links, "RESOLVERS", [Boom()])
     d = resolve_links.dispatch("https://x/")
     assert (d.status, d.resolver, d.candidates, d.error) == (
-        "unreachable", "boom", [], "RuntimeError: HTTP 403")
+        "unreachable",
+        "boom",
+        [],
+        "RuntimeError: HTTP 403",
+    )
 
 
 # --- canonicalize --------------------------------------------------------------
@@ -341,11 +460,17 @@ def test_resolver_exception_is_recorded(monkeypatch):
 
 def test_no_redirects_stops_at_registered_url(fake_http):
     registered = "https://maps.example.org/pubs/id/29718"
-    s = fake_http({("GET", "https://doi.org/api/handles/10.99999/29718"): handle_api(registered)})
-    url, chain = resolve_links.canonicalize("https://doi.org/10.99999/29718", redirects=False)
+    s = fake_http(
+        {("GET", "https://doi.org/api/handles/10.99999/29718"): handle_api(registered)}
+    )
+    url, chain = resolve_links.canonicalize(
+        "https://doi.org/10.99999/29718", redirects=False
+    )
     assert url == registered
     assert chain == [{"step": "doi", "url": registered}]
-    assert [c[1] for c in s.calls] == ["https://doi.org/api/handles/10.99999/29718"]  # publisher never contacted
+    assert [c[1] for c in s.calls] == [
+        "https://doi.org/api/handles/10.99999/29718"
+    ]  # publisher never contacted
 
 
 def test_claimed_doi_is_not_followed(fake_http):
@@ -386,14 +511,21 @@ class RecordingAdapter(requests.adapters.BaseAdapter):
 SESSION_CALLS = {
     "cgs_get": lambda: cgs._get("https://www.conservation.ca.gov/cgs/rgm/preliminary"),
     "cgs_head": lambda: cgs.CGSDocumentResolver()._status(
-        "https://www.conservation.ca.gov/cgs/Documents/Publications/PGM/PGM-08-01.zip"),
+        "https://www.conservation.ca.gov/cgs/Documents/Publications/PGM/PGM-08-01.zip"
+    ),
     "colorado_gs": lambda: colorado_gs.fetch_publication(
-        "https://coloradogeologicalsurvey.org/publications/geologic-map-windsor-quadrangle-larimer-weld-colorado/"),
-    "dggs": lambda: list(dggs.DggsResolver().resolve("https://dggs.alaska.gov/pubs/id/22081")),
+        "https://coloradogeologicalsurvey.org/publications/geologic-map-windsor-quadrangle-larimer-weld-colorado/"
+    ),
+    "dggs": lambda: list(
+        dggs.DggsResolver().resolve("https://dggs.alaska.gov/pubs/id/22081")
+    ),
     "fgs": lambda: fgs.FgsCatalog().listing("MS/"),
-    "igs": lambda: list(igs.IdahoResolver().resolve("https://www.idahogeology.org/product/DWM-200")),
+    "igs": lambda: list(
+        igs.IdahoResolver().resolve("https://www.idahogeology.org/product/DWM-200")
+    ),
     "mgs": lambda: mgs.MGSQuadrangleCatalogResolver().fetch_entries(
-        "http://www.mgs.md.gov/publications/data_pages/quadrangle_geo.html"),
+        "http://www.mgs.md.gov/publications/data_pages/quadrangle_geo.html"
+    ),
     "ugs": lambda: ugs.UgsPubsResolver().fetch("OFR-586dm"),
 }
 

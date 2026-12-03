@@ -34,7 +34,10 @@ def candidates(product, page_url=None):
         ("https://idahogeology.org/product/DWM-208", True),
         ("http://www.idahogeology.org/PRODUCT/DWM-180", True),
         ("https://www.idahogeology.org/products", False),
-        ("https://www.idahogeology.org/pub/Digital_Data/Digital_Web_Maps/DWM-208.pdf", False),
+        (
+            "https://www.idahogeology.org/pub/Digital_Data/Digital_Web_Maps/DWM-208.pdf",
+            False,
+        ),
         ("https://evil-idahogeology.org/product/DWM-1", False),
         ("https://www.idahogeology.org.example.com/product/DWM-1", False),
     ],
@@ -71,7 +74,9 @@ def test_dwm227_newer_layout():
 
 
 def test_dgm7_two_zips():
-    zips = sorted(c.url.rsplit("/", 1)[1] for c in candidates("DGM-7") if c.file_type == "zip")
+    zips = sorted(
+        c.url.rsplit("/", 1)[1] for c in candidates("DGM-7") if c.file_type == "zip"
+    )
     assert zips == ["NorthIdahoGeologicMapDatabase_DGM-7.zip", "swgmgdb_id_igs.zip"]
 
 

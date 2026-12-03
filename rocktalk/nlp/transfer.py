@@ -41,7 +41,7 @@ class Transfer:
     labels: Labels
     kept: int
     dropped: int
-    similarity: float     # difflib ratio of the two texts
+    similarity: float  # difflib ratio of the two texts
 
     @property
     def share_kept(self) -> float:
@@ -70,11 +70,18 @@ def similarity(a: str, b: str) -> float:
     return difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()
 
 
-def _place(region: Region, src: str, dst: str, mapping: _OffsetMap) -> tuple[int, int] | None:
+def _place(
+    region: Region, src: str, dst: str, mapping: _OffsetMap
+) -> tuple[int, int] | None:
     s, e = mapping(region.start), mapping(region.end - 1)
-    if s is not None and e is not None and e >= s and _norm(dst[s:e + 1]) == _norm(src[region.start:region.end]):
+    if (
+        s is not None
+        and e is not None
+        and e >= s
+        and _norm(dst[s : e + 1]) == _norm(src[region.start : region.end])
+    ):
         return s, e + 1
-    piece = src[region.start:region.end]
+    piece = src[region.start : region.end]
     if piece and src.count(piece) == 1 and dst.count(piece) == 1:
         i = dst.index(piece)
         return i, i + len(piece)
@@ -95,14 +102,28 @@ def transfer(src_text: str, src: Labels, dst_text: str) -> Transfer:
             continue
         taken.add((*where, r.label))
         new_id[r.id] = f"st{len(regions)}"
-        regions.append(Region(new_id[r.id], r.label, where[0], where[1],
-                              dst_text[where[0]:where[1]], dict(r.choices)))
-    relations = [(new_id[a], new_id[b]) for a, b in src.relations if a in new_id and b in new_id]
+        regions.append(
+            Region(
+                new_id[r.id],
+                r.label,
+                where[0],
+                where[1],
+                dst_text[where[0] : where[1]],
+                dict(r.choices),
+            )
+        )
+    relations = [
+        (new_id[a], new_id[b]) for a, b in src.relations if a in new_id and b in new_id
+    ]
     labels = Labels(regions=regions, relations=relations, geomaterial=src.geomaterial)
-    return Transfer(labels, kept=len(regions), dropped=dropped, similarity=mapping.ratio)
+    return Transfer(
+        labels, kept=len(regions), dropped=dropped, similarity=mapping.ratio
+    )
 
 
-def best_source(dst_text: str, candidates: list[tuple[str, str]]) -> tuple[str, float] | None:
+def best_source(
+    dst_text: str, candidates: list[tuple[str, str]]
+) -> tuple[str, float] | None:
     """The candidate (key, text) most like ``dst_text``, with its similarity."""
     best = None
     for key, text in candidates:

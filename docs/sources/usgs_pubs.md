@@ -162,7 +162,7 @@ Other things the run did:
 - the PDF step wrote 2,215 `pdf_text` rows for 76 datasets; low-confidence rows went to the main checkout's `review/pdf_dmu_queue.csv`.
 
 The record targets are met: every record has a file or a status, and 91% have a file. The description target (≥ 90%) is not met. 87 datasets are still under 90% described:
-- **39 got nothing from the PDF step.** It ran with `--no-ocr`, and the older sheets are scans. Next: `uv run --group ocr python rocktalk/extract_pdf_dmu.py --needs-descriptions --publisher "U.S. Geological Survey" --shard K/N`, one worker per K. Tesseract is installed; the `ocr` group puts the ocrmypdf CLI on PATH. Expect hours: up to 13 sheets per dataset, some over 200 MB.
+- **39 got nothing from the PDF step.** It ran with `--no-ocr`, and the older sheets are scans. Next: `uv run --group ocr python rocktalk/descriptions/extract_pdf_dmu.py --needs-descriptions --publisher "U.S. Geological Survey" --shard K/N`, one worker per K. Tesseract is installed; the `ocr` group puts the ocrmypdf CLI on PATH. Expect hours: up to 13 sheets per dataset, some over 200 MB.
 - **48 are partly described.** Their codes join, but the extractor didn't anchor every entry. These go to review.
 - **21 ingested datasets still have no unit column.** 3 are ambiguous (`UNIT` vs `SYMBOL`); the rest use column names no rule knows yet (`GEO`, `LABEL`, `PTYPE24K`, `UNIT_ABBREV`, `Map_Units`). That's for the #114 tagger, not this PR.
 
@@ -226,16 +226,16 @@ Resolution changes:
 Run from the repo root, with `.env` set:
 
 ```
-uv run python rocktalk/match_usgs_pubs.py                     # 15 seed -> Pubs links
-uv run python rocktalk/resolve_links.py                        # the new links
-uv run python rocktalk/resolve_links.py --rerun-resolver usgs_pubs   # 229 pages again; adds files
-uv run python rocktalk/download_worker.py --publisher "U.S. Geological Survey"
-uv run python rocktalk/triage_status.py load-manual && uv run python rocktalk/triage_status.py rollup
+uv run python rocktalk/links/match_usgs_pubs.py                     # 15 seed -> Pubs links
+uv run python rocktalk/links/resolve_links.py                        # the new links
+uv run python rocktalk/links/resolve_links.py --rerun-resolver usgs_pubs   # 229 pages again; adds files
+uv run python rocktalk/ingest/download_worker.py --publisher "U.S. Geological Survey"
+uv run python rocktalk/links/triage_status.py load-manual && uv run python rocktalk/links/triage_status.py rollup
 # re-ingest USGS datasets that were skipped or failed (and any that gained files):
 psql "$CONNECTION_STRING" -c "UPDATE dataset SET status='pending', attempts=0
   WHERE publisher='U.S. Geological Survey' AND status IN ('skipped','failed')"
-uv run python rocktalk/ingest_features.py --publisher "U.S. Geological Survey"
+uv run python rocktalk/ingest/ingest_features.py --publisher "U.S. Geological Survey"
 # unit columns: the #114 tagger (its auto pass was applied to USGS datasets only)
-uv run --group ocr python rocktalk/extract_pdf_dmu.py --needs-descriptions \
+uv run --group ocr python rocktalk/descriptions/extract_pdf_dmu.py --needs-descriptions \
     --publisher "U.S. Geological Survey" [--shard K/N] [--no-ocr]
 ```
