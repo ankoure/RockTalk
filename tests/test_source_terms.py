@@ -402,6 +402,22 @@ def test_read_publisher_csv_rejects(tmp_path, row, msg):
         st.read_publisher_csv(_write_csv(tmp_path, [row]))
 
 
+def test_read_publisher_csv_dataset_use(tmp_path):
+    p = tmp_path / "pt.csv"
+    p.write_text("publisher,terms_class,terms_url,checked_on,summary,decision,decision_note,"
+                 "dataset_use\n"
+                 'Open Survey,restricted,https://o.gov,2026-11-22,"No resale",permitted,"policy",'
+                 "permitted\n"
+                 'Some Survey,unknown,,,"No terms",,,\n')
+    assert [r["dataset_use"] for r in st.read_publisher_csv(p)] == ["permitted", None]
+    p.write_text(p.read_text().replace(',"policy",permitted', ',,permitted'))
+    with pytest.raises(SystemExit, match="decision_note"):
+        st.read_publisher_csv(p)
+    p.write_text(p.read_text().replace(",,permitted", ',"x",maybe'))
+    with pytest.raises(SystemExit, match="dataset_use"):
+        st.read_publisher_csv(p)
+
+
 def test_read_publisher_csv_rejects_duplicates(tmp_path):
     p = _write_csv(tmp_path, ['X,unknown,,,"a",,', 'X,unknown,,,"b",,'])
     with pytest.raises(SystemExit, match="twice"):
