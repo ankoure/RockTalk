@@ -142,6 +142,20 @@ def test_beside_names_age_headings_and_group_lines():
     )
 
 
+@pytest.mark.parametrize(
+    "font, flags, bold",
+    [
+        ("Times-Bold", 0, True),
+        ("ARIALBOLD", 0, True),  # the name, in any case (extract_pdf_dmu's check)
+        ("MyriadPro-Semibold", 0, True),
+        ("ArialMT", 16, True),  # or the bold flag
+        ("ArialMT", 0, False),
+    ],
+)
+def test_is_bold(font, flags, bold):
+    assert K._is_bold({"font": font, "flags": flags}) is bold
+
+
 def test_beside_splits_bold_name_dash_paragraphs():
     # M-126 Miami: "Loess—Deposits of ..." with the box level with the paragraph.
     body = dict(font="Times", size=10.0)
