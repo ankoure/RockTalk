@@ -47,6 +47,7 @@ if __package__ in (
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import connect
+from sampling import draw
 from units import unit_grouping as U
 
 log = logging.getLogger("group_units")
@@ -476,12 +477,10 @@ def stratified_pairs(
     cells: dict[str, list[U.Pair]] = defaultdict(list)
     for p in pairs:
         cells[sample_stratum(p)].append(p)
-    rng = random.Random(seed)
-    picked = []
-    for k in sorted(cells):
-        members = sorted(cells[k], key=lambda p: p.key)
-        picked.extend(rng.sample(members, min(per_cell, len(members))))
-    return picked, {k: len(v) for k, v in sorted(cells.items())}
+    quota = {k: min(per_cell, len(v)) for k, v in cells.items()}
+    picked = draw(cells, quota, seed, key=lambda p: p.key)
+    population = {k: len(v) for k, v in sorted(cells.items())}
+    return [p for ps in picked.values() for p in ps], population
 
 
 def pair_id(p: U.Pair) -> str:

@@ -34,7 +34,6 @@ import argparse
 import csv
 import json
 import logging
-import random
 import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass
@@ -49,6 +48,7 @@ if __package__ in (
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import connect
+from sampling import allocate_shares, draw
 from units import canonical as C
 
 log = logging.getLogger("canonical_units")
@@ -793,21 +793,13 @@ def stratum(rows: list[dict]) -> str:
 
 def draw_sample(by_variant: dict, n: int, seed: int) -> list[tuple[str, list[dict]]]:
     """``n`` variants, split by SAMPLE_WEIGHTS; a stratum short of its share
-    gives the rest to the others."""
+    gives the rest to the others, in proportion to their weights."""
     strata: dict[str, list] = defaultdict(list)
-    for key in sorted(by_variant):
-        strata[stratum(by_variant[key])].append(key)
-    rng = random.Random(seed)
-    for keys in strata.values():
-        rng.shuffle(keys)
-    quota = {s: round(n * w) for s, w in SAMPLE_WEIGHTS.items()}
-    picked: list[tuple[str, tuple]] = []
-    for s, q in quota.items():
-        picked += [(s, k) for k in strata[s][:q]]
-    spare = [(s, k) for s in SAMPLE_WEIGHTS for k in strata[s][quota[s] :]]
-    rng.shuffle(spare)
-    picked += spare[: max(0, n - len(picked))]
-    return [(s, by_variant[k]) for s, k in picked[:n]]
+    for key, rows in by_variant.items():
+        strata[stratum(rows)].append(key)
+    quota = allocate_shares({s: len(v) for s, v in strata.items()}, n, SAMPLE_WEIGHTS)
+    picked = draw(strata, quota, seed)
+    return [(s, by_variant[k]) for s, keys in picked.items() for k in keys]
 
 
 def cmd_sample(args) -> dict:
