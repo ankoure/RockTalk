@@ -34,12 +34,12 @@ import re
 from dataclasses import dataclass, field
 from urllib.parse import urljoin, urlparse, urlunparse
 
-import requests
 from bs4 import BeautifulSoup
 
 from rocktalk.resolvers.base import FileCandidate
 from rocktalk.resolvers.catalog import CatalogMatch, CatalogResolver, CatalogResult
 from rocktalk.resolvers.direct_file import _extension_for
+from rocktalk.resolvers.http import TIMEOUT, session
 
 
 CATALOG = "indiana_dnr_aqsys"
@@ -57,7 +57,6 @@ _TITLE_RE = re.compile(
     r"(?P<county>.+?)\s+county\b",
     re.IGNORECASE,
 )
-_TIMEOUT = (10, 60)
 
 # Anchor text in the per-kind <ul> -> role we record.
 _ROLES = {
@@ -182,9 +181,8 @@ def parse_catalog(html, base_url=CATALOG_URL):
     return entries
 
 
-def fetch_catalog(url=CATALOG_URL, session=None):
-    get = session.get if session is not None else requests.get
-    r = get(url, timeout=_TIMEOUT)
+def fetch_catalog(url=CATALOG_URL):
+    r = session().get(url, timeout=TIMEOUT)
     r.raise_for_status()
     return parse_catalog(r.text, base_url=r.url or url)
 

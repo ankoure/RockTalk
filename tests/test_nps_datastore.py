@@ -6,10 +6,11 @@ irmaservices.nps.gov/datastore/v7/rest (2026-11-17).
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from rocktalk.resolvers import nps_datastore
+from rocktalk.resolvers import http, nps_datastore
 from rocktalk.resolvers.nps_datastore import (
     NpsDataStoreResolver,
     NpsReferenceUnavailable,
@@ -56,7 +57,7 @@ def fake_api(routes):
 
 def resolve(monkeypatch, url, routes):
     get, calls = fake_api(routes)
-    monkeypatch.setattr(nps_datastore.requests, "get", get)
+    monkeypatch.setattr(http, "_session", SimpleNamespace(get=get))
     return list(NpsDataStoreResolver().resolve(url)), calls
 
 

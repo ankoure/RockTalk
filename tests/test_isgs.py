@@ -5,10 +5,11 @@ pages (2026-11-17), fetched via the isgs.illinois.edu URLs NGMDB links.
 """
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from rocktalk.resolvers import isgs
+from rocktalk.resolvers import http
 from rocktalk.resolvers.isgs import IsgsPageUnavailable, IsgsResolver, guess_stems
 
 FIXTURES = Path(__file__).parent / "fixtures" / "isgs"
@@ -46,8 +47,7 @@ def fake_http(monkeypatch, pages=None, existing=()):
         heads.append(url)
         return FakeResponse(200 if url in existing else 404, url)
 
-    monkeypatch.setattr(isgs.requests, "get", get)
-    monkeypatch.setattr(isgs.requests, "head", head)
+    monkeypatch.setattr(http, "_session", SimpleNamespace(get=get, head=head))
     return heads
 
 
@@ -130,7 +130,9 @@ def test_fallback_to_any_chf_link(monkeypatch):
     )
     url = "https://resources.isgs.illinois.edu/maps/foo"
     monkeypatch.setattr(
-        isgs.requests, "get", lambda u, **kw: FakeResponse(200, u, page)
+        http,
+        "_session",
+        SimpleNamespace(get=lambda u, **kw: FakeResponse(200, u, page)),
     )
     assert resolve(url) == [
         ("foo-sg-gems.zip", "zip", "isgs"),

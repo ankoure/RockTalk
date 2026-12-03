@@ -40,9 +40,8 @@ import requests
 from bs4 import BeautifulSoup
 
 from rocktalk.resolvers.base import FileCandidate, Resolver, Unobtainable
-from rocktalk.resolvers.http import TIMEOUT
+from rocktalk.resolvers.http import TIMEOUT, new_session
 from rocktalk.resolvers.sniff import classify_response
-from rocktalk.settings import USER_AGENT
 
 
 _HOST = "energy.virginia.gov"
@@ -141,9 +140,7 @@ def _new_session() -> requests.Session:
     # The file is picked by the ASP.NET session cookie, so every product
     # gets its own session. Sharing http.session() would let two products
     # overwrite each other's choice.
-    s = requests.Session()
-    s.headers["User-Agent"] = USER_AGENT
-    return s
+    return new_session()
 
 
 def _get_product(s, pid):

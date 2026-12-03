@@ -23,6 +23,7 @@ from urllib.parse import urlsplit
 import requests
 from requests.utils import requote_uri
 
+from rocktalk.resolvers.http import session
 from rocktalk.triage import Unresolvable, classify_arcgis_error
 
 
@@ -84,7 +85,7 @@ def _layer_base(url: str) -> str:
 
 
 def _get_json(url: str, params: dict):
-    r = requests.get(url, params=params, timeout=_TIMEOUT)
+    r = session().get(url, params=params, timeout=_TIMEOUT)
     r.raise_for_status()
     body = r.json()
     if isinstance(body, dict) and "error" in body:

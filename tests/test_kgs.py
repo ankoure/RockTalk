@@ -6,10 +6,11 @@ Fixtures in tests/fixtures/kgs are pages saved from www.kgs.ku.edu
 
 import io
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from rocktalk.resolvers import kgs
+from rocktalk.resolvers import http
 from rocktalk.resolvers.kgs import KgsResolver, KgsUnavailable, select_files
 
 FIXTURES = Path(__file__).parent / "fixtures" / "kgs"
@@ -42,7 +43,7 @@ def resolve(monkeypatch, url, routes):
             return FakeResponse(u, entry)
         return FakeResponse(u, 200, (FIXTURES / entry).read_bytes())
 
-    monkeypatch.setattr(kgs.requests, "get", get)
+    monkeypatch.setattr(http, "_session", SimpleNamespace(get=get))
     return [c.url for c in KgsResolver().resolve(url)], calls
 
 

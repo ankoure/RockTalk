@@ -7,10 +7,11 @@ South Dakota NGMDB fact pages on that date.
 """
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from rocktalk.resolvers import sdgs
+from rocktalk.resolvers import http
 from rocktalk.resolvers.sdgs import (
     SdgsFileUnavailable,
     SdgsResolver,
@@ -100,7 +101,7 @@ def resolver(monkeypatch):
         calls.append(url)
         return FakeResponse(pages[url])
 
-    monkeypatch.setattr(sdgs.requests, "get", get)
+    monkeypatch.setattr(http, "_session", SimpleNamespace(get=get))
     r = SdgsResolver()
     r.calls = calls
     return r

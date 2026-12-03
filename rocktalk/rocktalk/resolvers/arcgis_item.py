@@ -43,6 +43,7 @@ import requests
 from rocktalk import arcgis_export
 from rocktalk.resolvers.base import FileCandidate, FollowUrl, Resolver, Unobtainable
 from rocktalk.resolvers.direct_file import _extension_for
+from rocktalk.resolvers.http import TIMEOUT, session
 from rocktalk.triage import (
     Outcome,
     Unresolvable,
@@ -53,7 +54,6 @@ from rocktalk.triage import (
 
 log = logging.getLogger(__name__)
 
-_TIMEOUT = (10, 60)
 _SHARING_ROOT = "https://www.arcgis.com/sharing/rest"
 _SHARING = _SHARING_ROOT + "/content/items/{id}"
 _PORTAL_SELF = "https://{key}.maps.arcgis.com/sharing/rest/portals/self"
@@ -133,7 +133,7 @@ def data_url(item_id: str) -> str:
 
 
 def _get(url, params):
-    r = requests.get(url, params=params, timeout=_TIMEOUT)
+    r = session().get(url, params=params, timeout=TIMEOUT)
     r.raise_for_status()
     return r.json()
 

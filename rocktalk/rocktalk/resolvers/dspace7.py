@@ -45,7 +45,7 @@ from urllib.parse import parse_qsl, unquote, urlencode, urlparse
 
 from rocktalk.resolvers.base import FileCandidate, Resolver
 from rocktalk.resolvers.direct_file import _FILE_EXTENSIONS
-from rocktalk.resolvers.http import session
+from rocktalk.resolvers.http import TIMEOUT, session
 from rocktalk.triage import Outcome, Unresolvable, classify_http
 
 
@@ -66,7 +66,6 @@ HANDLE_PREFIXES = {
 }
 
 _HANDLE_HOSTS = {"hdl.handle.net", "handle.net"}
-_TIMEOUT = (10, 60)
 _PAGE_SIZE = 100
 
 EMIT_BUNDLES = ("ORIGINAL", "TEXT")
@@ -146,7 +145,7 @@ class DSpace7Resolver(Resolver):
         `what` names the request in the reason of a refusal
         ("handle 10150/630944: item lookup").
         """
-        r = session().get(url, timeout=_TIMEOUT, headers={"Accept": "application/json"})
+        r = session().get(url, timeout=TIMEOUT, headers={"Accept": "application/json"})
         if r.status_code == 404:
             return None, r.status_code
         if r.status_code in (401, 403):

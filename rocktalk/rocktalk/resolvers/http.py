@@ -2,7 +2,10 @@
 
 Every resolver request goes out with the same identifying User-Agent as
 the Scrapy crawler (see settings.USER_AGENT) instead of the default
-python-requests string, so site operators can tell who we are.
+python-requests string, so site operators can tell who we are (#113).
+Resolvers call `session()`; one that needs a session of its own (cookies
+per item, or retries) calls `new_session()`, which carries the same
+User-Agent.
 """
 
 from functools import lru_cache
@@ -10,6 +13,8 @@ from urllib.parse import urlsplit
 from urllib.robotparser import RobotFileParser
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 from rocktalk.settings import USER_AGENT
 
@@ -19,12 +24,23 @@ TIMEOUT = (10, 60)  # (connect, read) seconds
 _session = None
 
 
+def new_session(*, retries: Retry | None = None) -> requests.Session:
+    """A fresh session with the crawler User-Agent, for a resolver that can't
+    share `session()`: one whose site keys state to a cookie, or that retries."""
+    s = requests.Session()
+    s.headers["User-Agent"] = USER_AGENT
+    if retries is not None:
+        adapter = HTTPAdapter(max_retries=retries)
+        s.mount("http://", adapter)
+        s.mount("https://", adapter)
+    return s
+
+
 def session() -> requests.Session:
+    """The session every resolver shares."""
     global _session
     if _session is None:
-        s = requests.Session()
-        s.headers["User-Agent"] = USER_AGENT
-        _session = s
+        _session = new_session()
     return _session
 
 

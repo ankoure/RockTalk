@@ -40,12 +40,11 @@ from bs4 import BeautifulSoup
 
 from rocktalk.resolvers.base import FileCandidate, Resolver
 from rocktalk.resolvers.direct_file import _extension_for
-from rocktalk.settings import USER_AGENT
+from rocktalk.resolvers.http import TIMEOUT, new_session
 
 
 log = logging.getLogger(__name__)
 
-_TIMEOUT = (10, 60)
 _HOST_SUFFIX = "mdeq.ms.gov"
 _UPLOADS = "/wp-content/uploads/"
 _CATEGORY_PREFIX = "/geology_publication_categories/"
@@ -53,12 +52,6 @@ _IMAGE_RE = re.compile(r"\.(jpe?g|png|gif|webp|svg)$", re.I)
 _STUB_TARGET_RE = re.compile(r"url\s*=\s*['\"]?(https?://[^'\"\s<>]+)", re.I)
 _OF_ANCHOR_RE = re.compile(r"^\s*OF-?\s*0*(\d+)\b", re.I)
 _SERIES_NUMBER_RE = re.compile(r"(\d+)\s*$")
-
-
-def _session() -> requests.Session:
-    s = requests.Session()
-    s.headers["User-Agent"] = USER_AGENT
-    return s
 
 
 def is_mdeq_url(url: str) -> bool:
@@ -114,7 +107,7 @@ class MDEQResolver(Resolver):
     @property
     def session(self) -> requests.Session:
         if self._session is None:
-            self._session = _session()
+            self._session = new_session()
         return self._session
 
     def matches(self, url: str) -> bool:
@@ -129,7 +122,7 @@ class MDEQResolver(Resolver):
                 url,
             )
             return
-        r = self.session.get(url, timeout=_TIMEOUT, allow_redirects=True)
+        r = self.session.get(url, timeout=TIMEOUT, allow_redirects=True)
         r.raise_for_status()
         seen = set()
         for link in extract_upload_links(r.text, r.url):
@@ -146,7 +139,7 @@ class MDEQResolver(Resolver):
 
     def _follow_stub(self, url: str) -> Optional[str]:
         try:
-            r = self.session.get(url, timeout=_TIMEOUT)
+            r = self.session.get(url, timeout=TIMEOUT)
             r.raise_for_status()
         except requests.RequestException as e:
             log.warning("mdeq: redirect stub %s failed: %s", url, e)
@@ -210,14 +203,14 @@ def find_catalog_entries(
     Returns {of_number: CatalogEntry}. The listing is not strictly ordered
     by OF number, so this pages until done or the listing ends.
     """
-    session = session or _session()
+    session = session or new_session()
     wanted = set(wanted)
     found = {}
     url = start_url
     for _ in range(max_pages):
         if not url or wanted <= found.keys():
             break
-        r = session.get(url, timeout=_TIMEOUT)
+        r = session.get(url, timeout=TIMEOUT)
         r.raise_for_status()
         entries, url = parse_catalog_page(r.text, r.url)
         for e in entries:

@@ -31,9 +31,8 @@ the listing. The resolver worker logs the reason.
 import re
 from urllib.parse import unquote, urljoin, urlparse
 
-import requests
-
 from rocktalk.resolvers.base import FileCandidate, Resolver
+from rocktalk.resolvers.http import TIMEOUT, session
 
 
 _DEAD_HOSTS = {"www.sdgs.usd.edu", "sdgs.usd.edu"}
@@ -41,7 +40,6 @@ _INDEX = {
     "pdf": "https://sddenr.net/pubs/pdf/",
     "zip": "https://sddenr.net/pubs/gisfiles/",
 }
-_TIMEOUT = (10, 60)
 
 # Publication IDs: GQ24K-01, GQ250K-2, AM-37, UR-92, B-41, G-11.
 _ID_RE = r"(?:GQ24K|GQ250K|GQ62K|AM|UR|B|G)-\d+"
@@ -138,7 +136,7 @@ class SdgsResolver(Resolver):
 
     def _listing(self, kind):
         if kind not in self._listings:
-            r = requests.get(_INDEX[kind], timeout=_TIMEOUT)
+            r = session().get(_INDEX[kind], timeout=TIMEOUT)
             r.raise_for_status()
             self._listings[kind] = parse_index(r.text, _INDEX[kind])
         return self._listings[kind]

@@ -10,13 +10,14 @@ sharing API and REST services (2026-11-17):
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import requests
 
 from ingest import download_worker
 from rocktalk import arcgis_export
-from rocktalk.resolvers import arcgis_item
+from rocktalk.resolvers import arcgis_item, http
 from rocktalk.resolvers.arcgis_item import (
     ArcGISItemError,
     ArcGISItemResolver,
@@ -92,7 +93,7 @@ def web(monkeypatch):
             return FakeResponse(routes[url])
         return FakeResponse({}, 404)
 
-    monkeypatch.setattr(requests, "get", get)
+    monkeypatch.setattr(http, "_session", SimpleNamespace(get=get))
     return routes, calls
 
 
@@ -209,10 +210,12 @@ def test_service_json_lists_layers_and_tables_but_not_groups():
 
 def test_service_error_body_is_classified(monkeypatch):
     monkeypatch.setattr(
-        requests,
-        "get",
-        lambda *a, **k: FakeResponse(
-            {"error": {"code": 499, "message": "Token Required"}}
+        http,
+        "_session",
+        SimpleNamespace(
+            get=lambda *a, **k: FakeResponse(
+                {"error": {"code": 499, "message": "Token Required"}}
+            )
         ),
     )
     with pytest.raises(Unresolvable) as e:
@@ -235,7 +238,7 @@ def test_query_rows_pages_until_transfer_limit_clears(monkeypatch):
         offsets.append(params["resultOffset"])
         return FakeResponse(pages[len(offsets) - 1])
 
-    monkeypatch.setattr(requests, "get", get)
+    monkeypatch.setattr(http, "_session", SimpleNamespace(get=get))
     assert [r["quadrangle"] for r in arcgis_export.query_rows(LGS_LINKS_TABLE)] == [
         "Ball",
         "Hammond",

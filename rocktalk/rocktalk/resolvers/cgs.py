@@ -61,11 +61,10 @@ from rocktalk.parsers.cgs import (
 from rocktalk.resolvers.base import FileCandidate, Resolver
 from rocktalk.resolvers.catalog import CatalogMatch, CatalogResolver, CatalogResult
 from rocktalk.resolvers.direct_file import _extension_for
-from rocktalk.resolvers.http import session
+from rocktalk.resolvers.http import TIMEOUT, session
 
 log = logging.getLogger(__name__)
 
-_TIMEOUT = (10, 60)
 _HOSTS = ("www.conservation.ca.gov", "conservation.ca.gov")
 
 PRELIMINARY_URL = "https://www.conservation.ca.gov/cgs/rgm/preliminary"
@@ -252,7 +251,7 @@ def match_seed(seed, entries):
 
 
 def _get(url):
-    r = session().get(url, timeout=_TIMEOUT, allow_redirects=True)
+    r = session().get(url, timeout=TIMEOUT, allow_redirects=True)
     r.raise_for_status()
     return r
 
@@ -337,7 +336,7 @@ class CGSDocumentResolver(Resolver):
         )
 
     def _status(self, url):
-        r = session().head(url, timeout=_TIMEOUT, allow_redirects=True)
+        r = session().head(url, timeout=TIMEOUT, allow_redirects=True)
         return r.status_code
 
     def resolve(self, url: str):

@@ -6,10 +6,11 @@ www.oregon.gov on 2026-11-17.
 
 import io
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from rocktalk.resolvers import dogami
+from rocktalk.resolvers import http
 from rocktalk.resolvers.dogami import (
     DogamiResolver,
     DogamiUnavailable,
@@ -61,8 +62,9 @@ def fake_http(monkeypatch, routes):
 
         return handler
 
-    monkeypatch.setattr(dogami.requests, "get", respond("get"))
-    monkeypatch.setattr(dogami.requests, "head", respond("head"))
+    monkeypatch.setattr(
+        http, "_session", SimpleNamespace(get=respond("get"), head=respond("head"))
+    )
     return calls
 
 
