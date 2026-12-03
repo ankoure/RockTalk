@@ -62,7 +62,7 @@ def test_read_layer_never_reads_pal_through_avce00(monkeypatch):
 
 def test_inventory_counts_e00_polygons_from_cnt():
     [g] = ds.inventory(E00)
-    pal = next(l for l in g.layers if l.layer == "PAL")
+    pal = next(lyr for lyr in g.layers if lyr.layer == "PAL")
     assert g.kind == "e00" and pal.feature_count == 7  # CNT has 8: universe included
 
 

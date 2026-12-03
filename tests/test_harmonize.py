@@ -720,7 +720,10 @@ def test_claude_code_classifier_runs_claude_p_without_tools(monkeypatch):
     r = clf(UNIT)
     assert (r.term.name, r.method, r.confidence) == ("Mostly mudstone", "llm", 0.85)
     cmd, kw = run.calls[0]
-    flag = lambda name: cmd[cmd.index(name) + 1]
+
+    def flag(name):
+        return cmd[cmd.index(name) + 1]
+
     assert (
         cmd[:2] == ["claude", "-p"] and "--bare" not in cmd
     )  # --bare ignores the plan login
@@ -1042,11 +1045,10 @@ def _queue(path):
 
 def test_update_review_keeps_one_row_per_unit(tmp_path):
     q = tmp_path / "queue.csv"
-    row = lambda uid, name: {
-        "map_unit_id": uid,
-        "name": name,
-        "geomaterial_std": "Sediment",
-    }
+
+    def row(uid, name):
+        return {"map_unit_id": uid, "name": name, "geomaterial_std": "Sediment"}
+
     assert hu.update_review([], ["x"], q) == 0 and not q.exists()
 
     assert (

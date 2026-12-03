@@ -97,8 +97,10 @@ def _fingerprint(gdf: gpd.GeoDataFrame) -> Counter:
     """Order-free fingerprint of the rows: (layer, attrs, WKB) hashes."""
     wkb = gdf.geometry.to_wkb()
     return Counter(
-        hashlib.blake2b(f"{l}\x00{a}".encode() + (g or b""), digest_size=16).digest()
-        for l, a, g in zip(gdf["source_layer"], gdf["attrs"], wkb)
+        hashlib.blake2b(
+            f"{layer}\x00{a}".encode() + (g or b""), digest_size=16
+        ).digest()
+        for layer, a, g in zip(gdf["source_layer"], gdf["attrs"], wkb)
     )
 
 

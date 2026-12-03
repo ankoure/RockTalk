@@ -105,7 +105,7 @@ def test_category_page_detection():
 
 def test_upload_links_skip_thumbnails_and_chrome():
     links = extract_upload_links(fixture("pub_of326_cranfield.html"), OF326)
-    assert [l.url for l in links] == [
+    assert [link.url for link in links] == [
         UPLOADS + "2022/06/OF326_Cranfield_31091E2.pdf",
         UPLOADS + "2022/06/MS_2022_Cranfield_113489.html",
     ]
@@ -165,7 +165,7 @@ def test_resolve_follows_redirect_stub_to_gems_zip():
 
 def test_resolve_of323_sheets():
     html = fixture("pub_of323_greenwood.html")
-    stubs = [l.url for l in extract_upload_links(html, OF323)]
+    stubs = [link.url for link in extract_upload_links(html, OF323)]
     assert len(stubs) == 35 and all(u.endswith(".html") for u in stubs)
     pages = {OF323: html}
     for u in stubs:

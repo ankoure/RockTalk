@@ -407,7 +407,7 @@ def _respace(spans, advances) -> str:
 def _merge_baselines(lines: list[Line]) -> list[Line]:
     """Join pieces of one printed line (PyMuPDF splits at font changes, e.g.
     the subscript of ``Qal1``)."""
-    lines = sorted(lines, key=lambda l: (round(l.cy), l.x0))
+    lines = sorted(lines, key=lambda ln: (round(ln.cy), ln.x0))
     out: list[Line] = []
     for ln in lines:
         prev = out[-1] if out else None
@@ -436,7 +436,7 @@ def _merge_baselines(lines: list[Line]) -> list[Line]:
             )
         else:
             out.append(ln)
-    return sorted(out, key=lambda l: (l.y0, l.x0))
+    return sorted(out, key=lambda ln: (ln.y0, ln.x0))
 
 
 def ocr_lines(
@@ -498,7 +498,7 @@ def parse_tsv(tsv: str, *, origin=(0.0, 0.0), scale: float = 1.0) -> list[Line]:
                 (ox + x0 / scale, oy + y0 / scale, ox + x1 / scale, oy + y1 / scale),
             )
         )
-    return sorted(out, key=lambda l: (l.y0, l.x0))
+    return sorted(out, key=lambda ln: (ln.y0, ln.x0))
 
 
 # --------------------------------------------------------------------------
@@ -642,10 +642,10 @@ def _join(lines: list[Line]) -> str:
 
 def _union(lines: list[Line]) -> tuple[float, float, float, float]:
     return (
-        min(l.x0 for l in lines),
-        min(l.y0 for l in lines),
-        max(l.x1 for l in lines),
-        max(l.y1 for l in lines),
+        min(ln.x0 for ln in lines),
+        min(ln.y0 for ln in lines),
+        max(ln.x1 for ln in lines),
+        max(ln.y1 for ln in lines),
     )
 
 
@@ -655,13 +655,13 @@ _GROUP_RE = re.compile(r"^[A-Z][\w ]*\b(Group|Subgroup)$")
 def _is_heading_block(para: list[Line]) -> bool:
     """Age headings, possibly with a group line ("Permian System /
     Leonardian Series / Sumner Group")."""
-    return any(_is_age_heading(l) for l in para) and all(
-        _is_age_heading(l) or _GROUP_RE.match(l.text) for l in para
+    return any(_is_age_heading(ln) for ln in para) and all(
+        _is_age_heading(ln) or _GROUP_RE.match(ln.text) for ln in para
     )
 
 
 def _heading_age(para: list[Line]) -> str:
-    return _join([l for l in para if _is_age_heading(l)])
+    return _join([ln for ln in para if _is_age_heading(ln)])
 
 
 def _is_age_heading(line: Line) -> bool:
@@ -678,7 +678,7 @@ def _is_age_heading(line: Line) -> bool:
 
 def parse_stack(lines: list[Line], codes: CodeSet | None, *, ocr: bool) -> list[Entry]:
     """Code box, then the name line(s), then the description, top to bottom."""
-    lines = sorted(lines, key=lambda l: (l.y0, l.x0))
+    lines = sorted(lines, key=lambda ln: (ln.y0, ln.x0))
     if ocr:
         return _parse_stack_blocks(lines, codes)
     anchors = find_anchors(lines, codes, ocr=ocr)
@@ -688,8 +688,8 @@ def parse_stack(lines: list[Line], codes: CodeSet | None, *, ocr: bool) -> list[
     bounds = [i for i, _ in anchors] + [len(lines)]
     for (i, code), end in zip(anchors, bounds[1:]):
         body = [lines[j] for j in range(i + 1, end) if j not in anchor_rows]
-        heads = [l for l in body if _is_age_heading(l)]
-        body = [l for l in body if l not in heads]
+        heads = [ln for ln in body if _is_age_heading(ln)]
+        body = [ln for ln in body if ln not in heads]
         if not body:
             entries.append(Entry(code, None, None, lines[i].bbox, age, [lines[i]]))
             continue
@@ -713,7 +713,7 @@ def _blocks(lines: list[Line]) -> list[list[Line]]:
     """Runs of lines separated by more than a line's height of white space."""
     if not lines:
         return []
-    lh = statistics.median(l.h for l in lines)
+    lh = statistics.median(ln.h for ln in lines)
     out = [[lines[0]]]
     for ln in lines[1:]:
         if ln.y0 - out[-1][-1].y1 > 1.1 * lh:
@@ -751,10 +751,10 @@ def _parse_stack_blocks(lines: list[Line], codes: CodeSet | None) -> list[Entry]
         if code:
             anchor = (blk[0], code)
             continue
-        blk = [l for l in blk if not _ocr_noise(l) or _ocr_label(l, codes)]
+        blk = [ln for ln in blk if not _ocr_noise(ln) or _ocr_label(ln, codes)]
         if not blk:
             continue
-        if all(_is_age_heading(l) for l in blk):
+        if all(_is_age_heading(ln) for ln in blk):
             age = _join(blk)
             continue
         # Box labels OCR'd with the name ("Qds-. Dune sand" on one block).
@@ -835,10 +835,10 @@ def _split_name(body: list[Line], *, ocr: bool) -> tuple[list[Line], list[Line]]
 def paragraphs(lines: list[Line]) -> list[list[Line]]:
     """Group lines into paragraphs: a new one starts after a vertical gap or
     at a bold ``Name—`` head."""
-    lines = sorted(lines, key=lambda l: (l.y0, l.x0))
+    lines = sorted(lines, key=lambda ln: (ln.y0, ln.x0))
     if not lines:
         return []
-    lh = statistics.median(l.h for l in lines)
+    lh = statistics.median(ln.h for ln in lines)
     out = [[lines[0]]]
     for ln in lines[1:]:
         prev = out[-1][-1]
@@ -916,19 +916,19 @@ def parse_beside(
     The text beside the boxes is split into paragraphs; each box takes the
     paragraph level with it. Paragraphs no box points at (group headings,
     notes) are skipped; age headings above a box give its age."""
-    lines = sorted(lines, key=lambda l: (l.y0, l.x0))
+    lines = sorted(lines, key=lambda ln: (ln.y0, ln.x0))
     anchors = [(lines[i], c) for i, c in find_anchors(lines, codes, ocr=ocr)]
     if not anchors:
         return []
     anchor_ids = {id(a) for a, _ in anchors}
     tol = 0.5 * statistics.median(a.h for a, _ in anchors)
-    others = [l for l in lines if id(l) not in anchor_ids]
+    others = [ln for ln in lines if id(ln) not in anchor_ids]
     col_x1 = statistics.median(a.x1 for a, _ in anchors)
-    text = [l for l in others if l.x0 > col_x1 - tol]
+    text = [ln for ln in others if ln.x0 > col_x1 - tol]
     # Age headings are centred over the column and may start left of the text.
     heads = [p for p in paragraphs(others) if _is_heading_block(p)]
-    head_ids = {id(l) for p in heads for l in p}
-    body_paras = paragraphs([l for l in text if id(l) not in head_ids])
+    head_ids = {id(ln) for p in heads for ln in p}
+    body_paras = paragraphs([ln for ln in text if id(ln) not in head_ids])
     order = sorted(anchors, key=lambda x: x[0].y0)
     if cells:
         # Stratigraphic-column cells (M-118): the code sits mid-cell, so a
@@ -937,9 +937,9 @@ def parse_beside(
             (order[k][0].cy + order[k + 1][0].cy) / 2 for k in range(len(order) - 1)
         ]
         bounds = [-1e9] + mids + [1e9]
-        cell_text = [l for p in body_paras for l in p]
+        cell_text = [ln for p in body_paras for ln in p]
         body_paras = [
-            [l for l in cell_text if bounds[k] <= l.cy < bounds[k + 1]]
+            [ln for ln in cell_text if bounds[k] <= ln.cy < bounds[k + 1]]
             for k in range(len(order))
         ]
         body_paras = [p for p in body_paras if p]
@@ -969,7 +969,7 @@ def parse_beside(
         for i, k in enumerate(ks):
             lo = tops[i] if i else -1e9
             hi = tops[i + 1] if i + 1 < len(tops) else 1e9
-            picked[k] = [l for l in para if lo <= l.cy < hi]
+            picked[k] = [ln for ln in para if lo <= ln.cy < hi]
     entries = []
     for (a, code), body in zip(order, picked):
         body = body or []
@@ -1006,9 +1006,9 @@ def _join_name(lines: list[Line]) -> str:
 def _name_desc(body: list[Line]) -> tuple[str | None, str | None]:
     if not body:
         return None, None
-    bold = [l for l in body if l.bold]
+    bold = [ln for ln in body if ln.bold]
     if bold and len(bold) < len(body) and body[0].bold:
-        n = next(i for i, l in enumerate(body) if not l.bold)
+        n = next(i for i, ln in enumerate(body) if not ln.bold)
         head = _join(body[:n])
         rest = _join(body[n:])
         m = _SEP_RE.search(head)
@@ -1033,9 +1033,9 @@ def parse_table(
     name_cols,
 ) -> list[Entry]:
     """Stratigraphic column: code cell and name cells on one row."""
-    lines = sorted(lines, key=lambda l: (l.y0, l.x0))
+    lines = sorted(lines, key=lambda ln: (ln.y0, ln.x0))
     cx0, cx1 = code_col
-    col = [l for l in lines if cx0 <= (l.x0 + l.x1) / 2 <= cx1]
+    col = [ln for ln in lines if cx0 <= (ln.x0 + ln.x1) / 2 <= cx1]
     anchors = [(col[i], c) for i, c in find_anchors(col, codes, ocr=ocr)]
     anchors.sort(key=lambda a: a[0].cy)
     entries = []
@@ -1049,11 +1049,11 @@ def parse_table(
         names = []
         for nx0, nx1 in name_cols:
             cell = [
-                l
-                for l in lines
-                if nx0 <= (l.x0 + l.x1) / 2 <= nx1
-                and top <= l.cy < bottom
-                and not _is_age_heading(l)
+                ln
+                for ln in lines
+                if nx0 <= (ln.x0 + ln.x1) / 2 <= nx1
+                and top <= ln.cy < bottom
+                and not _is_age_heading(ln)
             ]
             if cell:
                 names.append(_join(cell))
@@ -1087,13 +1087,13 @@ def parse_names(lines: list[Line], codes: CodeSet | None) -> list[Entry]:
     the feature's name wins, and only the matched words are kept."""
     if codes is None:
         return []
-    lines = sorted(lines, key=lambda l: (l.y0, l.x0))
+    lines = sorted(lines, key=lambda ln: (ln.y0, ln.x0))
     words = [
         [
             (m.group(0), _ABBREV.get(m.group(0).lower(), m.group(0).lower()))
-            for m in re.finditer(r"[A-Za-z][A-Za-z0-9-]*", l.text)
+            for m in re.finditer(r"[A-Za-z][A-Za-z0-9-]*", ln.text)
         ]
-        for l in lines
+        for ln in lines
     ]
     entries = []
     for norm, raw in codes.by_norm.items():
@@ -1137,10 +1137,10 @@ def _ofr_region(page: pymupdf.Page) -> pymupdf.Rect | None:
     r = page.rect
     col = pymupdf.Rect(r.x0 + 0.80 * r.width, r.y0, r.x1, r.y1)
     lines = text_lines(page, col)
-    head = next((l for l in lines if l.text == "GEOLOGIC UNITS"), None)
+    head = next((ln for ln in lines if ln.text == "GEOLOGIC UNITS"), None)
     if head is None:
         return None
-    stops = [l.y0 for l in lines if l.y0 > head.y1 and OFR_STOP_RE.match(l.text)]
+    stops = [ln.y0 for ln in lines if ln.y0 > head.y1 and OFR_STOP_RE.match(ln.text)]
     return pymupdf.Rect(col.x0, head.y1, col.x1, min(stops) if stops else r.y1)
 
 

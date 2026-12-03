@@ -4,9 +4,15 @@ from pathlib import Path
 
 import geopandas as gpd
 import pytest
+from pyproj import CRS, Transformer
 from shapely.geometry import box
 
-from rocktalk.fgdc_crs import crs_from_fgdc
+from rocktalk.fgdc_crs import (
+    crs_from_fgdc,
+    crs_from_fgdc_params,
+    fgdc_crs,
+    find_metadata_crs,
+)
 from ingest import ingest_features as ing
 
 FIXTURES = Path(__file__).parent / "fixtures" / "dogami"
@@ -126,10 +132,6 @@ def test_prj_less_projected_shapefile_without_metadata_fails(tmp_path):
 # ---------------------------------------------------------------------------
 # Custom projections from FGDC parameters (#14)
 # ---------------------------------------------------------------------------
-
-from pyproj import CRS, Transformer
-
-from rocktalk.fgdc_crs import crs_from_fgdc_params, fgdc_crs, find_metadata_crs
 
 # I-1420 (Quaternary Geologic Atlas) sheets: indented text with old Mac
 # CR-only line endings (chicago.txt, NK-16).

@@ -900,7 +900,7 @@ def parse_depths(text: str, kinds: tuple[str, ...] = ("thickness",)) -> list[Dep
                 continue
             if unit == "in" and (
                 _IN_PREPOSITION.match(work[m.end() :])
-                or not tail[:1] in (".", ",", ";", " ", ")", "")
+                or tail[:1] not in (".", ",", ";", " ", ")", "")
             ):
                 continue
             f = _TO_FT[unit]

@@ -459,7 +459,7 @@ def test_parse_tsv_groups_words_into_lines_in_pdf_points():
         ]
     )
     lines = K.parse_tsv(tsv, origin=(1000.0, 500.0), scale=2.0)
-    assert [l.text for l in lines] == ["Dune sand", "Fine"]
+    assert [ln.text for ln in lines] == ["Dune sand", "Fine"]
     assert lines[0].bbox == (1050.0, 520.0, 1110.0, 530.0)
 
 
