@@ -1,4 +1,4 @@
-"""Tests for rocktalk/csd_units.py (#29): Nebraska CSD units documents and
+"""Tests for rocktalk/descriptions/csd_units.py (#29): Nebraska CSD units documents and
 map-sheet legends.
 
 Synthetic PDFs reproduce the two CSD layouts: a letter-size units document
@@ -14,7 +14,7 @@ from pathlib import Path
 import pymupdf
 import pytest
 
-import csd_units as C
+from descriptions import csd_units as C
 
 FIXTURES = Path(__file__).parent / "fixtures" / "nebraska"
 

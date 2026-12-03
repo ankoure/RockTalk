@@ -1,7 +1,7 @@
 -- Login role for the pipeline: scripts on a workstation, batch runner jobs
 -- and agent sessions (docs/deploy.md, "Pipeline role"). It owns the rocktalk
 -- schema and everything in it, so it reads, writes and runs migrations
--- there. It also creates schemas: rocktalk/publish_release.py puts each data
+-- there. It also creates schemas: rocktalk/publish/publish_release.py puts each data
 -- release in a schema of its own, release_<id> (#192), and drops old ones.
 -- It isn't a superuser: it can't create roles or extensions, change server
 -- settings, or alter anything outside the schemas it owns. postgres stays

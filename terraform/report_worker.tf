@@ -4,7 +4,7 @@
 # and this function runs it (rocktalk/api/lambda_worker.py): the same code as
 # GET /report, writing the result and a status object to
 # s3://<bucket>/reports/<id>/. Submitting jobs from the API, and the `report`
-# table, are #185; until then rocktalk/report_jobs.py submits them.
+# table, are #185; until then rocktalk/ops/report_jobs.py submits them.
 #
 # - Image: Dockerfile.worker (arm64), in its own ECR repository. deploy-api.yml
 #   builds and pushes it and points the function at it, once the repo variable

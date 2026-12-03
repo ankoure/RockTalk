@@ -354,7 +354,7 @@ def test_resolve_catalog_end_to_end(monkeypatch):
 
 
 def test_registered_as_catalog_resolver():
-    from resolve_links import CATALOG_RESOLVERS, RESOLVERS, claims_identifier
+    from links.resolve_links import CATALOG_RESOLVERS, RESOLVERS, claims_identifier
 
     assert "colorado_gs" in [c.name for c in CATALOG_RESOLVERS]
     assert "colorado_gs" not in [r.name for r in RESOLVERS]
@@ -363,7 +363,7 @@ def test_registered_as_catalog_resolver():
 
 
 def test_rerun_resolver_accepts_catalog_names():
-    from resolve_links import PageRow, wanted_for_rerun
+    from links.resolve_links import PageRow, wanted_for_rerun
 
     fields = dict.fromkeys(PageRow._fields)
     row = PageRow(**{**fields, "id": "p", "url": MONTEZUMA, "n_records": 1,
@@ -390,7 +390,7 @@ def _file_tables(conn):
 def test_catalog_candidate_tags_the_row_its_resolver_made_before(tmp_path):
     """A file colorado_gs inserted per page (no catalog_key) gets the key when
     the catalog resolver re-resolves it; other resolvers' rows are left alone."""
-    from resolve_links import insert_file_reference
+    from links.resolve_links import insert_file_reference
     from rocktalk.resolvers.base import FileCandidate
 
     zip_url = f"{UPLOADS}/woocommerce_uploads/OF-14-11.zip"

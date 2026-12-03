@@ -7,8 +7,8 @@ from datetime import datetime
 
 import pytest
 
-import canonical as C
-import canonical_units as CU
+from units import canonical as C
+from units import canonical_units as CU
 
 LEX = frozenset("""
 the unit is comprised chiefly of silt and fine sand deposited by wind qel typically around

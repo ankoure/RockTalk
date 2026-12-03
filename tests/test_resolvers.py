@@ -8,7 +8,7 @@ import io
 import pytest
 import requests
 
-import resolve_links
+from links import resolve_links
 from rocktalk.resolvers import cgs, colorado_gs, dggs, doi, fgs, handle, http, igs, mgs, sniff, ugs
 from rocktalk.resolvers.base import FileCandidate, Resolver
 from rocktalk.resolvers.direct_file import DirectFileResolver, file_type_for

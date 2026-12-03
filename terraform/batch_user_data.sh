@@ -2,7 +2,7 @@
 # First-boot setup for the RockTalk batch runner (terraform/batch_runner.tf),
 # run once as root by cloud-init on every box launched from the template. It
 # only prepares the box: the scripts that run jobs (deploy/batch/*.sh) ship
-# with each job's code, and rocktalk/batch_run.py waits for
+# with each job's code, and rocktalk/ops/batch_run.py waits for
 # /var/lib/rocktalk/bootstrap-complete.
 #
 # A Terraform template: batch_runner.tf fills in uv_version, idle_minutes,

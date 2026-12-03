@@ -2,7 +2,7 @@ import os
 
 import pytest
 
-from download_worker import _pick_basename
+from ingest.download_worker import _pick_basename
 
 
 @pytest.mark.parametrize(
@@ -53,7 +53,7 @@ class _FakeStream:
 
 
 def _patch_get(monkeypatch, headers, chunks):
-    import download_worker
+    from ingest import download_worker
 
     class _Session:
         def get(self, *a, **k):
@@ -63,7 +63,7 @@ def _patch_get(monkeypatch, headers, chunks):
 
 
 def test_stream_rejects_declared_size_over_cap(monkeypatch, tmp_path):
-    import download_worker
+    from ingest import download_worker
 
     monkeypatch.setattr(download_worker.tempfile, "tempdir", str(tmp_path))
     _patch_get(monkeypatch, {"Content-Length": str(10_700_000_000)}, [b"x"])
@@ -74,7 +74,7 @@ def test_stream_rejects_declared_size_over_cap(monkeypatch, tmp_path):
 
 
 def test_stream_cuts_off_undeclared_size_at_cap(monkeypatch, tmp_path):
-    import download_worker
+    from ingest import download_worker
 
     monkeypatch.setattr(download_worker.tempfile, "tempdir", str(tmp_path))
     _patch_get(monkeypatch, {}, [b"x" * 60, b"x" * 60])
@@ -87,7 +87,7 @@ def test_stream_cuts_off_undeclared_size_at_cap(monkeypatch, tmp_path):
 def test_stream_under_cap_ok(monkeypatch):
     import os
 
-    import download_worker
+    from ingest import download_worker
 
     # Gzip transfer: Content-Length is the encoded size, so it's ignored.
     _patch_get(monkeypatch, {"Content-Length": "999", "Content-Encoding": "gzip"}, [b"abc"])
@@ -99,7 +99,7 @@ def test_stream_under_cap_ok(monkeypatch):
 def test_va_free_download_goes_through_the_postback(monkeypatch):
     """Virginia Energy store files (#36) are opened by replaying the
     Free Download postback, not by a plain GET of the product page."""
-    import download_worker
+    from ingest import download_worker
     from rocktalk.resolvers import va_energy_store
 
     url = "https://www.energy.virginia.gov/commerce/ProductDetails.aspx?productID=2619#free-download"

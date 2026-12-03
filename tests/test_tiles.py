@@ -1,4 +1,4 @@
-"""The map's vector tiles (#101): the build (rocktalk/build_tiles.py) and the
+"""The map's vector tiles (#101): the build (rocktalk/publish/build_tiles.py) and the
 range requests the API answers for them (rocktalk/api/tiles.py)."""
 
 import gzip
@@ -10,9 +10,9 @@ import geopandas as gpd
 import pytest
 from shapely import wkt as shapely_wkt
 
-import build_tiles
-import feature_parquet
-import tile_schema
+from publish import build_tiles
+from ingest import feature_parquet
+from publish import tile_schema
 from api.tiles import (
     CACHE_CONTROL, MAX_RANGE_BYTES, FileTiles, RangeNotSatisfiable, S3Tiles, TilesNotFound,
     parse_range, response_headers,

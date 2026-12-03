@@ -183,7 +183,7 @@ def test_resolver_emits_nothing_and_says_why(url, reason):
 
 def test_resolver_chain_claims_fgs_pages_before_generic_html():
     pytest.importorskip("dotenv")
-    from resolve_links import RESOLVERS
+    from links.resolve_links import RESOLVERS
 
     def first(url):
         return next(r.name for r in RESOLVERS if r.matches(url))
@@ -202,7 +202,7 @@ def test_resolver_chain_claims_fgs_pages_before_generic_html():
 # read_lines() reads the PDF's OCR text layer. ms146_layer_units.json: the
 # 37 GEOLOGICUNITCODE -> GEOLOGICUNITNAME pairs of FGS_PUBLIC/MapServer/6.
 
-import extract_fgs_ofr80 as ofr80  # noqa: E402
+from descriptions import extract_fgs_ofr80 as ofr80  # noqa: E402
 
 
 @pytest.fixture(scope="module")

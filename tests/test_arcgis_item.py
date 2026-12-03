@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 import requests
 
-import download_worker
+from ingest import download_worker
 from rocktalk import arcgis_export
 from rocktalk.resolvers import arcgis_item
 from rocktalk.resolvers.arcgis_item import (
@@ -127,7 +127,7 @@ def test_hub_slug_urls(url, expected):
 
 
 def test_item_resolver_runs_before_generic_resolvers():
-    from resolve_links import RESOLVERS
+    from links.resolve_links import RESOLVERS
 
     names = [r.name for r in RESOLVERS]
     assert names.index("arcgis_item") < names.index("generic_html")

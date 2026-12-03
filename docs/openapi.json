@@ -4354,13 +4354,13 @@
     "securitySchemes": {
       "HTTPBearer": {
         "type": "http",
-        "description": "An access token from RockTalk's login (Amazon Cognito). `rocktalk/login.py` prints one.",
+        "description": "An access token from RockTalk's login (Amazon Cognito). `rocktalk/ops/login.py` prints one.",
         "scheme": "bearer",
         "bearerFormat": "JWT"
       },
       "APIKeyHeader": {
         "type": "apiKey",
-        "description": "A key from `rocktalk/api_keys.py create`",
+        "description": "A key from `rocktalk/ops/api_keys.py create`",
         "in": "header",
         "name": "X-API-Key"
       }

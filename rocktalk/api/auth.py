@@ -3,7 +3,7 @@
 A request proves who it is in one of two ways:
 
 - ``Authorization: Bearer <token>``: an access token from the identity
-  provider, Amazon Cognito (terraform/auth.tf; ``rocktalk/login.py`` gets
+  provider, Amazon Cognito (terraform/auth.tf; ``rocktalk/ops/login.py`` gets
   one). It is a JWT. :class:`TokenVerifier` checks its signature against the
   provider's published keys (its JWKS, cached), and checks its issuer,
   audience (our app client) and expiry. Nothing here is Cognito-specific
@@ -12,7 +12,7 @@ A request proves who it is in one of two ways:
   user's token arrives, :class:`Users` gives them an ``app_user`` row
   (migration 022).
 - ``X-API-Key: <key>``: a key from the ``api_key`` table (migration 016),
-  stored as a SHA-256 hash. ``rocktalk/api_keys.py`` creates, lists and
+  stored as a SHA-256 hash. ``rocktalk/ops/api_keys.py`` creates, lists and
   revokes keys, and prints a new key once, when it creates it. A key is 32
   random bytes, so a fast hash is enough to store it: unlike a password,
   there is nothing to guess. A key may belong to a user (``api_key.user_id``).
@@ -352,9 +352,9 @@ class Users:
 bearer_scheme = HTTPBearer(
     auto_error=False, bearerFormat="JWT",
     description="An access token from RockTalk's login (Amazon Cognito). "
-                "`rocktalk/login.py` prints one.")
+                "`rocktalk/ops/login.py` prints one.")
 api_key_header = APIKeyHeader(name=API_KEY_HEADER, auto_error=False,
-                              description="A key from `rocktalk/api_keys.py create`")
+                              description="A key from `rocktalk/ops/api_keys.py create`")
 
 _CHALLENGE = {"WWW-Authenticate": "Bearer"}
 _BAD_TOKEN = {"WWW-Authenticate": 'Bearer error="invalid_token"'}

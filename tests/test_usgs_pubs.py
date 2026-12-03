@@ -570,7 +570,7 @@ def test_titles_match(ngmdb, pubs, same):
 
 
 def test_rerun_resolver_selection():
-    import resolve_links as rl
+    from links import resolve_links as rl
     row = rl.PageRow
     # Pages picked up anyway (no files, never resolved) always go.
     assert rl.wanted_for_rerun(row("a", "https://example.org/x", 1), "usgs_pubs")

@@ -1,4 +1,4 @@
-"""Tests for rocktalk/extract_pdf_dmu.py (#6).
+"""Tests for rocktalk/descriptions/extract_pdf_dmu.py (#6).
 
 Synthetic PDFs reproduce the layouts seen on the test sheets: legend boxes
 left of the entries (SDGS/NDGS map sheets), codes on the head's baseline
@@ -18,7 +18,7 @@ from pathlib import Path
 import pymupdf
 import pytest
 
-import extract_pdf_dmu as X
+from descriptions import extract_pdf_dmu as X
 
 LOREM = ("Unconsolidated to loosely consolidated clay to boulder sized clasts, "
          "sub-angular to rounded, deposited along modern drainages")
@@ -540,7 +540,7 @@ def _mbmg_report(page):
 
 
 def test_mbmg_report_layout(tmp_path):
-    from unit_codes import MBMG_ARCINFO_GLYPHS
+    from units.unit_codes import MBMG_ARCINFO_GLYPHS
     doc = pymupdf.open()
     _mbmg_report(doc.new_page(width=612, height=792))
     path = tmp_path / "MBMG480.pdf"
@@ -564,7 +564,7 @@ def test_mbmg_report_layout(tmp_path):
 
 def test_mbmg_report_label_variants(tmp_path):
     # Labels MBMG reports print that differ from the GIS code (#26).
-    from unit_codes import MBMG_ARCINFO_GLYPHS
+    from units.unit_codes import MBMG_ARCINFO_GLYPHS
     doc = pymupdf.open()
     page = doc.new_page(width=612, height=792)
     page.insert_text((200, 60), "DESCRIPTION OF MAP UNITS", fontsize=12, fontname="hebo")
@@ -609,7 +609,7 @@ def test_mbmg_report_label_variants(tmp_path):
 
 
 def test_label_text():
-    from unit_codes import GEOAGE_FONT_MAP
+    from units.unit_codes import GEOAGE_FONT_MAP
     assert X._label_text(" Tcar** ") == "Tcar"          # OF 537 footnote marks
     assert X._label_text("Q*") == "Q"
     # A plain-font caret is Cambrian only where that is the feature code:
@@ -699,7 +699,7 @@ def test_table_of_contents_does_not_hide_the_dmu(tmp_path):
 
 
 def test_code_glyph_alias_does_not_shadow_a_real_code():
-    from unit_codes import MBMG_ARCINFO_GLYPHS
+    from units.unit_codes import MBMG_ARCINFO_GLYPHS
     # A map with both 'IPMa' and '&Ma' keeps 'IPMa' for itself.
     codes = X.CodeSet({"IPMa": None, "&Ma": None}, MBMG_ARCINFO_GLYPHS)
     assert codes.resolve("IPMa", None) == ("IPMa", "exact", 1.0)
@@ -898,7 +898,7 @@ def test_run_log_retries(tmp_path):
 # LLM-assisted extraction (pdf_dmu_llm), with fake backends
 # --------------------------------------------------------------------------
 
-import pdf_dmu_llm as L  # noqa: E402
+from descriptions import pdf_dmu_llm as L  # noqa: E402
 
 
 class FakeBackend:

@@ -322,7 +322,7 @@ def test_resolve_doi():
 def test_shared_file_links_every_page(tmp_path):
     """OF-441 maps A/B/C are three pages resolving to one zip; each page
     must get a page_filereference row even though the URL is stored once."""
-    from resolve_links import insert_file_reference
+    from links.resolve_links import insert_file_reference
     from rocktalk.resolvers.base import FileCandidate
 
     engine = create_engine(f"sqlite:///{tmp_path / 'db.sqlite'}")

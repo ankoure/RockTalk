@@ -104,7 +104,7 @@ more than fast enough at ~2,305 rows.
 
 ## Ingester (new worker)
 
-`rocktalk/ingest_features.py` — one dataset per pass, re-runnable.
+`rocktalk/ingest/ingest_features.py` — one dataset per pass, re-runnable.
 
 1. Claim a `dataset` row with `status='pending'`.
 2. Look up the source FileReference(s) in S3 (from

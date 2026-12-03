@@ -453,7 +453,7 @@ def source_field_name(family: str | None, description_source: str | None,
                       canonical: str) -> str:
     """The publisher's column(s) behind a canonical map_unit field, by schema family."""
     try:
-        import detect_schema
+        from ingest import detect_schema
     except ImportError:              # pragma: no cover
         return canonical
     fam = next((f for f in detect_schema.FAMILIES if f.name == family), None)

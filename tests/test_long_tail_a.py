@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-import resolve_links
+from links import resolve_links
 from rocktalk.resolvers import esploro, ojs, pa_dcnr
 from rocktalk.resolvers.esploro import EsploroAssetUnavailable, EsploroResolver, files_from_asset
 from rocktalk.resolvers.ojs import OjsGalleysUnavailable, OjsResolver, parse_article_url, parse_galleys

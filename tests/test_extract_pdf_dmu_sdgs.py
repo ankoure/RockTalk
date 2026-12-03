@@ -14,7 +14,7 @@ import pymupdf
 import pytest
 from sqlalchemy import create_engine, text
 
-import extract_pdf_dmu as X
+from descriptions import extract_pdf_dmu as X
 
 BODY = ("Unconsolidated to loosely consolidated clay to boulder sized clasts, "
         "sub-angular to rounded, deposited along modern drainages")

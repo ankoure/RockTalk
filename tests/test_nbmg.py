@@ -141,7 +141,7 @@ def test_bulletin_without_free_download_is_paywalled(fake_http):
 
 
 def test_dispatch_records_paywalled(fake_http):
-    import resolve_links
+    from links import resolve_links
     routes, _ = fake_http
     cdp = "https://pubs.nbmg.unr.edu/CDP_Geol_and_minl_Antler_Peak_p/b109z.htm"
     routes["pages"][cdp] = "b109z.htm"
@@ -151,7 +151,7 @@ def test_dispatch_records_paywalled(fake_http):
 
 
 def test_curated_links_cover_the_no_link_records():
-    import add_curated_links
+    from links import add_curated_links
     rows = [r for r in add_curated_links.load_rows() if r["source"] == "nevada_bmg.csv"]
     assert {r["ngmdb_id"] for r in rows} == {119037, 26345}
     codes = {r["ngmdb_id"]: parse_product_code(r["url"]) for r in rows}

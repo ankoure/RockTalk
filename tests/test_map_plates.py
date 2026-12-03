@@ -21,8 +21,8 @@ import pyogrio
 import pytest
 from shapely.geometry import box
 
-import detect_schema as ds
-import ingest_features as ing
+from ingest import detect_schema as ds
+from ingest import ingest_features as ing
 
 UTM = 26913  # NAD83 / UTM 13N
 X0, Y0 = 300_000, 3_583_800
@@ -175,7 +175,7 @@ def test_not_a_plate_without_a_known_extent_or_the_unit_column(caplog):
     no_crs = _gems("a.gdb", _layer("MapUnitPolys", SOUTH, crs=None))
     no_bounds = _gems("b.gdb", _layer("MapUnitPolys", None))   # Path('x') can't be scanned
     no_column = _gems("c.gdb", _layer("MapUnitPolys", SOUTH, fields=("Symbol",)))
-    with caplog.at_level(logging.INFO, logger="detect_schema"):
+    with caplog.at_level(logging.INFO, logger="ingest.detect_schema"):
         sel = ds.select([north, no_crs, no_bounds, no_column])
     assert sel.group is north and sel.plates == ()
     passed = [r.getMessage() for r in caplog.records if "passed over" in r.getMessage()]
@@ -188,7 +188,7 @@ def test_other_family_beside_the_map_is_logged_not_joined(caplog):
     mbmg = ds.Group(kind="gdb", path=Path("mbmg.gdb"), layers=[
         _layer("MapUnitPolys", SOUTH, fields=("MapUnit", "MapUnitName"))])
     assert ds.detect_family(mbmg).name == "mbmg"   # no DMU: units come off the polygons
-    with caplog.at_level(logging.INFO, logger="detect_schema"):
+    with caplog.at_level(logging.INFO, logger="ingest.detect_schema"):
         sel = ds.select([north, mbmg])
     assert sel.group is north and sel.plates == ()
     [msg] = [r.getMessage() for r in caplog.records if "passed over" in r.getMessage()]
@@ -272,7 +272,7 @@ def test_a_far_away_map_is_not_a_plate(caplog):
     rome = _gems("rome.gdb", _layer("MapUnitPolys", NORTH, n=50))
     far = (X0, Y0 - 16 * QUAD, X0 + 12_000, Y0 - 15 * QUAD)
     prairietown = _gems("prairietown.gdb", _layer("MapUnitPolys", far))
-    with caplog.at_level(logging.INFO, logger="detect_schema"):
+    with caplog.at_level(logging.INFO, logger="ingest.detect_schema"):
         sel = ds.select([rome, prairietown])
     assert sel.group is rome and sel.plates == ()
     assert any("far from the map's other plates" in r.getMessage() for r in caplog.records)

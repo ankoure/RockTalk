@@ -249,7 +249,7 @@ class ReportStore:
 
     def _set(self, report_id: str, **values) -> bool:
         """Update the row; False if there is none (a job sent to the queue
-        without one: rocktalk/report_jobs.py)."""
+        without one: rocktalk/ops/report_jobs.py)."""
         t = report_table
         with self._write() as conn:
             return conn.execute(update(t).where(t.c.id == report_id)

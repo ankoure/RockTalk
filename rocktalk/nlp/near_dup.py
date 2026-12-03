@@ -29,7 +29,7 @@ from collections.abc import Iterable
 
 import numpy as np
 
-from unit_grouping import norm_text, text_key
+from units.unit_grouping import norm_text, text_key
 
 NGRAM = 5
 NUM_PERM = 120
