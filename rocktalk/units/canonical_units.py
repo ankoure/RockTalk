@@ -34,15 +34,13 @@ import argparse
 import csv
 import json
 import logging
-import os
 import random
 import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
-from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 
 if __package__ in (
     None,
@@ -50,6 +48,7 @@ if __package__ in (
 ):  # run as rocktalk/units/canonical_units.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect
 from units import canonical as C
 
 log = logging.getLogger("canonical_units")
@@ -143,14 +142,6 @@ SAMPLE_COLUMNS = ("stratum",) + REVIEW_COLUMNS[:-2] + ("pick_ok", "note")
 # OCR copies (#221's acceptance).
 SAMPLE_WEIGHTS = {"ocr": 0.3, "pdf": 0.5, "structured": 0.2}
 PDF_SOURCES = {"pdf_text", "doc_text", "llm_extracted"}
-
-
-def _engine():
-    load_dotenv()
-    conn = os.getenv("CONNECTION_STRING")
-    if not conn:
-        raise SystemExit("CONNECTION_STRING env var is required")
-    return create_engine(conn)
 
 
 def scope(args) -> tuple[str, dict]:
@@ -400,7 +391,7 @@ def run_scope(
 def cmd_run(args) -> dict:
     where, params = scope(args)
     return run_scope(
-        _engine(), where, params, dry_run=args.dry_run, picks_csv=args.picks_csv
+        connect.engine(), where, params, dry_run=args.dry_run, picks_csv=args.picks_csv
     )
 
 
@@ -571,7 +562,7 @@ def conflict_summary(entries: list[dict]) -> dict:
 
 def cmd_report(args) -> dict:
     where, params = scope(args) if (args.publisher or args.dataset_id) else ("TRUE", {})
-    engine = _engine()
+    engine = connect.engine()
     with engine.connect() as conn:
         coverage = dict(
             conn.execute(
@@ -679,7 +670,7 @@ def copy_rows(
 
 def cmd_review(args) -> dict:
     where, params = scope(args) if (args.publisher or args.dataset_id) else ("TRUE", {})
-    engine = _engine()
+    engine = connect.engine()
     with engine.connect() as conn:
         lexicon = load_lexicon(conn)
         members = load_members(conn, where, params)
@@ -713,7 +704,7 @@ def read_choices(path: Path) -> tuple[list[dict], list[dict]]:
 
 def cmd_apply_review(args) -> dict:
     sets, clears = read_choices(args.path)
-    engine = _engine()
+    engine = connect.engine()
     errors, touched = [], set()
     with engine.begin() as conn:
         for r in clears:
@@ -821,7 +812,7 @@ def draw_sample(by_variant: dict, n: int, seed: int) -> list[tuple[str, list[dic
 
 def cmd_sample(args) -> dict:
     where, params = scope(args) if (args.publisher or args.dataset_id) else ("TRUE", {})
-    engine = _engine()
+    engine = connect.engine()
     with engine.connect() as conn:
         lexicon = load_lexicon(conn)
         members = load_members(conn, where, params)

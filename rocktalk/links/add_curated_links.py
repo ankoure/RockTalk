@@ -21,12 +21,11 @@ Run (from rocktalk/, like the other workers):
 
 import csv
 import logging
-import os
 import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 
 if __package__ in (
     None,
@@ -34,6 +33,7 @@ if __package__ in (
 ):  # run as rocktalk/links/add_curated_links.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect
 from rocktalk.pipelines import _upsert_link, _upsert_page
 
 
@@ -67,10 +67,7 @@ def load_rows(directory: Path = CURATED_DIR):
 
 
 def main():
-    connection = os.getenv("CONNECTION_STRING")
-    if not connection:
-        raise SystemExit("CONNECTION_STRING env var is required")
-    engine = create_engine(connection)
+    engine = connect.engine()
 
     added = missing = 0
     with engine.begin() as conn:

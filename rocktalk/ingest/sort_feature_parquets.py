@@ -37,14 +37,13 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 
-import boto3
 import duckdb
 import geopandas as gpd
 import pyarrow.parquet as pq
 from botocore.config import Config as BotoConfig
 from botocore.exceptions import ClientError
 from dotenv import load_dotenv
-from sqlalchemy import bindparam, create_engine, text
+from sqlalchemy import bindparam, text
 
 if __package__ in (
     None,
@@ -52,6 +51,7 @@ if __package__ in (
 ):  # run as rocktalk/ingest/sort_feature_parquets.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect
 from ingest import feature_parquet
 import s3_cache
 from duckdb_s3 import configure_s3
@@ -175,16 +175,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--limit", type=int, help="at most this many datasets")
     args = ap.parse_args(argv)
 
-    connection = os.getenv("CONNECTION_STRING")
-    bucket = os.getenv("BUCKET_NAME")
-    if not (connection and bucket):
-        raise SystemExit("CONNECTION_STRING and BUCKET_NAME env vars are required")
+    engine, s3, bucket = connect.engine_s3_bucket(
+        config=BotoConfig(max_pool_connections=max(10, 2 * args.workers))
+    )
     profile = os.getenv("AWS_PROFILE") or None
     region = os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION")
-    s3 = (boto3.Session(profile_name=profile) if profile else boto3.Session()).client(
-        "s3", config=BotoConfig(max_pool_connections=max(10, 2 * args.workers))
-    )
-    engine = create_engine(connection)
 
     q = text(
         """SELECT id::text AS id, s3_feature_key FROM dataset

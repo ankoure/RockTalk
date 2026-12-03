@@ -63,7 +63,6 @@ import argparse
 import csv
 import html
 import logging
-import os
 import re
 import shutil
 import sys
@@ -79,6 +78,7 @@ if __package__ in (
 ):  # run as rocktalk/publish/source_terms.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect
 import s3_cache
 from ingest import sidecars
 from nlp import terms as NT
@@ -772,26 +772,6 @@ class Reader:
 # ---------------------------------------------------------------------------
 
 
-def _engine():
-    from dotenv import load_dotenv
-    from sqlalchemy import create_engine
-
-    load_dotenv()
-    conn = os.getenv("CONNECTION_STRING")
-    if not conn:
-        raise SystemExit("CONNECTION_STRING is required")
-    return create_engine(conn)
-
-
-def _s3():
-    import boto3
-
-    profile = os.getenv("AWS_PROFILE")
-    return (boto3.Session(profile_name=profile) if profile else boto3.Session()).client(
-        "s3"
-    )
-
-
 MEMBERS_SQL = f"""
 SELECT DISTINCT fr.id::text AS filereference_id, fr.storage_key, fr.file_size,
        am.path, am.kind
@@ -808,10 +788,8 @@ SELECT DISTINCT fr.id::text AS filereference_id, fr.storage_key, fr.file_size,
 def cmd_extract(args) -> None:
     from sqlalchemy import bindparam, text
 
-    engine = _engine()
-    bucket = os.getenv("BUCKET_NAME")
-    if not bucket:
-        raise SystemExit("BUCKET_NAME is required")
+    engine = connect.engine()
+    bucket = connect.bucket()
     sql, params = MEMBERS_SQL, {}
     if args.publisher:
         sql += " AND d.publisher ILIKE :publisher"
@@ -854,7 +832,7 @@ def cmd_extract(args) -> None:
         ref["paths"].append(r["path"])
     log.info("%d files to read metadata from (%d already read)", len(refs), len(done))
 
-    reader = Reader(_s3(), bucket, int(args.max_download_mb * 1e6))
+    reader = Reader(connect.s3_client(), bucket, int(args.max_download_mb * 1e6))
     n_terms = n_err = 0
     for n, ref in enumerate(sorted(refs.values(), key=lambda r: r["id"]), 1):
         paths = sorted(ref["paths"], key=member_priority)[:MAX_FILES_PER_REF]
@@ -959,7 +937,7 @@ def cmd_load_publishers(args) -> None:
     from sqlalchemy import text
 
     rows = read_publisher_csv(args.csv)
-    with _engine().begin() as conn:
+    with connect.engine().begin() as conn:
         conn.execute(text("DELETE FROM publisher_terms"))
         for r in rows:
             conn.execute(
@@ -998,7 +976,7 @@ def cmd_load_publishers(args) -> None:
 def cmd_classify(args) -> None:
     from sqlalchemy import text
 
-    engine = _engine()
+    engine = connect.engine()
     with engine.connect() as conn:
         datasets = (
             conn.execute(
@@ -1118,7 +1096,7 @@ SELECT count(DISTINCT {_TEXT_KEY}) AS public_texts, count(*) AS public_units
 def cmd_report(args) -> None:
     from sqlalchemy import text
 
-    with _engine().connect() as conn:
+    with connect.engine().connect() as conn:
         rows = conn.execute(text(REPORT_SQL)).mappings().all()
         pubs = {
             r["publisher"]: dict(r)

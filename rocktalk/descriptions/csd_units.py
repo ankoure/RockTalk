@@ -65,7 +65,6 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import os
 import re
 import struct
 import sys
@@ -82,6 +81,7 @@ if __package__ in (
 ):  # run as rocktalk/descriptions/csd_units.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect  # noqa: E402
 import s3_cache  # noqa: E402
 from units.unit_codes import fold_unit_code, normalize_unit_code, parse_unit_code  # noqa: E402
 
@@ -1728,19 +1728,7 @@ def main(argv: list[str] | None = None) -> int:
     if not (args.all or args.dataset_id):
         ap.error("give a path, --all or --dataset-id")
 
-    import boto3
-    from dotenv import load_dotenv
-    from sqlalchemy import create_engine
-
-    load_dotenv()
-    connection, bucket = os.getenv("CONNECTION_STRING"), os.getenv("BUCKET_NAME")
-    if not (connection and bucket):
-        raise SystemExit("CONNECTION_STRING and BUCKET_NAME env vars are required")
-    profile = os.getenv("AWS_PROFILE")
-    s3 = (boto3.Session(profile_name=profile) if profile else boto3.Session()).client(
-        "s3"
-    )
-    engine = create_engine(connection)
+    engine, s3, bucket = connect.engine_s3_bucket()
     if args.cache:
         args.cache.mkdir(parents=True, exist_ok=True)
     with engine.connect() as conn:

@@ -60,6 +60,7 @@ if __package__ in (
 ):  # run as rocktalk/nlp/ls_tasks.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect
 from nlp import labelstudio as LS
 from nlp import ls_export as X
 from nlp import order as O
@@ -234,10 +235,10 @@ def load_units(
     carry (#233); with ``with_groups``, also #220's text variants as lists of
     map_unit ids (one snapshot)."""
     from dotenv import find_dotenv, load_dotenv
-    from sqlalchemy import create_engine, text as sql
+    from sqlalchemy import text as sql
 
     load_dotenv(find_dotenv(usecwd=True))
-    engine = create_engine(os.environ["CONNECTION_STRING"])
+    engine = connect.engine()
     groups: dict[str, list[dict]] = collections.defaultdict(list)
     unit_groups: dict[tuple[int, int], list[str]] = collections.defaultdict(list)
     with engine.connect() as conn:

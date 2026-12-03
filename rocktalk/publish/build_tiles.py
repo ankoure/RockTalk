@@ -110,7 +110,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-import boto3
 import duckdb
 from botocore.config import Config as BotoConfig
 from botocore.exceptions import BotoCoreError, ClientError
@@ -126,6 +125,7 @@ if __package__ in (
 ):  # run as rocktalk/publish/build_tiles.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect
 import s3_cache
 from publish import tile_schema
 from units import unit_codes
@@ -882,17 +882,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = ap.parse_args(argv)
 
-    connection = os.getenv("CONNECTION_STRING")
-    bucket = os.getenv("BUCKET_NAME")
-    if not (connection and bucket):
-        raise SystemExit("CONNECTION_STRING and BUCKET_NAME env vars are required")
+    connection, bucket = connect.require_env("CONNECTION_STRING", "BUCKET_NAME")
     if not shutil.which("tippecanoe"):
         raise SystemExit(
             "tippecanoe isn't on PATH: apt install tippecanoe, "
             "or build it from github.com/felt/tippecanoe"
         )
-    profile = os.getenv("AWS_PROFILE") or None
-    session = boto3.Session(profile_name=profile) if profile else boto3.Session()
+    session = connect.aws_session()
     s3 = session.client(
         "s3", config=BotoConfig(max_pool_connections=4 * max(1, args.jobs))
     )
