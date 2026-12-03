@@ -158,6 +158,7 @@ uv run python rocktalk/ingest_features.py
 uv run python rocktalk/tag_unit_columns.py
 uv run --group ocr python rocktalk/extract_pdf_dmu.py --all
 uv run python rocktalk/harmonize_units.py run
+uv run python rocktalk/nlp/extract.py run --backend records:<model dir> --all   # docs/nlp/models.md
 uv run python rocktalk/group_units.py run --all
 uv run python rocktalk/canonical_units.py run --all
 
@@ -297,6 +298,7 @@ large sample files and are skipped unless you point them at a local copy:
 - [`docs/next_steps.md`](docs/next_steps.md): setup checklist and pipeline runbook
 - [`docs/deploy.md`](docs/deploy.md): deploying and operating the API
 - [`docs/report_outputs.md`](docs/report_outputs.md): report exports (GeoPackage, GeoJSON, shapefile) and the summary page
+- [`docs/nlp/models.md`](docs/nlp/models.md): trained models' files, the model pipeline step, write-back and serving records; [`docs/nlp/results.md`](docs/nlp/results.md) logs the runs
 - [`docs/sources/`](docs/sources/): per-publisher notes and runbooks
 - [`docs/openapi.json`](docs/openapi.json): the API's OpenAPI spec
 - [`docs/prompts/file_dataset_issues.md`](docs/prompts/file_dataset_issues.md): the prompt used to file per-source triage issues

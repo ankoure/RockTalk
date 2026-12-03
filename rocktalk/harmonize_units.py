@@ -14,6 +14,10 @@ Run:
     uv run python rocktalk/harmonize_units.py sample --n 100 [--by method] --out review/harmonize_sample.csv
     uv run python rocktalk/harmonize_units.py evaluate review/harmonize_sample.csv [--llm | --stored]
 
+Values a model wrote (method 'model', rocktalk/nlp/extract.py, #236) are kept
+while the rules' answer stays under the review cut, and replaced once it
+doesn't.
+
 Low-confidence results are appended to review/harmonize_queue.csv, next to
 the PDF extraction queue from #6 (review/pdf_dmu_queue.csv). A reviewer fills
 ``manual_geomaterial`` and/or ``manual_age_text``; ``apply-review`` writes
@@ -33,7 +37,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
-from harmonize import HARMONIZED_COLUMNS, age_columns, harmonize_unit, needs_review
+from harmonize import HARMONIZED_COLUMNS, above_cut, age_columns, harmonize_unit, needs_review
 from harmonize import evaluate as ev
 from harmonize.age import parse_age
 from harmonize.geomaterial import LLM_THRESHOLD, find_term
@@ -48,13 +52,14 @@ UNIT_COLUMNS = ("id", "dataset_id", "schema_family", "unit_code_raw", "unit_code
                 "full_name", "age_text", "description", "geomaterial", "geomaterial_confidence",
                 "description_source") + HARMONIZED_COLUMNS
 
-# Units the LLM still has to see: below the threshold, not from the source or a
-# reviewer, not classified by the LLM yet, and with text to classify.
+# Units the LLM still has to see: below the threshold, not from the source, a
+# reviewer or a model (#236), not classified by the LLM yet, and with text to
+# classify.
 # geomaterial_score is REAL, and REAL 0.7 < NUMERIC 0.7 in Postgres, so the
 # threshold is cast to REAL too; otherwise rule scores of exactly 0.7, which
 # harmonize_geomaterial counts as passing, would be selected on every run.
 NEEDS_LLM_SQL = f"""
-    coalesce(geomaterial_method, '') NOT IN ('source', 'manual', 'llm')
+    coalesce(geomaterial_method, '') NOT IN ('source', 'manual', 'llm', 'model')
     AND coalesce(geomaterial_score, 0) < CAST({LLM_THRESHOLD} AS REAL)
     AND geomaterial_llm_at IS NULL
     AND (nullif(description, '') IS NOT NULL OR nullif(name, '') IS NOT NULL)
@@ -163,6 +168,24 @@ def update_review(rows: list[dict], processed, path: Path) -> int:
     return sum(1 for uid in processed if uid in queue)
 
 
+def kept_values(u: dict, llm_on: bool = False) -> tuple[bool, bool]:
+    """Whether a run keeps a unit's stored GeoMaterial and its stored age.
+
+    Manual values are never replaced; LLM values only by another LLM run.
+    A model's value (method 'model', nlp/extract.py, #236) stands while the
+    rules stay under the review cut; at or above it, the rules' answer wins.
+    """
+    keep_geo = u["geomaterial_method"] == "manual" or (
+        not llm_on and u["geomaterial_method"] == "llm")
+    keep_age = u["age_method"] == "manual"
+    geo_model, age_model = u["geomaterial_method"] == "model", u["age_method"] == "model"
+    if geo_model or age_model:
+        fresh = harmonize_unit(u, keep_geo=not geo_model)
+        keep_geo = keep_geo or (geo_model and not above_cut(fresh["geomaterial_score"]))
+        keep_age = keep_age or (age_model and not above_cut(fresh["age_score"]))
+    return keep_geo, keep_age
+
+
 def cmd_run(args) -> dict:
     engine = _engine()
     llm = _llm(args)
@@ -199,10 +222,7 @@ def cmd_run(args) -> dict:
     tx = conn.begin()
     try:
         for i, u in enumerate(units, 1):
-            # Manual values are never replaced; LLM values only by another LLM run.
-            keep_geo = u["geomaterial_method"] == "manual" or (
-                llm is None and u["geomaterial_method"] == "llm")
-            keep_age = u["age_method"] == "manual"
+            keep_geo, keep_age = kept_values(u, llm_on=llm is not None)
             if tracker is not None:
                 tracker.answered = False
             cols = harmonize_unit(u, llm=tracker, keep_geo=keep_geo)
