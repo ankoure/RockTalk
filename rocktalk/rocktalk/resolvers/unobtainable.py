@@ -34,7 +34,10 @@ RULES = (
     # moved to secure.touchnet.com; the .net host NGMDB links returns HTTP
     # 500 (2026-11-17 and 2026-11-19).
     Rule(
-        re.compile(r"^https?://secure\.touchnet\.(?:net|com)/[^/]*_ustores/web/product_detail\.jsp", re.I),
+        re.compile(
+            r"^https?://secure\.touchnet\.(?:net|com)/[^/]*_ustores/web/product_detail\.jsp",
+            re.I,
+        ),
         "store_page",
         "paywalled: TouchNet uStores product page (online store), not a file download",
     ),

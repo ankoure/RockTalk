@@ -32,7 +32,10 @@ from urllib.parse import unquote, urlparse
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
-if __package__ in (None, ""):   # run as rocktalk/links/match_fgs_catalog.py: put rocktalk/ on the path
+if __package__ in (
+    None,
+    "",
+):  # run as rocktalk/links/match_fgs_catalog.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from rocktalk.resolvers.fgs import FgsCatalog, is_fgs_landing, match_record
@@ -78,7 +81,9 @@ def _title_for(url):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--dry-run", action="store_true", help="match and log, write nothing")
+    ap.add_argument(
+        "--dry-run", action="store_true", help="match and log, write nothing"
+    )
     args = ap.parse_args()
 
     connection = os.getenv("CONNECTION_STRING")
@@ -116,11 +121,20 @@ def main():
                 ).scalar_one()
                 conn.execute(
                     INSERT_LINK_SQL,
-                    {"id": str(uuid.uuid4()), "src": r.seed_page_id, "dst": page_id,
-                     "anchor": f"{ANCHOR_PREFIX}{m.series}"[:512]},
+                    {
+                        "id": str(uuid.uuid4()),
+                        "src": r.seed_page_id,
+                        "dst": page_id,
+                        "anchor": f"{ANCHOR_PREFIX}{m.series}"[:512],
+                    },
                 )
-    log.info("matched %d of %d records, %d file links%s",
-             matched, len(records), files, " (dry run)" if args.dry_run else "")
+    log.info(
+        "matched %d of %d records, %d file links%s",
+        matched,
+        len(records),
+        files,
+        " (dry run)" if args.dry_run else "",
+    )
 
 
 if __name__ == "__main__":

@@ -48,7 +48,12 @@ import pandas as pd
 
 from ingest import detect_schema
 from ingest import read_dmu
-from units.unit_codes import fold_unit_code, font_glyph_map, normalize_unit_code, parse_unit_code
+from units.unit_codes import (
+    fold_unit_code,
+    font_glyph_map,
+    normalize_unit_code,
+    parse_unit_code,
+)
 
 
 log = logging.getLogger(__name__)
@@ -70,8 +75,19 @@ MAX_CODE_LEN = 32
 MAX_INT_DISTINCT_SHARE = 0.5
 # Polygon codes that are not map units; left out of the coverage denominator
 # (UGS M-127DR 'water', MD BENED 'Water').
-NON_UNIT_CODES = {"water", "h2o", "w", "ice", "lake", "open water", "nodata", "no data",
-                  "unmapped", "none", "0"}
+NON_UNIT_CODES = {
+    "water",
+    "h2o",
+    "w",
+    "ice",
+    "lake",
+    "open water",
+    "nodata",
+    "no data",
+    "unmapped",
+    "none",
+    "0",
+}
 # Attributes of a map unit that are never its key: its age range and
 # qualifiers on it. With no unit column known, a sidecar can match their few
 # values ('Quaternary', 'Thru', 'Y') better than the real codes. USGS DS 424
@@ -81,7 +97,8 @@ NON_UNIT_CODES = {"water", "h2o", "w", "ice", "lake", "open water", "nodata", "n
 NON_UNIT_COLUMN_RE = re.compile(
     r"(?i)^(?:(?:min|max)(?:imum)?_?age|age_?(?:min|max)|(?:young|old)(?:est)?_?age"
     r"|era|eon|period|epoch"
-    r"|\w*_(?:relate|relation|uncer|uncert|uncertainty|confidence))$")
+    r"|\w*_(?:relate|relation|uncer|uncert|uncertainty|confidence))$"
+)
 # Classifications every unit of a map shares with others. An FGDC domain of
 # one (DS 424's ROCKTYPE, LITHOLOGY) is a vocabulary, not a list of units, so
 # it never chooses the unit column. A family or the tagger can still pick one.
@@ -92,19 +109,53 @@ CLASS_COLUMN_RE = re.compile(r"(?i)^(?:rock_?type|rock_?class|lithology|lith_?cl
 # Manifest
 # ---------------------------------------------------------------------------
 
-KINDS = ("csv", "dbf_without_shp", "mdb", "xls", "xlsx", "ods", "txt", "xml-fgdc", "xml",
-         "pdf", "e00", "coverage-dir", "gdb-dir", "shp", "raster", "archive", "other")
+KINDS = (
+    "csv",
+    "dbf_without_shp",
+    "mdb",
+    "xls",
+    "xlsx",
+    "ods",
+    "txt",
+    "xml-fgdc",
+    "xml",
+    "pdf",
+    "e00",
+    "coverage-dir",
+    "gdb-dir",
+    "shp",
+    "raster",
+    "archive",
+    "other",
+)
 # Spreadsheet kinds; calamine reads all three.
 SPREADSHEET_KINDS = ("xls", "xlsx", "ods")
 
 _EXT_KIND = {
-    ".csv": "csv", ".mdb": "mdb", ".accdb": "mdb", ".xls": "xls", ".xlsx": "xlsx",
-    ".ods": "ods", ".txt": "txt", ".met": "txt", ".pdf": "pdf", ".e00": "e00", ".shp": "shp",
-    ".zip": "archive", ".tar": "archive", ".gz": "archive", ".tgz": "archive",
-    ".z": "archive", ".7z": "archive",
+    ".csv": "csv",
+    ".mdb": "mdb",
+    ".accdb": "mdb",
+    ".xls": "xls",
+    ".xlsx": "xlsx",
+    ".ods": "ods",
+    ".txt": "txt",
+    ".met": "txt",
+    ".pdf": "pdf",
+    ".e00": "e00",
+    ".shp": "shp",
+    ".zip": "archive",
+    ".tar": "archive",
+    ".gz": "archive",
+    ".tgz": "archive",
+    ".z": "archive",
+    ".7z": "archive",
     # ArcGIS packages are 7-zip archives (ingest_features.SEVEN_ZIP_SUFFIXES)
-    ".mpk": "archive", ".mpkx": "archive", ".lpk": "archive", ".lpkx": "archive",
-    ".ppkx": "archive", ".gpk": "archive",
+    ".mpk": "archive",
+    ".mpkx": "archive",
+    ".lpk": "archive",
+    ".lpkx": "archive",
+    ".ppkx": "archive",
+    ".gpk": "archive",
 }
 RASTER_EXTS = {".tif", ".tiff", ".img", ".jp2", ".ecw", ".sid", ".asc", ".dem"}
 _FGDC_MARKERS = re.compile(
@@ -115,9 +166,9 @@ _FGDC_MARKERS = re.compile(
 
 @dataclass
 class Member:
-    path: str           # POSIX path relative to the archive root
-    size: int           # bytes; directories: sum of their files
-    kind: str           # one of KINDS
+    path: str  # POSIX path relative to the archive root
+    size: int  # bytes; directories: sum of their files
+    kind: str  # one of KINDS
 
 
 def _head(path: Path, n: int = 64 * 1024) -> bytes:
@@ -180,7 +231,10 @@ def build_manifest(root: Path) -> list[Member]:
 # Unit codes on the features
 # ---------------------------------------------------------------------------
 
-def feature_code_sets(df: pd.DataFrame, unit_column: str | None = None) -> dict[str, set[str]]:
+
+def feature_code_sets(
+    df: pd.DataFrame, unit_column: str | None = None
+) -> dict[str, set[str]]:
     """Candidate unit-code columns of the polygon layer -> their distinct codes.
 
     With ``unit_column`` set only that column is used. Otherwise every text
@@ -209,9 +263,15 @@ def feature_code_sets(df: pd.DataFrame, unit_column: str | None = None) -> dict[
         codes = {c for c in codes if c is not None and c.lower() not in NON_UNIT_CODES}
         if not codes or len(codes) > MAX_CODES:
             continue
-        if not unit_column and (len(codes) < 2 or max(len(x) for x in codes) > MAX_CODE_LEN):
+        if not unit_column and (
+            len(codes) < 2 or max(len(x) for x in codes) > MAX_CODE_LEN
+        ):
             continue
-        if not unit_column and integer and len(codes) > MAX_INT_DISTINCT_SHARE * len(vals):
+        if (
+            not unit_column
+            and integer
+            and len(codes) > MAX_INT_DISTINCT_SHARE * len(vals)
+        ):
             continue
         out[c] = codes
     return out
@@ -232,7 +292,9 @@ def _n_described(found: set[str], codes: set[str]) -> int:
     """How many of ``codes`` ``found`` describes: the code itself or, for a
     composite or overlay label ('Qal/Tb', 'Q on Ce', 'water CZl'), any of
     its parts. The same rule as the feature_unit_match view (#7)."""
-    return sum(1 for c in codes if c in found or any(p in found for p in _components(c)))
+    return sum(
+        1 for c in codes if c in found or any(p in found for p in _components(c))
+    )
 
 
 def _coverage(found: set[str], codes: set[str]) -> float:
@@ -256,7 +318,9 @@ def _score(found: set[str], codes: set[str]) -> tuple[bool, int, float]:
 _NO_SCORE = (False, 0, 0.0)
 
 
-def _best_column(found: set[str], code_sets: dict[str, set[str]]) -> tuple[str | None, tuple]:
+def _best_column(
+    found: set[str], code_sets: dict[str, set[str]]
+) -> tuple[str | None, tuple]:
     """The polygon column ``found`` describes best, and its :func:`_score`.
     None if it describes none. Ties go to the first column."""
     best, top = None, _NO_SCORE
@@ -271,13 +335,14 @@ def _best_column(found: set[str], code_sets: dict[str, set[str]]) -> tuple[str |
 # Results
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class SidecarUnits:
-    description_source: str     # 'lookup_table' | 'fgdc_metadata'
-    path: str                   # member path relative to the archive root
-    kind: str                   # 'table' | 'text' | 'fgdc'
-    unit_column: str            # polygon column the codes were matched on
-    coverage: float             # share of that column's codes described
+    description_source: str  # 'lookup_table' | 'fgdc_metadata'
+    path: str  # member path relative to the archive root
+    kind: str  # 'table' | 'text' | 'fgdc'
+    unit_column: str  # polygon column the codes were matched on
+    coverage: float  # share of that column's codes described
     units: list[dict] = field(default_factory=list)
 
 
@@ -299,9 +364,19 @@ def _unit(code_raw, *, locator: dict, **fields) -> dict:
 
 _HEADER_HINTS = (
     ("description", re.compile(r"desc|explan|narrat|^text$|^unit_?text$|^remarks?$")),
-    ("name", re.compile(r"^(?:unit_?|map_?unit_?|geo_?|strat_?|fm_?|formation_?)?name$|^formation$|^unitnam")),
+    (
+        "name",
+        re.compile(
+            r"^(?:unit_?|map_?unit_?|geo_?|strat_?|fm_?|formation_?)?name$|^formation$|^unitnam"
+        ),
+    ),
     ("full_name", re.compile(r"^full_?name$|^label$|^unit_?label$")),
-    ("age_text", re.compile(r"^(?:unit_?|strat_?|geo_?)?age(?:_?strat|_?text|_?desc)?$|^period$|^era$")),
+    (
+        "age_text",
+        re.compile(
+            r"^(?:unit_?|strat_?|geo_?)?age(?:_?strat|_?text|_?desc)?$|^period$|^era$"
+        ),
+    ),
     # Before geomaterial, whose 'geomat' would also take GeoMaterialConfidence.
     ("geomaterial_confidence", re.compile(r"geo_?mat\w*conf")),
     ("geomaterial", re.compile(r"lith|compos|geomat|rock_?type|^genesis$")),
@@ -340,7 +415,7 @@ def _sheet_table(grid: pd.DataFrame) -> pd.DataFrame:
         n = seen.get(name, 0)
         seen[name] = n + 1
         names.append(f"{name}.{n}" if n else name)
-    table = grid.loc[at + 1:].reset_index(drop=True)
+    table = grid.loc[at + 1 :].reset_index(drop=True)
     table.columns = names
     return table
 
@@ -369,14 +444,17 @@ def _read_tables(path: Path, kind: str) -> list[tuple[str, pd.DataFrame]]:
         if kind == "csv":
             return [(path.stem, _sheet_table(_csv_grid(path)))]
         if kind == "dbf_without_shp":
-            layer = detect_schema.Layer(path=path, layer=None, name=path.stem, geom_type=None)
+            layer = detect_schema.Layer(
+                path=path, layer=None, name=path.stem, geom_type=None
+            )
             return [(path.stem, read_dmu.read_table(layer).astype(object))]
         if kind in SPREADSHEET_KINDS:
             # calamine reads .xls (BIFF), .xlsx and .ods, so openpyxl / xlrd /
             # odfpy aren't needed. Without an explicit engine pandas would
             # pick openpyxl for .xlsx.
-            sheets = pd.read_excel(path, sheet_name=None, header=None, dtype=str,
-                                   engine="calamine")
+            sheets = pd.read_excel(
+                path, sheet_name=None, header=None, dtype=str, engine="calamine"
+            )
             return [(name, _sheet_table(df.fillna(""))) for name, df in sheets.items()]
     except ImportError as e:  # python-calamine not installed
         _warn_no_excel_reader(e)
@@ -415,14 +493,23 @@ def _crosswalk_columns(df: pd.DataFrame, key_col: str) -> dict:
     for canon, pat in _HEADER_HINTS:
         if canon in mapped:
             continue
-        hits = tuple(c for c in df.columns if c not in used and pat.search(_header_key(c)))
+        hits = tuple(
+            c for c in df.columns if c not in used and pat.search(_header_key(c))
+        )
         if hits:
             if canon == "description":
                 # Several description-ish columns: keep the wordiest one, but
                 # the unit's own description beats its parent's. USGS DS 425's
                 # ParentMapUnitDescription is longer, and blank for 10 units.
-                hits = (max(hits, key=lambda c: ("parent" not in _header_key(c),
-                                                 df[c].astype(str).str.len().mean())),)
+                hits = (
+                    max(
+                        hits,
+                        key=lambda c: (
+                            "parent" not in _header_key(c),
+                            df[c].astype(str).str.len().mean(),
+                        ),
+                    ),
+                )
             mapped[canon] = hits
             used.update(hits)
     if "description" not in mapped:
@@ -463,8 +550,9 @@ def _table_units(df: pd.DataFrame, key_col: str, rel: str, table: str) -> list[d
         for canon, srcs in mapping.items():
             vals = [v for v in (read_dmu._clean(rec.get(s)) for s in srcs) if v]
             fields[canon] = "; ".join(vals) if vals else None
-        units.append(_unit(code, **fields,
-                           locator={"path": rel, "table": table, "row": i}))
+        units.append(
+            _unit(code, **fields, locator={"path": rel, "table": table, "row": i})
+        )
     return units
 
 
@@ -500,14 +588,16 @@ def _split_name_age(body: str) -> tuple[str | None, str | None]:
     m = re.search(r"\(([^)]{2,80})\)", head)
     if m and _AGE_WORDS.search(m.group(1)):
         age = m.group(1).strip()
-        head = (head[:m.start()] + head[m.end():]).strip()
+        head = (head[: m.start()] + head[m.end() :]).strip()
     # No separator means no name/description split: leave the name empty.
     has_split = len(head) < len(body.strip())
     name = head if has_split and 0 < len(head) <= 80 else None
     return name, age
 
 
-def parse_text_units(text: str, codes: set[str]) -> dict[str, tuple[int, str, str | None]]:
+def parse_text_units(
+    text: str, codes: set[str]
+) -> dict[str, tuple[int, str, str | None]]:
     """Paragraphs of a plain-text DMU, split on lines that start with a known code.
 
     Returns ``{code: (line_number, paragraph, title)}``. ``title`` is the
@@ -521,7 +611,9 @@ def parse_text_units(text: str, codes: set[str]) -> dict[str, tuple[int, str, st
     if not codes:
         return {}
     alt = "|".join(re.escape(c) for c in sorted(codes, key=len, reverse=True))
-    start = re.compile(rf"^[ \t]*[\(\[]?(?P<code>{alt})[\)\]]?{_SEP}[\s.:=\-–—]*(?P<rest>.*)$")
+    start = re.compile(
+        rf"^[ \t]*[\(\[]?(?P<code>{alt})[\)\]]?{_SEP}[\s.:=\-–—]*(?P<rest>.*)$"
+    )
     lines = text.splitlines()
     found: dict[str, tuple[int, str, str | None]] = {}
     cur_code, cur_line, buf = None, 0, []
@@ -531,8 +623,14 @@ def parse_text_units(text: str, codes: set[str]) -> dict[str, tuple[int, str, st
             return
         lines_ = [l for l in buf if l]
         title = None
-        if buf and not buf[0] and lines_ and len(lines_[0]) <= 80 \
-                and not lines_[0].endswith(".") and len(lines_) > 1:
+        if (
+            buf
+            and not buf[0]
+            and lines_
+            and len(lines_[0]) <= 80
+            and not lines_[0].endswith(".")
+            and len(lines_) > 1
+        ):
             title, lines_ = lines_[0], lines_[1:]
         para = re.sub(r"\s+", " ", " ".join(lines_)).strip()
         if para and len(para) > len(found.get(cur_code, (0, ""))[1]):
@@ -546,8 +644,12 @@ def parse_text_units(text: str, codes: set[str]) -> dict[str, tuple[int, str, st
             cur_code, cur_line, buf = m.group("code"), n, [m.group("rest").strip()]
         elif cur_code is not None:
             stripped = line.strip()
-            if prev_blank and stripped and stripped.upper() == stripped \
-                    and re.search(r"[A-Z]{3}", stripped):
+            if (
+                prev_blank
+                and stripped
+                and stripped.upper() == stripped
+                and re.search(r"[A-Z]{3}", stripped)
+            ):
                 flush()
                 cur_code, buf = None, []  # a section heading ends the unit
             else:
@@ -569,9 +671,9 @@ MAX_PDF_PAGES = 30
 
 @dataclass
 class PdfLine:
-    text: str       # spans joined; GeoAge / AGES glyphs mapped ('\h' -> 'Ch')
-    bold: bool      # every non-blank span is bold
-    page: int       # 1-based
+    text: str  # spans joined; GeoAge / AGES glyphs mapped ('\h' -> 'Ch')
+    bold: bool  # every non-blank span is bold
+    page: int  # 1-based
 
 
 def pdf_lines(path: Path) -> list[PdfLine]:
@@ -581,6 +683,7 @@ def pdf_lines(path: Path) -> list[PdfLine]:
     """
     try:
         import pymupdf
+
         with pymupdf.open(path) as doc:
             if doc.page_count > MAX_PDF_PAGES:
                 return []
@@ -594,10 +697,18 @@ def pdf_lines(path: Path) -> list[PdfLine]:
                         text = ""
                         for s in line["spans"]:
                             glyphs = font_glyph_map(s["font"])
-                            text += "".join(glyphs.get(ch, ch) for ch in s["text"]) \
-                                if glyphs else s["text"]
-                        bold = all("bold" in s["font"].lower() or s["flags"] & 16 for s in spans)
-                        out.append(PdfLine(re.sub(r"\s+", " ", text).strip(), bold, pno))
+                            text += (
+                                "".join(glyphs.get(ch, ch) for ch in s["text"])
+                                if glyphs
+                                else s["text"]
+                            )
+                        bold = all(
+                            "bold" in s["font"].lower() or s["flags"] & 16
+                            for s in spans
+                        )
+                        out.append(
+                            PdfLine(re.sub(r"\s+", " ", text).strip(), bold, pno)
+                        )
             return out
     except Exception as e:  # untrusted file; a broken PDF is just not a sidecar
         log.debug("unreadable PDF %s: %s", path, e)
@@ -610,7 +721,9 @@ def pdf_lines(path: Path) -> list[PdfLine]:
 # sections and correlation charts, and reading those as prose DMUs gave
 # number lists and place names as 'descriptions' across the corpus.
 _PDF_CODE = re.compile(r"\[\s*([^\]\s]{1,16})\s*\]")
-_PDF_CODE_LINE = re.compile(r"^(?P<codes>(?:\[\s*[^\]\s]{1,16}\s*\]\s*)+)(?P<rest>\S.*)?$")
+_PDF_CODE_LINE = re.compile(
+    r"^(?P<codes>(?:\[\s*[^\]\s]{1,16}\s*\]\s*)+)(?P<rest>\S.*)?$"
+)
 # An age heading: '(Quaternary)', '(Late Proterozoic? – Cambrian?)'.
 _PDF_AGE_LINE = re.compile(r"^\((?P<age>[^()]{3,80})\)$")
 
@@ -654,25 +767,40 @@ def parse_pdf_units(lines: list[PdfLine], codes: set[str]) -> dict[str, PdfUnit]
         for t in cur["desc"]:
             # A line that ends in a hyphen breaks a compound word
             # ('quartz-microcline-' / 'plagioclase'): join, keep the hyphen.
-            desc = desc + t if desc.endswith("-") and t[:1].islower() \
+            desc = (
+                desc + t
+                if desc.endswith("-") and t[:1].islower()
                 else (desc + " " + t if desc else t)
+            )
         for code in cur["codes"]:
             prev = found.get(code)
             if desc and (prev is None or len(desc) > len(prev.description)):
-                found[code] = PdfUnit(code, cur["name"], cur["age"], desc,
-                                      cur["page"], cur["line"])
+                found[code] = PdfUnit(
+                    code, cur["name"], cur["age"], desc, cur["page"], cur["line"]
+                )
 
     for n, ln in enumerate(lines, 1):
         t = ln.text
         if not t:
             continue
         m = _PDF_CODE_LINE.match(t)
-        line_codes = [normalize_unit_code(c) for c in _PDF_CODE.findall(m["codes"])] if m else []
-        line_codes, rest = [c for c in line_codes if c in codes], (m["rest"] if m else None)
+        line_codes = (
+            [normalize_unit_code(c) for c in _PDF_CODE.findall(m["codes"])] if m else []
+        )
+        line_codes, rest = (
+            [c for c in line_codes if c in codes],
+            (m["rest"] if m else None),
+        )
         if line_codes:
             flush()
-            cur = {"codes": line_codes, "name": None, "age": age, "desc": [],
-                   "page": ln.page, "line": n}
+            cur = {
+                "codes": line_codes,
+                "name": None,
+                "age": age,
+                "desc": [],
+                "page": ln.page,
+                "line": n,
+            }
             expect_title = not rest
             if rest:
                 cur["name"] = rest
@@ -719,8 +847,11 @@ def _join_wrapped(parts: list[str]) -> str:
     without a space and keeps the dash."""
     out = ""
     for t in parts:
-        out = out + t if out.endswith(("-", "–")) and t[:1].islower() \
+        out = (
+            out + t
+            if out.endswith(("-", "–")) and t[:1].islower()
             else (out + " " + t if out else t)
+        )
     return out
 
 
@@ -732,7 +863,7 @@ def _codeset_head(head: str) -> tuple[str | None, str | None]:
     for m in re.finditer(r"\(([^()]{2,80})\)", head):
         if _AGE_WORDS.search(m.group(1)):
             age = m.group(1).strip()
-            head = (head[:m.start()] + head[m.end():])
+            head = head[: m.start()] + head[m.end() :]
             break
     head = re.sub(r"\s+", " ", head).strip(" ,;")
     return (head if 0 < len(head) <= _MAX_CODESET_NAME else None), age
@@ -760,7 +891,9 @@ def parse_codeset_units(lines: list[PdfLine], codes: set[str]) -> dict[str, PdfU
         name, age = _codeset_head(head)
         prev = found.get(cur["code"])
         if prev is None or len(desc) > len(prev.description):
-            found[cur["code"]] = PdfUnit(cur["code"], name, age, desc, cur["page"], cur["line"])
+            found[cur["code"]] = PdfUnit(
+                cur["code"], name, age, desc, cur["page"], cur["line"]
+            )
 
     for n, ln in enumerate(lines, 1):
         t = ln.text
@@ -801,8 +934,11 @@ def _cell_text(words: list) -> str:
     text = ""
     for w in words:
         t = w[1]
-        text = text + t if text.endswith("-") and t[:1].islower() \
+        text = (
+            text + t
+            if text.endswith("-") and t[:1].islower()
             else (text + " " + t if text else t)
+        )
     return text
 
 
@@ -818,13 +954,18 @@ def pdf_tables(path: Path) -> list[tuple[str, pd.DataFrame]]:
     """
     try:
         import pymupdf
+
         with pymupdf.open(path) as doc:
             if doc.page_count > MAX_PDF_TABLE_PAGES:
                 return []
             out: list[tuple[str, pd.DataFrame]] = []
             for pno, page in enumerate(doc, 1):
-                rules = sum(1 for d in page.get_drawings() for item in d["items"]
-                            if item[0] in ("l", "re"))
+                rules = sum(
+                    1
+                    for d in page.get_drawings()
+                    for item in d["items"]
+                    if item[0] in ("l", "re")
+                )
                 if rules < MIN_TABLE_RULES:
                     continue
                 tables = page.find_tables().tables
@@ -846,8 +987,10 @@ def pdf_tables(path: Path) -> list[tuple[str, pd.DataFrame]]:
                                 cells.append("")
                                 continue
                             box = pymupdf.Rect(cell)
-                            inside = sorted((w for w in words if box.contains(w[0])),
-                                            key=lambda w: w[2])
+                            inside = sorted(
+                                (w for w in words if box.contains(w[0])),
+                                key=lambda w: w[2],
+                            )
                             cells.append(_cell_text(inside))
                         grid.append(cells)
                     df = _sheet_table(pd.DataFrame(grid))
@@ -869,7 +1012,9 @@ _DESCRIPTION_HINT = dict(_HEADER_HINTS)["description"]
 MIN_PROPERTY_COLUMNS = 3
 
 
-def _pdf_table_units(df: pd.DataFrame, key_col: str, rel: str, table: str) -> list[dict]:
+def _pdf_table_units(
+    df: pd.DataFrame, key_col: str, rel: str, table: str
+) -> list[dict]:
     """Units of a table read from a PDF.
 
     A table with a description column reads like any lookup table. A
@@ -881,8 +1026,9 @@ def _pdf_table_units(df: pd.DataFrame, key_col: str, rel: str, table: str) -> li
     """
     mapping = _crosswalk_columns(df, key_col)
     hinted = any(_DESCRIPTION_HINT.search(_header_key(c)) for c in df.columns)
-    used = {key_col} | {c for canon, cols in mapping.items() if canon != "description"
-                        for c in cols}
+    used = {key_col} | {
+        c for canon, cols in mapping.items() if canon != "description" for c in cols
+    }
     props = [c for c in df.columns if c not in used]
     if hinted or len(props) < MIN_PROPERTY_COLUMNS:
         units = _table_units(df, key_col, rel, table)
@@ -897,12 +1043,25 @@ def _pdf_table_units(df: pd.DataFrame, key_col: str, rel: str, table: str) -> li
                 v = read_dmu._clean(rec.get(c))
                 if v:
                     label = str(c).strip().rstrip("*").strip()
-                    parts.append(v if label.startswith("Unnamed: ") else f"{label}: {v}")
-            fields = {canon: "; ".join(v for v in (read_dmu._clean(rec.get(c)) for c in cols) if v)
-                      or None
-                      for canon, cols in mapping.items() if canon != "description"}
-            units.append(_unit(code, **fields, description="; ".join(parts) or None,
-                               locator={"path": rel, "table": table, "row": i}))
+                    parts.append(
+                        v if label.startswith("Unnamed: ") else f"{label}: {v}"
+                    )
+            fields = {
+                canon: "; ".join(
+                    v for v in (read_dmu._clean(rec.get(c)) for c in cols) if v
+                )
+                or None
+                for canon, cols in mapping.items()
+                if canon != "description"
+            }
+            units.append(
+                _unit(
+                    code,
+                    **fields,
+                    description="; ".join(parts) or None,
+                    locator={"path": rel, "table": table, "row": i},
+                )
+            )
     for u in units:
         u["extraction_confidence"] = 0.8  # layout-read, like PDF text
     return units
@@ -911,6 +1070,7 @@ def _pdf_table_units(df: pd.DataFrame, key_col: str, rel: str, table: str) -> li
 # ---------------------------------------------------------------------------
 # FGDC metadata
 # ---------------------------------------------------------------------------
+
 
 def _local(tag: str) -> str:
     return tag.rsplit("}", 1)[-1].lower()
@@ -1012,12 +1172,16 @@ def _fgdc_units(domains, code_sets, rel, unit_column):
     for label, pairs in domains.items():
         if not pairs:
             continue
-        if not unit_column and (NON_UNIT_COLUMN_RE.match(label) or CLASS_COLUMN_RE.match(label)):
+        if not unit_column and (
+            NON_UNIT_COLUMN_RE.match(label) or CLASS_COLUMN_RE.match(label)
+        ):
             continue  # an attribute's vocabulary, not the map's units
         vals = {normalize_unit_code(v) for v, _ in pairs} - {None}
         sets = code_sets
         if unit_column:  # the domain of the polygon's unit column, by label
-            sets = {k: v for k, v in code_sets.items() if k.lower() == label.lower()} or code_sets
+            sets = {
+                k: v for k, v in code_sets.items() if k.lower() == label.lower()
+            } or code_sets
         pcol, score = _best_column(vals, sets)
         if pcol and score > top:
             best, top = (label, score[2], pcol, pairs), score
@@ -1028,15 +1192,18 @@ def _fgdc_units(domains, code_sets, rel, unit_column):
 
 
 def _fgdc_sidecar(rel, label, pairs, pcol, cov) -> SidecarUnits | None:
-    units = [_unit(v, description=d, locator={"path": rel, "attribute": label, "row": i})
-             for i, (v, d) in enumerate(pairs)]
+    units = [
+        _unit(v, description=d, locator={"path": rel, "attribute": label, "row": i})
+        for i, (v, d) in enumerate(pairs)
+    ]
     if not any(u["description"] for u in units):
         return None
     return SidecarUnits("fgdc_metadata", rel, "fgdc", pcol, cov, units)
 
 
-def _fgdc_domain_of(column: str, codes: set[str],
-                    files: list[tuple[str, dict]]) -> SidecarUnits | None:
+def _fgdc_domain_of(
+    column: str, codes: set[str], files: list[tuple[str, dict]]
+) -> SidecarUnits | None:
     """The FGDC enumerated domain of the attribute named ``column``, however
     few of its codes it lists: once the unit column is known, its own domain
     describes those codes even when the rest are in a codeset document.
@@ -1046,7 +1213,9 @@ def _fgdc_domain_of(column: str, codes: set[str],
     never chosen on its own. The best-covering file wins."""
     best, top = None, 0.0
     for rel, domains in files:
-        label = next((k for k, v in domains.items() if k.lower() == column.lower() and v), None)
+        label = next(
+            (k for k, v in domains.items() if k.lower() == column.lower() and v), None
+        )
         if label is None:
             continue
         pairs = domains[label]
@@ -1068,7 +1237,8 @@ def _fgdc_domain_of(column: str, codes: set[str],
 # thickness gdb, which would have made a "unit column" of it.
 _NON_UNIT_TABLE = detect_schema.named(
     "glossary|datasources|geomaterialdict|extendedattributes|miscellaneousmapinformation"
-    "|standardlithology|layerlist|cmu\\w*")
+    "|standardlithology|layerlist|cmu\\w*"
+)
 
 
 def _unit_codes_in(codes: set[str]) -> set[str]:
@@ -1077,33 +1247,53 @@ def _unit_codes_in(codes: set[str]) -> set[str]:
     return {c for c in _with_components(codes) if c.lower() not in NON_UNIT_CODES}
 
 
-def _pdf_sidecars(lines: list[PdfLine], code_sets: dict[str, set[str]], rel: str,
-                  min_coverage: float) -> list[SidecarUnits]:
+def _pdf_sidecars(
+    lines: list[PdfLine], code_sets: dict[str, set[str]], rel: str, min_coverage: float
+) -> list[SidecarUnits]:
     out = []
     for pcol, codes in code_sets.items():
         found = {}
         if lines:
             wanted = _unit_codes_in(codes)
-            found = max(parse_pdf_units(lines, wanted), parse_codeset_units(lines, wanted),
-                        key=len)
+            found = max(
+                parse_pdf_units(lines, wanted),
+                parse_codeset_units(lines, wanted),
+                key=len,
+            )
         cov = _coverage(set(found), codes)
         if cov < min_coverage:
             continue
         units = []
         for u in sorted(found.values(), key=lambda u: u.line):
-            units.append(_unit(u.code, name=u.name, age_text=u.age, description=u.description,
-                               locator={"path": rel, "page": u.page, "line": u.line,
-                                        "row": len(units)}))
+            units.append(
+                _unit(
+                    u.code,
+                    name=u.name,
+                    age_text=u.age,
+                    description=u.description,
+                    locator={
+                        "path": rel,
+                        "page": u.page,
+                        "line": u.line,
+                        "row": len(units),
+                    },
+                )
+            )
             units[-1]["extraction_confidence"] = 0.8  # layout-read, like plain text
         out.append(SidecarUnits("lookup_table", rel, "pdf", pcol, cov, units))
     return out
 
 
-def find_sidecar_units(root: Path, features: pd.DataFrame, *, unit_column: str | None = None,
-                       exclude: tuple[Path, ...] = (),
-                       sources: tuple[str, ...] = ("lookup_table", "fgdc_metadata"),
-                       min_coverage: float = MIN_COVERAGE,
-                       tables: tuple = ()) -> list[SidecarUnits]:
+def find_sidecar_units(
+    root: Path,
+    features: pd.DataFrame,
+    *,
+    unit_column: str | None = None,
+    exclude: tuple[Path, ...] = (),
+    sources: tuple[str, ...] = ("lookup_table", "fgdc_metadata"),
+    min_coverage: float = MIN_COVERAGE,
+    tables: tuple = (),
+) -> list[SidecarUnits]:
     """Score every sidecar candidate under ``root`` against the feature codes.
 
     ``features`` is the polygon layer's attribute table. ``exclude`` lists
@@ -1131,7 +1321,7 @@ def find_sidecar_units(root: Path, features: pd.DataFrame, *, unit_column: str |
         return []
     excluded = {Path(p).resolve() for p in exclude}
     found: list[SidecarUnits] = []
-    fgdc_files: list[tuple[str, dict]] = []   # (member path, parsed domains)
+    fgdc_files: list[tuple[str, dict]] = []  # (member path, parsed domains)
 
     def offer(res: SidecarUnits | None):
         if res is None or res.coverage < min_coverage or not res.units:
@@ -1149,7 +1339,10 @@ def find_sidecar_units(root: Path, features: pd.DataFrame, *, unit_column: str |
         if path.resolve() in excluded:
             continue
         rel = m.path
-        if m.kind in ("csv", "dbf_without_shp", *SPREADSHEET_KINDS) and "lookup_table" in sources:
+        if (
+            m.kind in ("csv", "dbf_without_shp", *SPREADSHEET_KINDS)
+            and "lookup_table" in sources
+        ):
             for table, df in _read_tables(path, m.kind):
                 hit = parse_table(df, code_sets)
                 if not hit:
@@ -1165,14 +1358,23 @@ def find_sidecar_units(root: Path, features: pd.DataFrame, *, unit_column: str |
                 if cov < min_coverage:
                     continue
                 units = []
-                for code, (line, para, title) in sorted(paras.items(), key=lambda kv: kv[1][0]):
+                for code, (line, para, title) in sorted(
+                    paras.items(), key=lambda kv: kv[1][0]
+                ):
                     if title:  # a line of its own: all of it is the name
                         name, age = _split_name_age(title + " --")
                         name = name or title
                     else:
                         name, age = _split_name_age(para)
-                    units.append(_unit(code, name=name, age_text=age, description=para,
-                                       locator={"path": rel, "line": line, "row": len(units)}))
+                    units.append(
+                        _unit(
+                            code,
+                            name=name,
+                            age_text=age,
+                            description=para,
+                            locator={"path": rel, "line": line, "row": len(units)},
+                        )
+                    )
                     # Prose split on code lines is less certain than a table row.
                     units[-1]["extraction_confidence"] = 0.8
                 offer(SidecarUnits("lookup_table", rel, "text", pcol, cov, units))
@@ -1184,8 +1386,16 @@ def find_sidecar_units(root: Path, features: pd.DataFrame, *, unit_column: str |
                 if not hit:
                     continue
                 key_col, pcol, cov = hit
-                offer(SidecarUnits("lookup_table", rel, "table", pcol, cov,
-                                   _pdf_table_units(df, key_col, rel, table)))
+                offer(
+                    SidecarUnits(
+                        "lookup_table",
+                        rel,
+                        "table",
+                        pcol,
+                        cov,
+                        _pdf_table_units(df, key_col, rel, table),
+                    )
+                )
         elif m.kind == "xml-fgdc" and "fgdc_metadata" in sources:
             domains = parse_fgdc_domains(_read_text(path))
             fgdc_files.append((rel, domains))
@@ -1208,15 +1418,26 @@ def find_sidecar_units(root: Path, features: pd.DataFrame, *, unit_column: str |
                 rel = layer.path.relative_to(root).as_posix()
             except ValueError:
                 rel = layer.path.name
-            offer(SidecarUnits("lookup_table", rel, "table", pcol, cov,
-                               _table_units(df, key_col, rel, layer.label())))
+            offer(
+                SidecarUnits(
+                    "lookup_table",
+                    rel,
+                    "table",
+                    pcol,
+                    cov,
+                    _table_units(df, key_col, rel, layer.label()),
+                )
+            )
 
     own_fgdc: dict[str, SidecarUnits | None] = {}
 
     def fgdc_of(col: str) -> SidecarUnits | None:
         if col not in own_fgdc:
-            own_fgdc[col] = _fgdc_domain_of(col, code_sets[col], fgdc_files) \
-                if "fgdc_metadata" in sources and fgdc_files else None
+            own_fgdc[col] = (
+                _fgdc_domain_of(col, code_sets[col], fgdc_files)
+                if "fgdc_metadata" in sources and fgdc_files
+                else None
+            )
         return own_fgdc[col]
 
     def together(col: str) -> int:
@@ -1224,22 +1445,35 @@ def find_sidecar_units(root: Path, features: pd.DataFrame, *, unit_column: str |
         domain included. DGGS RI 2001-1C's codeset describes 16 codes of
         both UNIT and JUSTBED (a copy with b and bc merged into BX); UNIT's
         domain adds b, bc and glacier, JUSTBED's only BX and glacier."""
-        docs = [r for r in found if r.unit_column == col] + [r for r in [fgdc_of(col)] if r]
-        got = {u["unit_code_norm"] for r in docs for u in r.units
-               if u["unit_code_norm"] and (u.get("description") or u.get("name"))}
+        docs = [r for r in found if r.unit_column == col] + [
+            r for r in [fgdc_of(col)] if r
+        ]
+        got = {
+            u["unit_code_norm"]
+            for r in docs
+            for u in r.units
+            if u["unit_code_norm"] and (u.get("description") or u.get("name"))
+        }
         return _n_described(got, code_sets[col])
 
     if found:
-        column = max(found, key=lambda r: (together(r.unit_column), rank(r))).unit_column
+        column = max(
+            found, key=lambda r: (together(r.unit_column), rank(r))
+        ).unit_column
     elif unit_column and fgdc_files:
-        column = next(iter(code_sets))   # the given column, in the layer's spelling
+        column = next(iter(code_sets))  # the given column, in the layer's spelling
     else:
         return []
     best: dict[str, SidecarUnits] = {}
     for res in found:  # in manifest order: the first of equals wins
         if res.unit_column != column:
-            log.info("sidecar %s: %s describes %s, not %s; dropped",
-                     res.description_source, res.path, res.unit_column, column)
+            log.info(
+                "sidecar %s: %s describes %s, not %s; dropped",
+                res.description_source,
+                res.path,
+                res.unit_column,
+                column,
+            )
             continue
         cur = best.get(res.description_source)
         if cur is None or rank(res) > rank(cur):
@@ -1248,8 +1482,13 @@ def find_sidecar_units(root: Path, features: pd.DataFrame, *, unit_column: str |
         best["fgdc_metadata"] = fgdc_of(column)
 
     for res in best.values():
-        log.info("sidecar %s: %s (%s) covers %.0f%% of %s codes, %d units",
-                 res.description_source, res.path, res.kind, 100 * res.coverage,
-                 res.unit_column, len(res.units))
+        log.info(
+            "sidecar %s: %s (%s) covers %.0f%% of %s codes, %d units",
+            res.description_source,
+            res.path,
+            res.kind,
+            100 * res.coverage,
+            res.unit_column,
+            len(res.units),
+        )
     return list(best.values())
-

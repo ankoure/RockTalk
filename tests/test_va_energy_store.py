@@ -31,8 +31,10 @@ DOWNLOAD = "/commerce/frmDownload.aspx?f="
 
 
 def attachment(name):
-    return {"Content-Type": "application/octet-stream",
-            "Content-Disposition": f'attachment; filename="{name}"'}
+    return {
+        "Content-Type": "application/octet-stream",
+        "Content-Disposition": f'attachment; filename="{name}"',
+    }
 
 
 class FakeResponse:
@@ -45,7 +47,13 @@ class FakeResponse:
 
     @property
     def is_redirect(self):
-        return "Location" in self.headers and self.status_code in (301, 302, 303, 307, 308)
+        return "Location" in self.headers and self.status_code in (
+            301,
+            302,
+            303,
+            307,
+            308,
+        )
 
     def raise_for_status(self):
         if self.status_code >= 400:
@@ -62,7 +70,9 @@ class FakeStore:
         self.html = html
         self.final_url = final_url
         self.location = location
-        self.download_headers = download if download is not None else attachment("RI_40.pdf")
+        self.download_headers = (
+            download if download is not None else attachment("RI_40.pdf")
+        )
         self.posts = []
         self.downloads = []
 
@@ -99,7 +109,10 @@ def resolve(url):
     "url, ok",
     [
         (STORE + "ProductDetails.aspx?productID=2387", True),
-        ("http://energy.virginia.gov/commerce/ProductDetails.aspx?ProductID=3085", True),
+        (
+            "http://energy.virginia.gov/commerce/ProductDetails.aspx?ProductID=3085",
+            True,
+        ),
         (STORE + "ProductDetails.aspx", False),
         (STORE + "productslist.aspx?CategoryID=32", False),
         ("https://www.energy.virginia.gov/geology/geology.shtml", False),
@@ -120,7 +133,9 @@ def test_free_download_url_round_trip():
     assert is_free_download_url(url)
     assert product_id(url) == 2619
     assert not is_free_download_url(STORE + "ProductDetails.aspx?productID=2619")
-    assert not is_free_download_url("https://example.com/commerce/ProductDetails.aspx?productID=1#free-download")
+    assert not is_free_download_url(
+        "https://example.com/commerce/ProductDetails.aspx?productID=1#free-download"
+    )
 
 
 def test_parse_priced_item():
@@ -148,13 +163,17 @@ def test_free_download_form_clicks_the_button():
 
 
 def test_free_download_form_none_without_button():
-    html = fixture("product_3085.html").replace('name="cmdFreeDownload"', 'name="other"')
+    html = fixture("product_3085.html").replace(
+        'name="cmdFreeDownload"', 'name="other"'
+    )
     assert free_download_form(html) is None
 
 
 def test_free_item_yields_free_download_candidate(monkeypatch):
-    store = use_store(monkeypatch, FakeStore(fixture("product_3085.html"),
-                                             download=attachment("OFR_2022_01.zip")))
+    store = use_store(
+        monkeypatch,
+        FakeStore(fixture("product_3085.html"), download=attachment("OFR_2022_01.zip")),
+    )
     url = STORE + "ProductDetails.aspx?productID=3085"
     [c] = resolve(url)
     assert c.url == url + "#free-download"
@@ -169,7 +188,9 @@ def test_free_item_yields_free_download_candidate(monkeypatch):
 def test_priced_item_with_free_download_yields_file(monkeypatch):
     # RI 40 is $3.00 in print, but its Free Download button returns the PDF.
     use_store(monkeypatch, FakeStore(fixture("product_2387.html")))
-    [c] = resolve("http://energy.virginia.gov/commerce/ProductDetails.aspx?ProductID=2387")
+    [c] = resolve(
+        "http://energy.virginia.gov/commerce/ProductDetails.aspx?ProductID=2387"
+    )
     assert c.url == STORE + "ProductDetails.aspx?productID=2387#free-download"
     assert c.file_type == "pdf"
 
@@ -188,8 +209,10 @@ def test_postback_without_redirect_is_paywalled(monkeypatch):
 
 
 def test_redirect_elsewhere_is_paywalled(monkeypatch):
-    store = use_store(monkeypatch, FakeStore(fixture("product_2387.html"),
-                                             location="/commerce/ShoppingCart.aspx"))
+    store = use_store(
+        monkeypatch,
+        FakeStore(fixture("product_2387.html"), location="/commerce/ShoppingCart.aspx"),
+    )
     with pytest.raises(Unobtainable) as exc:
         resolve(STORE + "ProductDetails.aspx?productID=2387")
     assert exc.value.status == "paywalled"
@@ -198,8 +221,13 @@ def test_redirect_elsewhere_is_paywalled(monkeypatch):
 
 def test_download_page_without_file_is_paywalled(monkeypatch):
     # What frmDownload.aspx serves when the session has no product.
-    store = use_store(monkeypatch, FakeStore(fixture("product_3085.html"),
-                                             download={"Content-Type": "text/html; charset=utf-8"}))
+    store = use_store(
+        monkeypatch,
+        FakeStore(
+            fixture("product_3085.html"),
+            download={"Content-Type": "text/html; charset=utf-8"},
+        ),
+    )
     with pytest.raises(Unobtainable) as exc:
         resolve(STORE + "ProductDetails.aspx?productID=3085")
     assert exc.value.status == "paywalled"
@@ -209,7 +237,9 @@ def test_download_page_without_file_is_paywalled(monkeypatch):
 
 
 def test_no_button_is_paywalled(monkeypatch):
-    html = fixture("product_2387.html").replace('name="cmdFreeDownload"', 'name="other"')
+    html = fixture("product_2387.html").replace(
+        'name="cmdFreeDownload"', 'name="other"'
+    )
     store = use_store(monkeypatch, FakeStore(html))
     with pytest.raises(Unobtainable) as exc:
         resolve(STORE + "ProductDetails.aspx?productID=2387")
@@ -219,8 +249,12 @@ def test_no_button_is_paywalled(monkeypatch):
 
 
 def test_unknown_product_is_dead_link(monkeypatch):
-    store = use_store(monkeypatch, FakeStore(fixture("unavailable.html"),
-                                             final_url=STORE + "UnavailablePage.aspx"))
+    store = use_store(
+        monkeypatch,
+        FakeStore(
+            fixture("unavailable.html"), final_url=STORE + "UnavailablePage.aspx"
+        ),
+    )
     with pytest.raises(Unobtainable) as exc:
         resolve(STORE + "ProductDetails.aspx?productID=9999999")
     assert exc.value.status == "dead_link"
@@ -235,8 +269,10 @@ def test_unknown_layout_raises_plain_error(monkeypatch):
 
 
 def test_open_free_download_returns_the_file_stream(monkeypatch):
-    store = use_store(monkeypatch, FakeStore(fixture("product_3085.html"),
-                                             download=attachment("OFR_2022_01.zip")))
+    store = use_store(
+        monkeypatch,
+        FakeStore(fixture("product_3085.html"), download=attachment("OFR_2022_01.zip")),
+    )
     r = open_free_download(free_download_url(3085))
     assert r is store.downloads[0]
     assert not r.closed

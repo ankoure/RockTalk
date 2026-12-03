@@ -21,7 +21,9 @@ NEWSPIDER_MODULE = "rocktalk.spiders"
 # address (CRAWLER_CONTACT_EMAIL in .env) so the site operator can reach us.
 # Lowercase name so Scrapy doesn't pick it up as a setting.
 _contact_email = os.getenv("CRAWLER_CONTACT_EMAIL", "").strip()
-USER_AGENT = "rocktalk-research-crawler/0.1" + (f" (+mailto:{_contact_email})" if _contact_email else "")
+USER_AGENT = "rocktalk-research-crawler/0.1" + (
+    f" (+mailto:{_contact_email})" if _contact_email else ""
+)
 
 # Obey robots.txt rules (ngmdb.usgs.gov allows /Prodesc/ fact pages)
 ROBOTSTXT_OBEY = True

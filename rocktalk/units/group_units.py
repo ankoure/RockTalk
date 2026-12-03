@@ -42,7 +42,10 @@ from pathlib import Path
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
-if __package__ in (None, ""):   # run as rocktalk/units/group_units.py: put rocktalk/ on the path
+if __package__ in (
+    None,
+    "",
+):  # run as rocktalk/units/group_units.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from units import unit_grouping as U
@@ -76,7 +79,10 @@ def load_rows(conn, publishers: list[str] | None) -> list[dict]:
     if publishers is None:
         sql, params = ROWS_SQL.format(where="TRUE"), {}
     else:
-        sql, params = ROWS_SQL.format(where="d.publisher = ANY(:pubs)"), {"pubs": publishers}
+        sql, params = (
+            ROWS_SQL.format(where="d.publisher = ANY(:pubs)"),
+            {"pubs": publishers},
+        )
     return [dict(r) for r in conn.execute(text(sql), params).mappings()]
 
 
@@ -89,7 +95,10 @@ def load_verdicts(conn, publishers: list[str] | None) -> dict[tuple, str]:
     if publishers is not None:
         sql += " WHERE d.publisher = ANY(:pubs)"
         params["pubs"] = publishers
-    return {((str(r[0]), r[1]), (str(r[2]), r[3])): r[4] for r in conn.execute(text(sql), params)}
+    return {
+        ((str(r[0]), r[1]), (str(r[2]), r[3])): r[4]
+        for r in conn.execute(text(sql), params)
+    }
 
 
 def resolve_publishers(conn, args) -> list[str] | None:
@@ -97,8 +106,10 @@ def resolve_publishers(conn, args) -> list[str] | None:
         return None
     pubs = list(args.publisher or [])
     for did in args.dataset_id or []:
-        p = conn.execute(text("SELECT publisher FROM dataset WHERE id = CAST(:id AS uuid)"),
-                         {"id": did}).scalar()
+        p = conn.execute(
+            text("SELECT publisher FROM dataset WHERE id = CAST(:id AS uuid)"),
+            {"id": did},
+        ).scalar()
         if p is None:
             raise SystemExit(f"dataset {did}: not found, or no publisher")
         log.info("dataset %s -> publisher %r (its groups are rebuilt)", did, p)
@@ -112,6 +123,7 @@ def resolve_publishers(conn, args) -> list[str] | None:
 # run
 # ---------------------------------------------------------------------------
 
+
 def outcome(pair: U.Pair, where: dict[tuple, tuple[int, int]]) -> str:
     """'same_variant', 'same_group' or 'apart' after grouping."""
     a, b = where.get(pair.a.key), where.get(pair.b.key)
@@ -122,16 +134,27 @@ def outcome(pair: U.Pair, where: dict[tuple, tuple[int, int]]) -> str:
 
 def placement(groups: list[U.Group]) -> dict[tuple, tuple[int, int]]:
     """occurrence key -> (index of its group, text variant)."""
-    return {m.occ.key: (i, m.text_variant) for i, g in enumerate(groups) for m in g.members}
+    return {
+        m.occ.key: (i, m.text_variant) for i, g in enumerate(groups) for m in g.members
+    }
 
 
 def summarize(groups: list[U.Group], pairs: list[U.Pair]) -> dict[str, dict]:
     """Per publisher: candidate pairs by link kind, groups, occurrences
     grouped, members by how they joined."""
-    out: dict[str, dict] = defaultdict(lambda: {
-        "candidate_pairs": 0, "links": Counter(), "groups": 0, "groups_same_text": 0,
-        "groups_same_unit": 0, "occurrences_grouped": 0, "joined_by": Counter(),
-        "relation": Counter(), "largest_group": 0})
+    out: dict[str, dict] = defaultdict(
+        lambda: {
+            "candidate_pairs": 0,
+            "links": Counter(),
+            "groups": 0,
+            "groups_same_text": 0,
+            "groups_same_unit": 0,
+            "occurrences_grouped": 0,
+            "joined_by": Counter(),
+            "relation": Counter(),
+            "largest_group": 0,
+        }
+    )
     for p in pairs:
         s = out[p.a.publisher]
         s["candidate_pairs"] += 1
@@ -146,27 +169,63 @@ def summarize(groups: list[U.Group], pairs: list[U.Pair]) -> dict[str, dict]:
             s["joined_by"][m.joined_by or "anchor"] += 1
             if m.relation:
                 s["relation"][m.relation] += 1
-    return {k: {kk: dict(vv) if isinstance(vv, Counter) else vv for kk, vv in v.items()}
-            for k, v in sorted(out.items())}
+    return {
+        k: {kk: dict(vv) if isinstance(vv, Counter) else vv for kk, vv in v.items()}
+        for k, v in sorted(out.items())
+    }
 
 
-PAIR_COLUMNS = ("publisher", "unit_code_norm", "dataset_id_a", "dataset_id_b", "title_a", "title_b",
-                "scale_a", "scale_b", "relation", "same_scale", "source_a", "source_b",
-                "name_a", "name_b", "names_agree", "words_a", "words_b", "sim", "band",
-                "verdict", "link", "outcome")
+PAIR_COLUMNS = (
+    "publisher",
+    "unit_code_norm",
+    "dataset_id_a",
+    "dataset_id_b",
+    "title_a",
+    "title_b",
+    "scale_a",
+    "scale_b",
+    "relation",
+    "same_scale",
+    "source_a",
+    "source_b",
+    "name_a",
+    "name_b",
+    "names_agree",
+    "words_a",
+    "words_b",
+    "sim",
+    "band",
+    "verdict",
+    "link",
+    "outcome",
+)
 
 
 def pair_row(p: U.Pair, titles: dict, where: dict | None = None) -> dict:
     return {
-        "publisher": p.a.publisher, "unit_code_norm": p.a.unit_code_norm,
-        "dataset_id_a": p.a.dataset_id, "dataset_id_b": p.b.dataset_id,
-        "unit_code_norm_a": p.a.unit_code_norm, "unit_code_norm_b": p.b.unit_code_norm,
-        "title_a": titles.get(p.a.dataset_id), "title_b": titles.get(p.b.dataset_id),
-        "scale_a": p.a.scale, "scale_b": p.b.scale, "relation": p.relation,
-        "same_scale": p.same_scale, "source_a": p.a.description_source,
-        "source_b": p.b.description_source, "name_a": p.a.name, "name_b": p.b.name,
-        "names_agree": p.names, "words_a": p.a.n_words, "words_b": p.b.n_words,
-        "sim": p.sim, "band": U.sim_band(p), "verdict": p.verdict, "link": p.kind,
+        "publisher": p.a.publisher,
+        "unit_code_norm": p.a.unit_code_norm,
+        "dataset_id_a": p.a.dataset_id,
+        "dataset_id_b": p.b.dataset_id,
+        "unit_code_norm_a": p.a.unit_code_norm,
+        "unit_code_norm_b": p.b.unit_code_norm,
+        "title_a": titles.get(p.a.dataset_id),
+        "title_b": titles.get(p.b.dataset_id),
+        "scale_a": p.a.scale,
+        "scale_b": p.b.scale,
+        "relation": p.relation,
+        "same_scale": p.same_scale,
+        "source_a": p.a.description_source,
+        "source_b": p.b.description_source,
+        "name_a": p.a.name,
+        "name_b": p.b.name,
+        "names_agree": p.names,
+        "words_a": p.a.n_words,
+        "words_b": p.b.n_words,
+        "sim": p.sim,
+        "band": U.sim_band(p),
+        "verdict": p.verdict,
+        "link": p.kind,
         "outcome": outcome(p, where) if where is not None else None,
     }
 
@@ -184,26 +243,51 @@ def write_groups(conn, publisher: str, groups: list[U.Group]) -> dict:
     """Replace ``publisher``'s groups with ``groups``. A group whose anchor
     occurrence anchored an old group takes that group's id and created_at,
     and its canonical_map_unit_id when that row is still a member."""
-    old = {(str(r.dataset_id), r.unit_code_norm): (r.id, r.canonical_map_unit_id, r.created_at)
-           for r in conn.execute(text("""
+    old = {
+        (str(r.dataset_id), r.unit_code_norm): (
+            r.id,
+            r.canonical_map_unit_id,
+            r.created_at,
+        )
+        for r in conn.execute(
+            text("""
                SELECT g.id, g.canonical_map_unit_id, g.created_at, m.dataset_id, m.unit_code_norm
                  FROM unit_group g
                  JOIN unit_group_member m ON m.group_id = g.id AND m.joined_by IS NULL
-                WHERE g.publisher = :p"""), {"p": publisher})}
+                WHERE g.publisher = :p"""),
+            {"p": publisher},
+        )
+    }
     canon_ids = [str(c) for _, c, _ in old.values() if c is not None]
     canon_occ = {}
     if canon_ids:
-        canon_occ = {str(r.id): (str(r.dataset_id), r.unit_code_norm) for r in conn.execute(text(
-            "SELECT id, dataset_id, unit_code_norm FROM map_unit WHERE id = ANY(CAST(:ids AS uuid[]))"),
-            {"ids": canon_ids})}
+        canon_occ = {
+            str(r.id): (str(r.dataset_id), r.unit_code_norm)
+            for r in conn.execute(
+                text(
+                    "SELECT id, dataset_id, unit_code_norm FROM map_unit WHERE id = ANY(CAST(:ids AS uuid[]))"
+                ),
+                {"ids": canon_ids},
+            )
+        }
     conn.execute(text("DELETE FROM unit_group WHERE publisher = :p"), {"p": publisher})
     if not groups:
         return {"groups": 0, "ids_kept": 0, "canonical_kept": 0}
 
     n_new = sum(1 for g in groups if g.anchor.key not in old)
-    new_ids = [r[0] for r in conn.execute(text(
-        "SELECT nextval(pg_get_serial_sequence('unit_group', 'id')) FROM generate_series(1, :n)"),
-        {"n": n_new})] if n_new else []
+    new_ids = (
+        [
+            r[0]
+            for r in conn.execute(
+                text(
+                    "SELECT nextval(pg_get_serial_sequence('unit_group', 'id')) FROM generate_series(1, :n)"
+                ),
+                {"n": n_new},
+            )
+        ]
+        if n_new
+        else []
+    )
     group_rows, member_rows = [], []
     kept = canon_kept = 0
     for g in groups:
@@ -215,24 +299,48 @@ def write_groups(conn, publisher: str, groups: list[U.Group]) -> dict:
             canon_kept += canon is not None
         else:
             gid, canon, created = new_ids.pop(), None, None
-        group_rows.append({"id": gid, "publisher": publisher, "kind": g.kind, "canon": canon,
-                           "n": len(g.members), "v": U.METHOD_VERSION, "created": created})
+        group_rows.append(
+            {
+                "id": gid,
+                "publisher": publisher,
+                "kind": g.kind,
+                "canon": canon,
+                "n": len(g.members),
+                "v": U.METHOD_VERSION,
+                "created": created,
+            }
+        )
         for m in g.members:
-            member_rows.append({
-                "gid": gid, "did": m.occ.dataset_id, "code": m.occ.unit_code_norm,
-                "tv": m.text_variant, "jb": m.joined_by, "score": m.score, "rel": m.relation,
-                "ss": m.same_scale, "vdid": m.via.dataset_id if m.via else None,
-                "vcode": m.via.unit_code_norm if m.via else None})
-    conn.execute(text("""
+            member_rows.append(
+                {
+                    "gid": gid,
+                    "did": m.occ.dataset_id,
+                    "code": m.occ.unit_code_norm,
+                    "tv": m.text_variant,
+                    "jb": m.joined_by,
+                    "score": m.score,
+                    "rel": m.relation,
+                    "ss": m.same_scale,
+                    "vdid": m.via.dataset_id if m.via else None,
+                    "vcode": m.via.unit_code_norm if m.via else None,
+                }
+            )
+    conn.execute(
+        text("""
         INSERT INTO unit_group (id, publisher, kind, canonical_map_unit_id, member_count, method_version,
                                 created_at)
         VALUES (:id, :publisher, :kind, CAST(:canon AS uuid), :n, :v,
-                coalesce(CAST(:created AS timestamp), NOW()))"""), group_rows)
-    conn.execute(text("""
+                coalesce(CAST(:created AS timestamp), NOW()))"""),
+        group_rows,
+    )
+    conn.execute(
+        text("""
         INSERT INTO unit_group_member (group_id, dataset_id, unit_code_norm, text_variant, joined_by,
                                        score, relation, same_scale, via_dataset_id, via_unit_code_norm)
         VALUES (:gid, CAST(:did AS uuid), :code, :tv, :jb, :score, :rel, :ss,
-                CAST(:vdid AS uuid), :vcode)"""), member_rows)
+                CAST(:vdid AS uuid), :vcode)"""),
+        member_rows,
+    )
     return {"groups": len(groups), "ids_kept": kept, "canonical_kept": canon_kept}
 
 
@@ -257,14 +365,18 @@ def cmd_run(args) -> dict:
         by_pub[g.publisher].append(g)
     written = {}
     if not args.dry_run:
-        for pub in (pubs if pubs is not None else sorted({o.publisher for o in occs})):
+        for pub in pubs if pubs is not None else sorted({o.publisher for o in occs}):
             with engine.begin() as conn:
                 written[pub] = write_groups(conn, pub, by_pub.get(pub, []))
     return {
-        "dry_run": args.dry_run, "method_version": U.METHOD_VERSION,
-        "occurrences": len(occs), "candidate_pairs": len(pairs), "groups": len(groups),
+        "dry_run": args.dry_run,
+        "method_version": U.METHOD_VERSION,
+        "occurrences": len(occs),
+        "candidate_pairs": len(pairs),
+        "groups": len(groups),
         "occurrences_grouped": sum(len(g.members) for g in groups),
-        "seconds_build": round(t_built, 1), "seconds_total": round(time.time() - t0, 1),
+        "seconds_build": round(t_built, 1),
+        "seconds_total": round(time.time() - t0, 1),
         "pairs_csv": str(args.pairs_csv) if args.pairs_csv else None,
         "written": written or None,
         "by_publisher": summarize(groups, pairs),
@@ -275,12 +387,14 @@ def cmd_run(args) -> dict:
 # report
 # ---------------------------------------------------------------------------
 
+
 def cmd_report(args) -> dict:
     where, params = "", {}
     if args.publisher:
         where, params = "WHERE g.publisher = ANY(:pubs)", {"pubs": args.publisher}
     with _engine().connect() as conn:
-        rows = conn.execute(text(f"""
+        rows = conn.execute(
+            text(f"""
             SELECT g.publisher,
                    count(DISTINCT g.id) AS groups,
                    count(DISTINCT g.id) FILTER (WHERE g.kind = 'same_text') AS groups_same_text,
@@ -297,12 +411,24 @@ def cmd_report(args) -> dict:
                    max(g.updated_at) AS built_at
               FROM unit_group g JOIN unit_group_member m ON m.group_id = g.id
               {where}
-             GROUP BY g.publisher ORDER BY g.publisher"""), params).mappings()
-        by_pub = {r["publisher"]: {k: v for k, v in r.items() if k != "publisher"} for r in rows}
-        n_verdicts = conn.execute(text("SELECT verdict, count(*) FROM unit_pair_verdict GROUP BY 1")).all()
-    return {"by_publisher": by_pub, "verdicts": dict(n_verdicts),
-            "total_groups": sum(v["groups"] for v in by_pub.values()),
-            "total_occurrences_grouped": sum(v["occurrences_grouped"] for v in by_pub.values())}
+             GROUP BY g.publisher ORDER BY g.publisher"""),
+            params,
+        ).mappings()
+        by_pub = {
+            r["publisher"]: {k: v for k, v in r.items() if k != "publisher"}
+            for r in rows
+        }
+        n_verdicts = conn.execute(
+            text("SELECT verdict, count(*) FROM unit_pair_verdict GROUP BY 1")
+        ).all()
+    return {
+        "by_publisher": by_pub,
+        "verdicts": dict(n_verdicts),
+        "total_groups": sum(v["groups"] for v in by_pub.values()),
+        "total_occurrences_grouped": sum(
+            v["occurrences_grouped"] for v in by_pub.values()
+        ),
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -310,16 +436,39 @@ def cmd_report(args) -> dict:
 # ---------------------------------------------------------------------------
 
 SAMPLE_PUBLISHERS = {
-    "Arizona Geological Survey": "AZGS", "Utah Geological Survey": "UGS",
-    "Oklahoma Geological Survey": "OGS", "Colorado Geological Survey": "CGS-CO",
-    "South Dakota Geological Survey": "SDGS", "Vermont Geological Survey": "VGS",
+    "Arizona Geological Survey": "AZGS",
+    "Utah Geological Survey": "UGS",
+    "Oklahoma Geological Survey": "OGS",
+    "Colorado Geological Survey": "CGS-CO",
+    "South Dakota Geological Survey": "SDGS",
+    "Vermont Geological Survey": "VGS",
     "U.S. Geological Survey": "USGS",
 }
 LABEL_VALUES = ("same_text", "same_unit", "different_unit")
-SAMPLE_COLUMNS = ("pair_id", "publisher", "unit_code_norm", "dataset_id_a", "unit_code_norm_a",
-                  "dataset_id_b", "unit_code_norm_b", "title_a", "title_b", "scale_a", "scale_b",
-                  "relation", "source_a", "source_b", "name_a", "name_b", "full_name_a",
-                  "full_name_b", "description_a", "description_b", "label", "label_notes")
+SAMPLE_COLUMNS = (
+    "pair_id",
+    "publisher",
+    "unit_code_norm",
+    "dataset_id_a",
+    "unit_code_norm_a",
+    "dataset_id_b",
+    "unit_code_norm_b",
+    "title_a",
+    "title_b",
+    "scale_a",
+    "scale_b",
+    "relation",
+    "source_a",
+    "source_b",
+    "name_a",
+    "name_b",
+    "full_name_a",
+    "full_name_b",
+    "description_a",
+    "description_b",
+    "label",
+    "label_notes",
+)
 
 
 def sample_stratum(p: U.Pair) -> str:
@@ -327,7 +476,9 @@ def sample_stratum(p: U.Pair) -> str:
     return f"{U.sim_band(p)}/{SAMPLE_PUBLISHERS.get(p.a.publisher, 'other')}"
 
 
-def stratified_pairs(pairs: list[U.Pair], per_cell: int, seed: int) -> tuple[list[U.Pair], dict]:
+def stratified_pairs(
+    pairs: list[U.Pair], per_cell: int, seed: int
+) -> tuple[list[U.Pair], dict]:
     """Up to ``per_cell`` pairs from every band x publisher cell (equal, not
     proportional, so small bands are measured too); the population per cell
     goes with it for weighted rates."""
@@ -358,24 +509,51 @@ def cmd_sample(args) -> dict:
         w = csv.DictWriter(fh, fieldnames=SAMPLE_COLUMNS)
         w.writeheader()
         rng = random.Random(args.seed + 1)
-        for p in rng.sample(picked, len(picked)):  # shuffled: the order doesn't give the band away
+        for p in rng.sample(
+            picked, len(picked)
+        ):  # shuffled: the order doesn't give the band away
             ra, rb = by_id[p.a.map_unit_id], by_id[p.b.map_unit_id]
-            w.writerow({
-                "pair_id": pair_id(p), "publisher": p.a.publisher, "unit_code_norm": p.a.unit_code_norm,
-                "dataset_id_a": p.a.dataset_id, "unit_code_norm_a": p.a.unit_code_norm,
-                "dataset_id_b": p.b.dataset_id, "unit_code_norm_b": p.b.unit_code_norm,
-                "title_a": ra["title"], "title_b": rb["title"], "scale_a": p.a.scale,
-                "scale_b": p.b.scale, "relation": p.relation, "source_a": p.a.description_source,
-                "source_b": p.b.description_source, "name_a": p.a.name, "name_b": p.b.name,
-                "full_name_a": p.a.full_name, "full_name_b": p.b.full_name,
-                "description_a": (ra["description"] or "")[:args.max_chars],
-                "description_b": (rb["description"] or "")[:args.max_chars],
-            })
+            w.writerow(
+                {
+                    "pair_id": pair_id(p),
+                    "publisher": p.a.publisher,
+                    "unit_code_norm": p.a.unit_code_norm,
+                    "dataset_id_a": p.a.dataset_id,
+                    "unit_code_norm_a": p.a.unit_code_norm,
+                    "dataset_id_b": p.b.dataset_id,
+                    "unit_code_norm_b": p.b.unit_code_norm,
+                    "title_a": ra["title"],
+                    "title_b": rb["title"],
+                    "scale_a": p.a.scale,
+                    "scale_b": p.b.scale,
+                    "relation": p.relation,
+                    "source_a": p.a.description_source,
+                    "source_b": p.b.description_source,
+                    "name_a": p.a.name,
+                    "name_b": p.b.name,
+                    "full_name_a": p.a.full_name,
+                    "full_name_b": p.b.full_name,
+                    "description_a": (ra["description"] or "")[: args.max_chars],
+                    "description_b": (rb["description"] or "")[: args.max_chars],
+                }
+            )
     sidecar = strata_path(args.out)
-    sidecar.write_text(json.dumps({"population": population,
-                                   "pairs": {pair_id(p): sample_stratum(p) for p in picked}}, indent=1))
-    return {"population": len(pairs), "sampled": len(picked), "out": str(args.out),
-            "strata_file": str(sidecar), "cells": population}
+    sidecar.write_text(
+        json.dumps(
+            {
+                "population": population,
+                "pairs": {pair_id(p): sample_stratum(p) for p in picked},
+            },
+            indent=1,
+        )
+    )
+    return {
+        "population": len(pairs),
+        "sampled": len(picked),
+        "out": str(args.out),
+        "strata_file": str(sidecar),
+        "cells": population,
+    }
 
 
 def strata_path(path: Path) -> Path:
@@ -388,11 +566,15 @@ def read_labels(path: Path) -> list[dict]:
     for r in rows:
         r["label"] = r["label"].strip()
         if r["label"] not in LABEL_VALUES:
-            raise SystemExit(f"{r.get('pair_id')}: label {r['label']!r} is not one of {LABEL_VALUES}")
+            raise SystemExit(
+                f"{r.get('pair_id')}: label {r['label']!r} is not one of {LABEL_VALUES}"
+            )
     return rows
 
 
-def score_labels(labels: list[dict], pairs: dict[tuple, U.Pair], where: dict) -> list[dict]:
+def score_labels(
+    labels: list[dict], pairs: dict[tuple, U.Pair], where: dict
+) -> list[dict]:
     """Each labelled pair with its link kind and its outcome after grouping."""
     out = []
     for r in labels:
@@ -400,10 +582,19 @@ def score_labels(labels: list[dict], pairs: dict[tuple, U.Pair], where: dict) ->
         kb = (r["dataset_id_b"], r.get("unit_code_norm_b") or r["unit_code_norm"])
         key = (ka, kb) if ka < kb else (kb, ka)
         p = pairs.get(key)
-        res = {"pair_id": r.get("pair_id"), "label": r["label"], "found": p is not None,
-               "stratum": None, "link": None, "outcome": "apart", "publisher": r.get("publisher")}
+        res = {
+            "pair_id": r.get("pair_id"),
+            "label": r["label"],
+            "found": p is not None,
+            "stratum": None,
+            "link": None,
+            "outcome": "apart",
+            "publisher": r.get("publisher"),
+        }
         if p is not None:
-            res.update(stratum=sample_stratum(p), link=p.kind, outcome=outcome(p, where))
+            res.update(
+                stratum=sample_stratum(p), link=p.kind, outcome=outcome(p, where)
+            )
         out.append(res)
     return out
 
@@ -437,12 +628,16 @@ def metrics(scored: list[dict], population: dict | None = None) -> dict:
 
     def block(sel, hit):
         rows = [r for r in scored if sel(r)]
-        return {"n": len(rows), "correct": sum(1 for r in rows if hit(r)),
-                "rate": _ratio(sum(1 for r in rows if hit(r)), len(rows)),
-                "weighted": _weighted(scored, population, hit, sel)}
+        return {
+            "n": len(rows),
+            "correct": sum(1 for r in rows if hit(r)),
+            "rate": _ratio(sum(1 for r in rows if hit(r)), len(rows)),
+            "weighted": _weighted(scored, population, hit, sel),
+        }
 
     out = {
-        "labelled": len(scored), "not_candidates": sum(1 for r in scored if not r["found"]),
+        "labelled": len(scored),
+        "not_candidates": sum(1 for r in scored if not r["found"]),
         "labels": dict(Counter(r["label"] for r in scored)),
         "precision": {
             "identical": block(lambda r: r["link"] == "identical", same_text),
@@ -452,14 +647,18 @@ def metrics(scored: list[dict], population: dict | None = None) -> dict:
             "same_unit": block(lambda r: r["link"] == "same_unit", one_unit),
             "manual": block(lambda r: r["link"] == "manual", one_unit),
             "same_variant": block(lambda r: r["outcome"] == "same_variant", same_text),
-            "same_group_other_variant": block(lambda r: r["outcome"] == "same_group", one_unit),
+            "same_group_other_variant": block(
+                lambda r: r["outcome"] == "same_group", one_unit
+            ),
             "grouped": block(grouped, one_unit),
         },
         "recall": {
             "text_links": block(same_text, text_link),
             "same_variant": block(same_text, lambda r: r["outcome"] == "same_variant"),
             "grouped": block(one_unit, grouped),
-            "same_unit_label_grouped": block(lambda r: r["label"] == "same_unit", grouped),
+            "same_unit_label_grouped": block(
+                lambda r: r["label"] == "same_unit", grouped
+            ),
         },
     }
     p = out["precision"]
@@ -470,16 +669,29 @@ def metrics(scored: list[dict], population: dict | None = None) -> dict:
     by_pub: dict[str, list] = defaultdict(list)
     for r in scored:
         by_pub[(r["stratum"] or "?").split("/")[-1]].append(r)
-    out["by_publisher"] = {k: {"n": len(v),
-                               "text_link_errors": sum(1 for r in v if text_link(r) and not same_text(r)),
-                               "same_unit_errors": sum(1 for r in v if r["link"] == "same_unit"
-                                                       and not one_unit(r)),
-                               "grouped_errors": sum(1 for r in v if grouped(r) and not one_unit(r)),
-                               "missed_one_unit": sum(1 for r in v if one_unit(r) and not grouped(r))}
-                           for k, v in sorted(by_pub.items())}
-    out["errors"] = [r for r in scored if (r["outcome"] != "apart" or r["link"]) and (
-        (r["outcome"] == "same_variant" or text_link(r)) and not same_text(r)
-        or (grouped(r) or r["link"] == "same_unit") and not one_unit(r))]
+    out["by_publisher"] = {
+        k: {
+            "n": len(v),
+            "text_link_errors": sum(1 for r in v if text_link(r) and not same_text(r)),
+            "same_unit_errors": sum(
+                1 for r in v if r["link"] == "same_unit" and not one_unit(r)
+            ),
+            "grouped_errors": sum(1 for r in v if grouped(r) and not one_unit(r)),
+            "missed_one_unit": sum(1 for r in v if one_unit(r) and not grouped(r)),
+        }
+        for k, v in sorted(by_pub.items())
+    }
+    out["errors"] = [
+        r
+        for r in scored
+        if (r["outcome"] != "apart" or r["link"])
+        and (
+            (r["outcome"] == "same_variant" or text_link(r))
+            and not same_text(r)
+            or (grouped(r) or r["link"] == "same_unit")
+            and not one_unit(r)
+        )
+    ]
     return out
 
 
@@ -510,6 +722,7 @@ def cmd_evaluate(args) -> dict:
 # apply-review
 # ---------------------------------------------------------------------------
 
+
 def read_verdicts(path: Path) -> list[dict]:
     """Verdict rows from a CSV: the pair's keys and ``verdict`` (or ``label``)."""
     out = []
@@ -520,13 +733,28 @@ def read_verdicts(path: Path) -> list[dict]:
                 continue
             if v not in (*U.VERDICTS, "clear"):
                 raise SystemExit(f"verdict {v!r}: use one of {U.VERDICTS} or 'clear'")
-            ka = (r["dataset_id_a"].strip(), (r.get("unit_code_norm_a") or r["unit_code_norm"]).strip())
-            kb = (r["dataset_id_b"].strip(), (r.get("unit_code_norm_b") or r["unit_code_norm"]).strip())
+            ka = (
+                r["dataset_id_a"].strip(),
+                (r.get("unit_code_norm_a") or r["unit_code_norm"]).strip(),
+            )
+            kb = (
+                r["dataset_id_b"].strip(),
+                (r.get("unit_code_norm_b") or r["unit_code_norm"]).strip(),
+            )
             if ka == kb:
                 raise SystemExit(f"{ka}: a pair needs two occurrences")
             a, b = sorted((ka, kb))
-            out.append({"da": a[0], "ca": a[1], "db": b[0], "cb": b[1], "verdict": v,
-                        "note": (r.get("note") or r.get("label_notes") or "").strip() or None})
+            out.append(
+                {
+                    "da": a[0],
+                    "ca": a[1],
+                    "db": b[0],
+                    "cb": b[1],
+                    "verdict": v,
+                    "note": (r.get("note") or r.get("label_notes") or "").strip()
+                    or None,
+                }
+            )
     return out
 
 
@@ -536,64 +764,104 @@ def cmd_apply_review(args) -> dict:
     clear = [r for r in rows if r["verdict"] == "clear"]
     with _engine().begin() as conn:
         if upsert:
-            conn.execute(text("""
+            conn.execute(
+                text("""
                 INSERT INTO unit_pair_verdict (dataset_id_a, unit_code_norm_a, dataset_id_b,
                                                unit_code_norm_b, verdict, note)
                 VALUES (CAST(:da AS uuid), :ca, CAST(:db AS uuid), :cb, :verdict, :note)
                 ON CONFLICT (dataset_id_a, unit_code_norm_a, dataset_id_b, unit_code_norm_b)
                 DO UPDATE SET verdict = EXCLUDED.verdict, note = EXCLUDED.note, updated_at = NOW()
-            """), upsert)
+            """),
+                upsert,
+            )
         if clear:
-            conn.execute(text("""
+            conn.execute(
+                text("""
                 DELETE FROM unit_pair_verdict
                  WHERE dataset_id_a = CAST(:da AS uuid) AND unit_code_norm_a = :ca
                    AND dataset_id_b = CAST(:db AS uuid) AND unit_code_norm_b = :cb
-            """), clear)
-        pubs = [r[0] for r in conn.execute(text(
-            "SELECT DISTINCT publisher FROM dataset WHERE id = ANY(CAST(:ids AS uuid[]))"),
-            {"ids": sorted({r["da"] for r in rows})})]
-    return {"upserted": len(upsert), "cleared": len(clear), "publishers": pubs,
-            "next": "rerun group_units.py run --publisher for these publishers"}
+            """),
+                clear,
+            )
+        pubs = [
+            r[0]
+            for r in conn.execute(
+                text(
+                    "SELECT DISTINCT publisher FROM dataset WHERE id = ANY(CAST(:ids AS uuid[]))"
+                ),
+                {"ids": sorted({r["da"] for r in rows})},
+            )
+        ]
+    return {
+        "upserted": len(upsert),
+        "cleared": len(clear),
+        "publishers": pubs,
+        "next": "rerun group_units.py run --publisher for these publishers",
+    }
 
 
 # ---------------------------------------------------------------------------
 
+
 def main(argv: list[str] | None = None) -> int:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s")
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s"
+    )
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("run", help="rebuild the groups of some publishers")
     scope = p.add_mutually_exclusive_group(required=True)
-    scope.add_argument("--publisher", action="append", help="dataset.publisher, exactly (repeatable)")
-    scope.add_argument("--dataset-id", action="append", help="rebuild this dataset's publisher")
+    scope.add_argument(
+        "--publisher", action="append", help="dataset.publisher, exactly (repeatable)"
+    )
+    scope.add_argument(
+        "--dataset-id", action="append", help="rebuild this dataset's publisher"
+    )
     scope.add_argument("--all", action="store_true", help="every publisher")
-    p.add_argument("--dry-run", action="store_true", help="build and report, write nothing")
-    p.add_argument("--pairs-csv", type=Path, help="write every candidate pair, its link and outcome")
-    p.add_argument("--no-verdicts", action="store_true", help="ignore unit_pair_verdict")
+    p.add_argument(
+        "--dry-run", action="store_true", help="build and report, write nothing"
+    )
+    p.add_argument(
+        "--pairs-csv",
+        type=Path,
+        help="write every candidate pair, its link and outcome",
+    )
+    p.add_argument(
+        "--no-verdicts", action="store_true", help="ignore unit_pair_verdict"
+    )
     p.set_defaults(func=cmd_run)
 
     p = sub.add_parser("report", help="groups per publisher, from the tables")
     p.add_argument("--publisher", action="append")
     p.set_defaults(func=cmd_report)
 
-    p = sub.add_parser("sample", help="neighbor pairs to hand-label, by similarity band x publisher")
+    p = sub.add_parser(
+        "sample", help="neighbor pairs to hand-label, by similarity band x publisher"
+    )
     p.add_argument("--per-cell", type=int, default=6)
     p.add_argument("--seed", type=int, default=220)
-    p.add_argument("--max-chars", type=int, default=1500, help="description characters per side")
+    p.add_argument(
+        "--max-chars", type=int, default=1500, help="description characters per side"
+    )
     p.add_argument("--publisher", action="append")
     p.add_argument("--out", type=Path, default=REVIEW_DIR / "unit_group_sample.csv")
     p.set_defaults(func=cmd_sample)
 
     p = sub.add_parser("evaluate", help="precision and recall against labelled pairs")
     p.add_argument("path", type=Path, nargs="?", default=LABELS)
-    p.add_argument("--with-verdicts", action="store_true",
-                   help="apply unit_pair_verdict first (off: labels applied as verdicts would "
-                        "score themselves)")
+    p.add_argument(
+        "--with-verdicts",
+        action="store_true",
+        help="apply unit_pair_verdict first (off: labels applied as verdicts would "
+        "score themselves)",
+    )
     p.add_argument("--scored-out", type=Path)
     p.set_defaults(func=cmd_evaluate)
 
-    p = sub.add_parser("apply-review", help="load pair verdicts (manual merge or split)")
+    p = sub.add_parser(
+        "apply-review", help="load pair verdicts (manual merge or split)"
+    )
     p.add_argument("path", type=Path)
     p.set_defaults(func=cmd_apply_review)
 

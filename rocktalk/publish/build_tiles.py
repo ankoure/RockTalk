@@ -120,14 +120,23 @@ from shapely.geometry import mapping
 from dotenv import load_dotenv
 from sqlalchemy import bindparam, create_engine, event, text
 
-if __package__ in (None, ""):   # run as rocktalk/publish/build_tiles.py: put rocktalk/ on the path
+if __package__ in (
+    None,
+    "",
+):  # run as rocktalk/publish/build_tiles.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import s3_cache
 from publish import tile_schema
 from units import unit_codes
-from api.catalog import (Borrowed, borrowed_descriptions, exportable_ids, scale_denominator,
-                         unit_info, with_borrowed)
+from api.catalog import (
+    Borrowed,
+    borrowed_descriptions,
+    exportable_ids,
+    scale_denominator,
+    unit_info,
+    with_borrowed,
+)
 from api.features import code_sql, unit_keys
 from api.features import sql_literal as _lit
 from api.releases import SEARCH_PATH_SQL, UNITS_DIR, files_key
@@ -150,8 +159,8 @@ ZOOM0_SCALE = 2.14e8
 # A map shows this many zooms before its own scale (where one map millimetre
 # is about 3.6 screen pixels): 1:24,000 at z10, not its native z13.
 ZOOMS_BEFORE_NATIVE = 3
-DEFAULT_SCALE = 100_000   # maps that state none: most are 1:24k-1:100k compilations
-OUTLINE_GRID = 128        # cells across a dataset's extent, for its outline
+DEFAULT_SCALE = 100_000  # maps that state none: most are 1:24k-1:100k compilations
+OUTLINE_GRID = 128  # cells across a dataset's extent, for its outline
 GEOLOGY_LAYER = "geology"
 DATASETS_LAYER = "datasets"
 
@@ -160,6 +169,7 @@ POLYGON_TYPES = ("POLYGON", "MULTIPOLYGON")
 
 
 # --------------------------------------------------------------- scales, zooms
+
 
 def minzoom_for_scale(denominator: int | None, max_zoom: int = MAX_ZOOM) -> int:
     """The first zoom a map at this scale is drawn at: ZOOMS_BEFORE_NATIVE
@@ -170,6 +180,7 @@ def minzoom_for_scale(denominator: int | None, max_zoom: int = MAX_ZOOM) -> int:
 
 
 # ----------------------------------------------------------------- the inputs
+
 
 @dataclass
 class Dataset:
@@ -187,7 +198,7 @@ class Dataset:
     series: str | None = None
     publication_date: str | None = None
     source_url: str | None = None
-    scale: int | None = None       # the denominator, from map_scale or the title
+    scale: int | None = None  # the denominator, from map_scale or the title
 
     def entry(self, text_public: bool) -> dict:
         """The map's entry in datasets.json (tile_schema.dataset_entry)."""
@@ -199,6 +210,7 @@ class UnitTexts:
     """One dataset's units as ``/features/at`` shows them: map_unit_best
     rows by unit_code_norm (api.catalog.unit_info, with the detail columns),
     and descriptions borrowed from neighboring maps by raw feature code."""
+
     units: dict[str, Any] = field(default_factory=dict)
     borrowed: dict[str, Any] = field(default_factory=dict)
     # Whether the dataset's terms let us redistribute its text (#182).
@@ -262,14 +274,18 @@ SELECT dataset_id::text AS dataset_id, unit_code_norm, geomaterial_std_hkey,
 def use_schema(engine, schema: str) -> None:
     """Every connection of ``engine`` reads ``schema``'s tables first: a data
     release's (#192). Raises on the first connection if it doesn't exist."""
+
     @event.listens_for(engine, "connect")
     def _search_path(dbapi_conn, _record):
         cur = dbapi_conn.cursor()
         try:
             # Plain DB-API: the driver's own paramstyle, not SQLAlchemy's.
-            cur.execute(SEARCH_PATH_SQL.replace(":schema", "%(schema)s")
-                        .replace(":is_local", "%(is_local)s"),
-                        {"schema": schema, "is_local": False})
+            cur.execute(
+                SEARCH_PATH_SQL.replace(":schema", "%(schema)s").replace(
+                    ":is_local", "%(is_local)s"
+                ),
+                {"schema": schema, "is_local": False},
+            )
             if cur.fetchone() is None:
                 raise SystemExit(f"--schema {schema}: no such schema")
         finally:
@@ -287,7 +303,9 @@ def load_catalog(engine, args) -> list[Dataset]:
         params["publisher"] = args.publisher
     if args.bbox:
         x0, y0, x1, y1 = args.bbox
-        where.append("bbox_minx <= :x1 AND bbox_maxx >= :x0 AND bbox_miny <= :y1 AND bbox_maxy >= :y0")
+        where.append(
+            "bbox_minx <= :x1 AND bbox_maxx >= :x0 AND bbox_miny <= :y1 AND bbox_maxy >= :y0"
+        )
         params.update(x0=x0, y0=y0, x1=x1, y1=y1)
     q = text(CATALOG_SQL.format(where="".join(f" AND {w}" for w in where)))
     if args.dataset_id:
@@ -296,11 +314,21 @@ def load_catalog(engine, args) -> list[Dataset]:
         rows = conn.execute(q, params).mappings().all()
     out = []
     for r in rows:
-        d = Dataset(r["id"], r["s3_feature_key"], r["unit_column"], r["title"], r["map_scale"],
-                    r["classification"], (r["bbox_minx"], r["bbox_miny"], r["bbox_maxx"], r["bbox_maxy"]),
-                    r["feature_count"], authors=r["authors"], publisher=r["publisher"],
-                    series=r["series"], publication_date=r["publication_date"],
-                    source_url=r["source_url"])
+        d = Dataset(
+            r["id"],
+            r["s3_feature_key"],
+            r["unit_column"],
+            r["title"],
+            r["map_scale"],
+            r["classification"],
+            (r["bbox_minx"], r["bbox_miny"], r["bbox_maxx"], r["bbox_maxy"]),
+            r["feature_count"],
+            authors=r["authors"],
+            publisher=r["publisher"],
+            series=r["series"],
+            publication_date=r["publication_date"],
+            source_url=r["source_url"],
+        )
         d.scale = scale_denominator(d.map_scale, d.title)
         d.minzoom = minzoom_for_scale(d.scale, args.max_zoom)
         out.append(d)
@@ -317,14 +345,19 @@ def load_unit_styles(engine, dataset_ids: list[str]) -> dict[str, dict[str, Unit
     with engine.connect() as conn:
         tables = group_tables(conn)
         for i in range(0, len(dataset_ids), 500):
-            chunk = {"ids": dataset_ids[i:i + 500]}
+            chunk = {"ids": dataset_ids[i : i + 500]}
             for r in conn.execute(q, chunk).mappings():
-                st = out[r["dataset_id"]].setdefault(r["unit_code_norm"], UnitStyle(None, None, None))
+                st = out[r["dataset_id"]].setdefault(
+                    r["unit_code_norm"], UnitStyle(None, None, None)
+                )
                 if st.geomaterial_key is None:
                     st.geomaterial_key = r["geomaterial_std_hkey"]
                 if st.age_min_ma is None and st.age_max_ma is None:
                     st.age_min_ma, st.age_max_ma = r["age_min_ma"], r["age_max_ma"]
-                    st.age_max_name, st.age_min_name = r["age_max_name"], r["age_min_name"]
+                    st.age_max_name, st.age_min_name = (
+                        r["age_max_name"],
+                        r["age_min_name"],
+                    )
             if tables.groups:
                 gq = text(GROUPS_SQL).bindparams(bindparam("ids", expanding=True))
                 for r in conn.execute(gq, chunk).mappings():
@@ -350,25 +383,30 @@ def apply_canonical(st: UnitStyle, r) -> None:
         st.age_max_name, st.age_min_name = r.get("age_max_name"), r.get("age_min_name")
 
 
-def load_unit_texts(engine, dataset_ids: list[str], jobs: int | None = None
-                    ) -> dict[str, UnitTexts]:
+def load_unit_texts(
+    engine, dataset_ids: list[str], jobs: int | None = None
+) -> dict[str, UnitTexts]:
     """{dataset_id: UnitTexts}, with every text's keywords parsed
     (tile_schema.prime), so writing the tiles only looks them up."""
     out: dict[str, UnitTexts] = defaultdict(UnitTexts)
     for i in range(0, len(dataset_ids), 500):
-        chunk = dataset_ids[i:i + 500]
+        chunk = dataset_ids[i : i + 500]
         with engine.connect() as conn:
-            for (ds, norm), r in unit_info(conn, chunk, extra=UNIT_DETAIL_COLUMNS).items():
+            for (ds, norm), r in unit_info(
+                conn, chunk, extra=UNIT_DETAIL_COLUMNS
+            ).items():
                 out[ds].units[norm] = dict(r)
             b: Borrowed = borrowed_descriptions(conn, chunk)
             for (ds, raw), r in b.by_code.items():
                 out[ds].borrowed[raw] = dict(r)
-        with engine.connect() as conn:   # its own: a missing terms table aborts it
+        with engine.connect() as conn:  # its own: a missing terms table aborts it
             for ds in exportable_ids(conn, chunk):
                 out[ds].redistributable = True
     t0 = time.monotonic()
-    n = tile_schema.prime((u for t in out.values()
-                           for u in [*t.units.values(), *t.borrowed.values()]), jobs)
+    n = tile_schema.prime(
+        (u for t in out.values() for u in [*t.units.values(), *t.borrowed.values()]),
+        jobs,
+    )
     log.info("parsed the schema fields of %d units (%.0f s)", n, time.monotonic() - t0)
     return out
 
@@ -392,19 +430,28 @@ def code_norms(raw_codes: list[str], unit_norms, described=()) -> dict[str, str]
     for raw in raw_codes:
         u = unit_codes.parse_unit_code(raw)
         if u is not None:
-            fcs.append(FeatureCode(raw=raw, norm=u.norm, components=tuple(u.components)))
-    return {raw: units[0] for raw, units in code_units(unit_norms, fcs, described).items()}
+            fcs.append(
+                FeatureCode(raw=raw, norm=u.norm, components=tuple(u.components))
+            )
+    return {
+        raw: units[0] for raw, units in code_units(unit_norms, fcs, described).items()
+    }
 
 
-def code_styles(raw_codes: list[str], styles: dict[str, UnitStyle]) -> dict[str, UnitStyle]:
+def code_styles(
+    raw_codes: list[str], styles: dict[str, UnitStyle]
+) -> dict[str, UnitStyle]:
     """Raw feature code -> the style of the unit it belongs to (code_norms)."""
     return {raw: styles[n] for raw, n in code_norms(raw_codes, styles).items()}
 
 
-def code_fields(raw_codes: list[str], texts: UnitTexts | None,
-                by_style: dict[str, UnitStyle] | None = None, classification: str | None = None,
-                groups: dict[int, list[str]] | None = None
-                ) -> tuple[dict[str, dict], dict[str, dict]]:
+def code_fields(
+    raw_codes: list[str],
+    texts: UnitTexts | None,
+    by_style: dict[str, UnitStyle] | None = None,
+    classification: str | None = None,
+    groups: dict[int, list[str]] | None = None,
+) -> tuple[dict[str, dict], dict[str, dict]]:
     """Raw feature code -> (its polygons' schema fields, its entry in the
     map's units file), for the unit ``/features/at`` shows: a described unit
     before an undescribed one, and a neighboring map's description where the
@@ -428,12 +475,17 @@ def code_fields(raw_codes: list[str], texts: UnitTexts | None,
             polys[raw] = props
         if u is not None:
             g = st.group if st else None
-            group = {"id": g, "datasets": groups.get(g, [])} if g is not None and groups else None
+            group = (
+                {"id": g, "datasets": groups.get(g, [])}
+                if g is not None and groups
+                else None
+            )
             entries[raw] = tile_schema.unit_entry(u, f, texts.redistributable, group)
     return polys, entries
 
 
 # ---------------------------------------------------------- one dataset's rows
+
 
 @dataclass
 class Built:
@@ -444,54 +496,84 @@ class Built:
     outline: dict | None = None
     error: str | None = None
     seconds: float = 0.0
-    units: dict | None = None      # its units file's entries, by raw code
+    units: dict | None = None  # its units file's entries, by raw code
 
 
-def build_dataset(d: Dataset, path: Path, styles: dict[str, UnitStyle], out: Path,
-                  memory_limit: str, texts: UnitTexts | None = None,
-                  groups: dict[int, list[str]] | None = None) -> Built:
+def build_dataset(
+    d: Dataset,
+    path: Path,
+    styles: dict[str, UnitStyle],
+    out: Path,
+    memory_limit: str,
+    texts: UnitTexts | None = None,
+    groups: dict[int, list[str]] | None = None,
+) -> Built:
     """Write ``d``'s polygons to ``out`` as GeoJSONSeq, and compute its outline.
     A dataset that runs out of memory (a few hold polygons of 100,000+
     vertices) is tried once more, single-threaded with four times the limit."""
     res = _build_dataset(d, path, styles, out, memory_limit, texts, groups, threads=2)
     if res.error and "OutOfMemory" in res.error:
         n, unit = re.fullmatch(r"(\d+)\s*([A-Za-z]+)", memory_limit).groups()
-        res = _build_dataset(d, path, styles, out, f"{int(n) * 4}{unit}", texts, groups,
-                             threads=1)
+        res = _build_dataset(
+            d, path, styles, out, f"{int(n) * 4}{unit}", texts, groups, threads=1
+        )
     return res
 
 
-def _build_dataset(d: Dataset, path: Path, styles: dict[str, UnitStyle], out: Path,
-                   memory_limit: str, texts: UnitTexts | None,
-                   groups: dict[int, list[str]] | None, threads: int) -> Built:
+def _build_dataset(
+    d: Dataset,
+    path: Path,
+    styles: dict[str, UnitStyle],
+    out: Path,
+    memory_limit: str,
+    texts: UnitTexts | None,
+    groups: dict[int, list[str]] | None,
+    threads: int,
+) -> Built:
     t0 = time.monotonic()
     res = Built(d)
-    con = duckdb.connect(config={"memory_limit": memory_limit, "threads": threads,
-                                 "preserve_insertion_order": False})
+    con = duckdb.connect(
+        config={
+            "memory_limit": memory_limit,
+            "threads": threads,
+            "preserve_insertion_order": False,
+        }
+    )
     try:
         con.execute("LOAD spatial")
         src = _lit(str(path))
         code = code_sql(unit_keys(con, str(path), d.unit_column))
 
-        raw = [c for (c,) in con.execute(
-            f"SELECT DISTINCT {code} AS c FROM read_parquet({src}) WHERE c IS NOT NULL").fetchall()]
+        raw = [
+            c
+            for (c,) in con.execute(
+                f"SELECT DISTINCT {code} AS c FROM read_parquet({src}) WHERE c IS NOT NULL"
+            ).fetchall()
+        ]
         by_code = code_styles(raw, styles)
         fields, res.units = code_fields(raw, texts, by_code, d.classification, groups)
         res.codes, res.styled_codes = len(raw), len(by_code)
         codes = sorted(set(by_code) | set(fields))
         none = UnitStyle(None, None, None)
         style = [by_code.get(c, none) for c in codes]
-        con.register("code_style", pa.table({
-            "code": pa.array(codes, pa.string()),
-            "gm": pa.array([s.geomaterial_key for s in style], pa.string()),
-            "amin": pa.array([s.age_min_ma for s in style], pa.float64()),
-            "amax": pa.array([s.age_max_ma for s in style], pa.float64()),
-            "grp": pa.array([s.group for s in style], pa.int32()),
-            # The unit's schema fields, as a JSON object of those it has: a
-            # struct would write a null for each of the rest, on every polygon.
-            "fields": pa.array([json.dumps(fields[c]) if c in fields else None for c in codes],
-                               pa.string()),
-        }))
+        con.register(
+            "code_style",
+            pa.table(
+                {
+                    "code": pa.array(codes, pa.string()),
+                    "gm": pa.array([s.geomaterial_key for s in style], pa.string()),
+                    "amin": pa.array([s.age_min_ma for s in style], pa.float64()),
+                    "amax": pa.array([s.age_max_ma for s in style], pa.float64()),
+                    "grp": pa.array([s.group for s in style], pa.int32()),
+                    # The unit's schema fields, as a JSON object of those it has: a
+                    # struct would write a null for each of the rest, on every polygon.
+                    "fields": pa.array(
+                        [json.dumps(fields[c]) if c in fields else None for c in codes],
+                        pa.string(),
+                    ),
+                }
+            ),
+        )
         types = ", ".join(map(_lit, POLYGON_TYPES))
         res.features = con.execute(f"""
 COPY (
@@ -535,18 +617,31 @@ SELECT DISTINCT floor((ST_XMin(geom) - {x0!r}) / {cell!r})::BIGINT,
  WHERE geom IS NOT NULL AND NOT ST_IsEmpty(geom)""").fetchall()
     if not rows:
         return None
-    boxes = shapely.box(*[[x0 + r[0] * cell for r in rows], [y0 + r[1] * cell for r in rows],
-                          [x0 + (r[2] + 1) * cell for r in rows], [y0 + (r[3] + 1) * cell for r in rows]])
+    boxes = shapely.box(
+        *[
+            [x0 + r[0] * cell for r in rows],
+            [y0 + r[1] * cell for r in rows],
+            [x0 + (r[2] + 1) * cell for r in rows],
+            [y0 + (r[3] + 1) * cell for r in rows],
+        ]
+    )
     shape = shapely.union_all(boxes).simplify(cell / 2)
     if shape.is_empty:
         return None
     return {
         "type": "Feature",
-        "properties": {k: v for k, v in {
-            "dataset_id": d.id, "title": (d.title or "")[:200] or None,
-            "map_scale": d.map_scale, "classification": d.classification,
-            "minzoom": d.minzoom, "feature_count": d.feature_count,
-        }.items() if v is not None},
+        "properties": {
+            k: v
+            for k, v in {
+                "dataset_id": d.id,
+                "title": (d.title or "")[:200] or None,
+                "map_scale": d.map_scale,
+                "classification": d.classification,
+                "minzoom": d.minzoom,
+                "feature_count": d.feature_count,
+            }.items()
+            if v is not None
+        },
         "geometry": mapping(shape),
     }
 
@@ -555,6 +650,7 @@ SELECT DISTINCT floor((ST_XMin(geom) - {x0!r}) / {cell!r})::BIGINT,
 
 # --------------------------------------------------------------- static files
 
+
 def _write_json(path: Path, obj) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(obj, separators=(",", ":"), ensure_ascii=False))
@@ -562,18 +658,28 @@ def _write_json(path: Path, obj) -> None:
 
 def write_units(files: Path, dataset_id: str, entries: dict) -> None:
     """``units/<dataset_id>.json``: a map's units by raw code (tile_schema.unit_entry)."""
-    _write_json(files / UNITS_DIR / f"{dataset_id}.json",
-                {"dataset_id": dataset_id, "units": dict(sorted(entries.items()))})
+    _write_json(
+        files / UNITS_DIR / f"{dataset_id}.json",
+        {"dataset_id": dataset_id, "units": dict(sorted(entries.items()))},
+    )
 
 
-def write_datasets(files: Path, datasets: list[Dataset], texts: dict[str, UnitTexts],
-                   built_at: str) -> None:
+def write_datasets(
+    files: Path, datasets: list[Dataset], texts: dict[str, UnitTexts], built_at: str
+) -> None:
     """``datasets.json`` (every map, by dataset_id) and ``vocab.json``."""
-    entries = {d.id: d.entry(bool(texts.get(d.id) and texts[d.id].redistributable))
-               for d in sorted(datasets, key=lambda d: d.id)}
-    _write_json(files / "datasets.json", {"built_at": built_at,
-                                          "schema_version": tile_schema.SCHEMA_VERSION,
-                                          "datasets": entries})
+    entries = {
+        d.id: d.entry(bool(texts.get(d.id) and texts[d.id].redistributable))
+        for d in sorted(datasets, key=lambda d: d.id)
+    }
+    _write_json(
+        files / "datasets.json",
+        {
+            "built_at": built_at,
+            "schema_version": tile_schema.SCHEMA_VERSION,
+            "datasets": entries,
+        },
+    )
     _write_json(files / "vocab.json", tile_schema.vocab())
 
 
@@ -585,9 +691,15 @@ def upload_files(s3, bucket: str, files: Path, tiles_key: str, jobs: int) -> lis
     keys = [files_key(tiles_key, p.relative_to(files).as_posix()) for p in paths]
 
     def put(path: Path, key: str) -> None:
-        s3.put_object(Bucket=bucket, Key=key, Body=gzip.compress(path.read_bytes(), mtime=0),
-                      ContentType="application/json", ContentEncoding="gzip",
-                      CacheControl=CACHE_CONTROL)
+        s3.put_object(
+            Bucket=bucket,
+            Key=key,
+            Body=gzip.compress(path.read_bytes(), mtime=0),
+            ContentType="application/json",
+            ContentEncoding="gzip",
+            CacheControl=CACHE_CONTROL,
+        )
+
     with ThreadPoolExecutor(max(1, jobs)) as pool:
         list(pool.map(put, paths, keys))
     return keys
@@ -595,26 +707,46 @@ def upload_files(s3, bucket: str, files: Path, tiles_key: str, jobs: int) -> lis
 
 # ----------------------------------------------------------------- tippecanoe
 
+
 def zoom_filter(max_zoom: int) -> dict:
     """tippecanoe's -j feature filter: geology from its ``minzoom`` up,
     outlines below it. Legacy filters only compare ``$zoom`` with a constant,
     so there is a clause per zoom."""
     zooms = range(max_zoom + 1)
     return {
-        GEOLOGY_LAYER: ["any", *(["all", ["==", "minzoom", z], [">=", "$zoom", z]] for z in zooms)],
-        DATASETS_LAYER: ["any", *(["all", ["==", "minzoom", z], ["<", "$zoom", z]] for z in zooms)],
+        GEOLOGY_LAYER: [
+            "any",
+            *(["all", ["==", "minzoom", z], [">=", "$zoom", z]] for z in zooms),
+        ],
+        DATASETS_LAYER: [
+            "any",
+            *(["all", ["==", "minzoom", z], ["<", "$zoom", z]] for z in zooms),
+        ],
     }
 
 
-def tippecanoe_command(geology: Path, datasets: Path, out: Path, tmpdir: Path,
-                       max_zoom: int, description: str) -> list[str]:
+def tippecanoe_command(
+    geology: Path,
+    datasets: Path,
+    out: Path,
+    tmpdir: Path,
+    max_zoom: int,
+    description: str,
+) -> list[str]:
     return [
-        "tippecanoe", "-o", str(out), "--force",
+        "tippecanoe",
+        "-o",
+        str(out),
+        "--force",
         "--read-parallel",
-        "--minimum-zoom=0", f"--maximum-zoom={max_zoom}",
-        "-L", json.dumps({"file": str(geology), "layer": GEOLOGY_LAYER}),
-        "-L", json.dumps({"file": str(datasets), "layer": DATASETS_LAYER}),
-        "-j", json.dumps(zoom_filter(max_zoom)),
+        "--minimum-zoom=0",
+        f"--maximum-zoom={max_zoom}",
+        "-L",
+        json.dumps({"file": str(geology), "layer": GEOLOGY_LAYER}),
+        "-L",
+        json.dumps({"file": str(datasets), "layer": DATASETS_LAYER}),
+        "-j",
+        json.dumps(zoom_filter(max_zoom)),
         # Adjacent polygons are simplified along the same line, so a map
         # stays a seamless cover at low zooms instead of growing slivers.
         "--detect-shared-borders",
@@ -622,15 +754,20 @@ def tippecanoe_command(geology: Path, datasets: Path, out: Path, tmpdir: Path,
         # their neighbours rather than leave holes.
         "--coalesce-smallest-as-needed",
         "--simplification=2",
-        "--temporary-directory", str(tmpdir),
-        "--name", "RockTalk geology",
-        "--attribution", "USGS NGMDB and state geological surveys",
-        "--description", description,
+        "--temporary-directory",
+        str(tmpdir),
+        "--name",
+        "RockTalk geology",
+        "--attribution",
+        "USGS NGMDB and state geological surveys",
+        "--description",
+        description,
         "--quiet",
     ]
 
 
 # ------------------------------------------------------------------- the CDN
+
 
 def invalidate_cdn(cloudfront, distribution_id: str, key: str) -> str:
     """Have CloudFront drop its cached copy of ``key`` (one path, so it counts
@@ -642,11 +779,13 @@ def invalidate_cdn(cloudfront, distribution_id: str, key: str) -> str:
         InvalidationBatch={
             "Paths": {"Quantity": 1, "Items": [f"/{key}"]},
             "CallerReference": f"build_tiles-{time.time_ns()}",
-        })
+        },
+    )
     return r["Invalidation"]["Id"]
 
 
 # ----------------------------------------------------------------------- main
+
 
 def _bbox(s: str) -> tuple[float, float, float, float]:
     try:
@@ -663,46 +802,84 @@ def refresh_cdn(session, key: str) -> bool:
     failed: the map keeps the old tiles until the edge's copy expires."""
     distribution = os.getenv("TILES_DISTRIBUTION_ID")
     if not distribution:
-        log.warning("TILES_DISTRIBUTION_ID isn't set, so CloudFront keeps serving the old "
-                    "tiles for up to a day (`uv run python rocktalk/ops/pull_env.py pull` gets it)")
+        log.warning(
+            "TILES_DISTRIBUTION_ID isn't set, so CloudFront keeps serving the old "
+            "tiles for up to a day (`uv run python rocktalk/ops/pull_env.py pull` gets it)"
+        )
         return True
     try:
         inv = invalidate_cdn(session.client("cloudfront"), distribution, key)
     except (BotoCoreError, ClientError) as e:
-        log.error("couldn't invalidate CloudFront's copy (%s). Run: aws cloudfront "
-                  "create-invalidation --distribution-id %s --paths /%s", e, distribution, key)
+        log.error(
+            "couldn't invalidate CloudFront's copy (%s). Run: aws cloudfront "
+            "create-invalidation --distribution-id %s --paths /%s",
+            e,
+            distribution,
+            key,
+        )
         return False
-    log.info("invalidated /%s in CloudFront (%s): the map gets the new tiles within minutes",
-             key, inv)
+    log.info(
+        "invalidated /%s in CloudFront (%s): the map gets the new tiles within minutes",
+        key,
+        inv,
+    )
     return True
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--out", type=Path, default=Path("features.pmtiles"),
-                    help="the archive to write (default ./features.pmtiles)")
-    ap.add_argument("--upload", action="store_true",
-                    help=f"upload it to s3://$BUCKET_NAME/{TILES_KEY} (served while no data "
-                         "release is current), or to --tiles-key, and invalidate CloudFront's "
-                         "copy ($TILES_DISTRIBUTION_ID)")
+    ap.add_argument(
+        "--out",
+        type=Path,
+        default=Path("features.pmtiles"),
+        help="the archive to write (default ./features.pmtiles)",
+    )
+    ap.add_argument(
+        "--upload",
+        action="store_true",
+        help=f"upload it to s3://$BUCKET_NAME/{TILES_KEY} (served while no data "
+        "release is current), or to --tiles-key, and invalidate CloudFront's "
+        "copy ($TILES_DISTRIBUTION_ID)",
+    )
     ap.add_argument("--tiles-key", default=TILES_KEY, help="the S3 key --upload writes")
-    ap.add_argument("--allow-failures", action="store_true",
-                    help="upload even if some datasets couldn't be read (they're left out)")
-    ap.add_argument("--cache-dir", type=Path,
-                    help="deprecated: parquets are cached in the shared S3 cache (s3_cache.py); "
-                         "this folder only gets links to them")
-    ap.add_argument("--workdir", type=Path, help="GeoJSONSeq and tippecanoe temp files "
-                    "(default: a temp dir, removed afterwards)")
+    ap.add_argument(
+        "--allow-failures",
+        action="store_true",
+        help="upload even if some datasets couldn't be read (they're left out)",
+    )
+    ap.add_argument(
+        "--cache-dir",
+        type=Path,
+        help="deprecated: parquets are cached in the shared S3 cache (s3_cache.py); "
+        "this folder only gets links to them",
+    )
+    ap.add_argument(
+        "--workdir",
+        type=Path,
+        help="GeoJSONSeq and tippecanoe temp files "
+        "(default: a temp dir, removed afterwards)",
+    )
     ap.add_argument("--keep", action="store_true", help="keep --workdir's files")
-    ap.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1),
-                    help="datasets read at once (default 8)")
+    ap.add_argument(
+        "--jobs",
+        type=int,
+        default=min(8, os.cpu_count() or 1),
+        help="datasets read at once (default 8)",
+    )
     ap.add_argument("--max-zoom", type=int, default=MAX_ZOOM)
     ap.add_argument("--dataset-id", action="append", help="only these datasets")
     ap.add_argument("--publisher", help="only datasets whose publisher matches (ILIKE)")
-    ap.add_argument("--bbox", type=_bbox, help="only datasets overlapping minx,miny,maxx,maxy")
-    ap.add_argument("--duckdb-memory", default="2GB", help="memory limit per dataset read")
-    ap.add_argument("--schema", help="read this data release's tables (release_<id>) instead "
-                                     "of the pipeline's; publish_release.py passes it")
+    ap.add_argument(
+        "--bbox", type=_bbox, help="only datasets overlapping minx,miny,maxx,maxy"
+    )
+    ap.add_argument(
+        "--duckdb-memory", default="2GB", help="memory limit per dataset read"
+    )
+    ap.add_argument(
+        "--schema",
+        help="read this data release's tables (release_<id>) instead "
+        "of the pipeline's; publish_release.py passes it",
+    )
     args = ap.parse_args(argv)
 
     connection = os.getenv("CONNECTION_STRING")
@@ -710,11 +887,15 @@ def main(argv: list[str] | None = None) -> int:
     if not (connection and bucket):
         raise SystemExit("CONNECTION_STRING and BUCKET_NAME env vars are required")
     if not shutil.which("tippecanoe"):
-        raise SystemExit("tippecanoe isn't on PATH: apt install tippecanoe, "
-                         "or build it from github.com/felt/tippecanoe")
+        raise SystemExit(
+            "tippecanoe isn't on PATH: apt install tippecanoe, "
+            "or build it from github.com/felt/tippecanoe"
+        )
     profile = os.getenv("AWS_PROFILE") or None
     session = boto3.Session(profile_name=profile) if profile else boto3.Session()
-    s3 = session.client("s3", config=BotoConfig(max_pool_connections=4 * max(1, args.jobs)))
+    s3 = session.client(
+        "s3", config=BotoConfig(max_pool_connections=4 * max(1, args.jobs))
+    )
     engine = create_engine(connection)
     if args.schema:
         use_schema(engine, args.schema)
@@ -727,11 +908,14 @@ def main(argv: list[str] | None = None) -> int:
     styles = load_unit_styles(engine, [d.id for d in datasets])
     log.info("%d datasets, %d with harmonised units", len(datasets), len(styles))
     texts = load_unit_texts(engine, [d.id for d in datasets])
-    log.info("%d datasets with unit texts, %d whose text may be public", len(texts),
-             sum(t.redistributable for t in texts.values()))
+    log.info(
+        "%d datasets with unit texts, %d whose text may be public",
+        len(texts),
+        sum(t.redistributable for t in texts.values()),
+    )
     groups = group_members(styles)
     files = files_dir(args.out)
-    shutil.rmtree(files, ignore_errors=True)   # a previous build's
+    shutil.rmtree(files, ignore_errors=True)  # a previous build's
 
     workdir = args.workdir or Path(tempfile.mkdtemp(prefix="build_tiles-"))
     cache = args.cache_dir or workdir / "parquet"
@@ -740,11 +924,20 @@ def main(argv: list[str] | None = None) -> int:
 
     def one(d: Dataset) -> Built:
         try:
-            path = s3_cache.download_file(s3, bucket, d.s3_key, cache / f"{d.id}.parquet")
+            path = s3_cache.download_file(
+                s3, bucket, d.s3_key, cache / f"{d.id}.parquet"
+            )
         except Exception as e:  # not EgressCapExceeded, which ends the build
             return Built(d, error=f"download: {e}")
-        return build_dataset(d, path, styles.get(d.id, {}), workdir / "geology" / f"{d.id}.geojsonl",
-                             args.duckdb_memory, texts.get(d.id), groups)
+        return build_dataset(
+            d,
+            path,
+            styles.get(d.id, {}),
+            workdir / "geology" / f"{d.id}.geojsonl",
+            args.duckdb_memory,
+            texts.get(d.id),
+            groups,
+        )
 
     results: list[Built] = []
     with ThreadPoolExecutor(max(1, args.jobs)) as pool:
@@ -761,7 +954,9 @@ def main(argv: list[str] | None = None) -> int:
                 log.info("read %d/%d datasets", i, len(futures))
     t_read = time.monotonic()
 
-    ok = sorted((r for r in results if not r.error and r.features), key=lambda r: r.dataset.id)
+    ok = sorted(
+        (r for r in results if not r.error and r.features), key=lambda r: r.dataset.id
+    )
     geology = workdir / "geology.geojsonl"
     with open(geology, "wb") as dst:
         for r in ok:
@@ -776,16 +971,24 @@ def main(argv: list[str] | None = None) -> int:
 
     n_features = sum(r.features for r in ok)
     built_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    description = json.dumps({"built_at": built_at, "datasets": len(ok), "features": n_features}
-                             | ({"schema": args.schema} if args.schema else {}))
+    description = json.dumps(
+        {"built_at": built_at, "datasets": len(ok), "features": n_features}
+        | ({"schema": args.schema} if args.schema else {})
+    )
     write_datasets(files, [r.dataset for r in ok], texts, built_at)
-    for r in results:   # a failed dataset's units file, if it wrote one
+    for r in results:  # a failed dataset's units file, if it wrote one
         if r.error:
             (files / UNITS_DIR / f"{r.dataset.id}.json").unlink(missing_ok=True)
-    log.info("tippecanoe: %d features from %d datasets (%.1f GB of GeoJSONSeq)",
-             n_features, len(ok), geology.stat().st_size / 1e9)
+    log.info(
+        "tippecanoe: %d features from %d datasets (%.1f GB of GeoJSONSeq)",
+        n_features,
+        len(ok),
+        geology.stat().st_size / 1e9,
+    )
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    cmd = tippecanoe_command(geology, outlines, args.out, workdir / "tmp", args.max_zoom, description)
+    cmd = tippecanoe_command(
+        geology, outlines, args.out, workdir / "tmp", args.max_zoom, description
+    )
     subprocess.run(cmd, check=True)
     t_tiles = time.monotonic()
 
@@ -793,29 +996,62 @@ def main(argv: list[str] | None = None) -> int:
     failed = [r for r in results if r.error]
     styled = sum(r.styled_codes for r in ok)
     codes = sum(r.codes for r in ok)
-    log.info("wrote %s: %.1f MB, %d datasets, %d features; %d unit codes, %d with a "
-             "harmonised unit; %d datasets failed", args.out, size / 1e6, len(ok), n_features,
-             codes, styled, len(failed))
-    log.info("timing: read %.0f s, tippecanoe %.0f s, total %.0f s",
-             t_read - t_start, t_tiles - t_read, t_tiles - t_start)
+    log.info(
+        "wrote %s: %.1f MB, %d datasets, %d features; %d unit codes, %d with a "
+        "harmonised unit; %d datasets failed",
+        args.out,
+        size / 1e6,
+        len(ok),
+        n_features,
+        codes,
+        styled,
+        len(failed),
+    )
+    log.info(
+        "timing: read %.0f s, tippecanoe %.0f s, total %.0f s",
+        t_read - t_start,
+        t_tiles - t_read,
+        t_tiles - t_start,
+    )
     for r in sorted(ok, key=lambda r: -r.seconds)[:5]:
-        log.info("slowest read: %.0f s, %d features: %s", r.seconds, r.features, r.dataset.title)
+        log.info(
+            "slowest read: %.0f s, %d features: %s",
+            r.seconds,
+            r.features,
+            r.dataset.title,
+        )
     for r in failed:
         log.error("left out %s (%s): %s", r.dataset.id, r.dataset.title, r.error)
 
     cdn_failed = False
     if args.upload and failed and not args.allow_failures:
-        log.error("not uploading: %d datasets failed (--allow-failures to upload anyway)", len(failed))
+        log.error(
+            "not uploading: %d datasets failed (--allow-failures to upload anyway)",
+            len(failed),
+        )
     elif args.upload:
-        s3.upload_file(str(args.out), bucket, args.tiles_key,
-                       ExtraArgs={"ContentType": "application/vnd.pmtiles",
-                                  "CacheControl": CACHE_CONTROL})
-        log.info("uploaded s3://%s/%s (%.0f s)", bucket, args.tiles_key, time.monotonic() - t_tiles)
+        s3.upload_file(
+            str(args.out),
+            bucket,
+            args.tiles_key,
+            ExtraArgs={
+                "ContentType": "application/vnd.pmtiles",
+                "CacheControl": CACHE_CONTROL,
+            },
+        )
+        log.info(
+            "uploaded s3://%s/%s (%.0f s)",
+            bucket,
+            args.tiles_key,
+            time.monotonic() - t_tiles,
+        )
         keys = upload_files(s3, bucket, files, args.tiles_key, 4 * max(1, args.jobs))
         log.info("uploaded %d static files beside it", len(keys))
         cdn_failed = not refresh_cdn(session, args.tiles_key)
         for k in ("datasets.json", "vocab.json", f"{UNITS_DIR}/*"):
-            cdn_failed = not refresh_cdn(session, files_key(args.tiles_key, k)) or cdn_failed
+            cdn_failed = (
+                not refresh_cdn(session, files_key(args.tiles_key, k)) or cdn_failed
+            )
 
     if not args.keep:
         geology.unlink(missing_ok=True)

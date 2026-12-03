@@ -41,7 +41,9 @@ FILEREQUEST_HOST = "filerequest.conservation.ca.gov"
 _YEAR_RE = re.compile(r"\b(1[89]\d{2}|20\d{2})\b")
 _ROLE_RE = re.compile(r"\s*\[([^\]]+)\]\s*$")
 # PGM_22-10-Merced-…, RGM_001_…, RGM_007A_…, GAM_01-…, GDM_002-…, MS_068-…
-_FILE_SERIES_RE = re.compile(r"^(PGM|RGM|GAM|GDM|MS)_(\d+[A-Z]?)(?:-(\d+))?", re.IGNORECASE)
+_FILE_SERIES_RE = re.compile(
+    r"^(PGM|RGM|GAM|GDM|MS)_(\d+[A-Z]?)(?:-(\d+))?", re.IGNORECASE
+)
 _SCALE_MARK_RE = re.compile(r"^\d+k$")
 
 
@@ -82,7 +84,9 @@ def normalize_series(prefix: str, number: str, sub: str | None = None) -> str:
     if sub is not None:
         return f"{prefix}-{int(number):02d}-{int(sub):02d}"
     m = re.match(r"(\d+)([A-Z]?)$", number.upper())
-    return f"{prefix}-{int(m.group(1))}{m.group(2)}" if m else f"{prefix}-{number.upper()}"
+    return (
+        f"{prefix}-{int(m.group(1))}{m.group(2)}" if m else f"{prefix}-{number.upper()}"
+    )
 
 
 def file_name(url: str) -> str:
@@ -113,7 +117,9 @@ def name_from_file(url: str) -> str:
     """
     stem = re.sub(r"\.(pdf|zip)$", "", file_name(url), flags=re.IGNORECASE)
     stem = _FILE_SERIES_RE.sub("", stem)
-    stem = re.sub(r"^(Preliminary-Geologic-Map|Preliminary-RGM)-", "", stem, flags=re.IGNORECASE)
+    stem = re.sub(
+        r"^(Preliminary-Geologic-Map|Preliminary-RGM)-", "", stem, flags=re.IGNORECASE
+    )
     stem = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", stem)  # split CamelCase
     tokens = []
     for t in re.split(r"[\s_\-]+", stem):
@@ -196,7 +202,9 @@ def parse_preliminary(html: str, base_url: str) -> list:
             entry.aliases.add(alias)
 
     for entry in entries.values():
-        entry.key = entry.series or f"{entry.scale // 1000}k:{normalize_name(entry.name)}"
+        entry.key = (
+            entry.series or f"{entry.scale // 1000}k:{normalize_name(entry.name)}"
+        )
     return list(entries.values())
 
 
@@ -215,10 +223,15 @@ def parse_series_documents(html: str, base_url: str) -> list:
             continue
         entry = entries.get(series)
         if entry is None:
-            m = re.match(r"[A-Z]+_\w+?[_-](.+?)[_-](1[89]\d{2}|20\d{2})", file_name(url))
+            m = re.match(
+                r"[A-Z]+_\w+?[_-](.+?)[_-](1[89]\d{2}|20\d{2})", file_name(url)
+            )
             name = m.group(1).replace("_", " ").replace("-", " ") if m else series
             entry = entries[series] = CgsEntry(
-                key=series, name=name, scale=None, series=series,
+                key=series,
+                name=name,
+                scale=None,
+                series=series,
                 year=int(m.group(2)) if m else None,
             )
         if url not in (u for _, u in entry.files):

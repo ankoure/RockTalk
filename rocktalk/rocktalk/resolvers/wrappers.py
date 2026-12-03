@@ -16,7 +16,10 @@ from urllib.parse import parse_qs, urlparse
 
 
 _WEBMAP_RES = [
-    re.compile(r"^https?://(?:www\.)?kgs\.uky\.edu/kgsmap/KGSGeoServer/viewer\.asp", re.IGNORECASE),
+    re.compile(
+        r"^https?://(?:www\.)?kgs\.uky\.edu/kgsmap/KGSGeoServer/viewer\.asp",
+        re.IGNORECASE,
+    ),
 ]
 
 

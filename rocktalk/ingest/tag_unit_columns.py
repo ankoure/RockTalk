@@ -63,7 +63,10 @@ import duckdb
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
-if __package__ in (None, ""):   # run as rocktalk/ingest/tag_unit_columns.py: put rocktalk/ on the path
+if __package__ in (
+    None,
+    "",
+):  # run as rocktalk/ingest/tag_unit_columns.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ingest import detect_schema
@@ -96,53 +99,83 @@ COLUMN_TIERS: tuple[tuple[str, ...], ...] = (
     ("mapunit",),
     # Symbol, code and abbreviation columns.
     (
-        "unitsymbol", "glg_sym", "formation_symbol", "unit_code", "map_unit",
-        "unit_label", "symbol", "ptype",
-        "lithcode",                     # Vermont GS town/quad surficial (*contact* polygons)
-        "guabbrev",                     # ISGS (GULabel repeats it with an age prefix)
-        "mbmg_code",                    # MBMG coverages (POLYCODE repeats it)
-        "mgscode", "gcm_code",          # MGS
-        "fmt", "fmtnew",                # Colorado GS
-        "geocode",                      # USGS geo_net_polygon (MAPUNITS holds the names)
-        "labl", "plabl",                # USGS
-        "geo_unit",                     # DOGAMI
-        "geoabb",                       # NJGS
-        "g_sym",                        # WSGS
-        "abbv", "muabbv", "unit_abbreviation", "fm_symbol",   # OGS
-        "geologicunitcode",             # FGS state geologic map
-        "areal_geol", "areal_geog",     # KGS/DASC historical county geology
+        "unitsymbol",
+        "glg_sym",
+        "formation_symbol",
+        "unit_code",
+        "map_unit",
+        "unit_label",
+        "symbol",
+        "ptype",
+        "lithcode",  # Vermont GS town/quad surficial (*contact* polygons)
+        "guabbrev",  # ISGS (GULabel repeats it with an age prefix)
+        "mbmg_code",  # MBMG coverages (POLYCODE repeats it)
+        "mgscode",
+        "gcm_code",  # MGS
+        "fmt",
+        "fmtnew",  # Colorado GS
+        "geocode",  # USGS geo_net_polygon (MAPUNITS holds the names)
+        "labl",
+        "plabl",  # USGS
+        "geo_unit",  # DOGAMI
+        "geoabb",  # NJGS
+        "g_sym",  # WSGS
+        "abbv",
+        "muabbv",
+        "unit_abbreviation",
+        "fm_symbol",  # OGS
+        "geologicunitcode",  # FGS state geologic map
+        "areal_geol",
+        "areal_geog",  # KGS/DASC historical county geology
         # Nebraska CSD quadrangle shapefiles
-        "surfgeol", "surf_geol", "surf_geo", "surfunit", "geolunit", "map_units",
-        "form_symbo",                   # SDGS shapefiles (Formation_Symbol cut to 10)
-        "ugs_sym",                      # UGS geologic-hazard maps
-        "map_unit_24k", "map_unit_100k", "map_unit_int",  # Washington DNR surface geology
-        "ptype24k",                     # USGS Arizona/New Mexico 24k quads
-        "unit_abbrev",                  # USGS Alaska quadrangles
-        "mapunitlabel",                 # USGS GeMS-like park geodatabases
-        "geounit",                      # USGS surficial deposits of the eastern US
-        "ulabel",                       # GSA Mojave e00 coverages
-        "qgeocode",                     # MGS statewide Quaternary map (MGSCODE is a number)
+        "surfgeol",
+        "surf_geol",
+        "surf_geo",
+        "surfunit",
+        "geolunit",
+        "map_units",
+        "form_symbo",  # SDGS shapefiles (Formation_Symbol cut to 10)
+        "ugs_sym",  # UGS geologic-hazard maps
+        "map_unit_24k",
+        "map_unit_100k",
+        "map_unit_int",  # Washington DNR surface geology
+        "ptype24k",  # USGS Arizona/New Mexico 24k quads
+        "unit_abbrev",  # USGS Alaska quadrangles
+        "mapunitlabel",  # USGS GeMS-like park geodatabases
+        "geounit",  # USGS surficial deposits of the eastern US
+        "ulabel",  # GSA Mojave e00 coverages
+        "qgeocode",  # MGS statewide Quaternary map (MGSCODE is a number)
     ),
     # Generic columns that hold codes in most layers but not all. Michigan
     # GS quad map packages store the code as UNIT, Units or Lithology.
     (
-        "unit", "units", "label",
-        "maplabel", "map_label",        # MGS county atlases (their 'Formation' holds names)
-        "cadtext",                      # Colorado GS (CAD annotation text)
+        "unit",
+        "units",
+        "label",
+        "maplabel",
+        "map_label",  # MGS county atlases (their 'Formation' holds names)
+        "cadtext",  # Colorado GS (CAD annotation text)
         "formation",
-        "lithology",                    # Michigan GS quads (elsewhere a rock name)
-        "descriptio", "descripton",     # Colorado GS / USGS: codes under a cut-off 'description'
+        "lithology",  # Michigan GS quads (elsewhere a rock name)
+        "descriptio",
+        "descripton",  # Colorado GS / USGS: codes under a cut-off 'description'
     ),
     # Unit names, for layers with no code column.
     (
-        "unitname", "geology", "mapunits",
-        "aq_system",                    # Indiana DNR aquifer systems (named, never coded)
-        "aq_systems", "aq_sytems", "aquifer_sy",  # ... as some counties spell it
+        "unitname",
+        "geology",
+        "mapunits",
+        "aq_system",  # Indiana DNR aquifer systems (named, never coded)
+        "aq_systems",
+        "aq_sytems",
+        "aquifer_sy",  # ... as some counties spell it
     ),
 )
 
 COLUMN_RANK: dict[str, tuple[int, int]] = {
-    name: (tier, i) for tier, names in enumerate(COLUMN_TIERS) for i, name in enumerate(names)
+    name: (tier, i)
+    for tier, names in enumerate(COLUMN_TIERS)
+    for i, name in enumerate(names)
 }
 
 # LABEL is also a cartographic label, FORMATION a formation name and
@@ -186,11 +219,15 @@ _HOUSEKEEPING = re.compile(
 # Column statistics and choice
 # ---------------------------------------------------------------------------
 
+
 def looks_like_code(value: str) -> bool:
     """A short label with a letter and no spaces: 'Qal', 'TRc', 'c(s)', 'Qap1nc3'.
     Not a number (a fill-pattern id like '462') and not a name ('Silty Alluvium')."""
-    return (len(value) <= MAX_CODE_LEN and not any(c.isspace() for c in value)
-            and any(c.isalpha() for c in value))
+    return (
+        len(value) <= MAX_CODE_LEN
+        and not any(c.isspace() for c in value)
+        and any(c.isalpha() for c in value)
+    )
 
 
 @dataclass
@@ -198,8 +235,10 @@ class ColumnStats:
     """One attrs key's values across a dataset's sampled features."""
 
     name: str
-    rows: int                                       # features sampled
-    counts: Counter = field(default_factory=Counter)  # value -> features; placeholders left out
+    rows: int  # features sampled
+    counts: Counter = field(
+        default_factory=Counter
+    )  # value -> features; placeholders left out
 
     @property
     def filled(self) -> int:
@@ -217,7 +256,11 @@ class ColumnStats:
     @property
     def code_share(self) -> float:
         filled = self.filled
-        return sum(n for v, n in self.counts.items() if looks_like_code(v)) / filled if filled else 0.0
+        return (
+            sum(n for v, n in self.counts.items() if looks_like_code(v)) / filled
+            if filled
+            else 0.0
+        )
 
     def samples(self, n: int = 5) -> list[str]:
         return [v for v, _ in self.counts.most_common(n)]
@@ -301,19 +344,23 @@ def rejection(s: ColumnStats) -> str | None:
 
 @dataclass
 class Choice:
-    outcome: str                # 'auto', 'ambiguous', 'rejected' or 'none'
-    column: str | None = None   # the column to tag ('auto' only)
+    outcome: str  # 'auto', 'ambiguous', 'rejected' or 'none'
+    column: str | None = None  # the column to tag ('auto' only)
     candidates: list[str] = field(default_factory=list)  # best first
     reason: str = ""
 
 
 def _match_candidates(keys) -> list[str]:
     """Candidate unit columns among ``keys``, best first."""
-    return sorted((k for k in keys if k.lower() in CANDIDATES_CI),
-                  key=lambda k: COLUMN_RANK[k.lower()])
+    return sorted(
+        (k for k in keys if k.lower() in CANDIDATES_CI),
+        key=lambda k: COLUMN_RANK[k.lower()],
+    )
 
 
-def _documented_choice(stats: dict[str, ColumnStats], doc: DocCodes | None) -> Choice | None:
+def _documented_choice(
+    stats: dict[str, ColumnStats], doc: DocCodes | None
+) -> Choice | None:
     """The column the dataset's unit descriptions document, if one stands
     out (module doc, step 2); None to fall back to the candidate tiers."""
     if not doc:
@@ -332,25 +379,43 @@ def _documented_choice(stats: dict[str, ColumnStats], doc: DocCodes | None) -> C
     # Once one key passes MIN_DOC_SHARE, a qualifying candidate column competes
     # without it: MGS Redwood's MAPLABEL (9 of 19 documented) holds the same
     # codes as MapLabel_1 (9 of 18) plus one undocumented code.
-    hits = {k: n for k, n in counts.items()
-            if k in supported or (k.lower() in CANDIDATES_CI and rejection(stats[k]) is None)}
+    hits = {
+        k: n
+        for k, n in counts.items()
+        if k in supported
+        or (k.lower() in CANDIDATES_CI and rejection(stats[k]) is None)
+    }
     top = max(hits.values())
     # Equal matches: a candidate column beats a key that isn't one (PTYPE24K
     # over the font-encoded GEOFNT24K), then the tier order.
-    tied = sorted((k for k, n in hits.items() if n == top),
-                  key=lambda k: COLUMN_RANK.get(k.lower(), (len(COLUMN_TIERS), 0)))
+    tied = sorted(
+        (k for k, n in hits.items() if n == top),
+        key=lambda k: COLUMN_RANK.get(k.lower(), (len(COLUMN_TIERS), 0)),
+    )
     ranked = sorted(hits, key=lambda k: -hits[k])
     if len(tied) > 1 and tied[0].lower() not in CANDIDATES_CI:
-        return Choice("ambiguous", candidates=ranked,
-                      reason=f"{' and '.join(tied)} hold the same {top} documented codes")
+        return Choice(
+            "ambiguous",
+            candidates=ranked,
+            reason=f"{' and '.join(tied)} hold the same {top} documented codes",
+        )
     best = tied[0]
-    return Choice("auto", best, ranked,
-                  f"{best}: {top} of its {stats[best].codes} codes have map_unit rows"
-                  + (f" ({', '.join(f'{k} {hits[k]}' for k in ranked if k != best)})"
-                     if len(ranked) > 1 else ""))
+    return Choice(
+        "auto",
+        best,
+        ranked,
+        f"{best}: {top} of its {stats[best].codes} codes have map_unit rows"
+        + (
+            f" ({', '.join(f'{k} {hits[k]}' for k in ranked if k != best)})"
+            if len(ranked) > 1
+            else ""
+        ),
+    )
 
 
-def choose_unit_column(stats: dict[str, ColumnStats], doc: DocCodes | None = None) -> Choice:
+def choose_unit_column(
+    stats: dict[str, ColumnStats], doc: DocCodes | None = None
+) -> Choice:
     """Pick the unit column from a dataset's column stats and the codes its
     map_unit rows describe (see module doc)."""
     documented = _documented_choice(stats, doc)
@@ -362,18 +427,28 @@ def choose_unit_column(stats: dict[str, ColumnStats], doc: DocCodes | None = Non
     why = {k: rejection(stats[k]) for k in cands}
     ok = [k for k in cands if why[k] is None]
     if not ok:
-        return Choice("rejected", candidates=cands,
-                      reason="; ".join(f"{k}: {why[k]}" for k in cands))
+        return Choice(
+            "rejected",
+            candidates=cands,
+            reason="; ".join(f"{k}: {why[k]}" for k in cands),
+        )
     best = ok[0]
     rival = max(ok[1:], key=lambda k: stats[k].codes, default=None)
     if rival is not None and stats[rival].codes > stats[best].codes:
-        return Choice("ambiguous", candidates=cands,
-                      reason=f"{rival} has more distinct codes than {best} "
-                             f"({stats[rival].codes} > {stats[best].codes})")
+        return Choice(
+            "ambiguous",
+            candidates=cands,
+            reason=f"{rival} has more distinct codes than {best} "
+            f"({stats[rival].codes} > {stats[best].codes})",
+        )
     others = [k for k in cands if k != best]
-    return Choice("auto", best, cands,
-                  f"{best} ({stats[best].codes} codes)"
-                  + (f" over {', '.join(others)}" if others else ""))
+    return Choice(
+        "auto",
+        best,
+        cands,
+        f"{best} ({stats[best].codes} codes)"
+        + (f" over {', '.join(others)}" if others else ""),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -391,8 +466,11 @@ def _local_parquet(bucket: str, key: str, workdir: Path) -> str:
     with _s3_lock:
         if _s3 is None:
             import boto3
+
             profile = os.getenv("AWS_PROFILE") or None
-            _s3 = (boto3.Session(profile_name=profile) if profile else boto3.Session()).client("s3")
+            _s3 = (
+                boto3.Session(profile_name=profile) if profile else boto3.Session()
+            ).client("s3")
     dest = workdir / (key.replace("/", "_").replace("=", "-"))
     return str(s3_cache.download_file(_s3, bucket, key, dest))
 
@@ -411,17 +489,21 @@ def _documented_codes(engine, dataset_ids) -> dict[str, DocCodes]:
     if not dataset_ids:
         return {}
     from sqlalchemy import bindparam
+
     q = text("""
         SELECT CAST(dataset_id AS TEXT), unit_code_norm, unit_code_fold
           FROM map_unit
          WHERE CAST(dataset_id AS TEXT) IN :ids AND unit_code_norm IS NOT NULL
            AND description_source IN :sources
-    """).bindparams(bindparam("ids", expanding=True), bindparam("sources", expanding=True))
+    """).bindparams(
+        bindparam("ids", expanding=True), bindparam("sources", expanding=True)
+    )
     norms: dict[str, set] = {}
     folds: dict[str, set] = {}
     with engine.connect() as c:
-        for did, norm, fold in c.execute(q, {"ids": [str(i) for i in dataset_ids],
-                                             "sources": list(DOC_SOURCES)}):
+        for did, norm, fold in c.execute(
+            q, {"ids": [str(i) for i in dataset_ids], "sources": list(DOC_SOURCES)}
+        ):
             norms.setdefault(did, set()).add(norm)
             folds.setdefault(did, set()).add(fold or norm.lower())
     return {d: DocCodes(frozenset(n), frozenset(folds[d])) for d, n in norms.items()}
@@ -430,12 +512,23 @@ def _documented_codes(engine, dataset_ids) -> dict[str, DocCodes]:
 def _set_unit_column(engine, con, url, dataset_id, column):
     """Tag the dataset and write its feature_unit_codes (#7 coverage)."""
     from ingest.ingest_features import _write_feature_unit_codes, feature_unit_codes
-    attrs = [b for (b,) in con.execute(
-        "SELECT attrs FROM read_parquet(?) WHERE attrs IS NOT NULL", [url]).fetchall()]
+
+    attrs = [
+        b
+        for (b,) in con.execute(
+            "SELECT attrs FROM read_parquet(?) WHERE attrs IS NOT NULL", [url]
+        ).fetchall()
+    ]
     with engine.begin() as c:
-        c.execute(text("UPDATE dataset SET unit_column = :u, updated_at = NOW() WHERE id = :id"),
-                  {"u": column, "id": dataset_id})
-        _write_feature_unit_codes(c, dataset_id, column, feature_unit_codes(attrs, column))
+        c.execute(
+            text(
+                "UPDATE dataset SET unit_column = :u, updated_at = NOW() WHERE id = :id"
+            ),
+            {"u": column, "id": dataset_id},
+        )
+        _write_feature_unit_codes(
+            c, dataset_id, column, feature_unit_codes(attrs, column)
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -470,14 +563,22 @@ def format_summary(results: list[tuple[dict, Choice]], top: int = 25) -> str:
     for p, c in sorted(pubs.items(), key=lambda kv: (-sum(kv[1].values()), kv[0])):
         lines.append(f"{p[:50]:50} " + " ".join(f"{c[o]:>5}" for o, _ in OUTCOMES))
 
-    sets = Counter(" + ".join(ch.candidates) for _, ch in results
-                   if ch.outcome in ("ambiguous", "rejected"))
+    sets = Counter(
+        " + ".join(ch.candidates)
+        for _, ch in results
+        if ch.outcome in ("ambiguous", "rejected")
+    )
     if sets:
         lines.append("\ncandidate sets left for --review:")
         lines += [f"  {s:40} {n:5}" for s, n in sets.most_common(top)]
 
-    keys = Counter(k for r, ch in results if ch.outcome == "none"
-                   for k in r.get("keys", ()) if not _HOUSEKEEPING.match(k))
+    keys = Counter(
+        k
+        for r, ch in results
+        if ch.outcome == "none"
+        for k in r.get("keys", ())
+        if not _HOUSEKEEPING.match(k)
+    )
     if keys:
         lines.append("\nmost common keys in datasets with no candidate column:")
         lines += [f"  {k:24} {n:5}" for k, n in keys.most_common(top)]
@@ -487,35 +588,61 @@ def format_summary(results: list[tuple[dict, Choice]], top: int = 25) -> str:
 def write_csv(path: str, results: list[tuple[dict, Choice]]) -> None:
     with open(path, "w", newline="") as fh:
         w = csv.writer(fh)
-        w.writerow(["dataset_id", "publisher", "title", "outcome", "column",
-                    "candidates", "reason"])
+        w.writerow(
+            [
+                "dataset_id",
+                "publisher",
+                "title",
+                "outcome",
+                "column",
+                "candidates",
+                "reason",
+            ]
+        )
         for r, ch in results:
-            w.writerow([r["id"], r.get("publisher") or "", r.get("title") or "", ch.outcome,
-                        ch.column or "", " ".join(ch.candidates), ch.reason])
+            w.writerow(
+                [
+                    r["id"],
+                    r.get("publisher") or "",
+                    r.get("title") or "",
+                    ch.outcome,
+                    ch.column or "",
+                    " ".join(ch.candidates),
+                    ch.reason,
+                ]
+            )
 
 
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 
+
 def _review(engine, con, items) -> None:
     for r, url, stats, choice, doc in items:
         print("\n---")
-        print(f"dataset={r['id']}  publisher={r.get('publisher')!r}  title={r['title']!r}")
+        print(
+            f"dataset={r['id']}  publisher={r.get('publisher')!r}  title={r['title']!r}"
+        )
         print(f"  {choice.outcome}: {choice.reason}")
         for i, k in enumerate(choice.candidates):
             s = stats[k]
-            print(f"  [{i}] {k}  filled={s.filled}/{s.rows} distinct={s.distinct} "
-                  f"codes={s.code_share:.0%}"
-                  + (f" documented={s.documented(doc)}/{len(doc.norms)}" if doc else "")
-                  + f"  samples={s.samples()}")
+            print(
+                f"  [{i}] {k}  filled={s.filled}/{s.rows} distinct={s.distinct} "
+                f"codes={s.code_share:.0%}"
+                + (f" documented={s.documented(doc)}/{len(doc.norms)}" if doc else "")
+                + f"  samples={s.samples()}"
+            )
         print("  [s] skip  [n] none")
         pick = input("pick: ").strip().lower()
         if pick in ("s", ""):
             continue
         if pick == "n":
             with engine.begin() as c:
-                c.execute(text("UPDATE dataset SET unit_column = '' WHERE id = :id"), {"id": r["id"]})
+                c.execute(
+                    text("UPDATE dataset SET unit_column = '' WHERE id = :id"),
+                    {"id": r["id"]},
+                )
             continue
         try:
             column = choice.candidates[int(pick)]
@@ -528,12 +655,23 @@ def _review(engine, con, items) -> None:
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     mode = ap.add_mutually_exclusive_group()
-    mode.add_argument("--review", action="store_true", help="interactively resolve the rest")
-    mode.add_argument("--dry-run", action="store_true",
-                      help="report what the auto pass would do; write nothing")
-    ap.add_argument("--csv", metavar="PATH", help="write each dataset's outcome and reason")
-    ap.add_argument("--dataset", action="append", metavar="UUID", help="limit to these datasets")
-    ap.add_argument("--workers", type=int, default=8, help="parallel parquet reads (default 8)")
+    mode.add_argument(
+        "--review", action="store_true", help="interactively resolve the rest"
+    )
+    mode.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="report what the auto pass would do; write nothing",
+    )
+    ap.add_argument(
+        "--csv", metavar="PATH", help="write each dataset's outcome and reason"
+    )
+    ap.add_argument(
+        "--dataset", action="append", metavar="UUID", help="limit to these datasets"
+    )
+    ap.add_argument(
+        "--workers", type=int, default=8, help="parallel parquet reads (default 8)"
+    )
     args = ap.parse_args(argv)
 
     connection = os.getenv("CONNECTION_STRING")
@@ -542,7 +680,7 @@ def main(argv=None):
         raise SystemExit("CONNECTION_STRING and BUCKET_NAME env vars are required")
 
     engine = create_engine(connection)
-    con = duckdb.connect()   # reads local copies only (_local_parquet)
+    con = duckdb.connect()  # reads local copies only (_local_parquet)
     workdir = Path(tempfile.mkdtemp(prefix="tag_unit_columns_"))
     atexit.register(shutil.rmtree, workdir, ignore_errors=True)
 
@@ -557,10 +695,15 @@ def main(argv=None):
     """)
     if args.dataset:
         from sqlalchemy import bindparam
+
         query = query.bindparams(bindparam("ids", expanding=True))
     with engine.connect() as c:
-        rows = [dict(r) for r in c.execute(
-            query, {"ids": args.dataset} if args.dataset else {}).mappings()]
+        rows = [
+            dict(r)
+            for r in c.execute(
+                query, {"ids": args.dataset} if args.dataset else {}
+            ).mappings()
+        ]
     log.info("datasets with no unit column: %d", len(rows))
     docs = _documented_codes(engine, [r["id"] for r in rows])
 
@@ -598,8 +741,10 @@ def main(argv=None):
         log.info("wrote %s", args.csv)
     if rows and failed == len(rows):
         # Usually S3 credentials (HTTP 403), not "nothing to tag" (#91).
-        raise SystemExit(f"every parquet read failed ({failed}/{len(rows)}); "
-                         "check AWS_PROFILE / S3 credentials")
+        raise SystemExit(
+            f"every parquet read failed ({failed}/{len(rows)}); "
+            "check AWS_PROFILE / S3 credentials"
+        )
 
     if args.review and left:
         _review(engine, con, left)

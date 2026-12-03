@@ -73,7 +73,10 @@ from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-if __package__ in (None, ""):   # run as rocktalk/publish/source_terms.py: put rocktalk/ on the path
+if __package__ in (
+    None,
+    "",
+):  # run as rocktalk/publish/source_terms.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import s3_cache
@@ -117,19 +120,25 @@ MAX_METADATA_BYTES = 32 * 1024 * 1024
 # Parsing
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class Terms:
     """The terms one metadata file states. Text is whitespace-normalised;
     several statements of one kind are joined with a blank line."""
-    standard: str                          # 'fgdc' | 'iso19115' | 'arcgis'
+
+    standard: str  # 'fgdc' | 'iso19115' | 'arcgis'
     use_constraints: str | None = None
     access_constraints: str | None = None
     distribution_liability: str | None = None
     data_credit: str | None = None
 
     def any(self) -> bool:
-        return bool(self.use_constraints or self.access_constraints
-                    or self.distribution_liability or self.data_credit)
+        return bool(
+            self.use_constraints
+            or self.access_constraints
+            or self.distribution_liability
+            or self.data_credit
+        )
 
 
 _TAG_RE = re.compile(r"<[^>]+>")
@@ -165,8 +174,13 @@ _local = sidecars._local
 
 # ISO 19115 MD_RestrictionCode values, by ArcGIS's numeric RestrictCd.
 _RESTRICTION_CODES = {
-    "001": "copyright", "002": "patent", "003": "patentPending", "004": "trademark",
-    "005": "license", "006": "intellectualPropertyRights", "007": "restricted",
+    "001": "copyright",
+    "002": "patent",
+    "003": "patentPending",
+    "004": "trademark",
+    "005": "license",
+    "006": "intellectualPropertyRights",
+    "007": "restricted",
     "008": "otherRestrictions",
 }
 
@@ -336,6 +350,7 @@ def parse_terms(text: str) -> Terms | None:
 # Classifying
 # ---------------------------------------------------------------------------
 
+
 def _rx(*patterns: str) -> list[re.Pattern]:
     return [re.compile(p, re.IGNORECASE) for p in patterns]
 
@@ -400,7 +415,8 @@ THIRD_PARTY = _rx(
 NO_CONSTRAINTS = re.compile(
     r"^\s*(?:none|no constraints?|no use constraints?|no restrictions?|unrestricted|"
     r"not applicable|n/?a)\b\s*(?:[.;:]|$)",
-    re.IGNORECASE)
+    re.IGNORECASE,
+)
 
 # A sentence ends at a full stop that doesn't follow a capital ("U.S.
 # Geological Survey" is one sentence), or at a newline between fields.
@@ -429,8 +445,9 @@ def _hit(patterns: list[re.Pattern], text: str) -> str | None:
     return text[start:end].strip()
 
 
-def classify_terms(use: str | None, access: str | None = None,
-                   liability: str | None = None) -> tuple[str, str | None]:
+def classify_terms(
+    use: str | None, access: str | None = None, liability: str | None = None
+) -> tuple[str, str | None]:
     """(class, evidence) for one metadata file's statements. The evidence is
     the sentence that decided it; ``unknown`` means the file says nothing
     about rights (scale and accuracy disclaimers only)."""
@@ -459,7 +476,7 @@ class DatasetClass:
     terms_class: str
     metadata_class: str | None
     publisher_class: str | None
-    basis: str                   # 'metadata' | 'publisher' | 'both' | 'none'
+    basis: str  # 'metadata' | 'publisher' | 'both' | 'none'
     evidence: str | None
     filereference_id: str | None
     member_path: str | None
@@ -471,8 +488,11 @@ def classify_dataset(files: list[dict], publisher: dict | None) -> DatasetClass:
     then the stricter of that and the publisher's class wins."""
     meta_cls, meta_ev, meta_file = None, None, None
     for f in sorted(files, key=lambda f: (f["filereference_id"], f["member_path"])):
-        cls, ev = classify_terms(f.get("use_constraints"), f.get("access_constraints"),
-                                 f.get("distribution_liability"))
+        cls, ev = classify_terms(
+            f.get("use_constraints"),
+            f.get("access_constraints"),
+            f.get("distribution_liability"),
+        )
         if cls != "unknown" and (meta_cls is None or RANK[cls] > RANK[meta_cls]):
             meta_cls, meta_ev, meta_file = cls, ev, f
     pub_cls = publisher["terms_class"] if publisher else None
@@ -481,8 +501,15 @@ def classify_dataset(files: list[dict], publisher: dict | None) -> DatasetClass:
     final = stricter(meta_cls, pub_cls)
     from_meta = meta_cls is not None and meta_cls == final
     from_pub = pub_cls is not None and pub_cls == final
-    basis = "both" if from_meta and from_pub else "metadata" if from_meta \
-        else "publisher" if from_pub else "none"
+    basis = (
+        "both"
+        if from_meta and from_pub
+        else "metadata"
+        if from_meta
+        else "publisher"
+        if from_pub
+        else "none"
+    )
     if from_meta:
         evidence = meta_ev
     elif from_pub:
@@ -490,9 +517,14 @@ def classify_dataset(files: list[dict], publisher: dict | None) -> DatasetClass:
     else:
         evidence = None
     return DatasetClass(
-        final, meta_cls, publisher["terms_class"] if publisher else None, basis, evidence,
+        final,
+        meta_cls,
+        publisher["terms_class"] if publisher else None,
+        basis,
+        evidence,
         meta_file["filereference_id"] if from_meta else None,
-        meta_file["member_path"] if from_meta else None)
+        meta_file["member_path"] if from_meta else None,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -529,9 +561,13 @@ def member_priority(path: str) -> tuple:
     shallower paths."""
     p = path.lower()
     name = PurePosixPath(p).name
-    return ("meta" not in p,
-            name.endswith((".lyr.xml", ".csv.xml", ".txt.xml", ".dbf.xml")),
-            p.count("/"), len(p), p)
+    return (
+        "meta" not in p,
+        name.endswith((".lyr.xml", ".csv.xml", ".txt.xml", ".dbf.xml")),
+        p.count("/"),
+        len(p),
+        p,
+    )
 
 
 def nested_split(path: str) -> tuple[str, str] | None:
@@ -540,7 +576,7 @@ def nested_split(path: str) -> tuple[str, str] | None:
     parts = path.split("/")
     for i, part in enumerate(parts[:-1]):
         if part.endswith("_unz"):
-            return "/".join(parts[: i + 1]), "/".join(parts[i + 1:])
+            return "/".join(parts[: i + 1]), "/".join(parts[i + 1 :])
     return None
 
 
@@ -568,7 +604,9 @@ class Reader:
 
     def _cached(self, key: str) -> bool:
         root = s3_cache.cache_root()
-        return root is not None and s3_cache.object_path(root, self.bucket, key).is_file()
+        return (
+            root is not None and s3_cache.object_path(root, self.bucket, key).is_file()
+        )
 
     def _parse(self, path: Path) -> Terms | None:
         return parse_terms(read_metadata_text(path))
@@ -579,17 +617,23 @@ class Reader:
         suffix = _suffix(key)
         work = Path(tempfile.mkdtemp(prefix="terms_"))
         try:
-            if suffix in _PLAIN or (suffix not in _SEVEN_ZIP and not suffix.endswith(_TAR)
-                                    and suffix != ".zip" and len(paths) == 1
-                                    and paths[0] == PurePosixPath(key).name):
+            if suffix in _PLAIN or (
+                suffix not in _SEVEN_ZIP
+                and not suffix.endswith(_TAR)
+                and suffix != ".zip"
+                and len(paths) == 1
+                and paths[0] == PurePosixPath(key).name
+            ):
                 # The download is the metadata file itself.
-                local = s3_cache.download_file(self.s3, self.bucket, key, work / "metadata")
+                local = s3_cache.download_file(
+                    self.s3, self.bucket, key, work / "metadata"
+                )
                 return [ReadResult(paths[0], self._parse(local))]
             if suffix in _SEVEN_ZIP or suffix.endswith(_TAR):
                 return self._whole(key, size, paths, work)
             try:
                 return self._zip(key, size, paths, work)
-            except Exception as e:    # not a zip after all, or unreadable remotely
+            except Exception as e:  # not a zip after all, or unreadable remotely
                 log.info("%s: range read failed (%s); trying the whole file", key, e)
                 return self._whole(key, size, paths, work)
         finally:
@@ -597,18 +641,23 @@ class Reader:
 
     def _too_big(self, key: str, size: int, what: str) -> str | None:
         if size > self.max_download and not self._cached(key):
-            return (f"not read: {what} is {size / 1e6:.0f} MB, over the "
-                    f"{self.max_download / 1e6:.0f} MB download limit")
+            return (
+                f"not read: {what} is {size / 1e6:.0f} MB, over the "
+                f"{self.max_download / 1e6:.0f} MB download limit"
+            )
         return None
 
-    def _whole(self, key: str, size: int, paths: list[str], work: Path) -> list[ReadResult]:
+    def _whole(
+        self, key: str, size: int, paths: list[str], work: Path
+    ) -> list[ReadResult]:
         from ingest import ingest_features as ing
 
         if err := self._too_big(key, size, "the archive"):
             return [ReadResult(p, error=err) for p in paths[:1]]
         (work / "dl").mkdir(parents=True, exist_ok=True)
-        local = s3_cache.download_file(self.s3, self.bucket, key,
-                                       work / "dl" / ("archive" + _suffix(key)))
+        local = s3_cache.download_file(
+            self.s3, self.bucket, key, work / "dl" / ("archive" + _suffix(key))
+        )
         root = ing.expand_archive(local, work / "x")
         return self._from_root(root, paths)
 
@@ -617,14 +666,18 @@ class Reader:
         for p in paths:
             f = root / p
             if not f.is_file():
-                out.append(ReadResult(p, error="not read: member not found in the archive"))
+                out.append(
+                    ReadResult(p, error="not read: member not found in the archive")
+                )
                 continue
             out.append(ReadResult(p, self._parse(f)))
             if sum(1 for r in out if r.terms) >= ENOUGH_WITH_TERMS:
                 break
         return out
 
-    def _zip(self, key: str, size: int, paths: list[str], work: Path) -> list[ReadResult]:
+    def _zip(
+        self, key: str, size: int, paths: list[str], work: Path
+    ) -> list[ReadResult]:
         """Direct members by Range read; members of a nested archive by
         fetching that archive member (if small enough) and expanding it."""
         from ingest import ingest_features as ing
@@ -645,41 +698,68 @@ class Reader:
                 if p not in want:
                     return False
                 if e.file_size > MAX_METADATA_BYTES:
-                    results[p] = ReadResult(p, error=(
-                        f"not read: {e.file_size / 1e6:.0f} MB, over the "
-                        f"{MAX_METADATA_BYTES / 1e6:.0f} MB metadata file limit"))
+                    results[p] = ReadResult(
+                        p,
+                        error=(
+                            f"not read: {e.file_size / 1e6:.0f} MB, over the "
+                            f"{MAX_METADATA_BYTES / 1e6:.0f} MB metadata file limit"
+                        ),
+                    )
                     return False
                 return True
 
             # zip_members yields in central-directory order; read every wanted
             # member (they're small), then keep the priority order.
-            for entry, local in s3_cache.zip_members(self.s3, self.bucket, key, work / "m",
-                                                     select=pick):
+            for entry, local in s3_cache.zip_members(
+                self.s3, self.bucket, key, work / "m", select=pick
+            ):
                 p = _norm(entry.filename)
                 results[p] = ReadResult(p, self._parse(local))
         for unz_dir, members in nested.items():
             stem_dir = PurePosixPath(unz_dir)
             stem = stem_dir.name[: -len("_unz")]
-            inner = {str(stem_dir.with_name(stem + s)) for s in ing.NESTED_ARCHIVE_SUFFIXES}
-            got = list(s3_cache.zip_members(
-                self.s3, self.bucket, key, work / "n",
-                select=lambda e: _norm(e.filename) in inner and e.file_size <= self.max_download,
-                name=lambda e: f"inner_{e.index}{PurePosixPath(e.filename).suffix.lower()}"))
+            inner = {
+                str(stem_dir.with_name(stem + s)) for s in ing.NESTED_ARCHIVE_SUFFIXES
+            }
+            got = list(
+                s3_cache.zip_members(
+                    self.s3,
+                    self.bucket,
+                    key,
+                    work / "n",
+                    select=lambda e: (
+                        _norm(e.filename) in inner and e.file_size <= self.max_download
+                    ),
+                    name=lambda e: (
+                        f"inner_{e.index}{PurePosixPath(e.filename).suffix.lower()}"
+                    ),
+                )
+            )
             if not got:
                 for p in members:
-                    results[p] = ReadResult(p, error="not read: nested archive missing or "
-                                                     "over the download limit")
+                    results[p] = ReadResult(
+                        p,
+                        error="not read: nested archive missing or "
+                        "over the download limit",
+                    )
                 continue
             entry, local = got[0]
             root = ing.expand_archive(local, work / "n" / f"x{entry.index}", depth=2)
             for p in members:
                 f = root / nested_split(p)[1]
-                results[p] = ReadResult(p, self._parse(f)) if f.is_file() else \
-                    ReadResult(p, error="not read: member not found in the nested archive")
+                results[p] = (
+                    ReadResult(p, self._parse(f))
+                    if f.is_file()
+                    else ReadResult(
+                        p, error="not read: member not found in the nested archive"
+                    )
+                )
 
         out = []
         for p in paths:
-            r = results.get(p) or ReadResult(p, error="not read: member not found in the zip")
+            r = results.get(p) or ReadResult(
+                p, error="not read: member not found in the zip"
+            )
             out.append(r)
             found_terms += bool(r.terms)
             if found_terms >= ENOUGH_WITH_TERMS:
@@ -690,6 +770,7 @@ class Reader:
 # ---------------------------------------------------------------------------
 # Database
 # ---------------------------------------------------------------------------
+
 
 def _engine():
     from dotenv import load_dotenv
@@ -706,7 +787,9 @@ def _s3():
     import boto3
 
     profile = os.getenv("AWS_PROFILE")
-    return (boto3.Session(profile_name=profile) if profile else boto3.Session()).client("s3")
+    return (boto3.Session(profile_name=profile) if profile else boto3.Session()).client(
+        "s3"
+    )
 
 
 MEMBERS_SQL = f"""
@@ -741,17 +824,33 @@ def cmd_extract(args) -> None:
         stmt = stmt.bindparams(bindparam("ids", expanding=True))
     with engine.connect() as conn:
         rows = conn.execute(stmt, params).mappings().all()
-        done = set() if args.refresh else {r[0] for r in conn.execute(text(
-            "SELECT DISTINCT filereference_id::text FROM metadata_terms "
-            "WHERE read_error IS NULL"))}
+        done = (
+            set()
+            if args.refresh
+            else {
+                r[0]
+                for r in conn.execute(
+                    text(
+                        "SELECT DISTINCT filereference_id::text FROM metadata_terms "
+                        "WHERE read_error IS NULL"
+                    )
+                )
+            }
+        )
 
     refs: dict[str, dict] = {}
     for r in rows:
         if r["filereference_id"] in done or not wanted_member(r["path"], r["kind"]):
             continue
-        ref = refs.setdefault(r["filereference_id"], {
-            "id": r["filereference_id"], "storage_key": r["storage_key"],
-            "file_size": r["file_size"], "paths": []})
+        ref = refs.setdefault(
+            r["filereference_id"],
+            {
+                "id": r["filereference_id"],
+                "storage_key": r["storage_key"],
+                "file_size": r["file_size"],
+                "paths": [],
+            },
+        )
         ref["paths"].append(r["path"])
     log.info("%d files to read metadata from (%d already read)", len(refs), len(done))
 
@@ -765,12 +864,16 @@ def cmd_extract(args) -> None:
             raise
         except Exception as e:
             log.warning("ref %s (%s): %s", ref["id"], ref["storage_key"], e)
-            results = [ReadResult(paths[0], error=f"not read: {type(e).__name__}: {e}"[:500])]
+            results = [
+                ReadResult(paths[0], error=f"not read: {type(e).__name__}: {e}"[:500])
+            ]
         _store(engine, ref["id"], results)
         n_terms += any(r.terms for r in results)
         n_err += all(r.error for r in results)
         if n % 50 == 0:
-            log.info("%d/%d files: %d with terms, %d unread", n, len(refs), n_terms, n_err)
+            log.info(
+                "%d/%d files: %d with terms, %d unread", n, len(refs), n_terms, n_err
+            )
     log.info("done: %d files, %d with terms, %d unread", len(refs), n_terms, n_err)
 
 
@@ -778,48 +881,75 @@ def _store(engine, ref_id: str, results: list[ReadResult]) -> None:
     from sqlalchemy import text
 
     with engine.begin() as conn:
-        conn.execute(text("DELETE FROM metadata_terms WHERE filereference_id = :id"),
-                     {"id": ref_id})
+        conn.execute(
+            text("DELETE FROM metadata_terms WHERE filereference_id = :id"),
+            {"id": ref_id},
+        )
         for r in results:
             t = r.terms
-            conn.execute(text("""
+            conn.execute(
+                text("""
                 INSERT INTO metadata_terms
                     (filereference_id, member_path, standard, use_constraints,
                      access_constraints, distribution_liability, data_credit, read_error)
                 VALUES (:id, :path, :standard, :use, :access, :liab, :credit, :error)
-            """), {"id": ref_id, "path": r.member_path,
-                   "standard": t.standard if t else None,
-                   "use": t.use_constraints if t else None,
-                   "access": t.access_constraints if t else None,
-                   "liab": t.distribution_liability if t else None,
-                   "credit": t.data_credit if t else None,
-                   "error": r.error})
+            """),
+                {
+                    "id": ref_id,
+                    "path": r.member_path,
+                    "standard": t.standard if t else None,
+                    "use": t.use_constraints if t else None,
+                    "access": t.access_constraints if t else None,
+                    "liab": t.distribution_liability if t else None,
+                    "credit": t.data_credit if t else None,
+                    "error": r.error,
+                },
+            )
 
 
 def read_publisher_csv(path: Path) -> list[dict]:
     rows = []
     with open(path, newline="", encoding="utf-8") as fh:
         for i, r in enumerate(csv.DictReader(fh), 2):
-            r = {k: (v.strip() if isinstance(v, str) else v) or None for k, v in r.items()}
+            r = {
+                k: (v.strip() if isinstance(v, str) else v) or None
+                for k, v in r.items()
+            }
             if not r.get("publisher"):
                 raise SystemExit(f"{path}:{i}: publisher is empty")
             if r.get("terms_class") not in CLASSES:
-                raise SystemExit(f"{path}:{i}: terms_class {r.get('terms_class')!r} "
-                                 f"is not one of {CLASSES}")
+                raise SystemExit(
+                    f"{path}:{i}: terms_class {r.get('terms_class')!r} "
+                    f"is not one of {CLASSES}"
+                )
             r["decision"] = r.get("decision") or "none"
             if r["decision"] not in DECISIONS:
-                raise SystemExit(f"{path}:{i}: decision {r['decision']!r} is not one of {DECISIONS}")
-            if r["terms_class"] != "unknown" and not (r.get("terms_url") and r.get("checked_on")):
-                raise SystemExit(f"{path}:{i}: a researched class needs terms_url and checked_on")
+                raise SystemExit(
+                    f"{path}:{i}: decision {r['decision']!r} is not one of {DECISIONS}"
+                )
+            if r["terms_class"] != "unknown" and not (
+                r.get("terms_url") and r.get("checked_on")
+            ):
+                raise SystemExit(
+                    f"{path}:{i}: a researched class needs terms_url and checked_on"
+                )
             if not r.get("summary"):
                 raise SystemExit(f"{path}:{i}: summary is empty")
             if r.get("dataset_use") not in (None,) + DATASET_USES:
-                raise SystemExit(f"{path}:{i}: dataset_use {r['dataset_use']!r} is not empty "
-                                 f"or one of {DATASET_USES}")
+                raise SystemExit(
+                    f"{path}:{i}: dataset_use {r['dataset_use']!r} is not empty "
+                    f"or one of {DATASET_USES}"
+                )
             if r.get("dataset_use") and not r.get("decision_note"):
-                raise SystemExit(f"{path}:{i}: a dataset_use needs a decision_note saying why")
+                raise SystemExit(
+                    f"{path}:{i}: a dataset_use needs a decision_note saying why"
+                )
             rows.append(r)
-    dup = {r["publisher"] for r in rows if sum(x["publisher"] == r["publisher"] for x in rows) > 1}
+    dup = {
+        r["publisher"]
+        for r in rows
+        if sum(x["publisher"] == r["publisher"] for x in rows) > 1
+    }
     if dup:
         raise SystemExit(f"{path}: publishers listed twice: {sorted(dup)}")
     return rows
@@ -832,16 +962,33 @@ def cmd_load_publishers(args) -> None:
     with _engine().begin() as conn:
         conn.execute(text("DELETE FROM publisher_terms"))
         for r in rows:
-            conn.execute(text("""
+            conn.execute(
+                text("""
                 INSERT INTO publisher_terms (publisher, terms_class, terms_url, checked_on,
                                              summary, decision, decision_note, dataset_use)
                 VALUES (:publisher, :terms_class, :terms_url, :checked_on, :summary,
                         :decision, :decision_note, :dataset_use)
-            """), {k: r.get(k) for k in ("publisher", "terms_class", "terms_url", "checked_on",
-                                         "summary", "decision", "decision_note",
-                                         "dataset_use")})
-        known = {r[0] for r in conn.execute(text(
-            f"SELECT DISTINCT publisher FROM dataset d WHERE {SERVED}"))}
+            """),
+                {
+                    k: r.get(k)
+                    for k in (
+                        "publisher",
+                        "terms_class",
+                        "terms_url",
+                        "checked_on",
+                        "summary",
+                        "decision",
+                        "decision_note",
+                        "dataset_use",
+                    )
+                },
+            )
+        known = {
+            r[0]
+            for r in conn.execute(
+                text(f"SELECT DISTINCT publisher FROM dataset d WHERE {SERVED}")
+            )
+        }
     log.info("loaded %d publishers", len(rows))
     missing = sorted(p for p in known if p and p not in {r["publisher"] for r in rows})
     if missing:
@@ -853,10 +1000,18 @@ def cmd_classify(args) -> None:
 
     engine = _engine()
     with engine.connect() as conn:
-        datasets = conn.execute(text(
-            f"SELECT d.id::text AS id, d.publisher FROM dataset d WHERE {SERVED}"
-        )).mappings().all()
-        files = conn.execute(text(f"""
+        datasets = (
+            conn.execute(
+                text(
+                    f"SELECT d.id::text AS id, d.publisher FROM dataset d WHERE {SERVED}"
+                )
+            )
+            .mappings()
+            .all()
+        )
+        files = (
+            conn.execute(
+                text(f"""
             SELECT DISTINCT df.dataset_id::text AS dataset_id,
                    mt.filereference_id::text AS filereference_id, mt.member_path,
                    mt.use_constraints, mt.access_constraints, mt.distribution_liability
@@ -864,24 +1019,35 @@ def cmd_classify(args) -> None:
               JOIN dataset_file df ON df.filereference_id = mt.filereference_id
               JOIN dataset d ON d.id = df.dataset_id
              WHERE mt.standard IS NOT NULL AND {SERVED}
-        """)).mappings().all()
-        pubs = {r["publisher"]: dict(r) for r in conn.execute(text(
-            "SELECT publisher, terms_class, summary FROM publisher_terms")).mappings()}
+        """)
+            )
+            .mappings()
+            .all()
+        )
+        pubs = {
+            r["publisher"]: dict(r)
+            for r in conn.execute(
+                text("SELECT publisher, terms_class, summary FROM publisher_terms")
+            ).mappings()
+        }
     by_ds: dict[str, list[dict]] = defaultdict(list)
     for f in files:
         by_ds[f["dataset_id"]].append(dict(f))
 
     counts: dict[str, int] = defaultdict(int)
     with engine.begin() as conn:
-        conn.execute(text(f"""
+        conn.execute(
+            text(f"""
             DELETE FROM dataset_terms t
              USING dataset d
              WHERE d.id = t.dataset_id AND NOT {SERVED}
-        """))
+        """)
+        )
         for d in datasets:
             c = classify_dataset(by_ds.get(d["id"], []), pubs.get(d["publisher"]))
             counts[c.terms_class] += 1
-            conn.execute(text("""
+            conn.execute(
+                text("""
                 INSERT INTO dataset_terms (dataset_id, terms_class, metadata_class,
                        publisher_class, basis, evidence, filereference_id, member_path,
                        classified_at)
@@ -894,11 +1060,23 @@ def cmd_classify(args) -> None:
                        filereference_id = EXCLUDED.filereference_id,
                        member_path = EXCLUDED.member_path,
                        classified_at = EXCLUDED.classified_at
-            """), {"id": d["id"], "cls": c.terms_class, "meta": c.metadata_class,
-                   "pub": c.publisher_class, "basis": c.basis, "evidence": c.evidence,
-                   "fr": c.filereference_id, "path": c.member_path})
-    log.info("classified %d datasets: %s", len(datasets),
-             ", ".join(f"{k} {counts[k]}" for k in CLASSES))
+            """),
+                {
+                    "id": d["id"],
+                    "cls": c.terms_class,
+                    "meta": c.metadata_class,
+                    "pub": c.publisher_class,
+                    "basis": c.basis,
+                    "evidence": c.evidence,
+                    "fr": c.filereference_id,
+                    "path": c.member_path,
+                },
+            )
+    log.info(
+        "classified %d datasets: %s",
+        len(datasets),
+        ", ".join(f"{k} {counts[k]}" for k in CLASSES),
+    )
 
 
 REPORT_SQL = f"""
@@ -942,19 +1120,34 @@ def cmd_report(args) -> None:
 
     with _engine().connect() as conn:
         rows = conn.execute(text(REPORT_SQL)).mappings().all()
-        pubs = {r["publisher"]: dict(r) for r in conn.execute(text(
-            "SELECT publisher, terms_class, decision, decision_note FROM publisher_terms"
-        )).mappings()}
-        meta = conn.execute(text(f"""
+        pubs = {
+            r["publisher"]: dict(r)
+            for r in conn.execute(
+                text(
+                    "SELECT publisher, terms_class, decision, decision_note FROM publisher_terms"
+                )
+            ).mappings()
+        }
+        meta = (
+            conn.execute(
+                text(f"""
             SELECT count(DISTINCT d.id) FILTER (WHERE t.metadata_class IS NOT NULL) AS stated,
                    count(DISTINCT d.id) AS total
               FROM dataset d LEFT JOIN dataset_terms t ON t.dataset_id = d.id
              WHERE {SERVED}
-        """)).mappings().one()
-        units = {r["terms_class"]: r for r in conn.execute(text(UNITS_REPORT_SQL)).mappings()}
+        """)
+            )
+            .mappings()
+            .one()
+        )
+        units = {
+            r["terms_class"]: r for r in conn.execute(text(UNITS_REPORT_SQL)).mappings()
+        }
         public = conn.execute(text(PUBLIC_TEXTS_SQL)).mappings().one()
 
-    table: dict[str, dict] = defaultdict(lambda: {c: [0, 0] for c in CLASSES + ("unclassified",)})
+    table: dict[str, dict] = defaultdict(
+        lambda: {c: [0, 0] for c in CLASSES + ("unclassified",)}
+    )
     totals = {c: [0, 0] for c in CLASSES + ("unclassified",)}
     for r in rows:
         cls = r["terms_class"] or "unclassified"
@@ -965,10 +1158,19 @@ def cmd_report(args) -> None:
     cols = CLASSES + ("unclassified",)
     print(f"{'publisher':<58}" + "".join(f"{c:>22}" for c in cols))
     for pub in sorted(table, key=lambda p: -sum(v[0] for v in table[p].values())):
-        print(f"{(pub or '-')[:57]:<58}" + "".join(
-            f"{table[pub][c][0]:>8} ds {table[pub][c][1]:>8} pg" for c in cols))
-    print(f"{'TOTAL':<58}" + "".join(f"{totals[c][0]:>8} ds {totals[c][1]:>8} pg" for c in cols))
-    print(f"\ndatasets whose metadata states rights terms: {meta['stated']} of {meta['total']}")
+        print(
+            f"{(pub or '-')[:57]:<58}"
+            + "".join(
+                f"{table[pub][c][0]:>8} ds {table[pub][c][1]:>8} pg" for c in cols
+            )
+        )
+    print(
+        f"{'TOTAL':<58}"
+        + "".join(f"{totals[c][0]:>8} ds {totals[c][1]:>8} pg" for c in cols)
+    )
+    print(
+        f"\ndatasets whose metadata states rights terms: {meta['stated']} of {meta['total']}"
+    )
     print(f"unknown: {totals['unknown'][0]} datasets, {totals['unknown'][1]} polygons")
 
     restricted = sorted(p for p in table if table[p]["restricted"][0])
@@ -979,33 +1181,54 @@ def cmd_report(args) -> None:
         decision = pt.get("decision") or "none"
         if decision in ("none", "pending"):
             undecided.append(p)
-        print(f"  {p}: {table[p]['restricted'][0]} datasets, {table[p]['restricted'][1]} "
-              f"polygons; decision {decision}" + (f" ({pt['decision_note']})"
-                                                  if pt.get("decision_note") else ""))
+        print(
+            f"  {p}: {table[p]['restricted'][0]} datasets, {table[p]['restricted'][1]} "
+            f"polygons; decision {decision}"
+            + (f" ({pt['decision_note']})" if pt.get("decision_note") else "")
+        )
 
-    print("\nDescribed units by class (#233; texts: distinct prose descriptions; "
-          "public: may go in a public release):")
+    print(
+        "\nDescribed units by class (#233; texts: distinct prose descriptions; "
+        "public: may go in a public release):"
+    )
     for c in CLASSES + ("unclassified",):
         if c in units:
-            print(f"  {c:<14}{units[c]['units']:>8} units {units[c]['texts']:>8} texts "
-                  f"{units[c]['public_texts']:>8} public")
-    print(f"  a public release can carry {public['public_texts']} distinct texts "
-          f"({public['public_units']} units)")
+            print(
+                f"  {c:<14}{units[c]['units']:>8} units {units[c]['texts']:>8} texts "
+                f"{units[c]['public_texts']:>8} public"
+            )
+    print(
+        f"  a public release can carry {public['public_texts']} distinct texts "
+        f"({public['public_units']} units)"
+    )
 
     print("\nAcceptance (#182, #233):")
     print(f"  served datasets without a class: {totals['unclassified'][0]}")
-    print(f"  described units without a class: "
-          f"{units['unclassified']['units'] if 'unclassified' in units else 0}")
-    print(f"  restricted publishers without a decision: {len(undecided)}"
-          + (f" ({', '.join(undecided)})" if undecided else ""))
+    print(
+        f"  described units without a class: "
+        f"{units['unclassified']['units'] if 'unclassified' in units else 0}"
+    )
+    print(
+        f"  restricted publishers without a decision: {len(undecided)}"
+        + (f" ({', '.join(undecided)})" if undecided else "")
+    )
 
     if args.csv:
         with open(args.csv, "w", newline="") as fh:
             w = csv.writer(fh)
             w.writerow(["publisher", "terms_class", "basis", "datasets", "polygons"])
-            for r in sorted(rows, key=lambda r: (r["publisher"] or "", r["terms_class"] or "")):
-                w.writerow([r["publisher"], r["terms_class"], r["basis"], r["datasets"],
-                            r["polygons"]])
+            for r in sorted(
+                rows, key=lambda r: (r["publisher"] or "", r["terms_class"] or "")
+            ):
+                w.writerow(
+                    [
+                        r["publisher"],
+                        r["terms_class"],
+                        r["basis"],
+                        r["datasets"],
+                        r["polygons"],
+                    ]
+                )
 
 
 def cmd_show(args) -> None:
@@ -1015,25 +1238,39 @@ def cmd_show(args) -> None:
         if t is None:
             print("   no terms")
             continue
-        for k in ("standard", "use_constraints", "access_constraints",
-                  "distribution_liability", "data_credit"):
+        for k in (
+            "standard",
+            "use_constraints",
+            "access_constraints",
+            "distribution_liability",
+            "data_credit",
+        ):
             if getattr(t, k):
                 print(f"   {k}: {getattr(t, k)}")
-        cls, ev = classify_terms(t.use_constraints, t.access_constraints,
-                                 t.distribution_liability)
+        cls, ev = classify_terms(
+            t.use_constraints, t.access_constraints, t.distribution_liability
+        )
         print(f"   class: {cls}" + (f"  <- {ev}" if ev else ""))
 
 
 def main(argv: list[str] | None = None) -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s")
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s"
+    )
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("extract", help="read metadata files of served datasets from S3")
     p.add_argument("--publisher", help="only datasets whose publisher ILIKE this")
-    p.add_argument("--dataset-id", action="append", help="only this dataset (repeatable)")
+    p.add_argument(
+        "--dataset-id", action="append", help="only this dataset (repeatable)"
+    )
     p.add_argument("--refresh", action="store_true", help="re-read files already read")
-    p.add_argument("--max-download-mb", type=float, default=50,
-                   help="download whole archives (non-zip, nested) only up to this size")
+    p.add_argument(
+        "--max-download-mb",
+        type=float,
+        default=50,
+        help="download whole archives (non-zip, nested) only up to this size",
+    )
     p.set_defaults(func=cmd_extract)
     p = sub.add_parser("load-publishers", help="replace publisher_terms with the CSV")
     p.add_argument("csv", nargs="?", type=Path, default=PUBLISHER_CSV)

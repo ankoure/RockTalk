@@ -105,7 +105,9 @@ def _any_files(soup, base_url):
 def select_files(role_files):
     """Drop GMDM packages when a GeMS package is present."""
     if any(role == "gems" for role, _ in role_files):
-        return [(r, u) for r, u in role_files if r != "gmdm" and not _is_plain_zip(r, u)]
+        return [
+            (r, u) for r, u in role_files if r != "gmdm" and not _is_plain_zip(r, u)
+        ]
     return list(role_files)
 
 
@@ -151,7 +153,11 @@ def guess_files(url):
         for suffix in _GUESS_SUFFIXES:
             candidate = f"{_CHF}{stem}{suffix}"
             if _exists(candidate):
-                role = "gems" if suffix == "-gems.zip" else ("gmdm" if suffix == ".zip" else "map")
+                role = (
+                    "gems"
+                    if suffix == "-gems.zip"
+                    else ("gmdm" if suffix == ".zip" else "map")
+                )
                 found.append((role, candidate))
         if found:
             return found
@@ -167,7 +173,9 @@ class IsgsResolver(Resolver):
 
     def _candidates(self, role_files, resolver):
         for _, file_url in select_files(role_files):
-            yield FileCandidate(url=file_url, file_type=_extension_for(file_url), resolver=resolver)
+            yield FileCandidate(
+                url=file_url, file_type=_extension_for(file_url), resolver=resolver
+            )
 
     def resolve(self, url: str):
         r = requests.get(url, timeout=_TIMEOUT, allow_redirects=True)

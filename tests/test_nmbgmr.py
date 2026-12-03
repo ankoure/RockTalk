@@ -75,7 +75,9 @@ def test_gm_skips_gems_readme_txt():
 
 
 def test_open_file_report_bucketed_folder():
-    got = rel(extract_downloads(page("ofr_52.html"), PUB + "openfile/details.cfml?volume=52"))
+    got = rel(
+        extract_downloads(page("ofr_52.html"), PUB + "openfile/details.cfml?volume=52")
+    )
     assert got == [
         "openfile/downloads/0-99/52/ofr_52.pdf",
         "openfile/downloads/0-99/52/GISdata/OFR52.mpk",
@@ -83,7 +85,9 @@ def test_open_file_report_bucketed_folder():
 
 
 def test_bulletin():
-    got = rel(extract_downloads(page("bulletin_100.html"), PUB + "monographs/bulletins/100/"))
+    got = rel(
+        extract_downloads(page("bulletin_100.html"), PUB + "monographs/bulletins/100/")
+    )
     assert got == [
         "monographs/bulletins/downloads/100/B100.pdf",
         "monographs/bulletins/downloads/100/GISdata/SouseSprings.mpk",
@@ -129,8 +133,11 @@ class FakeResponse:
 def test_resolve_yields_candidates(monkeypatch):
     url = PUB + "maps/geologic/ofgm/details.cfml?volume=268"
     monkeypatch.setattr(
-        nmbgmr.requests, "get",
-        lambda u, timeout=None, allow_redirects=True: FakeResponse(u, page("ofgm_268.html")),
+        nmbgmr.requests,
+        "get",
+        lambda u, timeout=None, allow_redirects=True: FakeResponse(
+            u, page("ofgm_268.html")
+        ),
     )
     got = list(NmbgmrResolver().resolve(url))
     assert [c.file_type for c in got] == ["pdf", "pdf", "mpk"]
@@ -140,8 +147,11 @@ def test_resolve_yields_candidates(monkeypatch):
 def test_resolve_raises_when_no_downloads(monkeypatch):
     url = PUB + "openfile/details.cfml?volume=480"
     monkeypatch.setattr(
-        nmbgmr.requests, "get",
-        lambda u, timeout=None, allow_redirects=True: FakeResponse(u, page("ofr_480_missing.html")),
+        nmbgmr.requests,
+        "get",
+        lambda u, timeout=None, allow_redirects=True: FakeResponse(
+            u, page("ofr_480_missing.html")
+        ),
     )
     with pytest.raises(NmbgmrNoDownloads, match="no downloads listed"):
         list(NmbgmrResolver().resolve(url))

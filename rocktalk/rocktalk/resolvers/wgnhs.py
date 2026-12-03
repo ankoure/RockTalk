@@ -59,7 +59,12 @@ from rocktalk.triage import Outcome, Unresolvable
 
 
 _DATA_HOSTS = {"data.wgnhs.wisc.edu"}
-_CATALOG_HOSTS = {"wgnhs.wisc.edu", "www.wgnhs.wisc.edu", "wgnhs.uwex.edu", "www.wgnhs.uwex.edu"}
+_CATALOG_HOSTS = {
+    "wgnhs.wisc.edu",
+    "www.wgnhs.wisc.edu",
+    "wgnhs.uwex.edu",
+    "www.wgnhs.uwex.edu",
+}
 _DOI_HOSTS = {"doi.org", "dx.doi.org", "www.doi.org"}
 # WGNHS's DataCite prefix.
 _DOI_PREFIX = "/10.54915/"
@@ -81,7 +86,11 @@ class WgnhsPublicationUnavailable(Exception):
 
 
 def crawl_permitted() -> bool:
-    return os.getenv("WGNHS_CRAWL_PERMITTED", "").strip().lower() in ("1", "true", "yes")
+    return os.getenv("WGNHS_CRAWL_PERMITTED", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    )
 
 
 def robots_refusal(url: str) -> Unresolvable:
@@ -91,8 +100,14 @@ def robots_refusal(url: str) -> Unresolvable:
     host for direct pubshare links, the catalog host otherwise (WGNHS
     DOIs redirect into /catalog/).
     """
-    host = "data.wgnhs.wisc.edu" if urlparse(url).netloc.lower() in _DATA_HOSTS else "wgnhs.wisc.edu"
-    return Unresolvable(Outcome("blocked", ROBOTS_REASON, None, f"https://{host}/robots.txt"))
+    host = (
+        "data.wgnhs.wisc.edu"
+        if urlparse(url).netloc.lower() in _DATA_HOSTS
+        else "wgnhs.wisc.edu"
+    )
+    return Unresolvable(
+        Outcome("blocked", ROBOTS_REASON, None, f"https://{host}/robots.txt")
+    )
 
 
 def package_id(url: str):
@@ -202,11 +217,15 @@ class WgnhsResolver(Resolver):
         target = self._follow_doi(url) if is_wgnhs_doi(url) else url
         pkg = package_id(target)
         if pkg is None:
-            raise WgnhsPublicationUnavailable(f"{url} resolved to {target}, not a catalog publication")
+            raise WgnhsPublicationUnavailable(
+                f"{url} resolved to {target}, not a catalog publication"
+            )
 
         package, status = self._package(pkg)
         if package is None:
-            raise WgnhsPublicationUnavailable(f"package {pkg} not found (package_show HTTP {status})")
+            raise WgnhsPublicationUnavailable(
+                f"package {pkg} not found (package_show HTTP {status})"
+            )
 
         chosen = select_resources(package.get("resources"))
         if not chosen:

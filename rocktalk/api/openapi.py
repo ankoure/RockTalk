@@ -31,16 +31,25 @@ def render() -> str:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--check", action="store_true",
-                    help="exit 1 if the committed spec differs from the app's")
+    ap.add_argument(
+        "--check",
+        action="store_true",
+        help="exit 1 if the committed spec differs from the app's",
+    )
     args = ap.parse_args(argv)
 
     spec = render()
-    rel = SPEC_PATH.relative_to(Path.cwd()) if SPEC_PATH.is_relative_to(Path.cwd()) else SPEC_PATH
+    rel = (
+        SPEC_PATH.relative_to(Path.cwd())
+        if SPEC_PATH.is_relative_to(Path.cwd())
+        else SPEC_PATH
+    )
     if args.check:
         if not SPEC_PATH.exists() or SPEC_PATH.read_text() != spec:
-            print(f"{rel} is out of date: run `uv run python -m rocktalk.api.openapi`",
-                  file=sys.stderr)
+            print(
+                f"{rel} is out of date: run `uv run python -m rocktalk.api.openapi`",
+                file=sys.stderr,
+            )
             return 1
         print(f"{rel} is up to date")
         return 0

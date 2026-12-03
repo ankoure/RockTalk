@@ -10,15 +10,27 @@ from ingest.download_worker import _pick_basename
     [
         ("https://ngmdb.usgs.gov/docs/gems/data.zip", None, "data.zip"),
         # URL basename has an extension: keep it even if the header disagrees.
-        ("https://ngmdb.usgs.gov/docs/gems/data.zip", 'attachment; filename="other.zip"', "data.zip"),
+        (
+            "https://ngmdb.usgs.gov/docs/gems/data.zip",
+            'attachment; filename="other.zip"',
+            "data.zip",
+        ),
         # irma.nps.gov really does misspell "attachment".
         (
             "https://irma.nps.gov/DataStore/DownloadFile/673468",
             'atttachment; filename="flfo_geology_gdb.zip"',
             "flfo_geology_gdb.zip",
         ),
-        ("https://x/DownloadFile/1", "attachment; filename*=UTF-8''a%20b.pdf", "a b.pdf"),
-        ("https://x/DownloadFile/1", 'attachment; filename="../../etc/passwd"', "passwd"),
+        (
+            "https://x/DownloadFile/1",
+            "attachment; filename*=UTF-8''a%20b.pdf",
+            "a b.pdf",
+        ),
+        (
+            "https://x/DownloadFile/1",
+            'attachment; filename="../../etc/passwd"',
+            "passwd",
+        ),
         ("https://x/DownloadFile/1", None, "1"),
         ("https://x/", None, "download.bin"),
         # Box serves every shared file from index.php; use the real name.
@@ -68,7 +80,9 @@ def test_stream_rejects_declared_size_over_cap(monkeypatch, tmp_path):
     monkeypatch.setattr(download_worker.tempfile, "tempdir", str(tmp_path))
     _patch_get(monkeypatch, {"Content-Length": str(10_700_000_000)}, [b"x"])
     with pytest.raises(download_worker.TooLarge) as e:
-        download_worker._stream_to_temp("https://x/USGS_DR-1210_full-db_V2.zip", max_bytes=100)
+        download_worker._stream_to_temp(
+            "https://x/USGS_DR-1210_full-db_V2.zip", max_bytes=100
+        )
     assert e.value.exact and e.value.size == 10_700_000_000
     assert list(tmp_path.iterdir()) == []  # temp file removed
 
@@ -90,8 +104,12 @@ def test_stream_under_cap_ok(monkeypatch):
     from ingest import download_worker
 
     # Gzip transfer: Content-Length is the encoded size, so it's ignored.
-    _patch_get(monkeypatch, {"Content-Length": "999", "Content-Encoding": "gzip"}, [b"abc"])
-    path, checksum, size, _ = download_worker._stream_to_temp("https://x/a.zip", max_bytes=100)
+    _patch_get(
+        monkeypatch, {"Content-Length": "999", "Content-Encoding": "gzip"}, [b"abc"]
+    )
+    path, checksum, size, _ = download_worker._stream_to_temp(
+        "https://x/a.zip", max_bytes=100
+    )
     os.unlink(path)
     assert size == 3
 

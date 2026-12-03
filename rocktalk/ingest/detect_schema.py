@@ -55,6 +55,7 @@ log = logging.getLogger(__name__)
 # Name helpers
 # ---------------------------------------------------------------------------
 
+
 def normalize_name(name: str) -> str:
     """Lowercase, drop spaces and hyphens: 'Description of Map Units' -> 'descriptionofmapunits'."""
     return re.sub(r"[\s\-]+", "", name).lower()
@@ -68,9 +69,9 @@ def named(sig: str) -> re.Pattern:
 # Topology-error layers (T_1_DirtyAreas, ...), annotation feature classes,
 # correlation-of-map-units and cross-section feature classes.
 _AUX_LAYER = re.compile(
-    r"^t_\d+_"                       # ArcGIS topology errors
-    r"|anno\d*$"                     # annotation
-    r"|(?:^|_)cmu"                   # correlation of map units (CMUMapUnitPolys, COMU_...)
+    r"^t_\d+_"  # ArcGIS topology errors
+    r"|anno\d*$"  # annotation
+    r"|(?:^|_)cmu"  # correlation of map units (CMUMapUnitPolys, COMU_...)
     r"|(?:^|_)cs[a-z]?(?:_|mapunitpolys|contactsandfaults|cartographiclines|orientationpoints)"
 )
 
@@ -103,7 +104,7 @@ _REFERENCE = re.compile(
     rf"{_B}(?:"
     r"plss?|sectpy\w*|twpshp\w*|town_?range|sections?|sec_?grid\w*|mgrs\w*"
     r"|cwi|qdi|wwpt"
-    r"|xs(?=[_\d])|xsec\w*|xsln|x_sec|lixpy\w*|cross_?sections?"   # not 'Xs' (a unit symbol)
+    r"|xs(?=[_\d])|xsec\w*|xsln|x_sec|lixpy\w*|cross_?sections?"  # not 'Xs' (a unit symbol)
     r"|links?|anno\w*|labels?|index\w*|footprints?"
     r"|corr|correlation|legends?|explan\w*"
     rf"){_E}"
@@ -149,7 +150,7 @@ _SURFICIAL_HINT = re.compile(
 _GEOLOGY_HINT = re.compile(
     r"mapunit|geolog|geol|geo_?unit|glg|formation|bedrock|litho|unit"
     r"|aquifer|aqsys|hydrostrat|contact"
-    r"|geo(?:_|$|p$|poly)"           # ftmogeo, omgeop, geo_poly; not George, geophys
+    r"|geo(?:_|$|p$|poly)"  # ftmogeo, omgeop, geo_poly; not George, geophys
     r"|(?:^|_)bg[a-z]{0,4}(?:pg|nt|py|_?poly)|(?:^|_)bg(?:_|$)"
 )
 _POLYGON_HINT = re.compile(r"poly|pal$")
@@ -191,8 +192,15 @@ def is_reference_name(name: str) -> bool:
 
 # Canonical map_unit columns a family's unit table can feed.
 CANONICAL_COLUMNS = (
-    "unit_code", "name", "full_name", "age_text", "description",
-    "hierarchy_key", "geomaterial", "geomaterial_confidence", "paragraph_style",
+    "unit_code",
+    "name",
+    "full_name",
+    "age_text",
+    "description",
+    "hierarchy_key",
+    "geomaterial",
+    "geomaterial_confidence",
+    "paragraph_style",
 )
 
 _GEMS_DMU_COLUMNS = {
@@ -271,7 +279,10 @@ class Family:
     def unit_column_in(self, fields) -> str | None:
         """The actual name of the unit column among ``fields``, or None."""
         by_lower = {str(f).lower(): str(f) for f in fields}
-        return next((by_lower[c.lower()] for c in self.unit_columns if c.lower() in by_lower), None)
+        return next(
+            (by_lower[c.lower()] for c in self.unit_columns if c.lower() in by_lower),
+            None,
+        )
 
 
 _MUP = named("mapunitpolys")
@@ -283,7 +294,9 @@ _AK_MUP = named("map_unit_polys")
 _AK_DMU = named("description_of_map_units")
 # UGS map-unit polygons; a date or datum suffix ('_20160607', '_NAD27'), but
 # not '_labels' / '_leaders' / '_overlays1' (annotation and overprints).
-_UGS_UNITS = named(r"geologicunits?(?:_(?:nad\d\d|\d{8}))?|geounits|glacialunits|geology_?polys?")
+_UGS_UNITS = named(
+    r"geologicunits?(?:_(?:nad\d\d|\d{8}))?|geounits|glacialunits|geology_?polys?"
+)
 
 # normalize_name drops spaces, so 'Ashland Surface Geology' arrives as
 # 'ashlandsurfacegeology': the prefix need not end in '_'.
@@ -301,8 +314,18 @@ _VT_POLY = re.compile(
 # matches Michigan GS's Duck Lake quad package, whose SurficialUnits is a
 # soils overlay: MAP_UNIT holds the legend codes, UNIT is blank on 450 of
 # 508 polygons. No Vermont release has a MAP_UNIT column.
-_VT_UNIT_COLUMNS = ("Lithcode", "Lith", "SurfUnit", "UnitCode", "Unit_Code", "MapUnit",
-                    "Map_Unit", "UNIT", "Label", "VALUE_")
+_VT_UNIT_COLUMNS = (
+    "Lithcode",
+    "Lith",
+    "SurfUnit",
+    "UnitCode",
+    "Unit_Code",
+    "MapUnit",
+    "Map_Unit",
+    "UNIT",
+    "Label",
+    "VALUE_",
+)
 
 # Order matters: the first family whose signature matches wins.
 FAMILIES: tuple[Family, ...] = (
@@ -460,9 +483,9 @@ FAMILIES: tuple[Family, ...] = (
             "unit_code": "MapUnit",
             "name": ("MapUnitName", "MapUnitNam"),
             "age_text": ("MapUnitAgeMin", "MapUnitAgeMax", "MapUnitA_1", "MapUnitA_2"),
-            "description": ("MapUnitDesc", "MapUnitDes"),   # Des: capped at 254
+            "description": ("MapUnitDesc", "MapUnitDes"),  # Des: capped at 254
         },
-        code_glyphs=GEOAGE_FONT_MAP,                # '*Ma', 'p_gg', 'J^ed'
+        code_glyphs=GEOAGE_FONT_MAP,  # '*Ma', 'p_gg', 'J^ed'
     ),
     # Montana BMG pre-GeMS maps (#26): ArcInfo workspaces whose CONTACTS
     # coverage holds the geologic units, coded in MBMG_CODE, the code system
@@ -478,7 +501,7 @@ FAMILIES: tuple[Family, ...] = (
         polygon_columns=("MBMG_CODE",),
         unit_column="MBMG_CODE",
         attribute_columns={"unit_code": "MBMG_CODE"},
-        code_glyphs=MBMG_ARCINFO_GLYPHS,            # '&Ma', 'J@s', '^s'
+        code_glyphs=MBMG_ARCINFO_GLYPHS,  # '&Ma', 'J@s', '^s'
     ),
     # Louisiana GS 24k quads: <Quad>_Surface_Geology[_z16].shp (some with
     # spaces), a GeMS-like shapefile export carrying the unit text (#22).
@@ -493,7 +516,7 @@ FAMILIES: tuple[Family, ...] = (
             "name": "Name",
             "full_name": "FullName",
             "age_text": "Age",
-            "description": "Descr",        # capped at 254 in the shapefile
+            "description": "Descr",  # capped at 254 in the shapefile
         },
     ),
     # South Dakota GS: <Quad>_Geology, or <Quad>_Geology_1 (an ArcGIS copy
@@ -521,7 +544,7 @@ FAMILIES: tuple[Family, ...] = (
             # Shapefile-truncated Formation_name / Member_name / Informal_name.
             "name": ("FORMATION_", "MEMBER_NAM", "INFORMAL_N"),
             "age_text": "STRATIGRAP",
-            "description": "UNIT_DESCR",   # capped at 250 in the shapefile
+            "description": "UNIT_DESCR",  # capped at 250 in the shapefile
         },
     ),
     # USGS legacy ARC/INFO: <name>_polygons with only PTYPE.
@@ -644,16 +667,19 @@ def crosswalk_rows() -> list[dict]:
             ("polygon", fam.attribute_columns, fam.polygon, "attribute"),
         ):
             for canon, source in cols.items():
-                for col in (source if isinstance(source, tuple) else (source,)):
-                    rows.append({
-                        "schema_family": fam.name,
-                        "source_kind": kind,
-                        "source_table": sig.pattern if sig is not None else None,
-                        "source_column": col,
-                        "canonical_column": canon,
-                        "description_source": src,
-                    })
+                for col in source if isinstance(source, tuple) else (source,):
+                    rows.append(
+                        {
+                            "schema_family": fam.name,
+                            "source_kind": kind,
+                            "source_table": sig.pattern if sig is not None else None,
+                            "source_column": col,
+                            "canonical_column": canon,
+                            "description_source": src,
+                        }
+                    )
     return rows
+
 
 _CONTACTS = named("contactsandfaults")
 
@@ -671,10 +697,10 @@ LOOSE_VECTOR_EXTS = {".shp", ".geojson", ".json", ".kml", ".tab"}
 
 @dataclass
 class Layer:
-    path: Path              # what to hand pyogrio (gdb dir, .shp, .csv, ...)
-    layer: str | None       # pyogrio layer name; None for single-layer files
-    name: str               # name used for matching (layer name or file stem)
-    geom_type: str | None   # None for non-spatial tables
+    path: Path  # what to hand pyogrio (gdb dir, .shp, .csv, ...)
+    layer: str | None  # pyogrio layer name; None for single-layer files
+    name: str  # name used for matching (layer name or file stem)
+    geom_type: str | None  # None for non-spatial tables
     fields: tuple[str, ...] = ()
     feature_count: int = -1
     crs: str | None = None  # as read_info gives it; None: none stated (or not read)
@@ -700,10 +726,10 @@ class Layer:
 
 @dataclass
 class Group:
-    kind: str               # key of CONTAINER_RANK
-    path: Path              # gdb dir / gpkg file / loose root
+    kind: str  # key of CONTAINER_RANK
+    path: Path  # gdb dir / gpkg file / loose root
     layers: list[Layer]
-    origin: object = None   # caller's tag, e.g. the FileReference row it came from
+    origin: object = None  # caller's tag, e.g. the FileReference row it came from
     # Layers the container holds but GDAL can't read (SDC-compressed gdb tables).
     unreadable: tuple[str, ...] = ()
 
@@ -736,8 +762,9 @@ class Selection:
 
     def polygon_label(self) -> str:
         if self.plates:
-            return " + ".join(f"{p.group.path.name}:{p.polygon.label()}"
-                              for p in self.all_plates)
+            return " + ".join(
+                f"{p.group.path.name}:{p.polygon.label()}" for p in self.all_plates
+            )
         if self.unit_layers:
             return f"{UNIT_LAYERS_NAME} ({', '.join(l.label() for _, l in self.unit_layers)})"
         return self.polygon.label()
@@ -765,12 +792,19 @@ def _gdb_only(p: Path, root: Path, workdir: Path | None) -> Path:
     if not any(p.glob("*.shp")):
         return p
     import tempfile
-    base = Path(workdir) if workdir is not None else Path(tempfile.mkdtemp(prefix="gdb_only_"))
-    out = base / "_gdb_only" / root.name / Path(*_rel_parts(p, root))   # one per archive
+
+    base = (
+        Path(workdir)
+        if workdir is not None
+        else Path(tempfile.mkdtemp(prefix="gdb_only_"))
+    )
+    out = base / "_gdb_only" / root.name / Path(*_rel_parts(p, root))  # one per archive
     if not out.exists():
         out.mkdir(parents=True)
         for f in p.iterdir():
-            if f.is_file() and (f.name in ("gdb", "timestamps") or f.name.lower().startswith("a0")):
+            if f.is_file() and (
+                f.name in ("gdb", "timestamps") or f.name.lower().startswith("a0")
+            ):
                 (out / f.name).symlink_to(f.resolve())
     log.info("%s holds shapefiles too; reading its geodatabase from %s", p.name, out)
     return out
@@ -805,11 +839,16 @@ def _in_template_dir(p: Path, root: Path) -> bool:
 
 
 def _geom(geom_type) -> str | None:
-    return None if geom_type is None or str(geom_type).lower() == "none" else str(geom_type)
+    return (
+        None
+        if geom_type is None or str(geom_type).lower() == "none"
+        else str(geom_type)
+    )
 
 
-def _layer_info(path: Path, layer: str | None, name: str, geom_type,
-                force_count: bool = False) -> Layer:
+def _layer_info(
+    path: Path, layer: str | None, name: str, geom_type, force_count: bool = False
+) -> Layer:
     geom = _geom(geom_type)
     fields: tuple[str, ...] = ()
     count = -1
@@ -822,8 +861,16 @@ def _layer_info(path: Path, layer: str | None, name: str, geom_type,
         bounds = _bounds(info)
     except Exception as e:  # unreadable layer: keep it, it just can't win on counts
         log.debug("read_info failed for %s:%s: %s", path, layer, e)
-    return Layer(path=path, layer=layer, name=name, geom_type=geom, fields=fields,
-                 feature_count=count, crs=crs, bounds=bounds)
+    return Layer(
+        path=path,
+        layer=layer,
+        name=name,
+        geom_type=geom,
+        fields=fields,
+        feature_count=count,
+        crs=crs,
+        bounds=bounds,
+    )
 
 
 def _bounds(info: dict) -> tuple[float, float, float, float] | None:
@@ -843,18 +890,29 @@ def _multi_layer_group(kind: str, path: Path) -> Group:
         warnings.simplefilter("always")
         layers = [
             # AVCE00 / AVCBin report no feature counts. Counting CNT is a plain scan.
-            _layer_info(path, str(name), str(name), gt,
-                        force_count=arcinfo and str(name) == "CNT")
+            _layer_info(
+                path,
+                str(name),
+                str(name),
+                gt,
+                force_count=arcinfo and str(name) == "CNT",
+            )
             for name, gt in pyogrio.list_layers(path)
         ]
     sdc = [_SDC_WARNING.match(str(w.message)) for w in caught]
     unreadable = tuple(dict.fromkeys(m["layer"] for m in sdc if m))
     for w, m in zip(caught, sdc):
         if not m:  # pass the rest on as if never caught
-            warnings.warn_explicit(w.message, w.category, w.filename, w.lineno, source=w.source)
+            warnings.warn_explicit(
+                w.message, w.category, w.filename, w.lineno, source=w.source
+            )
     if unreadable:
-        log.warning("%s: GDAL cannot read %s (Esri Smart Data Compression, SDC); "
-                    "only its other layers are read", path.name, ", ".join(unreadable))
+        log.warning(
+            "%s: GDAL cannot read %s (Esri Smart Data Compression, SDC); "
+            "only its other layers are read",
+            path.name,
+            ", ".join(unreadable),
+        )
     if arcinfo:
         _count_arcinfo_polygons(layers)
     return Group(kind=kind, path=path, layers=layers, unreadable=unreadable)
@@ -881,7 +939,12 @@ def _count_arcinfo_polygons(layers: list[Layer]) -> None:
     """
     by_name = {l.layer: l for l in layers}
     pal, cnt = by_name.get("PAL"), by_name.get("CNT")
-    if pal is not None and pal.feature_count < 0 and cnt is not None and cnt.feature_count > 0:
+    if (
+        pal is not None
+        and pal.feature_count < 0
+        and cnt is not None
+        and cnt.feature_count > 0
+    ):
         pal.feature_count = cnt.feature_count - 1
 
 
@@ -899,8 +962,10 @@ def _settle_mixed_geometry(path: Path, geom_type):
         layer = pyogrio.list_layers(path)[0][0]
         name = str(layer).replace('"', '""')
         kinds = pyogrio.read_dataframe(
-            path, read_geometry=False,
-            sql=f'SELECT DISTINCT OGR_GEOMETRY FROM "{name}"', sql_dialect="OGRSQL",
+            path,
+            read_geometry=False,
+            sql=f'SELECT DISTINCT OGR_GEOMETRY FROM "{name}"',
+            sql_dialect="OGRSQL",
         )["OGR_GEOMETRY"].dropna()
     except Exception as e:
         log.debug("geometry types of %s unreadable: %s", path, e)
@@ -925,16 +990,33 @@ def _loose_group(root: Path, skip_dirs: list[Path]) -> Group | None:
                 log.debug("unreadable %s: %s", p, e)
                 continue
             geom_type = _settle_mixed_geometry(p, info.get("geometry_type"))
-            layers.append(Layer(path=p, layer=None, name=p.stem,
-                                geom_type=_geom(geom_type),
-                                fields=tuple(str(f) for f in info["fields"]),
-                                feature_count=int(info["features"]),
-                                crs=info.get("crs"), bounds=_bounds(info)))
+            layers.append(
+                Layer(
+                    path=p,
+                    layer=None,
+                    name=p.stem,
+                    geom_type=_geom(geom_type),
+                    fields=tuple(str(f) for f in info["fields"]),
+                    feature_count=int(info["features"]),
+                    crs=info.get("crs"),
+                    bounds=_bounds(info),
+                )
+            )
         elif ext == ".csv":
-            layers.append(Layer(path=p, layer=None, name=p.stem, geom_type=None,
-                                fields=_csv_header(p)))
-        elif ext == ".dbf" and not p.with_suffix(".shp").exists() \
-                and not p.with_suffix(".SHP").exists():
+            layers.append(
+                Layer(
+                    path=p,
+                    layer=None,
+                    name=p.stem,
+                    geom_type=None,
+                    fields=_csv_header(p),
+                )
+            )
+        elif (
+            ext == ".dbf"
+            and not p.with_suffix(".shp").exists()
+            and not p.with_suffix(".SHP").exists()
+        ):
             layers.append(_layer_info(p, None, p.stem, None))
     return Group(kind="loose", path=root, layers=layers) if layers else None
 
@@ -999,10 +1081,13 @@ def iter_csv_rows(p: Path, max_bytes: int | None = None):
     last row may be cut short.
     """
     with open(p, "rb") as fh:
-        text = _decode(fh.read() if max_bytes is None else fh.read(max_bytes),
-                       final=max_bytes is None)
-    yield from csv.reader(io.StringIO(text, newline=""),
-                          delimiter=csv_delimiter(text[:CSV_SNIFF_BYTES]))
+        text = _decode(
+            fh.read() if max_bytes is None else fh.read(max_bytes),
+            final=max_bytes is None,
+        )
+    yield from csv.reader(
+        io.StringIO(text, newline=""), delimiter=csv_delimiter(text[:CSV_SNIFF_BYTES])
+    )
 
 
 def inventory(root: Path, workdir: Path | None = None) -> list[Group]:
@@ -1035,7 +1120,11 @@ def inventory(root: Path, workdir: Path | None = None) -> list[Group]:
             return [g]
         if ext in LOOSE_VECTOR_EXTS:
             g = _loose_group(root.parent, [])
-            return [Group("loose", root.parent, [l for l in g.layers if l.path == root])] if g else []
+            return (
+                [Group("loose", root.parent, [l for l in g.layers if l.path == root])]
+                if g
+                else []
+            )
         return []
 
     if is_file_gdb(root):
@@ -1051,8 +1140,11 @@ def inventory(root: Path, workdir: Path | None = None) -> list[Group]:
         if any(d in p.parents for d in container_dirs):
             continue
         ext = p.suffix.lower()
-        if _in_template_dir(p, root) and (is_file_gdb(p) or is_coverage(p) or (
-                p.is_file() and ext in (".gpkg", ".e00", ".mdb", ".accdb"))):
+        if _in_template_dir(p, root) and (
+            is_file_gdb(p)
+            or is_coverage(p)
+            or (p.is_file() and ext in (".gpkg", ".e00", ".mdb", ".accdb"))
+        ):
             if p.is_dir():
                 container_dirs.append(p)
             log.info("skipping %s: in a template/example folder", p.relative_to(root))
@@ -1064,7 +1156,11 @@ def inventory(root: Path, workdir: Path | None = None) -> list[Group]:
                 continue
             kind = "gdb" if ext == ".gdb" else "coverage"
             try:
-                groups.append(_multi_layer_group(kind, _gdb_only(p, root, workdir) if kind == "gdb" else p))
+                groups.append(
+                    _multi_layer_group(
+                        kind, _gdb_only(p, root, workdir) if kind == "gdb" else p
+                    )
+                )
             except Exception as e:
                 log.warning("cannot open %s: %s", p, e)
         elif p.is_file() and ext in (".gpkg", ".e00") and not _in_basemap(p, root):
@@ -1105,13 +1201,22 @@ def _open_pgeo(mdb: Path, workdir: Path) -> Group | None:
     # Elizabeth.mdb (data/cw00, cw10, cw20); one shared output name let the
     # hillshade copy overwrite the geology copy after it was inventoried (#20).
     import tempfile
+
     Path(workdir).mkdir(parents=True, exist_ok=True)
-    out = Path(tempfile.mkdtemp(prefix="pgeo_", dir=workdir)) / (mdb.stem + "_pgeo.gpkg")
+    out = Path(tempfile.mkdtemp(prefix="pgeo_", dir=workdir)) / (
+        mdb.stem + "_pgeo.gpkg"
+    )
     # Argument list, no shell: archive member names are untrusted.
-    res = subprocess.run([ogr2ogr, "-f", "GPKG", str(out), str(mdb)],
-                         capture_output=True, text=True, timeout=600)
+    res = subprocess.run(
+        [ogr2ogr, "-f", "GPKG", str(out), str(mdb)],
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
     if res.returncode != 0 or not out.exists():
-        log.warning("ogr2ogr PGeo conversion failed for %s: %s", mdb.name, res.stderr[-500:])
+        log.warning(
+            "ogr2ogr PGeo conversion failed for %s: %s", mdb.name, res.stderr[-500:]
+        )
         return None
     g = _multi_layer_group("pgeo", out)
     return g
@@ -1120,6 +1225,7 @@ def _open_pgeo(mdb: Path, workdir: Path) -> Group | None:
 # ---------------------------------------------------------------------------
 # Detection and selection
 # ---------------------------------------------------------------------------
+
 
 def _matching(layers: list[Layer], pat: re.Pattern) -> list[Layer]:
     return [l for l in layers if pat.match(normalize_name(l.name))]
@@ -1140,8 +1246,13 @@ def _rank_match(l: Layer, pat: re.Pattern) -> tuple:
     n = normalize_name(l.name)
     m = pat.match(n)
     exact = bool(m) and m.group("prefix") is None
-    return (-_nesting(l), exact, n.startswith("gm_"), not is_auxiliary_layer(l.name),
-            l.feature_count)
+    return (
+        -_nesting(l),
+        exact,
+        n.startswith("gm_"),
+        not is_auxiliary_layer(l.name),
+        l.feature_count,
+    )
 
 
 def _best(layers: list[Layer], pat: re.Pattern) -> Layer | None:
@@ -1153,8 +1264,11 @@ def _family_polygons(group: Group) -> list[Layer]:
     """Polygon layers a family's polygon pattern may pick. Never a reference
     layer: SDGS cross sections ('Spearfish_Cross_Section_AA_Geology') match
     the '<Quad>_Geology' signature too."""
-    return [l for l in group.layers
-            if l.is_polygon and not is_reference_name(_hint_name(group, l))]
+    return [
+        l
+        for l in group.layers
+        if l.is_polygon and not is_reference_name(_hint_name(group, l))
+    ]
 
 
 def detect_family(group: Group) -> Family | None:
@@ -1163,7 +1277,9 @@ def detect_family(group: Group) -> Family | None:
     polys = _family_polygons(group)
     for fam in FAMILIES:
         if fam.container is not None and (
-                group.kind == "loose" or not fam.container.match(normalize_name(group.path.stem))):
+            group.kind == "loose"
+            or not fam.container.match(normalize_name(group.path.stem))
+        ):
             continue
         if not all(_matching(group.layers, pat) for pat in fam.requires):
             continue
@@ -1172,8 +1288,10 @@ def detect_family(group: Group) -> Family | None:
             continue
         if not _has_polygon_columns(fam, poly):
             continue
-        if fam.unit_table is not None and _best(
-                [l for l in group.layers if l.is_table], fam.unit_table) is None:
+        if (
+            fam.unit_table is not None
+            and _best([l for l in group.layers if l.is_table], fam.unit_table) is None
+        ):
             continue
         return fam
     return None
@@ -1201,8 +1319,13 @@ def _fallback_polygon(group: Group) -> tuple[int, Layer] | None:
     cands = []
     for l in group.layers:
         name = _hint_name(group, l)
-        if not l.is_polygon or l.feature_count == 0 or is_auxiliary_layer(l.name) \
-                or is_basemap_name(l.name) or is_reference_name(name):
+        if (
+            not l.is_polygon
+            or l.feature_count == 0
+            or is_auxiliary_layer(l.name)
+            or is_basemap_name(l.name)
+            or is_reference_name(name)
+        ):
             continue
         cands.append((name_hint(name), l))
     return max(cands, key=lambda c: (c[0], c[1].feature_count), default=None)
@@ -1237,15 +1360,18 @@ _LOWER_CODE = re.compile(r"^[a-z]{1,4}\d?$")
 # Words that fit the symbol shape but name map features, frames or file
 # kinds, not units. Point and line layers never count, so only polygon
 # features matter here. 'Water' is a unit: GeMS maps water as one.
-_NOT_UNIT_WORDS = frozenset("""
+_NOT_UNIT_WORDS = frozenset(
+    """
     area areas border bound clip dam dams dump dumps extent frame grid lake
     lakes levee map maps mask mine mines pit pits poly polys polygon pond
     ponds quad quads quarry road roads sheet sink sinks slide spoil
     pal pat lab arc cnt tic bnd aat txt
-""".split())
+""".split()
+)
 _ID_FIELD = re.compile(
     r"^(?:fid|id|objectid\w*|cnt_id|shape_\w+|area|perimeter|len|length|acres|hectares|count)$",
-    re.IGNORECASE)
+    re.IGNORECASE,
+)
 
 
 def unit_layer_code(name: str) -> str | None:
@@ -1253,14 +1379,18 @@ def unit_layer_code(name: str) -> str | None:
     'Qal' -> 'Qal', 'Pgr_polygon' -> 'Pgr', 'Water' -> 'Water', 'af' -> 'af';
     'Petroleum_Well', 'Map_Extent', 'Tailings', 'Quarry' -> None."""
     code = _UNIT_LAYER_SUFFIX.sub("", name)
-    if not (_CAPITAL_CODE.match(code) or _LOWER_CODE.match(code)) \
-            or code.lower() in _NOT_UNIT_WORDS:
+    if (
+        not (_CAPITAL_CODE.match(code) or _LOWER_CODE.match(code))
+        or code.lower() in _NOT_UNIT_WORDS
+    ):
         return None
     return code
 
 
 def _attribute_poor(layer: Layer) -> bool:
-    return sum(1 for f in layer.fields if not _ID_FIELD.match(f)) <= MAX_UNIT_LAYER_FIELDS
+    return (
+        sum(1 for f in layer.fields if not _ID_FIELD.match(f)) <= MAX_UNIT_LAYER_FIELDS
+    )
 
 
 def unit_layers(group: Group) -> list[tuple[str, Layer]]:
@@ -1284,9 +1414,15 @@ def unit_layers(group: Group) -> list[tuple[str, Layer]]:
     """
     if group.kind in ARCINFO_KINDS or _is_reference_container(group):
         return []
-    polys = [l for l in group.layers
-             if l.is_polygon and l.feature_count != 0 and not is_auxiliary_layer(l.name)
-             and not is_basemap_name(l.name) and not is_reference_name(l.name)]
+    polys = [
+        l
+        for l in group.layers
+        if l.is_polygon
+        and l.feature_count != 0
+        and not is_auxiliary_layer(l.name)
+        and not is_basemap_name(l.name)
+        and not is_reference_name(l.name)
+    ]
     if any(name_hint(l.name) >= 2 for l in polys):
         return []
     coded = [(code, l) for l in polys if (code := unit_layer_code(l.name))]
@@ -1300,10 +1436,17 @@ def unit_layers(group: Group) -> list[tuple[str, Layer]]:
 
 def _unit_layers_polygon(group: Group, members: list[tuple[str, Layer]]) -> Layer:
     """A stand-in Layer for the union of a group's per-unit layers."""
-    fields = dict.fromkeys([UNIT_LAYER_COLUMN] + [f for _, l in members for f in l.fields])
-    return Layer(path=group.path, layer=None, name=UNIT_LAYERS_NAME, geom_type="Polygon",
-                 fields=tuple(fields),
-                 feature_count=sum(max(l.feature_count, 0) for _, l in members))
+    fields = dict.fromkeys(
+        [UNIT_LAYER_COLUMN] + [f for _, l in members for f in l.fields]
+    )
+    return Layer(
+        path=group.path,
+        layer=None,
+        name=UNIT_LAYERS_NAME,
+        geom_type="Polygon",
+        fields=tuple(fields),
+        feature_count=sum(max(l.feature_count, 0) for _, l in members),
+    )
 
 
 # ArcInfo's own formats: an export (.e00) file or a binary coverage.
@@ -1324,7 +1467,11 @@ def _pat_items(pal: Layer) -> set[str]:
     """
     fields = [f.lower() for f in pal.fields]
     covers = {f[:-1] for f in fields if f.endswith("#")}
-    skip = {"arcids", "area", "perimeter"} | {c + "#" for c in covers} | {c + "-id" for c in covers}
+    skip = (
+        {"arcids", "area", "perimeter"}
+        | {c + "#" for c in covers}
+        | {c + "-id" for c in covers}
+    )
     return {_dbf_name(f) for f in fields if f not in skip}
 
 
@@ -1341,8 +1488,11 @@ def _export_of(pal: Layer, group: Group) -> Layer | None:
     if not items:
         return None
     hits = [
-        l for l in group.layers
-        if l.is_polygon and not is_auxiliary_layer(l.name) and not is_basemap_name(l.name)
+        l
+        for l in group.layers
+        if l.is_polygon
+        and not is_auxiliary_layer(l.name)
+        and not is_basemap_name(l.name)
         and items <= {_dbf_name(f) for f in l.fields}
         and (pal.feature_count < 0 or l.feature_count == pal.feature_count)
         and (l.crs or not pal.crs)
@@ -1351,7 +1501,9 @@ def _export_of(pal: Layer, group: Group) -> Layer | None:
 
 
 def _has_polygon_columns(fam: Family, layer: Layer) -> bool:
-    return not fam.polygon_columns or any(layer.has_column(c) for c in fam.polygon_columns)
+    return not fam.polygon_columns or any(
+        layer.has_column(c) for c in fam.polygon_columns
+    )
 
 
 def _contacts(g: Group, with_contacts: bool) -> Layer | None:
@@ -1379,7 +1531,9 @@ def _contacts(g: Group, with_contacts: bool) -> Layer | None:
 MAX_PLATE_OVERLAP = 0.25
 
 
-def layer_extent(layer: Layer, scan: bool = True) -> tuple[float, float, float, float] | None:
+def layer_extent(
+    layer: Layer, scan: bool = True
+) -> tuple[float, float, float, float] | None:
     """The layer's bbox in EPSG:4326, or None when its bounds or CRS are unknown.
 
     Bounds the inventory didn't get cheaply are read with a scan when
@@ -1389,14 +1543,19 @@ def layer_extent(layer: Layer, scan: bool = True) -> tuple[float, float, float, 
     b = layer.bounds
     if b is None and scan:
         try:
-            b = _bounds(pyogrio.read_info(layer.path, layer=layer.layer, force_total_bounds=True))
+            b = _bounds(
+                pyogrio.read_info(
+                    layer.path, layer=layer.layer, force_total_bounds=True
+                )
+            )
         except Exception as e:
             log.debug("no bounds for %s: %s", layer.label(), e)
     if b is None or not layer.crs:
         return None
     try:
-        out = Transformer.from_crs(CRS.from_user_input(layer.crs), 4326, always_xy=True) \
-            .transform_bounds(*b, densify_pts=21)
+        out = Transformer.from_crs(
+            CRS.from_user_input(layer.crs), 4326, always_xy=True
+        ).transform_bounds(*b, densify_pts=21)
     except Exception as e:
         log.debug("cannot take the bounds of %s to EPSG:4326: %s", layer.label(), e)
         return None
@@ -1447,10 +1606,12 @@ def _reads_alike(a: Family, b: Family) -> bool:
     (GeMS, NCGMP09, partial GeMS). NMBGMR's two copies of OFGM-278 are
     detected as gems in the -gdb.zip and as gems_partial in the .mpk."""
     return a.name == b.name or (
-        a.unit_table is not None and b.unit_table is not None
+        a.unit_table is not None
+        and b.unit_table is not None
         and a.polygon.pattern == b.polygon.pattern
         and a.unit_table.pattern == b.unit_table.pattern
-        and a.description_source == b.description_source)
+        and a.description_source == b.description_source
+    )
 
 
 def _fmt_extent(e) -> str:
@@ -1483,8 +1644,10 @@ def _plates(first: Selection, others: list[Selection]) -> tuple[Selection, ...]:
         return extents[id(s.polygon)]
 
     def where(s: Selection) -> str:
-        return (f"{s.family.name} {s.group.path.name}:{s.polygon.label()} "
-                f"({s.polygon.feature_count} polygons, extent {_fmt_extent(extent(s))})")
+        return (
+            f"{s.family.name} {s.group.path.name}:{s.polygon.label()} "
+            f"({s.polygon.feature_count} polygons, extent {_fmt_extent(extent(s))})"
+        )
 
     first_col = first.family.unit_column_in(first.polygon.fields)
     plates = [first]
@@ -1494,18 +1657,25 @@ def _plates(first: Selection, others: list[Selection]) -> tuple[Selection, ...]:
         ext, problem, copy = extent(s), None, False
         if not _reads_alike(first.family, s.family):
             problem = f"not read like {first.family.name}"
-        elif first_col and (s.family.unit_column_in(s.polygon.fields) or "").lower() \
-                != first_col.lower():
+        elif (
+            first_col
+            and (s.family.unit_column_in(s.polygon.fields) or "").lower()
+            != first_col.lower()
+        ):
             problem = f"no {first_col} column"
         elif ext is None or any(extent(p) is None for p in plates):
             problem = "extent unknown"
         else:
-            hit = next((p for p in plates if bbox_overlap(ext, extent(p)) > MAX_PLATE_OVERLAP),
-                       None)
+            hit = next(
+                (p for p in plates if bbox_overlap(ext, extent(p)) > MAX_PLATE_OVERLAP),
+                None,
+            )
             if hit is not None:
                 copy = True
-                problem = (f"covers {bbox_overlap(ext, extent(hit)):.0%} of "
-                           f"{hit.group.path.name}:{hit.polygon.label()}")
+                problem = (
+                    f"covers {bbox_overlap(ext, extent(hit)):.0%} of "
+                    f"{hit.group.path.name}:{hit.polygon.label()}"
+                )
         if problem is None:
             plates.append(s)
         else:
@@ -1533,8 +1703,13 @@ def _surficial_container(group: Group) -> int:
     a dataset row holds one, and this corpus is surficial-first, as the name
     hints are. Without this the polygon count decided, so Montrose's bedrock
     map beat its surficial one while Delta's went the other way."""
-    return int(any(_SURFICIAL_HINT.search(_tokens(n))
-                   for n in (group.path.stem, group.path.parent.name) if n))
+    return int(
+        any(
+            _SURFICIAL_HINT.search(_tokens(n))
+            for n in (group.path.stem, group.path.parent.name)
+            if n
+        )
+    )
 
 
 def select(groups: list[Group], with_contacts: bool = False) -> Selection | None:
@@ -1572,8 +1747,11 @@ def select(groups: list[Group], with_contacts: bool = False) -> Selection | None
         maps = None
         if fam:
             poly = _best(_family_polygons(g), fam.polygon)
-            table = _best([l for l in g.layers if l.is_table], fam.unit_table) \
-                if fam.unit_table is not None else None
+            table = (
+                _best([l for l in g.layers if l.is_table], fam.unit_table)
+                if fam.unit_table is not None
+                else None
+            )
             # product_info has the maps' footprints: any layer, not just tables.
             maps = _best(g.layers, fam.map_table) if fam.map_table is not None else None
             hint = top_hint
@@ -1585,14 +1763,35 @@ def select(groups: list[Group], with_contacts: bool = False) -> Selection | None
         if poly is None:
             continue
         fam_rank = len(FAMILIES) - FAMILIES.index(fam) if fam else 0
-        key = (fam_rank, hint, _surficial_container(g) if fam else 0,
-               CONTAINER_RANK.get(g.kind, 0), poly.feature_count)
-        candidates.append((key, Selection(g, fam, poly, _contacts(g, with_contacts), table,
-                                          unit_layers=tuple(members), map_table=maps)))
+        key = (
+            fam_rank,
+            hint,
+            _surficial_container(g) if fam else 0,
+            CONTAINER_RANK.get(g.kind, 0),
+            poly.feature_count,
+        )
+        candidates.append(
+            (
+                key,
+                Selection(
+                    g,
+                    fam,
+                    poly,
+                    _contacts(g, with_contacts),
+                    table,
+                    unit_layers=tuple(members),
+                    map_table=maps,
+                ),
+            )
+        )
 
     for (fam_rank, hint, surf, _, _), s in list(candidates):
         fam = s.family
-        if s.group.kind not in ARCINFO_KINDS or fam is None or fam.unit_table is not None:
+        if (
+            s.group.kind not in ARCINFO_KINDS
+            or fam is None
+            or fam.unit_table is not None
+        ):
             continue
         for g in groups:
             if g.kind in ARCINFO_KINDS:
@@ -1600,10 +1799,23 @@ def select(groups: list[Group], with_contacts: bool = False) -> Selection | None
             copy = _export_of(s.polygon, g)
             if copy is None or not _has_polygon_columns(fam, copy):
                 continue
-            log.info("%s:%s is a copy of %s:%s; reading the copy",
-                     g.kind, copy.label(), s.group.path.name, s.polygon.label())
-            key = (fam_rank, hint, surf, CONTAINER_RANK.get(g.kind, 0), copy.feature_count)
-            candidates.append((key, Selection(g, fam, copy, _contacts(g, with_contacts), None)))
+            log.info(
+                "%s:%s is a copy of %s:%s; reading the copy",
+                g.kind,
+                copy.label(),
+                s.group.path.name,
+                s.polygon.label(),
+            )
+            key = (
+                fam_rank,
+                hint,
+                surf,
+                CONTAINER_RANK.get(g.kind, 0),
+                copy.feature_count,
+            )
+            candidates.append(
+                (key, Selection(g, fam, copy, _contacts(g, with_contacts), None))
+            )
 
     if not candidates:
         return None

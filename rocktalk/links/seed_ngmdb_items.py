@@ -61,7 +61,9 @@ def _int_or_none(value):
 
 def fetch_page(session, start):
     """Return (results, total_count) for the page beginning at row `start`."""
-    r = session.get(SEARCH_URL, params={**SEARCH_PARAMS, "start": start}, timeout=_TIMEOUT)
+    r = session.get(
+        SEARCH_URL, params={**SEARCH_PARAMS, "start": start}, timeout=_TIMEOUT
+    )
     r.raise_for_status()
     body = r.json()["ngmdb_catalog_search"]
     return body["results"], int(body["filter"]["total_count"])
@@ -102,7 +104,9 @@ def main():
 
     with engine.connect() as conn:
         count = conn.execute(text("SELECT count(*) FROM ngmdb_item")).scalar()
-    log.info("Done: fetched %d catalog rows; ngmdb_item now has %d rows", fetched, count)
+    log.info(
+        "Done: fetched %d catalog rows; ngmdb_item now has %d rows", fetched, count
+    )
 
 
 if __name__ == "__main__":

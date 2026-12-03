@@ -35,34 +35,61 @@ BOX = "minx=-72.6&miny=44.2&maxx=-72.5&maxy=44.3"
 
 
 def _get(*paths: str) -> dict[str, list]:
-    r = subprocess.run([sys.executable, "-c", SCRIPT, json.dumps(paths)], cwd=ROOT,
-                       capture_output=True, text=True, timeout=120,
-                       env={**os.environ, "PYTHONPATH": str(ROOT)})
+    r = subprocess.run(
+        [sys.executable, "-c", SCRIPT, json.dumps(paths)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env={**os.environ, "PYTHONPATH": str(ROOT)},
+    )
     assert r.returncode == 0, r.stdout + r.stderr
     return json.loads(r.stdout.strip().splitlines()[-1])
 
 
 def test_paths():
     got = _get(
-        "/api/healthz", "/healthz",
-        f"/api/report?{BOX}", f"/report?{BOX}",
-        "/api/units?q=till", "/units?q=till",
-        "/api/features/at?lon=-72.5&lat=44.2", "/features/at?lon=-72.5&lat=44.2",
-        "/tiles/features.pmtiles", "/api/tiles/features.pmtiles",
-        "/tiles/20261122-153000/features.pmtiles", "/tiles/latest/features.pmtiles",
-        "/api/docs", "/api/redoc", "/api/openapi.json",
-        "/docs", "/redoc", "/openapi.json",
+        "/api/healthz",
+        "/healthz",
+        f"/api/report?{BOX}",
+        f"/report?{BOX}",
+        "/api/units?q=till",
+        "/units?q=till",
+        "/api/features/at?lon=-72.5&lat=44.2",
+        "/features/at?lon=-72.5&lat=44.2",
+        "/tiles/features.pmtiles",
+        "/api/tiles/features.pmtiles",
+        "/tiles/20261122-153000/features.pmtiles",
+        "/tiles/latest/features.pmtiles",
+        "/api/docs",
+        "/api/redoc",
+        "/api/openapi.json",
+        "/docs",
+        "/redoc",
+        "/openapi.json",
         "/map",
     )
     status = {p: s for p, (s, _) in got.items()}
     # Public: health check, docs and spec.
-    for p in ("/api/healthz", "/healthz", "/api/docs", "/api/redoc", "/api/openapi.json"):
+    for p in (
+        "/api/healthz",
+        "/healthz",
+        "/api/docs",
+        "/api/redoc",
+        "/api/openapi.json",
+    ):
         assert status[p] == 200, p
     # The map page is the web app's now (web/, #191), served by CloudFront.
     assert status["/map"] == 404
     # Data endpoints need a key under /api and at their old paths.
-    for p in (f"/api/report?{BOX}", f"/report?{BOX}", "/api/units?q=till", "/units?q=till",
-              "/api/features/at?lon=-72.5&lat=44.2", "/features/at?lon=-72.5&lat=44.2"):
+    for p in (
+        f"/api/report?{BOX}",
+        f"/report?{BOX}",
+        "/api/units?q=till",
+        "/units?q=till",
+        "/api/features/at?lon=-72.5&lat=44.2",
+        "/features/at?lon=-72.5&lat=44.2",
+    ):
         assert status[p] == 401, p
     # Tiles stay at the root, where CloudFront serves them (#183), and need no
     # credentials. Without a Range header they answer 416 before reading
@@ -104,9 +131,14 @@ def test_release_points_the_map_at_its_tiles(tmp_path):
     that path. Neither needs credentials, so the map works signed out."""
     archive = tmp_path / "features.pmtiles"
     archive.write_bytes(b"PMTi" + b"\0" * 60)
-    r = subprocess.run([sys.executable, "-c", RELEASE_SCRIPT, str(archive)], cwd=ROOT,
-                       capture_output=True, text=True, timeout=120,
-                       env={**os.environ, "PYTHONPATH": str(ROOT), "TILES_KEY": ""})
+    r = subprocess.run(
+        [sys.executable, "-c", RELEASE_SCRIPT, str(archive)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env={**os.environ, "PYTHONPATH": str(ROOT), "TILES_KEY": ""},
+    )
     assert r.returncode == 0, r.stdout + r.stderr
     got = json.loads(r.stdout.strip().splitlines()[-1])
     assert got["20261122-153000"] == "/tiles/20261122-153000/features.pmtiles"
@@ -145,24 +177,42 @@ def test_static_files_beside_the_tiles(tmp_path):
     (files / "units").mkdir(parents=True)
     (files / "datasets.json").write_text('{"datasets": {}}')
     (files / "vocab.json").write_text('{"schema_version": 2}')
-    (files / "units" / f"{DS}.json").write_text('{"units": {"Qal": {"name": "Alluvium"}}}')
+    (files / "units" / f"{DS}.json").write_text(
+        '{"units": {"Qal": {"name": "Alluvium"}}}'
+    )
     # As the bucket holds them: gzipped, which the client undoes.
     (files / "units" / f"{DS2}.json").write_bytes(gzip.compress(b'{"units": {}}'))
-    paths = [f"/tiles/20261122-153000/datasets.json", "/tiles/vocab.json",
-             f"/tiles/20261122-153000/units/{DS}.json", f"/tiles/units/{DS}.json",
-             "/tiles/20261122-153000/secrets.json", "/tiles/latest/datasets.json",
-             "/tiles/20261122-153000/units/not-a-uuid.json",
-             "/tiles/20261122-153000/units/00000000-0000-0000-0000-000000000000.json",
-             f"/tiles/units/{DS2}.json"]
-    r = subprocess.run([sys.executable, "-c", STATIC_SCRIPT, str(archive), json.dumps(paths)],
-                       cwd=ROOT, capture_output=True, text=True, timeout=120,
-                       env={**os.environ, "PYTHONPATH": str(ROOT)})
+    paths = [
+        f"/tiles/20261122-153000/datasets.json",
+        "/tiles/vocab.json",
+        f"/tiles/20261122-153000/units/{DS}.json",
+        f"/tiles/units/{DS}.json",
+        "/tiles/20261122-153000/secrets.json",
+        "/tiles/latest/datasets.json",
+        "/tiles/20261122-153000/units/not-a-uuid.json",
+        "/tiles/20261122-153000/units/00000000-0000-0000-0000-000000000000.json",
+        f"/tiles/units/{DS2}.json",
+    ]
+    r = subprocess.run(
+        [sys.executable, "-c", STATIC_SCRIPT, str(archive), json.dumps(paths)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env={**os.environ, "PYTHONPATH": str(ROOT)},
+    )
     assert r.returncode == 0, r.stdout + r.stderr
     got = json.loads(r.stdout.strip().splitlines()[-1])
-    assert got[paths[0]] == [200, "application/json", "public, max-age=300, s-maxage=86400",
-                             {"datasets": {}}]
+    assert got[paths[0]] == [
+        200,
+        "application/json",
+        "public, max-age=300, s-maxage=86400",
+        {"datasets": {}},
+    ]
     assert got[paths[1]][3] == {"schema_version": 2}
-    assert got[paths[2]][3] == got[paths[3]][3] == {"units": {"Qal": {"name": "Alluvium"}}}
+    assert (
+        got[paths[2]][3] == got[paths[3]][3] == {"units": {"Qal": {"name": "Alluvium"}}}
+    )
     for p in paths[4:-1]:
         assert got[p][0] == 404, p
     assert got[paths[-1]][3] == {"units": {}}

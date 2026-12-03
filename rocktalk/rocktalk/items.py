@@ -15,4 +15,3 @@ class NgmdbItem(scrapy.Item):
     cross_section = scrapy.Field()
     downloads = scrapy.Field(default=[])
     external_links = scrapy.Field(default=[])
-

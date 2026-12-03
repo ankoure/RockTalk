@@ -35,8 +35,10 @@ class Region:
 @dataclass
 class Labels:
     regions: list[Region] = field(default_factory=list)
-    relations: list[tuple[str, str]] = field(default_factory=list)   # region ids: from -> to
-    geomaterial: list[str] | None = None    # taxonomy path, root first
+    relations: list[tuple[str, str]] = field(
+        default_factory=list
+    )  # region ids: from -> to
+    geomaterial: list[str] | None = None  # taxonomy path, root first
     flags: tuple[str, ...] = ()
     note: str = ""
 
@@ -49,20 +51,31 @@ def parse_result(result: list[dict]) -> Labels:
     regions: dict[str, Region] = {}
     choices: dict[str, dict[str, tuple[str, ...]]] = {}
     for item in result or []:
-        kind, name, value = item.get("type"), item.get("from_name"), item.get("value") or {}
+        kind, name, value = (
+            item.get("type"),
+            item.get("from_name"),
+            item.get("value") or {},
+        )
         if kind == "relation":
             out.relations.append((item["from_id"], item["to_id"]))
         elif kind == "labels":
             rid = item["id"]
-            regions[rid] = Region(rid, value["labels"][0], value["start"], value["end"],
-                                  value.get("text", ""))
+            regions[rid] = Region(
+                rid,
+                value["labels"][0],
+                value["start"],
+                value["end"],
+                value.get("text", ""),
+            )
         elif kind == "taxonomy" and name == "geomaterial":
             paths = value.get("taxonomy") or []
             out.geomaterial = list(paths[0]) if paths else None
         elif kind == "choices" and name == "flags":
             out.flags = tuple(value.get("choices") or ())
         elif kind == "choices":
-            choices.setdefault(item.get("id", ""), {})[name] = tuple(value.get("choices") or ())
+            choices.setdefault(item.get("id", ""), {})[name] = tuple(
+                value.get("choices") or ()
+            )
         elif kind == "textarea" and name == "note":
             out.note = " ".join(value.get("text") or [])
     for rid, ch in choices.items():
@@ -77,29 +90,72 @@ def to_result(labels: Labels) -> list[dict]:
     result = []
     for r in labels.regions:
         where = {"start": r.start, "end": r.end, "text": r.text}
-        result.append({"id": r.id, "from_name": "label", "to_name": "text", "type": "labels",
-                       "value": {**where, "labels": [r.label]}})
+        result.append(
+            {
+                "id": r.id,
+                "from_name": "label",
+                "to_name": "text",
+                "type": "labels",
+                "value": {**where, "labels": [r.label]},
+            }
+        )
         for name, values in r.choices.items():
-            result.append({"id": r.id, "from_name": name, "to_name": "text", "type": "choices",
-                           "value": {**where, "choices": list(values)}})
+            result.append(
+                {
+                    "id": r.id,
+                    "from_name": name,
+                    "to_name": "text",
+                    "type": "choices",
+                    "value": {**where, "choices": list(values)},
+                }
+            )
     for a, b in labels.relations:
-        result.append({"type": "relation", "from_id": a, "to_id": b, "direction": "right",
-                       "labels": ["applies_to"]})
+        result.append(
+            {
+                "type": "relation",
+                "from_id": a,
+                "to_id": b,
+                "direction": "right",
+                "labels": ["applies_to"],
+            }
+        )
     if labels.geomaterial:
-        result.append({"id": DOC_IDS["geomaterial"], "from_name": "geomaterial", "to_name": "text",
-                       "type": "taxonomy", "value": {"taxonomy": [list(labels.geomaterial)]}})
+        result.append(
+            {
+                "id": DOC_IDS["geomaterial"],
+                "from_name": "geomaterial",
+                "to_name": "text",
+                "type": "taxonomy",
+                "value": {"taxonomy": [list(labels.geomaterial)]},
+            }
+        )
     if labels.flags:
-        result.append({"id": DOC_IDS["flags"], "from_name": "flags", "to_name": "text",
-                       "type": "choices", "value": {"choices": list(labels.flags)}})
+        result.append(
+            {
+                "id": DOC_IDS["flags"],
+                "from_name": "flags",
+                "to_name": "text",
+                "type": "choices",
+                "value": {"choices": list(labels.flags)},
+            }
+        )
     if labels.note:
-        result.append({"id": DOC_IDS["note"], "from_name": "note", "to_name": "text",
-                       "type": "textarea", "value": {"text": [labels.note]}})
+        result.append(
+            {
+                "id": DOC_IDS["note"],
+                "from_name": "note",
+                "to_name": "text",
+                "type": "textarea",
+                "value": {"text": [labels.note]},
+            }
+        )
     return result
 
 
 # ---------------------------------------------------------------------------
 # Tasks and annotations
 # ---------------------------------------------------------------------------
+
 
 def load_tasks(path: Path) -> list[dict]:
     """A JSON list of tasks: an export, a batch or a plan file."""
@@ -118,7 +174,13 @@ def final_annotation(task: dict) -> dict | None:
     anns = [a for a in task.get("annotations") or [] if not a.get("was_cancelled")]
     if not anns:
         return None
-    return max(anns, key=lambda a: (a.get("updated_at") or a.get("created_at") or "", a.get("id", 0)))
+    return max(
+        anns,
+        key=lambda a: (
+            a.get("updated_at") or a.get("created_at") or "",
+            a.get("id", 0),
+        ),
+    )
 
 
 def labelled(tasks: list[dict]) -> list[tuple[dict, dict]]:
@@ -142,10 +204,16 @@ def imported_predictions(batch_files: list[Path]) -> dict[tuple[str, str], dict]
     return out
 
 
-def shown_prediction(task: dict, imported: dict[tuple[str, str], dict] | None = None) -> dict | None:
+def shown_prediction(
+    task: dict, imported: dict[tuple[str, str], dict] | None = None
+) -> dict | None:
     """The prediction shown with ``task``: from the export if it was expanded, else
     from the imported batch files. None for a blind task."""
-    preds = [p for p in task.get("predictions") or [] if isinstance(p, dict) and "result" in p]
+    preds = [
+        p
+        for p in task.get("predictions") or []
+        if isinstance(p, dict) and "result" in p
+    ]
     if preds:
         return preds[0]
     return (imported or {}).get(task_key(task))

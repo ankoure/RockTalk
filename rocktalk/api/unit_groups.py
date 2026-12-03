@@ -110,18 +110,18 @@ SELECT c.dataset_id::text AS dataset_id, c.unit_code_norm, mu.description
  WHERE c.dataset_id = ANY(CAST(:ids AS uuid[])) AND c.unit_code_norm = ANY(:norms){differ}
 """
 
-Key = tuple[str, str]   # (dataset_id, unit_code_norm): one occurrence of a unit
+Key = tuple[str, str]  # (dataset_id, unit_code_norm): one occurrence of a unit
 
 
 @dataclass(frozen=True)
 class GroupTables:
     """Which of the group tables the connection's data has."""
 
-    groups: bool = False      # unit_group and unit_group_member (#220)
-    canonical: bool = False   # map_unit_canonical (#221)
-    numbers_differ: bool = False   # ... with its numbers_differ column
-    no_description: bool = False   # map_unit.no_description (migration 031, #201)
-    records: bool = False          # map_unit_extraction and model_run (migration 033, #236)
+    groups: bool = False  # unit_group and unit_group_member (#220)
+    canonical: bool = False  # map_unit_canonical (#221)
+    numbers_differ: bool = False  # ... with its numbers_differ column
+    no_description: bool = False  # map_unit.no_description (migration 031, #201)
+    records: bool = False  # map_unit_extraction and model_run (migration 033, #236)
 
 
 NO_GROUPS = GroupTables()
@@ -129,12 +129,16 @@ NO_GROUPS = GroupTables()
 
 def group_tables(conn) -> GroupTables:
     row = conn.execute(text(GROUP_TABLES_SQL)).first()
-    if row is None:     # no map_unit at all
+    if row is None:  # no map_unit at all
         return NO_GROUPS
     canonical = bool(row[0]) and bool(row[1])
-    return GroupTables(groups=bool(row[0]), canonical=canonical,
-                       numbers_differ=canonical and bool(row[2]),
-                       no_description=bool(row[3]), records=bool(row[4]))
+    return GroupTables(
+        groups=bool(row[0]),
+        canonical=canonical,
+        numbers_differ=canonical and bool(row[2]),
+        no_description=bool(row[3]),
+        records=bool(row[4]),
+    )
 
 
 class GroupTablesCache:
@@ -166,10 +170,10 @@ class Member:
 
     dataset_id: str
     unit_code_norm: str
-    dataset: Mapping[str, Any]   # the map's citation fields (catalog.DATASET_INFO_KEYS)
+    dataset: Mapping[str, Any]  # the map's citation fields (catalog.DATASET_INFO_KEYS)
     has_parquet: bool = False
     unit_column: str | None = None
-    text_variant: int | None = None   # members with the same text share it (#220)
+    text_variant: int | None = None  # members with the same text share it (#220)
 
 
 @dataclass(frozen=True)
@@ -177,7 +181,7 @@ class Group:
     id: int
     kind: str | None
     members: tuple[Member, ...]
-    label_unit_id: str | None = None      # the row that names the group (#221)
+    label_unit_id: str | None = None  # the row that names the group (#221)
     label_code_norm: str | None = None
     label_name: str | None = None
 
@@ -186,8 +190,16 @@ class Group:
         return [(m.dataset_id, m.unit_code_norm) for m in self.members]
 
 
-DATASET_KEYS = ("title", "authors", "publisher", "series", "publication_date", "map_scale",
-                "classification", "source_url")
+DATASET_KEYS = (
+    "title",
+    "authors",
+    "publisher",
+    "series",
+    "publication_date",
+    "map_scale",
+    "classification",
+    "source_url",
+)
 
 
 def groups_of(conn, keys: Iterable[Key]) -> dict[Key, int]:
@@ -195,10 +207,15 @@ def groups_of(conn, keys: Iterable[Key]) -> dict[Key, int]:
     keys = set(keys)
     if not keys:
         return {}
-    rows = conn.execute(text(GROUP_OF_SQL), {"ids": sorted({k[0] for k in keys}),
-                                            "norms": sorted({k[1] for k in keys})}).mappings()
-    return {(r["dataset_id"], r["unit_code_norm"]): r["group_id"] for r in rows
-            if (r["dataset_id"], r["unit_code_norm"]) in keys}
+    rows = conn.execute(
+        text(GROUP_OF_SQL),
+        {"ids": sorted({k[0] for k in keys}), "norms": sorted({k[1] for k in keys})},
+    ).mappings()
+    return {
+        (r["dataset_id"], r["unit_code_norm"]): r["group_id"]
+        for r in rows
+        if (r["dataset_id"], r["unit_code_norm"]) in keys
+    }
 
 
 def load_groups(conn, group_ids: Iterable[int]) -> dict[int, Group]:
@@ -216,18 +233,29 @@ def load_groups(conn, group_ids: Iterable[int]) -> dict[int, Group]:
             continue
         first = rows[0]
         out[gid] = Group(
-            id=gid, kind=first["kind"],
-            members=tuple(Member(
-                dataset_id=r["dataset_id"], unit_code_norm=r["unit_code_norm"],
-                dataset={"id": r["dataset_id"], **{k: r[k] for k in DATASET_KEYS}},
-                has_parquet=r["has_parquet"], unit_column=r["unit_column"],
-                text_variant=r["text_variant"]) for r in rows),
-            label_unit_id=first["label_unit_id"], label_code_norm=first["label_code_norm"],
-            label_name=first["label_name"])
+            id=gid,
+            kind=first["kind"],
+            members=tuple(
+                Member(
+                    dataset_id=r["dataset_id"],
+                    unit_code_norm=r["unit_code_norm"],
+                    dataset={"id": r["dataset_id"], **{k: r[k] for k in DATASET_KEYS}},
+                    has_parquet=r["has_parquet"],
+                    unit_column=r["unit_column"],
+                    text_variant=r["text_variant"],
+                )
+                for r in rows
+            ),
+            label_unit_id=first["label_unit_id"],
+            label_code_norm=first["label_code_norm"],
+            label_name=first["label_name"],
+        )
     return out
 
 
-def canonical_units(conn, keys: Iterable[Key], numbers_differ: bool = False) -> dict[Key, str]:
+def canonical_units(
+    conn, keys: Iterable[Key], numbers_differ: bool = False
+) -> dict[Key, str]:
     """The canonical row (a ``map_unit`` id) of each of these occurrences'
     text, for those that are grouped, except where the copies state
     different numbers (when the view says, ``numbers_differ``)."""
@@ -235,14 +263,20 @@ def canonical_units(conn, keys: Iterable[Key], numbers_differ: bool = False) -> 
     if not keys:
         return {}
     sql = CANONICAL_SQL.format(differ=NOT_DIFFERING if numbers_differ else "")
-    rows = conn.execute(text(sql), {"ids": sorted({k[0] for k in keys}),
-                                    "norms": sorted({k[1] for k in keys})}).mappings()
-    return {(r["dataset_id"], r["unit_code_norm"]): r["canonical_unit_id"] for r in rows
-            if (r["dataset_id"], r["unit_code_norm"]) in keys and r["canonical_unit_id"]}
+    rows = conn.execute(
+        text(sql),
+        {"ids": sorted({k[0] for k in keys}), "norms": sorted({k[1] for k in keys})},
+    ).mappings()
+    return {
+        (r["dataset_id"], r["unit_code_norm"]): r["canonical_unit_id"]
+        for r in rows
+        if (r["dataset_id"], r["unit_code_norm"]) in keys and r["canonical_unit_id"]
+    }
 
 
-def canonical_descriptions(conn, keys: Iterable[Key],
-                           numbers_differ: bool = False) -> dict[Key, str | None]:
+def canonical_descriptions(
+    conn, keys: Iterable[Key], numbers_differ: bool = False
+) -> dict[Key, str | None]:
     """The canonical text (#221) of each of these occurrences that's grouped,
     except where its copies state different numbers (when the view says,
     ``numbers_differ``)."""
@@ -250,10 +284,15 @@ def canonical_descriptions(conn, keys: Iterable[Key],
     if not keys:
         return {}
     sql = CANONICAL_TEXT_SQL.format(differ=NOT_DIFFERING if numbers_differ else "")
-    rows = conn.execute(text(sql), {"ids": sorted({k[0] for k in keys}),
-                                    "norms": sorted({k[1] for k in keys})}).mappings()
-    return {(r["dataset_id"], r["unit_code_norm"]): r["description"] for r in rows
-            if (r["dataset_id"], r["unit_code_norm"]) in keys}
+    rows = conn.execute(
+        text(sql),
+        {"ids": sorted({k[0] for k in keys}), "norms": sorted({k[1] for k in keys})},
+    ).mappings()
+    return {
+        (r["dataset_id"], r["unit_code_norm"]): r["description"]
+        for r in rows
+        if (r["dataset_id"], r["unit_code_norm"]) in keys
+    }
 
 
 @dataclass
@@ -269,7 +308,9 @@ class UnitGroups:
         return self.groups.get(gid) if gid is not None else None
 
 
-def lookup_groups(conn, keys: Iterable[Key], tables: GroupTables | None = None) -> UnitGroups:
+def lookup_groups(
+    conn, keys: Iterable[Key], tables: GroupTables | None = None
+) -> UnitGroups:
     """``groups_of`` then ``load_groups`` for these occurrences; nothing if
     the data has no groups (``group_tables``)."""
     tables = tables if tables is not None else group_tables(conn)
@@ -282,6 +323,7 @@ def lookup_groups(conn, keys: Iterable[Key], tables: GroupTables | None = None) 
 
 # ------------------------------------------------------ groups as the API gives them
 
+
 def member_details(conn, groups: Iterable[Group]) -> tuple[dict, dict]:
     """What ``group_dict`` needs about these groups' members: their
     datasets' feature codes (``catalog.feature_codes``) and their best rows
@@ -290,37 +332,57 @@ def member_details(conn, groups: Iterable[Group]) -> tuple[dict, dict]:
     if not keys:
         return {}, {}
     ids = sorted({k[0] for k in keys})
-    return (feature_codes(conn, ids),
-            unit_info(conn, ids, sorted({k[1] for k in keys}), extra=", unit_code_raw"))
+    return (
+        feature_codes(conn, ids),
+        unit_info(conn, ids, sorted({k[1] for k in keys}), extra=", unit_code_raw"),
+    )
 
 
-def group_dict(group: Group, codes: Mapping, info: Mapping, first: Key | None = None) -> dict:
+def group_dict(
+    group: Group, codes: Mapping, info: Mapping, first: Key | None = None
+) -> dict:
     """A group as models.UnitGroup: its members, each with the codes its
     polygons carry so a map can highlight it on every sheet. ``first``, an
     occurrence of the group, is listed first; the rest follow by title."""
     members = []
     for m in group.members:
-        found = locate_unit_features(codes, m.dataset_id, m.unit_code_norm,
-                                     has_parquet=m.has_parquet, dataset_unit_column=m.unit_column)
+        found = locate_unit_features(
+            codes,
+            m.dataset_id,
+            m.unit_code_norm,
+            has_parquet=m.has_parquet,
+            dataset_unit_column=m.unit_column,
+        )
         n = found.count if found else 0
         u = info.get((m.dataset_id, m.unit_code_norm))
-        members.append({
-            "unit_id": u["id"] if u else None,
-            "unit_code": u["unit_code_raw"] if u else None,
-            "unit_code_norm": m.unit_code_norm,
-            "name": u["name"] if u else None,
-            "has_features": found is not None and n != 0,
-            "feature_count": n,
-            "feature_codes": list(found.raw_codes) if found else [],
-            "text_variant": m.text_variant,
-            "dataset": dict(m.dataset),
-        })
+        members.append(
+            {
+                "unit_id": u["id"] if u else None,
+                "unit_code": u["unit_code_raw"] if u else None,
+                "unit_code_norm": m.unit_code_norm,
+                "name": u["name"] if u else None,
+                "has_features": found is not None and n != 0,
+                "feature_count": n,
+                "feature_codes": list(found.raw_codes) if found else [],
+                "text_variant": m.text_variant,
+                "dataset": dict(m.dataset),
+            }
+        )
     if first is not None:
         members.sort(key=lambda d: (d["dataset"]["id"], d["unit_code_norm"]) != first)
     label = None
     if group.label_unit_id:
-        label = {"unit_id": group.label_unit_id, "unit_code_norm": group.label_code_norm,
-                 "name": group.label_name}
+        label = {
+            "unit_id": group.label_unit_id,
+            "unit_code_norm": group.label_code_norm,
+            "name": group.label_name,
+        }
     variants = {m.text_variant for m in group.members if m.text_variant is not None}
-    return {"id": group.id, "kind": group.kind, "member_count": len(members),
-            "text_variants": max(len(variants), 1), "label": label, "members": members}
+    return {
+        "id": group.id,
+        "kind": group.kind,
+        "member_count": len(members),
+        "text_variants": max(len(variants), 1),
+        "label": label,
+        "members": members,
+    }

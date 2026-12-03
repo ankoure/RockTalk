@@ -74,7 +74,10 @@ def resolve(url, **kw):
 @pytest.mark.parametrize(
     "url, ok",
     [
-        ("http://www.mbmg.mtech.edu/mbmgcat/public/ListCitation.asp?pub_id=11323&", True),
+        (
+            "http://www.mbmg.mtech.edu/mbmgcat/public/ListCitation.asp?pub_id=11323&",
+            True,
+        ),
         ("https://mbmg.mtech.edu/mbmgcat/public/ListCitation.asp?pub_id=11323", True),
         ("https://doi.org/10.59691/YCPK3112", True),
         ("https://doi.org/10.3133/sim3500", False),
@@ -152,7 +155,10 @@ def test_resolve_belt_prefers_bundle_and_report():
         },
         heads={
             "https://mbmg.mtech.edu/pdf_100k/belt-text.pdf": (200, PDF),
-            "https://mbmg.mtech.edu/FileShare/Geology/GeoMap100k/MBMG450_Belt.zip": (200, ZIP),
+            "https://mbmg.mtech.edu/FileShare/Geology/GeoMap100k/MBMG450_Belt.zip": (
+                200,
+                ZIP,
+            ),
         },
     )
     assert got == [
@@ -223,7 +229,9 @@ def test_resolve_map_only_when_package_missing():
         pages={CAT.format(32090): (CAT.format(32090), page(32090))},
         redirects={
             fns["map"]: "https://mbmg.mtech.edu/pdf-publications/gm72.pdf",
-            fns["map_package"]: "https://mbmg.mtech.edu/FileShare/geology/MPK/ramsay_24k.mpk",
+            fns[
+                "map_package"
+            ]: "https://mbmg.mtech.edu/FileShare/geology/MPK/ramsay_24k.mpk",
         },
         heads={
             "https://mbmg.mtech.edu/pdf-publications/gm72.pdf": (200, PDF),
@@ -253,30 +261,49 @@ def test_resolve_report_beats_plates():
 def test_resolve_skips_missing_redirect():
     # Every FileDirector link 302s to Missing.asp (FakeSession default).
     with pytest.raises(MbmgNoDownloads, match="none of 6 FileDirector links") as e:
-        resolve(CAT.format(11323), pages={CAT.format(11323): (CAT.format(11323), page(11323))})
+        resolve(
+            CAT.format(11323),
+            pages={CAT.format(11323): (CAT.format(11323), page(11323))},
+        )
     assert e.value.status == "dead_link"
     assert e.value.evidence_url == CAT.format(11323)
 
 
 def test_resolve_superseded_without_files():
     with pytest.raises(MbmgNoDownloads) as e:
-        resolve(CAT.format(11340), pages={CAT.format(11340): (CAT.format(11340), page(11340))})
+        resolve(
+            CAT.format(11340),
+            pages={CAT.format(11340): (CAT.format(11340), page(11340))},
+        )
     assert e.value.status == "no_files"
     assert "no files listed" in str(e.value)
     assert "Superseded by MBMG 648" in str(e.value)
 
 
 def _page_with_links(*texts):
-    links = "".join(f'<a class="mlnk" href="FileDirector.asp?fn={i}&">{t}</a><br>'
-                    for i, t in enumerate(texts, 1))
-    return (f"<table><tr><th>Document Status</th><td>Out of Print</td></tr></table>{links}")
+    links = "".join(
+        f'<a class="mlnk" href="FileDirector.asp?fn={i}&">{t}</a><br>'
+        for i, t in enumerate(texts, 1)
+    )
+    return (
+        f"<table><tr><th>Document Status</th><td>Out of Print</td></tr></table>{links}"
+    )
 
 
-@pytest.mark.parametrize("texts, status", [
-    (["View the Interactive Geologic Map of Montana web application"], "webmap_only"),
-    (["Download georeferenced tif", "Download Google Earth KMZ File"], "raster_only"),
-    (["Download Appendix B data"], "no_files"),
-])
+@pytest.mark.parametrize(
+    "texts, status",
+    [
+        (
+            ["View the Interactive Geologic Map of Montana web application"],
+            "webmap_only",
+        ),
+        (
+            ["Download georeferenced tif", "Download Google Earth KMZ File"],
+            "raster_only",
+        ),
+        (["Download Appendix B data"], "no_files"),
+    ],
+)
 def test_resolve_status_when_only_skipped_roles(texts, status):
     url = CAT.format(1)
     with pytest.raises(MbmgNoDownloads) as e:
@@ -288,10 +315,14 @@ def test_resolve_status_when_only_skipped_roles(texts, status):
 def test_triage_takes_the_resolver_status():
     # Before #26 these fell through to 'unreachable' ("may be transient").
     from rocktalk.triage import classify_exception
+
     url = CAT.format(31187)
-    exc = MbmgNoDownloads("dead_link", "none of 1 FileDirector links are live "
-                          "(status: Superseded; description: Superceded by MBMG 632 and MBMG 633)",
-                          url)
+    exc = MbmgNoDownloads(
+        "dead_link",
+        "none of 1 FileDirector links are live "
+        "(status: Superseded; description: Superceded by MBMG 632 and MBMG 633)",
+        url,
+    )
     out = classify_exception(exc, url)
     assert (out.status, out.evidence_url) == ("dead_link", url)
     assert "Superceded by MBMG 632" in out.reason
@@ -309,7 +340,10 @@ def test_resolve_doi():
             14203: "https://gis-data-hub-mbmg.hub.arcgis.com/apps/771cb17c1cf642128d3a3c8bfbdc2cfa/explore/",
         },
         heads={
-            "https://mbmg.mtech.edu/FileShare/Geology/GeoMap24k/DM2_QgFY23FY24_100k_DataBundle.zip": (200, ZIP),
+            "https://mbmg.mtech.edu/FileShare/Geology/GeoMap24k/DM2_QgFY23FY24_100k_DataBundle.zip": (
+                200,
+                ZIP,
+            ),
             "https://mbmg.mtech.edu/pdf-publications/DM2_Information.pdf": (200, PDF),
         },
     )
@@ -327,20 +361,30 @@ def test_shared_file_links_every_page(tmp_path):
 
     engine = create_engine(f"sqlite:///{tmp_path / 'db.sqlite'}")
     with engine.begin() as conn:
-        conn.execute(text("""
+        conn.execute(
+            text("""
             CREATE TABLE filereference (
                 id TEXT PRIMARY KEY, url TEXT UNIQUE, source_page_id TEXT,
                 file_type TEXT, resolver TEXT, catalog_key TEXT,
                 status TEXT, last_error TEXT)
-        """))
-        conn.execute(text("""
+        """)
+        )
+        conn.execute(
+            text("""
             CREATE TABLE page_filereference (
                 page_id TEXT, filereference_id TEXT,
                 PRIMARY KEY (page_id, filereference_id))
-        """))
-        c = FileCandidate("https://mbmg.mtech.edu/FileShare/geology/bitterroot_48k.zip", "zip", "mbmg")
+        """)
+        )
+        c = FileCandidate(
+            "https://mbmg.mtech.edu/FileShare/geology/bitterroot_48k.zip", "zip", "mbmg"
+        )
         for page_id in ("a", "b", "c", "a"):
             insert_file_reference(conn, page_id, c)
         assert conn.execute(text("SELECT count(*) FROM filereference")).scalar() == 1
-        pages = conn.execute(text("SELECT page_id FROM page_filereference ORDER BY 1")).scalars().all()
+        pages = (
+            conn.execute(text("SELECT page_id FROM page_filereference ORDER BY 1"))
+            .scalars()
+            .all()
+        )
     assert pages == ["a", "b", "c"]

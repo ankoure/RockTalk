@@ -50,8 +50,23 @@ MAX_DEFECTS = 10
 TRUNCATED_WEIGHT = 0.15
 COMPLETENESS_WEIGHT = 0.25
 
-REASONS = ("manual", "source_rank", "text_quality", "medoid", "newest", "tie", "only_copy")
-LABEL_REASONS = ("only_variant", "source_rank", "members", "text_quality", "newest", "anchor")
+REASONS = (
+    "manual",
+    "source_rank",
+    "text_quality",
+    "medoid",
+    "newest",
+    "tie",
+    "only_copy",
+)
+LABEL_REASONS = (
+    "only_variant",
+    "source_rank",
+    "members",
+    "text_quality",
+    "newest",
+    "anchor",
+)
 
 _WORD = re.compile(r"[A-Za-z]+")
 _SOFT_HYPHEN = "\N{SOFT HYPHEN}"
@@ -64,12 +79,16 @@ _SPACED_PUNCT = re.compile(r"\(\s|\s[,;:)]|\s\.(?=\s|$)")
 # Characters OCR and PDF extraction leave behind: the replacement character,
 # boxes, guillemets ("plagioclase «5 mm)"), braces ("stream S} and"), pipes,
 # negation signs, private-use glyphs, control characters.
-_BAD_CHARS = re.compile("[\N{REPLACEMENT CHARACTER}\N{BLACK SQUARE}\N{WHITE SQUARE}\xab\xbb{}|\xac\x00-\x08"
-                        f"{chr(0xE000)}-{chr(0xF8FF)}]")
+_BAD_CHARS = re.compile(
+    "[\N{REPLACEMENT CHARACTER}\N{BLACK SQUARE}\N{WHITE SQUARE}\xab\xbb{}|\xac\x00-\x08"
+    f"{chr(0xE000)}-{chr(0xF8FF)}]"
+)
 # UTF-8 read as Latin-1 or cp1252: "mÃ©lange", "â€™".
 _MOJIBAKE = re.compile("\xc3[\x80-\xbf]|\xe2\N{EURO SIGN}|\xc2[\xa0-\xbf]")
 # A digit misread as a letter: "45 m (i50 ft)", "l5 m", "1O0".
-_OCR_DIGIT = re.compile(r"(?<![A-Za-z])[iIlO]\d+(?![A-Za-z])|(?<![A-Za-z])\d+[lIO]\d*(?![A-Za-z])")
+_OCR_DIGIT = re.compile(
+    r"(?<![A-Za-z])[iIlO]\d+(?![A-Za-z])|(?<![A-Za-z])\d+[lIO]\d*(?![A-Za-z])"
+)
 # A character the text lost on the way: "0.640 ? 0.004 Ma" for a plus-minus,
 # "(< m thick)" for "(<1 m thick)".
 _LOST_CHAR = re.compile(r"\d\s?\?\s?\d|(?<![\w.])[<>]\s?(?:m|cm|mm|km|ft|in|percent)\b")
@@ -81,12 +100,15 @@ _DOUBLED = re.compile(r"\b([A-Za-z]{2,})\s+\1\b|\b([A-Za-z]{4,})[.;:]\s+\2\b", r
 # "Fine sand (fs) and very fine sand vfs): Fine and".
 _NAME_PREFIX = re.compile(
     "^\\s*(?:\\([^)]{1,60}\\)\\s*)?(?:[A-Z][^.;\\n]{0,80}?)?\\s*"
-    "(?:--|\N{EM DASH}|\N{EN DASH}|\N{MINUS SIGN}|\\)?:)\\s*\\S")
+    "(?:--|\N{EM DASH}|\N{EN DASH}|\N{MINUS SIGN}|\\)?:)\\s*\\S"
+)
 # Ends mid-sentence: on a comma, a dash or an opening bracket, or on a word
 # that can't end one.
 _TRUNCATED = re.compile(
     "(?:[,;:(\\-\N{EN DASH}\N{EM DASH}]|\\b(?:and|or|of|the|to|with|by|from|for|in|a|an|while|which|"
-    "that|is|are|as|at|its|their))\\s*$", re.I)
+    "that|is|are|as|at|its|their))\\s*$",
+    re.I,
+)
 # A capitalized word this short is taken for a proper noun (a place, a
 # formation, an author) and not scored: the lexicon can't know every one.
 # Longer ones are words run together ("Youngeralluvialfandeposits").
@@ -103,6 +125,7 @@ _TRGM_WORD = re.compile(r"[^\W_]+")
 # Text similarity (pg_trgm's)
 # ---------------------------------------------------------------------------
 
+
 def normalize(text: str | None, limit: int = 2000) -> str:
     """The text #219 and #220 compare: the first ``limit`` characters,
     lowercased, whitespace collapsed."""
@@ -115,7 +138,7 @@ def trigrams(text: str) -> frozenset[str]:
     out: set[str] = set()
     for w in _TRGM_WORD.findall(text.lower()):
         p = f"  {w} "
-        out.update(p[i:i + 3] for i in range(len(p) - 2))
+        out.update(p[i : i + 3] for i in range(len(p) - 2))
     return frozenset(out)
 
 
@@ -130,14 +153,15 @@ def similarity(a: frozenset[str], b: frozenset[str]) -> float:
 # Text quality
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class Quality:
     score: float
-    junk: float              # share of letters in words not in the lexicon
+    junk: float  # share of letters in words not in the lexicon
     defects: dict[str, int]  # kind -> count
-    cut_start: bool          # starts mid-sentence
-    cut_end: bool            # ends mid-sentence
-    completeness: float      # length / the longest copy's length
+    cut_start: bool  # starts mid-sentence
+    cut_end: bool  # ends mid-sentence
+    completeness: float  # length / the longest copy's length
 
     def summary(self) -> str:
         bits = [f"{self.score:.3f}"]
@@ -166,8 +190,11 @@ def junk_share(text: str, lexicon: frozenset[str]) -> float:
         return 0.0
     total = junk = 0
     for w in _WORD.findall(_URL.sub(" ", text)):
-        if (len(w) < 2 or (w[0].isupper() and w[1:].islower() and len(w) <= PROPER_NOUN_MAX)
-                or (w.isupper() and len(w) <= ACRONYM_MAX)):
+        if (
+            len(w) < 2
+            or (w[0].isupper() and w[1:].islower() and len(w) <= PROPER_NOUN_MAX)
+            or (w.isupper() and len(w) <= ACRONYM_MAX)
+        ):
             continue
         total += len(w)
         if w.lower() not in lexicon:
@@ -192,9 +219,12 @@ def defects(text: str, lexicon: frozenset[str]) -> dict[str, int]:
     }
     if lexicon:  # "heteroge-neous": neither half is a word, the whole is
         out["broken_hyphen"] += sum(
-            1 for a, b in _HYPHENATED.findall(text)
-            if a.lower() not in lexicon and b.lower() not in lexicon
-            and (a + b).lower() in lexicon)
+            1
+            for a, b in _HYPHENATED.findall(text)
+            if a.lower() not in lexicon
+            and b.lower() not in lexicon
+            and (a + b).lower() in lexicon
+        )
     return out
 
 
@@ -239,10 +269,21 @@ def assess(text: str | None, lexicon: frozenset[str], longest: int) -> Quality:
     cs, ce = is_cut_start(text), is_cut_end(text)
     n = len(normalize(text, limit=10**9))
     c = min(1.0, n / longest) if longest else 1.0
-    s = (1.0 - JUNK_WEIGHT * j - DEFECT_WEIGHT * min(sum(d.values()), MAX_DEFECTS)
-         - TRUNCATED_WEIGHT * (cs + ce) - COMPLETENESS_WEIGHT * (1.0 - c))
-    return Quality(score=round(max(0.0, s), 4), junk=j, defects=d, cut_start=cs, cut_end=ce,
-                   completeness=c)
+    s = (
+        1.0
+        - JUNK_WEIGHT * j
+        - DEFECT_WEIGHT * min(sum(d.values()), MAX_DEFECTS)
+        - TRUNCATED_WEIGHT * (cs + ce)
+        - COMPLETENESS_WEIGHT * (1.0 - c)
+    )
+    return Quality(
+        score=round(max(0.0, s), 4),
+        junk=j,
+        defects=d,
+        cut_start=cs,
+        cut_end=ce,
+        completeness=c,
+    )
 
 
 def numbers(text: str | None) -> frozenset[str]:
@@ -271,6 +312,7 @@ def source_tier(rank: int) -> int:
 @dataclass
 class Copy:
     """One member occurrence of a text variant and its map_unit_best row."""
+
     dataset_id: str
     unit_code_norm: str
     map_unit_id: str
@@ -279,7 +321,7 @@ class Copy:
     description: str | None
     name: str | None = None
     publication_year: int | None = None
-    manual_at: datetime | None = None   # unit_canonical_choice.updated_at, if any
+    manual_at: datetime | None = None  # unit_canonical_choice.updated_at, if any
     joined_by: str | None = None
 
     @property
@@ -323,15 +365,24 @@ def pick(copies: list[Copy], lexicon: frozenset[str]) -> Pick:
     longest = max(len(normalize(c.description, limit=10**9)) for c in pool)
     quality = {c.key: assess(c.description, lexicon, longest) for c in pool}
     nums = {numbers(c.description) for c in pool}
-    medoid: dict[tuple[str, str], float] = {}   # filled when the medoid step runs
+    medoid: dict[tuple[str, str], float] = {}  # filled when the medoid step runs
 
     def out(c: Copy, reason: str, trace: list[str]) -> Pick:
-        return Pick(canonical=c, reason=reason, detail="; ".join(trace), quality=quality,
-                    medoid=medoid, numbers_differ=len(nums) > 1)
+        return Pick(
+            canonical=c,
+            reason=reason,
+            detail="; ".join(trace),
+            quality=quality,
+            medoid=medoid,
+            numbers_differ=len(nums) > 1,
+        )
 
     if len(pool) == 1:
-        return out(pool[0], "only_copy", [f"1 of {len(copies)} copies has text"]
-                   if len(copies) > 1 else [])
+        return out(
+            pool[0],
+            "only_copy",
+            [f"1 of {len(copies)} copies has text"] if len(copies) > 1 else [],
+        )
 
     manual = [c for c in pool if c.manual_at is not None]
     if manual:
@@ -348,8 +399,10 @@ def pick(copies: list[Copy], lexicon: frozenset[str]) -> Pick:
     if len(kept) < len(cands):
         dropped = sorted({c.description_source for c in cands if c not in kept})
         won = sorted({c.description_source for c in kept})
-        trace.append(f"source: {', '.join(won)} over {', '.join(dropped)} "
-                     f"({len(kept)} of {len(cands)} kept)")
+        trace.append(
+            f"source: {', '.join(won)} over {', '.join(dropped)} "
+            f"({len(kept)} of {len(cands)} kept)"
+        )
         cands = kept
         if len(cands) == 1:
             return out(cands[0], "source_rank", trace)
@@ -357,21 +410,29 @@ def pick(copies: list[Copy], lexicon: frozenset[str]) -> Pick:
     kept = _narrow(cands, lambda c: quality[c.key].score, QUALITY_TIE)
     if len(kept) < len(cands):
         best = max(kept, key=lambda c: quality[c.key].score)
-        worst = min((c for c in cands if c not in kept), key=lambda c: quality[c.key].score)
-        trace.append(f"quality {quality[best.key].summary()} vs {quality[worst.key].summary()} "
-                     f"({len(kept)} of {len(cands)} kept)")
+        worst = min(
+            (c for c in cands if c not in kept), key=lambda c: quality[c.key].score
+        )
+        trace.append(
+            f"quality {quality[best.key].summary()} vs {quality[worst.key].summary()} "
+            f"({len(kept)} of {len(cands)} kept)"
+        )
         cands = kept
         if len(cands) == 1:
             return out(cands[0], "text_quality", trace)
 
     grams = {c.key: trigrams(normalize(c.description)) for c in pool}
     for c in pool:
-        others = [similarity(grams[c.key], grams[o.key]) for o in pool if o.key != c.key]
+        others = [
+            similarity(grams[c.key], grams[o.key]) for o in pool if o.key != c.key
+        ]
         medoid[c.key] = round(sum(others) / len(others), 4)
     kept = _narrow(cands, lambda c: medoid[c.key], MEDOID_TIE)
     if len(kept) < len(cands):
-        trace.append(f"medoid: mean similarity {max(medoid[c.key] for c in kept):.3f} vs "
-                     f"{max(medoid[c.key] for c in cands if c not in kept):.3f}")
+        trace.append(
+            f"medoid: mean similarity {max(medoid[c.key] for c in kept):.3f} vs "
+            f"{max(medoid[c.key] for c in cands if c not in kept):.3f}"
+        )
         cands = kept
         if len(cands) == 1:
             return out(cands[0], "medoid", trace)
@@ -392,7 +453,9 @@ def pick(copies: list[Copy], lexicon: frozenset[str]) -> Pick:
     top = max(quality[c.key].score for c in cands)
     best = [c for c in cands if quality[c.key].score == top]
     how = "lowest dataset id" if len(best) > 1 else "highest quality score"
-    trace.append(f"{len(cands)} tied ({'same text' if len(texts) == 1 else 'near-same text'}); {how}")
+    trace.append(
+        f"{len(cands)} tied ({'same text' if len(texts) == 1 else 'near-same text'}); {how}"
+    )
     return out(min(best, key=lambda c: c.key), "tie", trace)
 
 
