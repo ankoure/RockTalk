@@ -8,6 +8,10 @@ import re
 # digitalmaine.com) link the same download as gems_download.pl?id=<aid>&pid=<pid>.
 GEMS_DOWNLOAD_URL = "https://ngmdb.usgs.gov/ngm-bin/gems_download.pl?id={aid}&pid={pid}"
 
+# A record's fact page: the spider's seed, and the source page every link
+# script and ingest worker looks records up by.
+NGMDB_FACTPAGE_URL = "https://ngmdb.usgs.gov/Prodesc/proddesc_{ngmdb_id}.htm"
+
 
 def _gems_download_url(button):
     if "gems-download-link" not in (button.get("class") or []):

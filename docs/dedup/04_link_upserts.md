@@ -105,11 +105,17 @@ upsert_link(conn, source_page_id=r.seed_page_id, destination_page_id=page_id,
 
 ## Steps
 
-- [ ] `pipelines.py`: rename to `upsert_page` and `upsert_link`, add `keep_title`, and keep the `_` aliases.
-- [ ] `match_fgs_catalog.py`, `match_mdeq_catalog.py`, `match_usgs_pubs.py`: delete `UPSERT_PAGE_SQL` and `INSERT_LINK_SQL`, and call the helpers with `keep_title=True`. Drop `import uuid` where it's no longer used.
-- [ ] `add_curated_links.py` and `link_nebraska_csd.py`: switch to the public names.
-- [ ] Move `NGMDB_FACTPAGE_URL` to `settings.py`, and use it in `usgs_spider.py`, `add_curated_links.py`, `ingest_features.py:2003` and `download_worker.py:199`.
-- [ ] Delete the unused `SEED_URL` in `link_nebraska_csd.py`.
+- [x] `pipelines.py`: `upsert_page` and `upsert_link` are public, and `upsert_page` takes `keep_title`. Its `title`, `crawl_run_id` and `is_seed` now have defaults (None, None, False).
+- [x] `match_fgs_catalog.py`, `match_mdeq_catalog.py`, `match_usgs_pubs.py`: the private SQL and `import uuid` are gone, and each calls the helpers with `keep_title=True`.
+- [x] `add_curated_links.py` and `link_nebraska_csd.py` call the public names and drop the arguments that equal the defaults.
+- [x] `NGMDB_FACTPAGE_URL` is defined once, used by `usgs_spider.py`, `add_curated_links.py`, `download_worker.seed_urls` and `ingest_features`.
+- [x] The unused `SEED_URL` in `link_nebraska_csd.py` is gone.
+
+### What changed from the design
+
+- **No `_upsert_*` aliases.** Only the pipeline and the two link scripts used those names, so they were renamed rather than aliased.
+- **`NGMDB_FACTPAGE_URL` lives in `rocktalk/parsers/ngmdb.py`, not `settings.py`.** That module already holds NGMDB's other URL template (`GEMS_DOWNLOAD_URL`) and imports only `bs4` and `re`. Scrapy turns every uppercase name in `settings.py` into a setting, and that file keeps its non-settings lowercase for that reason.
+- **Not done: the fact-page URL in SQL.** Nine queries join on `'https://ngmdb.usgs.gov/Prodesc/proddesc_' || i.ngmdb_id || '.htm'` (`resolve_links`, `triage_status`, the match scripts, `backfill_datasets`, `csd_units`, `extract_pdf_dmu` twice). Building them from the Python constant would make the SQL harder to read. A SQL function or a view would be a migration, a separate change.
 
 ## Tests
 
@@ -117,7 +123,9 @@ The three match scripts' writes aren't tested, and neither are the pipeline upse
 
 Add `tests/test_pipelines.py` with a recording fake connection, the way `tests/test_extract_pdf_dmu.py` tests `write_map_units`. Check that `keep_title` picks the right `COALESCE`, and that `upsert_link` truncates the anchor and stores "" as NULL.
 
+Done, but on sqlite rather than a recording fake (`NOW()` is registered as a function), so the tests check the merge itself, not the SQL text.
+
 ## Done when
 
-- `grep -rn 'INSERT INTO page\|INSERT INTO link' rocktalk` finds only `pipelines.py`.
-- `grep -rn 'Prodesc/proddesc_{' rocktalk --include=*.py` finds only `settings.py`.
+- `grep -rn 'INSERT INTO page\|INSERT INTO link' rocktalk` finds only `pipelines.py` (and the separate `page_filereference` table). ✓
+- `grep -rn 'Prodesc/proddesc_{' rocktalk --include=*.py` finds only `rocktalk/parsers/ngmdb.py`. ✓

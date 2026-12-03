@@ -112,6 +112,7 @@ from rocktalk.fgdc_crs import (
     metadata_crs_candidates,
     pick_metadata_crs,
 )
+from rocktalk.parsers.ngmdb import NGMDB_FACTPAGE_URL
 from rocktalk.resolvers.dggs import publication_id
 
 
@@ -1998,9 +1999,7 @@ def process_one(
         params["ids"] = list(dataset_ids)
     if ngmdb_ids:
         shard_sql += " AND source_url = ANY(:seed_urls)"
-        params["seed_urls"] = [
-            f"https://ngmdb.usgs.gov/Prodesc/proddesc_{i}.htm" for i in ngmdb_ids
-        ]
+        params["seed_urls"] = [NGMDB_FACTPAGE_URL.format(ngmdb_id=i) for i in ngmdb_ids]
     with engine.begin() as conn:
         row = conn.execute(
             text(f"""
