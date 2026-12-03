@@ -301,7 +301,7 @@
           "units"
         ],
         "summary": "Search map unit descriptions",
-        "description": "Units whose descriptions match `q`, most relevant first. Only units\nfrom ingested datasets are searched, and only the most trusted\ndescription of each. With a bbox, only datasets whose extent overlaps\nit.\n\nA unit that one publisher mapped on several neighbouring maps is one hit\n(unless `collapse=false`): the map whose unit matched best, with the\nunit's other maps in `group`. Its snippet comes from the cleanest copy\nof its description (`text_unit_id`).",
+        "description": "Units whose descriptions match `q`, most relevant first. Only units\nfrom ingested datasets are searched, and only the most trusted\ndescription of each. With a bbox, only datasets whose extent overlaps\nit.\n\nA unit that one publisher mapped on several neighbouring maps is one hit\n(unless `collapse=false`): the map whose unit matched best, with the\nunit's other maps in `group`. Its snippet comes from the cleanest copy\nof its description (`text_unit_id`).\n\nEach hit carries its `record` where it has one: thickness, deposition,\nhazards, age and lithology read from its description (#236), which\n`max_thickness_m`, `environment` and `hazard` filter on.",
         "operationId": "search_units",
         "security": [
           {
@@ -513,6 +513,92 @@
               "title": "Collapse"
             },
             "description": "One hit per unit: a unit that a publisher mapped on several neighbouring maps comes back once, with the others in `group`. False lists the unit on each map as its own hit."
+          },
+          {
+            "name": "max_thickness_m",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only units whose record says they are at most this many metres thick (`record.thickness.max_m`). Units with no record, or no upper bound on their thickness, are left out.",
+              "title": "Max Thickness M"
+            },
+            "description": "Only units whose record says they are at most this many metres thick (`record.thickness.max_m`). Units with no record, or no upper bound on their thickness, are left out."
+          },
+          {
+            "name": "environment",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "fluvial",
+                  "alluvial fan",
+                  "debris flow",
+                  "lacustrine",
+                  "playa",
+                  "paludal",
+                  "spring",
+                  "eolian",
+                  "glacial: till",
+                  "glacial: ice-contact",
+                  "glacial: outwash",
+                  "glacial: glaciolacustrine",
+                  "glacial: glaciomarine",
+                  "glacial",
+                  "colluvial",
+                  "mass wasting",
+                  "residual",
+                  "deltaic",
+                  "estuarine",
+                  "shoreline",
+                  "tidal",
+                  "marginal marine",
+                  "marine",
+                  "nonmarine",
+                  "volcanic",
+                  "anthropogenic"
+                ],
+                "type": "string"
+              },
+              "description": "Only units whose record names one of these depositional environments. Repeat the parameter for several.",
+              "default": [],
+              "title": "Environment"
+            },
+            "description": "Only units whose record names one of these depositional environments. Repeat the parameter for several."
+          },
+          {
+            "name": "hazard",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "flooding",
+                  "collapse",
+                  "swelling",
+                  "landslide",
+                  "liquefaction",
+                  "subsidence",
+                  "other"
+                ],
+                "type": "string"
+              },
+              "description": "Only units whose record names one of these hazards. Repeat the parameter for several.",
+              "default": [],
+              "title": "Hazard"
+            },
+            "description": "Only units whose record names one of these hazards. Repeat the parameter for several."
           },
           {
             "name": "limit",
@@ -2098,6 +2184,375 @@
         "title": "Ready",
         "description": "Whether the API can reach what its data endpoints need."
       },
+      "RecordAge": {
+        "properties": {
+          "max_ma": {
+            "type": "number",
+            "title": "Max Ma",
+            "description": "The oldest bound of any age the description gives, Ma"
+          },
+          "min_ma": {
+            "type": "number",
+            "title": "Min Ma",
+            "description": "The youngest bound of any, Ma"
+          },
+          "max_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Name"
+          },
+          "min_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Name"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/RecordAgeValue"
+            },
+            "type": "array",
+            "title": "Values"
+          }
+        },
+        "type": "object",
+        "required": [
+          "max_ma",
+          "min_ma",
+          "max_name",
+          "min_name",
+          "values"
+        ],
+        "title": "RecordAge"
+      },
+      "RecordAgeValue": {
+        "properties": {
+          "quote": {
+            "type": "string",
+            "title": "Quote",
+            "description": "The words of the description the value was read from"
+          },
+          "sentence": {
+            "type": "string",
+            "title": "Sentence",
+            "description": "The sentence (or clause) of the description around them"
+          },
+          "certainty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Certainty",
+            "description": "stated, queried or inferred"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method",
+            "description": "How a numeric age was measured: radiocarbon, Ar-Ar, ... or unstated"
+          },
+          "max_ma": {
+            "type": "number",
+            "title": "Max Ma",
+            "description": "Oldest bound, Ma"
+          },
+          "min_ma": {
+            "type": "number",
+            "title": "Min Ma",
+            "description": "Youngest bound, Ma"
+          }
+        },
+        "type": "object",
+        "required": [
+          "quote",
+          "sentence",
+          "certainty",
+          "method",
+          "max_ma",
+          "min_ma"
+        ],
+        "title": "RecordAgeValue"
+      },
+      "RecordDeposition": {
+        "properties": {
+          "quote": {
+            "type": "string",
+            "title": "Quote",
+            "description": "The words of the description the value was read from"
+          },
+          "sentence": {
+            "type": "string",
+            "title": "Sentence",
+            "description": "The sentence (or clause) of the description around them"
+          },
+          "environments": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "fluvial",
+                "alluvial fan",
+                "debris flow",
+                "lacustrine",
+                "playa",
+                "paludal",
+                "spring",
+                "eolian",
+                "glacial: till",
+                "glacial: ice-contact",
+                "glacial: outwash",
+                "glacial: glaciolacustrine",
+                "glacial: glaciomarine",
+                "glacial",
+                "colluvial",
+                "mass wasting",
+                "residual",
+                "deltaic",
+                "estuarine",
+                "shoreline",
+                "tidal",
+                "marginal marine",
+                "marine",
+                "nonmarine",
+                "volcanic",
+                "anthropogenic"
+              ]
+            },
+            "type": "array",
+            "title": "Environments"
+          },
+          "basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis",
+            "description": "stated, or inferred from evidence the text gives"
+          }
+        },
+        "type": "object",
+        "required": [
+          "quote",
+          "sentence",
+          "environments",
+          "basis"
+        ],
+        "title": "RecordDeposition"
+      },
+      "RecordGeoMaterial": {
+        "properties": {
+          "quote": {
+            "type": "string",
+            "title": "Quote",
+            "description": "The words of the description the value was read from"
+          },
+          "sentence": {
+            "type": "string",
+            "title": "Sentence",
+            "description": "The sentence (or clause) of the description around them"
+          },
+          "term": {
+            "type": "string",
+            "title": "Term",
+            "description": "The dominant lithology as a GeMS GeoMaterialDict term"
+          },
+          "hkey": {
+            "type": "string",
+            "title": "Hkey",
+            "description": "Its HierarchyKey"
+          }
+        },
+        "type": "object",
+        "required": [
+          "quote",
+          "sentence",
+          "term",
+          "hkey"
+        ],
+        "title": "RecordGeoMaterial"
+      },
+      "RecordHazard": {
+        "properties": {
+          "quote": {
+            "type": "string",
+            "title": "Quote",
+            "description": "The words of the description the value was read from"
+          },
+          "sentence": {
+            "type": "string",
+            "title": "Sentence",
+            "description": "The sentence (or clause) of the description around them"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "flooding",
+              "collapse",
+              "swelling",
+              "landslide",
+              "liquefaction",
+              "subsidence",
+              "other"
+            ],
+            "title": "Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "quote",
+          "sentence",
+          "type"
+        ],
+        "title": "RecordHazard"
+      },
+      "RecordThickness": {
+        "properties": {
+          "min_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min M",
+            "description": "The least the unit is said to be, in metres, over the statements about the whole unit"
+          },
+          "max_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max M",
+            "description": "The most it is said to be. Null when no statement bounds it (\"at least 30 m\")"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/RecordThicknessValue"
+            },
+            "type": "array",
+            "title": "Values"
+          }
+        },
+        "type": "object",
+        "required": [
+          "min_m",
+          "max_m",
+          "values"
+        ],
+        "title": "RecordThickness"
+      },
+      "RecordThicknessValue": {
+        "properties": {
+          "quote": {
+            "type": "string",
+            "title": "Quote",
+            "description": "The words of the description the value was read from"
+          },
+          "sentence": {
+            "type": "string",
+            "title": "Sentence",
+            "description": "The sentence (or clause) of the description around them"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind",
+            "description": "total, typical, local, exposed or maximum"
+          },
+          "part": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part",
+            "description": "The named member or part it applies to; null for the whole unit"
+          },
+          "min_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min M"
+          },
+          "max_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max M"
+          },
+          "qualifier": {
+            "type": "string",
+            "enum": [
+              "range",
+              "about",
+              "at_most",
+              "at_least",
+              "exact"
+            ],
+            "title": "Qualifier"
+          }
+        },
+        "type": "object",
+        "required": [
+          "quote",
+          "sentence",
+          "kind",
+          "part",
+          "min_m",
+          "max_m",
+          "qualifier"
+        ],
+        "title": "RecordThicknessValue"
+      },
       "Report": {
         "properties": {
           "bbox": {
@@ -3237,6 +3692,17 @@
               }
             ],
             "description": "The same unit on neighbouring maps; null when it's on this map only. With `collapse`, the group is this one hit: the member that matched best, listed first in `members`."
+          },
+          "record": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnitRecord"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Thickness, deposition, hazards, age and lithology read from this unit's own description, each with its quote. Null for a unit with no record yet."
           }
         },
         "type": "object",
@@ -3668,6 +4134,99 @@
         ],
         "title": "UnitGroupMember",
         "description": "The unit on one map of its group."
+      },
+      "UnitRecord": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "human",
+              "model"
+            ],
+            "title": "Source",
+            "description": "Hand-labelled, or a model's"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model",
+            "description": "The model version that wrote it; null for a hand-labelled record"
+          },
+          "scheme_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheme Version"
+          },
+          "geomaterial": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecordGeoMaterial"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "age": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecordAge"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "thickness": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecordThickness"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deposition": {
+            "items": {
+              "$ref": "#/components/schemas/RecordDeposition"
+            },
+            "type": "array",
+            "title": "Deposition"
+          },
+          "hazards": {
+            "items": {
+              "$ref": "#/components/schemas/RecordHazard"
+            },
+            "type": "array",
+            "title": "Hazards"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "model",
+          "scheme_version",
+          "geomaterial",
+          "age",
+          "thickness",
+          "deposition",
+          "hazards"
+        ],
+        "title": "UnitRecord",
+        "description": "What the unit's description says, read into fields (#236): by hand\n(#243), or by a model (#239). Each value quotes the words it came from;\na model's values are kept only where those words are in the text."
       },
       "UnitSearchResults": {
         "properties": {

@@ -14,7 +14,9 @@ release instead (rocktalk/api/releases.py), which this script makes:
    (#220, #221) come too when the pipeline has them: ``unit_group_member``
    for the released datasets, the groups those leave with two or more
    members (``member_count`` recounted), and the ``map_unit_canonical``
-   view as a table (``copy_unit_groups``).
+   view as a table (``copy_unit_groups``). So do the map units' records
+   (#236): ``map_unit_extraction`` for the released units, and the
+   ``model_run`` rows those name (``copy_extractions``).
 2. **Parquets.** Each dataset's parquet is copied within S3 to
    ``features/published/dataset_id=<id>/<etag>.parquet``, a key nothing
    overwrites, and the release's ``dataset.s3_feature_key`` points there. A
@@ -81,7 +83,7 @@ from dotenv import load_dotenv
 from sqlalchemy import Connection, Engine, create_engine, text
 
 from api.releases import (
-    GROUP_TABLES, SERVED_TABLES, check_release_id, new_release_id, published_parquet_key,
+    EXTRACTION_TABLES, GROUP_TABLES, SERVED_TABLES, check_release_id, new_release_id, published_parquet_key,
     STATIC_FILES, UNITS_DIR, files_key, schema_for, tiles_key_for,
 )
 from api.tiles import CACHE_CONTROL
@@ -217,6 +219,31 @@ def copy_unit_groups(conn: Connection, src: str, dst: str) -> dict[str, int]:
     return counts
 
 
+def copy_extractions(conn: Connection, src: str, dst: str) -> dict[str, int]:
+    """Copy the records of the release's map units into it (#236, migration
+    033), on the snapshot's connection, and the model runs that wrote them.
+    A pipeline without the tables gives a release without them."""
+    if not all(table_exists(conn, f"{src}.{t}") for t in EXTRACTION_TABLES):
+        log.info("no map_unit_extraction in %s (migration 033): the release has no records", src)
+        return {}
+    counts = {}
+    conn.execute(text(f"CREATE TABLE {dst}.map_unit_extraction "
+                      f"(LIKE {src}.map_unit_extraction INCLUDING ALL)"))
+    cols = insertable_columns(conn, f"{dst}.map_unit_extraction")
+    counts["map_unit_extraction"] = conn.execute(text(
+        f"INSERT INTO {dst}.map_unit_extraction ({cols}) SELECT {cols} "
+        f"FROM {src}.map_unit_extraction WHERE map_unit_id IN (SELECT id FROM {dst}.map_unit)"
+    )).rowcount
+    # A release never runs a model, so the id is a plain column here.
+    conn.execute(text(f"CREATE TABLE {dst}.model_run "
+                      f"(LIKE {src}.model_run INCLUDING ALL EXCLUDING IDENTITY)"))
+    cols = insertable_columns(conn, f"{dst}.model_run")
+    counts["model_run"] = conn.execute(text(
+        f"INSERT INTO {dst}.model_run ({cols}) SELECT {cols} FROM {src}.model_run "
+        f"WHERE id IN (SELECT model_run_id FROM {dst}.map_unit_extraction)")).rowcount
+    return counts
+
+
 def snapshot_tables(engine: Engine, dst: str) -> Snapshot:
     """Create schema ``dst`` with copies of the tables the API reads, all
     from one snapshot of the database."""
@@ -246,6 +273,7 @@ def snapshot_tables(engine: Engine, dst: str) -> Snapshot:
             conn.execute(text(
                 f"CREATE UNIQUE INDEX ON {dst}.map_unit_best (dataset_id, unit_code_norm)"))
             counts.update(copy_unit_groups(conn, src, dst))
+            counts.update(copy_extractions(conn, src, dst))
             for sig in COPIED_FUNCTIONS:
                 ddl = conn.execute(text("SELECT pg_get_functiondef(CAST(:f AS regprocedure))"),
                                    {"f": f"{src}.{sig}"}).scalar()
@@ -417,7 +445,8 @@ def check_unchanged(engine: Engine, snap: Snapshot, parquets: list[Parquet], s3,
 def schema_problems(conn: Connection, schema: str) -> list[str]:
     """What a release schema lacks that the API needs. The unit group
     tables are optional (a release from before them is served without
-    groups), but unit_group and unit_group_member come as a pair."""
+    groups), but unit_group and unit_group_member come as a pair. So are
+    the record tables (#236), which come as a pair too."""
     problems = []
     for t in SERVED_TABLES:
         if not table_exists(conn, f"{schema}.{t}"):
@@ -428,12 +457,16 @@ def schema_problems(conn: Connection, schema: str) -> list[str]:
             problems.append(f"no function {schema}.{sig}")
     groups = [t for t in GROUP_TABLES if table_exists(conn, f"{schema}.{t}")]
     problems += group_table_problems(schema, groups)
+    records = [t for t in EXTRACTION_TABLES if table_exists(conn, f"{schema}.{t}")]
+    if records and len(records) != len(EXTRACTION_TABLES):
+        problems.append(f"{schema} has {', '.join(records)} but not all of "
+                        f"{', '.join(EXTRACTION_TABLES)}")
     if problems:
         return problems
     for role in READER_ROLES:
         if not conn.execute(text("SELECT 1 FROM pg_roles WHERE rolname = :r"), {"r": role}).first():
             continue
-        for t in (*SERVED_TABLES, *groups):
+        for t in (*SERVED_TABLES, *groups, *records):
             if not conn.execute(text("SELECT has_table_privilege(:r, :t, 'SELECT')"),
                                 {"r": role, "t": f"{schema}.{t}"}).scalar():
                 problems.append(f"{role} can't read {schema}.{t}")
@@ -622,6 +655,8 @@ def publish(engine: Engine, s3, bucket: str, args) -> int:
             "unit_groups": snap.counts.get("unit_group"),
             "unit_group_members": snap.counts.get("unit_group_member"),
             "map_unit_canonical": snap.counts.get("map_unit_canonical"),
+            "unit_records": snap.counts.get("map_unit_extraction"),
+            "model_runs": snap.counts.get("model_run"),
             "features": snap.counts["features"],
             "parquets": len(parquets),
             "parquet_bytes": sum(p.size for p in parquets),
