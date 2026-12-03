@@ -70,7 +70,6 @@ import argparse
 import csv
 import logging
 import math
-import random
 import sys
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
@@ -85,6 +84,7 @@ if __package__ in (
 
 import connect
 from api.catalog import scale_denominator, sheet_label
+from sampling import allocate, draw
 from units.unit_coverage import match_code
 from units.unit_codes import fold_unit_code
 
@@ -544,27 +544,16 @@ def stratified_sample(
     """``n`` rows, spread over (evidence, publisher) strata: one from each
     stratum first, so small publishers are seen, then the rest in
     proportion to stratum size. Deterministic for a seed."""
-    rng = random.Random(seed)
     strata: dict[tuple, list[Mapping]] = defaultdict(list)
     for r in rows:
         strata[(r["evidence"], r["publisher"])].append(r)
-    for rs in strata.values():
-        rng.shuffle(rs)
-    keys = sorted(strata)
-    take = {k: 0 for k in keys}
-    left = min(n, len(rows))
-    for k in sorted(keys, key=lambda k: -len(strata[k])):
-        if left == 0:
-            break
-        take[k] += 1
-        left -= 1
-    while left > 0:
-        k = max(keys, key=lambda k: (len(strata[k]) - take[k]) / len(strata[k]))
-        if take[k] >= len(strata[k]):
-            break
-        take[k] += 1
-        left -= 1
-    return [r for k in keys for r in strata[k][: take[k]]]
+    quota = allocate({k: len(v) for k, v in strata.items()}, n)
+    # One row per gap: sorted by it, a seed draws the same rows from the
+    # database as from a `run --csv` file (--from).
+    picked = draw(
+        strata, quota, seed, key=lambda r: (r["dataset_id"], r["unit_code_norm"])
+    )
+    return [r for rs in picked.values() for r in rs]
 
 
 def evaluate(rows: Iterable[Mapping]) -> list[dict]:

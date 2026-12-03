@@ -103,12 +103,22 @@ return [r for k in sorted(picked) for r in picked[k]]
 
 ## Steps
 
-- [ ] Fix `allocate` for n smaller than the number of strata, and add a test (`allocate({…5 strata…}, 3)` sums to 3).
-- [ ] Add `draw`, and decide where it lives.
-- [ ] `borrow_descriptions.stratified_sample` → `allocate` + `draw`.
-- [ ] `canonical_units.draw_sample` → `allocate_shares` + `draw`, if accepted.
-- [ ] `group_units.stratified_pairs`: quota `{k: min(per_cell, len(v))}` + `draw(key=lambda p: p.key)`.
-- [ ] `evaluate.stratified_sample` → `draw`, which keeps its current sort.
+- [x] Fix `allocate` for n smaller than the number of strata: one each to the largest (ties by key), so it never sums to more than n.
+- [x] Add `draw`. It lives with the allocators in a new `rocktalk/sampling.py`; `harmonize/evaluate.py` imports all three from there, so `ev.allocate` and `ev.allocate_shares` still work.
+- [x] `borrow_descriptions.stratified_sample` → `allocate` + `draw`, sorted on `(dataset_id, unit_code_norm)`.
+- [x] `canonical_units.draw_sample` → `allocate_shares` + `draw`.
+- [x] `group_units.stratified_pairs`: quota `{k: min(per_cell, len(v))}` + `draw(key=lambda p: p.key)`.
+- [x] `evaluate.stratified_sample` → `draw`, which keeps its current sort.
+
+### What changed from the design
+
+- **`rocktalk/sampling.py`, not `harmonize/evaluate.py`.** Three of the four callers are in `units/` and none of them evaluates harmonisation. The repo already keeps shared helpers as top-level modules (`connect.py`, `llm_backends.py`, `s3_cache.py`).
+- **`draw`'s `key` defaults to None** (natural order, as `sorted` does) rather than `str`. canonical's variant keys are `(group_id, text_variant)` integer pairs, which sort as they are; evaluate passes its `str(map_unit_id)` key explicitly.
+- **The decisions above, as taken:**
+  - canonical's leftovers go by share (`allocate_shares`), as recommended. In `test_draw_sample_weights_and_backfill` (3 OCR variants, 30 pdf, 40 structured, n = 20), the quota is now ocr 3, pdf 13, structured 4: the 3 places OCR can't use all go to pdf, the larger share. Before, they went to random pdf and structured candidates.
+  - No seeds were bumped. `review/` is gitignored and holds no sample in this checkout, so nothing in the repo depends on the old draws. From this commit on, borrow and canonical draw different rows for the same seed. evaluate's and group's draws are unchanged: compared with the previous code on 575 random inputs, they were identical. evaluate's by-family sample changes only when n is smaller than the number of families.
+  - borrow's sort key is `(dataset_id, unit_code_norm)`, the primary key of `unit_description_borrow`. A `run --csv` file (read back with `--from`) has both columns.
+- **Output order.** canonical's sample is grouped by stratum (ocr, pdf, structured); before, the spare places came last, shuffled. Its CSV already has a `stratum` column.
 
 ## Tests
 
@@ -121,7 +131,9 @@ return [r for k in sorted(picked) for r in picked[k]]
 
 Tests that assert exact rows for a seed will need new expected values. Tests that assert counts per stratum should pass, except borrow's at small n where the rounding differs.
 
+Done: no test asserted exact rows, so none needed new values. borrow's test rows gained the gap key (`dataset_id`, `unit_code_norm`), and the test checks that the same seed draws the same rows whatever the row order, and that n = 2 over 3 strata gives one row each from the 2 largest. New `tests/test_sampling.py`: `allocate` never exceeds n or a stratum (n = 0 to 109), the doc's {50, 30, 15, 4, 1} cases, ties, `allocate_shares`' 25-place case, and `draw`'s quota, order independence and key.
+
 ## Done when
 
-- `grep -rn 'random.Random(seed)' rocktalk/units rocktalk/harmonize` finds only `draw`.
-- `allocate(sizes, n)` never sums to more than n.
+- `grep -rn 'random.Random(seed)' rocktalk/units rocktalk/harmonize` finds nothing; the one left is `draw`, in `rocktalk/sampling.py`. (`group_units.cmd_sample`'s `random.Random(args.seed + 1)` shuffles the output order; it doesn't sample.) ✓
+- `allocate(sizes, n)` never sums to more than n. ✓

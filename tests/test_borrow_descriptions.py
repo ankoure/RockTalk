@@ -371,17 +371,36 @@ def test_sheet_label(series, title, label):
 
 
 def test_stratified_sample_sees_every_stratum_and_is_deterministic():
+    def gaps(evidence, publisher, n):
+        return [
+            {
+                "evidence": evidence,
+                "publisher": publisher,
+                "dataset_id": f"{publisher}-{evidence}-{i // 4}",
+                "unit_code_norm": f"Q{i % 4}",
+            }
+            for i in range(n)
+        ]
+
     rows = (
-        [{"evidence": "seam", "publisher": "AZGS", "i": i} for i in range(80)]
-        + [{"evidence": "group", "publisher": "AZGS", "i": i} for i in range(15)]
-        + [{"evidence": "group", "publisher": "CGS", "i": i} for i in range(5)]
+        gaps("seam", "AZGS", 80) + gaps("group", "AZGS", 15) + gaps("group", "CGS", 5)
     )
     s = bd.stratified_sample(rows, 20)
     assert len(s) == 20 and s == bd.stratified_sample(rows, 20)
+    # The same rows whatever order they come in (the database or a CSV).
+    assert sorted(map(str, s)) == sorted(
+        map(str, bd.stratified_sample(list(reversed(rows)), 20))
+    )
     strata = {(r["evidence"], r["publisher"]) for r in s}
     assert strata == {("seam", "AZGS"), ("group", "AZGS"), ("group", "CGS")}
     assert sum(r["evidence"] == "seam" for r in s) > 10
     assert len(bd.stratified_sample(rows[:3], 20)) == 3
+    # Fewer places than strata: one each from the largest.
+    s = bd.stratified_sample(rows, 2)
+    assert [(r["evidence"], r["publisher"]) for r in s] == [
+        ("group", "AZGS"),
+        ("seam", "AZGS"),
+    ]
 
 
 def test_evaluate_reports_precision_by_evidence_and_publisher():
