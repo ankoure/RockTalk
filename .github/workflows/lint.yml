@@ -1,0 +1,40 @@
+# Lints and format-checks the Python code: `ruff check` and
+# `ruff format --check`, the same two commands to run locally before pushing.
+# Ruff takes its target version from pyproject.toml's requires-python and uses
+# its default rules (there is no [tool.ruff] section).
+#
+# The ruff version is pinned so a new release's rules or formatting can't fail
+# CI on code that hasn't changed. Bump it here when you upgrade ruff locally.
+name: lint
+
+on:
+  pull_request:
+    paths:
+      - "**.py"
+      - pyproject.toml
+      - .github/workflows/lint.yml
+  push:
+    branches: [main]
+    paths:
+      - "**.py"
+      - pyproject.toml
+      - .github/workflows/lint.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ruff:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Installs ruff, puts it on PATH and runs `ruff check`; problems show
+      # as annotations on the PR's changed lines.
+      - uses: astral-sh/ruff-action@v3
+        with:
+          version: "0.15.0"
+          args: check --output-format github
+      # Runs even when the check step fails, so one run reports both.
+      - if: ${{ !cancelled() }}
+        run: ruff format --check --diff

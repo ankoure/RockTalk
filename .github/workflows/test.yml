@@ -1,0 +1,43 @@
+# Runs the pytest suite (tests/) with the dependencies uv.lock pins, as
+# `uv run pytest` does locally. Tests that need local sample data
+# (GEMS_SAMPLES_DIR, DMU_TEST_PDF_DIR), the optional nlp/encoder dependency
+# groups or compress(1) skip here, as they do on a workstation without them.
+name: test
+
+on:
+  pull_request:
+    paths:
+      - rocktalk/**
+      - tests/**
+      - pyproject.toml
+      - uv.lock
+      - .python-version
+      - .github/workflows/test.yml
+  push:
+    branches: [main]
+    paths:
+      - rocktalk/**
+      - tests/**
+      - pyproject.toml
+      - uv.lock
+      - .python-version
+      - .github/workflows/test.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The uv that writes uv.lock, as in the Dockerfile. `uv sync` installs
+      # the Python in .python-version.
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.1"
+          enable-cache: true
+      # --locked fails if uv.lock is out of date with pyproject.toml.
+      - run: uv sync --locked
+      - run: uv run --locked pytest
