@@ -198,3 +198,18 @@ def test_make_task_merges_copies_and_prefers_source_geomaterial():
     res = task["predictions"][0]["result"]
     assert [r["value"]["taxonomy"][0][-1] for r in res if r["from_name"] == "geomaterial"] == ["Alluvial sediment"]
     assert [r["value"]["choices"] for r in res if r["from_name"] == "flags"] == [["fields swapped"]]
+
+
+def test_make_task_says_whether_its_text_is_public_and_shows_a_public_copy():
+    row = dict(id="u1", unit_code_raw="Qtdl", name="Terrace deposits", age_text=None,
+               description=QTDL, description_source="gems_dmu", geomaterial_std=None,
+               geomaterial_method=None, geomaterial_score=None, publisher="Strict Survey",
+               title="Restricted sheet", source_url="https://example.org/r",
+               terms_class="restricted", public=False)
+    copy = dict(row, id="u2", description_source="pdf_text", publisher="U.S. Geological Survey",
+                title="Federal sheet", terms_class="public_domain", public=True)
+    task = ls_tasks.make_task([row, copy])
+    assert task["data"]["public"] is True
+    assert task["data"]["terms_class"] == "public_domain"     # the public copy represents it
+    assert task["data"]["unit_ids"] == ["u2", "u1"]
+    assert ls_tasks.make_task([row])["data"]["public"] is False
