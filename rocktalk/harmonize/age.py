@@ -154,8 +154,11 @@ _NUM = r"\d[\d,]*(?:\.\d+)?"
 _UNIT = (r"(?P<unit>ga|ma|m\.?\s?y\.?(?:r\.?)?|myr|ka|k\.?\s?y\.?(?:r\.?)?|kyr|"
          r"(?:14c\s+|radiocarbon\s+|cal(?:ibrated)?\s+)?(?:yr|years?|yrs)\s*(?:b\.?\s?p\.?|ago|old)?)")
 # The lookahead skips Munsell colours: '5YR 5/1' and '10YR 7-8/4' are hue,
-# value/chroma, not ages in years.
-_NUM_RE = re.compile(rf"(?<![\w.])(?P<a>{_NUM})(?:\s*(?:-|to|and)\s*(?P<b>{_NUM}))?\s*{_UNIT}(?![a-z])"
+# value/chroma, not ages in years. A range may use a hyphen or an en or em dash
+# ('12–30 ka'); a '± 120' error term is read past, so '8,500 ± 120 yr B.P.'
+# is 8,500 yr, not 120.
+_NUM_RE = re.compile(rf"(?<![\w.])(?P<a>{_NUM})(?:\s*(?:-|–|—|to|and)\s*(?P<b>{_NUM}))?"
+                     rf"(?:\s*(?:±|\+/-|\+-)\s*{_NUM})?\s*{_UNIT}(?![a-z])"
                      r"(?!\s*\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?\s*/)", re.I)
 _UNIT_MA = {"g": 1000.0, "m": 1.0, "k": 0.001, "y": 1e-6}
 

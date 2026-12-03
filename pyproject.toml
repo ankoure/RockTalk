@@ -82,6 +82,13 @@ api = [
 ocr = [
     "ocrmypdf>=17.0",
 ]
+# spaCy pipelines on the unit descriptions (#239, #240): span models trained
+# on the labels, and pretraining on the unlabelled text first.
+#   uv run --group nlp python rocktalk/nlp/pretrain.py ...
+# Not in any image. CPU only: spaCy's GPU path needs cupy, which isn't here.
+nlp = [
+    "spacy>=3.8",
+]
 # The encoder span tagger in the labelling loop (#239): train and predict on
 # the local GPU.
 #   uv run --group encoder python rocktalk/ls_model.py ...
