@@ -420,8 +420,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--gold", type=int, default=O.GOLD_N)
     p.add_argument("--core", type=int, default=O.CORE_N)
     p.add_argument("--terms", default=None, help="comma-separated terms classes to keep")
-    p.add_argument("--restricted-in-order", action="store_true",
-                   help="don't move restricted texts to the end of the queue")
+    p.add_argument("--nonpublic-in-order", action="store_true",
+                   help="don't move texts a public release can't carry to the end of the queue")
     p = sub.add_parser("batch", help="the next batch to import, with its suggestions")
     p.add_argument("--plan", type=Path, required=True)
     p.add_argument("--export", type=Path, help="Label Studio JSON export (all tasks); none: nothing imported yet")
@@ -432,7 +432,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--model-predictions", type=Path,
                    help="the model in the loop's output (#239): ls_model.py predict's tasks file, "
                         "or JSONL; its suggestions and uncertainty")
-    p.add_argument("--restricted-in-order", action="store_true")
+    p.add_argument("--nonpublic-in-order", action="store_true")
     p = sub.add_parser("pending", help="a tier's texts not imported yet, with rules-v1 suggestions "
                                        "(for the model in the loop to score)")
     p.add_argument("--plan", type=Path, required=True)
@@ -519,14 +519,16 @@ def cmd_plan(args) -> None:
                 fixed[d["text_id"]] = d["tier"]
     gold_ids = _gold_text_ids(args.gold_units, tasks) if args.gold_units else []
     tiers = O.assign(tasks, seed=args.seed, n_gold=args.gold, n_core=args.core, fixed=fixed,
-                     gold_ids=gold_ids, restricted_last=not args.restricted_in_order)
+                     gold_ids=gold_ids, public_first=not args.nonpublic_in_order)
     tasks.sort(key=lambda t: t["data"]["priority"])
     clusters = collections.Counter(t["data"]["cluster_id"] for t in tasks)
     meta = {"created": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "seed": args.seed, "texts": len(tasks),
             "units": sum(len(g) for g in groups.values()), "clusters": len(clusters),
             "multi_text_clusters": sum(1 for v in clusters.values() if v > 1),
             "tiers": dict(tiers), "fixed_from_export": len(fixed), "gold_units_given": len(gold_ids),
-            "terms": sorted(terms) if terms else None, "restricted_last": not args.restricted_in_order}
+            "terms": sorted(terms) if terms else None,
+            "public_texts": sum(t["data"]["public"] for t in tasks),
+            "public_first": not args.nonpublic_in_order}
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps({"meta": meta, "tasks": tasks}, ensure_ascii=False), encoding="utf-8")
     print(json.dumps(meta, indent=1))
@@ -535,6 +537,10 @@ def cmd_plan(args) -> None:
 
 def cmd_batch(args) -> None:
     plan = X.load_tasks(args.plan)
+    if plan and not args.nonpublic_in_order and "public" not in plan[0]["data"]:
+        print(f"warning: {args.plan} predates the tasks' public flag (#259): the queue falls back "
+              "to the terms class. Run `ls_tasks.py plan` again (with --export) to fix the order.",
+              file=sys.stderr)
     exported = X.load_tasks(args.export) if args.export else []
     model = load_model_predictions(args.model_predictions) if args.model_predictions else None
     seed = args.seed if args.seed is not None else len({t["data"].get("batch") for t in exported}) + 1
@@ -542,7 +548,7 @@ def cmd_batch(args) -> None:
         plan, exported, n=args.n, seed=seed,
         uncertainty={k: float(p.get("uncertainty", 0)) for k, p in (model or {}).items()},
         only=set(model) if model else None, tier=args.tier,
-        restricted_last=not args.restricted_in_order)
+        public_first=not args.nonpublic_in_order)
     if not batch:
         print(f"nothing to import ({tier})")
         return
