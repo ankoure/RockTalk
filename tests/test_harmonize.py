@@ -644,6 +644,10 @@ class _FakeMessages:
         return SimpleNamespace(
             stop_reason=self.stop_reason,
             content=[SimpleNamespace(type="text", text=json.dumps(self.payload))],
+            # The vocabulary prompt comes from the cache after the first call.
+            usage=SimpleNamespace(
+                input_tokens=100, cache_read_input_tokens=10_000, output_tokens=50
+            ),
         )
 
 
@@ -671,6 +675,9 @@ def test_claude_classifier_request_shape():
     assert "Mostly carbonate rock" in kw["system"][0]["text"]
     assert "Kayenta Formation" in kw["messages"][0]["content"]
     assert kw["fallbacks"] == "default"
+    assert kw["max_tokens"] == 4096
+    # Opus: $4 / M input (cache reads at 0.1x), $20 / M output.
+    assert clf.api_equivalent_usd == pytest.approx(((100 + 1_000) * 4 + 50 * 20) / 1e6)
 
 
 def test_claude_classifier_refusal_returns_none():

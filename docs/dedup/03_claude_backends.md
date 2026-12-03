@@ -127,10 +127,19 @@ class ClaudeCodeClassifier(ClaudeClassifier):
 
 ## Steps
 
-- [ ] Create `rocktalk/llm_backends.py` by moving `ApiBackend`, `ClaudeCodeBackend`, `usd_for`, `PRICES` and `BudgetExceeded` out of `pdf_dmu_llm.py`. Add the parameters above, with defaults equal to pdf_dmu's current values.
-- [ ] In `pdf_dmu_llm.py`, re-export them, and check `extract_pdf_dmu.py:6494` still imports.
-- [ ] Rewrite `ClaudeClassifier` and `ClaudeCodeClassifier` as adapters, keeping their signatures and the `calls`, `failures` and `api_equivalent_usd` attributes.
-- [ ] Define `DEFAULT_MODEL` once, in `llm_backends`. Keep each module's `DEFAULT_EFFORT`.
+- [x] Create `rocktalk/llm_backends.py` with `ApiBackend`, `ClaudeCodeBackend`, `PRICES`, `price()` and `usd_for` from `pdf_dmu_llm.py`. The parameters default to pdf_dmu's current values.
+- [x] In `pdf_dmu_llm.py`, re-export `ApiBackend`, `ClaudeCodeBackend` and `DEFAULT_MODEL` (`extract_pdf_dmu.py` and the tests import them from there).
+- [x] Rewrite `ClaudeClassifier` and `ClaudeCodeClassifier` as adapters over a shared `LlmClassifier`, keeping their signatures and the `calls`, `failures` and `api_equivalent_usd` attributes.
+- [x] `DEFAULT_MODEL` is defined once, in `llm_backends`. Each module keeps its `DEFAULT_EFFORT`.
+
+### What changed from the design
+
+- **`ApiBackend(stream=...)`.** pdf_dmu streams (the default); harmonize passes `stream=False` and keeps `messages.create`. There's no behaviour change for either.
+- **Log lines keep naming the unit.** The backends' `__call__` takes an optional `label`, which harmonize sets to `unit_code_norm`. The warnings read as before ("claude -p failed for Qal: ..."), but they come from the `llm_backends` logger rather than `harmonize.llm` / `pdf_dmu_llm`.
+- **`LlmClassifier` is a common base**, so `ClaudeCodeClassifier` isn't a subclass of `ClaudeClassifier`.
+- **`BudgetExceeded` stays in `pdf_dmu_llm`.** Only `LlmExtractor` raises it. `price(model)` replaces the private `_FALLBACK_PRICE` lookup that `LlmExtractor` used.
+- **One temporary-directory prefix**, `rocktalk-claude-`. There is no `tmp_prefix` parameter.
+- **harmonize's API path now reports a cost.** `ApiBackend` tallies `usd` from `resp.usage`, so `harmonize_units` stats gain `llm_api_equivalent_usd` for `--llm-backend api` too. test_harmonize's fake response got a realistic `usage` and an assertion on the figure. test_extract_pdf_dmu passes unchanged.
 
 ## Tests
 
@@ -143,5 +152,6 @@ Add one test for the new parameters. For example, `ClaudeCodeBackend(max_consecu
 
 ## Done when
 
-- `grep -rn '"--strict-mcp-config"\|anthropic.Anthropic()' rocktalk` finds only `llm_backends.py`.
-- Both test files pass without edits.
+- `grep -rn '"--strict-mcp-config"\|anthropic.Anthropic()' rocktalk` finds only `llm_backends.py`. ✓
+- test_extract_pdf_dmu passes without edits. test_harmonize's fake response needed `usage` for the new cost figure (see above). ✓
+- `tests/test_llm_backends.py` covers `max_consecutive_failures`, `label`, `stream=False` with `cache_system`, and unknown-model pricing. ✓
