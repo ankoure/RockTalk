@@ -1,47 +1,78 @@
-"""Label Studio tasks with rule pre-annotations for unit descriptions (#244, #245).
+"""Label Studio tasks, the labelling order and the checks for unit descriptions (#244, #245).
 
 One task per distinct description. Copies (same text after lowercasing and
 collapsing whitespace) become one task, with every ``map_unit`` id that shares
 it in ``unit_ids``. OGDC-8 attribute templates are left out, since rules parse
-them. Each task carries a ``rules-v1`` prediction from :mod:`nlp.rules`: the
-labeller accepts, fixes or deletes the suggested spans.
+them. A task is shown with one pre-annotator's suggestions, as a prediction
+named by its ``model_version``: ``rules-v1`` (:mod:`nlp.rules`),
+``sibling-transfer`` (:mod:`nlp.transfer`) or ``baseline-<version>`` (the
+model in the loop, #239). The labeller accepts, fixes or deletes them.
 
     uv run python rocktalk/ls_tasks.py config --out rocktalk/nlp/label_config.xml
     uv run python rocktalk/ls_tasks.py build --limit 2000 --seed 1 --out review/ls_tasks.json --report
     uv run python rocktalk/ls_tasks.py report review/ls_tasks.json --examples 10
     uv run python rocktalk/ls_tasks.py show "Gravel and sand, as much as 5 m thick."
 
-``build`` only reads the database, in a read-only transaction.
+The labelling order (:mod:`nlp.order`, docs/nlp/labelling_plan.md):
+
+    uv run python rocktalk/ls_tasks.py plan --out review/ls_plan.json [--export ls_export.json]
+    uv run python rocktalk/ls_tasks.py batch --plan review/ls_plan.json --export ls_export.json \
+        --out review/ls_batches/batch_03.json [--model-predictions review/ls_queue_scored.json]
+    uv run python rocktalk/ls_tasks.py pending --plan review/ls_plan.json --export ls_export.json \
+        --out review/ls_queue.json   # then: ls_model.py predict <model> review/ls_queue.json
+    uv run python rocktalk/ls_tasks.py checks --export ls_export.json --out review/ls_checks.json
+    uv run python rocktalk/ls_tasks.py progress --plan review/ls_plan.json --export ls_export.json \
+        --batches review/ls_batches/*.json
+
+``build`` and ``plan`` only read the database, in a read-only transaction.
+``batch``, ``checks`` and ``progress`` read files only; ``checks --post``
+creates Label Studio views.
 
 Not done yet (#234): line-break hyphen joining and the other text cleaning,
-near-duplicate clusters, and splits. Task text is the description with
-whitespace runs collapsed, and every offset points into it.
+and splits. Task text is the description with whitespace runs collapsed, and
+every offset points into it. Near-duplicate clusters are :mod:`nlp.near_dup`'s
+until #234's corpus has them.
 """
 
 from __future__ import annotations
 
 import argparse
 import collections
+import csv
 import hashlib
 import json
 import os
 import random
 import re
 import sys
+import time
 from pathlib import Path
 
 from nlp import labelstudio as LS
+from nlp import ls_export as X
+from nlp import order as O
 from nlp import rules as R
+from nlp import transfer as T
 
 MODEL_VERSION = "rules-v1"
 SOURCE_ORDER = ("gems_dmu", "lookup_table", "attribute", "fgdc_metadata", "doc_text", "pdf_text",
                 "pdf_ocr", "llm_extracted", "manual")
 TEMPLATE = re.compile(r"\[MSU:")
 
+# #220's text variants: the members of one unit group whose texts match its
+# anchor's. Their texts join one near-duplicate cluster.
+GROUPS_SQL = """
+SELECT g.group_id, g.text_variant, m.id::text AS id
+  FROM unit_group_member g
+  JOIN map_unit m ON m.dataset_id = g.dataset_id AND m.unit_code_norm = g.unit_code_norm
+"""
+
 UNITS_SQL = """
 SELECT m.id::text AS id, m.unit_code_raw, m.name, m.age_text, m.description,
        m.description_source, m.geomaterial_std, m.geomaterial_method, m.geomaterial_score,
-       d.publisher, d.title, d.source_url, coalesce(t.terms_class, 'unclassified') AS terms_class
+       m.schema_family, m.geomaterial AS geomaterial_raw,
+       d.publisher, d.title, d.source_url, coalesce(t.terms_class, 'unclassified') AS terms_class,
+       d.bbox_minx, d.bbox_miny, d.bbox_maxx, d.bbox_maxy
   FROM map_unit m
   JOIN dataset d ON d.id = m.dataset_id
   LEFT JOIN dataset_terms t ON t.dataset_id = m.dataset_id
@@ -75,7 +106,17 @@ def _geomaterial(rows: list[dict]) -> str | None:
     return best["geomaterial_std"] if best else None
 
 
-def make_task(rows: list[dict]) -> dict:
+def _genesis(rows: list[dict]) -> str | None:
+    """UGS ``Genesis``: the part after "; " in its ``Composition; Genesis`` field."""
+    for r in rows:
+        raw = r.get("geomaterial_raw") or ""
+        if r.get("schema_family") == "ugs" and ";" in raw:
+            return raw.split(";", 1)[1].strip() or None
+    return None
+
+
+def task_data(rows: list[dict]) -> dict:
+    """A task's data (no predictions) from the map_unit rows sharing one text."""
     rows = sorted(rows, key=lambda r: SOURCE_ORDER.index(r["description_source"])
                   if r["description_source"] in SOURCE_ORDER else 99)
     rep = rows[0]
@@ -86,33 +127,72 @@ def make_task(rows: list[dict]) -> dict:
     context = " · ".join(x for x in (
         rep["publisher"], rep["title"], rep["source_url"], f"source: {rep['description_source']}",
         f"{len(rows)} units share this text" if len(rows) > 1 else None) if x)
-    flags = ["fields swapped"] if _swapped(rep["name"]) else []
-    pred = LS.prediction(R.suggest(text), MODEL_VERSION, _geomaterial(rows), flags)
     return {
-        "data": {
-            "text": text, "header": header or "(no code or name)", "context": context,
-            "text_id": text_key(rep["description"]), "unit_ids": [r["id"] for r in rows],
-            "unit_code": rep["unit_code_raw"], "name": rep["name"], "age_text": rep["age_text"],
-            "publisher": rep["publisher"], "description_source": rep["description_source"],
-            "terms_class": rep["terms_class"],
-        },
-        "predictions": [pred],
+        "text": text, "header": header or "(no code or name)", "context": context,
+        "text_id": text_key(rep["description"]), "unit_ids": [r["id"] for r in rows],
+        "unit_code": rep["unit_code_raw"], "name": rep["name"], "age_text": rep["age_text"],
+        "publisher": rep["publisher"], "description_source": rep["description_source"],
+        "terms_class": rep["terms_class"],
+        "length": len(text), "length_bucket": O.length_bucket(len(text)),
+        "region": O.region(rep.get("bbox_minx"), rep.get("bbox_miny"),
+                           rep.get("bbox_maxx"), rep.get("bbox_maxy")),
+        "source_geomaterial": next((r["geomaterial_std"] for r in rows if r["geomaterial_method"] == "source"
+                                    and r["geomaterial_std"]), None),
+        "source_genesis": _genesis(rows),
+        "geomaterial_prefill": _geomaterial(rows),
+        "flags_prefill": ["fields swapped"] if _swapped(rep["name"]) else [],
     }
 
 
-def load_units(terms: set[str] | None) -> dict[str, list[dict]]:
+def rules_prediction(data: dict, sugg: R.Suggestions | None = None) -> dict:
+    return LS.prediction(sugg or R.suggest(data["text"]), MODEL_VERSION,
+                         data.get("geomaterial_prefill"), data.get("flags_prefill"))
+
+
+def make_task(rows: list[dict]) -> dict:
+    data = task_data(rows)
+    return {"data": data, "predictions": [rules_prediction(data)]}
+
+
+def load_units(terms: set[str] | None, with_groups: bool = False):
+    """text_id -> the map_unit rows sharing that text; with ``with_groups``, also
+    #220's text variants as lists of map_unit ids (one snapshot)."""
     from dotenv import find_dotenv, load_dotenv
     from sqlalchemy import create_engine, text as sql
     load_dotenv(find_dotenv(usecwd=True))
     engine = create_engine(os.environ["CONNECTION_STRING"])
     groups: dict[str, list[dict]] = collections.defaultdict(list)
+    unit_groups: dict[tuple[int, int], list[str]] = collections.defaultdict(list)
     with engine.connect() as conn:
-        conn.execute(sql("SET TRANSACTION READ ONLY"))
+        conn.execute(sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
         for r in conn.execute(sql(UNITS_SQL)).mappings():
             if TEMPLATE.search(r["description"]) or (terms and r["terms_class"] not in terms):
                 continue
             groups[text_key(r["description"])].append(dict(r))
-    return groups
+        if with_groups:
+            for gid, variant, uid in conn.execute(sql(GROUPS_SQL)):
+                unit_groups[(gid, variant)].append(uid)
+    return (groups, list(unit_groups.values())) if with_groups else groups
+
+
+def plan_tasks(groups: dict[str, list[dict]], unit_groups: list[list[str]]) -> list[dict]:
+    """Every distinct text as a task (data only), with its near-duplicate cluster
+    (:mod:`nlp.near_dup`; #220's text variants are candidates) and whether its
+    rule suggestions mention a thickness or hazard."""
+    from nlp import near_dup
+    tasks = [{"data": task_data(groups[k])} for k in sorted(groups)]
+    by_unit = {u: t["data"]["text_id"] for t in tasks for u in t["data"]["unit_ids"]}
+    texts = {t["data"]["text_id"]: t["data"]["text"] for t in tasks}
+    linked = [{by_unit[u] for u in g if u in by_unit} for g in unit_groups]
+    cluster, edges = near_dup.clusters(texts, candidates=[g for g in linked if len(g) > 1])
+    size = collections.Counter(cluster.values())
+    for t in tasks:
+        d = t["data"]
+        labels = {sp.label for sp in R.suggest(d["text"]).spans}
+        d.update(cluster_id=cluster[d["text_id"]], cluster_size=size[cluster[d["text_id"]]],
+                 near_duplicates=len(edges[d["text_id"]]),
+                 hint=sorted(labels & {"THICKNESS", "HAZARD"}))
+    return tasks
 
 
 # ---------------------------------------------------------------------------
@@ -164,6 +244,133 @@ def report(tasks: list[dict], examples: int = 0, seed: int = 0, out=sys.stdout) 
 
 
 # ---------------------------------------------------------------------------
+# Batches
+# ---------------------------------------------------------------------------
+
+def load_model_predictions(path: Path) -> dict[str, dict]:
+    """The model in the loop's suggestions (#239), text_id -> ``{"model_version",
+    "result", "uncertainty"}``.
+
+    Reads the tasks file ``ls_model.py predict`` writes (its ``baseline-*``
+    prediction, and ``data.model_uncertainty`` or 1 - the prediction's score),
+    or JSON lines of ``{"text_id", "model_version", "result", "uncertainty"}``.
+    """
+    out = {}
+    if path.suffix == ".jsonl":
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                if line.strip():
+                    p = json.loads(line)
+                    out[p["text_id"]] = p
+        return out
+    for t in X.load_tasks(path):
+        preds = [p for p in t.get("predictions") or []
+                 if str(p.get("model_version", "")).startswith("baseline-")]
+        if not preds:
+            continue
+        p, d = preds[-1], t["data"]
+        unc = d.get("model_uncertainty")
+        if unc is None:
+            unc = 1 - float(p.get("score") or 0)
+        out[d["text_id"]] = {"model_version": p["model_version"], "result": p["result"],
+                             "uncertainty": float(unc)}
+    return out
+
+
+def _sibling_sources(exported: list[dict]) -> dict[str, list[tuple[str, str, X.Labels]]]:
+    """cluster_id -> (text_id, text, final labels) of its labelled texts."""
+    out: dict[str, list] = collections.defaultdict(list)
+    for task, ann in X.labelled(exported):
+        d = task["data"]
+        if not d.get("relabel_of") and d.get("cluster_id"):
+            out[d["cluster_id"]].append((d["text_id"], d["text"], X.parse_result(ann.get("result") or [])))
+    return out
+
+
+def assemble_batch(tier: str, batch: list[dict], relabel: list[dict], exported: list[dict],
+                   name: str, model: dict[str, dict] | None = None, seed: int = 1
+                   ) -> tuple[list[dict], str | None, collections.Counter]:
+    """Import-ready tasks for one batch, the pre-annotator they carry, and counts."""
+    stats: collections.Counter = collections.Counter()
+    version = None
+    if tier in ("core", "queue"):
+        version = next(iter(model.values()))["model_version"] if model else MODEL_VERSION
+    elif tier == "sibling":
+        version = T.MODEL_VERSION
+    sources = _sibling_sources(exported) if tier == "sibling" else {}
+    out = []
+    for t in batch:
+        d = {k: v for k, v in t["data"].items() if k not in ("batch", "preannotator", "relabel_of")}
+        d.update(batch=name, preannotator=version or "none")
+        task: dict = {"data": d}
+        if tier in ("core", "queue"):
+            if model:
+                p = model[d["text_id"]]
+                d["model_uncertainty"] = round(float(p.get("uncertainty", 0)), 4)
+                task["predictions"] = [{"model_version": p["model_version"], "result": p["result"],
+                                        "score": round(1 - float(p.get("uncertainty", 0)), 4)}]
+            else:
+                task["predictions"] = [rules_prediction(d)]
+        elif tier == "sibling":
+            cands = sources.get(d["cluster_id"], [])
+            best = T.best_source(d["text"], [(k, text) for k, text, _ in cands])
+            if best:
+                key, sim = best
+                _, src_text, src_labels = next(c for c in cands if c[0] == key)
+                tr = T.transfer(src_text, src_labels, d["text"])
+                d.update(transfer_from=key, transfer_similarity=round(sim, 3))
+                task["predictions"] = [{"model_version": T.MODEL_VERSION, "score": round(tr.share_kept, 3),
+                                        "result": X.to_result(tr.labels)}]
+                stats["spans transferred"] += tr.kept
+                stats["spans dropped"] += tr.dropped
+        stats[tier] += 1
+        out.append(task)
+    rng = random.Random(seed)
+    for t in relabel:
+        d = {k: v for k, v in t["data"].items() if k not in ("batch", "preannotator", "transfer_from",
+                                                               "transfer_similarity")}
+        d.update(tier="relabel", relabel_of=d["text_id"], batch=name, preannotator="none")
+        out.insert(rng.randint(0, len(out)), {"data": d})
+        stats["relabel"] += 1
+    return out, version, stats
+
+
+def batch_name(exported: list[dict], tier: str) -> str:
+    n = len({t["data"].get("batch") for t in exported if t["data"].get("batch")})
+    return f"{n + 1:02d}-{tier}"
+
+
+def _gold_text_ids(path: Path, tasks: list[dict]) -> list[str]:
+    """text_ids of the units in a CSV with a ``map_unit_id`` column (#12's sample)."""
+    by_unit = {u: t["data"]["text_id"] for t in tasks for u in t["data"]["unit_ids"]}
+    with open(path, newline="", encoding="utf-8") as fh:
+        ids = [by_unit.get(r["map_unit_id"]) for r in csv.DictReader(fh)]
+    return list(dict.fromkeys(i for i in ids if i))
+
+
+def ls_headers(url: str, key: str) -> dict[str, str]:
+    """Auth headers for Label Studio's API. A Personal Access Token (a JWT; the
+    default since legacy tokens are off per organization in 1.23) is exchanged
+    for an access token; a legacy token is sent as is."""
+    import requests
+    if key.count(".") == 2:
+        r = requests.post(f"{url}/api/token/refresh/", json={"refresh": key}, timeout=30)
+        r.raise_for_status()
+        return {"Authorization": f"Bearer {r.json()['access']}"}
+    return {"Authorization": f"Token {key}"}
+
+
+def _post_views(payloads: list[dict]) -> None:
+    import requests
+    url = os.environ["LABEL_STUDIO_URL"].rstrip("/")
+    headers = ls_headers(url, os.environ["LABEL_STUDIO_API_KEY"])
+    for p in payloads:
+        r = requests.post(f"{url}/api/dm/views", json=p, headers=headers, timeout=30)
+        r.raise_for_status()
+        print(f"view {r.json()['id']}: {p['data']['title']} ({len(p['data']['filters']['items'])} tasks)")
+
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
@@ -186,6 +393,47 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--seed", type=int, default=0)
     p = sub.add_parser("show", help="suggestions for one text")
     p.add_argument("text")
+    p = sub.add_parser("plan", help="every text with its cluster, tier and priority (database, read-only)")
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--export", type=Path, help="Label Studio export: imported texts keep their tier")
+    p.add_argument("--gold-units", type=Path, help="CSV with map_unit_id: their texts go into gold first")
+    p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--gold", type=int, default=O.GOLD_N)
+    p.add_argument("--core", type=int, default=O.CORE_N)
+    p.add_argument("--terms", default=None, help="comma-separated terms classes to keep")
+    p.add_argument("--restricted-in-order", action="store_true",
+                   help="don't move restricted texts to the end of the queue")
+    p = sub.add_parser("batch", help="the next batch to import, with its suggestions")
+    p.add_argument("--plan", type=Path, required=True)
+    p.add_argument("--export", type=Path, help="Label Studio JSON export (all tasks); none: nothing imported yet")
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("-n", type=int, default=O.BATCH_N)
+    p.add_argument("--seed", type=int, default=None, help="default: the batch number")
+    p.add_argument("--tier", choices=O.TIERS, help="take the batch from this tier")
+    p.add_argument("--model-predictions", type=Path,
+                   help="the model in the loop's output (#239): ls_model.py predict's tasks file, "
+                        "or JSONL; its suggestions and uncertainty")
+    p.add_argument("--restricted-in-order", action="store_true")
+    p = sub.add_parser("pending", help="a tier's texts not imported yet, with rules-v1 suggestions "
+                                       "(for the model in the loop to score)")
+    p.add_argument("--plan", type=Path, required=True)
+    p.add_argument("--export", type=Path)
+    p.add_argument("--tier", choices=O.TIERS, default="queue")
+    p.add_argument("--out", type=Path, required=True)
+    p = sub.add_parser("checks", help="label checks on a Label Studio export")
+    p.add_argument("--export", type=Path, required=True)
+    p.add_argument("--out", type=Path, help="write the findings as JSON")
+    p.add_argument("--project-id", type=int, help="Label Studio project, for --views / --post")
+    p.add_argument("--views", type=Path, help="write one Data Manager view per check (JSON)")
+    p.add_argument("--post", action="store_true",
+                   help="create the views (LABEL_STUDIO_URL; LABEL_STUDIO_API_KEY, a personal "
+                        "access token or a legacy token)")
+    p.add_argument("--batch", help="only tasks of this batch (data.batch)")
+    p = sub.add_parser("progress", help="pace, acceptance per pre-annotator, checks, hours left")
+    p.add_argument("--plan", type=Path, required=True)
+    p.add_argument("--export", type=Path, required=True)
+    p.add_argument("--batches", type=Path, nargs="*", default=[],
+                   help="batch files imported (the suggestions shown, if the export holds only ids)")
     args = ap.parse_args(argv)
 
     if args.cmd == "config":
@@ -216,7 +464,104 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{i:>3} {sp.label:<14}{sp.start:>5}-{sp.end:<5} {sp.text!r} {sp.choices or ''} [{sp.rule}]")
         for a, b in sugg.relations:
             print(f"    {a} applies_to {b}")
+    elif args.cmd == "plan":
+        cmd_plan(args)
+    elif args.cmd == "batch":
+        cmd_batch(args)
+    elif args.cmd == "pending":
+        imported = {t["data"]["text_id"] for t in X.load_tasks(args.export)} if args.export else set()
+        tasks = [{"data": t["data"], "predictions": [rules_prediction(t["data"])]}
+                 for t in X.load_tasks(args.plan)
+                 if t["data"]["tier"] == args.tier and t["data"]["text_id"] not in imported]
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps(tasks, ensure_ascii=False), encoding="utf-8")
+        print(f"{len(tasks)} {args.tier} tasks not imported -> {args.out}")
+    elif args.cmd == "checks":
+        cmd_checks(args)
+    elif args.cmd == "progress":
+        from nlp import ls_progress
+        plan = X.load_tasks(args.plan)
+        p = ls_progress.progress(plan, X.load_tasks(args.export), X.imported_predictions(args.batches))
+        print(ls_progress.format_report(p))
     return 0
+
+
+def cmd_plan(args) -> None:
+    t0 = time.time()
+    terms = set(args.terms.split(",")) if args.terms else None
+    groups, unit_groups = load_units(terms, with_groups=True)
+    tasks = plan_tasks(groups, unit_groups)
+    fixed = {}
+    if args.export:
+        for t in X.load_tasks(args.export):
+            d = t["data"]
+            if not d.get("relabel_of") and d.get("tier"):
+                fixed[d["text_id"]] = d["tier"]
+    gold_ids = _gold_text_ids(args.gold_units, tasks) if args.gold_units else []
+    tiers = O.assign(tasks, seed=args.seed, n_gold=args.gold, n_core=args.core, fixed=fixed,
+                     gold_ids=gold_ids, restricted_last=not args.restricted_in_order)
+    tasks.sort(key=lambda t: t["data"]["priority"])
+    clusters = collections.Counter(t["data"]["cluster_id"] for t in tasks)
+    meta = {"created": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "seed": args.seed, "texts": len(tasks),
+            "units": sum(len(g) for g in groups.values()), "clusters": len(clusters),
+            "multi_text_clusters": sum(1 for v in clusters.values() if v > 1),
+            "tiers": dict(tiers), "fixed_from_export": len(fixed), "gold_units_given": len(gold_ids),
+            "terms": sorted(terms) if terms else None, "restricted_last": not args.restricted_in_order}
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps({"meta": meta, "tasks": tasks}, ensure_ascii=False), encoding="utf-8")
+    print(json.dumps(meta, indent=1))
+    print(f"-> {args.out} in {time.time() - t0:.0f} s")
+
+
+def cmd_batch(args) -> None:
+    plan = X.load_tasks(args.plan)
+    exported = X.load_tasks(args.export) if args.export else []
+    model = load_model_predictions(args.model_predictions) if args.model_predictions else None
+    seed = args.seed if args.seed is not None else len({t["data"].get("batch") for t in exported}) + 1
+    tier, batch, relabel = O.next_batch(
+        plan, exported, n=args.n, seed=seed,
+        uncertainty={k: float(p.get("uncertainty", 0)) for k, p in (model or {}).items()},
+        only=set(model) if model else None, tier=args.tier,
+        restricted_last=not args.restricted_in_order)
+    if not batch:
+        print(f"nothing to import ({tier})")
+        return
+    name = batch_name(exported, tier)
+    tasks, version, stats = assemble_batch(tier, batch, relabel, exported, name,
+                                           model if tier in ("core", "queue") else None, seed)
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(tasks, ensure_ascii=False), encoding="utf-8")
+    print(f"batch {name}: {len(tasks)} tasks -> {args.out}")
+    print("  " + ", ".join(f"{k} {v}" for k, v in stats.items()))
+    if version:
+        print(f"  suggestions: {version}. Import, then set the project's predictions to "
+              f"model version {version!r} (Settings > Annotation > Prelabeling).")
+    else:
+        print("  no suggestions: labelled blind.")
+
+
+def cmd_checks(args) -> None:
+    from nlp import ls_checks as C
+    exported = X.load_tasks(args.export)
+    pairs = [(t, a) for t, a in X.labelled(exported)
+             if not args.batch or t["data"].get("batch") == args.batch]
+    findings = C.run_checks(pairs)
+    print(f"{len(pairs)} labelled tasks")
+    for check, s in C.summary(findings, len(pairs)).items():
+        print(f"  {check:<32}{s['tasks']:>6}  {s['rate']:.1%}")
+    if args.out:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps([f.__dict__ for f in findings], ensure_ascii=False, indent=1),
+                            encoding="utf-8")
+    if args.views or args.post:
+        if args.project_id is None:
+            raise SystemExit("--views and --post need --project-id")
+        payloads = C.view_payloads(findings, args.project_id,
+                                   prefix=f"check {args.batch}" if args.batch else "check")
+        if args.views:
+            args.views.write_text(json.dumps(payloads, indent=1), encoding="utf-8")
+        if args.post:
+            _post_views(payloads)
 
 
 if __name__ == "__main__":
