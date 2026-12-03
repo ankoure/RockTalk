@@ -73,7 +73,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol
 
-if __package__ in (None, ""):   # run as rocktalk/nlp/extract.py
+if __package__ in (None, ""):  # run as rocktalk/nlp/extract.py
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from sqlalchemy import Connection, create_engine, text
@@ -85,7 +85,7 @@ from nlp import artifacts, record as REC
 log = logging.getLogger("nlp.extract")
 
 REPO = Path(__file__).resolve().parents[2]
-BATCH = 64                 # distinct inputs per model call, and per commit
+BATCH = 64  # distinct inputs per model call, and per commit
 NO_ANSWER = (None, "")
 KEEP_ALWAYS = ("source", "manual")
 
@@ -93,6 +93,7 @@ KEEP_ALWAYS = ("source", "manual")
 # ---------------------------------------------------------------------------
 # Inputs
 # ---------------------------------------------------------------------------
+
 
 @dataclass(frozen=True)
 class UnitInput:
@@ -106,27 +107,40 @@ class UnitInput:
 
     @property
     def sha256(self) -> str:
-        blob = json.dumps([self.text, self.unit_code, self.name, self.age_text],
-                          ensure_ascii=False, separators=(",", ":"))
+        blob = json.dumps(
+            [self.text, self.unit_code, self.name, self.age_text],
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
         return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
     def as_json(self) -> dict:
-        return {"input_sha256": self.sha256, "text": self.text, "unit_code": self.unit_code,
-                "name": self.name, "age_text": self.age_text}
+        return {
+            "input_sha256": self.sha256,
+            "text": self.text,
+            "unit_code": self.unit_code,
+            "name": self.name,
+            "age_text": self.age_text,
+        }
 
 
 def unit_input(u: dict) -> UnitInput:
-    return UnitInput(u["description"], u.get("unit_code_raw") or u.get("unit_code_norm"),
-                     u.get("name"), u.get("age_text"))
+    return UnitInput(
+        u["description"],
+        u.get("unit_code_raw") or u.get("unit_code_norm"),
+        u.get("name"),
+        u.get("age_text"),
+    )
 
 
 # ---------------------------------------------------------------------------
 # Backends
 # ---------------------------------------------------------------------------
 
+
 class Extractor(Protocol):
     name: str
-    version: str                   # artifacts.model_version()
+    version: str  # artifacts.model_version()
     corpus_version: str | None
     artifact_uri: str | None
 
@@ -136,8 +150,12 @@ class Extractor(Protocol):
 
 def git_commit() -> str | None:
     try:
-        out = subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"],
-                             capture_output=True, text=True, check=True)
+        out = subprocess.run(
+            ["git", "-C", str(REPO), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
         return out.stdout.strip() or None
     except (OSError, subprocess.CalledProcessError):
         return None
@@ -163,17 +181,26 @@ class RecordsFile:
 
     def __init__(self, path: Path, bucket: str | None = None):
         card = artifacts.read_card((path / artifacts.CARD).read_text(encoding="utf-8"))
-        self.name, self.version, self.corpus_version = card.name, card.version, card.corpus_version
-        self.artifact_uri = (artifacts.model_uri(bucket, card.name, card.version)
-                             if bucket else None)
+        self.name, self.version, self.corpus_version = (
+            card.name,
+            card.version,
+            card.corpus_version,
+        )
+        self.artifact_uri = (
+            artifacts.model_uri(bucket, card.name, card.version) if bucket else None
+        )
         self.records: dict[str, dict] = {}
         with open(path / "records.jsonl", encoding="utf-8") as fh:
             for n, line in enumerate(fh, 1):
                 if not line.strip():
                     continue
                 row = json.loads(line)
-                if not isinstance(row.get("record"), dict) or not row.get("input_sha256"):
-                    raise ValueError(f"{path}/records.jsonl:{n}: needs input_sha256 and record")
+                if not isinstance(row.get("record"), dict) or not row.get(
+                    "input_sha256"
+                ):
+                    raise ValueError(
+                        f"{path}/records.jsonl:{n}: needs input_sha256 and record"
+                    )
                 self.records[row["input_sha256"]] = row["record"]
 
     def extract(self, inputs: list[UnitInput]) -> list[dict | None]:
@@ -199,15 +226,20 @@ def load_backend(spec: str) -> Extractor:
 # Write-back
 # ---------------------------------------------------------------------------
 
+
 @dataclass(frozen=True)
 class Decision:
-    action: str          # write (the model's value) | revert (to the rules') | keep
+    action: str  # write (the model's value) | revert (to the rules') | keep
     reason: str
     cols: dict = field(default_factory=dict)
 
 
-def decide(stored_method: str | None, stored_score: float | None, model_cols: dict | None,
-           rule_cols: Callable[[], dict]) -> Decision:
+def decide(
+    stored_method: str | None,
+    stored_score: float | None,
+    model_cols: dict | None,
+    rule_cols: Callable[[], dict],
+) -> Decision:
     """What to do with one harmonised value (GeoMaterial or age) of a unit.
 
     ``model_cols`` is the model's verified value as map_unit columns, None
@@ -218,8 +250,14 @@ def decide(stored_method: str | None, stored_score: float | None, model_cols: di
         return Decision("keep", stored_method)
     if stored_method == "model":
         rules = rule_cols()
-        method, score = next(((v, rules[k.replace("_method", "_score")])
-                              for k, v in rules.items() if k.endswith("_method")), (None, None))
+        method, score = next(
+            (
+                (v, rules[k.replace("_method", "_score")])
+                for k, v in rules.items()
+                if k.endswith("_method")
+            ),
+            (None, None),
+        )
         if method is not None and above_cut(score):
             return Decision("revert", "rule above cut", rules)
         if model_cols is not None:
@@ -229,8 +267,9 @@ def decide(stored_method: str | None, stored_score: float | None, model_cols: di
         return Decision("keep", "above cut")
     if model_cols is None:
         return Decision("keep", "model value not verified")
-    return Decision("write", "no answer" if stored_method in NO_ANSWER else "under cut",
-                    model_cols)
+    return Decision(
+        "write", "no answer" if stored_method in NO_ANSWER else "under cut", model_cols
+    )
 
 
 def _evidence(version: str, quotes: Iterable[str]) -> str:
@@ -238,22 +277,33 @@ def _evidence(version: str, quotes: Iterable[str]) -> str:
     return f"{version}: {q}"[:1000]
 
 
-def geomaterial_cols(s: REC.Summary, version: str, score: float | None = None) -> dict | None:
+def geomaterial_cols(
+    s: REC.Summary, version: str, score: float | None = None
+) -> dict | None:
     t: Term | None = s.term
     if t is None:
         return None
-    return {"geomaterial_std": t.name, "geomaterial_std_hkey": t.hkey,
-            "geomaterial_method": "model", "geomaterial_score": score,
-            "geomaterial_evidence": _evidence(version, [s.geomaterial["quote"]])}
+    return {
+        "geomaterial_std": t.name,
+        "geomaterial_std_hkey": t.hkey,
+        "geomaterial_method": "model",
+        "geomaterial_score": score,
+        "geomaterial_evidence": _evidence(version, [s.geomaterial["quote"]]),
+    }
 
 
 def age_cols(s: REC.Summary, version: str, score: float | None = None) -> dict | None:
     if s.age is None:
         return None
-    return {"age_max_ma": s.age["max_ma"], "age_min_ma": s.age["min_ma"],
-            "age_max_name": s.age["max_name"], "age_min_name": s.age["min_name"],
-            "age_method": "model", "age_score": score,
-            "age_evidence": _evidence(version, [v["quote"] for v in s.age["values"]])}
+    return {
+        "age_max_ma": s.age["max_ma"],
+        "age_min_ma": s.age["min_ma"],
+        "age_max_name": s.age["max_name"],
+        "age_min_name": s.age["min_name"],
+        "age_method": "model",
+        "age_score": score,
+        "age_evidence": _evidence(version, [v["quote"] for v in s.age["values"]]),
+    }
 
 
 GEO_COLS = tuple(c for c in HARMONIZED_COLUMNS if c.startswith("geomaterial"))
@@ -271,7 +321,9 @@ class FreshRules:
             u = self.unit
             # The age rules read the GeoMaterial (made land is Historical):
             # give them the stored one unless that's the model's.
-            self._cols = harmonize_unit(u, keep_geo=u.get("geomaterial_method") != "model")
+            self._cols = harmonize_unit(
+                u, keep_geo=u.get("geomaterial_method") != "model"
+            )
         return self._cols
 
     def geo(self) -> dict:
@@ -281,15 +333,24 @@ class FreshRules:
         return {k: self.cols()[k] for k in AGE_COLS}
 
 
-def writeback(unit: dict, summary: REC.Summary, version: str,
-              geo_score: float | None = None) -> tuple[Decision, Decision]:
+def writeback(
+    unit: dict, summary: REC.Summary, version: str, geo_score: float | None = None
+) -> tuple[Decision, Decision]:
     """The GeoMaterial and age decisions for one unit. ``geo_score`` is the
     model's confidence in its GeoMaterial, if it gives one."""
     rules = FreshRules(unit)
-    geo = decide(unit.get("geomaterial_method"), unit.get("geomaterial_score"),
-                 geomaterial_cols(summary, version, geo_score), rules.geo)
-    age = decide(unit.get("age_method"), unit.get("age_score"),
-                 age_cols(summary, version), rules.age)
+    geo = decide(
+        unit.get("geomaterial_method"),
+        unit.get("geomaterial_score"),
+        geomaterial_cols(summary, version, geo_score),
+        rules.geo,
+    )
+    age = decide(
+        unit.get("age_method"),
+        unit.get("age_score"),
+        age_cols(summary, version),
+        rules.age,
+    )
     return geo, age
 
 
@@ -298,14 +359,21 @@ def _apply(conn: Connection, unit: dict, d: Decision, cols: tuple[str, ...]) -> 
     since it was read. Returns whether the row was updated."""
     if d.action == "keep":
         return False
-    method, score = cols[2], cols[3]     # *_method, *_score
+    method, score = cols[2], cols[3]  # *_method, *_score
     sets = ", ".join(f"{c} = :{c}" for c in cols)
-    res = conn.execute(text(
-        f"UPDATE map_unit SET {sets}, updated_at = NOW() "
-        f"WHERE id = :id AND {method} IS NOT DISTINCT FROM :was_method "
-        f"AND {score} IS NOT DISTINCT FROM CAST(:was_score AS REAL)"),
-        {**{c: d.cols.get(c) for c in cols}, "id": unit["id"],
-         "was_method": unit.get(method), "was_score": unit.get(score)})
+    res = conn.execute(
+        text(
+            f"UPDATE map_unit SET {sets}, updated_at = NOW() "
+            f"WHERE id = :id AND {method} IS NOT DISTINCT FROM :was_method "
+            f"AND {score} IS NOT DISTINCT FROM CAST(:was_score AS REAL)"
+        ),
+        {
+            **{c: d.cols.get(c) for c in cols},
+            "id": unit["id"],
+            "was_method": unit.get(method),
+            "was_score": unit.get(score),
+        },
+    )
     return res.rowcount == 1
 
 
@@ -316,7 +384,7 @@ def _apply(conn: Connection, unit: dict, d: Decision, cols: tuple[str, ...]) -> 
 UNIT_SQL = f"""
 SELECT mu.id, mu.dataset_id, mu.schema_family, mu.unit_code_raw, mu.unit_code_norm, mu.name,
        mu.full_name, mu.age_text, mu.description, mu.geomaterial, mu.geomaterial_confidence,
-       mu.description_source, {', '.join('mu.' + c for c in HARMONIZED_COLUMNS)},
+       mu.description_source, {", ".join("mu." + c for c in HARMONIZED_COLUMNS)},
        x.label_source AS x_label_source, x.input_sha256 AS x_input_sha256,
        r.version AS x_version
   FROM map_unit mu
@@ -362,16 +430,26 @@ class Scope:
             where.append("d.publisher ILIKE :publisher")
             params["publisher"] = self.publisher
         if not where and not self.everything:
-            raise SystemExit("give --dataset-id or --publisher, or --all for every unit")
+            raise SystemExit(
+                "give --dataset-id or --publisher, or --all for every unit"
+            )
         return " AND ".join(where) or "TRUE", params
 
     def as_json(self) -> dict:
-        return {k: v for k, v in (("dataset_ids", self.dataset_ids),
-                                  ("publisher", self.publisher),
-                                  ("all", self.everything or None)) if v}
+        return {
+            k: v
+            for k, v in (
+                ("dataset_ids", self.dataset_ids),
+                ("publisher", self.publisher),
+                ("all", self.everything or None),
+            )
+            if v
+        }
 
 
-def select_units(conn: Connection, scope: Scope, limit: int | None = None) -> list[dict]:
+def select_units(
+    conn: Connection, scope: Scope, limit: int | None = None
+) -> list[dict]:
     where, params = scope.sql()
     sql = UNIT_SQL.format(scope=where)
     if limit:
@@ -379,8 +457,9 @@ def select_units(conn: Connection, scope: Scope, limit: int | None = None) -> li
     return [dict(r) for r in conn.execute(text(sql), params).mappings()]
 
 
-def plan(units: list[dict], version: str, redo: bool = False
-         ) -> tuple[dict[str, tuple[UnitInput, list[dict]]], Counter]:
+def plan(
+    units: list[dict], version: str, redo: bool = False
+) -> tuple[dict[str, tuple[UnitInput, list[dict]]], Counter]:
     """The units to read, grouped by input (``sha256 -> (input, units)``),
     and how many were skipped and why."""
     todo: dict[str, tuple[UnitInput, list[dict]]] = {}
@@ -399,34 +478,67 @@ def plan(units: list[dict], version: str, redo: bool = False
 
 def _batches(items: list, n: int) -> Iterator[list]:
     for i in range(0, len(items), n):
-        yield items[i:i + n]
+        yield items[i : i + n]
 
 
 def start_run(conn: Connection, ex: Extractor, scope: Scope) -> int:
-    return conn.execute(text("""
+    return conn.execute(
+        text("""
         INSERT INTO model_run (model, version, corpus_version, artifact_uri, scope, git_commit)
         VALUES (:model, :version, :corpus, :uri, CAST(:scope AS jsonb), :git)
-        RETURNING id"""), {"model": ex.name, "version": ex.version, "corpus": ex.corpus_version,
-                           "uri": ex.artifact_uri, "scope": json.dumps(scope.as_json()),
-                           "git": git_commit()}).scalar_one()
+        RETURNING id"""),
+        {
+            "model": ex.name,
+            "version": ex.version,
+            "corpus": ex.corpus_version,
+            "uri": ex.artifact_uri,
+            "scope": json.dumps(scope.as_json()),
+            "git": git_commit(),
+        },
+    ).scalar_one()
 
 
-def run(engine, ex: Extractor, scope: Scope, *, redo: bool = False, dry_run: bool = False,
-        limit: int | None = None, batch: int = BATCH) -> dict:
+def run(
+    engine,
+    ex: Extractor,
+    scope: Scope,
+    *,
+    redo: bool = False,
+    dry_run: bool = False,
+    limit: int | None = None,
+    batch: int = BATCH,
+) -> dict:
     with engine.connect() as conn:
         units = select_units(conn, scope, limit)
     todo, skipped = plan(units, ex.version, redo)
     stats: dict[str, Any] = {
-        "model": ex.name, "version": ex.version, "scope": scope.as_json(),
-        "units_in_scope": len(units), "skipped": dict(skipped),
-        "texts": len(todo), "units_to_read": sum(len(us) for _, us in todo.values()),
-        "records": 0, "no_record": 0, "rows_written": 0, "values_kept": 0,
-        "values_dropped": 0, "dropped_by_field": Counter(),
-        "geomaterial": Counter(), "age": Counter(), "conflicts": 0,
-        "with_thickness": 0, "with_environment": 0, "with_hazard": 0,
+        "model": ex.name,
+        "version": ex.version,
+        "scope": scope.as_json(),
+        "units_in_scope": len(units),
+        "skipped": dict(skipped),
+        "texts": len(todo),
+        "units_to_read": sum(len(us) for _, us in todo.values()),
+        "records": 0,
+        "no_record": 0,
+        "rows_written": 0,
+        "values_kept": 0,
+        "values_dropped": 0,
+        "dropped_by_field": Counter(),
+        "geomaterial": Counter(),
+        "age": Counter(),
+        "conflicts": 0,
+        "with_thickness": 0,
+        "with_environment": 0,
+        "with_hazard": 0,
     }
-    log.info("%d units in scope; %d texts to read for %d units (skipped %s)",
-             len(units), len(todo), stats["units_to_read"], dict(skipped))
+    log.info(
+        "%d units in scope; %d texts to read for %d units (skipped %s)",
+        len(units),
+        len(todo),
+        stats["units_to_read"],
+        dict(skipped),
+    )
     started = datetime.now(timezone.utc)
     conn = engine.connect()
     try:
@@ -438,8 +550,10 @@ def run(engine, ex: Extractor, scope: Scope, *, redo: bool = False, dry_run: boo
         for chunk in _batches(list(todo.values()), batch):
             records = ex.extract([inp for inp, _ in chunk])
             if len(records) != len(chunk):
-                raise RuntimeError(f"backend {ex.name} gave {len(records)} records "
-                                   f"for {len(chunk)} inputs")
+                raise RuntimeError(
+                    f"backend {ex.name} gave {len(records)} records "
+                    f"for {len(chunk)} inputs"
+                )
             tx = conn.begin()
             for (inp, us), rec in zip(chunk, records):
                 if rec is None:
@@ -455,33 +569,56 @@ def run(engine, ex: Extractor, scope: Scope, *, redo: bool = False, dry_run: boo
                     stats["with_environment"] += bool(summary.environments)
                     stats["with_hazard"] += bool(summary.hazards)
                     if run_id is not None:
-                        res = conn.execute(text(UPSERT_SQL), row(u, rec, summary, inp, run_id))
+                        res = conn.execute(
+                            text(UPSERT_SQL), row(u, rec, summary, inp, run_id)
+                        )
                         stats["rows_written"] += res.rowcount
-                    geo, age = writeback(u, summary, ex.version, REC.score_of(summary, rec))
-                    for name, d, cols in (("geomaterial", geo, GEO_COLS), ("age", age, AGE_COLS)):
+                    geo, age = writeback(
+                        u, summary, ex.version, REC.score_of(summary, rec)
+                    )
+                    for name, d, cols in (
+                        ("geomaterial", geo, GEO_COLS),
+                        ("age", age, AGE_COLS),
+                    ):
                         stats[name][f"{d.action}: {d.reason}"] += 1
-                        if not dry_run and d.action != "keep" and not _apply(conn, u, d, cols):
+                        if (
+                            not dry_run
+                            and d.action != "keep"
+                            and not _apply(conn, u, d, cols)
+                        ):
                             stats["conflicts"] += 1
             if dry_run:
                 tx.rollback()
             else:
                 if run_id is not None:
-                    conn.execute(text("UPDATE model_run SET rows_written = :n WHERE id = :id"),
-                                 {"n": stats["rows_written"], "id": run_id})
+                    conn.execute(
+                        text("UPDATE model_run SET rows_written = :n WHERE id = :id"),
+                        {"n": stats["rows_written"], "id": run_id},
+                    )
                 tx.commit()
-            log.info("%d / %d texts", min(stats["records"] + stats["no_record"], len(todo)),
-                     len(todo))
+            log.info(
+                "%d / %d texts",
+                min(stats["records"] + stats["no_record"], len(todo)),
+                len(todo),
+            )
         minutes = (datetime.now(timezone.utc) - started).total_seconds() / 60
-        stats["units_per_minute"] = round(stats["units_to_read"] / minutes, 1) if minutes else None
+        stats["units_per_minute"] = (
+            round(stats["units_to_read"] / minutes, 1) if minutes else None
+        )
         for k in ("dropped_by_field", "geomaterial", "age"):
             stats[k] = dict(sorted(stats[k].items()))
         if run_id is not None:
             with conn.begin():
-                conn.execute(text("""
+                conn.execute(
+                    text("""
                     UPDATE model_run SET finished_at = NOW(), rows_written = :n,
                            stats = CAST(:stats AS jsonb) WHERE id = :id"""),
-                             {"n": stats["rows_written"], "id": run_id,
-                              "stats": json.dumps(stats, default=str)})
+                    {
+                        "n": stats["rows_written"],
+                        "id": run_id,
+                        "stats": json.dumps(stats, default=str),
+                    },
+                )
             stats["results_row"] = results_row(run_id, started, stats)
     finally:
         conn.close()
@@ -490,30 +627,42 @@ def run(engine, ex: Extractor, scope: Scope, *, redo: bool = False, dry_run: boo
 
 def row(u: dict, rec: dict, s: REC.Summary, inp: UnitInput, run_id: int) -> dict:
     return {
-        "map_unit_id": u["id"], "run_id": run_id,
+        "map_unit_id": u["id"],
+        "run_id": run_id,
         "scheme_version": str(rec.get("scheme_version") or REC.SCHEME_VERSION),
         "record": json.dumps(rec, ensure_ascii=False),
-        "summary": json.dumps({**s.as_json(), "dropped": s.dropped}, ensure_ascii=False),
+        "summary": json.dumps(
+            {**s.as_json(), "dropped": s.dropped}, ensure_ascii=False
+        ),
         "input_sha256": inp.sha256,
-        "thickness_min_m": s.thickness_min_m, "thickness_max_m": s.thickness_max_m,
-        "environments": s.environments, "hazards": s.hazard_types,
-        "values_kept": min(s.kept, 32767), "values_dropped": min(len(s.dropped), 32767),
+        "thickness_min_m": s.thickness_min_m,
+        "thickness_max_m": s.thickness_max_m,
+        "environments": s.environments,
+        "hazards": s.hazard_types,
+        "values_kept": min(s.kept, 32767),
+        "values_dropped": min(len(s.dropped), 32767),
     }
 
 
 def results_row(run_id: int, started: datetime, s: dict) -> str:
     """The run as a row of docs/nlp/results.md's table of runs."""
     scope = s["scope"].get("publisher") or (
-        f"{len(s['scope']['dataset_ids'])} dataset(s)" if s["scope"].get("dataset_ids") else "all")
+        f"{len(s['scope']['dataset_ids'])} dataset(s)"
+        if s["scope"].get("dataset_ids")
+        else "all"
+    )
     written = lambda c: sum(v for k, v in c.items() if k.startswith("write"))  # noqa: E731
-    return (f"| {run_id} | {started:%Y-%m-%d} | `{s['version']}` | {scope} | {s['texts']} "
-            f"| {s['rows_written']} | {s['values_kept']} / {s['values_dropped']} "
-            f"| {written(s['geomaterial'])} | {written(s['age'])} | {s['units_per_minute']} |")
+    return (
+        f"| {run_id} | {started:%Y-%m-%d} | `{s['version']}` | {scope} | {s['texts']} "
+        f"| {s['rows_written']} | {s['values_kept']} / {s['values_dropped']} "
+        f"| {written(s['geomaterial'])} | {written(s['age'])} | {s['units_per_minute']} |"
+    )
 
 
 # ---------------------------------------------------------------------------
 # Other commands
 # ---------------------------------------------------------------------------
+
 
 def write_inputs(engine, scope: Scope, out, version: str | None = None) -> int:
     """The distinct inputs in scope as JSONL, for a model that runs
@@ -528,16 +677,25 @@ def write_inputs(engine, scope: Scope, out, version: str | None = None) -> int:
 
 def list_runs(engine, limit: int = 20) -> list[dict]:
     with engine.connect() as conn:
-        return [dict(r) for r in conn.execute(text("""
+        return [
+            dict(r)
+            for r in conn.execute(
+                text("""
             SELECT id, model, version, corpus_version, scope, started_at, finished_at,
                    rows_written, stats->'skipped' AS skipped, stats->'geomaterial' AS geomaterial,
                    stats->'age' AS age
-              FROM model_run ORDER BY id DESC LIMIT :n"""), {"n": limit}).mappings()]
+              FROM model_run ORDER BY id DESC LIMIT :n"""),
+                {"n": limit},
+            ).mappings()
+        ]
 
 
 def report(engine) -> dict:
     with engine.connect() as conn:
-        by_version = [dict(r) for r in conn.execute(text("""
+        by_version = [
+            dict(r)
+            for r in conn.execute(
+                text("""
             SELECT x.label_source, r.version, count(*) AS units,
                    count(*) FILTER (WHERE x.thickness_max_m IS NOT NULL
                                        OR x.thickness_min_m IS NOT NULL) AS with_thickness,
@@ -545,13 +703,20 @@ def report(engine) -> dict:
                    count(*) FILTER (WHERE cardinality(x.hazards) > 0) AS with_hazard,
                    sum(x.values_kept) AS values_kept, sum(x.values_dropped) AS values_dropped
               FROM map_unit_extraction x LEFT JOIN model_run r ON r.id = x.model_run_id
-             GROUP BY 1, 2 ORDER BY 1, 2""")).mappings()]
-        methods = [dict(r) for r in conn.execute(text("""
+             GROUP BY 1, 2 ORDER BY 1, 2""")
+            ).mappings()
+        ]
+        methods = [
+            dict(r)
+            for r in conn.execute(
+                text("""
             SELECT 'geomaterial' AS value, geomaterial_method AS method, count(*) AS units
               FROM map_unit WHERE geomaterial_method = 'model' GROUP BY 1, 2
             UNION ALL
             SELECT 'age', age_method, count(*) FROM map_unit WHERE age_method = 'model'
-             GROUP BY 1, 2""")).mappings()]
+             GROUP BY 1, 2""")
+            ).mappings()
+        ]
     return {"records": by_version, "written_back": methods}
 
 
@@ -566,20 +731,28 @@ def _engine():
 
 
 def main(argv: list[str] | None = None) -> int:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s")
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s"
+    )
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     def scope_flags(p):
         p.add_argument("--dataset-id", action="append", default=[])
-        p.add_argument("--publisher", metavar="PATTERN", help="dataset.publisher ILIKE this")
+        p.add_argument(
+            "--publisher", metavar="PATTERN", help="dataset.publisher ILIKE this"
+        )
         p.add_argument("--all", action="store_true", help="every described unit")
 
     p = sub.add_parser("run", help="read the units in scope and write their records")
     scope_flags(p)
     p.add_argument("--backend", required=True, help="records:<dir> or rules")
-    p.add_argument("--redo", action="store_true", help="also inputs this version has read")
-    p.add_argument("--dry-run", action="store_true", help="write nothing; count what would be")
+    p.add_argument(
+        "--redo", action="store_true", help="also inputs this version has read"
+    )
+    p.add_argument(
+        "--dry-run", action="store_true", help="write nothing; count what would be"
+    )
     p.add_argument("--limit", type=int, help="the first N units in scope (for trials)")
     p.add_argument("--batch", type=int, default=BATCH)
 
@@ -596,10 +769,17 @@ def main(argv: list[str] | None = None) -> int:
     engine = _engine()
     if args.cmd in ("run", "inputs"):
         scope = Scope(args.dataset_id, args.publisher, args.all)
-        scope.sql()   # fail early without a scope
+        scope.sql()  # fail early without a scope
     if args.cmd == "run":
-        out = run(engine, load_backend(args.backend), scope, redo=args.redo,
-                  dry_run=args.dry_run, limit=args.limit, batch=args.batch)
+        out = run(
+            engine,
+            load_backend(args.backend),
+            scope,
+            redo=args.redo,
+            dry_run=args.dry_run,
+            limit=args.limit,
+            batch=args.batch,
+        )
     elif args.cmd == "inputs":
         if args.out:
             with open(args.out, "w", encoding="utf-8") as fh:

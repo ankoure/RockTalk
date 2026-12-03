@@ -77,7 +77,7 @@ def seed_series_key(series):
     lowered = s.lower()
     for name, prefix in _SERIES_PREFIXES.items():
         if lowered.startswith(name):
-            rest = s[len(name):].strip()
+            rest = s[len(name) :].strip()
             rest = re.sub(rf"^{prefix}[\s\-]*(?=\d)", "", rest, flags=re.IGNORECASE)
             return series_key(prefix, rest)
     m = re.fullmatch(r"([A-Za-z]+)[\s\-]*(\d.*)", s)
@@ -86,8 +86,12 @@ def seed_series_key(series):
 
 # NGMDB writes "New Ellenton SE" where the catalog writes "Southeast".
 _ABBREVIATIONS = {
-    "ne": "northeast", "nw": "northwest", "se": "southeast", "sw": "southwest",
-    "st": "saint", "mt": "mount",
+    "ne": "northeast",
+    "nw": "northwest",
+    "se": "southeast",
+    "sw": "southwest",
+    "st": "saint",
+    "mt": "mount",
 }
 
 
@@ -112,10 +116,14 @@ def _not_in_catalog(key, entries):
     """Reason for a series number with no row; `no_files` if it is newer than the series."""
     n = _number(key)
     if n:
-        in_series = [x[1] for x in map(_number, (e.key for e in entries)) if x and x[0] == n[0]]
+        in_series = [
+            x[1] for x in map(_number, (e.key for e in entries)) if x and x[0] == n[0]
+        ]
         if in_series and n[1] > max(in_series):
-            return (f"no_files: series number {key} is newer than the catalog, whose highest "
-                    f"{n[0]} is {n[0]}-{max(in_series)}")
+            return (
+                f"no_files: series number {key} is newer than the catalog, whose highest "
+                f"{n[0]} is {n[0]}-{max(in_series)}"
+            )
     return f"series number {key} is not in the catalog"
 
 
@@ -133,15 +141,21 @@ def match_seed(seed, entries):
 
     quad = title_quad(seed.title)
     if quad and quad not in _normalize(entry.title):
-        return None, None, (
-            f"catalog row {entry.product} is titled {entry.title[:80]!r}, "
-            f"which does not name the record's quadrangle {quad!r}"
+        return (
+            None,
+            None,
+            (
+                f"catalog row {entry.product} is titled {entry.title[:80]!r}, "
+                f"which does not name the record's quadrangle {quad!r}"
+            ),
         )
     return entry, "series_number", None
 
 
 # OFP-02-04: "... Out-of-Print, please see OFR-150".
-_SEE_RE = re.compile(r"out[\s-]+of[\s-]+print\b.*?\bsee\s+(?P<ref>[A-Za-z]+[\s-]*\d[\w-]*)", re.I)
+_SEE_RE = re.compile(
+    r"out[\s-]+of[\s-]+print\b.*?\bsee\s+(?P<ref>[A-Za-z]+[\s-]*\d[\w-]*)", re.I
+)
 
 
 def _price(entry):
@@ -169,8 +183,10 @@ def _no_file_reason(entry, entries):
         return f"paywalled: catalog row {entry.product} is sold in print only ({price}), no download"
     successor = _replacement(entry, entries)
     if successor is not None and not successor.files and _price(successor):
-        return (f"paywalled: catalog row {entry.product} is out of print; SCGS points to "
-                f"{successor.product}, sold in print only ({_price(successor)}), no download")
+        return (
+            f"paywalled: catalog row {entry.product} is out of print; SCGS points to "
+            f"{successor.product}, sold in print only ({_price(successor)}), no download"
+        )
     if successor is not None:
         # The replacement has a file: worth a hand match, not a status.
         return f"catalog row {entry.product} is out of print; SCGS points to {successor.product}"
@@ -182,7 +198,9 @@ class SCGSPublicationsCatalogResolver(CatalogResolver):
 
     def matches(self, url: str) -> bool:
         p = urlparse(url)
-        return p.netloc.lower().endswith("dnr.sc.gov") and p.path.lower() == _CATALOG_PATH
+        return (
+            p.netloc.lower().endswith("dnr.sc.gov") and p.path.lower() == _CATALOG_PATH
+        )
 
     def fetch_entries(self, url):
         r = requests.get(url, timeout=_TIMEOUT, allow_redirects=True)
@@ -200,8 +218,11 @@ class SCGSPublicationsCatalogResolver(CatalogResolver):
                 matches.append(CatalogMatch(seed.seed_page_id, None, reason=reason))
                 continue
             if not entry.files:
-                matches.append(CatalogMatch(seed.seed_page_id, None,
-                                            reason=_no_file_reason(entry, entries)))
+                matches.append(
+                    CatalogMatch(
+                        seed.seed_page_id, None, reason=_no_file_reason(entry, entries)
+                    )
+                )
                 continue
             matches.append(CatalogMatch(seed.seed_page_id, entry.key, method=method))
             if entry.key not in emitted:

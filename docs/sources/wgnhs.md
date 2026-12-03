@@ -44,9 +44,9 @@ After the go-ahead:
    ```
 
    ```
-   uv run python rocktalk/resolve_links.py
-   uv run python rocktalk/download_worker.py
-   uv run python rocktalk/triage_status.py rollup --publisher '%Wisconsin Geological%'
+   uv run python rocktalk/links/resolve_links.py
+   uv run python rocktalk/ingest/download_worker.py
+   uv run python rocktalk/links/triage_status.py rollup --publisher '%Wisconsin Geological%'
    ```
 
 3. Ingest, then check unit coverage (#7) for the new datasets.

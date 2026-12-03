@@ -42,22 +42,22 @@ from pathlib import Path
 VOCAB = Path(__file__).resolve().parent / "vocab" / "geologic_time.csv"
 
 # Confidence levels (0-1).
-CONF_EXACT = 0.9          # every term found in the chart
-CONF_SPLIT = 0.75         # a modifier had to be computed by splitting the parent
+CONF_EXACT = 0.9  # every term found in the chart
+CONF_SPLIT = 0.75  # a modifier had to be computed by splitting the parent
 CONF_NUMERIC = 0.9
-UNCERTAIN_FACTOR = 0.8    # '?' in the text
-NAME_FACTOR = 0.8         # age read from the unit name or description, not an age field
-CONF_CODE_PRIOR = 0.3     # age from an ambiguous unit-code prefix only
+UNCERTAIN_FACTOR = 0.8  # '?' in the text
+NAME_FACTOR = 0.8  # age read from the unit name or description, not an age field
+CONF_CODE_PRIOR = 0.3  # age from an ambiguous unit-code prefix only
 CONF_CODE_PRIOR_STRONG = 0.5  # unit-code symbols that agree with the age field 95%+
-CONFLICT_FACTOR = 0.7     # text interval does not overlap the code prior
-TYPO_CUTOFF = 0.85        # difflib ratio for a misspelt interval name in an age field
+CONFLICT_FACTOR = 0.7  # text interval does not overlap the code prior
+TYPO_CUTOFF = 0.85  # difflib ratio for a misspelt interval name in an age field
 
 
 @dataclass(frozen=True)
 class Interval:
     name: str
-    max_ma: float   # older bound
-    min_ma: float   # younger bound
+    max_ma: float  # older bound
+    min_ma: float  # younger bound
     rank: str = ""
     status: str = "ics"
 
@@ -90,9 +90,14 @@ def intervals_overlap(a_max: float, a_min: float, b_max: float, b_min: float) ->
 # ---------------------------------------------------------------------------
 
 _MOD_CANON = {
-    "early": "early", "lower": "early", "earliest": "early",
-    "middle": "middle", "mid": "middle",
-    "late": "late", "upper": "late", "latest": "late",
+    "early": "early",
+    "lower": "early",
+    "earliest": "early",
+    "middle": "middle",
+    "mid": "middle",
+    "late": "late",
+    "upper": "late",
+    "latest": "late",
 }
 _MOD_WORDS = "|".join(sorted(_MOD_CANON, key=len, reverse=True))
 
@@ -112,8 +117,13 @@ def lexicon() -> dict[str, Interval]:
     out: dict[str, Interval] = {}
     with open(VOCAB, newline="", encoding="utf-8") as fh:
         for r in csv.DictReader(fh):
-            iv = Interval(r["name"], float(r["max_ma"]), float(r["min_ma"]),
-                          r["rank"], r["status"])
+            iv = Interval(
+                r["name"],
+                float(r["max_ma"]),
+                float(r["min_ma"]),
+                r["rank"],
+                r["status"],
+            )
             for key in [r["name"], *filter(None, (r["aliases"] or "").split(";"))]:
                 out.setdefault(_norm(key.strip()), iv)
     return out
@@ -123,11 +133,16 @@ def lexicon() -> dict[str, Interval]:
 def _term_re() -> re.Pattern:
     # Bare interval names (without leading modifiers; those are captured
     # separately so "early to middle Miocene" works). Longest first.
-    names = sorted({k for k in lexicon() if k.split(" ")[0] not in _MOD_CANON.values()},
-                   key=len, reverse=True)
+    names = sorted(
+        {k for k in lexicon() if k.split(" ")[0] not in _MOD_CANON.values()},
+        key=len,
+        reverse=True,
+    )
     alt = "|".join(re.escape(n) for n in names)
     mods = r"(?:(?:early|middle|late)\s*(?:(?:to|and|or|through|-|/|,)\s*)?)*"
-    return re.compile(rf"(?<![\w-])(?P<pre>pre - |post - )?(?P<mods>{mods})(?P<name>{alt})(?![\w])")
+    return re.compile(
+        rf"(?<![\w-])(?P<pre>pre - |post - )?(?P<mods>{mods})(?P<name>{alt})(?![\w])"
+    )
 
 
 def lookup(name: str) -> Interval | None:
@@ -142,8 +157,13 @@ def _sub(iv: Interval, mod: str) -> tuple[Interval, bool]:
     span = (iv.max_ma - iv.min_ma) / 3
     i = {"early": 0, "middle": 1, "late": 2}[mod]
     hi = iv.max_ma - i * span
-    return Interval(f"{mod.capitalize()} {iv.name}", round(hi, 6), round(hi - span, 6),
-                    "computed", "computed"), True
+    return Interval(
+        f"{mod.capitalize()} {iv.name}",
+        round(hi, 6),
+        round(hi - span, 6),
+        "computed",
+        "computed",
+    ), True
 
 
 # ---------------------------------------------------------------------------
@@ -151,15 +171,20 @@ def _sub(iv: Interval, mod: str) -> tuple[Interval, bool]:
 # ---------------------------------------------------------------------------
 
 _NUM = r"\d[\d,]*(?:\.\d+)?"
-_UNIT = (r"(?P<unit>ga|ma|m\.?\s?y\.?(?:r\.?)?|myr|ka|k\.?\s?y\.?(?:r\.?)?|kyr|"
-         r"(?:14c\s+|radiocarbon\s+|cal(?:ibrated)?\s+)?(?:yr|years?|yrs)\s*(?:b\.?\s?p\.?|ago|old)?)")
+_UNIT = (
+    r"(?P<unit>ga|ma|m\.?\s?y\.?(?:r\.?)?|myr|ka|k\.?\s?y\.?(?:r\.?)?|kyr|"
+    r"(?:14c\s+|radiocarbon\s+|cal(?:ibrated)?\s+)?(?:yr|years?|yrs)\s*(?:b\.?\s?p\.?|ago|old)?)"
+)
 # The lookahead skips Munsell colours: '5YR 5/1' and '10YR 7-8/4' are hue,
 # value/chroma, not ages in years. A range may use a hyphen or an en or em dash
 # ('12–30 ka'); a '± 120' error term is read past, so '8,500 ± 120 yr B.P.'
 # is 8,500 yr, not 120.
-_NUM_RE = re.compile(rf"(?<![\w.])(?P<a>{_NUM})(?:\s*(?:-|–|—|to|and)\s*(?P<b>{_NUM}))?"
-                     rf"(?:\s*(?:±|\+/-|\+-)\s*{_NUM})?\s*{_UNIT}(?![a-z])"
-                     r"(?!\s*\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?\s*/)", re.I)
+_NUM_RE = re.compile(
+    rf"(?<![\w.])(?P<a>{_NUM})(?:\s*(?:-|–|—|to|and)\s*(?P<b>{_NUM}))?"
+    rf"(?:\s*(?:±|\+/-|\+-)\s*{_NUM})?\s*{_UNIT}(?![a-z])"
+    r"(?!\s*\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?\s*/)",
+    re.I,
+)
 _UNIT_MA = {"g": 1000.0, "m": 1.0, "k": 0.001, "y": 1e-6}
 
 
@@ -181,6 +206,7 @@ def _numeric(text: str) -> list[float]:
 # ---------------------------------------------------------------------------
 # Text parser
 # ---------------------------------------------------------------------------
+
 
 @lru_cache(maxsize=1)
 def _words() -> tuple[str, ...]:
@@ -260,8 +286,14 @@ def parse_age(text: str | None, fix_typos: bool = False) -> AgeResult | None:
             min_ma, min_name = min(nums), ""
     if uncertain:
         conf *= UNCERTAIN_FACTOR
-    return AgeResult(max_ma=max_ma, min_ma=min_ma, max_name=max_name, min_name=min_name,
-                     confidence=round(conf, 3), evidence=text.strip())
+    return AgeResult(
+        max_ma=max_ma,
+        min_ma=min_ma,
+        max_name=max_name,
+        min_name=min_name,
+        confidence=round(conf, 3),
+        evidence=text.strip(),
+    )
 
 
 _PAREN = re.compile(r"\(([^()]{3,80})\)")
@@ -294,16 +326,33 @@ def description_age(description: str | None) -> AgeResult | None:
 # Leading period/era symbols of USGS-style unit codes. Longest first so 'TR'
 # beats 'T' and 'Pz' beats 'P'.
 _CODE_SYMBOLS: tuple[tuple[str, str], ...] = (
-    ("pC", "Precambrian"), ("p-C", "Precambrian"), ("PC", "Precambrian"),
-    ("Cz", "Cenozoic"), ("Mz", "Mesozoic"), ("Pz", "Paleozoic"),
+    ("pC", "Precambrian"),
+    ("p-C", "Precambrian"),
+    ("PC", "Precambrian"),
+    ("Cz", "Cenozoic"),
+    ("Mz", "Mesozoic"),
+    ("Pz", "Paleozoic"),
     # 'Tr' is left out: Triassic in UT/AZ ('Trc' Chinle) but often
     # "Tertiary rhyolite" elsewhere, so it falls through to T = Tertiary.
-    ("TR", "Triassic"), ("Pg", "Paleogene"), ("Ng", "Neogene"),
-    ("IP", "Pennsylvanian"), ("PP", "Pennsylvanian"),
-    ("Q", "Quaternary"), ("T", "Tertiary"), ("N", "Neogene"), ("K", "Cretaceous"),
-    ("J", "Jurassic"), ("P", "Permian"), ("M", "Mississippian"), ("D", "Devonian"),
-    ("S", "Silurian"), ("O", "Ordovician"), ("C", "Cambrian"),
-    ("Z", "Neoproterozoic"), ("Y", "Mesoproterozoic"), ("X", "Paleoproterozoic"),
+    ("TR", "Triassic"),
+    ("Pg", "Paleogene"),
+    ("Ng", "Neogene"),
+    ("IP", "Pennsylvanian"),
+    ("PP", "Pennsylvanian"),
+    ("Q", "Quaternary"),
+    ("T", "Tertiary"),
+    ("N", "Neogene"),
+    ("K", "Cretaceous"),
+    ("J", "Jurassic"),
+    ("P", "Permian"),
+    ("M", "Mississippian"),
+    ("D", "Devonian"),
+    ("S", "Silurian"),
+    ("O", "Ordovician"),
+    ("C", "Cambrian"),
+    ("Z", "Neoproterozoic"),
+    ("Y", "Mesoproterozoic"),
+    ("X", "Paleoproterozoic"),
     ("W", "Archean"),
 )
 
@@ -314,10 +363,21 @@ _CODE_SYMBOLS: tuple[tuple[str, str], ...] = (
 # (Pliocene, 'Pit'), O (Oligocene), C, D, S, W ('Water'), and X/Y (87-93%).
 # A run of two or more symbols ('QT', 'TK', 'MD') agreed on 97-100% whatever
 # the letters.
-_STRONG_PRIORS = frozenset({
-    "Quaternary", "Tertiary", "Cretaceous", "Jurassic", "Triassic", "Neoproterozoic",
-    "Pennsylvanian", "Precambrian", "Cenozoic", "Mesozoic", "Paleozoic",
-})
+_STRONG_PRIORS = frozenset(
+    {
+        "Quaternary",
+        "Tertiary",
+        "Cretaceous",
+        "Jurassic",
+        "Triassic",
+        "Neoproterozoic",
+        "Pennsylvanian",
+        "Precambrian",
+        "Cenozoic",
+        "Mesozoic",
+        "Paleozoic",
+    }
+)
 # Whole words used as codes: 'Water', 'Terrace', 'Delaware', 'Collapse'.
 _WORD_CODE = re.compile(r"[A-Z][a-z]{6,}")
 _NOT_CODES = frozenset({"water", "mined"})
@@ -333,8 +393,12 @@ def code_prior(code: str | None) -> AgeResult | None:
     if not code:
         return None
     s = code.strip()
-    if (any(ch.isspace() for ch in s) or _WORD_CODE.fullmatch(s) or s.lower() in _NOT_CODES
-            or lookup(s) is not None):
+    if (
+        any(ch.isspace() for ch in s)
+        or _WORD_CODE.fullmatch(s)
+        or s.lower() in _NOT_CODES
+        or lookup(s) is not None
+    ):
         return None  # a word or an interval name, not a unit code
     found: list[Interval] = []
     i = 0
@@ -353,9 +417,15 @@ def code_prior(code: str | None) -> AgeResult | None:
     oldest = max(found, key=lambda t: t.max_ma)
     youngest = min(found, key=lambda t: t.min_ma)
     strong = len(found) > 1 or found[0].name in _STRONG_PRIORS
-    return AgeResult(oldest.max_ma, youngest.min_ma, oldest.name, youngest.name,
-                     CONF_CODE_PRIOR_STRONG if strong else CONF_CODE_PRIOR,
-                     method="rule", evidence=f"unit code {s!r}")
+    return AgeResult(
+        oldest.max_ma,
+        youngest.min_ma,
+        oldest.name,
+        youngest.name,
+        CONF_CODE_PRIOR_STRONG if strong else CONF_CODE_PRIOR,
+        method="rule",
+        evidence=f"unit code {s!r}",
+    )
 
 
 def is_code_prior(res: AgeResult) -> bool:
@@ -367,13 +437,20 @@ def is_code_prior(res: AgeResult) -> bool:
 # Per-unit entry point
 # ---------------------------------------------------------------------------
 
-def harmonize_age(age_text: str | None, name: str | None = None,
-                  unit_code: str | None = None, description: str | None = None) -> AgeResult | None:
+
+def harmonize_age(
+    age_text: str | None,
+    name: str | None = None,
+    unit_code: str | None = None,
+    description: str | None = None,
+) -> AgeResult | None:
     """Best age for a unit: age field, else unit name, else an age-only
     parenthetical in the description, else unit-code prior."""
     res = parse_age(age_text, fix_typos=True)
-    for label, found in (("name", lambda: parse_age(name)),
-                         ("description", lambda: description_age(description))):
+    for label, found in (
+        ("name", lambda: parse_age(name)),
+        ("description", lambda: description_age(description)),
+    ):
         if res is not None:
             break
         res = found()

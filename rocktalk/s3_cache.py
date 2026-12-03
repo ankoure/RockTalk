@@ -84,7 +84,7 @@ DEFAULT_CACHE_GB = 40.0
 DEFAULT_MIN_FREE_GB = 20.0
 DEFAULT_DAILY_GB = 25.0
 CHUNK = 8 * 1024 * 1024
-RESUMES = 3            # a broken stream is resumed with a Range request this often
+RESUMES = 3  # a broken stream is resumed with a Range request this often
 # Keys that name their content (download_worker.py): <prefix>/<page id>/<sha256>/<name>.
 # They never change, so a cached copy is always good.
 IMMUTABLE_RE = re.compile(r"^(?:rocktalk|ngmdb)/[^/]+/(?P<sha>[0-9a-f]{64})/[^/]+$")
@@ -104,13 +104,14 @@ class CorruptDownload(Exception):
 
 @dataclass(frozen=True)
 class Fetched:
-    path: Path          # dest when given, else the cached file
+    path: Path  # dest when given, else the cached file
     size: int
-    etag: str | None    # None for a cache hit on a content-addressed key
+    etag: str | None  # None for a cache hit on a content-addressed key
     hit: bool
 
 
 # ------------------------------------------------------------------ settings
+
 
 def _env_float(name: str, default: float) -> float:
     v = os.environ.get(name, "").strip()
@@ -157,6 +158,7 @@ def min_free_bytes() -> int:
 
 # --------------------------------------------------------------------- paths
 
+
 def is_immutable(key: str) -> bool:
     return IMMUTABLE_RE.match(key) is not None
 
@@ -183,7 +185,9 @@ def _segment(s: str) -> str:
 def object_path(root: Path, bucket: str, key: str) -> Path:
     """The cached copy of s3://bucket/key: ``objects/<bucket>/<key>``, a mirror
     of the bucket (FEATURES_BASE_URL can point the API at it)."""
-    return root.joinpath("objects", _segment(bucket), *(_segment(s) for s in key.split("/")))
+    return root.joinpath(
+        "objects", _segment(bucket), *(_segment(s) for s in key.split("/"))
+    )
 
 
 def _aux(root: Path, kind: str, bucket: str, key: str, suffix: str) -> Path:
@@ -312,10 +316,11 @@ def _cap_message(used: int, cap: int, need: int, bucket: str, key: str) -> str:
         f"today (UTC), and s3://{bucket}/{key} needs {human(need)} more, past the "
         f"{human(cap)} a day of ROCKTALK_S3_DAILY_GB. Reads from the bucket outside AWS "
         "are internet egress at $0.09/GB. Run corpus-wide passes on the us-east-1 batch "
-        "runner, where S3 reads are free: `uv run python rocktalk/batch_run.py submit -- "
-        "<this command>` (docs/deploy.md, \"Batch runner\"). Or, if this read is worth it, "
+        "runner, where S3 reads are free: `uv run python rocktalk/ops/batch_run.py submit -- "
+        '<this command>` (docs/deploy.md, "Batch runner"). Or, if this read is worth it, '
         "run this one command again with ROCKTALK_ALLOW_EGRESS=1. `uv run python "
-        "rocktalk/s3_cache.py stats` shows what used today's egress.")
+        "rocktalk/s3_cache.py stats` shows what used today's egress."
+    )
 
 
 def _warn_if_override_in_dotenv() -> None:
@@ -325,16 +330,22 @@ def _warn_if_override_in_dotenv() -> None:
     _warned_dotenv = True
     try:
         from dotenv import dotenv_values, find_dotenv
+
         path = find_dotenv(usecwd=True)
         if path and "ROCKTALK_ALLOW_EGRESS" in dotenv_values(path):
-            log.warning("ROCKTALK_ALLOW_EGRESS is set in %s, which lifts the S3 egress cap for "
-                        "every run from this checkout. Set it on the command line for one run "
-                        "instead.", path)
+            log.warning(
+                "ROCKTALK_ALLOW_EGRESS is set in %s, which lifts the S3 egress cap for "
+                "every run from this checkout. Set it on the command line for one run "
+                "instead.",
+                path,
+            )
     except Exception:  # only a warning
         pass
 
 
-def reserve(nbytes: int, *, bucket: str, key: str, kind: str | None = None) -> int | None:
+def reserve(
+    nbytes: int, *, bucket: str, key: str, kind: str | None = None
+) -> int | None:
     """Charge ``nbytes`` to today's egress before they are read, or raise
     EgressCapExceeded. Returns the ledger row to settle(), or None where
     nothing is counted (ROCKTALK_IN_AWS). Race-free across processes: the
@@ -348,7 +359,8 @@ def reserve(nbytes: int, *, bucket: str, key: str, kind: str | None = None) -> i
         con.execute("BEGIN IMMEDIATE")
         used = con.execute(
             "SELECT COALESCE(SUM(bytes), 0) FROM egress WHERE day = ? AND state IN ('reserved', 'done')",
-            (day,)).fetchone()[0]
+            (day,),
+        ).fetchone()[0]
         over = used + nbytes > cap
         if over and not allow:
             con.execute("ROLLBACK")
@@ -356,14 +368,30 @@ def reserve(nbytes: int, *, bucket: str, key: str, kind: str | None = None) -> i
         row = con.execute(
             "INSERT INTO egress (day, ts, state, bytes, bucket, key, kind, worktree, script, pid, override)"
             " VALUES (?, ?, 'reserved', ?, ?, ?, ?, ?, ?, ?, ?)",
-            (day, time.time(), nbytes, bucket, key, kind or _kind(key), _worktree(), _script(),
-             os.getpid(), int(over))).lastrowid
+            (
+                day,
+                time.time(),
+                nbytes,
+                bucket,
+                key,
+                kind or _kind(key),
+                _worktree(),
+                _script(),
+                os.getpid(),
+                int(over),
+            ),
+        ).lastrowid
         con.execute("COMMIT")
     finally:
         con.close()
     if over:
-        log.warning("ROCKTALK_ALLOW_EGRESS: past today's %s S3 egress cap (%s used) for s3://%s/%s",
-                    human(cap), human(used), bucket, key)
+        log.warning(
+            "ROCKTALK_ALLOW_EGRESS: past today's %s S3 egress cap (%s used) for s3://%s/%s",
+            human(cap),
+            human(used),
+            bucket,
+            key,
+        )
         _warn_if_override_in_dotenv()
     return row
 
@@ -374,7 +402,10 @@ def settle(row: int | None, nbytes: int) -> None:
         return
     con = _ledger()
     try:
-        con.execute("UPDATE egress SET state = 'done', bytes = ? WHERE id = ?", (int(nbytes), row))
+        con.execute(
+            "UPDATE egress SET state = 'done', bytes = ? WHERE id = ?",
+            (int(nbytes), row),
+        )
     finally:
         con.close()
 
@@ -393,8 +424,18 @@ def _record_hit(nbytes: int, *, bucket: str, key: str) -> None:
         con.execute(
             "INSERT INTO egress (day, ts, state, bytes, bucket, key, kind, worktree, script, pid)"
             " VALUES (?, ?, 'hit', ?, ?, ?, ?, ?, ?, ?)",
-            (_today(), time.time(), int(nbytes), bucket, key, _kind(key), _worktree(), _script(),
-             os.getpid()))
+            (
+                _today(),
+                time.time(),
+                int(nbytes),
+                bucket,
+                key,
+                _kind(key),
+                _worktree(),
+                _script(),
+                os.getpid(),
+            ),
+        )
     finally:
         con.close()
 
@@ -405,12 +446,14 @@ def used_today() -> int:
     try:
         return con.execute(
             "SELECT COALESCE(SUM(bytes), 0) FROM egress WHERE day = ? AND state IN ('reserved', 'done')",
-            (_today(),)).fetchone()[0]
+            (_today(),),
+        ).fetchone()[0]
     finally:
         con.close()
 
 
 # -------------------------------------------------------------------- fetch
+
 
 def _code(e: ClientError) -> str:
     return str(e.response.get("Error", {}).get("Code", ""))
@@ -425,12 +468,16 @@ def _get(s3, bucket: str, key: str, **kw) -> dict | None:
     try:
         return s3.get_object(Bucket=bucket, Key=key, **kw)
     except ClientError as e:
-        if "IfNoneMatch" in kw and (_status(e) == 304 or _code(e) in ("304", "NotModified")):
+        if "IfNoneMatch" in kw and (
+            _status(e) == 304 or _code(e) in ("304", "NotModified")
+        ):
             return None
         raise
 
 
-def _stream(s3, bucket: str, key: str, resp: dict, part: Path) -> tuple[int, str | None, str]:
+def _stream(
+    s3, bucket: str, key: str, resp: dict, part: Path
+) -> tuple[int, str | None, str]:
     """Write a get_object response's body to ``part``, charged to the ledger
     first, resuming a broken stream with Range requests. Returns (size, etag,
     sha256 hex)."""
@@ -455,8 +502,14 @@ def _stream(s3, bucket: str, key: str, resp: dict, part: Path) -> tuple[int, str
                 except (BotoCoreError, ConnectionError, TimeoutError) as e:
                     if attempt == RESUMES or got >= size:
                         raise
-                    log.warning("s3://%s/%s: stream broke at %d of %d bytes (%s); resuming",
-                                bucket, key, got, size, e)
+                    log.warning(
+                        "s3://%s/%s: stream broke at %d of %d bytes (%s); resuming",
+                        bucket,
+                        key,
+                        got,
+                        size,
+                        e,
+                    )
                     kw = {"Range": f"bytes={got}-"}
                     if etag:
                         kw["IfMatch"] = etag
@@ -467,7 +520,9 @@ def _stream(s3, bucket: str, key: str, resp: dict, part: Path) -> tuple[int, str
         raise CorruptDownload(f"s3://{bucket}/{key}: got {got} bytes, expected {size}")
     m = IMMUTABLE_RE.match(key)
     if m and h.hexdigest() != m["sha"]:
-        raise CorruptDownload(f"s3://{bucket}/{key}: sha256 {h.hexdigest()} doesn't match its key")
+        raise CorruptDownload(
+            f"s3://{bucket}/{key}: sha256 {h.hexdigest()} doesn't match its key"
+        )
     return size, etag, h.hexdigest()
 
 
@@ -487,7 +542,9 @@ def _link(src: Path, dest: Path) -> None:
         shutil.copyfile(src, dest)
 
 
-def _download_direct(s3, bucket: str, key: str, dest: Path, resp: dict | None = None) -> Fetched:
+def _download_direct(
+    s3, bucket: str, key: str, dest: Path, resp: dict | None = None
+) -> Fetched:
     """Not cached (ROCKTALK_S3_CACHE=off, or too big for the cache): straight
     into ``dest``, still charged to the ledger."""
     resp = resp or _get(s3, bucket, key)
@@ -516,9 +573,11 @@ def fetch(s3, bucket: str, key: str, dest: str | os.PathLike | None = None) -> F
     meta_path = _aux(root, "meta", bucket, key, ".json")
     immutable = is_immutable(key)
     stored = False
-    for _ in range(3):   # again if the entry is evicted between finding and linking it
-        with _locked(_aux(root, "locks", bucket, key, ".lock"),
-                     waiting=f"waiting for another process downloading s3://{bucket}/{key}"):
+    for _ in range(3):  # again if the entry is evicted between finding and linking it
+        with _locked(
+            _aux(root, "locks", bucket, key, ".lock"),
+            waiting=f"waiting for another process downloading s3://{bucket}/{key}",
+        ):
             result, resp = None, None
             if obj.is_file():
                 if immutable:
@@ -528,13 +587,20 @@ def fetch(s3, bucket: str, key: str, dest: str | os.PathLike | None = None) -> F
                     if resp is None:
                         result = Fetched(obj, int(meta["size"]), meta["etag"], hit=True)
             if result is not None:
-                os.utime(obj)      # most recently used: evicted last
+                os.utime(obj)  # most recently used: evicted last
                 _record_hit(result.size, bucket=bucket, key=key)
             else:
                 resp = resp or _get(s3, bucket, key)
-                if dest is not None and int(resp["ContentLength"]) > cache_cap_bytes() // 4:
-                    log.info("s3://%s/%s is %.1f GB, too big to cache; downloading it directly",
-                             bucket, key, int(resp["ContentLength"]) / GB)
+                if (
+                    dest is not None
+                    and int(resp["ContentLength"]) > cache_cap_bytes() // 4
+                ):
+                    log.info(
+                        "s3://%s/%s is %.1f GB, too big to cache; downloading it directly",
+                        bucket,
+                        key,
+                        int(resp["ContentLength"]) / GB,
+                    )
                     return _download_direct(s3, bucket, key, dest, resp)
                 result = _store(root, s3, bucket, key, resp, obj, meta_path, immutable)
                 stored = True
@@ -545,7 +611,7 @@ def fetch(s3, bucket: str, key: str, dest: str | os.PathLike | None = None) -> F
             except FileNotFoundError:
                 if obj.exists():
                     raise
-                continue       # evicted under us: look again
+                continue  # evicted under us: look again
             result = Fetched(dest, result.size, result.etag, result.hit)
             break
     else:
@@ -555,8 +621,16 @@ def fetch(s3, bucket: str, key: str, dest: str | os.PathLike | None = None) -> F
     return result
 
 
-def _store(root: Path, s3, bucket: str, key: str, resp: dict, obj: Path, meta_path: Path,
-           immutable: bool) -> Fetched:
+def _store(
+    root: Path,
+    s3,
+    bucket: str,
+    key: str,
+    resp: dict,
+    obj: Path,
+    meta_path: Path,
+    immutable: bool,
+) -> Fetched:
     tmp = root / "tmp"
     tmp.mkdir(parents=True, exist_ok=True)
     part = tmp / f"{uuid.uuid4().hex}.part"
@@ -564,11 +638,13 @@ def _store(root: Path, s3, bucket: str, key: str, resp: dict, obj: Path, meta_pa
         size, etag, _ = _stream(s3, bucket, key, resp, part)
         os.chmod(part, 0o444)
         if not immutable:
-            meta_path.unlink(missing_ok=True)   # no stale ETag beside new bytes
+            meta_path.unlink(missing_ok=True)  # no stale ETag beside new bytes
         obj.parent.mkdir(parents=True, exist_ok=True)
         os.replace(part, obj)
         if not immutable:
-            _write_meta(meta_path, {"bucket": bucket, "key": key, "etag": etag, "size": size})
+            _write_meta(
+                meta_path, {"bucket": bucket, "key": key, "etag": etag, "size": size}
+            )
     finally:
         part.unlink(missing_ok=True)
     log.info("downloaded s3://%s/%s (%s) into the cache", bucket, key, human(size))
@@ -590,8 +666,14 @@ def download_file(s3, bucket: str, key: str, dest: str | os.PathLike) -> Path:
     return fetch(s3, bucket, key, dest).path
 
 
-def put_file(bucket: str, key: str, src: str | os.PathLike, *, sha256: str | None = None,
-             etag: str | None = None) -> bool:
+def put_file(
+    bucket: str,
+    key: str,
+    src: str | os.PathLike,
+    *,
+    sha256: str | None = None,
+    etag: str | None = None,
+) -> bool:
     """Add a local file that was just uploaded as s3://bucket/key to the cache,
     so the next read of the key needn't download it: download_worker's file
     (content-addressed keys, checked against ``sha256``) or a freshly written
@@ -606,8 +688,14 @@ def put_file(bucket: str, key: str, src: str | os.PathLike, *, sha256: str | Non
     return False
 
 
-def _put_file(bucket: str, key: str, src: str | os.PathLike, *, sha256: str | None,
-              etag: str | None) -> bool:
+def _put_file(
+    bucket: str,
+    key: str,
+    src: str | os.PathLike,
+    *,
+    sha256: str | None,
+    etag: str | None,
+) -> bool:
     try:
         root = cache_root()
         if root is None:
@@ -638,7 +726,10 @@ def _put_file(bucket: str, key: str, src: str | os.PathLike, *, sha256: str | No
                 obj.parent.mkdir(parents=True, exist_ok=True)
                 os.replace(part, obj)
                 if not m:
-                    _write_meta(meta_path, {"bucket": bucket, "key": key, "etag": etag, "size": size})
+                    _write_meta(
+                        meta_path,
+                        {"bucket": bucket, "key": key, "etag": etag, "size": size},
+                    )
             finally:
                 part.unlink(missing_ok=True)
         return True
@@ -649,10 +740,11 @@ def _put_file(bucket: str, key: str, src: str | os.PathLike, *, sha256: str | No
 
 # -------------------------------------------------------------- zip members
 
+
 @dataclass(frozen=True)
 class ZipEntry:
-    index: int           # position in the zip's central directory
-    filename: str        # untrusted: never used as a path
+    index: int  # position in the zip's central directory
+    filename: str  # untrusted: never used as a path
     file_size: int
     compress_size: int
 
@@ -672,13 +764,16 @@ class S3RangeFile(remote_zip.RangeFile):
         if self._size_hint is not None:
             return url, self._size_hint
         self.requests += 1
-        return url, int(self.s3.head_object(Bucket=self.bucket, Key=self.key)["ContentLength"])
+        return url, int(
+            self.s3.head_object(Bucket=self.bucket, Key=self.key)["ContentLength"]
+        )
 
     def _fetch(self, start: int, end: int) -> bytes:
         self.requests += 1
         charge(end - start, bucket=self.bucket, key=self.key, kind="range")
-        data = self.s3.get_object(Bucket=self.bucket, Key=self.key,
-                                  Range=f"bytes={start}-{end - 1}")["Body"].read()
+        data = self.s3.get_object(
+            Bucket=self.bucket, Key=self.key, Range=f"bytes={start}-{end - 1}"
+        )["Body"].read()
         self.bytes_fetched += len(data)
         return data
 
@@ -689,8 +784,10 @@ def _suffix(filename: str) -> str:
 
 
 def _entries(zf: zipfile.ZipFile) -> list[ZipEntry]:
-    return [ZipEntry(i, info.filename, info.file_size, info.compress_size)
-            for i, info in enumerate(zf.infolist())]
+    return [
+        ZipEntry(i, info.filename, info.file_size, info.compress_size)
+        for i, info in enumerate(zf.infolist())
+    ]
 
 
 def _member_dir(root: Path, bucket: str, key: str) -> Path:
@@ -711,10 +808,23 @@ def _zip_index(root: Path, s3, bucket: str, key: str) -> tuple[list[ZipEntry], i
         rf = S3RangeFile(s3, bucket, key)
         with zipfile.ZipFile(rf) as zf:
             entries = _entries(zf)
-        _write_meta(index, {"bucket": bucket, "key": key, "size": rf.size,
-                            "entries": [e.__dict__ for e in entries]})
-        log.info("read the member list of s3://%s/%s (%s, %d members) with %d requests",
-                 bucket, key, human(rf.size), len(entries), rf.requests)
+        _write_meta(
+            index,
+            {
+                "bucket": bucket,
+                "key": key,
+                "size": rf.size,
+                "entries": [e.__dict__ for e in entries],
+            },
+        )
+        log.info(
+            "read the member list of s3://%s/%s (%s, %d members) with %d requests",
+            bucket,
+            key,
+            human(rf.size),
+            len(entries),
+            rf.requests,
+        )
         return entries, rf.size
 
 
@@ -735,9 +845,14 @@ def _member_name(e: ZipEntry) -> str:
     return f"member_{e.index}{_suffix(e.filename)}"
 
 
-def zip_members(s3, bucket: str, key: str, dest_dir: str | os.PathLike,
-                select: Callable[[ZipEntry], bool],
-                name: Callable[[ZipEntry], str] | None = None) -> Iterator[tuple[ZipEntry, Path]]:
+def zip_members(
+    s3,
+    bucket: str,
+    key: str,
+    dest_dir: str | os.PathLike,
+    select: Callable[[ZipEntry], bool],
+    name: Callable[[ZipEntry], str] | None = None,
+) -> Iterator[tuple[ZipEntry, Path]]:
     """The members of the zip at s3://bucket/key that ``select`` accepts, as
     (entry, path) with each path in ``dest_dir`` under ``name(entry)`` (default
     ``member_<index><suffix>``; member names are untrusted and never used as
@@ -749,9 +864,19 @@ def zip_members(s3, bucket: str, key: str, dest_dir: str | os.PathLike,
     dest_dir = Path(dest_dir)
     name = name or _member_name
     root = cache_root()
-    if root is not None and is_immutable(key) and object_path(root, bucket, key).is_file():
-        yield from _members_from_local(object_path(root, bucket, key), dest_dir, select, name,
-                                       bucket=bucket, key=key)
+    if (
+        root is not None
+        and is_immutable(key)
+        and object_path(root, bucket, key).is_file()
+    ):
+        yield from _members_from_local(
+            object_path(root, bucket, key),
+            dest_dir,
+            select,
+            name,
+            bucket=bucket,
+            key=key,
+        )
         return
     if root is None or not is_immutable(key):
         # No member cache for these: read straight from S3, members only.
@@ -777,25 +902,33 @@ def zip_members(s3, bucket: str, key: str, dest_dir: str | os.PathLike,
             if e.filename.endswith("/") or not select(e):
                 continue
             cached = mdir / _member_name(e)
-            with _locked(_aux(root, "locks", bucket, f"{key}#member{e.index}", ".lock")):
+            with _locked(
+                _aux(root, "locks", bucket, f"{key}#member{e.index}", ".lock")
+            ):
                 if cached.is_file():
                     os.utime(cached)
-                    _record_hit(e.compress_size, bucket=bucket, key=f"{key}#{e.filename}")
+                    _record_hit(
+                        e.compress_size, bucket=bucket, key=f"{key}#{e.filename}"
+                    )
                 else:
                     if zf is None:
                         rf = S3RangeFile(s3, bucket, key, size=size)
                         zf = zipfile.ZipFile(rf)
                     info = zf.infolist()[e.index]
                     if info.filename != e.filename:
-                        raise CorruptDownload(f"s3://{bucket}/{key}: member {e.index} is "
-                                              f"{info.filename!r}, not {e.filename!r}")
+                        raise CorruptDownload(
+                            f"s3://{bucket}/{key}: member {e.index} is "
+                            f"{info.filename!r}, not {e.filename!r}"
+                        )
                     tmp = root / "tmp"
                     tmp.mkdir(parents=True, exist_ok=True)
                     part = tmp / f"{uuid.uuid4().hex}.part"
                     _fit_readahead(rf, info)
                     try:
                         with zf.open(info) as src, open(part, "wb") as out:
-                            shutil.copyfileobj(src, out, CHUNK)   # zipfile checks the CRC
+                            shutil.copyfileobj(
+                                src, out, CHUNK
+                            )  # zipfile checks the CRC
                         os.chmod(part, 0o444)
                         cached.parent.mkdir(parents=True, exist_ok=True)
                         os.replace(part, cached)
@@ -825,7 +958,9 @@ def _fit_readahead(rf: S3RangeFile, info: zipfile.ZipInfo) -> None:
     rf.readahead = max(1, min(remote_zip.READAHEAD_BLOCKS, -(-need // rf.block)))
 
 
-def _members_from_local(path: Path, dest_dir: Path, select, name, *, bucket: str, key: str):
+def _members_from_local(
+    path: Path, dest_dir: Path, select, name, *, bucket: str, key: str
+):
     os.utime(path)
     with zipfile.ZipFile(path) as zf:
         for e, info in zip(_entries(zf), zf.infolist()):
@@ -840,6 +975,7 @@ def _members_from_local(path: Path, dest_dir: Path, select, name, *, bucket: str
 
 
 # --------------------------------------------------------------------- sync
+
 
 def sync(s3, bucket: str, prefixes: list[str]) -> dict:
     """Mirror these prefixes into the cache: one listing, then a download of
@@ -858,7 +994,9 @@ def sync(s3, bucket: str, prefixes: list[str]) -> dict:
                     continue
                 obj = object_path(root, bucket, key)
                 meta = _read_meta(_aux(root, "meta", bucket, key, ".json"))
-                if obj.is_file() and (is_immutable(key) or (meta and meta["etag"] == o["ETag"])):
+                if obj.is_file() and (
+                    is_immutable(key) or (meta and meta["etag"] == o["ETag"])
+                ):
                     counts["unchanged"] += 1
                     continue
                 f = fetch(s3, bucket, key)
@@ -869,13 +1007,16 @@ def sync(s3, bucket: str, prefixes: list[str]) -> dict:
 
 # ----------------------------------------------------------------- eviction
 
+
 @dataclass
 class CacheScan:
-    total: int = 0          # bytes in objects/ and members/
+    total: int = 0  # bytes in objects/ and members/
     files: int = 0
-    pinned: int = 0         # bytes under features/ and tiles/, never evicted
-    shared: int = 0         # bytes also linked from elsewhere (an in-use temp dir)
-    entries: list = field(default_factory=list)  # (mtime, size, path, pinned, nlink), oldest first
+    pinned: int = 0  # bytes under features/ and tiles/, never evicted
+    shared: int = 0  # bytes also linked from elsewhere (an in-use temp dir)
+    entries: list = field(
+        default_factory=list
+    )  # (mtime, size, path, pinned, nlink), oldest first
 
 
 def scan(root: Path) -> CacheScan:
@@ -943,16 +1084,29 @@ def evict(root: Path, target: int | None = None) -> dict:
             freed += size
             removed += 1
         if removed:
-            log.info("evicted %d cached files (%.1f GB); the cache now holds %.1f GB",
-                     removed, freed / GB, total / GB)
-        return {"skipped": False, "removed": removed, "freed": freed, "total": total,
-                "shared": s.shared, "pinned": s.pinned}
+            log.info(
+                "evicted %d cached files (%.1f GB); the cache now holds %.1f GB",
+                removed,
+                freed / GB,
+                total / GB,
+            )
+        return {
+            "skipped": False,
+            "removed": removed,
+            "freed": freed,
+            "total": total,
+            "shared": s.shared,
+            "pinned": s.pinned,
+        }
 
 
 def maybe_evict(root: Path) -> None:
     """evict() when over the size cap or under the free-space floor."""
     try:
-        if shutil.disk_usage(root).free < min_free_bytes() or scan_size(root) > cache_cap_bytes():
+        if (
+            shutil.disk_usage(root).free < min_free_bytes()
+            or scan_size(root) > cache_cap_bytes()
+        ):
             evict(root)
     except Exception as e:  # the download itself succeeded
         log.warning("cache eviction failed: %s", e)
@@ -970,6 +1124,7 @@ def scan_size(root: Path) -> int:
 
 # ---------------------------------------------------------------- the CLI
 
+
 def import_parquet_cache(src: Path, bucket: str) -> tuple[int, int]:
     """Adopt build_tiles.py's old --cache-dir (``<dataset id>.parquet`` with
     its ``.etag``) as features/dataset_id=<id>/part.parquet entries, by hard
@@ -984,7 +1139,9 @@ def import_parquet_cache(src: Path, bucket: str) -> tuple[int, int]:
             skipped += 1
             continue
         key = f"features/dataset_id={parquet.stem}/part.parquet"
-        if _put_file(bucket, key, parquet, sha256=None, etag=etag_file.read_text().strip()):
+        if _put_file(
+            bucket, key, parquet, sha256=None, etag=etag_file.read_text().strip()
+        ):
             imported += 1
         else:
             skipped += 1
@@ -996,30 +1153,46 @@ def stats_report(days: int) -> str:
     root = state_root()
     con = _ledger()
     try:
-        since = (dt.datetime.now(dt.timezone.utc).date() - dt.timedelta(days=days - 1)).isoformat()
-        per_day = con.execute("""
+        since = (
+            dt.datetime.now(dt.timezone.utc).date() - dt.timedelta(days=days - 1)
+        ).isoformat()
+        per_day = con.execute(
+            """
             SELECT day,
                    SUM(CASE WHEN state IN ('reserved', 'done') THEN bytes ELSE 0 END),
                    SUM(CASE WHEN state = 'hit' THEN bytes ELSE 0 END),
                    SUM(state = 'hit'),
                    SUM(state IN ('reserved', 'done')),
                    SUM(override)
-              FROM egress WHERE day >= ? GROUP BY day ORDER BY day""", (since,)).fetchall()
-        today = con.execute("""
+              FROM egress WHERE day >= ? GROUP BY day ORDER BY day""",
+            (since,),
+        ).fetchall()
+        today = con.execute(
+            """
             SELECT worktree, script, SUM(bytes), COUNT(*), SUM(override)
               FROM egress WHERE day = ? AND state IN ('reserved', 'done')
-             GROUP BY worktree, script ORDER BY 3 DESC LIMIT 15""", (_today(),)).fetchall()
+             GROUP BY worktree, script ORDER BY 3 DESC LIMIT 15""",
+            (_today(),),
+        ).fetchall()
     finally:
         con.close()
     cap = daily_cap_bytes()
-    lines = [f"S3 egress charged by this machine's scripts (ledger {root / 'ledger.sqlite'}); "
-             f"cap {cap / GB:g} GB per UTC day:"]
+    lines = [
+        f"S3 egress charged by this machine's scripts (ledger {root / 'ledger.sqlite'}); "
+        f"cap {cap / GB:g} GB per UTC day:"
+    ]
     if not per_day:
         lines.append("  nothing recorded yet")
     for day, pulled, saved, hits, misses, overrides in per_day:
-        note = f"  {overrides} past the cap with ROCKTALK_ALLOW_EGRESS" if overrides else ""
-        lines.append(f"  {day}  {pulled / GB:8.2f} GB pulled in {misses:5d} downloads   "
-                     f"{saved / GB:8.2f} GB served from the cache ({hits} hits){note}")
+        note = (
+            f"  {overrides} past the cap with ROCKTALK_ALLOW_EGRESS"
+            if overrides
+            else ""
+        )
+        lines.append(
+            f"  {day}  {pulled / GB:8.2f} GB pulled in {misses:5d} downloads   "
+            f"{saved / GB:8.2f} GB served from the cache ({hits} hits){note}"
+        )
     if today:
         lines += ["", "Today, by worktree and script:"]
         for worktree, script, nbytes, n, overrides in today:
@@ -1032,27 +1205,41 @@ def stats_report(days: int) -> str:
     else:
         s = scan(cache)
         free = shutil.disk_usage(cache).free if cache.exists() else 0
-        lines.append(f"Cache {cache}: {s.total / GB:.1f} GB in {s.files} files (cap "
-                     f"{cache_cap_bytes() / GB:g} GB); features/ and tiles/ {s.pinned / GB:.1f} GB; "
-                     f"{s.shared / GB:.1f} GB also linked from elsewhere; disk free {free / GB:.0f} GB")
+        lines.append(
+            f"Cache {cache}: {s.total / GB:.1f} GB in {s.files} files (cap "
+            f"{cache_cap_bytes() / GB:g} GB); features/ and tiles/ {s.pinned / GB:.1f} GB; "
+            f"{s.shared / GB:.1f} GB also linked from elsewhere; disk free {free / GB:.0f} GB"
+        )
     return "\n".join(lines)
 
 
 def main(argv: list[str] | None = None) -> int:
     from dotenv import load_dotenv
+
     load_dotenv()
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+    )
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("stats", help="egress per day, today's by worktree, and the cache's size")
+    p = sub.add_parser(
+        "stats", help="egress per day, today's by worktree, and the cache's size"
+    )
     p.add_argument("--days", type=int, default=7)
     p = sub.add_parser("prune", help="evict least recently used entries")
-    p.add_argument("--to-gb", type=float, help="target size (default 90%% of ROCKTALK_S3_CACHE_GB)")
-    p = sub.add_parser("sync", help="mirror prefixes (features/ tiles/) into the cache, "
-                                    "downloading only what changed")
+    p.add_argument(
+        "--to-gb", type=float, help="target size (default 90%% of ROCKTALK_S3_CACHE_GB)"
+    )
+    p = sub.add_parser(
+        "sync",
+        help="mirror prefixes (features/ tiles/) into the cache, "
+        "downloading only what changed",
+    )
     p.add_argument("prefix", nargs="+")
-    p = sub.add_parser("import-parquet-cache",
-                       help="adopt build_tiles.py's old --cache-dir by hard link, without downloading")
+    p = sub.add_parser(
+        "import-parquet-cache",
+        help="adopt build_tiles.py's old --cache-dir by hard link, without downloading",
+    )
     p.add_argument("dir", type=Path)
     args = ap.parse_args(argv)
 
@@ -1066,31 +1253,42 @@ def main(argv: list[str] | None = None) -> int:
         if r.get("skipped"):
             print("another process is evicting; try again")
             return 1
-        print(f"removed {r['removed']} files ({r['freed'] / GB:.2f} GB); the cache holds "
-              f"{r['total'] / GB:.1f} GB, {r['pinned'] / GB:.1f} GB of it features/ and tiles/")
+        print(
+            f"removed {r['removed']} files ({r['freed'] / GB:.2f} GB); the cache holds "
+            f"{r['total'] / GB:.1f} GB, {r['pinned'] / GB:.1f} GB of it features/ and tiles/"
+        )
         if r["shared"]:
-            print(f"{r['shared'] / GB:.1f} GB is also linked from elsewhere (temp dirs of running or "
-                  "killed workers, e.g. /tmp/ingest_*), so it can't be freed until those go")
+            print(
+                f"{r['shared'] / GB:.1f} GB is also linked from elsewhere (temp dirs of running or "
+                "killed workers, e.g. /tmp/ingest_*), so it can't be freed until those go"
+            )
     elif args.cmd == "sync":
         import boto3
+
         bucket = os.getenv("BUCKET_NAME")
         if not bucket:
             raise SystemExit("BUCKET_NAME is required (from .env)")
         profile = os.getenv("AWS_PROFILE") or None
-        s3 = (boto3.Session(profile_name=profile) if profile else boto3.Session()).client("s3")
+        s3 = (
+            boto3.Session(profile_name=profile) if profile else boto3.Session()
+        ).client("s3")
         with exit_on_cap():
             c = sync(s3, bucket, args.prefix)
         root = cache_root()
-        print(f"{c['unchanged']} unchanged, {c['fetched']} fetched ({human(c['bytes'])}). "
-              f"For a local API: FEATURES_BASE_URL={root / 'objects' / _segment(bucket)} "
-              f"TILES_PATH={object_path(root, bucket, 'tiles/features.pmtiles')}")
+        print(
+            f"{c['unchanged']} unchanged, {c['fetched']} fetched ({human(c['bytes'])}). "
+            f"For a local API: FEATURES_BASE_URL={root / 'objects' / _segment(bucket)} "
+            f"TILES_PATH={object_path(root, bucket, 'tiles/features.pmtiles')}"
+        )
     elif args.cmd == "import-parquet-cache":
         bucket = os.getenv("BUCKET_NAME")
         if not bucket:
             raise SystemExit("BUCKET_NAME is required (from .env)")
         imported, skipped = import_parquet_cache(args.dir.expanduser(), bucket)
-        print(f"imported {imported} parquets, skipped {skipped}. {args.dir} can be deleted now; "
-              "the cache keeps its own links.")
+        print(
+            f"imported {imported} parquets, skipped {skipped}. {args.dir} can be deleted now; "
+            "the cache keeps its own links."
+        )
     return 0
 
 

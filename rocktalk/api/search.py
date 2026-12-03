@@ -48,8 +48,15 @@ from .features import intersects_sql, json_path, unit_filter_sql  # noqa: F401 (
 
 
 DESCRIPTION_SOURCES = (
-    "gems_dmu", "lookup_table", "attribute", "fgdc_metadata",
-    "pdf_text", "doc_text", "pdf_ocr", "llm_extracted", "manual",
+    "gems_dmu",
+    "lookup_table",
+    "attribute",
+    "fgdc_metadata",
+    "pdf_text",
+    "doc_text",
+    "pdf_ocr",
+    "llm_extracted",
+    "manual",
 )
 
 # Sentinels ts_headline wraps matches in. Control characters never occur in
@@ -59,7 +66,7 @@ HL_START = "\x02"
 HL_STOP = "\x03"
 HEADLINE_OPTIONS = (
     f"StartSel={HL_START}, StopSel={HL_STOP}, "
-    "MaxWords=35, MinWords=15, MaxFragments=2, FragmentDelimiter=\" … \""
+    'MaxWords=35, MinWords=15, MaxFragments=2, FragmentDelimiter=" … "'
 )
 
 MAX_LIMIT = 200
@@ -102,12 +109,18 @@ def _synonym_rule_sql(groups: tuple[tuple[str, ...], ...]) -> tuple[str, str]:
         for term in g:
             if not re.fullmatch(r"[a-z]+( [a-z]+)*", term):
                 raise ValueError(f"synonym {term!r}: use lower-case letters and spaces")
-    rows = ", ".join(f"('{term}', 'syn {i}')" for i, g in enumerate(groups) for term in g)
-    to_token = ("SELECT phraseto_tsquery('english', t), quote_literal(g)::tsquery"
-                f" FROM (VALUES {rows}) v(t, g)")
-    to_group = ("SELECT quote_literal(g)::tsquery,"
-                " string_agg('(' || phraseto_tsquery('english', t)::text || ')', ' | ')::tsquery"
-                f" FROM (VALUES {rows}) v(t, g) GROUP BY g")
+    rows = ", ".join(
+        f"('{term}', 'syn {i}')" for i, g in enumerate(groups) for term in g
+    )
+    to_token = (
+        "SELECT phraseto_tsquery('english', t), quote_literal(g)::tsquery"
+        f" FROM (VALUES {rows}) v(t, g)"
+    )
+    to_group = (
+        "SELECT quote_literal(g)::tsquery,"
+        " string_agg('(' || phraseto_tsquery('english', t)::text || ')', ' | ')::tsquery"
+        f" FROM (VALUES {rows}) v(t, g) GROUP BY g"
+    )
     return to_token, to_group
 
 
@@ -118,13 +131,20 @@ EARTH_RADIUS_KM = 6371.0088  # IUGG mean radius
 
 def bbox_area_km2(minx: float, miny: float, maxx: float, maxy: float) -> float:
     """Area of a lon/lat box on a sphere, R² · Δλ · (sin φ₂ − sin φ₁)."""
-    return (EARTH_RADIUS_KM ** 2 * math.radians(maxx - minx)
-            * (math.sin(math.radians(maxy)) - math.sin(math.radians(miny))))
+    return (
+        EARTH_RADIUS_KM**2
+        * math.radians(maxx - minx)
+        * (math.sin(math.radians(maxy)) - math.sin(math.radians(miny)))
+    )
 
 
-def parse_bbox(bbox: str | None, minx: float | None, miny: float | None,
-               maxx: float | None, maxy: float | None
-               ) -> tuple[float, float, float, float] | None:
+def parse_bbox(
+    bbox: str | None,
+    minx: float | None,
+    miny: float | None,
+    maxx: float | None,
+    maxy: float | None,
+) -> tuple[float, float, float, float] | None:
     """Return a validated bbox from ``bbox=minx,miny,maxx,maxy`` or the four
     separate params, or None if neither is given. Raises ValueError."""
     parts = (minx, miny, maxx, maxy)
@@ -163,7 +183,7 @@ class UnitSearch:
     synonyms: bool = True
     limit: int = 50
     offset: int = 0
-    collapse: bool = True   # one hit per unit group (#222), where the data has groups
+    collapse: bool = True  # one hit per unit group (#222), where the data has groups
     # On the units' records (#236): only units whose record has a thickness
     # of at most this many metres, any of these environments, any of these
     # hazard types.
@@ -173,8 +193,11 @@ class UnitSearch:
 
     @property
     def on_records(self) -> bool:
-        return (self.max_thickness_m is not None or bool(self.environments)
-                or bool(self.hazards))
+        return (
+            self.max_thickness_m is not None
+            or bool(self.environments)
+            or bool(self.hazards)
+        )
 
 
 def _tsquery_sql(s: UnitSearch, params: dict) -> str:
@@ -201,12 +224,19 @@ def build_tsquery_sql(s: UnitSearch) -> tuple[str, dict]:
     transaction. psycopg prepares a statement once it has run five times,
     and Postgres may then plan it once for any value, blind again."""
     params: dict = {"q": s.q}
-    return ("SELECT set_config('plan_cache_mode', 'force_custom_plan', true),"
-            f" ({_tsquery_sql(s, params)})::text AS tsquery"), params
+    return (
+        "SELECT set_config('plan_cache_mode', 'force_custom_plan', true),"
+        f" ({_tsquery_sql(s, params)})::text AS tsquery"
+    ), params
 
 
-def build_units_sql(s: UnitSearch, tsquery: str, groups: bool = False,
-                    no_description: bool = False, records: bool = False) -> tuple[str, dict]:
+def build_units_sql(
+    s: UnitSearch,
+    tsquery: str,
+    groups: bool = False,
+    no_description: bool = False,
+    records: bool = False,
+) -> tuple[str, dict]:
     """SQL + bind params for GET /units. ``tsquery`` is the search's
     tsquery as ``build_tsquery_sql`` gave it.
 
@@ -260,24 +290,33 @@ def build_units_sql(s: UnitSearch, tsquery: str, groups: bool = False,
     if s.bbox is not None:
         params.update(minx=s.bbox[0], miny=s.bbox[1], maxx=s.bbox[2], maxy=s.bbox[3])
         where += [
-            "d.bbox_minx <= :maxx", "d.bbox_maxx >= :minx",
-            "d.bbox_miny <= :maxy", "d.bbox_maxy >= :miny",
+            "d.bbox_minx <= :maxx",
+            "d.bbox_maxx >= :minx",
+            "d.bbox_miny <= :maxy",
+            "d.bbox_maxy >= :miny",
         ]
     if s.geomaterial:
         params["geomaterial"] = f"%{_like_escape(s.geomaterial)}%"
         # The source's own lithology term, or its GeMS GeoMaterial (#12).
-        where.append("(mu.geomaterial ILIKE :geomaterial"
-                     " OR mu.geomaterial_std ILIKE :geomaterial)")
+        where.append(
+            "(mu.geomaterial ILIKE :geomaterial"
+            " OR mu.geomaterial_std ILIKE :geomaterial)"
+        )
     if s.sources:
         for i, src in enumerate(s.sources):
             params[f"src{i}"] = src
-        where.append("mu.description_source IN ("
-                     + ", ".join(f":src{i}" for i in range(len(s.sources))) + ")")
+        where.append(
+            "mu.description_source IN ("
+            + ", ".join(f":src{i}" for i in range(len(s.sources)))
+            + ")"
+        )
     if s.min_confidence is not None:
         params["min_confidence"] = s.min_confidence
         # Curated sources carry no confidence; only machine extraction does.
-        where.append("(mu.extraction_confidence IS NULL"
-                     " OR mu.extraction_confidence >= :min_confidence)")
+        where.append(
+            "(mu.extraction_confidence IS NULL"
+            " OR mu.extraction_confidence >= :min_confidence)"
+        )
     record_join = ""
     if s.on_records and not records:
         where.append("FALSE")
@@ -344,14 +383,18 @@ hits AS (
      LIMIT :limit OFFSET :offset
 )"""
     if records:
-        record_cols = ("xr.label_source AS record_source, xr.scheme_version AS record_scheme, "
-                       "xr.summary AS record_summary, mr.version AS record_model")
+        record_cols = (
+            "xr.label_source AS record_source, xr.scheme_version AS record_scheme, "
+            "xr.summary AS record_summary, mr.version AS record_model"
+        )
         record_out = """
   LEFT JOIN map_unit_extraction xr ON xr.map_unit_id = h.id
   LEFT JOIN model_run mr ON mr.id = xr.model_run_id"""
     else:
-        record_cols = ("NULL::text AS record_source, NULL::text AS record_scheme, "
-                       "NULL::jsonb AS record_summary, NULL::text AS record_model")
+        record_cols = (
+            "NULL::text AS record_source, NULL::text AS record_scheme, "
+            "NULL::jsonb AS record_summary, NULL::text AS record_model"
+        )
         record_out = ""
     sql = f"""
 WITH tq AS NOT MATERIALIZED (SELECT CAST(:tsq AS tsquery) AS q),
@@ -382,27 +425,38 @@ def unit_record(r: Mapping) -> dict | None:
     summary = r.get("record_summary") or {}
     if isinstance(summary, str):
         summary = json.loads(summary)
-    return {"source": r["record_source"], "model": r.get("record_model"),
-            "scheme_version": r.get("record_scheme"),
-            "geomaterial": summary.get("geomaterial"), "age": summary.get("age"),
-            "thickness": summary.get("thickness"),
-            "deposition": summary.get("deposition") or [],
-            "hazards": summary.get("hazards") or []}
+    return {
+        "source": r["record_source"],
+        "model": r.get("record_model"),
+        "scheme_version": r.get("record_scheme"),
+        "geomaterial": summary.get("geomaterial"),
+        "age": summary.get("age"),
+        "thickness": summary.get("thickness"),
+        "deposition": summary.get("deposition") or [],
+        "hazards": summary.get("hazards") or [],
+    }
 
 
 def build_snippets_sql(tsquery: str, unit_ids: Iterable[str]) -> tuple[str, dict]:
     """SQL + bind params for the snippets of some other rows, for the same
     query (``tsquery`` from ``build_tsquery_sql``): a grouped hit shows its
     text's canonical copy (#221), which can be another map's row."""
-    params: dict = {"tsq": tsquery, "ids": sorted(set(unit_ids)), "hl_opts": HEADLINE_OPTIONS}
-    return """
+    params: dict = {
+        "tsq": tsquery,
+        "ids": sorted(set(unit_ids)),
+        "hl_opts": HEADLINE_OPTIONS,
+    }
+    return (
+        """
 WITH tq AS NOT MATERIALIZED (SELECT CAST(:tsq AS tsquery) AS q)
 SELECT mu.id::text AS id, mu.description_source, mu.extraction_confidence,
        ts_headline('english', coalesce(mu.description, ''), tq.q, :hl_opts) AS snippet
   FROM map_unit mu
  CROSS JOIN tq
  WHERE mu.id = ANY(CAST(:ids AS uuid[]))
-""", params
+""",
+        params,
+    )
 
 
 UNIT_LOOKUP_SQL = """
@@ -427,8 +481,10 @@ SELECT id::text AS id, dataset_id::text AS dataset_id, unit_code_norm, name,
   FROM map_unit_best
  WHERE dataset_id = ANY(CAST(:ids AS uuid[])){norms}
 """
-UNIT_DETAIL_COLUMNS = (", full_name, age_text, geomaterial, geomaterial_std,"
-                       " description, description_source")
+UNIT_DETAIL_COLUMNS = (
+    ", full_name, age_text, geomaterial, geomaterial_std,"
+    " description, description_source"
+)
 
 
 def snippet_html(snippet: str | None) -> str | None:
@@ -454,12 +510,13 @@ def text_snippet_html(text: str | None, max_chars: int = 240) -> str | None:
 
 # ------------------------------------------------- which polygons are a unit's
 
+
 @dataclass(frozen=True)
 class FeatureCode:
     """One distinct unit code in a dataset's features: a ``feature_unit_codes``
     row, written by the ingester with ``unit_codes.parse_unit_code`` (#7)."""
 
-    raw: str                          # the unit_column value, trimmed
+    raw: str  # the unit_column value, trimmed
     norm: str
     components: tuple[str, ...] = ()  # parts of a composite label ('Qal/Tb')
     n_features: int = 0
@@ -485,8 +542,11 @@ SELECT dataset_id::text AS dataset_id, unit_code_norm,
 """
 
 
-def match_feature_codes(unit_norms: Iterable[str], codes: Iterable[FeatureCode],
-                        described: Iterable[str] = ()) -> dict[str, list[FeatureCode]]:
+def match_feature_codes(
+    unit_norms: Iterable[str],
+    codes: Iterable[FeatureCode],
+    described: Iterable[str] = (),
+) -> dict[str, list[FeatureCode]]:
     """Group one dataset's feature codes under the map unit each belongs to.
 
     The rules are the ``feature_unit_match`` view's (migrations 012, 021), so
@@ -535,8 +595,10 @@ def _unit_resolver(unit_norms: Iterable[str], described: Iterable[str] = ()):
         unit = unit_for(fc.norm)
         if unit in described:
             return [unit]
-        parts = sorted((u for u in dict.fromkeys(map(unit_for, fc.components)) if u),
-                       key=lambda u: u not in described)  # stable: label order otherwise
+        parts = sorted(
+            (u for u in dict.fromkeys(map(unit_for, fc.components)) if u),
+            key=lambda u: u not in described,
+        )  # stable: label order otherwise
         if unit is None:
             return parts
         return [*parts, unit] if parts and parts[0] in described else [unit]
@@ -544,8 +606,11 @@ def _unit_resolver(unit_norms: Iterable[str], described: Iterable[str] = ()):
     return units_for
 
 
-def code_units(unit_norms: Iterable[str], codes: Iterable[FeatureCode],
-               described: Iterable[str] = ()) -> dict[str, list[str]]:
+def code_units(
+    unit_norms: Iterable[str],
+    codes: Iterable[FeatureCode],
+    described: Iterable[str] = (),
+) -> dict[str, list[str]]:
     """Raw feature code -> the units its polygons belong to
     (``match_feature_codes`` turned around), for labelling a polygon by its
     code: the first is the label. A code that belongs to no unit is left out."""
@@ -557,8 +622,9 @@ def code_units(unit_norms: Iterable[str], codes: Iterable[FeatureCode],
     return out
 
 
-def group_code_units(feature_rows: Iterable[Mapping], unit_rows: Iterable[Mapping]
-                     ) -> dict[str, dict[str, list[str]]]:
+def group_code_units(
+    feature_rows: Iterable[Mapping], unit_rows: Iterable[Mapping]
+) -> dict[str, dict[str, list[str]]]:
     """``FEATURE_CODES_SQL`` and ``UNIT_CODES_SQL`` rows -> {dataset_id:
     {raw code: [unit_code_norm]}} (``code_units`` per dataset). A dataset
     with no feature codes recorded is left out; ``units_of_code`` falls back
@@ -568,8 +634,12 @@ def group_code_units(feature_rows: Iterable[Mapping], unit_rows: Iterable[Mappin
     return {ds: code_units(norms[ds], fcs, described[ds]) for ds, fcs in codes.items()}
 
 
-def units_of_code(by_dataset: Mapping[str, Mapping[str, list[str]]], dataset_id: str,
-                  raw: str | None, dataset_norms: set[str]) -> list[str]:
+def units_of_code(
+    by_dataset: Mapping[str, Mapping[str, list[str]]],
+    dataset_id: str,
+    raw: str | None,
+    dataset_norms: set[str],
+) -> list[str]:
     """The units a feature labelled ``raw`` belongs to, from
     ``group_code_units``. For a dataset whose feature codes aren't recorded,
     the unit whose code is ``raw`` exactly, if there is one."""
@@ -581,14 +651,18 @@ def units_of_code(by_dataset: Mapping[str, Mapping[str, list[str]]], dataset_id:
     return by_code.get(raw, [])
 
 
-def group_feature_codes(feature_rows: Iterable[Mapping], unit_rows: Iterable[Mapping]
-                        ) -> dict[str, dict[str, list[FeatureCode]]]:
+def group_feature_codes(
+    feature_rows: Iterable[Mapping], unit_rows: Iterable[Mapping]
+) -> dict[str, dict[str, list[FeatureCode]]]:
     """``FEATURE_CODES_SQL`` and ``UNIT_CODES_SQL`` rows -> {dataset_id:
     {unit_code_norm: [FeatureCode]}}. A dataset with no feature codes
     recorded is left out, which callers read as "not known"."""
     codes = _codes_by_dataset(feature_rows)
     norms, described = _units_by_dataset(unit_rows)
-    return {ds: match_feature_codes(norms[ds], fcs, described[ds]) for ds, fcs in codes.items()}
+    return {
+        ds: match_feature_codes(norms[ds], fcs, described[ds])
+        for ds, fcs in codes.items()
+    }
 
 
 def _codes_by_dataset(feature_rows: Iterable[Mapping]) -> dict[str, list[FeatureCode]]:
@@ -598,8 +672,9 @@ def _codes_by_dataset(feature_rows: Iterable[Mapping]) -> dict[str, list[Feature
     return codes
 
 
-def _units_by_dataset(unit_rows: Iterable[Mapping]
-                      ) -> tuple[dict[str, list[str]], dict[str, set[str]]]:
+def _units_by_dataset(
+    unit_rows: Iterable[Mapping],
+) -> tuple[dict[str, list[str]], dict[str, set[str]]]:
     """``UNIT_CODES_SQL`` rows -> each dataset's unit codes, and those of
     them that are described."""
     norms: dict[str, list[str]] = defaultdict(list)
@@ -612,9 +687,13 @@ def _units_by_dataset(unit_rows: Iterable[Mapping]
 
 
 def _feature_code(r: Mapping) -> FeatureCode:
-    return FeatureCode(raw=r["unit_code_raw"], norm=r["unit_code_norm"],
-                       components=tuple(r["components"] or ()), n_features=r["n_features"],
-                       unit_column=r["unit_column"])
+    return FeatureCode(
+        raw=r["unit_code_raw"],
+        norm=r["unit_code_norm"],
+        components=tuple(r["components"] or ()),
+        n_features=r["n_features"],
+        unit_column=r["unit_column"],
+    )
 
 
 @dataclass(frozen=True)
@@ -626,9 +705,14 @@ class UnitFeatures:
     count: int | None  # None when the dataset's feature codes aren't recorded
 
 
-def locate_unit_features(codes_by_dataset: Mapping[str, Mapping[str, list[FeatureCode]]],
-                         dataset_id: str, unit_code_norm: str, *, has_parquet: bool,
-                         dataset_unit_column: str | None) -> UnitFeatures | None:
+def locate_unit_features(
+    codes_by_dataset: Mapping[str, Mapping[str, list[FeatureCode]]],
+    dataset_id: str,
+    unit_code_norm: str,
+    *,
+    has_parquet: bool,
+    dataset_unit_column: str | None,
+) -> UnitFeatures | None:
     """The unit's feature codes from ``group_feature_codes``, or None if the
     dataset has no features to look in.
 
@@ -645,13 +729,21 @@ def locate_unit_features(codes_by_dataset: Mapping[str, Mapping[str, list[Featur
             return None
         return UnitFeatures(dataset_unit_column, (unit_code_norm,), None)
     fcs = by_unit.get(unit_code_norm, [])
-    return UnitFeatures(fcs[0].unit_column if fcs else dataset_unit_column,
-                        tuple(fc.raw for fc in fcs), sum(fc.n_features for fc in fcs))
+    return UnitFeatures(
+        fcs[0].unit_column if fcs else dataset_unit_column,
+        tuple(fc.raw for fc in fcs),
+        sum(fc.n_features for fc in fcs),
+    )
 
 
-def build_features_sql(url: str, unit_column: str, raw_codes: Iterable[str],
-                       bbox: tuple[float, float, float, float] | None,
-                       limit: int, has_covering: bool = False) -> tuple[str, list]:
+def build_features_sql(
+    url: str,
+    unit_column: str,
+    raw_codes: Iterable[str],
+    bbox: tuple[float, float, float, float] | None,
+    limit: int,
+    has_covering: bool = False,
+) -> tuple[str, list]:
     """DuckDB SQL + params for the features of one dataset parquet whose
     ``attrs[unit_column]`` is one of ``raw_codes`` (``unit_filter_sql``).
     With a bbox, only those intersecting it; ``has_covering`` says the file

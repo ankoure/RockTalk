@@ -152,22 +152,34 @@ def _no_download_status(links, usable_groups):
         return "no_files", "no files listed for download"
     if usable_groups:
         n = sum(len(g) for g in usable_groups)
-        return "dead_link", f"none of {len(links)} FileDirector links are live ({n} checked)"
+        return (
+            "dead_link",
+            f"none of {len(links)} FileDirector links are live ({n} checked)",
+        )
     roles = {role for role, _, _ in links}
     if roles == {"web_app"}:
         return "webmap_only", "only a web application is linked"
     if roles <= {"raster", "kmz", "web_app"}:
         return "raster_only", "only georeferenced images / KMZ are linked"
-    return "no_files", f"none of {len(links)} FileDirector links is a map, report or GIS file"
+    return (
+        "no_files",
+        f"none of {len(links)} FileDirector links is a map, report or GIS file",
+    )
 
 
 def make_session():
     """Session that retries MBMG's intermittent connect timeouts (about 1 in 6
     connections in Nov 2026) and 5xx responses."""
     retry = Retry(
-        total=4, connect=4, read=1, status=2, backoff_factor=1.5,
-        status_forcelist=(502, 503, 504), allowed_methods=("GET", "HEAD"),
-        raise_on_status=False, respect_retry_after_header=True,
+        total=4,
+        connect=4,
+        read=1,
+        status=2,
+        backoff_factor=1.5,
+        status_forcelist=(502, 503, 504),
+        allowed_methods=("GET", "HEAD"),
+        raise_on_status=False,
+        respect_retry_after_header=True,
     )
     s = requests.Session()
     adapter = HTTPAdapter(max_retries=retry)
@@ -178,7 +190,7 @@ def make_session():
 
 def _rewrite(url):
     if url.lower().startswith(_FTP_MIRROR):
-        return _HTTPS_MIRROR + url[len(_FTP_MIRROR):]
+        return _HTTPS_MIRROR + url[len(_FTP_MIRROR) :]
     return url
 
 
@@ -195,7 +207,9 @@ class MbmgResolver(Resolver):
             return p.path.startswith(_DOI_PREFIX)
         if not any(host == h or host.endswith("." + h) for h in _HOSTS):
             return False
-        return p.path.lower().endswith("/listcitation.asp") and "pub_id" in parse_qs(p.query)
+        return p.path.lower().endswith("/listcitation.asp") and "pub_id" in parse_qs(
+            p.query
+        )
 
     def follow(self, director_url):
         """Return the live file URL behind a FileDirector link, or None."""
@@ -231,7 +245,9 @@ class MbmgResolver(Resolver):
         if not chosen:
             status, reason = _no_download_status(links, vector_groups + doc_groups)
             detail = "; ".join(f"{k}: {v}" for k, v in info.items() if v)
-            raise MbmgNoDownloads(status, f"{reason} ({detail})" if detail else reason, r.url)
+            raise MbmgNoDownloads(
+                status, f"{reason} ({detail})" if detail else reason, r.url
+            )
 
         seen = set()
         for _, file_url in chosen:
@@ -239,5 +255,7 @@ class MbmgResolver(Resolver):
                 continue
             seen.add(file_url)
             name = urlparse(file_url).path.rsplit("/", 1)[-1]
-            ext = _extension_for(file_url) or (name.rsplit(".", 1)[-1].lower() if "." in name else None)
+            ext = _extension_for(file_url) or (
+                name.rsplit(".", 1)[-1].lower() if "." in name else None
+            )
             yield FileCandidate(url=file_url, file_type=ext, resolver=self.name)

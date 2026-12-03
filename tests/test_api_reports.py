@@ -39,11 +39,17 @@ KEY_A = "5d6f2a40-1b0e-4a8e-9a43-0c2d3a1b0a0a"
 KEY_B = "8c1e7d52-3f4b-4c6d-8e9f-1a2b3c4d5e6f"
 USER = "0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9"
 A, B = Owner(KEY_A, api_key_id=KEY_A), Owner(KEY_B, api_key_id=KEY_B)
-U = Owner(USER, user_id=USER, api_key_id=KEY_B)     # a key that belongs to a user
+U = Owner(USER, user_id=USER, api_key_id=KEY_B)  # a key that belongs to a user
 REL = "20261122-153000"
 
-BOX = {"minx": -111.95, "miny": 33.40, "maxx": -111.85, "maxy": 33.49,
-       "classification": None, "geometry": False}
+BOX = {
+    "minx": -111.95,
+    "miny": 33.40,
+    "maxx": -111.85,
+    "maxy": 33.49,
+    "classification": None,
+    "geometry": False,
+}
 OTHER_BOX = {**BOX, "maxx": -111.80}
 
 
@@ -59,6 +65,7 @@ class Clock:
 
 
 # ------------------------------------------------------------------ engines
+
 
 @pytest.fixture(params=["sqlite", "postgres"])
 def engine(request, tmp_path):
@@ -80,12 +87,21 @@ def engine(request, tmp_path):
     with e.begin() as c:
         for m in ("016_api_key.sql", "022_app_user.sql", "024_report.sql"):
             c.exec_driver_sql((MIGRATIONS / m).read_text())
-        c.execute(text("INSERT INTO app_user (id, idp_issuer, idp_subject) "
-                       "VALUES (CAST(:id AS uuid), 'https://idp', 'sub')"), {"id": USER})
+        c.execute(
+            text(
+                "INSERT INTO app_user (id, idp_issuer, idp_subject) "
+                "VALUES (CAST(:id AS uuid), 'https://idp', 'sub')"
+            ),
+            {"id": USER},
+        )
         for key in (KEY_A, KEY_B):
-            c.execute(text("INSERT INTO api_key (id, name, key_prefix, key_hash) "
-                           "VALUES (CAST(:id AS uuid), 'test', 'rt_test', :h)"),
-                      {"id": key, "h": key.replace("-", "").ljust(64, "0")})
+            c.execute(
+                text(
+                    "INSERT INTO api_key (id, name, key_prefix, key_hash) "
+                    "VALUES (CAST(:id AS uuid), 'test', 'rt_test', :h)"
+                ),
+                {"id": key, "h": key.replace("-", "").ljust(64, "0")},
+            )
     yield e
     e.dispose()
     with admin.begin() as c:
@@ -100,8 +116,12 @@ def clock():
 
 @pytest.fixture
 def store(engine, clock):
-    return ReportStore(engine, clock=clock, reuse_max_age=timedelta(hours=24),
-                       give_up_after=timedelta(hours=1))
+    return ReportStore(
+        engine,
+        clock=clock,
+        reuse_max_age=timedelta(hours=24),
+        give_up_after=timedelta(hours=1),
+    )
 
 
 def _done(store, owner=A, params=BOX, release=None, key="reports/x/result.json.gz"):
@@ -109,11 +129,14 @@ def _done(store, owner=A, params=BOX, release=None, key="reports/x/result.json.g
     row, created = store.submit(owner, "report", params, release)
     assert created
     assert store.mark_running(row["id"], 1)
-    assert store.mark_done(row["id"], key, 123, {"files": 4, "features": 9, "peak_rss_mb": 2})
+    assert store.mark_done(
+        row["id"], key, 123, {"files": 4, "features": 9, "peak_rss_mb": 2}
+    )
     return store.get(row["id"], owner.id)
 
 
 # ------------------------------------------------------------------- owners
+
 
 def test_owner_is_the_user_else_the_key():
     assert Owner.of(Principal(user_id=USER, api_key_id=KEY_B)) == U
@@ -124,20 +147,28 @@ def test_owner_is_the_user_else_the_key():
 
 
 def test_params_hash_identifies_identical_reports():
-    assert params_hash("report", BOX, None) == params_hash("report", dict(reversed(BOX.items())),
-                                                           None)
+    assert params_hash("report", BOX, None) == params_hash(
+        "report", dict(reversed(BOX.items())), None
+    )
     assert params_hash("report", BOX, None) != params_hash("report", OTHER_BOX, None)
     assert params_hash("report", BOX, None) != params_hash("report", BOX, REL)
 
 
 def test_metrics_columns():
     assert metrics_columns({"files": 3, "features": 10, "peak_rss_mb": 1.5}) == {
-        "files_read": 3, "features_in_bbox": 10, "peak_rss_bytes": 1572864}
-    assert metrics_columns(None) == {"files_read": None, "features_in_bbox": None,
-                                     "peak_rss_bytes": None}
+        "files_read": 3,
+        "features_in_bbox": 10,
+        "peak_rss_bytes": 1572864,
+    }
+    assert metrics_columns(None) == {
+        "files_read": None,
+        "features_in_bbox": None,
+        "peak_rss_bytes": None,
+    }
 
 
 # ------------------------------------------------------------------- submit
+
 
 def test_submit_queues_a_job(store, clock):
     row, created = store.submit(U, "report", BOX, REL)
@@ -212,6 +243,7 @@ def test_a_failed_report_runs_again(store):
 
 # ------------------------------------------------------------ the worker's
 
+
 def test_lifecycle(store, clock):
     row, _ = store.submit(A, "report", BOX, REL)
     clock.advance(seconds=2)
@@ -219,11 +251,20 @@ def test_lifecycle(store, clock):
     clock.advance(seconds=5)
     store.mark_retrying(row["id"], 1, "attempt 1 of 2: ConnectionError: db down")
     got = store.get(row["id"], KEY_A)
-    assert got["status"] == "queued" and got["attempts"] == 1 and "db down" in got["error"]
+    assert (
+        got["status"] == "queued" and got["attempts"] == 1 and "db down" in got["error"]
+    )
     store.mark_running(row["id"], 2)
     clock.advance(seconds=3)
-    assert store.record({"id": row["id"], "status": "done", "result_key": "reports/k",
-                         "result_bytes": 50, "metrics": {"files": 2, "features": 5}})
+    assert store.record(
+        {
+            "id": row["id"],
+            "status": "done",
+            "result_key": "reports/k",
+            "result_bytes": 50,
+            "metrics": {"files": 2, "features": 5},
+        }
+    )
     got = store.get(row["id"], KEY_A)
     assert (got["status"], got["attempts"], got["error"]) == ("done", 2, None)
     assert got["finished_at"] - got["started_at"] == timedelta(seconds=3)
@@ -232,7 +273,9 @@ def test_lifecycle(store, clock):
 
 def test_record_a_failure(store):
     row, _ = store.submit(A, "report", BOX, REL)
-    store.record({"id": row["id"], "status": "failed", "error": "invalid bbox", "metrics": None})
+    store.record(
+        {"id": row["id"], "status": "failed", "error": "invalid bbox", "metrics": None}
+    )
     got = store.get(row["id"], KEY_A)
     assert got["status"] == "failed" and got["error"] == "invalid bbox"
 
@@ -260,6 +303,7 @@ def test_a_job_never_finished_is_given_up(store, clock):
 
 # ---------------------------------------------------------- get and list
 
+
 def test_reports_are_visible_to_their_owner_only(store, clock):
     a1, _ = store.submit(A, "report", BOX, REL)
     clock.advance(seconds=1)
@@ -274,10 +318,11 @@ def test_reports_are_visible_to_their_owner_only(store, clock):
 
 # ------------------------------------------------------------------ results
 
+
 class FakeS3:
     def __init__(self):
         self.signed = []
-        self.objects = {}      # key -> bytes, as stored (gzipped)
+        self.objects = {}  # key -> bytes, as stored (gzipped)
 
     def generate_presigned_url(self, op, Params, ExpiresIn):
         self.signed.append((op, Params, ExpiresIn))
@@ -285,6 +330,7 @@ class FakeS3:
 
     def get_object(self, Bucket, Key):
         from botocore.response import StreamingBody
+
         if Key not in self.objects:
             raise ConnectionError("S3 unreachable")
         data = self.objects[Key]
@@ -304,35 +350,52 @@ class FakeSQS:
 def test_presigned_links(clock):
     s3 = FakeS3()
     url, expires = S3Results(s3, "b", url_expires_s=600, clock=clock).url("reports/k")
-    assert url == "https://s3.example/reports/k?sig=x" and expires == clock() + timedelta(
-        seconds=600)
+    assert (
+        url == "https://s3.example/reports/k?sig=x"
+        and expires == clock() + timedelta(seconds=600)
+    )
     assert s3.signed == [("get_object", {"Bucket": "b", "Key": "reports/k"}, 600)]
 
 
 def test_presigned_links_can_name_the_download(clock):
     s3 = FakeS3()
     S3Results(s3, "b", clock=clock).url("reports/k", "rocktalk-report-k.json")
-    (_, params, _), = s3.signed
-    assert params["ResponseContentDisposition"] == 'attachment; filename="rocktalk-report-k.json"'
+    ((_, params, _),) = s3.signed
+    assert (
+        params["ResponseContentDisposition"]
+        == 'attachment; filename="rocktalk-report-k.json"'
+    )
 
 
 def test_presigned_links_are_sigv4():
     import boto3
-    client = s3_client(boto3.Session(aws_access_key_id="AKIAEXAMPLE",
-                                     aws_secret_access_key="secret"), "us-east-1")
-    url = client.generate_presigned_url("get_object", Params={"Bucket": "b", "Key": "k"},
-                                        ExpiresIn=60)
+
+    client = s3_client(
+        boto3.Session(aws_access_key_id="AKIAEXAMPLE", aws_secret_access_key="secret"),
+        "us-east-1",
+    )
+    url = client.generate_presigned_url(
+        "get_object", Params={"Bucket": "b", "Key": "k"}, ExpiresIn=60
+    )
     assert "X-Amz-Algorithm=AWS4-HMAC-SHA256" in url
 
 
 def test_job_message_names_its_release():
     row = {"id": "i", "kind": "report", "params": BOX, "data_release": REL}
-    assert job_message(row) == {"id": "i", "kind": "report", "params": BOX, "release": REL}
+    assert job_message(row) == {
+        "id": "i",
+        "kind": "report",
+        "params": BOX,
+        "release": REL,
+    }
 
 
 # --------------------------------------------------------------------- HTTP
 
-def fake_principal(x_test_user: str | None = Header(None), x_test_key: str | None = Header(None)):
+
+def fake_principal(
+    x_test_user: str | None = Header(None), x_test_key: str | None = Header(None)
+):
     if not (x_test_user or x_test_key):
         raise HTTPException(401, "missing credentials")
     return Principal(user_id=x_test_user, api_key_id=x_test_key)
@@ -360,7 +423,9 @@ def client(store, sqs, clock):
     app.state.report_caps = Caps()
     app.include_router(make_router(fake_release), prefix="/api")
     app.dependency_overrides[require_principal] = fake_principal
-    Served.release = Release(REL, "release_20261122_153000", f"tiles/{REL}/features.pmtiles")
+    Served.release = Release(
+        REL, "release_20261122_153000", f"tiles/{REL}/features.pmtiles"
+    )
     return TestClient(app)
 
 
@@ -374,14 +439,21 @@ def test_post_queues_and_points_to_the_job(client, sqs):
     r = client.post("/api/reports", json=BODY, headers=KA)
     assert r.status_code == 202, r.text
     job = r.json()
-    assert job["status"] == "queued" and job["kind"] == "report" and job["release"] == REL
+    assert (
+        job["status"] == "queued" and job["kind"] == "report" and job["release"] == REL
+    )
     assert r.headers["location"].endswith(f"/api/reports/{job['id']}")
-    (url, body), = sqs.sent
+    ((url, body),) = sqs.sent
     assert url == "https://sqs/queue"
-    assert json.loads(body) == {"id": job["id"], "kind": "report", "params": BOX, "release": REL}
+    assert json.loads(body) == {
+        "id": job["id"],
+        "kind": "report",
+        "params": BOX,
+        "release": REL,
+    }
     again = client.post("/api/reports", json=BODY, headers=KA)
     assert again.status_code == 200 and again.json()["id"] == job["id"]
-    assert len(sqs.sent) == 1   # not queued twice
+    assert len(sqs.sent) == 1  # not queued twice
 
 
 def test_post_before_any_release_reads_the_pipelines_tables(client, sqs):
@@ -391,12 +463,15 @@ def test_post_before_any_release_reads_the_pipelines_tables(client, sqs):
     assert '"release": null' in sqs.sent[0][1]
 
 
-@pytest.mark.parametrize("body, status", [
-    ({**BODY, "minx": -111.80}, 400),                      # west of east
-    ({**BODY, "minx": -200}, 422),
-    ({**BODY, "colour": "red"}, 422),
-    ({"minx": -125, "miny": 25, "maxx": -66, "maxy": 49, "geometry": True}, 400),
-])
+@pytest.mark.parametrize(
+    "body, status",
+    [
+        ({**BODY, "minx": -111.80}, 400),  # west of east
+        ({**BODY, "minx": -200}, 422),
+        ({**BODY, "colour": "red"}, 422),
+        ({"minx": -125, "miny": 25, "maxx": -66, "maxy": 49, "geometry": True}, 400),
+    ],
+)
 def test_post_rejects_bad_parameters(client, sqs, body, status):
     r = client.post("/api/reports", json=body, headers=KA)
     assert r.status_code == status, r.text
@@ -419,7 +494,7 @@ def test_post_when_the_queue_fails(client, store):
     client.app.state.report_queue = ReportQueue(FakeSQS(fail=True), "https://sqs/queue")
     r = client.post("/api/reports", json=BODY, headers=KA)
     assert r.status_code == 503
-    row, = store.list(KEY_A)
+    (row,) = store.list(KEY_A)
     assert row["status"] == "failed" and "couldn't queue" in row["error"]
     client.app.state.report_queue = ReportQueue(FakeSQS(), "https://sqs/queue")
     assert client.post("/api/reports", json=BODY, headers=KA).status_code == 202
@@ -441,15 +516,21 @@ def test_a_users_reports_follow_the_user(client):
     """A key that belongs to a user files reports under the user, so the user's
     login token sees them; the key alone, without its user, doesn't."""
     job = client.post("/api/reports", json=BODY, headers=UB).json()
-    assert client.get(f"/api/reports/{job['id']}",
-                      headers={"X-Test-User": USER}).status_code == 200
+    assert (
+        client.get(
+            f"/api/reports/{job['id']}", headers={"X-Test-User": USER}
+        ).status_code
+        == 200
+    )
     assert client.get(f"/api/reports/{job['id']}", headers=KB).status_code == 404
 
 
 def test_list_is_newest_first(client, clock):
     first = client.post("/api/reports", json=BODY, headers=KA).json()
     clock.advance(seconds=1)
-    second = client.post("/api/reports", json={**BODY, "maxx": -111.80}, headers=KA).json()
+    second = client.post(
+        "/api/reports", json={**BODY, "maxx": -111.80}, headers=KA
+    ).json()
     r = client.get("/api/reports", headers=KA)
     assert [j["id"] for j in r.json()["reports"]] == [second["id"], first["id"]]
     assert client.get("/api/reports?limit=1", headers=KA).json()["limit"] == 1
@@ -457,18 +538,25 @@ def test_list_is_newest_first(client, clock):
 
 def test_done_report_has_a_download_link(client, store, clock):
     job = client.post("/api/reports", json=BODY, headers=KA).json()
-    assert client.get(f"/api/reports/{job['id']}", headers=KA).json()["download_url"] is None
+    assert (
+        client.get(f"/api/reports/{job['id']}", headers=KA).json()["download_url"]
+        is None
+    )
     clock.advance(seconds=3)
     store.mark_running(job["id"], 1)
     clock.advance(seconds=4)
     store.mark_done(job["id"], f"reports/{job['id']}/result.json.gz", 321)
     got = client.get(f"/api/reports/{job['id']}", headers=KA).json()
     assert got["status"] == "done" and got["result_bytes"] == 321
-    assert got["download_url"] == f"https://s3.example/reports/{job['id']}/result.json.gz?sig=x"
+    assert (
+        got["download_url"]
+        == f"https://s3.example/reports/{job['id']}/result.json.gz?sig=x"
+    )
     assert (got["queue_seconds"], got["run_seconds"]) == (3.0, 4.0)
-    (_, params, _), = client.app.state.report_results.client.signed
+    ((_, params, _),) = client.app.state.report_results.client.signed
     assert params["ResponseContentDisposition"] == (
-        f'attachment; filename="rocktalk-report-{job["id"]}.json"')
+        f'attachment; filename="rocktalk-report-{job["id"]}.json"'
+    )
 
 
 def test_failed_report_shows_its_error(client, store):
@@ -479,8 +567,12 @@ def test_failed_report_shows_its_error(client, store):
     assert got["download_url"] is None
 
 
-RESULT = {"bbox": [BOX["minx"], BOX["miny"], BOX["maxx"], BOX["maxy"]], "geometry": False,
-          "datasets": [], "release": REL}
+RESULT = {
+    "bbox": [BOX["minx"], BOX["miny"], BOX["maxx"], BOX["maxy"]],
+    "geometry": False,
+    "datasets": [],
+    "release": REL,
+}
 
 
 def _finish(client, store, job, result=RESULT):
@@ -500,7 +592,7 @@ def test_result_is_relayed_gzipped(client, store):
     assert r.headers["content-encoding"] == "gzip"
     assert r.headers["content-type"] == "application/json"
     assert "private" in r.headers["cache-control"]
-    assert r.json() == RESULT      # httpx undoes the gzip, as a browser does
+    assert r.json() == RESULT  # httpx undoes the gzip, as a browser does
 
 
 def test_result_before_its_done_is_409(client, store):

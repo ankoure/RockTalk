@@ -29,23 +29,26 @@ from collections.abc import Iterable
 
 import numpy as np
 
-from unit_grouping import norm_text, text_key
+from units.unit_grouping import norm_text, text_key
 
 NGRAM = 5
 NUM_PERM = 120
-BANDS = 20                 # 20 bands of 6 rows: a pair at Jaccard 0.8 is a candidate 99.8% of the time
+BANDS = 20  # 20 bands of 6 rows: a pair at Jaccard 0.8 is a candidate 99.8% of the time
 THRESHOLD = 0.8
-CONTAINMENT = 0.8          # #220 candidates: share of the shorter text's 5-grams in the longer
-MIN_SHINGLES = 5           # ... and the shorter text has at least this many (9 words)
+CONTAINMENT = 0.8  # #220 candidates: share of the shorter text's 5-grams in the longer
+MIN_SHINGLES = 5  # ... and the shorter text has at least this many (9 words)
 _PRIME = np.uint64((1 << 61) - 1)
 
 
 def shingles(text: str, n: int = NGRAM) -> frozenset[int]:
     """64-bit hashes of the text's word n-grams (the whole text if it has fewer words)."""
     words = text_key(norm_text(text)).split()
-    grams = [" ".join(words[i:i + n]) for i in range(max(len(words) - n + 1, 1))]
-    return frozenset(int.from_bytes(hashlib.blake2b(g.encode(), digest_size=8).digest(), "little")
-                     for g in grams if g)
+    grams = [" ".join(words[i : i + n]) for i in range(max(len(words) - n + 1, 1))]
+    return frozenset(
+        int.from_bytes(hashlib.blake2b(g.encode(), digest_size=8).digest(), "little")
+        for g in grams
+        if g
+    )
 
 
 def jaccard(a: frozenset[int], b: frozenset[int]) -> float:
@@ -59,7 +62,9 @@ def containment(a: frozenset[int], b: frozenset[int]) -> float:
     return len(a & b) / small if small else 0.0
 
 
-def signatures(sets: list[frozenset[int]], num_perm: int = NUM_PERM, seed: int = 1) -> np.ndarray:
+def signatures(
+    sets: list[frozenset[int]], num_perm: int = NUM_PERM, seed: int = 1
+) -> np.ndarray:
     rng = np.random.default_rng(seed)
     a = rng.integers(1, int(_PRIME), size=num_perm, dtype=np.uint64)
     b = rng.integers(0, int(_PRIME), size=num_perm, dtype=np.uint64)
@@ -77,7 +82,7 @@ def candidate_pairs(sigs: np.ndarray, bands: int = BANDS) -> set[tuple[int, int]
     pairs: set[tuple[int, int]] = set()
     for band in range(bands):
         buckets: dict[bytes, list[int]] = {}
-        chunk = np.ascontiguousarray(sigs[:, band * rows:(band + 1) * rows])
+        chunk = np.ascontiguousarray(sigs[:, band * rows : (band + 1) * rows])
         for i in range(len(chunk)):
             buckets.setdefault(chunk[i].tobytes(), []).append(i)
         for members in buckets.values():
@@ -105,9 +110,13 @@ class _UnionFind:
             self.parent[max(ra, rb)] = min(ra, rb)
 
 
-def clusters(texts: dict[str, str], candidates: Iterable[Iterable[str]] = (),
-             groups: Iterable[Iterable[str]] = (), threshold: float = THRESHOLD, seed: int = 1
-             ) -> tuple[dict[str, str], dict[str, list[tuple[str, float]]]]:
+def clusters(
+    texts: dict[str, str],
+    candidates: Iterable[Iterable[str]] = (),
+    groups: Iterable[Iterable[str]] = (),
+    threshold: float = THRESHOLD,
+    seed: int = 1,
+) -> tuple[dict[str, str], dict[str, list[tuple[str, float]]]]:
     """Cluster ``texts`` (key -> text).
 
     Returns key -> cluster id, and key -> its near-duplicate neighbours with
@@ -131,9 +140,11 @@ def clusters(texts: dict[str, str], candidates: Iterable[Iterable[str]] = (),
     for cand in candidates:
         members = sorted(index[k] for k in set(cand) if k in index)
         for x, i in enumerate(members):
-            for j in members[x + 1:]:
+            for j in members[x + 1 :]:
                 a, b = sets[i], sets[j]
-                if min(len(a), len(b)) < MIN_SHINGLES or uf.find(keys[i]) == uf.find(keys[j]):
+                if min(len(a), len(b)) < MIN_SHINGLES or uf.find(keys[i]) == uf.find(
+                    keys[j]
+                ):
                     continue
                 c = containment(a, b)
                 if c >= CONTAINMENT:

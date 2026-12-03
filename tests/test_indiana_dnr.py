@@ -41,10 +41,19 @@ def records():
         (BASE, True),
         (BASE + "wabash-county/", True),
         (BASE.rstrip("/"), True),
-        ("http://in.gov/dnr/water/ground-water-wells/assessment-maps-and-publications/aquifer-systems-mapping-1/", True),
+        (
+            "http://in.gov/dnr/water/ground-water-wells/assessment-maps-and-publications/aquifer-systems-mapping-1/",
+            True,
+        ),
         ("https://www.in.gov/dnr/water/ground-water-wells/", False),
-        ("https://www.in.gov/dA/f49cfb8198/53_Adams_County_AQSYS_shapefiles.zip", False),
-        ("https://example.com/dnr/water/ground-water-wells/assessment-maps-and-publications/aquifer-systems-mapping-148000/", False),
+        (
+            "https://www.in.gov/dA/f49cfb8198/53_Adams_County_AQSYS_shapefiles.zip",
+            False,
+        ),
+        (
+            "https://example.com/dnr/water/ground-water-wells/assessment-maps-and-publications/aquifer-systems-mapping-148000/",
+            False,
+        ),
     ],
 )
 def test_matches(url, ok):
@@ -52,24 +61,36 @@ def test_matches(url, ok):
 
 
 def test_registered_as_catalog_resolver():
-    import resolve_links
+    from links import resolve_links
 
-    assert any(isinstance(c, IndianaDnrCatalogResolver) for c in resolve_links.CATALOG_RESOLVERS)
+    assert any(
+        isinstance(c, IndianaDnrCatalogResolver)
+        for c in resolve_links.CATALOG_RESOLVERS
+    )
 
 
 @pytest.mark.parametrize(
     "name, key",
-    [("St. Joseph", "stjoseph"), ("St_Joseph", "stjoseph"), ("st-joseph-county", "stjoseph"),
-     ("LaGrange", "lagrange"), ("De Kalb", "dekalb"), ("", None)],
+    [
+        ("St. Joseph", "stjoseph"),
+        ("St_Joseph", "stjoseph"),
+        ("st-joseph-county", "stjoseph"),
+        ("LaGrange", "lagrange"),
+        ("De Kalb", "dekalb"),
+        ("", None),
+    ],
 )
 def test_county_key(name, key):
     assert county_key(name) == key
 
 
 def test_county_from_title_and_url():
-    assert county_from_title("Unconsolidated aquifer systems of St. Joseph County, Indiana") == (
-        "unconsolidated", "stjoseph")
-    assert county_from_title("Bedrock Aquifer Systems of\xa0Fulton County, Indiana") == ("bedrock", "fulton")
+    assert county_from_title(
+        "Unconsolidated aquifer systems of St. Joseph County, Indiana"
+    ) == ("unconsolidated", "stjoseph")
+    assert county_from_title(
+        "Bedrock Aquifer Systems of\xa0Fulton County, Indiana"
+    ) == ("bedrock", "fulton")
     assert county_from_title("Geologic map of somewhere") == (None, None)
     assert county_from_url(BASE + "wabash-county/") == "wabash"
     assert county_from_url(BASE) is None
@@ -79,16 +100,32 @@ def test_parse_catalog_lists_every_county(catalog):
     assert len(catalog) == 92
     for entry in catalog.values():
         for kind in ("unconsolidated", "bedrock"):
-            assert [c.url.rsplit(".", 1)[-1] for c in entry.candidates(kind)] == ["zip", "pdf", "pdf"], entry.key
+            assert [c.url.rsplit(".", 1)[-1] for c in entry.candidates(kind)] == [
+                "zip",
+                "pdf",
+                "pdf",
+            ], entry.key
 
 
 def test_parse_catalog_adams(catalog):
     e = catalog["adams"]
     assert e.name == "Adams"
     assert [(c.url, c.file_type, c.resolver) for c in e.candidates()] == [
-        ("https://www.in.gov/dA/f49cfb8198/53_Adams_County_AQSYS_shapefiles.zip", "zip", "indiana_dnr_aqsys"),
-        ("https://www.in.gov/dA/85d9a7b35a/53_Adams_County_UNC_AQSYS_map.pdf", "pdf", "indiana_dnr_aqsys"),
-        ("https://www.in.gov/dA/bd254b005a/53_Adams_County_UNC_AQSYS_text.pdf", "pdf", "indiana_dnr_aqsys"),
+        (
+            "https://www.in.gov/dA/f49cfb8198/53_Adams_County_AQSYS_shapefiles.zip",
+            "zip",
+            "indiana_dnr_aqsys",
+        ),
+        (
+            "https://www.in.gov/dA/85d9a7b35a/53_Adams_County_UNC_AQSYS_map.pdf",
+            "pdf",
+            "indiana_dnr_aqsys",
+        ),
+        (
+            "https://www.in.gov/dA/bd254b005a/53_Adams_County_UNC_AQSYS_text.pdf",
+            "pdf",
+            "indiana_dnr_aqsys",
+        ),
     ]
     assert {c.catalog_key for c in e.candidates()} == {"adams:unconsolidated"}
     assert e.files["bedrock"]["map_pdf"].endswith("53_Adams_County_BED_AQSYS_map.pdf")
@@ -98,14 +135,21 @@ def test_parse_catalog_laporte_headings_without_strong(catalog):
     # LaPorte's headings are bare <p>, and its intro paragraph also reads
     # "Unconsolidated and Bedrock Aquifer Systems of LaPorte County".
     e = catalog["laporte"]
-    assert e.files["unconsolidated"]["map_pdf"].endswith("LaPorte_County_UNC_AQSYS_map.pdf")
+    assert e.files["unconsolidated"]["map_pdf"].endswith(
+        "LaPorte_County_UNC_AQSYS_map.pdf"
+    )
     assert e.files["bedrock"]["map_pdf"].endswith("LaPorte_County_BED_AQSYS_map.pdf")
 
 
 def test_parse_catalog_legacy_static_zip_upgraded_to_https(catalog):
     assert catalog["brown"].files["unconsolidated"]["shapefiles"] == (
-        "https://www.in.gov/dnr/static/water/aquifer/brown_shapefiles.zip")
-    assert catalog["brown"].files["unconsolidated"]["map_pdf"].endswith("brown_unconsolidated.pdf")
+        "https://www.in.gov/dnr/static/water/aquifer/brown_shapefiles.zip"
+    )
+    assert (
+        catalog["brown"]
+        .files["unconsolidated"]["map_pdf"]
+        .endswith("brown_unconsolidated.pdf")
+    )
 
 
 def test_all_ngmdb_records_match(catalog, records):
@@ -134,7 +178,9 @@ def test_match_per_county_url_and_disagreement(catalog):
 
 
 def test_unmatched_has_reason(catalog):
-    m = match_record("Unconsolidated aquifer systems of Atlantis County, Indiana", [BASE], catalog)
+    m = match_record(
+        "Unconsolidated aquifer systems of Atlantis County, Indiana", [BASE], catalog
+    )
     assert m.status == "unmatched" and "atlantis" in m.reason
     m = match_record("Some other map", [BASE], catalog)
     assert m.status == "unmatched" and "no county" in m.reason
@@ -149,12 +195,20 @@ def test_resolve_catalog_matches_each_seed(catalog):
 
     resolver = IndianaDnrCatalogResolver(fetch=fetch)
     seeds = [
-        SeedRecord("a", "Unconsolidated aquifer systems of Adams County, Indiana", None, None),
-        SeedRecord("a2", "Unconsolidated Aquifer Systems of Adams County, Indiana", None, None),
-        SeedRecord("b", "Unconsolidated aquifer systems of Nowhere County, Indiana", None, None),
+        SeedRecord(
+            "a", "Unconsolidated aquifer systems of Adams County, Indiana", None, None
+        ),
+        SeedRecord(
+            "a2", "Unconsolidated Aquifer Systems of Adams County, Indiana", None, None
+        ),
+        SeedRecord(
+            "b", "Unconsolidated aquifer systems of Nowhere County, Indiana", None, None
+        ),
     ]
     out = resolver.resolve_catalog(BASE, seeds)
-    assert [(m.seed_page_id, m.status, m.catalog_key, m.method) for m in out.matches] == [
+    assert [
+        (m.seed_page_id, m.status, m.catalog_key, m.method) for m in out.matches
+    ] == [
         ("a", "matched", "adams:unconsolidated", "title"),
         ("a2", "matched", "adams:unconsolidated", "title"),
         ("b", "unmatched", None, None),
@@ -166,6 +220,10 @@ def test_resolve_catalog_matches_each_seed(catalog):
 
     # A dead per-county page with an untitled record falls back to the slug,
     # and the catalog is fetched only once per run.
-    out = resolver.resolve_catalog(BASE + "wabash-county/", [SeedRecord("c", None, None, None)])
-    assert [(m.catalog_key, m.method) for m in out.matches] == [("wabash:unconsolidated", "url_slug")]
+    out = resolver.resolve_catalog(
+        BASE + "wabash-county/", [SeedRecord("c", None, None, None)]
+    )
+    assert [(m.catalog_key, m.method) for m in out.matches] == [
+        ("wabash:unconsolidated", "url_slug")
+    ]
     assert len(calls) == 1

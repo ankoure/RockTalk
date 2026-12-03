@@ -24,8 +24,11 @@ IGNORE = -100
 _WORD = re.compile(r"\w", re.UNICODE)
 
 
-def tags(offsets: list[tuple[int, int]], spans: list[tuple[str, int, int]],
-         labels: tuple[str, ...]) -> list[list[int]]:
+def tags(
+    offsets: list[tuple[int, int]],
+    spans: list[tuple[str, int, int]],
+    labels: tuple[str, ...],
+) -> list[list[int]]:
     """``[token][label]`` BIO tags for ``(label, start, end)`` spans.
 
     A token with an empty offset (a special token) gets IGNORE for every label.
@@ -47,14 +50,20 @@ def tags(offsets: list[tuple[int, int]], spans: list[tuple[str, int, int]],
     return out
 
 
-def token_range(offsets: list[tuple[int, int]], start: int, end: int) -> tuple[int, int] | None:
+def token_range(
+    offsets: list[tuple[int, int]], start: int, end: int
+) -> tuple[int, int] | None:
     """The first and last+1 token that overlap characters ``start:end``."""
     hit = [t for t, (s, e) in enumerate(offsets) if s != e and s < end and e > start]
     return (hit[0], hit[-1] + 1) if hit else None
 
 
-def decode(offsets: list[tuple[int, int]], label_tags: list[list[int]], labels: tuple[str, ...],
-           text: str) -> list[tuple[str, int, int, int, int]]:
+def decode(
+    offsets: list[tuple[int, int]],
+    label_tags: list[list[int]],
+    labels: tuple[str, ...],
+    text: str,
+) -> list[tuple[str, int, int, int, int]]:
     """Spans from ``[token][label]`` tags: ``(label, start, end, tok_start, tok_end)``.
 
     An I with no B before it starts a span. Character ends are snapped out to
@@ -65,7 +74,7 @@ def decode(offsets: list[tuple[int, int]], label_tags: list[list[int]], labels: 
     for k, lab in enumerate(labels):
         cur = None
         for t, (s, e) in enumerate(offsets):
-            if s == e:          # an empty token neither starts nor ends a span
+            if s == e:  # an empty token neither starts nor ends a span
                 continue
             tag = label_tags[t][k]
             if tag == B or (tag == I and cur is None):
@@ -99,7 +108,7 @@ def snap(text: str, s: int, e: int) -> tuple[int, int]:
     while e > s and (text[e - 1].isspace() or text[e - 1] in ",;:.)"):
         # keep a closing parenthesis opened inside the span, and the period of
         # an abbreviation ("B.P.", "ft.") when a letter comes right before it
-        if text[e - 1] == ")" and "(" in text[s:e - 1]:
+        if text[e - 1] == ")" and "(" in text[s : e - 1]:
             break
         if text[e - 1] == "." and re.search(r"(?:\b[A-Za-z]\.){2,}$", text[s:e]):
             break
@@ -128,7 +137,9 @@ def owners(n: int, wins: list[tuple[int, int]]) -> list[tuple[int, int]]:
     """For each token, ``(window index, position in window)`` with the most context."""
     out = []
     for t in range(n):
-        best = max((min(t - a, b - 1 - t), w) for w, (a, b) in enumerate(wins) if a <= t < b)
+        best = max(
+            (min(t - a, b - 1 - t), w) for w, (a, b) in enumerate(wins) if a <= t < b
+        )
         w = best[1]
         out.append((w, t - wins[w][0]))
     return out

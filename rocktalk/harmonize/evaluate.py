@@ -52,19 +52,36 @@ TARGET_EXACT = 0.85
 TARGET_AGE_OVERLAP = 0.90
 
 INPUT_COLUMNS = (
-    "map_unit_id", "dataset_id", "schema_family", "archetype", "description_source",
-    "unit_code_raw", "unit_code_norm", "name", "full_name", "age_text",
-    "geomaterial", "geomaterial_confidence", "description",
+    "map_unit_id",
+    "dataset_id",
+    "schema_family",
+    "archetype",
+    "description_source",
+    "unit_code_raw",
+    "unit_code_norm",
+    "name",
+    "full_name",
+    "age_text",
+    "geomaterial",
+    "geomaterial_confidence",
+    "description",
 )
-GOLD_COLUMNS = ("gold_geomaterial", "gold_age_text", "gold_age_max_ma", "gold_age_min_ma",
-                "label_notes")
+GOLD_COLUMNS = (
+    "gold_geomaterial",
+    "gold_age_text",
+    "gold_age_max_ma",
+    "gold_age_min_ma",
+    "label_notes",
+)
 
 # --by method: share of the sample per stratum. "accepted" answers scored at
 # or above the review cut; "review" ones are in the review queue. Units with
 # no GeoMaterial or a manual one are not sampled: there is nothing to judge.
 METHOD_QUOTAS = {
-    "llm/accepted": 0.25, "llm/review": 0.25,
-    "rule/accepted": 0.25, "rule/review": 0.15,
+    "llm/accepted": 0.25,
+    "llm/review": 0.25,
+    "rule/accepted": 0.25,
+    "rule/review": 0.15,
     "source": 0.10,
 }
 
@@ -72,6 +89,7 @@ METHOD_QUOTAS = {
 # ---------------------------------------------------------------------------
 # Sampling
 # ---------------------------------------------------------------------------
+
 
 def stratum(row: dict) -> str:
     return f"{row.get('schema_family') or 'none'}/{row.get('archetype') or '?'}"
@@ -124,7 +142,9 @@ def allocate(sizes: dict[str, int], n: int) -> dict[str, int]:
     return out
 
 
-def allocate_shares(sizes: dict[str, int], n: int, shares: dict[str, float]) -> dict[str, int]:
+def allocate_shares(
+    sizes: dict[str, int], n: int, shares: dict[str, float]
+) -> dict[str, int]:
     """``shares`` of n per stratum (largest remainder). A stratum too small
     for its share gives the rest to the others, in proportion to theirs."""
     keys = [k for k in shares if sizes.get(k)]
@@ -136,7 +156,9 @@ def allocate_shares(sizes: dict[str, int], n: int, shares: dict[str, float]) -> 
         quotas = {k: left * shares[k] / total for k in room}
         add = {k: min(int(q), sizes[k] - out[k]) for k, q in quotas.items()}
         if not any(add.values()):
-            for k in sorted(room, key=lambda k: quotas[k] - int(quotas[k]), reverse=True)[:left]:
+            for k in sorted(
+                room, key=lambda k: quotas[k] - int(quotas[k]), reverse=True
+            )[:left]:
                 out[k] += 1
             break
         for k, a in add.items():
@@ -145,8 +167,9 @@ def allocate_shares(sizes: dict[str, int], n: int, shares: dict[str, float]) -> 
     return out
 
 
-def stratified_sample(rows: list[dict], n: int = 100, seed: int = 12,
-                      by: str = "family") -> list[dict]:
+def stratified_sample(
+    rows: list[dict], n: int = 100, seed: int = 12, by: str = "family"
+) -> list[dict]:
     key = STRATIFY[by]
     groups: dict[str, list[dict]] = defaultdict(list)
     for r in rows:
@@ -154,7 +177,11 @@ def stratified_sample(rows: list[dict], n: int = 100, seed: int = 12,
         if k is not None:
             groups[k].append(r)
     sizes = {k: len(v) for k, v in groups.items()}
-    quota = allocate(sizes, n) if by == "family" else allocate_shares(sizes, n, METHOD_QUOTAS)
+    quota = (
+        allocate(sizes, n)
+        if by == "family"
+        else allocate_shares(sizes, n, METHOD_QUOTAS)
+    )
     rng = random.Random(seed)
     out = []
     for k in sorted(groups):
@@ -167,7 +194,9 @@ def stratified_sample(rows: list[dict], n: int = 100, seed: int = 12,
 def write_sample(rows: list[dict], path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=[*INPUT_COLUMNS, *GOLD_COLUMNS], extrasaction="ignore")
+        w = csv.DictWriter(
+            fh, fieldnames=[*INPUT_COLUMNS, *GOLD_COLUMNS], extrasaction="ignore"
+        )
         w.writeheader()
         for r in rows:
             w.writerow({k: r.get(k) for k in INPUT_COLUMNS})
@@ -177,15 +206,22 @@ def strata_path(sample_path: Path) -> Path:
     return sample_path.with_name(sample_path.stem + ".strata.json")
 
 
-def write_strata(sample_path: Path, picked: list[dict], population: dict[str, int], by: str) -> Path:
+def write_strata(
+    sample_path: Path, picked: list[dict], population: dict[str, int], by: str
+) -> Path:
     """Sidecar with each sampled unit's stratum, kept out of the CSV so the
     labeller doesn't see how a unit was classified."""
     path = strata_path(sample_path)
-    path.write_text(json.dumps({
-        "by": by,
-        "population": population,
-        "units": {str(r["map_unit_id"]): STRATIFY[by](r) for r in picked},
-    }, indent=1))
+    path.write_text(
+        json.dumps(
+            {
+                "by": by,
+                "population": population,
+                "units": {str(r["map_unit_id"]): STRATIFY[by](r) for r in picked},
+            },
+            indent=1,
+        )
+    )
     return path
 
 
@@ -198,6 +234,7 @@ def read_strata(sample_path: Path) -> dict | None:
 # Scoring
 # ---------------------------------------------------------------------------
 
+
 def parent_match(pred: Term, gold: Term) -> bool:
     if pred == gold:
         return True
@@ -206,7 +243,10 @@ def parent_match(pred: Term, gold: Term) -> bool:
 
 
 def gold_interval(row: dict) -> tuple[float, float] | None:
-    mx, mn = (row.get("gold_age_max_ma") or "").strip(), (row.get("gold_age_min_ma") or "").strip()
+    mx, mn = (
+        (row.get("gold_age_max_ma") or "").strip(),
+        (row.get("gold_age_min_ma") or "").strip(),
+    )
     if mx and mn:
         a, b = float(mx), float(mn)
         return max(a, b), min(a, b)
@@ -218,7 +258,9 @@ def _blank(row: dict) -> dict:
     return {k: (v if v not in ("",) else None) for k, v in row.items()}
 
 
-def score_rows(rows: list[dict], llm=None, stored: dict[str, dict] | None = None) -> list[dict]:
+def score_rows(
+    rows: list[dict], llm=None, stored: dict[str, dict] | None = None
+) -> list[dict]:
     """Harmonise each labelled row and attach per-row correctness. With
     ``stored`` ({map_unit_id: harmonised columns}) those values are scored
     instead of a fresh run."""
@@ -234,8 +276,10 @@ def score_rows(rows: list[dict], llm=None, stored: dict[str, dict] | None = None
 
         gold_t = find_term(row.get("gold_geomaterial"))
         if row.get("gold_geomaterial") and gold_t is None:
-            raise ValueError(f"row {row.get('map_unit_id')}: gold_geomaterial "
-                             f"{row['gold_geomaterial']!r} is not a GeoMaterialDict term")
+            raise ValueError(
+                f"row {row.get('map_unit_id')}: gold_geomaterial "
+                f"{row['gold_geomaterial']!r} is not a GeoMaterialDict term"
+            )
         if gold_t is not None:
             pred_t = find_term(pred["geomaterial_std"])
             r["geo_labelled"] = True
@@ -245,8 +289,9 @@ def score_rows(rows: list[dict], llm=None, stored: dict[str, dict] | None = None
         gi = gold_interval(row)
         if gi is not None:
             r["age_labelled"] = True
-            r["age_overlap"] = (pred["age_max_ma"] is not None
-                                and intervals_overlap(pred["age_max_ma"], pred["age_min_ma"], *gi))
+            r["age_overlap"] = pred["age_max_ma"] is not None and intervals_overlap(
+                pred["age_max_ma"], pred["age_min_ma"], *gi
+            )
         out.append(r)
     return out
 
@@ -263,12 +308,18 @@ def _summary(rows: list[dict]) -> dict:
         "geomaterial_labelled": len(geo),
         "geomaterial_exact": _rate(geo, "geo_exact"),
         "geomaterial_parent": _rate(geo, "geo_parent"),
-        "geomaterial_coverage": round(sum(1 for r in geo if r.get("pred_geomaterial_std")) / len(geo), 3)
-        if geo else None,
+        "geomaterial_coverage": round(
+            sum(1 for r in geo if r.get("pred_geomaterial_std")) / len(geo), 3
+        )
+        if geo
+        else None,
         "age_labelled": len(age),
         "age_overlap": _rate(age, "age_overlap"),
-        "age_coverage": round(sum(1 for r in age if r.get("pred_age_max_ma") is not None) / len(age), 3)
-        if age else None,
+        "age_coverage": round(
+            sum(1 for r in age if r.get("pred_age_max_ma") is not None) / len(age), 3
+        )
+        if age
+        else None,
     }
 
 
@@ -279,7 +330,11 @@ def _weighted(summaries: dict[str, dict], population: dict[str, int]) -> dict:
     """Population-weighted rates: each sample stratum counts by its size."""
     out: dict = {"population": sum(population.get(k, 0) for k in summaries)}
     for key in _WEIGHTED:
-        parts = [(population.get(k, 0), s[key]) for k, s in summaries.items() if s[key] is not None]
+        parts = [
+            (population.get(k, 0), s[key])
+            for k, s in summaries.items()
+            if s[key] is not None
+        ]
         total = sum(p for p, _ in parts)
         out[key] = round(sum(p * v for p, v in parts) / total, 3) if total else None
     return out
@@ -307,11 +362,15 @@ def metrics(scored: list[dict], strata: dict | None = None) -> dict:
         summaries = {k: _summary(v) for k, v in sorted(groups.items())}
         pop = strata["population"]
         out["weighted"] = {"answered": _weighted(summaries, pop)}
-        if strata.get("by") == "method":  # accepted: source pass-through and answers above the cut
+        if (
+            strata.get("by") == "method"
+        ):  # accepted: source pass-through and answers above the cut
             accepted = {k: s for k, s in summaries.items() if not k.endswith("/review")}
             out["weighted"]["accepted"] = _weighted(accepted, pop)
         rates = out["weighted"]["answered"]
-        sample_strata = {k: {**s, "population": pop.get(k)} for k, s in summaries.items()}
+        sample_strata = {
+            k: {**s, "population": pop.get(k)} for k, s in summaries.items()
+        }
     out["targets"] = {
         "geomaterial_exact>=0.85": (rates["geomaterial_exact"] or 0) >= TARGET_EXACT,
         "age_overlap>=0.90": (rates["age_overlap"] or 0) >= TARGET_AGE_OVERLAP,
@@ -319,7 +378,9 @@ def metrics(scored: list[dict], strata: dict | None = None) -> dict:
     if sample_strata is not None:
         out["by_sample_stratum"] = sample_strata
     out["by_stratum"] = {k: _summary(v) for k, v in sorted(by_stratum.items())}
-    out["by_geomaterial_method"] = {k: _summary(v) for k, v in sorted(by_method.items())}
+    out["by_geomaterial_method"] = {
+        k: _summary(v) for k, v in sorted(by_method.items())
+    }
     return out
 
 

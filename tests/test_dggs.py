@@ -164,7 +164,9 @@ def test_select_non_gems_vector():
     [("LAS files", "out_of_scope"), ("Georeferenced raster files", "raster_only")],
 )
 def test_select_reports_why_nothing_chosen(fmt, status):
-    chosen, skip = select_data([DataProduct("https://x/webpubs/data/a_points.zip", fmt)])
+    chosen, skip = select_data(
+        [DataProduct("https://x/webpubs/data/a_points.zip", fmt)]
+    )
     assert chosen == []
     assert skip[0] == status
     assert fmt in skip[1]
@@ -177,7 +179,10 @@ def test_select_reports_why_nothing_chosen(fmt, status):
             "https://dggs.alaska.gov/pubs/id/22081",
             "https://dggs.alaska.gov/pubs/id/22081",
             22081,
-            ["pir2002_001c_eagle_a1_surficial_geo_fed_gems.zip", "pir2002_001c_sh001.pdf"],
+            [
+                "pir2002_001c_eagle_a1_surficial_geo_fed_gems.zip",
+                "pir2002_001c_sh001.pdf",
+            ],
         ),
         (
             # DOI redirects to the publication page.
@@ -254,7 +259,10 @@ def test_resolve_file_types(monkeypatch):
     get, _ = fake_get({url: (url, 22081)})
     monkeypatch.setattr(http, "_session", SimpleNamespace(get=get))
     cands = list(DggsResolver().resolve(url))
-    assert [(c.file_type, c.resolver) for c in cands] == [("zip", "dggs"), ("pdf", "dggs")]
+    assert [(c.file_type, c.resolver) for c in cands] == [
+        ("zip", "dggs"),
+        ("pdf", "dggs"),
+    ]
 
 
 def test_resolve_follows_superseded(monkeypatch):
@@ -269,7 +277,9 @@ def test_resolve_follows_superseded(monkeypatch):
 def test_resolve_follows_larger_work(monkeypatch):
     # RDF 2019-10A is a stub pointing at RDF 2019-10 (report PDF only).
     part, whole = PUB.format(30271), PUB.format(30270)
-    urls, calls = resolve(monkeypatch, part, {part: (part, 30271), whole: (whole, 30270)})
+    urls, calls = resolve(
+        monkeypatch, part, {part: (part, 30271), whole: (whole, 30270)}
+    )
     assert calls == [part, whole]
     assert names(urls) == ["rdf2019_010.pdf"]
 

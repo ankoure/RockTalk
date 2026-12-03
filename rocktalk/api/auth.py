@@ -3,7 +3,7 @@
 A request proves who it is in one of two ways:
 
 - ``Authorization: Bearer <token>``: an access token from the identity
-  provider, Amazon Cognito (terraform/auth.tf; ``rocktalk/login.py`` gets
+  provider, Amazon Cognito (terraform/auth.tf; ``rocktalk/ops/login.py`` gets
   one). It is a JWT. :class:`TokenVerifier` checks its signature against the
   provider's published keys (its JWKS, cached), and checks its issuer,
   audience (our app client) and expiry. Nothing here is Cognito-specific
@@ -12,7 +12,7 @@ A request proves who it is in one of two ways:
   user's token arrives, :class:`Users` gives them an ``app_user`` row
   (migration 022).
 - ``X-API-Key: <key>``: a key from the ``api_key`` table (migration 016),
-  stored as a SHA-256 hash. ``rocktalk/api_keys.py`` creates, lists and
+  stored as a SHA-256 hash. ``rocktalk/ops/api_keys.py`` creates, lists and
   revokes keys, and prints a new key once, when it creates it. A key is 32
   random bytes, so a fast hash is enough to store it: unlike a password,
   there is nothing to guess. A key may belong to a user (``api_key.user_id``).
@@ -104,13 +104,14 @@ class Principal:
     """Who a request is from. A login token gives a user. An API key gives
     the key, and also its owner if it has one."""
 
-    user_id: str | None = None        # app_user.id
+    user_id: str | None = None  # app_user.id
     email: str | None = None
-    api_key_id: str | None = None     # api_key.id
+    api_key_id: str | None = None  # api_key.id
     api_key_name: str | None = None
 
 
 # ------------------------------------------------------------------ API keys
+
 
 def new_key() -> str:
     return KEY_PREFIX + secrets.token_urlsafe(32)
@@ -125,8 +126,13 @@ class ApiKeys:
     each answer for ``ttl`` seconds so most requests skip the database. A
     revoked key keeps working until its cached answer expires."""
 
-    def __init__(self, lookup: Callable[[str], Principal | None], ttl: float = CACHE_TTL_S,
-                 max_entries: int = 10_000, clock: Callable[[], float] = time.monotonic):
+    def __init__(
+        self,
+        lookup: Callable[[str], Principal | None],
+        ttl: float = CACHE_TTL_S,
+        max_entries: int = 10_000,
+        clock: Callable[[], float] = time.monotonic,
+    ):
         self._lookup = lookup
         self._ttl = ttl
         self._max_entries = max_entries
@@ -148,6 +154,7 @@ class ApiKeys:
 
 # -------------------------------------------------------------- login tokens
 
+
 class TokenError(Exception):
     """A token was refused. The message says why, and goes in the 401."""
 
@@ -156,8 +163,12 @@ class TokenServiceUnavailable(Exception):
     """The provider's keys couldn't be fetched, so no token can be checked."""
 
 
-def fetch_json(url: str, bearer: str | None = None, data: bytes | None = None,
-               timeout: float = HTTP_TIMEOUT_S) -> Any:
+def fetch_json(
+    url: str,
+    bearer: str | None = None,
+    data: bytes | None = None,
+    timeout: float = HTTP_TIMEOUT_S,
+) -> Any:
     """GET (or, with ``data``, POST a form to) ``url`` and parse the JSON reply."""
     if not url.startswith("https://"):
         raise ValueError(f"refusing to fetch a non-HTTPS URL: {url}")
@@ -202,17 +213,24 @@ class TokenVerifier:
     "audience"); make that the audience, not the client id, so their ID
     tokens don't pass."""
 
-    def __init__(self, issuer: str, audiences: Iterable[str],
-                 fetch: Callable[..., Any] = fetch_json,
-                 clock: Callable[[], float] = time.monotonic,
-                 jwks_ttl: float = JWKS_TTL_S, min_refresh: float = JWKS_MIN_REFRESH_S,
-                 leeway: float = LEEWAY_S):
+    def __init__(
+        self,
+        issuer: str,
+        audiences: Iterable[str],
+        fetch: Callable[..., Any] = fetch_json,
+        clock: Callable[[], float] = time.monotonic,
+        jwks_ttl: float = JWKS_TTL_S,
+        min_refresh: float = JWKS_MIN_REFRESH_S,
+        leeway: float = LEEWAY_S,
+    ):
         if not issuer.startswith("https://"):
             raise ValueError(f"AUTH_ISSUER must be an https:// URL, not {issuer!r}")
         self.issuer = issuer
         self.audiences = frozenset(a for a in audiences if a)
         if not self.audiences:
-            raise ValueError("AUTH_AUDIENCE is empty: give the app client id(s) tokens are for")
+            raise ValueError(
+                "AUTH_AUDIENCE is empty: give the app client id(s) tokens are for"
+            )
         self._fetch = fetch
         self._clock = clock
         self._ttl = jwks_ttl
@@ -221,7 +239,7 @@ class TokenVerifier:
         self._lock = threading.Lock()
         self._config: dict[str, Any] | None = None
         self._keys: dict[str, jwt.PyJWK] = {}
-        self._expires = -math.inf       # when the keys are due to be refetched
+        self._expires = -math.inf  # when the keys are due to be refetched
         self._last_attempt = -math.inf  # when they last were, successfully or not
 
     def _discovery(self) -> dict[str, Any]:
@@ -236,7 +254,11 @@ class TokenVerifier:
         jwks = self._fetch(self._discovery()["jwks_uri"])
         keys = {}
         for k in jwks.get("keys", []) if isinstance(jwks, dict) else []:
-            if not isinstance(k, dict) or not k.get("kid") or k.get("use", "sig") != "sig":
+            if (
+                not isinstance(k, dict)
+                or not k.get("kid")
+                or k.get("use", "sig") != "sig"
+            ):
                 continue
             try:
                 keys[k["kid"]] = jwt.PyJWK.from_dict(k)
@@ -282,8 +304,13 @@ class TokenVerifier:
         key = self._signing_key(kid)
         try:
             claims = jwt.decode(
-                token, key.key, algorithms=ALGORITHMS, issuer=self.issuer, leeway=self._leeway,
-                options={"require": ["exp", "iat", "iss", "sub"], "verify_aud": False})
+                token,
+                key.key,
+                algorithms=ALGORITHMS,
+                issuer=self.issuer,
+                leeway=self._leeway,
+                options={"require": ["exp", "iat", "iss", "sub"], "verify_aud": False},
+            )
         except jwt.ExpiredSignatureError:
             raise TokenError("expired token: log in again") from None
         except jwt.InvalidTokenError as e:
@@ -310,10 +337,14 @@ class Users:
     None; ``create(issuer, subject, email)`` inserts the row if it isn't there
     and returns the Principal. Found users are cached for ``ttl`` seconds."""
 
-    def __init__(self, lookup: Callable[[str, str], Principal | None],
-                 create: Callable[[str, str, str | None], Principal],
-                 ttl: float = 300.0, max_entries: int = 10_000,
-                 clock: Callable[[], float] = time.monotonic):
+    def __init__(
+        self,
+        lookup: Callable[[str, str], Principal | None],
+        create: Callable[[str, str, str | None], Principal],
+        ttl: float = 300.0,
+        max_entries: int = 10_000,
+        clock: Callable[[], float] = time.monotonic,
+    ):
         self._lookup = lookup
         self._create = create
         self._ttl = ttl
@@ -321,8 +352,9 @@ class Users:
         self._clock = clock
         self._cache: dict[tuple[str, str], tuple[Principal, float]] = {}
 
-    def principal_for(self, claims: Mapping[str, Any],
-                      userinfo: Callable[[], Mapping[str, Any]]) -> Principal:
+    def principal_for(
+        self, claims: Mapping[str, Any], userinfo: Callable[[], Mapping[str, Any]]
+    ) -> Principal:
         ident = (claims["iss"], claims["sub"])
         now = self._clock()
         hit = self._cache.get(ident)
@@ -337,12 +369,17 @@ class Users:
         return principal
 
     @staticmethod
-    def _email(claims: Mapping[str, Any], userinfo: Callable[[], Mapping[str, Any]]) -> str | None:
+    def _email(
+        claims: Mapping[str, Any], userinfo: Callable[[], Mapping[str, Any]]
+    ) -> str | None:
         email = claims.get("email")
         if not email:
             try:
                 email = userinfo().get("email")
-            except (OSError, ValueError) as e:  # the account still gets made, without it
+            except (
+                OSError,
+                ValueError,
+            ) as e:  # the account still gets made, without it
                 log.warning("userinfo for %s failed: %s", claims.get("sub"), e)
         return email if isinstance(email, str) and email else None
 
@@ -350,11 +387,16 @@ class Users:
 # ------------------------------------------------------------ the dependency
 
 bearer_scheme = HTTPBearer(
-    auto_error=False, bearerFormat="JWT",
+    auto_error=False,
+    bearerFormat="JWT",
     description="An access token from RockTalk's login (Amazon Cognito). "
-                "`rocktalk/login.py` prints one.")
-api_key_header = APIKeyHeader(name=API_KEY_HEADER, auto_error=False,
-                              description="A key from `rocktalk/api_keys.py create`")
+    "`rocktalk/ops/login.py` prints one.",
+)
+api_key_header = APIKeyHeader(
+    name=API_KEY_HEADER,
+    auto_error=False,
+    description="A key from `rocktalk/ops/api_keys.py create`",
+)
 
 _CHALLENGE = {"WWW-Authenticate": "Bearer"}
 _BAD_TOKEN = {"WWW-Authenticate": 'Bearer error="invalid_token"'}
@@ -363,14 +405,20 @@ _BAD_TOKEN = {"WWW-Authenticate": 'Bearer error="invalid_token"'}
 def _token_principal(state, token: str) -> Principal:
     tokens: TokenVerifier | None = getattr(state, "tokens", None)
     if tokens is None:
-        raise HTTPException(401, "this server doesn't accept login tokens yet: send an API key "
-                                 f"in the {API_KEY_HEADER} header", headers=_CHALLENGE)
+        raise HTTPException(
+            401,
+            "this server doesn't accept login tokens yet: send an API key "
+            f"in the {API_KEY_HEADER} header",
+            headers=_CHALLENGE,
+        )
     try:
         claims = tokens.verify(token)
     except TokenError as e:
         raise HTTPException(401, str(e), headers=_BAD_TOKEN) from None
     except TokenServiceUnavailable:
-        raise HTTPException(503, "can't check login tokens right now; try again shortly") from None
+        raise HTTPException(
+            503, "can't check login tokens right now; try again shortly"
+        ) from None
     return state.users.principal_for(claims, lambda: tokens.userinfo(token))
 
 
@@ -390,14 +438,19 @@ def require_principal(
         if principal is None:
             raise HTTPException(401, "invalid or revoked API key")
     else:
-        raise HTTPException(401, "missing credentials: send a login token as "
-                                 "`Authorization: Bearer <token>`, or an API key in the "
-                                 f"{API_KEY_HEADER} header", headers=_CHALLENGE)
+        raise HTTPException(
+            401,
+            "missing credentials: send a login token as "
+            "`Authorization: Bearer <token>`, or an API key in the "
+            f"{API_KEY_HEADER} header",
+            headers=_CHALLENGE,
+        )
     request.state.principal = principal
     return principal
 
 
 # ------------------------------------------------------- the startup check
+
 
 def _api_routes(routes: Iterable) -> Iterator[tuple[str, Any]]:
     """(path, dependant) of every FastAPI route, as served: with the prefixes
@@ -424,7 +477,12 @@ def unprotected_routes(routes: Iterable, public_paths: Iterable[str]) -> list[st
     public = set(public_paths)
 
     def protected(dependant) -> bool:
-        return any(d.call is require_principal or protected(d) for d in dependant.dependencies)
+        return any(
+            d.call is require_principal or protected(d) for d in dependant.dependencies
+        )
 
-    return sorted(path for path, dependant in _api_routes(routes)
-                  if path not in public and not protected(dependant))
+    return sorted(
+        path
+        for path, dependant in _api_routes(routes)
+        if path not in public and not protected(dependant)
+    )

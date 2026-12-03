@@ -54,16 +54,18 @@ def cloudfront_b64(data: bytes) -> str:
 def custom_policy(resource: str, expires: int) -> str:
     """The policy as compact JSON. CloudFront checks the signature over these
     exact bytes. The layout is the same as botocore's CloudFrontSigner."""
-    statement = {"Resource": resource,
-                 "Condition": {"DateLessThan": {"AWS:EpochTime": expires}}}
+    statement = {
+        "Resource": resource,
+        "Condition": {"DateLessThan": {"AWS:EpochTime": expires}},
+    }
     return json.dumps({"Statement": [statement]}, separators=(",", ":"))
 
 
 @dataclass(frozen=True)
 class TileCookies:
-    values: dict[str, str]   # cookie name -> value
-    expires: int             # Unix time
-    max_age: int             # seconds
+    values: dict[str, str]  # cookie name -> value
+    expires: int  # Unix time
+    max_age: int  # seconds
     resource: str
 
 
@@ -71,8 +73,14 @@ class TileCookieSigner:
     """Signs cookies for ``resource`` (a CloudFront policy resource, where
     ``*`` matches anything) that last ``ttl_s`` seconds."""
 
-    def __init__(self, key_pair_id: str, private_key_pem: bytes, resource: str,
-                 ttl_s: int = DEFAULT_TTL_S, clock: Callable[[], float] = time.time):
+    def __init__(
+        self,
+        key_pair_id: str,
+        private_key_pem: bytes,
+        resource: str,
+        ttl_s: int = DEFAULT_TTL_S,
+        clock: Callable[[], float] = time.time,
+    ):
         key = serialization.load_pem_private_key(private_key_pem, password=None)
         if not isinstance(key, rsa.RSAPrivateKey):
             raise ValueError("the tile signing key must be an RSA private key")
@@ -94,7 +102,10 @@ class TileCookieSigner:
                 "CloudFront-Signature": cloudfront_b64(signature),
                 "CloudFront-Key-Pair-Id": self.key_pair_id,
             },
-            expires=expires, max_age=self.ttl_s, resource=self.resource)
+            expires=expires,
+            max_age=self.ttl_s,
+            resource=self.resource,
+        )
 
 
 def set_cookies(response, cookies: TileCookies) -> None:
@@ -103,8 +114,15 @@ def set_cookies(response, cookies: TileCookies) -> None:
     The cookies are host-only (no Domain), Secure and HttpOnly, and SameSite
     is Strict: only the map's own range requests need them."""
     for name, value in cookies.values.items():
-        response.set_cookie(name, value, max_age=cookies.max_age, path=COOKIE_PATH,
-                            secure=True, httponly=True, samesite="strict")
+        response.set_cookie(
+            name,
+            value,
+            max_age=cookies.max_age,
+            path=COOKIE_PATH,
+            secure=True,
+            httponly=True,
+            samesite="strict",
+        )
 
 
 def signer_from_env(env: Mapping[str, str] = os.environ) -> TileCookieSigner | None:
@@ -125,12 +143,16 @@ def signer_from_env(env: Mapping[str, str] = os.environ) -> TileCookieSigner | N
     if not (key_pair_id or key_b64 or resource):
         return None
     if not (key_pair_id and key_b64 and resource):
-        raise RuntimeError(f"signed tile cookies need all of {SETTINGS} "
-                           "(docs/deploy.md, Tiles behind a login)")
+        raise RuntimeError(
+            f"signed tile cookies need all of {SETTINGS} "
+            "(docs/deploy.md, Tiles behind a login)"
+        )
     try:
         pem = base64.b64decode(key_b64, validate=True)
     except binascii.Error:
-        raise RuntimeError("TILES_SIGNING_KEY must be the base64 of a PEM private key") from None
+        raise RuntimeError(
+            "TILES_SIGNING_KEY must be the base64 of a PEM private key"
+        ) from None
     try:
         ttl_s = int(env.get("TILES_COOKIE_TTL_S") or DEFAULT_TTL_S)
         return TileCookieSigner(key_pair_id, pem, resource, ttl_s)

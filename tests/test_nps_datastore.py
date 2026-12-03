@@ -79,7 +79,10 @@ def test_matches(url, ok):
 
 
 def test_reference_id():
-    assert reference_id("https://irma.nps.gov/DataStore/Reference/Profile/2164840") == 2164840
+    assert (
+        reference_id("https://irma.nps.gov/DataStore/Reference/Profile/2164840")
+        == 2164840
+    )
 
 
 def test_follows_most_recent_version(monkeypatch):
@@ -94,9 +97,18 @@ def test_follows_most_recent_version(monkeypatch):
     )
     assert calls == ["ReferenceCodeSearch?q=1038936", "Reference/2302704/DigitalFiles"]
     assert [(c.url, c.file_type) for c in cands] == [
-        ("https://irma.nps.gov/DataStore/DownloadFile/700406", "zip"),  # dino_geology_gdb_pro.zip
-        ("https://irma.nps.gov/DataStore/DownloadFile/700410", "pdf"),  # dino_geology.pdf
-        ("https://irma.nps.gov/DataStore/DownloadFile/700409", "pdf"),  # dino_geology_gis_readme.pdf
+        (
+            "https://irma.nps.gov/DataStore/DownloadFile/700406",
+            "zip",
+        ),  # dino_geology_gdb_pro.zip
+        (
+            "https://irma.nps.gov/DataStore/DownloadFile/700410",
+            "pdf",
+        ),  # dino_geology.pdf
+        (
+            "https://irma.nps.gov/DataStore/DownloadFile/700409",
+            "pdf",
+        ),  # dino_geology_gis_readme.pdf
     ]
     assert {c.resolver for c in cands} == {"nps_datastore"}
 
@@ -138,7 +150,10 @@ def test_falls_back_when_newest_version_is_restricted(monkeypatch):
             "Reference/1038954/DigitalFiles": "files_1038954.json",
         },
     )
-    assert calls[1:] == ["Reference/2302704/DigitalFiles", "Reference/1038954/DigitalFiles"]
+    assert calls[1:] == [
+        "Reference/2302704/DigitalFiles",
+        "Reference/1038954/DigitalFiles",
+    ]
     assert len(cands) == 3
 
 

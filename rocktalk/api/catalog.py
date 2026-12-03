@@ -19,7 +19,11 @@ from sqlalchemy.exc import ProgrammingError
 
 from .queries import CATALOG_SQL, CLASSIFICATION_CLAUSE, DATASET_CLAUSE
 from .search import (
-    FEATURE_CODES_SQL, UNIT_CODES_SQL, UNIT_INFO_SQL, FeatureCode, group_code_units,
+    FEATURE_CODES_SQL,
+    UNIT_CODES_SQL,
+    UNIT_INFO_SQL,
+    FeatureCode,
+    group_code_units,
     group_feature_codes,
 )
 
@@ -28,12 +32,25 @@ Box = tuple[float, float, float, float]
 log = logging.getLogger(__name__)
 
 # The citation fields of a dataset, as /report and /features/at return them.
-DATASET_INFO_KEYS = ("id", "title", "authors", "publisher", "series",
-                     "publication_date", "map_scale", "classification", "source_url")
+DATASET_INFO_KEYS = (
+    "id",
+    "title",
+    "authors",
+    "publisher",
+    "series",
+    "publication_date",
+    "map_scale",
+    "classification",
+    "source_url",
+)
 
 
-def catalog(conn, box: Box, classification: str | None = None,
-            dataset_ids: list[str] | None = None) -> list:
+def catalog(
+    conn,
+    box: Box,
+    classification: str | None = None,
+    dataset_ids: list[str] | None = None,
+) -> list:
     """Ingested datasets whose extent overlaps the box."""
     minx, miny, maxx, maxy = box
     params: dict[str, Any] = {"minx": minx, "miny": miny, "maxx": maxx, "maxy": maxy}
@@ -63,7 +80,9 @@ def code_units(conn, dataset_ids: list[str]):
     return group_code_units(feature_rows, unit_rows), norms
 
 
-def feature_codes(conn, dataset_ids: list[str]) -> dict[str, dict[str, list[FeatureCode]]]:
+def feature_codes(
+    conn, dataset_ids: list[str]
+) -> dict[str, dict[str, list[FeatureCode]]]:
     """search.group_feature_codes for these datasets: where each unit's
     polygons are."""
     if not dataset_ids:
@@ -74,8 +93,9 @@ def feature_codes(conn, dataset_ids: list[str]) -> dict[str, dict[str, list[Feat
     return group_feature_codes(feature_rows, unit_rows)
 
 
-def unit_info(conn, dataset_ids: list[str], norms: list[str] | None = None,
-              extra: str = "") -> dict[tuple[str, str], Any]:
+def unit_info(
+    conn, dataset_ids: list[str], norms: list[str] | None = None, extra: str = ""
+) -> dict[tuple[str, str], Any]:
     """map_unit_best rows of these datasets, by (dataset_id, unit_code_norm).
     ``extra`` adds columns to UNIT_INFO_SQL's: ``", col, col"``, such as
     search.UNIT_DETAIL_COLUMNS."""
@@ -87,8 +107,10 @@ def unit_info(conn, dataset_ids: list[str], norms: list[str] | None = None,
         norms_clause = " AND unit_code_norm = ANY(:norms)"
         params["norms"] = sorted(set(norms))
     sql = UNIT_INFO_SQL.format(extra=extra, norms=norms_clause)
-    return {(r["dataset_id"], r["unit_code_norm"]): r
-            for r in conn.execute(text(sql), params).mappings()}
+    return {
+        (r["dataset_id"], r["unit_code_norm"]): r
+        for r in conn.execute(text(sql), params).mappings()
+    }
 
 
 # ------------------------------------------------- borrowed descriptions
@@ -119,8 +141,7 @@ SELECT b.dataset_id::text AS dataset_id, b.unit_code_norm, f.unit_code_raw, b.ev
 # the pipeline's. A release published before migration 030 has no table of
 # its own, and an unqualified name would fall through to the pipeline's
 # rows, so it must borrow nothing rather than mix in live data.
-BORROW_TABLE_SQL = (
-    "SELECT to_regclass(quote_ident(current_schema()) || '.unit_description_borrow') IS NOT NULL")
+BORROW_TABLE_SQL = "SELECT to_regclass(quote_ident(current_schema()) || '.unit_description_borrow') IS NOT NULL"
 
 
 @dataclass(frozen=True)
@@ -147,7 +168,9 @@ def borrowed_descriptions(conn, dataset_ids: list[str]) -> Borrowed:
         return NO_BORROWED
     by_code: dict[tuple[str, str], Mapping] = {}
     by_norm: dict[tuple[str, str], Mapping] = {}
-    for r in conn.execute(text(BORROWED_SQL), {"ids": sorted(set(dataset_ids))}).mappings():
+    for r in conn.execute(
+        text(BORROWED_SQL), {"ids": sorted(set(dataset_ids))}
+    ).mappings():
         by_norm[(r["dataset_id"], r["unit_code_norm"])] = r
         if r["unit_code_raw"] is not None:
             by_code[(r["dataset_id"], r["unit_code_raw"])] = r
@@ -169,7 +192,9 @@ def description_from(b: Mapping) -> dict:
         "unit_id": b["unit_id"],
         "unit_code_norm": b["lender_unit_code_norm"],
         "via": b["evidence"],
-        "dataset": {k: b["lender_dataset_id" if k == "id" else k] for k in DATASET_INFO_KEYS},
+        "dataset": {
+            k: b["lender_dataset_id" if k == "id" else k] for k in DATASET_INFO_KEYS
+        },
         "label": f"Description from {sheet_label(b['series'], b['title'])}, a neighboring map",
     }
 
@@ -192,14 +217,28 @@ def with_borrowed(own: Mapping | None, b: Mapping | None) -> dict | None:
             return None
         return {**own, "description_from": None}
     own = own or {}
-    out = {k: own.get(k) or b[k] for k in (
-        "name", "full_name", "age_text", "age_min_ma", "age_max_ma", "geomaterial",
-        "geomaterial_std", "geomaterial_std_hkey")}
-    return {**own, **out,
-            "id": own.get("id"),
-            "unit_code_norm": own.get("unit_code_norm") or b["unit_code_norm"],
-            "description": b["description"], "description_source": b["description_source"],
-            "description_from": description_from(b)}
+    out = {
+        k: own.get(k) or b[k]
+        for k in (
+            "name",
+            "full_name",
+            "age_text",
+            "age_min_ma",
+            "age_max_ma",
+            "geomaterial",
+            "geomaterial_std",
+            "geomaterial_std_hkey",
+        )
+    }
+    return {
+        **own,
+        **out,
+        "id": own.get("id"),
+        "unit_code_norm": own.get("unit_code_norm") or b["unit_code_norm"],
+        "description": b["description"],
+        "description_source": b["description_source"],
+        "description_from": description_from(b),
+    }
 
 
 # Datasets whose polygons exports may redistribute (#182, docs/data_terms.md):
@@ -228,8 +267,10 @@ def exportable_ids(conn, dataset_ids: list[str]) -> set[str]:
     try:
         rows = conn.execute(text(EXPORTABLE_SQL), {"ids": sorted(set(dataset_ids))})
     except ProgrammingError as e:
-        log.warning("no source terms in this catalog (#182), so exports carry no "
-                    "polygons: %s", e.orig)
+        log.warning(
+            "no source terms in this catalog (#182), so exports carry no polygons: %s",
+            e.orig,
+        )
         return set()
     return {r[0] for r in rows}
 

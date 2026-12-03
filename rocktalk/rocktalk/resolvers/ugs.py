@@ -52,7 +52,7 @@ def pub_id(url: str):
     if host in _DOI_HOSTS:
         path = unquote(p.path).lstrip("/")
         if path.lower().startswith(UGS_DOI_PREFIX):
-            return path[len(UGS_DOI_PREFIX):].strip("/") or None
+            return path[len(UGS_DOI_PREFIX) :].strip("/") or None
         return None
     if host.endswith("geology.utah.gov") and "publication-details" in p.path:
         values = parse_qs(p.query).get("pub")
@@ -69,7 +69,9 @@ def _extension_of(url):
 
 
 def is_raster_only(label: str, url: str) -> bool:
-    return bool(_RASTER_LABEL_RE.search(label or "")) or _extension_of(url) in _IMAGE_EXTS
+    return (
+        bool(_RASTER_LABEL_RE.search(label or "")) or _extension_of(url) in _IMAGE_EXTS
+    )
 
 
 def candidates_from_data(data, resolver_name="ugs"):

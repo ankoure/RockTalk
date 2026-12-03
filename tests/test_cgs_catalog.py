@@ -63,8 +63,12 @@ def records():
 
 
 def seed(r):
-    return SeedRecord(seed_page_id=str(r["ngmdb_id"]), title=r["title"],
-                      series=r["series"], year=r["year"])
+    return SeedRecord(
+        seed_page_id=str(r["ngmdb_id"]),
+        title=r["title"],
+        series=r["series"],
+        year=r["year"],
+    )
 
 
 def catalog_linked(records):
@@ -73,6 +77,7 @@ def catalog_linked(records):
 
 
 # ---------------------------------------------------------------- parsing
+
 
 def test_preliminary_page_sections_and_counts(preliminary):
     assert len(preliminary) == 132
@@ -106,12 +111,29 @@ def test_file_request_links_are_decoded_and_flagged(preliminary):
 @pytest.mark.parametrize(
     "url, alias",
     [
-        ("https://filerequest.conservation.ca.gov/?q=Arroyo_Grande_NE_24k_v1-0.pdf", "arroyo grande ne"),
-        ("https://filerequest.conservation.ca.gov/?q=ValleySprings_SW_24k_v1.0.pdf", "valley springs sw"),
-        ("https://filerequest.conservation.ca.gov/?q=Healdsburg24k_preliminary.pdf", "healdsburg"),
-        ("https://filerequest.conservation.ca.gov/?q=Preliminary-RGM-Cotati-24k.pdf", "cotati"),
-        (("https://www.conservation.ca.gov/cgs/documents/publications/preliminary-geologic-maps/"
-          "PGM_22-05-ElledgePeak-24k-a11y.pdf"), "elledge peak"),
+        (
+            "https://filerequest.conservation.ca.gov/?q=Arroyo_Grande_NE_24k_v1-0.pdf",
+            "arroyo grande ne",
+        ),
+        (
+            "https://filerequest.conservation.ca.gov/?q=ValleySprings_SW_24k_v1.0.pdf",
+            "valley springs sw",
+        ),
+        (
+            "https://filerequest.conservation.ca.gov/?q=Healdsburg24k_preliminary.pdf",
+            "healdsburg",
+        ),
+        (
+            "https://filerequest.conservation.ca.gov/?q=Preliminary-RGM-Cotati-24k.pdf",
+            "cotati",
+        ),
+        (
+            (
+                "https://www.conservation.ca.gov/cgs/documents/publications/preliminary-geologic-maps/"
+                "PGM_22-05-ElledgePeak-24k-a11y.pdf"
+            ),
+            "elledge peak",
+        ),
     ],
 )
 def test_name_from_file(url, alias):
@@ -122,8 +144,10 @@ def test_rgm_page_groups_files_by_series(entries):
     by_key = {e.key: e for e in entries}
     rgm1 = by_key["RGM-1"]
     assert rgm1.year == 2002
-    gis_url = ("https://www.conservation.ca.gov/cgs/Documents/Publications/Regional-Geologic-Maps/"
-               "RGM_001/RGM_001-Monterey-2002-100k-GIS.zip")
+    gis_url = (
+        "https://www.conservation.ca.gov/cgs/Documents/Publications/Regional-Geologic-Maps/"
+        "RGM_001/RGM_001-Monterey-2002-100k-GIS.zip"
+    )
     assert ("gis", gis_url) in rgm1.files
     # Stockton's GIS is "coming soon": map and pamphlet only.
     assert [r for r, _ in by_key["RGM-5"].files] == ["map", "pamphlet"]
@@ -132,6 +156,7 @@ def test_rgm_page_groups_files_by_series(entries):
 
 
 # --------------------------------------------------------------- matching
+
 
 @pytest.mark.parametrize(
     "series, key",
@@ -156,14 +181,22 @@ def test_seed_series(series, key):
 @pytest.mark.parametrize(
     "title, quad",
     [
-        ("Geologic map of the Dana Point 7.5-minute quadrangle, Orange County, California: A digital database.",
-         ("dana point", 24000)),
-        ("Preliminary geologic map of the Boucher Hill 7.5' quadrangle, San Diego County, California",
-         ("boucher hill", 24000)),
-        ("Preliminary geologic map of the Redwood Valley 7.5′ quadrangle, Mendocino County, California",
-         ("redwood valley", 24000)),
-        ("Preliminary geologic map of the west half of the San Luis Obispo 30’ x 60’ quadrangle",
-         ("san luis obispo west half", 100000)),
+        (
+            "Geologic map of the Dana Point 7.5-minute quadrangle, Orange County, California: A digital database.",
+            ("dana point", 24000),
+        ),
+        (
+            "Preliminary geologic map of the Boucher Hill 7.5' quadrangle, San Diego County, California",
+            ("boucher hill", 24000),
+        ),
+        (
+            "Preliminary geologic map of the Redwood Valley 7.5′ quadrangle, Mendocino County, California",
+            ("redwood valley", 24000),
+        ),
+        (
+            "Preliminary geologic map of the west half of the San Luis Obispo 30’ x 60’ quadrangle",
+            ("san luis obispo west half", 100000),
+        ),
         ("Geologic map of the Mt. Vaca 7.5-minute quadrangle", ("mt vaca", 24000)),
         ("Geologic map of the Lake Tahoe basin, California and Nevada", None),
     ],
@@ -174,12 +207,27 @@ def test_quad_from_title(title, quad):
 
 # Records whose matched entry has a direct download, by catalog key.
 EXPECTED_DIRECT = {
-    63084: "RGM-1", 71051: "RGM-4", 82679: "RGM-2", 84173: "RGM-3", 115248: "RGM-5",
+    63084: "RGM-1",
+    71051: "RGM-4",
+    82679: "RGM-2",
+    84173: "RGM-3",
+    115248: "RGM-5",
     96750: "GDM-2",
-    111836: "PGM-21-02", 114203: "PGM-22-05", 114204: "PGM-22-06", 114205: "PGM-22-07",
-    114206: "PGM-22-08", 114207: "PGM-22-10", 114208: "PGM-22-09", 117091: "PGM-23-01",
-    117092: "PGM-23-02", 118653: "PGM-24-03", 118654: "PGM-24-01", 118668: "PGM-24-02",
-    119297: "PGM-22-02", 119298: "PGM-22-03", 119299: "PGM-22-04",
+    111836: "PGM-21-02",
+    114203: "PGM-22-05",
+    114204: "PGM-22-06",
+    114205: "PGM-22-07",
+    114206: "PGM-22-08",
+    114207: "PGM-22-10",
+    114208: "PGM-22-09",
+    117091: "PGM-23-01",
+    117092: "PGM-23-02",
+    118653: "PGM-24-03",
+    118654: "PGM-24-01",
+    118668: "PGM-24-02",
+    119297: "PGM-22-02",
+    119298: "PGM-22-03",
+    119299: "PGM-22-04",
 }
 # On no catalog page, only in the file-request index (FILE_REQUEST_ONLY).
 EXPECTED_FILE_REQUEST_ONLY = {111838: "PGM-21-04", 119868: "MS-70"}
@@ -190,7 +238,8 @@ def catalog_result(entries, records):
     linked = catalog_linked(records)
     assert len(linked) == 112
     return CGSCatalogResolver(loader=lambda: entries).match_entries(
-        entries, [seed(r) for r in linked])
+        entries, [seed(r) for r in linked]
+    )
 
 
 def test_every_catalog_linked_record_is_matched(catalog_result):
@@ -198,18 +247,26 @@ def test_every_catalog_linked_record_is_matched(catalog_result):
     assert len(by_id) == 112
     assert {m.status for m in by_id.values()} == {"matched"}
 
-    downloadable = {c.catalog_key for c in catalog_result.candidates if c.status == "pending"}
-    direct = {i: m.catalog_key for i, m in by_id.items() if m.catalog_key in downloadable}
+    downloadable = {
+        c.catalog_key for c in catalog_result.candidates if c.status == "pending"
+    }
+    direct = {
+        i: m.catalog_key for i, m in by_id.items() if m.catalog_key in downloadable
+    }
     assert direct == EXPECTED_DIRECT
     # The rest have only files CGS emails on request.
     assert len(by_id) - len(direct) == 91
-    assert {i: by_id[i].catalog_key for i in EXPECTED_FILE_REQUEST_ONLY} == EXPECTED_FILE_REQUEST_ONLY
+    assert {
+        i: by_id[i].catalog_key for i in EXPECTED_FILE_REQUEST_ONLY
+    } == EXPECTED_FILE_REQUEST_ONLY
     assert "superseded by PGM-22-09" in by_id[111838].reason
 
 
 def test_candidates_are_every_file_of_matched_entries(catalog_result):
     candidates = catalog_result.candidates
-    assert {c.catalog_key for c in candidates} == {m.catalog_key for m in catalog_result.matches}
+    assert {c.catalog_key for c in candidates} == {
+        m.catalog_key for m in catalog_result.matches
+    }
     assert len({c.url for c in candidates}) == len(candidates)
     assert all(c.resolver == "cgs_catalog" for c in candidates)
     for c in candidates:
@@ -226,16 +283,27 @@ def test_file_request_candidate(entries):
     dana = next(e for e in entries if e.key == "24k:dana point")
     [c] = CGSCatalogResolver(loader=lambda: ()).candidates_for_entry(dana)
     assert (c.url, c.file_type, c.catalog_key, c.status) == (
-        "https://filerequest.conservation.ca.gov/?q=dana_point.pdf", "pdf", "24k:dana point", "skipped")
+        "https://filerequest.conservation.ca.gov/?q=dana_point.pdf",
+        "pdf",
+        "24k:dana point",
+        "skipped",
+    )
     assert "'dana_point.pdf'" in c.reason
 
 
 def test_email_only_record_rolls_up_to_login_required(entries):
     ms70 = next(e for e in entries if e.key == "MS-70")
-    files = [FileEvidence(status=c.status, file_type=c.file_type, last_error=c.reason)
-             for c in CGSCatalogResolver(loader=lambda: ()).candidates_for_entry(ms70)]
-    link = LinkEvidence(url="https://www.conservation.ca.gov/cgs", page_status="resolved",
-                        files=files, catalog_status="matched", catalog_resolver="cgs_catalog")
+    files = [
+        FileEvidence(status=c.status, file_type=c.file_type, last_error=c.reason)
+        for c in CGSCatalogResolver(loader=lambda: ()).candidates_for_entry(ms70)
+    ]
+    link = LinkEvidence(
+        url="https://www.conservation.ca.gov/cgs",
+        page_status="resolved",
+        files=files,
+        catalog_status="matched",
+        catalog_resolver="cgs_catalog",
+    )
     outcome = rollup_record([link])
     assert outcome.status == "login_required"
     assert "MS_70_Daggett-Minneola_24k_v1_Map.pdf" in outcome.reason
@@ -245,13 +313,13 @@ def test_email_only_record_rolls_up_to_login_required(entries):
     "ngmdb_id, key",
     [
         (78447, "24k:dana point"),
-        (94516, "24k:san luis obispo"),            # not the 1:100,000 west half
+        (94516, "24k:san luis obispo"),  # not the 1:100,000 west half
         (111837, "100k:san luis obispo west half"),
-        (109536, "24k:valley springs"),            # not Valley Springs SW
+        (109536, "24k:valley springs"),  # not Valley Springs SW
         (107615, "24k:valley springs sw"),
-        (78381, "24k:santa paula"),                # not Santa Paula Peak
-        (98618, "24k:arroyo grande"),              # "Arroyo Grande NE" via the file name
-        (78370, "24k:petaluma river"),             # not Petaluma
+        (78381, "24k:santa paula"),  # not Santa Paula Peak
+        (98618, "24k:arroyo grande"),  # "Arroyo Grande NE" via the file name
+        (78370, "24k:petaluma river"),  # not Petaluma
     ],
 )
 def test_quad_name_matches(entries, records, ngmdb_id, key):
@@ -261,8 +329,12 @@ def test_quad_name_matches(entries, records, ngmdb_id, key):
 
 
 def test_half_sheet_reason_points_at_the_full_sheet(entries):
-    s = SeedRecord("x", "Preliminary geologic map of the east half of the Oakdale 30' x 60' quadrangle",
-                   None, 2021)
+    s = SeedRecord(
+        "x",
+        "Preliminary geologic map of the east half of the Oakdale 30' x 60' quadrangle",
+        None,
+        2021,
+    )
     entry, _, reason = match_seed(s, entries)
     assert entry is None
     assert "only the full 'oakdale' sheet" in reason
@@ -276,8 +348,12 @@ def test_superseded_half_sheet_matches_by_series(entries, records):
 
 
 def test_series_conflict_is_not_matched_by_name(entries):
-    s = SeedRecord("x", "Preliminary geologic map of the Merced 30' x 60' quadrangle",
-                   "Preliminary Geologic Map PGM-99-99", 2022)
+    s = SeedRecord(
+        "x",
+        "Preliminary geologic map of the Merced 30' x 60' quadrangle",
+        "Preliminary Geologic Map PGM-99-99",
+        2022,
+    )
     entry, _, reason = match_seed(s, entries)
     assert entry is None
     assert "PGM-22-10" in reason
@@ -305,18 +381,24 @@ def test_catalog_resolver_matches_generic_pages_only(url, ok):
 
 # ------------------------------------------------- dead direct PGM links
 
-DEAD_HEDGES = ("https://www.conservation.ca.gov/cgs/documents/publications/regional-geologic-maps/"
-               "preliminary-rgm/PGM_24-04-Hedges-24k-v1-a11y.pdf")
-LIVE_CASTLE = ("https://www.conservation.ca.gov/cgs/documents/publications/preliminary-geologic-maps/"
-               "PGM_22-01-CastlePeaks-24k-v1-1-a11y.pdf")
+DEAD_HEDGES = (
+    "https://www.conservation.ca.gov/cgs/documents/publications/regional-geologic-maps/"
+    "preliminary-rgm/PGM_24-04-Hedges-24k-v1-a11y.pdf"
+)
+LIVE_CASTLE = (
+    "https://www.conservation.ca.gov/cgs/documents/publications/preliminary-geologic-maps/"
+    "PGM_22-01-CastlePeaks-24k-v1-1-a11y.pdf"
+)
 
 
 def test_document_resolver_matches_pgm_files_only():
     r = CGSDocumentResolver(loader=lambda: ())
     assert r.matches(DEAD_HEDGES)
     assert r.matches(LIVE_CASTLE)
-    assert not r.matches("https://www.conservation.ca.gov/cgs/documents/publications/map-sheets/"
-                         "MS_068-WesternCadyMountains-24k-a11y.pdf")
+    assert not r.matches(
+        "https://www.conservation.ca.gov/cgs/documents/publications/map-sheets/"
+        "MS_068-WesternCadyMountains-24k-a11y.pdf"
+    )
 
 
 def test_live_pgm_link_passes_through(monkeypatch):
@@ -330,8 +412,10 @@ def test_dead_pgm_link_is_relocated_through_the_catalog(monkeypatch, entries):
     r = CGSDocumentResolver(loader=lambda: entries)
     monkeypatch.setattr(r, "_status", lambda url: 404)
     [c] = list(r.resolve(DEAD_HEDGES))
-    assert c.url == ("https://www.conservation.ca.gov/cgs/documents/publications/"
-                     "preliminary-geologic-maps/PGM_24-04-Hedges-24k-a11y.pdf")
+    assert c.url == (
+        "https://www.conservation.ca.gov/cgs/documents/publications/"
+        "preliminary-geologic-maps/PGM_24-04-Hedges-24k-a11y.pdf"
+    )
 
 
 def test_dead_pgm_link_without_replacement_raises(monkeypatch, entries):

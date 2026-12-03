@@ -62,7 +62,9 @@ _MAX_DATA_FILES = 10
 
 _VECTOR_FORMATS = {"shapefile", "vector data", "database files"}
 _SUPPLEMENT_RE = re.compile(r"_e\d+_|appendix", re.IGNORECASE)
-_PDF_PATH_RE = re.compile(r"^/webpubs/dggs/[^/]+/(text|oversized)/[^/]+\.pdf$", re.IGNORECASE)
+_PDF_PATH_RE = re.compile(
+    r"^/webpubs/dggs/[^/]+/(text|oversized)/[^/]+\.pdf$", re.IGNORECASE
+)
 
 # GeMS variant ranks; lower wins. _GEMS_AK_FIRST is the AK GeMS package
 # of a publication in _AK_GEMS_ONLY.
@@ -115,7 +117,9 @@ def publication_id(url: str | None) -> str | None:
             q = {k.lower(): v for k, v in parse_qsl(parsed.query)}
             if q.get("reqtype", "").lower() == "citation" and q.get("id", "").isdigit():
                 return q["id"]
-    elif host in _DOI_HOSTS and (m := re.fullmatch(re.escape(_DOI_PREFIX) + r"(\d+)", path)):
+    elif host in _DOI_HOSTS and (
+        m := re.fullmatch(re.escape(_DOI_PREFIX) + r"(\d+)", path)
+    ):
         return m.group(1)
     return None
 
@@ -196,11 +200,17 @@ def select_data(products):
 
     vector = [p for p in products if p.format.strip().lower() in _VECTOR_FORMATS]
     if len(vector) > _MAX_DATA_FILES:
-        return [], ("out_of_scope", f"{len(vector)} vector data files (data catalog, not a map)")
+        return [], (
+            "out_of_scope",
+            f"{len(vector)} vector data files (data catalog, not a map)",
+        )
     if not vector and products:
         formats = sorted({p.format or "?" for p in products})
-        status = "raster_only" if all(_RASTER_FORMAT_RE.search(f) for f in formats) \
+        status = (
+            "raster_only"
+            if all(_RASTER_FORMAT_RE.search(f) for f in formats)
             else "out_of_scope"
+        )
         return [], (status, f"only non-vector data ({', '.join(formats)})")
     return vector, None
 
@@ -237,11 +247,16 @@ class DggsResolver(Resolver):
             other_urls, other_skip = _candidates(other)
             urls += [u for u in other_urls if u not in urls]
             if not skip and other_skip:
-                skip = (other_skip[0], f"{page.see_also_reason} {other.url}: {other_skip[1]}")
+                skip = (
+                    other_skip[0],
+                    f"{page.see_also_reason} {other.url}: {other_skip[1]}",
+                )
 
         if not urls:
             status, reason = skip or (
-                "no_files", "no data files or report PDFs on the publication page")
+                "no_files",
+                "no data files or report PDFs on the publication page",
+            )
             raise DggsNoFiles(status, f"{reason} ({page.url})", page.url)
 
         for u in urls:

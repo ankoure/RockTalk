@@ -1,4 +1,4 @@
-// The map's PMTiles archive (rocktalk/build_tiles.py), read with range
+// The map's PMTiles archive (rocktalk/publish/build_tiles.py), read with range
 // requests on this origin. Each data release has its own,
 // /tiles/<release>/features.pmtiles, and GET /api/release says which is
 // current (releaseTilesPath). In production CloudFront serves them from S3

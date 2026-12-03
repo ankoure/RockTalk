@@ -1,13 +1,13 @@
 # The map's unit schema (schema version 2)
 
 The map shows a unit without asking the API. Everything it needs comes
-from one schema, written by `rocktalk/build_tiles.py` into the tile archive
+from one schema, written by `rocktalk/publish/build_tiles.py` into the tile archive
 and three kinds of static file beside it. All of them are public, like the
 tiles. Signing in is for reporting and for what the static files can't carry.
 
 - **Code:**
-  - `rocktalk/tile_schema.py` defines what goes where.
-  - `rocktalk/geo_keywords.py` holds the keyword vocabularies and the parser.
+  - `rocktalk/publish/tile_schema.py` defines what goes where.
+  - `rocktalk/publish/geo_keywords.py` holds the keyword vocabularies and the parser.
   - `web/src/explore/unitFiles.ts` reads the files, and `MapPopup.tsx` shows them.
 - **Started from:** the "Geologic Unit Keyword Schema" (2026-11-29). [Changes from it](#changes-from-the-keyword-schema-v1) lists what moved and why.
 

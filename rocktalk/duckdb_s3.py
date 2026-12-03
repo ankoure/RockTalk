@@ -56,8 +56,10 @@ def configure_s3(
     session = boto3.Session(profile_name=profile) if profile else boto3.Session()
     creds = session.get_credentials()
     if creds is None:
-        log.warning("duckdb s3: no AWS credentials found (profile=%s); S3 reads will fail",
-                    profile or "default")
+        log.warning(
+            "duckdb s3: no AWS credentials found (profile=%s); S3 reads will fail",
+            profile or "default",
+        )
         return None
     frozen = creds.get_frozen_credentials()
     token_opt = f", SESSION_TOKEN {_lit(frozen.token)}" if frozen.token else ""

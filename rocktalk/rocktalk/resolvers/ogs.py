@@ -102,27 +102,52 @@ def match_seed(seed, entries):
 
     if title_name[0] is None:
         if number:
-            return None, None, f"OGQ-{number} is not in the catalog and the title names no quadrangle"
-        return None, None, f"series {seed.series!r} has no OGQ number and the title names no quadrangle"
+            return (
+                None,
+                None,
+                f"OGQ-{number} is not in the catalog and the title names no quadrangle",
+            )
+        return (
+            None,
+            None,
+            f"series {seed.series!r} has no OGQ number and the title names no quadrangle",
+        )
 
     named = [e for e in entries if _same_quad(title_name, e)]
     if len(named) == 1:
         if numbered is not None:
-            log.info("OGQ-%s is %r in the catalog; matched %r by title to %s instead",
-                     number, quad_name(numbered.description)[0], title_name[0], named[0].key)
+            log.info(
+                "OGQ-%s is %r in the catalog; matched %r by title to %s instead",
+                number,
+                quad_name(numbered.description)[0],
+                title_name[0],
+                named[0].key,
+            )
             return named[0], "quad_name_series_conflict", None
         return named[0], "quad_name", None
     if len(named) > 1:
         return None, None, "ambiguous: " + ", ".join(e.key for e in named)
 
     if numbered is not None:
-        return None, None, (
-            f"catalog OGQ-{number} is {quad_name(numbered.description)[0]!r}, "
-            f"title names {title_name[0]!r}, and no entry has that name"
+        return (
+            None,
+            None,
+            (
+                f"catalog OGQ-{number} is {quad_name(numbered.description)[0]!r}, "
+                f"title names {title_name[0]!r}, and no entry has that name"
+            ),
         )
     if number:
-        return None, None, f"OGQ-{number} is not in the catalog and no entry is named {title_name[0]!r}"
-    return None, None, f"series {seed.series!r} is not an OGQ number and no entry is named {title_name[0]!r}"
+        return (
+            None,
+            None,
+            f"OGQ-{number} is not in the catalog and no entry is named {title_name[0]!r}",
+        )
+    return (
+        None,
+        None,
+        f"series {seed.series!r} is not an OGQ number and no entry is named {title_name[0]!r}",
+    )
 
 
 def _fetch_entries(url=CATALOG_URL):
@@ -166,9 +191,13 @@ class OgsOgqCatalogResolver(CatalogResolver):
                 continue
             files = select_files(entry)
             if not files:
-                matches.append(CatalogMatch(
-                    seed.seed_page_id, None,
-                    reason=f"catalog entry {entry.key} has no downloadable files"))
+                matches.append(
+                    CatalogMatch(
+                        seed.seed_page_id,
+                        None,
+                        reason=f"catalog entry {entry.key} has no downloadable files",
+                    )
+                )
                 continue
             matches.append(CatalogMatch(seed.seed_page_id, entry.key, method=method))
             if entry.key not in emitted:
