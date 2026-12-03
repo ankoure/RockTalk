@@ -529,7 +529,7 @@ def ocr_lines(
                 max(w["bbox"][3] for w in p),
             )
             out.append(Line(" ".join(w["text"] for w in p), bb))
-    return sorted(out, key=lambda l: (l.y0, l.x0))
+    return sorted(out, key=lambda ln: (ln.y0, ln.x0))
 
 
 # --------------------------------------------------------------------------
@@ -668,11 +668,13 @@ def assign_codes(entries: list[Entry], codes: CodeSet) -> None:
     ``Pid`` boxes both OCR as ``Pid``, the text says which is which."""
     cands = []
     for i, e in enumerate(entries):
-        labels = [l for l in (_clean_label(x) for x in e.labels) if l]
+        labels = [lab for lab in (_clean_label(x) for x in e.labels) if lab]
         abbrevs = name_abbrevs(e.name, e.age)
         for norm in codes.by_norm:
             allow = _allowance(norm)
-            r_ocr = min((ocr_distance(l, norm) / allow for l in labels), default=9.0)
+            r_ocr = min(
+                (ocr_distance(lab, norm) / allow for lab in labels), default=9.0
+            )
             if e.text_code:
                 r_ocr = min(r_ocr, ocr_distance(e.text_code, norm) / allow - 0.15)
             r_abbr = (
@@ -690,7 +692,7 @@ def assign_codes(entries: list[Entry], codes: CodeSet) -> None:
             elif (
                 how == "name_abbrev"
                 and labels
-                and min(ocr_distance(l, norm) for l in labels) > 2.5 * allow
+                and min(ocr_distance(lab, norm) for lab in labels) > 2.5 * allow
             ):
                 continue  # the label says otherwise
             if score <= 1:
@@ -731,7 +733,7 @@ class Entry:
 
     @property
     def bbox(self) -> tuple[float, float, float, float]:
-        rs = [self.box.rect] + [l.bbox for l in self.lines]
+        rs = [self.box.rect] + [ln.bbox for ln in self.lines]
         return (
             min(r[0] for r in rs),
             min(r[1] for r in rs),
@@ -796,7 +798,7 @@ def _strip_code(
     tok = _clean_label(m.group(1))
     if not tok:
         return text, None
-    reads = [l for l in (_clean_label(x) for x in labels) if l]
+    reads = [lab for lab in (_clean_label(x) for x in labels) if lab]
     known = list(codes.by_norm) if codes is not None else []
     if any(ocr_distance(tok, c) <= _allowance(c) for c in reads + known):
         return text[m.end() :], tok
@@ -815,10 +817,10 @@ def build_entries(
     description for the name-only boxes below). Two boxes beside one
     paragraph (Barre East ``Plf`` and ``Plfv``) both take all of it."""
     if not lines:
-        return [Entry(b, l) for b, l in zip(col, labels)]
-    lh = statistics.median(l.h for l in lines)
+        return [Entry(b, lab) for b, lab in zip(col, labels)]
+    lh = statistics.median(ln.h for ln in lines)
     text_x = col[0].x1 + 1
-    entries = [Entry(b, l) for b, l in zip(col, labels)]
+    entries = [Entry(b, lab) for b, lab in zip(col, labels)]
     tops = [b.y0 - 0.6 * lh for b in col] + [1e9]
     owned: set[int] = set()
     for k, e in enumerate(entries):
@@ -1015,18 +1017,18 @@ def _units_panel(page: pymupdf.Page) -> pymupdf.Rect | None:
     r = page.rect
     half = pymupdf.Rect(r.x0 + 0.45 * r.width, r.y0, r.x1, r.y1)
     lines = ocr_lines(page, half, [], dpi=HEADING_DPI)
-    head = next((l for l in lines if UNITS_HEADING_RE.search(l.text)), None)
+    head = next((ln for ln in lines if UNITS_HEADING_RE.search(ln.text)), None)
     if head is None:
         return None
     w = head.x1 - head.x0
     x0 = max(r.x0, head.x0 - 0.6 * w)
     stops = [
-        l.y0
-        for l in lines
-        if l.y0 > head.y1
-        and SYMBOLS_HEADING_RE.search(l.text)
-        and l.x0 < head.x1
-        and l.x1 > x0
+        ln.y0
+        for ln in lines
+        if ln.y0 > head.y1
+        and SYMBOLS_HEADING_RE.search(ln.text)
+        and ln.x0 < head.x1
+        and ln.x1 > x0
     ]
     y1 = min(stops) if stops else min(r.y1, head.y1 + 0.6 * r.height)
     return pymupdf.Rect(x0, head.y1, r.x1, y1)
@@ -1040,7 +1042,7 @@ def read_code_led(page: pymupdf.Page, pno: int, codes: CodeSet) -> list[Entry]:
     lines = ocr_lines(page, rect, [])
     if not lines:
         return []
-    lh = statistics.median(l.h for l in lines)
+    lh = statistics.median(ln.h for ln in lines)
     entries: list[Entry] = []
     cur: Entry | None = None
     age = None
@@ -1082,9 +1084,11 @@ def _any_resolves(labels: list[list[str]], codes: CodeSet) -> bool:
     """At least two boxes' labels read as feature codes."""
     hits = 0
     for reads in labels:
-        reads = [l for l in (_clean_label(x) for x in reads) if l]
+        reads = [lab for lab in (_clean_label(x) for x in reads) if lab]
         if any(
-            ocr_distance(l, c) <= _allowance(c) for l in reads for c in codes.by_norm
+            ocr_distance(lab, c) <= _allowance(c)
+            for lab in reads
+            for c in codes.by_norm
         ):
             hits += 1
     return hits >= min(2, len(labels))

@@ -863,7 +863,7 @@ def test_sdc_gdb_is_logged_and_the_shapefile_copy_selected(tmp_path, caplog):
     )
 
     [g] = ds.inventory(gdb.parent)
-    assert [l.name for l in g.layers] == ["State_lines"]
+    assert [lyr.name for lyr in g.layers] == ["State_lines"]
     assert g.unreadable == ("Surficial_materials",)
 
     caplog.clear()
@@ -1257,7 +1257,7 @@ def test_reingest_of_per_unit_layers_writes_codes_from_every_layer():
         )
         for c in ("Qal", "Pgr", "Qtg")
     ]
-    group = ds.Group("loose", Path("."), [l for _, l in members])
+    group = ds.Group("loose", Path("."), [lyr for _, lyr in members])
     poly = ds._unit_layers_polygon(group, members)
     sel = ds.Selection(group, None, poly, None, None, unit_layers=tuple(members))
     feats = gpd.GeoDataFrame(
@@ -1444,9 +1444,9 @@ def test_pgeo_copies_with_one_name_convert_to_separate_files(tmp_path, monkeypat
     groups = ds.inventory(tmp_path, tmp_path / "work")
 
     assert len({g.path for g in groups}) == 3
-    by_layer = {l.name: g for g in groups for l in g.layers}
+    by_layer = {lyr.name: g for g in groups for lyr in g.layers}
     geology = by_layer["geology"]
-    assert [l.name for l in geology.layers] == ["geology"]
+    assert [lyr.name for lyr in geology.layers] == ["geology"]
     assert pyogrio.list_layers(geology.path)[:, 0].tolist() == ["geology"]
 
 
