@@ -31,10 +31,9 @@ from rocktalk.resolvers.catalog import (
     CatalogResult,
     candidates_for,
 )
-from rocktalk.resolvers.http import session
+from rocktalk.resolvers.http import TIMEOUT, session
 
 
-_TIMEOUT = (10, 60)
 _CATALOG_PATH = "/publications/data_pages/quadrangle_geo.html"
 # Trailing series token that looks like an MGS version code:
 # HAGER2013.1, ACCID_McHEN2019.1.0, CECIL2023.OF, FUNKSKST2009.1
@@ -117,7 +116,7 @@ class MGSQuadrangleCatalogResolver(CatalogResolver):
         )
 
     def fetch_entries(self, url):
-        r = session().get(url, timeout=_TIMEOUT, allow_redirects=True)
+        r = session().get(url, timeout=TIMEOUT, allow_redirects=True)
         r.raise_for_status()
         return parse_quadrangle_catalog(r.text, r.url)
 

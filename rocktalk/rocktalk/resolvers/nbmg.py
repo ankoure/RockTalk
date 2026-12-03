@@ -38,19 +38,16 @@ import threading
 import time
 from urllib.parse import parse_qs, urljoin, urlparse
 
-import requests
 from bs4 import BeautifulSoup
 
 from rocktalk.resolvers.base import FileCandidate, Resolver, Unobtainable
-from rocktalk.settings import USER_AGENT
+from rocktalk.resolvers.http import TIMEOUT, session
 
 
 log = logging.getLogger(__name__)
 
 _STORE_HOST = "pubs.nbmg.unr.edu"
 _FREE_BASE = "https://data.nbmg.unr.edu/public/freedownloads/"
-_TIMEOUT = (10, 60)
-_HEADERS = {"User-Agent": USER_AGENT}
 _CRAWL_DELAY = 2.0
 
 # series letters, number (with optional -NN part), optional variant letter
@@ -144,9 +141,7 @@ def _get_store_page(url):
         if wait > 0:
             time.sleep(wait)
         try:
-            r = requests.get(
-                url, headers=_HEADERS, timeout=_TIMEOUT, allow_redirects=True
-            )
+            r = session().get(url, timeout=TIMEOUT, allow_redirects=True)
         finally:
             _last_store_fetch = time.monotonic()
     r.raise_for_status()
@@ -154,7 +149,7 @@ def _get_store_page(url):
 
 
 def _free_file_exists(url) -> bool:
-    r = requests.head(url, headers=_HEADERS, timeout=_TIMEOUT, allow_redirects=True)
+    r = session().head(url, timeout=TIMEOUT, allow_redirects=True)
     if r.status_code in (403, 404):
         return False
     r.raise_for_status()

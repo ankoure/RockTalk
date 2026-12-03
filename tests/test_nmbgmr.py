@@ -5,10 +5,11 @@ Fixtures in tests/fixtures/nmbgmr are saved geoinfo.nmt.edu landing pages
 """
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from rocktalk.resolvers import nmbgmr
+from rocktalk.resolvers import http
 from rocktalk.resolvers.nmbgmr import (
     NmbgmrNoDownloads,
     NmbgmrResolver,
@@ -133,10 +134,12 @@ class FakeResponse:
 def test_resolve_yields_candidates(monkeypatch):
     url = PUB + "maps/geologic/ofgm/details.cfml?volume=268"
     monkeypatch.setattr(
-        nmbgmr.requests,
-        "get",
-        lambda u, timeout=None, allow_redirects=True: FakeResponse(
-            u, page("ofgm_268.html")
+        http,
+        "_session",
+        SimpleNamespace(
+            get=lambda u, timeout=None, allow_redirects=True: FakeResponse(
+                u, page("ofgm_268.html")
+            )
         ),
     )
     got = list(NmbgmrResolver().resolve(url))
@@ -147,10 +150,12 @@ def test_resolve_yields_candidates(monkeypatch):
 def test_resolve_raises_when_no_downloads(monkeypatch):
     url = PUB + "openfile/details.cfml?volume=480"
     monkeypatch.setattr(
-        nmbgmr.requests,
-        "get",
-        lambda u, timeout=None, allow_redirects=True: FakeResponse(
-            u, page("ofr_480_missing.html")
+        http,
+        "_session",
+        SimpleNamespace(
+            get=lambda u, timeout=None, allow_redirects=True: FakeResponse(
+                u, page("ofr_480_missing.html")
+            )
         ),
     )
     with pytest.raises(NmbgmrNoDownloads, match="no downloads listed"):

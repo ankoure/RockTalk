@@ -34,8 +34,6 @@ the OFR/GQM publications NGMDB lists.
 import re
 from urllib.parse import urlparse
 
-import requests
-
 from rocktalk.parsers.scgs import parse_publications_catalog, series_key
 from rocktalk.resolvers.catalog import (
     CatalogMatch,
@@ -43,9 +41,9 @@ from rocktalk.resolvers.catalog import (
     CatalogResult,
     candidates_for,
 )
+from rocktalk.resolvers.http import TIMEOUT, session
 
 
-_TIMEOUT = (10, 60)
 _CATALOG_PATH = "/geology/publications.html"
 
 # NGMDB series name -> catalog Product prefix.
@@ -203,7 +201,7 @@ class SCGSPublicationsCatalogResolver(CatalogResolver):
         )
 
     def fetch_entries(self, url):
-        r = requests.get(url, timeout=_TIMEOUT, allow_redirects=True)
+        r = session().get(url, timeout=TIMEOUT, allow_redirects=True)
         r.raise_for_status()
         return parse_publications_catalog(r.text, r.url)
 

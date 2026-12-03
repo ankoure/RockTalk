@@ -8,11 +8,12 @@ Fixtures in tests/fixtures/vermont are pages saved on 2026-11-17:
 """
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from links import resolve_links
-from rocktalk.resolvers import vermont
+from rocktalk.resolvers import http
 from rocktalk.resolvers import vermont as cat
 from rocktalk.resolvers.catalog import SeedRecord
 from rocktalk.resolvers.vermont import VermontCatalogResolver, VermontResolver
@@ -466,7 +467,9 @@ class FakeResponse:
 def test_town_page_harvests_body_files_only(monkeypatch):
     url = "https://dec.vermont.gov/geological-survey/groundwater/town-gw/brandon"
     html = (FIXTURES / "town_gw_brandon.html").read_text()
-    monkeypatch.setattr(vermont.requests, "get", lambda u, **kw: FakeResponse(u, html))
+    monkeypatch.setattr(
+        http, "_session", SimpleNamespace(get=lambda u, **kw: FakeResponse(u, html))
+    )
 
     got = list(VermontResolver().resolve(url))
     urls = [c.url for c in got]
