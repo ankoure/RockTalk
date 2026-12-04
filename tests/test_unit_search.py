@@ -32,6 +32,7 @@ from api.search import (
     group_code_units,
     units_of_code,
     group_feature_codes,
+    is_valid_bbox,
     json_path,
     locate_unit_features,
     match_feature_codes,
@@ -70,6 +71,31 @@ def test_parse_bbox_absent():
 def test_parse_bbox_rejects(args):
     with pytest.raises(ValueError):
         parse_bbox(*args)
+
+
+@pytest.mark.parametrize(
+    "box, ok",
+    [
+        ((-180, -90, 180, 90), True),  # the whole globe
+        ((-104, 40, -98, 44), True),
+        ((170, 0, -170, 10), False),  # across the antimeridian
+        ((0, 0, 0, 1), False),  # no width
+        ((-181, 0, 0, 1), False),
+        ((0, 0, 1, 91), False),
+    ],
+)
+def test_units_and_report_accept_the_same_boxes(box, ok):
+    from api.bbox_report import ReportError, validate_bbox
+
+    assert is_valid_bbox(*box) is ok
+    if ok:
+        assert parse_bbox(None, *box) == box
+        validate_bbox(*box)
+    else:
+        with pytest.raises(ValueError, match="^invalid bbox$"):
+            parse_bbox(None, *box)
+        with pytest.raises(ReportError, match="^invalid bbox$"):
+            validate_bbox(*box)
 
 
 # ------------------------------------------------------------ bbox_area_km2

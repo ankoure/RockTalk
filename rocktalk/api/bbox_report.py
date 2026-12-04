@@ -49,7 +49,7 @@ from .features import (
     build_report_features_sql,
 )
 from .models import Classification
-from .search import bbox_area_km2, units_of_code
+from .search import bbox_area_km2, is_valid_bbox, units_of_code
 from .unit_groups import Key, UnitGroups, lookup_groups
 
 
@@ -127,7 +127,7 @@ class ReportParams:
 
 
 def validate_bbox(minx: float, miny: float, maxx: float, maxy: float) -> None:
-    if not (-180 <= minx < maxx <= 180 and -90 <= miny < maxy <= 90):
+    if not is_valid_bbox(minx, miny, maxx, maxy):
         raise ReportError("invalid bbox")
 
 
