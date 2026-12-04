@@ -47,9 +47,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-import boto3
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 
 if __package__ in (
     None,
@@ -57,6 +56,7 @@ if __package__ in (
 ):  # run as rocktalk/ingest/download_worker.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect
 import remote_zip
 import s3_cache
 from rocktalk.arcgis_export import (
@@ -65,6 +65,7 @@ from rocktalk.arcgis_export import (
     is_layer_url,
     service_layer_urls,
 )
+from rocktalk.parsers.ngmdb import NGMDB_FACTPAGE_URL
 from rocktalk.resolvers import va_energy_store
 from rocktalk.resolvers.http import session
 from rocktalk.triage import EXPANDED_PREFIX, classify_exception
@@ -196,7 +197,7 @@ def _upload(s3, bucket, key, path):
 
 
 def seed_urls(ngmdb_ids) -> list[str]:
-    return [f"https://ngmdb.usgs.gov/Prodesc/proddesc_{i}.htm" for i in ngmdb_ids]
+    return [NGMDB_FACTPAGE_URL.format(ngmdb_id=i) for i in ngmdb_ids]
 
 
 # Files linked from the given NGMDB records (seed page -> link -> destination
@@ -542,15 +543,7 @@ def main():
     )
     args = ap.parse_args()
 
-    connection = os.getenv("CONNECTION_STRING")
-    bucket = os.getenv("BUCKET_NAME")
-    profile = os.getenv("AWS_PROFILE")
-    if not (connection and bucket):
-        raise SystemExit("CONNECTION_STRING and BUCKET_NAME env vars are required")
-
-    session = boto3.Session(profile_name=profile) if profile else boto3.Session()
-    s3 = session.client("s3")
-    engine = create_engine(connection)
+    engine, s3, bucket = connect.engine_s3_bucket()
 
     processed = 0
     while process_one(

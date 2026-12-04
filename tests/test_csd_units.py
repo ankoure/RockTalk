@@ -7,6 +7,7 @@ has the code in a box left of each head. The .docx is built here; the
 .doc is CSD's own Spoon Butte units file (Word 97, 23 KB).
 """
 
+import csv
 import json
 import zipfile
 from pathlib import Path
@@ -544,6 +545,38 @@ def test_write_units_replaces_this_extractors_rows():
     }
     assert json.loads(conn.calls[2][1]["loc"])["paragraphs"] == [3, 5]
     assert conn.calls[1][1]["src"] == "pdf_text" and conn.calls[1][1]["fold"] == "qa"
+
+
+def test_write_units_drops_nul_bytes():
+    # Binary Word .doc text can carry NUL, which PostgreSQL text rejects.
+    conn = _Conn()
+    unit = C.Unit("Qa", "Qa", "Allu\x00vium", None, "Silt\x00.", "exact", True, 0.9)
+    C.write_units(conn, "ds-1", "fr-1", [unit], source="doc_text", file_format="doc")
+    ins = conn.calls[1][1]
+    assert (ins["name"], ins["descr"], ins["src"]) == ("Alluvium", "Silt.", "doc_text")
+
+
+def test_review_queue_writes_bbox_and_paragraphs_as_json(tmp_path):
+    units = [
+        C.Unit("Qa", "Qa", "Alluvium", None, "Silt.", "exact", True, 0.9),
+        C.Unit(
+            "Qt", "Qt", "Terrace", None, "Sand.", "exact", True, 0.6, 2, [1, 2, 3, 4]
+        ),
+        C.Unit("Qs", "Qs", "Sand", None, "Sand.", "child", True, 0.65, paragraphs=[3]),
+    ]
+    queue = tmp_path / "review" / "q.csv"
+    context = {"ngmdb_id": 7, "dataset_id": "ds-1", "filereference_id": "fr-1"}
+    n = C.write_review_queue(
+        units, queue, context=context, json_fields=("bbox", "paragraphs")
+    )
+    assert n == 2
+    with queue.open() as fh:
+        recs = list(csv.DictReader(fh))
+    assert [(r["unit_code_norm"], r["bbox"], r["paragraphs"]) for r in recs] == [
+        ("Qt", "[1, 2, 3, 4]", "null"),
+        ("Qs", "null", "[3]"),
+    ]
+    assert list(recs[0])[:3] == ["ngmdb_id", "dataset_id", "filereference_id"]
 
 
 def test_repair_ocr_codes():

@@ -18,12 +18,21 @@ Run:
 """
 
 import logging
-import os
+import sys
 import time
+from pathlib import Path
 
 import requests
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
+
+if __package__ in (
+    None,
+    "",
+):  # run as rocktalk/links/seed_ngmdb_items.py: put rocktalk/ on the path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import connect
 
 load_dotenv()
 
@@ -83,11 +92,7 @@ def to_row(result):
 
 
 def main():
-    connection = os.getenv("CONNECTION_STRING")
-    if not connection:
-        raise SystemExit("CONNECTION_STRING env var is required")
-
-    engine = create_engine(connection)
+    engine = connect.engine()
     session = requests.Session()
 
     start, total, fetched = 1, None, 0

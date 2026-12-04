@@ -31,12 +31,10 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 from pathlib import Path
 
-from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 
 if __package__ in (
     None,
@@ -44,6 +42,7 @@ if __package__ in (
 ):  # run as rocktalk/ops/bench_unit_search.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect
 from api.search import UnitSearch, build_tsquery_sql, build_units_sql
 from api.unit_groups import group_tables
 
@@ -95,8 +94,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = ap.parse_args(argv)
 
-    load_dotenv()
-    engine = create_engine(os.environ["CONNECTION_STRING"])
+    engine = connect.engine()
     times: list[float] = []
     with engine.connect() as conn:
         conn.execute(text("SET TRANSACTION READ ONLY"))

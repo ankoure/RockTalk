@@ -9,18 +9,47 @@ import pytest
 import requests
 
 from links import resolve_links
+from rocktalk import arcgis_export
 from rocktalk.resolvers import (
+    arcgis_item,
+    azlibrary,
+    beg_store,
     cgs,
     colorado_gs,
     dggs,
+    dogami,
     doi,
+    dspace7,
+    esploro,
     fgs,
+    gsa_alabama,
     handle,
     http,
     igs,
+    indiana_dnr,
+    isgs,
+    kgs,
+    mbmg,
+    mdeq,
     mgs,
+    mn_dnr_cga,
+    nbmg,
+    nebraska_csd,
+    nmbgmr,
+    nps_datastore,
+    ogs,
+    ojs,
+    pa_dcnr,
+    scgs,
+    sciencebase,
+    sdgs,
     sniff,
     ugs,
+    usgs_pubs,
+    va_energy_store,
+    vermont,
+    wgnhs,
+    wsgs,
 )
 from rocktalk.resolvers.base import FileCandidate, Resolver
 from rocktalk.resolvers.direct_file import DirectFileResolver, file_type_for
@@ -509,6 +538,19 @@ class RecordingAdapter(requests.adapters.BaseAdapter):
 # One HTTP call per resolver that used to call requests.get/head directly
 # and so sent python-requests' User-Agent (#113).
 SESSION_CALLS = {
+    "arcgis_export": lambda: arcgis_export._get_json(
+        "https://services.arcgis.com/x/arcgis/rest/services/Geology/FeatureServer",
+        {"f": "json"},
+    ),
+    "arcgis_item": lambda: arcgis_item.fetch_item("36f69dfe9e364c8b99b025cbfbef9a3d"),
+    "azlibrary": lambda: list(
+        azlibrary.AZLibraryResolver().resolve(
+            "https://library.azgs.arizona.edu/item/ofr-21-01"
+        )
+    ),
+    "beg_store": lambda: beg_store.fetch_product(
+        "https://store.beg.utexas.edu/geologic-atlas-of-texas/123-ga0001.html"
+    ),
     "cgs_get": lambda: cgs._get("https://www.conservation.ca.gov/cgs/rgm/preliminary"),
     "cgs_head": lambda: cgs.CGSDocumentResolver()._status(
         "https://www.conservation.ca.gov/cgs/Documents/Publications/PGM/PGM-08-01.zip"
@@ -519,14 +561,80 @@ SESSION_CALLS = {
     "dggs": lambda: list(
         dggs.DggsResolver().resolve("https://dggs.alaska.gov/pubs/id/22081")
     ),
+    "dogami": lambda: list(
+        dogami.DogamiResolver().resolve(
+            "https://pubs.oregon.gov/dogami/gms/GMS-120.zip"
+        )
+    ),
+    "dspace7": lambda: dspace7.DSpace7Resolver()._get_json(
+        "https://repository.arizona.edu/server/api/core/items/x", "item lookup"
+    ),
+    "esploro": lambda: list(
+        esploro.EsploroResolver().resolve(
+            "https://iro.uiowa.edu/esploro/outputs/report/9983557488102771"
+        )
+    ),
     "fgs": lambda: fgs.FgsCatalog().listing("MS/"),
+    "gsa_alabama": lambda: gsa_alabama.fetch_catalog(),
     "igs": lambda: list(
         igs.IdahoResolver().resolve("https://www.idahogeology.org/product/DWM-200")
     ),
+    "indiana_dnr": lambda: indiana_dnr.fetch_catalog(),
+    "isgs": lambda: isgs._exists("https://chf.isgs.illinois.edu/maps/quad/foo-sg.zip"),
+    "kgs": lambda: kgs._get("https://www.kgs.ku.edu/General/Geology/County/abc/"),
     "mgs": lambda: mgs.MGSQuadrangleCatalogResolver().fetch_entries(
         "http://www.mgs.md.gov/publications/data_pages/quadrangle_geo.html"
     ),
+    "mn_dnr_cga": lambda: mn_dnr_cga._get(
+        "https://files.dnr.state.mn.us/lands_minerals/cga/metadata.html"
+    ),
+    "nbmg": lambda: nbmg._free_file_exists(
+        "https://data.nbmg.unr.edu/public/freedownloads/m/m077.zip"
+    ),
+    "nebraska_csd_get": lambda: nebraska_csd.fetch_catalog(),
+    "nebraska_csd_head": lambda: nebraska_csd._is_live(
+        nebraska_csd.CLEANED_TREE + "Mead/Mead_Quad.pdf"
+    ),
+    "nmbgmr": lambda: list(
+        nmbgmr.NmbgmrResolver().resolve(
+            "https://geoinfo.nmt.edu/publications/maps/geologic/ofgm/details.cfml?volume=268"
+        )
+    ),
+    "nps_datastore": lambda: nps_datastore.NpsDataStoreResolver()._get_json(
+        "Reference/2170563"
+    ),
+    "ogs": lambda: ogs._fetch_entries(),
+    "ojs": lambda: list(
+        ojs.OjsResolver().resolve(
+            "https://scholarworks.iu.edu/journals/index.php/ifs/article/view/12345"
+        )
+    ),
+    "pa_dcnr": lambda: list(
+        pa_dcnr.PaDcnrResolver().resolve(
+            "https://elibrary.dcnr.pa.gov/GetDocument?docId=1752503"
+        )
+    ),
+    "scgs": lambda: scgs.SCGSPublicationsCatalogResolver().fetch_entries(
+        "https://www.dnr.sc.gov/geology/publications.html"
+    ),
+    "sciencebase": lambda: list(
+        sciencebase.ScienceBaseResolver().resolve(
+            "https://www.sciencebase.gov/catalog/item/5a1b2c3d4e5f6a7b8c9d0e1f"
+        )
+    ),
+    "sdgs": lambda: sdgs.SdgsResolver()._listing("pdf"),
     "ugs": lambda: ugs.UgsPubsResolver().fetch("OFR-586dm"),
+    "usgs_pubs_get": lambda: usgs_pubs.UsgsPubsResolver().fetch_record("sim3500"),
+    "usgs_pubs_head": lambda: usgs_pubs.UsgsPubsResolver().exists(
+        "https://pubs.usgs.gov/sim/3500/sim3500.pdf"
+    ),
+    "vermont": lambda: list(
+        vermont.VermontResolver().resolve(
+            "https://dec.vermont.gov/geological-survey/publication-gis/vgs"
+        )
+    ),
+    "wgnhs": lambda: wgnhs.WgnhsResolver()._package("m001"),
+    "wsgs": lambda: wsgs.fetch_sheet(),
 }
 
 
@@ -540,8 +648,31 @@ def test_resolver_requests_carry_crawler_user_agent(monkeypatch, call):
 
     try:
         call()
-    except requests.HTTPError:
-        pass  # the adapter answers 404; only the request matters here
+    except Exception:
+        pass  # the adapter answers an empty 404; only the request matters here
 
     assert adapter.sent
     assert {r.headers["User-Agent"] for r in adapter.sent} == {USER_AGENT}
+
+
+# Resolvers that can't share http.session(): per-product ASP.NET cookies
+# (va_energy_store), a retrying adapter (mbmg), an injectable session (mdeq).
+@pytest.mark.parametrize(
+    "make",
+    [
+        mbmg.make_session,
+        lambda: mdeq.MDEQResolver().session,
+        va_energy_store._new_session,
+    ],
+    ids=["mbmg", "mdeq", "va_energy_store"],
+)
+def test_own_sessions_carry_crawler_user_agent(make):
+    s = make()
+    assert s is not http.session()
+    assert s.headers["User-Agent"] == USER_AGENT
+
+
+def test_mbmg_session_keeps_its_retries():
+    retries = mbmg.make_session().get_adapter("https://mbmg.mtech.edu/").max_retries
+    assert (retries.total, retries.connect, retries.status) == (4, 4, 2)
+    assert 503 in retries.status_forcelist

@@ -7,6 +7,7 @@ from scrapy.crawler import CrawlerProcess
 from scrapy.utils.project import get_project_settings
 from sqlalchemy import create_engine, text
 
+import connect
 from rocktalk.spiders.usgs_spider import UsgsSpider
 
 load_dotenv()
@@ -17,12 +18,10 @@ logging.basicConfig(
 )
 log = logging.getLogger("run_spiders")
 
-connection = os.getenv("CONNECTION_STRING")
+(connection,) = connect.require_env("CONNECTION_STRING")
 aws_profile = os.getenv("AWS_PROFILE")
 bucket_name = os.getenv("BUCKET_NAME")
 
-if not connection:
-    raise SystemExit("CONNECTION_STRING env var is required")
 if not os.getenv("CRAWLER_CONTACT_EMAIL", "").strip():
     log.warning(
         "CRAWLER_CONTACT_EMAIL is not set; User-Agent will carry no contact address"

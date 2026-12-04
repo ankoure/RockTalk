@@ -50,10 +50,9 @@ from bs4 import BeautifulSoup
 
 from rocktalk.resolvers.base import FileCandidate, Resolver, Unobtainable
 from rocktalk.resolvers.direct_file import _extension_for
-from rocktalk.resolvers.http import session
+from rocktalk.resolvers.http import TIMEOUT, session
 
 
-_TIMEOUT = (10, 60)
 _DGGS_HOSTS = {"dggs.alaska.gov", "www.dggs.alaska.gov"}
 _DOI_HOSTS = {"doi.org", "dx.doi.org"}
 _DOI_PREFIX = "/10.14509/"
@@ -233,7 +232,7 @@ class DggsResolver(Resolver):
         return False
 
     def _fetch(self, url):
-        r = session().get(url, timeout=_TIMEOUT, allow_redirects=True)
+        r = session().get(url, timeout=TIMEOUT, allow_redirects=True)
         r.raise_for_status()
         return parse_publication(r.text, r.url)
 

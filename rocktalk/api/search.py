@@ -138,6 +138,12 @@ def bbox_area_km2(minx: float, miny: float, maxx: float, maxy: float) -> float:
     )
 
 
+def is_valid_bbox(minx: float, miny: float, maxx: float, maxy: float) -> bool:
+    """A box the API accepts, at /units and /report alike: in lon/lat range,
+    min below max, so none crosses the antimeridian."""
+    return -180 <= minx < maxx <= 180 and -90 <= miny < maxy <= 90
+
+
 def parse_bbox(
     bbox: str | None,
     minx: float | None,
@@ -163,7 +169,7 @@ def parse_bbox(
     elif any(p is None for p in parts):
         raise ValueError("minx, miny, maxx and maxy must be given together")
     x0, y0, x1, y1 = parts
-    if not (-180 <= x0 < x1 <= 180 and -90 <= y0 < y1 <= 90):
+    if not is_valid_bbox(x0, y0, x1, y1):
         raise ValueError("invalid bbox")
     return (x0, y0, x1, y1)
 

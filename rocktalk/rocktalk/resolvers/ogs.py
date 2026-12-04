@@ -33,8 +33,6 @@ import logging
 import re
 from urllib.parse import urlparse
 
-import requests
-
 from rocktalk.parsers.ogs import normalize_number, parse_ogq_catalog, quad_name
 from rocktalk.resolvers.base import FileCandidate, Resolver
 from rocktalk.resolvers.catalog import (
@@ -44,12 +42,12 @@ from rocktalk.resolvers.catalog import (
     candidates_for,
 )
 from rocktalk.resolvers.direct_file import _extension_for
+from rocktalk.resolvers.http import TIMEOUT, session
 
 
 log = logging.getLogger(__name__)
 
 CATALOG_URL = "https://www.ou.edu/ogs/maps/ogq"
-_TIMEOUT = (10, 60)
 _HOSTS = ("ou.edu", "www.ou.edu")
 _HOME_PATH = "/ogs"
 _CATALOG_PATHS = ("/ogs/maps/ogq", "/ogs/maps/ogq.html")
@@ -151,7 +149,7 @@ def match_seed(seed, entries):
 
 
 def _fetch_entries(url=CATALOG_URL):
-    r = requests.get(url, timeout=_TIMEOUT, allow_redirects=True)
+    r = session().get(url, timeout=TIMEOUT, allow_redirects=True)
     r.raise_for_status()
     return parse_ogq_catalog(r.text, r.url)
 

@@ -70,8 +70,6 @@ import argparse
 import csv
 import logging
 import math
-import os
-import random
 import sys
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
@@ -84,7 +82,9 @@ if __package__ in (
 ):  # run as rocktalk/units/borrow_descriptions.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect
 from api.catalog import scale_denominator, sheet_label
+from sampling import allocate, draw
 from units.unit_coverage import match_code
 from units.unit_codes import fold_unit_code
 
@@ -544,27 +544,16 @@ def stratified_sample(
     """``n`` rows, spread over (evidence, publisher) strata: one from each
     stratum first, so small publishers are seen, then the rest in
     proportion to stratum size. Deterministic for a seed."""
-    rng = random.Random(seed)
     strata: dict[tuple, list[Mapping]] = defaultdict(list)
     for r in rows:
         strata[(r["evidence"], r["publisher"])].append(r)
-    for rs in strata.values():
-        rng.shuffle(rs)
-    keys = sorted(strata)
-    take = {k: 0 for k in keys}
-    left = min(n, len(rows))
-    for k in sorted(keys, key=lambda k: -len(strata[k])):
-        if left == 0:
-            break
-        take[k] += 1
-        left -= 1
-    while left > 0:
-        k = max(keys, key=lambda k: (len(strata[k]) - take[k]) / len(strata[k]))
-        if take[k] >= len(strata[k]):
-            break
-        take[k] += 1
-        left -= 1
-    return [r for k in keys for r in strata[k][: take[k]]]
+    quota = allocate({k: len(v) for k, v in strata.items()}, n)
+    # One row per gap: sorted by it, a seed draws the same rows from the
+    # database as from a `run --csv` file (--from).
+    picked = draw(
+        strata, quota, seed, key=lambda r: (r["dataset_id"], r["unit_code_norm"])
+    )
+    return [r for rs in picked.values() for r in rs]
 
 
 def evaluate(rows: Iterable[Mapping]) -> list[dict]:
@@ -658,17 +647,6 @@ SELECT id::text AS id, dataset_id::text AS dataset_id, unit_code_norm, name, ful
 OWN_SQL = """
 SELECT id::text AS id, age_text FROM map_unit WHERE id = ANY(CAST(:ids AS uuid[]))
 """
-
-
-def _engine():
-    from dotenv import load_dotenv
-    from sqlalchemy import create_engine
-
-    load_dotenv()
-    conn = os.getenv("CONNECTION_STRING")
-    if not conn:
-        raise SystemExit("CONNECTION_STRING env var is required")
-    return create_engine(conn)
 
 
 def _exists(conn, name: str) -> bool:
@@ -897,7 +875,7 @@ def _read_csv(path: Path) -> list[dict]:
 
 
 def cmd_run(args) -> int:
-    engine = _engine()
+    engine = connect.engine()
     lines, review = [], []
     with engine.connect() as conn:
         pubs = publishers_for(conn, args)
@@ -938,7 +916,7 @@ def cmd_run(args) -> int:
 
 
 def cmd_report(args) -> int:
-    engine = _engine()
+    engine = connect.engine()
     lines = []
     with engine.connect() as conn:
         for pub in publishers_for(conn, args):
@@ -953,7 +931,7 @@ def cmd_sample(args) -> int:
     if getattr(args, "from_csv", None):
         rows = _read_csv(Path(args.from_csv))
     else:
-        engine = _engine()
+        engine = connect.engine()
         rows = []
         with engine.connect() as conn:
             for pub in publishers_for(conn, args):
@@ -986,7 +964,7 @@ def cmd_apply_review(args) -> int:
         for r in _read_csv(Path(args.csv))
         if (r.get("verdict") or "").strip().lower() in ("right", "wrong")
     ]
-    engine = _engine()
+    engine = connect.engine()
     with engine.begin() as conn:
         for r in rows:
             conn.execute(
