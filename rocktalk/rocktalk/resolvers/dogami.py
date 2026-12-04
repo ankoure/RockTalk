@@ -33,14 +33,13 @@ reason for the resolver worker to log (#9).
 import re
 from urllib.parse import unquote, urljoin, urlparse, urlunparse
 
-import requests
 from bs4 import BeautifulSoup
 
 from rocktalk.resolvers.base import FileCandidate, Resolver
 from rocktalk.resolvers.direct_file import _extension_for
+from rocktalk.resolvers.http import TIMEOUT, session
 
 
-_TIMEOUT = (10, 60)
 _MAX_BYTES = 5 * 1024 * 1024
 
 _PUBS_HOST = "pubs.oregon.gov"
@@ -168,10 +167,10 @@ class DogamiResolver(Resolver):
         statuses = []
         for candidate in case_variants(url):
             if method == "head":
-                r = requests.head(candidate, timeout=_TIMEOUT, allow_redirects=True)
+                r = session().head(candidate, timeout=TIMEOUT, allow_redirects=True)
             else:
-                r = requests.get(
-                    candidate, timeout=_TIMEOUT, allow_redirects=True, stream=True
+                r = session().get(
+                    candidate, timeout=TIMEOUT, allow_redirects=True, stream=True
                 )
             if r.status_code in _DEAD_STATUSES:
                 statuses.append(f"{candidate} -> HTTP {r.status_code}")

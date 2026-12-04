@@ -9,10 +9,11 @@ HEAD responses are faked from file lists probed on the same day.
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from rocktalk.resolvers import doi, nebraska_csd
+from rocktalk.resolvers import doi, http, nebraska_csd
 from rocktalk.resolvers.nebraska_csd import (
     CLEANED_TREE,
     NebraskaCsdNotFound,
@@ -56,7 +57,7 @@ def fake_site(monkeypatch, live, html_200=()):
             return FakeHead(200, "text/html")
         return FakeHead(404, "text/html")
 
-    monkeypatch.setattr(nebraska_csd.requests, "head", head)
+    monkeypatch.setattr(http, "_session", SimpleNamespace(head=head))
     return calls
 
 

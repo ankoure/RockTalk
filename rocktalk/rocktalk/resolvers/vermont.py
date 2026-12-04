@@ -42,14 +42,12 @@ import unicodedata
 from dataclasses import dataclass, field
 from urllib.parse import urljoin, urlparse
 
-import requests
 from bs4 import BeautifulSoup, NavigableString, Tag
 
 from rocktalk.resolvers.base import FileCandidate, Resolver
 from rocktalk.resolvers.catalog import CatalogMatch, CatalogResolver, CatalogResult
 from rocktalk.resolvers.direct_file import _extension_for, file_type_for
 from rocktalk.resolvers.http import TIMEOUT, session
-from rocktalk.settings import USER_AGENT
 
 
 CATALOG = "vermont_vgs"
@@ -60,7 +58,6 @@ OFR_URLS = (
 INDEX_URL = "https://anrmaps.vermont.gov/websites/geology/"
 
 _HOSTS = ("dec.vermont.gov", "anrmaps.vermont.gov", "anrweb.vt.gov")
-_TIMEOUT = (10, 60)
 _OFR_PATHS = (
     "/geological-survey/publications-gis/open-file-reports",
     "/geological-survey/publication-gis/ofr",
@@ -386,7 +383,7 @@ class VermontResolver(Resolver):
         )
 
     def resolve(self, url):
-        r = requests.get(url, timeout=_TIMEOUT, headers={"User-Agent": USER_AGENT})
+        r = session().get(url, timeout=TIMEOUT)
         r.raise_for_status()
         for file_url, ext in harvest_body_files(r.text, r.url):
             yield FileCandidate(url=file_url, file_type=ext, resolver=self.name)

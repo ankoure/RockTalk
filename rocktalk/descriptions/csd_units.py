@@ -65,7 +65,6 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import os
 import re
 import struct
 import sys
@@ -82,8 +81,15 @@ if __package__ in (
 ):  # run as rocktalk/descriptions/csd_units.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect  # noqa: E402
 import s3_cache  # noqa: E402
-from units.unit_codes import fold_unit_code, normalize_unit_code, parse_unit_code  # noqa: E402
+from descriptions.extract_pdf_dmu import (  # noqa: E402
+    ocr_to_pdf,
+    upsert_map_unit,
+    write_review_queue,
+)
+from descriptions.ocr import tesseract  # noqa: E402
+from units.unit_codes import normalize_unit_code, parse_unit_code  # noqa: E402
 
 log = logging.getLogger("csd_units")
 
@@ -93,7 +99,6 @@ PUBLISHERS = (
     "Nebraska Geological Survey",
 )
 MIN_TEXT_WORDS = 50  # fewer words in a PDF's text layer -> needs OCR
-REVIEW_THRESHOLD = 0.7  # rows below it go to the review queue (#6), e.g. all OCR rows
 DEFAULT_REVIEW_CSV = (
     Path(__file__).resolve().parents[2] / "review" / "csd_units_queue.csv"
 )
@@ -425,8 +430,6 @@ def _ocr_label(page, rect) -> str | None:
     blanked, and Tesseract reads the crop as a single line; a few filter
     sizes and thresholds are tried until one reads as a code.
     """
-    import subprocess
-
     import numpy as np
     import pymupdf
     from numpy.lib.stride_tricks import sliding_window_view
@@ -437,32 +440,21 @@ def _ocr_label(page, rect) -> str | None:
     a = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.stride)[
         :, : pix.width
     ]
-    with tempfile.TemporaryDirectory(prefix="csd_label_") as tmp:
-        png = Path(tmp) / "label.png"
-        for k, threshold in ((3, 110), (3, 90), (5, 110), (7, 110)):
-            m = np.median(
-                sliding_window_view(np.pad(a, k // 2, mode="edge"), (k, k)), axis=(2, 3)
-            )
-            b = np.where(m < threshold, 0, 255).astype(np.uint8)
-            b[:, (b == 0).mean(axis=0) > 0.6] = 255
-            b[(b == 0).mean(axis=1) > 0.6, :] = 255
-            if not (b == 0).any():
-                continue
-            pymupdf.Pixmap(
-                pymupdf.csGRAY, b.shape[1], b.shape[0], b.tobytes(), False
-            ).save(png)
-            try:
-                out = subprocess.run(
-                    ["tesseract", str(png), "stdout", "--psm", "7"],
-                    capture_output=True,
-                    text=True,
-                    timeout=60,
-                ).stdout
-            except (OSError, subprocess.SubprocessError):
-                return None
-            code = _label_text(out)
-            if code:
-                return code
+    for k, threshold in ((3, 110), (3, 90), (5, 110), (7, 110)):
+        m = np.median(
+            sliding_window_view(np.pad(a, k // 2, mode="edge"), (k, k)), axis=(2, 3)
+        )
+        b = np.where(m < threshold, 0, 255).astype(np.uint8)
+        b[:, (b == 0).mean(axis=0) > 0.6] = 255
+        b[(b == 0).mean(axis=1) > 0.6, :] = 255
+        if not (b == 0).any():
+            continue
+        png = pymupdf.Pixmap(
+            pymupdf.csGRAY, b.shape[1], b.shape[0], b.tobytes(), False
+        ).tobytes("png")
+        code = _label_text(tesseract(png, psm=7))
+        if code:
+            return code
     return None
 
 
@@ -1299,8 +1291,6 @@ def needs_ocr(path: Path) -> bool:
 def ocr_pdf(path: Path, workdir: Path, cache: Path | None = None) -> Path:
     """Searchable PDF via ocrmypdf (extract_pdf_dmu's settings), kept in
     ``cache`` when given: a sheet takes 30-60 s to OCR."""
-    from descriptions.extract_pdf_dmu import ocr_to_pdf
-
     if cache is not None:
         hit = cache / (path.stem + ".ocr.pdf")
         if hit.exists():
@@ -1516,65 +1506,20 @@ def write_units(
             loc["paragraphs"] = u.paragraphs
         if u.parent:
             loc["parent"] = u.parent
-        conn.execute(
-            text("""
-            INSERT INTO map_unit (dataset_id, unit_code_raw, unit_code_norm, unit_code_fold,
-                                  name, age_text, description, description_source,
-                                  source_filereference_id, source_locator, extraction_confidence)
-            VALUES (:id, :raw, :norm, :fold, :name, :age, :descr, :src, :frid,
-                    CAST(:loc AS jsonb), :conf)
-            ON CONFLICT (dataset_id, unit_code_norm, description_source) DO UPDATE
-               SET unit_code_raw = EXCLUDED.unit_code_raw, unit_code_fold = EXCLUDED.unit_code_fold,
-                   name = EXCLUDED.name, age_text = EXCLUDED.age_text,
-                   description = EXCLUDED.description,
-                   source_filereference_id = EXCLUDED.source_filereference_id,
-                   source_locator = EXCLUDED.source_locator,
-                   extraction_confidence = EXCLUDED.extraction_confidence,
-                   updated_at = NOW()
-        """),
-            {
-                "id": dataset_id,
-                "raw": u.unit_code_raw,
-                "norm": u.unit_code_norm,
-                "fold": fold_unit_code(u.unit_code_norm),
-                "name": u.name,
-                "age": u.age_text,
-                "descr": u.description,
-                "src": source,
-                "frid": filereference_id,
-                "loc": json.dumps(loc),
-                "conf": u.extraction_confidence,
-            },
+        upsert_map_unit(
+            conn,
+            dataset_id,
+            raw=u.unit_code_raw,
+            norm=u.unit_code_norm,
+            name=u.name,
+            age=u.age_text,
+            description=u.description,
+            source=source,
+            filereference_id=filereference_id,
+            locator=loc,
+            confidence=u.extraction_confidence,
         )
     return len(units)
-
-
-def write_review_queue(
-    path: Path, d: dict, filereference_id: str, units: list[Unit]
-) -> int:
-    """Append the units under REVIEW_THRESHOLD to the review CSV."""
-    import csv
-
-    pending = [u for u in units if u.extraction_confidence < REVIEW_THRESHOLD]
-    if not pending:
-        return 0
-    path.parent.mkdir(parents=True, exist_ok=True)
-    new = not path.exists()
-    context = {
-        "ngmdb_id": d["ngmdb_id"],
-        "dataset_id": d["dataset_id"],
-        "filereference_id": filereference_id,
-    }
-    with path.open("a", newline="") as fh:
-        w = csv.DictWriter(fh, fieldnames=list(context) + list(asdict(pending[0])))
-        if new:
-            w.writeheader()
-        for u in pending:
-            row = asdict(u)
-            row["bbox"] = json.dumps(row["bbox"])
-            row["paragraphs"] = json.dumps(row["paragraphs"])
-            w.writerow({**context, **row})
-    return len(pending)
 
 
 def _score(units: list[Unit], report: dict) -> tuple:
@@ -1671,7 +1616,16 @@ def run_dataset(
                 file_format=fmt,
             )
         if review_csv is not None:
-            queued = write_review_queue(review_csv, d, f["id"], units)
+            queued = write_review_queue(
+                units,
+                review_csv,
+                context={
+                    "ngmdb_id": d["ngmdb_id"],
+                    "dataset_id": d["dataset_id"],
+                    "filereference_id": f["id"],
+                },
+                json_fields=("bbox", "paragraphs"),
+            )
     return {
         **out,
         "status": "ok",
@@ -1728,19 +1682,7 @@ def main(argv: list[str] | None = None) -> int:
     if not (args.all or args.dataset_id):
         ap.error("give a path, --all or --dataset-id")
 
-    import boto3
-    from dotenv import load_dotenv
-    from sqlalchemy import create_engine
-
-    load_dotenv()
-    connection, bucket = os.getenv("CONNECTION_STRING"), os.getenv("BUCKET_NAME")
-    if not (connection and bucket):
-        raise SystemExit("CONNECTION_STRING and BUCKET_NAME env vars are required")
-    profile = os.getenv("AWS_PROFILE")
-    s3 = (boto3.Session(profile_name=profile) if profile else boto3.Session()).client(
-        "s3"
-    )
-    engine = create_engine(connection)
+    engine, s3, bucket = connect.engine_s3_bucket()
     if args.cache:
         args.cache.mkdir(parents=True, exist_ok=True)
     with engine.connect() as conn:

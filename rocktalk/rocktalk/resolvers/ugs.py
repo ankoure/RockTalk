@@ -30,13 +30,12 @@ from urllib.parse import parse_qs, unquote, urlparse
 from requests.utils import requote_uri
 
 from rocktalk.resolvers.base import FileCandidate, Resolver
-from rocktalk.resolvers.http import session
+from rocktalk.resolvers.http import TIMEOUT, session
 
 
 DATA_URL = "https://geology.utah.gov/apps/pubs_landing/data.php"
 UGS_DOI_PREFIX = "10.34191/"
 _DOI_HOSTS = {"doi.org", "dx.doi.org", "www.doi.org"}
-_TIMEOUT = (10, 60)
 _IMAGE_EXTS = {"jpg", "jpeg", "png", "gif", "tif", "tiff"}
 _RASTER_LABEL_RE = re.compile(r"geo\s*tiff?", re.IGNORECASE)
 
@@ -110,7 +109,7 @@ class UgsPubsResolver(Resolver):
         return pub_id(url) is not None
 
     def fetch(self, pub):
-        r = session().get(DATA_URL, params={"pub": pub}, timeout=_TIMEOUT)
+        r = session().get(DATA_URL, params={"pub": pub}, timeout=TIMEOUT)
         r.raise_for_status()
         return r.json()
 

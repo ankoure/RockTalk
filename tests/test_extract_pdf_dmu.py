@@ -3725,7 +3725,7 @@ def test_needs_descriptions_takes_only_its_shard(monkeypatch, capsys):
         "datasets_needing_descriptions",
         lambda publisher, rate: [(i, n, 0.1) for n, i in enumerate(ids)],
     )
-    monkeypatch.setattr(X, "_connect", lambda: None)
+    monkeypatch.setattr(X.connect, "engine_s3_bucket", lambda: None)
     seen = []
     monkeypatch.setattr(
         X, "run_dataset", lambda did, **kw: seen.append(did) or {"status": "done"}

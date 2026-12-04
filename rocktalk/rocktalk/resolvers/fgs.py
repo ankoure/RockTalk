@@ -45,11 +45,10 @@ from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse
 
 from rocktalk.resolvers.base import Resolver
-from rocktalk.resolvers.http import session
+from rocktalk.resolvers.http import TIMEOUT, session
 
 
 PUBLICFILES = "https://publicfiles.dep.state.fl.us/FGS/FGS_Publications/"
-_TIMEOUT = (10, 60)
 
 # NGMDB series name -> FGS folder / file prefix.
 SERIES_CODES = {
@@ -194,7 +193,7 @@ class FgsCatalog:
     def _fetch(self, url):
         if self.fetch is not None:
             return self.fetch(url)
-        r = session().get(url, timeout=_TIMEOUT)
+        r = session().get(url, timeout=TIMEOUT)
         if r.status_code == 404:
             return None
         r.raise_for_status()

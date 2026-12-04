@@ -23,13 +23,11 @@ Run (before resolve_links.py; idempotent):
 
 import argparse
 import logging
-import os
 import sys
-import uuid
 from pathlib import Path
 
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 
 if __package__ in (
     None,
@@ -37,6 +35,8 @@ if __package__ in (
 ):  # run as rocktalk/links/match_mdeq_catalog.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect
+from rocktalk.pipelines import upsert_link, upsert_page
 from rocktalk.resolvers.mdeq import (
     find_catalog_entries,
     is_category_page,
@@ -61,21 +61,6 @@ RECORDS_SQL = text("""
      ORDER BY i.ngmdb_id
 """)
 
-UPSERT_PAGE_SQL = text("""
-    INSERT INTO page (id, url, title, is_seed)
-    VALUES (:id, :url, :title, FALSE)
-    ON CONFLICT (url) DO UPDATE
-        SET title = COALESCE(page.title, EXCLUDED.title),
-            updated_at = NOW()
-    RETURNING id
-""")
-
-INSERT_LINK_SQL = text("""
-    INSERT INTO link (id, source_page_id, destination_page_id, anchor_text)
-    VALUES (:id, :src, :dst, :anchor)
-    ON CONFLICT (source_page_id, destination_page_id) DO NOTHING
-""")
-
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
@@ -84,10 +69,7 @@ def main():
     )
     args = ap.parse_args()
 
-    connection = os.getenv("CONNECTION_STRING")
-    if not connection:
-        raise SystemExit("CONNECTION_STRING env var is required")
-    engine = create_engine(connection)
+    engine = connect.engine()
 
     with engine.connect() as conn:
         records = [
@@ -129,22 +111,14 @@ def main():
                 matched += 1
                 if args.dry_run:
                     continue
-                page_id = conn.execute(
-                    UPSERT_PAGE_SQL,
-                    {
-                        "id": str(uuid.uuid4()),
-                        "url": entry.url,
-                        "title": entry.title[:512],
-                    },
-                ).scalar_one()
-                conn.execute(
-                    INSERT_LINK_SQL,
-                    {
-                        "id": str(uuid.uuid4()),
-                        "src": r.seed_page_id,
-                        "dst": page_id,
-                        "anchor": f"{ANCHOR_PREFIX}{n}",
-                    },
+                page_id = upsert_page(
+                    conn, url=entry.url, title=entry.title[:512], keep_title=True
+                )
+                upsert_link(
+                    conn,
+                    source_page_id=r.seed_page_id,
+                    destination_page_id=page_id,
+                    anchor_text=f"{ANCHOR_PREFIX}{n}",
                 )
     log.info(
         "matched %d of %d records%s",

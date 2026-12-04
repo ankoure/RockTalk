@@ -36,7 +36,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import sys
 from dataclasses import asdict, dataclass, field, fields
@@ -275,14 +274,10 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"card": asdict(card), "problems": problems}, indent=2))
         return 1 if problems else 0
 
-    import boto3
-    from dotenv import load_dotenv
+    import connect
 
-    load_dotenv()
-    bucket = os.getenv("BUCKET_NAME")
-    if not bucket:
-        raise SystemExit("BUCKET_NAME is required")
-    s3 = boto3.client("s3")
+    bucket = connect.bucket()
+    s3 = connect.s3_client()
     if args.cmd == "publish":
         print(publish(s3, bucket, args.path))
     elif args.cmd == "list":

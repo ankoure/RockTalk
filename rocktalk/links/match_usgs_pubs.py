@@ -21,13 +21,11 @@ Run (before resolve_links.py; idempotent):
 
 import argparse
 import logging
-import os
 import sys
-import uuid
 from pathlib import Path
 
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 
 if __package__ in (
     None,
@@ -35,6 +33,8 @@ if __package__ in (
 ):  # run as rocktalk/links/match_usgs_pubs.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect
+from rocktalk.pipelines import upsert_link, upsert_page
 from rocktalk.resolvers.usgs_pubs import (
     UsgsPubsResolver,
     index_id_from_series,
@@ -62,21 +62,6 @@ RECORDS_SQL = text("""
      ORDER BY i.ngmdb_id
 """)
 
-UPSERT_PAGE_SQL = text("""
-    INSERT INTO page (id, url, title, is_seed)
-    VALUES (:id, :url, :title, FALSE)
-    ON CONFLICT (url) DO UPDATE
-        SET title = COALESCE(page.title, EXCLUDED.title),
-            updated_at = NOW()
-    RETURNING id
-""")
-
-INSERT_LINK_SQL = text("""
-    INSERT INTO link (id, source_page_id, destination_page_id, anchor_text)
-    VALUES (:id, :src, :dst, :anchor)
-    ON CONFLICT (source_page_id, destination_page_id) DO NOTHING
-""")
-
 
 def match_record(resolver, title, series):
     """(indexId, Pubs title) for a record, or (None, reason)."""
@@ -99,10 +84,7 @@ def main():
     )
     args = ap.parse_args()
 
-    connection = os.getenv("CONNECTION_STRING")
-    if not connection:
-        raise SystemExit("CONNECTION_STRING env var is required")
-    engine = create_engine(connection)
+    engine = connect.engine()
 
     with engine.connect() as conn:
         records = list(conn.execute(RECORDS_SQL, {"publisher": PUBLISHER}))
@@ -119,18 +101,12 @@ def main():
             matched += 1
             if args.dry_run:
                 continue
-            page_id = conn.execute(
-                UPSERT_PAGE_SQL,
-                {"id": str(uuid.uuid4()), "url": url, "title": detail[:512]},
-            ).scalar_one()
-            conn.execute(
-                INSERT_LINK_SQL,
-                {
-                    "id": str(uuid.uuid4()),
-                    "src": r.seed_page_id,
-                    "dst": page_id,
-                    "anchor": f"{ANCHOR_PREFIX}{index_id}",
-                },
+            page_id = upsert_page(conn, url=url, title=detail[:512], keep_title=True)
+            upsert_link(
+                conn,
+                source_page_id=r.seed_page_id,
+                destination_page_id=page_id,
+                anchor_text=f"{ANCHOR_PREFIX}{index_id}",
             )
     log.info(
         "matched %d of %d unlinked %s records%s",

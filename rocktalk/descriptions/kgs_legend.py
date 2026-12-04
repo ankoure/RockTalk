@@ -47,15 +47,11 @@ Usage::
 from __future__ import annotations
 
 import argparse
-import csv
 import difflib
 import json
 import logging
-import os
 import re
-import shutil
 import statistics
-import subprocess
 import sys
 import tempfile
 from dataclasses import asdict, dataclass, field
@@ -69,6 +65,7 @@ if __package__ in (
 ):  # run as rocktalk/descriptions/kgs_legend.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect
 import s3_cache
 from descriptions.extract_pdf_dmu import (
     AGE_RE as _DMU_AGE_RE,
@@ -76,9 +73,11 @@ from descriptions.extract_pdf_dmu import (
     CodeSet,
     UnitRow,
     _codes_from_dataset,
+    _is_bold,
     write_map_units,
     write_review_queue,
 )
+from descriptions.ocr import REGION_TIMEOUT, OcrWord, tesseract, tsv_words
 from units.unit_codes import normalize_unit_code
 
 log = logging.getLogger("kgs_legend")
@@ -267,10 +266,6 @@ def _clip_rect(page: pymupdf.Page, clip) -> pymupdf.Rect:
     )
 
 
-def _is_bold(span) -> bool:
-    return "Bold" in span["font"] or bool(span["flags"] & 16)
-
-
 # A paragraph head: a bold run ending in a dash ("Loess—Deposits of ...").
 _HEAD_DASH = ("—", "⎯", "―")
 
@@ -447,9 +442,6 @@ def ocr_lines(
 ) -> list[Line]:
     """Tesseract lines for ``rect``, rendered at the scan's resolution and
     binarised so codes printed on grey or patterned boxes are read."""
-    exe = shutil.which("tesseract")
-    if exe is None:
-        raise RuntimeError("tesseract is not installed (apt install tesseract-ocr)")
     if dpi is None:
         imgs = page.get_images(full=True)
         native = imgs[0][2] / page.rect.width * 72 if imgs else 300.0
@@ -462,42 +454,31 @@ def ocr_lines(
     )
     samples = bytes(0 if v < threshold else 255 for v in pix.samples)
     binary = pymupdf.Pixmap(pymupdf.csGRAY, pix.width, pix.height, samples, False)
-    with tempfile.TemporaryDirectory(prefix="kgs_ocr_") as tmp:
-        png = Path(tmp) / "region.png"
-        binary.save(png)
-        res = subprocess.run(
-            [exe, str(png), "-", "--psm", "4", "tsv"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-    return parse_tsv(res.stdout, origin=(rect.x0, rect.y0), scale=zoom)
+    tsv = tesseract(
+        binary.tobytes("png"),
+        psm=4,
+        tsv=True,
+        timeout=REGION_TIMEOUT,
+        required=True,
+    )
+    return parse_tsv(tsv, origin=(rect.x0, rect.y0), scale=zoom)
 
 
 def parse_tsv(tsv: str, *, origin=(0.0, 0.0), scale: float = 1.0) -> list[Line]:
     """Group Tesseract TSV words into lines (PDF points)."""
-    groups: dict[tuple, list[dict]] = {}
-    for row in csv.DictReader(tsv.splitlines(), delimiter="\t", quoting=csv.QUOTE_NONE):
-        if row.get("level") != "5" or not (row.get("text") or "").strip():
-            continue
-        if float(row.get("conf") or -1) < 10:
-            continue
-        key = (row["block_num"], row["par_num"], row["line_num"])
-        groups.setdefault(key, []).append(row)
+    groups: dict[tuple, list[OcrWord]] = {}
+    for w in tsv_words(tsv, origin=origin, scale=scale):
+        groups.setdefault(w.line, []).append(w)
     out = []
-    ox, oy = origin
     for words in groups.values():
-        x0 = min(int(w["left"]) for w in words)
-        y0 = min(int(w["top"]) for w in words)
-        x1 = max(int(w["left"]) + int(w["width"]) for w in words)
-        y1 = max(int(w["top"]) + int(w["height"]) for w in words)
-        text = " ".join(w["text"] for w in sorted(words, key=lambda w: int(w["left"])))
-        out.append(
-            Line(
-                text,
-                (ox + x0 / scale, oy + y0 / scale, ox + x1 / scale, oy + y1 / scale),
-            )
+        words.sort(key=lambda w: w.bbox[0])
+        bbox = (
+            min(w.bbox[0] for w in words),
+            min(w.bbox[1] for w in words),
+            max(w.bbox[2] for w in words),
+            max(w.bbox[3] for w in words),
         )
+        out.append(Line(" ".join(w.text for w in words), bbox))
     return sorted(out, key=lambda ln: (ln.y0, ln.x0))
 
 
@@ -1382,19 +1363,7 @@ def kgs_datasets(conn) -> list[dict]:
 def run(
     dataset_ids: list[str] | None, *, dry_run: bool, review_csv: Path
 ) -> list[dict]:
-    import boto3
-    from dotenv import load_dotenv
-    from sqlalchemy import create_engine
-
-    load_dotenv()
-    connection, bucket = os.getenv("CONNECTION_STRING"), os.getenv("BUCKET_NAME")
-    if not (connection and bucket):
-        raise SystemExit("CONNECTION_STRING and BUCKET_NAME env vars are required")
-    profile = os.getenv("AWS_PROFILE")
-    s3 = (boto3.Session(profile_name=profile) if profile else boto3.Session()).client(
-        "s3"
-    )
-    engine = create_engine(connection)
+    engine, s3, bucket = connect.engine_s3_bucket()
     with engine.connect() as conn:
         files = kgs_datasets(conn)
     by_ds: dict[str, list[dict]] = {}

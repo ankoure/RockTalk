@@ -7,11 +7,13 @@ export halves a page the server can't build.
 
 import json
 import re
+from types import SimpleNamespace
 
 import pytest
 import requests
 
 from rocktalk import arcgis_export
+from rocktalk.resolvers import http
 
 LAYER = "https://example.test/arcgis/rest/services/OpenData/X/MapServer/6"
 _RANGE = re.compile(r"OBJECTID >= (\d+) AND OBJECTID <= (\d+)")
@@ -65,7 +67,7 @@ def fake_layer(n_features, max_per_query, *, overload=None):
 
 def test_export_halves_pages_the_server_fails(monkeypatch, tmp_path):
     get, queries = fake_layer(37, max_per_query=5)
-    monkeypatch.setattr(arcgis_export.requests, "get", get)
+    monkeypatch.setattr(http, "_session", SimpleNamespace(get=get))
     out = tmp_path / "layer.geojson"
 
     assert arcgis_export.export_layer_geojson(LAYER, str(out)) == 37
@@ -86,13 +88,13 @@ def test_export_halves_on_arcgis_error_body_and_timeout(monkeypatch, tmp_path):
         )
 
     get, _ = fake_layer(8, max_per_query=2, overload=overload)
-    monkeypatch.setattr(arcgis_export.requests, "get", get)
+    monkeypatch.setattr(http, "_session", SimpleNamespace(get=get))
     assert arcgis_export.export_layer_geojson(LAYER, str(tmp_path / "l.geojson")) == 8
 
 
 def test_export_gives_up_on_a_single_feature(monkeypatch, tmp_path):
     get, _ = fake_layer(4, max_per_query=0)
-    monkeypatch.setattr(arcgis_export.requests, "get", get)
+    monkeypatch.setattr(http, "_session", SimpleNamespace(get=get))
     with pytest.raises(requests.HTTPError):
         arcgis_export.export_layer_geojson(LAYER, str(tmp_path / "l.geojson"))
 
@@ -105,7 +107,7 @@ def test_export_does_not_split_on_client_errors(monkeypatch, tmp_path):
             200, {"error": {"code": 498, "message": "Invalid token"}}
         ),
     )
-    monkeypatch.setattr(arcgis_export.requests, "get", get)
+    monkeypatch.setattr(http, "_session", SimpleNamespace(get=get))
     with pytest.raises(arcgis_export.Unresolvable):
         arcgis_export.export_layer_geojson(LAYER, str(tmp_path / "l.geojson"))
     assert queries == [(1, 10)]

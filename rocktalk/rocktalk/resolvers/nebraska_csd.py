@@ -34,9 +34,8 @@ from dataclasses import dataclass, field
 from typing import Iterable, Optional
 from urllib.parse import urlparse
 
-import requests
-
 from rocktalk.resolvers.base import FileCandidate, Resolver
+from rocktalk.resolvers.http import TIMEOUT, session
 
 
 log = logging.getLogger(__name__)
@@ -171,7 +170,7 @@ def fetch_catalog() -> list:
         "returnGeometry": "false",
         "f": "json",
     }
-    r = requests.get(CATALOG_LAYER + "/query", params=params, timeout=(10, 60))
+    r = session().get(CATALOG_LAYER + "/query", params=params, timeout=TIMEOUT)
     r.raise_for_status()
     body = r.json()
     if "error" in body:
@@ -201,7 +200,7 @@ def _alternates(folder: str, filename: str) -> list:
 
 
 def _is_live(url: str) -> bool:
-    r = requests.head(url, allow_redirects=True, timeout=_TIMEOUT)
+    r = session().head(url, allow_redirects=True, timeout=_TIMEOUT)
     if r.status_code != 200:
         return False
     # A 200 HTML page here is an error page, not a product.

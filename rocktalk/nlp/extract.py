@@ -76,8 +76,9 @@ from typing import Any, Protocol
 if __package__ in (None, ""):  # run as rocktalk/nlp/extract.py
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from sqlalchemy import Connection, create_engine, text
+from sqlalchemy import Connection, text
 
+import connect
 from harmonize import HARMONIZED_COLUMNS, above_cut, harmonize_unit
 from harmonize.geomaterial import Term
 from nlp import artifacts, record as REC
@@ -720,16 +721,6 @@ def report(engine) -> dict:
     return {"records": by_version, "written_back": methods}
 
 
-def _engine():
-    from dotenv import load_dotenv
-
-    load_dotenv()
-    conn = os.getenv("CONNECTION_STRING")
-    if not conn:
-        raise SystemExit("CONNECTION_STRING env var is required")
-    return create_engine(conn)
-
-
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s"
@@ -766,7 +757,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("report", help="records and write-backs by model")
 
     args = ap.parse_args(argv)
-    engine = _engine()
+    engine = connect.engine()
     if args.cmd in ("run", "inputs"):
         scope = Scope(args.dataset_id, args.publisher, args.all)
         scope.sql()  # fail early without a scope

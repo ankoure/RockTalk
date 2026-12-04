@@ -34,8 +34,7 @@ import os
 import sys
 from pathlib import Path
 
-from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 
 if __package__ in (
     None,
@@ -43,6 +42,7 @@ if __package__ in (
 ):  # run as rocktalk/units/harmonize_units.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect
 from harmonize import (
     HARMONIZED_COLUMNS,
     above_cut,
@@ -117,14 +117,6 @@ REVIEW_COLUMNS = (
     "manual_geomaterial",
     "manual_age_text",
 )
-
-
-def _engine():
-    load_dotenv()
-    conn = os.getenv("CONNECTION_STRING")
-    if not conn:
-        raise SystemExit("CONNECTION_STRING env var is required")
-    return create_engine(conn)
 
 
 def _llm(args):
@@ -250,7 +242,7 @@ def kept_values(u: dict, llm_on: bool = False) -> tuple[bool, bool]:
 
 
 def cmd_run(args) -> dict:
-    engine = _engine()
+    engine = connect.engine()
     llm = _llm(args)
     if args.needs_llm and llm is None:
         raise SystemExit("--needs-llm needs --llm")
@@ -345,7 +337,7 @@ def cmd_run(args) -> dict:
 
 
 def cmd_report(args) -> dict:
-    engine = _engine()
+    engine = connect.engine()
     with engine.connect() as conn:
         by_method = [
             dict(r)
@@ -471,7 +463,7 @@ def manual_columns(r: dict) -> dict:
 
 def cmd_apply_review(args) -> dict:
     reviewed = read_review(args.path)
-    engine = _engine()
+    engine = connect.engine()
     applied, errors = 0, []
     with engine.begin() as conn:
         for uid, r in reviewed.items():
@@ -498,7 +490,7 @@ def cmd_apply_review(args) -> dict:
 
 
 def cmd_sample(args) -> dict:
-    engine = _engine()
+    engine = connect.engine()
     with engine.connect() as conn:
         rows = [
             dict(r)
@@ -537,7 +529,7 @@ def cmd_sample(args) -> dict:
 
 def stored_values(ids: list[str]) -> dict[str, dict]:
     """Harmonised columns as stored in map_unit, by id."""
-    with _engine().connect() as conn:
+    with connect.engine().connect() as conn:
         rows = conn.execute(
             text(
                 f"SELECT id, {', '.join(HARMONIZED_COLUMNS)} FROM map_unit "

@@ -25,28 +25,26 @@ Checks before a row is kept:
 * Line ids must exist, the name should occur in the entry text, and the
   description must have a few words.
 
-Two backends with the same contract as ``harmonize/llm.py`` (#12):
-:class:`ApiBackend` (Messages API, billed per token) and
+The backends, :class:`ApiBackend` (Messages API, billed per token) and
 :class:`ClaudeCodeBackend` (headless ``claude -p``, which uses Claude Code's
-login and plan limits). Both track an approximate USD cost, and
+login and plan limits), are in ``llm_backends.py``, shared with
+``harmonize/llm.py`` (#12). Both track an approximate USD cost, and
 :class:`LlmExtractor` stops calling once ``max_usd`` is spent.
 """
 
 from __future__ import annotations
 
-import json
-import logging
-import os
 import re
-import shutil
-import subprocess
-import tempfile
-import weakref
 from dataclasses import dataclass
 
-log = logging.getLogger("pdf_dmu_llm")
+# Re-exported: extract_pdf_dmu and the tests import these from here.
+from llm_backends import (
+    DEFAULT_MODEL as DEFAULT_MODEL,
+    ApiBackend as ApiBackend,
+    ClaudeCodeBackend as ClaudeCodeBackend,
+    price,
+)
 
-DEFAULT_MODEL = "claude-opus-5-5"
 DEFAULT_EFFORT = "medium"
 MAX_CONFIDENCE = 0.9  # an LLM row never outranks a clean rule match
 INFERRED_CODE_FACTOR = 0.7  # code not printed next to the entry (B)
@@ -58,17 +56,6 @@ MIN_DESCRIPTION_WORDS = 3
 # Rough request size limit; longer documents are sent in page groups.
 MAX_CHARS_PER_REQUEST = 300_000
 CHARS_PER_TOKEN = 3.5
-
-# USD per million tokens: (input, output). Cache reads/writes are billed
-# at 0.1x / 1.25x input. Unknown models are priced as the dearest one so
-# the budget stays conservative.
-PRICES = {
-    "claude-fable-5-2": (8.0, 40.0),
-    "claude-opus-5-5": (4.0, 20.0),
-    "claude-sonnet-5-5": (2.0, 10.0),
-    "claude-haiku-5-5": (0.10, 0.50),
-}
-_FALLBACK_PRICE = max(PRICES.values())
 
 SYSTEM_PROMPT = """\
 You read the text layer of a geologic map sheet or of a map's pamphlet and
@@ -140,195 +127,6 @@ SCHEMA = {
 
 class BudgetExceeded(RuntimeError):
     """The run's LLM spend reached ``max_usd``."""
-
-
-def usd_for(model: str, usage) -> float:
-    """Approximate cost of one response from its ``usage``."""
-    pin, pout = PRICES.get(model, _FALLBACK_PRICE)
-    g = (
-        (lambda k: getattr(usage, k, None) or 0)
-        if not isinstance(usage, dict)
-        else (lambda k: usage.get(k) or 0)
-    )
-    tokens_in = (
-        g("input_tokens")
-        + 1.25 * g("cache_creation_input_tokens")
-        + 0.1 * g("cache_read_input_tokens")
-    )
-    return (tokens_in * pin + g("output_tokens") * pout) / 1e6
-
-
-# --------------------------------------------------------------------------
-# Backends: (system, user, schema) -> dict | None
-# --------------------------------------------------------------------------
-
-
-class ApiBackend:
-    """Messages API backend (``ANTHROPIC_API_KEY`` or an ``ant auth login`` profile)."""
-
-    def __init__(
-        self, model: str = DEFAULT_MODEL, effort: str = DEFAULT_EFFORT, client=None
-    ):
-        import anthropic
-
-        self.anthropic = anthropic
-        self.client = client or anthropic.Anthropic()
-        self.model = model
-        self.effort = effort
-        self.calls = 0
-        self.failures = 0
-        self.usd = 0.0
-
-    def __call__(self, system: str, user: str, schema: dict) -> dict | None:
-        a = self.anthropic
-        self.calls += 1
-        try:
-            # Streamed: long documents can take minutes, past the
-            # non-streaming request timeout.
-            with self.client.beta.messages.stream(
-                model=self.model,
-                max_tokens=32000,
-                system=system,
-                messages=[{"role": "user", "content": user}],
-                output_config={
-                    "effort": self.effort,
-                    "format": {"type": "json_schema", "schema": schema},
-                },
-                # On a policy decline, re-run on the API's default fallback model.
-                betas=["server-side-fallback-2026-07-01"],
-                fallbacks="default",
-            ) as stream:
-                resp = stream.get_final_message()
-        except (
-            a.BadRequestError,
-            a.AuthenticationError,
-            a.PermissionDeniedError,
-            a.NotFoundError,
-        ):
-            raise  # configuration problems: stop the run rather than skip every document
-        except (a.RateLimitError, a.APIStatusError, a.APIConnectionError) as e:
-            self.failures += 1
-            log.warning("LLM call failed: %s", e)
-            return None
-        self.usd += usd_for(self.model, resp.usage)
-        if resp.stop_reason in ("refusal", "max_tokens"):
-            self.failures += 1
-            log.warning("LLM stop_reason=%s", resp.stop_reason)
-            return None
-        text = next((b.text for b in resp.content if b.type == "text"), None)
-        try:
-            payload = json.loads(text) if text else None
-        except json.JSONDecodeError:
-            payload = None
-        if not isinstance(payload, dict):
-            self.failures += 1
-            return None
-        return payload
-
-
-class ClaudeCodeBackend:
-    """Same contract through headless Claude Code (``claude -p``).
-
-    No tools, MCP servers, settings or saved session, in an empty temporary
-    directory, with the API key variables removed so Claude Code uses its own
-    login (see ``harmonize/llm.py``). ``usd`` adds up the per-run cost Claude
-    Code reports, i.e. what the same calls would cost on the API.
-    """
-
-    MAX_CONSECUTIVE_FAILURES = 3
-    FATAL_STATUSES = {400, 401, 403, 404}
-
-    def __init__(
-        self,
-        model: str = DEFAULT_MODEL,
-        effort: str = DEFAULT_EFFORT,
-        claude_bin: str = "claude",
-        timeout: float = 900,
-        run=subprocess.run,
-    ):
-        self.model = model
-        self.base = [
-            claude_bin,
-            "-p",
-            "--model",
-            model,
-            "--effort",
-            effort,
-            "--output-format",
-            "json",
-            "--tools",
-            "",
-            "--strict-mcp-config",
-            "--setting-sources",
-            "",
-            "--disable-slash-commands",
-            "--no-session-persistence",
-        ]
-        self.env = {
-            k: v
-            for k, v in os.environ.items()
-            if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
-        }
-        self.timeout = timeout
-        self._run = run
-        self.cwd = tempfile.mkdtemp(prefix="pdf-dmu-claude-")
-        weakref.finalize(self, shutil.rmtree, self.cwd, True)
-        self.calls = 0
-        self.failures = 0
-        self.usd = 0.0
-        self._consecutive = 0
-
-    def _fail(self, why: str) -> None:
-        self.failures += 1
-        self._consecutive += 1
-        log.warning("claude -p failed: %s", why)
-        if self._consecutive >= self.MAX_CONSECUTIVE_FAILURES:
-            # A usage limit or a broken login fails every later document too.
-            raise RuntimeError(
-                f"claude -p failed {self._consecutive} times in a row; last: {why}"
-            )
-
-    def __call__(self, system: str, user: str, schema: dict) -> dict | None:
-        self.calls += 1
-        cmd = self.base + [
-            "--json-schema",
-            json.dumps(schema),
-            "--system-prompt",
-            system,
-        ]
-        try:
-            p = self._run(
-                cmd,
-                input=user,
-                capture_output=True,
-                text=True,
-                cwd=self.cwd,
-                env=self.env,
-                timeout=self.timeout,
-            )
-        except subprocess.TimeoutExpired:
-            self._fail(f"timed out after {self.timeout}s")
-            return None
-        try:
-            out = json.loads(p.stdout)
-        except json.JSONDecodeError:
-            self._fail(f"exit {p.returncode}: {(p.stderr or p.stdout).strip()[:300]}")
-            return None
-        self.usd += out.get("total_cost_usd") or 0.0
-        if out.get("api_error_status") in self.FATAL_STATUSES:
-            raise RuntimeError(
-                f"claude -p: API error {out['api_error_status']}: {out.get('result')}"
-            )
-        payload = out.get("structured_output")
-        if (
-            out.get("is_error")
-            or out.get("subtype") != "success"
-            or not isinstance(payload, dict)
-        ):
-            self._fail(f"{out.get('subtype')}: {str(out.get('result'))[:300]}")
-            return None
-        self._consecutive = 0
-        return payload
 
 
 # --------------------------------------------------------------------------
@@ -649,7 +447,7 @@ class LlmExtractor:
         for group in page_groups(rows, ids):
             est = (
                 (sum(len(rows[i].text) + 24 for i in group) / CHARS_PER_TOKEN)
-                * PRICES.get(getattr(self.backend, "model", ""), _FALLBACK_PRICE)[0]
+                * price(getattr(self.backend, "model", ""))[0]
                 / 1e6
             )
             if self.backend.usd + est > self.max_usd:

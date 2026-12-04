@@ -12,14 +12,12 @@ pass if we want to follow them).
 import re
 from urllib.parse import urlparse
 
-import requests
-
 from rocktalk.resolvers.base import FileCandidate, Resolver
+from rocktalk.resolvers.http import TIMEOUT, session
 
 
 _ITEM_ID_RE = re.compile(r"/catalog/item/([0-9a-fA-F]{24})")
 _API = "https://www.sciencebase.gov/catalog/item/{id}?format=json&fields=files,webLinks,title"
-_TIMEOUT = (10, 60)
 
 
 def _extension_of(name: str):
@@ -42,7 +40,7 @@ class ScienceBaseResolver(Resolver):
         if not m:
             return
         item_id = m.group(1)
-        r = requests.get(_API.format(id=item_id), timeout=_TIMEOUT)
+        r = session().get(_API.format(id=item_id), timeout=TIMEOUT)
         r.raise_for_status()
         data = r.json()
 

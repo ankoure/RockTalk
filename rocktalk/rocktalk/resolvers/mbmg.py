@@ -51,16 +51,14 @@ page's status and description in the reason:
 import re
 from urllib.parse import parse_qs, urljoin, urlparse
 
-import requests
 from bs4 import BeautifulSoup
-from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 from rocktalk.resolvers.base import FileCandidate, Resolver, Unobtainable
 from rocktalk.resolvers.direct_file import _extension_for
+from rocktalk.resolvers.http import TIMEOUT, new_session
 
 
-_TIMEOUT = (10, 60)
 _HOSTS = ("mbmg.mtech.edu",)
 _DOI_PREFIX = "/10.59691/"
 _FTP_MIRROR = "ftp://sun2.mtech.edu/pub/geology/"
@@ -170,22 +168,19 @@ def _no_download_status(links, usable_groups):
 def make_session():
     """Session that retries MBMG's intermittent connect timeouts (about 1 in 6
     connections in Nov 2026) and 5xx responses."""
-    retry = Retry(
-        total=4,
-        connect=4,
-        read=1,
-        status=2,
-        backoff_factor=1.5,
-        status_forcelist=(502, 503, 504),
-        allowed_methods=("GET", "HEAD"),
-        raise_on_status=False,
-        respect_retry_after_header=True,
+    return new_session(
+        retries=Retry(
+            total=4,
+            connect=4,
+            read=1,
+            status=2,
+            backoff_factor=1.5,
+            status_forcelist=(502, 503, 504),
+            allowed_methods=("GET", "HEAD"),
+            raise_on_status=False,
+            respect_retry_after_header=True,
+        )
     )
-    s = requests.Session()
-    adapter = HTTPAdapter(max_retries=retry)
-    s.mount("http://", adapter)
-    s.mount("https://", adapter)
-    return s
 
 
 def _rewrite(url):
@@ -213,7 +208,7 @@ class MbmgResolver(Resolver):
 
     def follow(self, director_url):
         """Return the live file URL behind a FileDirector link, or None."""
-        r = self.http.get(director_url, timeout=_TIMEOUT, allow_redirects=False)
+        r = self.http.get(director_url, timeout=TIMEOUT, allow_redirects=False)
         location = r.headers.get("Location")
         if r.status_code not in (301, 302, 303, 307, 308) or not location:
             return None
@@ -221,7 +216,7 @@ class MbmgResolver(Resolver):
         p = urlparse(target)
         if p.scheme not in ("http", "https") or p.path.lower().endswith("/missing.asp"):
             return None
-        h = self.http.head(target, timeout=_TIMEOUT, allow_redirects=True)
+        h = self.http.head(target, timeout=TIMEOUT, allow_redirects=True)
         ctype = (h.headers.get("Content-Type") or "").lower()
         if h.status_code >= 400 or "html" in ctype:
             return None
@@ -235,7 +230,7 @@ class MbmgResolver(Resolver):
         return []
 
     def resolve(self, url: str):
-        r = self.http.get(url, timeout=_TIMEOUT, allow_redirects=True)
+        r = self.http.get(url, timeout=TIMEOUT, allow_redirects=True)
         r.raise_for_status()
         links, info = parse_citation(r.text, r.url)
         vector_groups, doc_groups = select(links)

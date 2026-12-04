@@ -47,7 +47,6 @@ import argparse
 import itertools
 import json
 import logging
-import os
 import re
 import sys
 import tempfile
@@ -62,6 +61,7 @@ if __package__ in (
 ):  # run as rocktalk/descriptions/extract_fgs_ofr80.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect
 import s3_cache
 from descriptions.extract_pdf_dmu import (
     UnitRow,
@@ -349,19 +349,9 @@ LAYER_UNITS_SQL = """
 
 
 def run_db(dataset_id: str | None, dry_run: bool) -> list[dict]:
-    import boto3
-    from dotenv import load_dotenv
-    from sqlalchemy import create_engine, text
+    from sqlalchemy import text
 
-    load_dotenv()
-    connection, bucket = os.getenv("CONNECTION_STRING"), os.getenv("BUCKET_NAME")
-    if not (connection and bucket):
-        raise SystemExit("CONNECTION_STRING and BUCKET_NAME env vars are required")
-    profile = os.getenv("AWS_PROFILE")
-    s3 = (boto3.Session(profile_name=profile) if profile else boto3.Session()).client(
-        "s3"
-    )
-    engine = create_engine(connection)
+    engine, s3, bucket = connect.engine_s3_bucket()
 
     sql, params = DATASETS_SQL, {}
     if dataset_id:

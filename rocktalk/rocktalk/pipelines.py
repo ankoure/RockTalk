@@ -54,7 +54,7 @@ class NgmdbDbPipeline:
         title = adapter.get("title")
 
         with self.engine.begin() as conn:
-            page_id = _upsert_page(
+            page_id = upsert_page(
                 conn,
                 url=source_url,
                 title=title,
@@ -74,14 +74,14 @@ class NgmdbDbPipeline:
                 link_url = link_obj.get("url")
                 if not link_url:
                     continue
-                dest_id = _upsert_page(
+                dest_id = upsert_page(
                     conn,
                     url=link_url,
                     title=None,
                     crawl_run_id=self.crawl_run_id,
                     is_seed=False,
                 )
-                _upsert_link(
+                upsert_link(
                     conn,
                     source_page_id=page_id,
                     destination_page_id=dest_id,
@@ -91,13 +91,25 @@ class NgmdbDbPipeline:
         return item
 
 
-def _upsert_page(conn, *, url, title, crawl_run_id, is_seed):
+def upsert_page(
+    conn, *, url, title=None, crawl_run_id=None, is_seed=False, keep_title=False
+):
+    """Insert or update the page for ``url``; its id.
+
+    On conflict a new title replaces the stored one. With ``keep_title`` a
+    stored title is kept and the new one only fills a gap: the link scripts'
+    catalog titles (a filename, a listing entry) shouldn't overwrite what the
+    crawl or a resolver wrote.
+    """
+    merged = (
+        "page.title, EXCLUDED.title" if keep_title else "EXCLUDED.title, page.title"
+    )
     row = conn.execute(
-        text("""
+        text(f"""
             INSERT INTO page (id, url, title, crawl_run_id, is_seed)
             VALUES (:id, :url, :title, :crawl_run_id, :is_seed)
             ON CONFLICT (url) DO UPDATE
-                SET title = COALESCE(EXCLUDED.title, page.title),
+                SET title = COALESCE({merged}),
                     updated_at = NOW()
             RETURNING id
         """),
@@ -129,7 +141,8 @@ def _upsert_metadata(conn, page_id, key, value):
     )
 
 
-def _upsert_link(conn, *, source_page_id, destination_page_id, anchor_text):
+def upsert_link(conn, *, source_page_id, destination_page_id, anchor_text):
+    """Link two pages, once. The anchor is cut to 512 characters; "" is stored as NULL."""
     conn.execute(
         text("""
             INSERT INTO link (id, source_page_id, destination_page_id, anchor_text)

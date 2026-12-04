@@ -8,10 +8,11 @@ pubs.nbmg.unr.edu (2026-11-17):
 """
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from rocktalk.resolvers import nbmg
+from rocktalk.resolvers import http, nbmg
 from rocktalk.resolvers.nbmg import (
     NbmgPaywalled,
     NbmgResolver,
@@ -55,8 +56,7 @@ def fake_http(monkeypatch):
             return FakeResponse(404, url=url)
         return FakeResponse(200, (FIXTURES / name).read_text(), url=url)
 
-    monkeypatch.setattr(nbmg.requests, "head", head)
-    monkeypatch.setattr(nbmg.requests, "get", get)
+    monkeypatch.setattr(http, "_session", SimpleNamespace(get=get, head=head))
     monkeypatch.setattr(nbmg, "_CRAWL_DELAY", 0)
     return routes, calls
 

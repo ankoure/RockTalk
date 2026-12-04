@@ -27,14 +27,13 @@ reason, which the resolver worker logs.
 
 from urllib.parse import urljoin, urlparse
 
-import requests
 from bs4 import BeautifulSoup
 
 from rocktalk.resolvers.base import FileCandidate, Resolver
 from rocktalk.resolvers.direct_file import _extension_for
+from rocktalk.resolvers.http import TIMEOUT, session
 
 
-_TIMEOUT = (10, 60)
 _HOSTS = ("geoinfo.nmt.edu",)
 
 # ArcGIS packages aren't in direct_file's list; check them first.
@@ -103,7 +102,7 @@ class NmbgmrResolver(Resolver):
         )
 
     def resolve(self, url: str):
-        r = requests.get(url, timeout=_TIMEOUT, allow_redirects=True)
+        r = session().get(url, timeout=TIMEOUT, allow_redirects=True)
         r.raise_for_status()
         urls = extract_downloads(r.text, r.url)
         if not urls:
