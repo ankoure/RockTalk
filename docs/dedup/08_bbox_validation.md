@@ -49,12 +49,20 @@ None. The status code and message are the same before and after.
 
 ## Steps
 
-- [ ] `search.py`: import `validate_bbox` from `rocktalk.api.bbox_report`, and use it in `parse_bbox`.
+- [x] The range check is `search.is_valid_bbox`; `parse_bbox` and `bbox_report.validate_bbox` both call it, each raising its own error with the same "invalid bbox".
+
+### What changed from the design
+
+- **The check lives in `search.py`, not `bbox_report.py`.** `bbox_report` already imports from `search` (`bbox_area_km2`, `units_of_code`), so `search` importing `validate_bbox` from `bbox_report` would be an import cycle: whichever module loaded first would fail. The range check is now `search.is_valid_bbox`, next to `bbox_area_km2`. `validate_bbox` keeps its name and its `ReportError`, so its callers (`main.py`, `ReportParams`, the tests) don't change.
+- **The message is still written twice**, once per exception type, but the definition of a valid box is in one place.
+- `main._validate_bbox` only turns `validate_bbox`'s `ReportError` into a 400, so it isn't a copy. `ingest_features`' ±180.5/±90.5 check tests raw dataset extents with a tolerance; it's a different rule and stays.
 
 ## Tests
 
 `tests/test_unit_search.py` covers `parse_bbox`, and `tests/test_api_reports.py` covers `/report`. Both should pass unchanged.
 
+Done: both pass unchanged. `test_units_and_report_accept_the_same_boxes` in `tests/test_unit_search.py` runs six boxes (the whole globe, a normal box, one across the antimeridian, zero width, out of range in longitude and in latitude) through `is_valid_bbox`, `parse_bbox` and `validate_bbox`, and checks they agree. The modules import in either order.
+
 ## Done when
 
-`grep -rn '\-180 <=' rocktalk/api` finds only `bbox_report.py`.
+`grep -rn '\-180 <=' rocktalk/api` finds only `search.py`'s `is_valid_bbox`. ✓
