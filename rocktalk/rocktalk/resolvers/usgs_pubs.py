@@ -63,13 +63,13 @@ import requests
 from bs4 import BeautifulSoup
 
 from rocktalk.resolvers.base import FileCandidate, FollowUrl, Resolver, Unobtainable
+from rocktalk.resolvers.http import TIMEOUT, session
 from rocktalk.resolvers.sciencebase import ScienceBaseResolver
 
 
 log = logging.getLogger(__name__)
 
 _API = "https://pubs.usgs.gov/pubs-services/publication/{}"
-_TIMEOUT = (10, 60)
 _MAX_HTML_BYTES = 5 * 1024 * 1024
 
 _PUBS_HOSTS = {"pubs.usgs.gov", "pubs.er.usgs.gov"}
@@ -702,8 +702,8 @@ class UsgsPubsResolver(Resolver):
     # -- network ---------------------------------------------------------
 
     def fetch_record(self, index_id):
-        r = requests.get(
-            _API.format(requests.utils.quote(index_id, safe="()")), timeout=_TIMEOUT
+        r = session().get(
+            _API.format(requests.utils.quote(index_id, safe="()")), timeout=TIMEOUT
         )
         if r.status_code == 404:
             return None
@@ -716,7 +716,7 @@ class UsgsPubsResolver(Resolver):
 
     def fetch_html(self, url):
         """Return (final_url, html bytes) or (url, None) if not HTML."""
-        r = requests.get(url, timeout=_TIMEOUT, stream=True, allow_redirects=True)
+        r = session().get(url, timeout=TIMEOUT, stream=True, allow_redirects=True)
         try:
             if r.status_code == 404:
                 return url, None
@@ -729,7 +729,7 @@ class UsgsPubsResolver(Resolver):
 
     def fetch_text(self, url):
         """The first MAX_README_BYTES of a text file, or None."""
-        r = requests.get(url, timeout=_TIMEOUT, stream=True, allow_redirects=True)
+        r = session().get(url, timeout=TIMEOUT, stream=True, allow_redirects=True)
         try:
             if r.status_code >= 400:
                 return None
@@ -740,7 +740,7 @@ class UsgsPubsResolver(Resolver):
     def exists(self, url):
         """Whether a file (not an HTML error page) is served at ``url``."""
         try:
-            r = requests.head(url, allow_redirects=True, timeout=_TIMEOUT)
+            r = session().head(url, allow_redirects=True, timeout=TIMEOUT)
         except requests.RequestException:
             return False
         return (
@@ -749,9 +749,9 @@ class UsgsPubsResolver(Resolver):
         )
 
     def follow_doi(self, url):
-        r = requests.head(url, allow_redirects=True, timeout=_TIMEOUT)
+        r = session().head(url, allow_redirects=True, timeout=TIMEOUT)
         if r.status_code >= 400:
-            r = requests.get(url, allow_redirects=True, stream=True, timeout=_TIMEOUT)
+            r = session().get(url, allow_redirects=True, stream=True, timeout=TIMEOUT)
             r.close()
         return r.url
 

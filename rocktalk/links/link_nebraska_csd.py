@@ -28,12 +28,11 @@ Run (from rocktalk/, like the other workers), before resolve_links.py:
 
 import argparse
 import logging
-import os
 import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 
 if __package__ in (
     None,
@@ -41,7 +40,8 @@ if __package__ in (
 ):  # run as rocktalk/links/link_nebraska_csd.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from rocktalk.pipelines import _upsert_link, _upsert_page
+import connect
+from rocktalk.pipelines import upsert_link, upsert_page
 from rocktalk.resolvers.nebraska_csd import (
     build_index,
     fetch_catalog,
@@ -59,7 +59,6 @@ PUBLISHERS = (
     "University of Nebraska Conservation and Survey Division",
     "Nebraska Geological Survey",
 )
-SEED_URL = "https://ngmdb.usgs.gov/Prodesc/proddesc_{ngmdb_id}.htm"
 ANCHOR_TEXT = "CSD STATEMAP quad folder (catalog match)"
 
 
@@ -101,10 +100,7 @@ def main():
     )
     args = ap.parse_args()
 
-    connection = os.getenv("CONNECTION_STRING")
-    if not connection:
-        raise SystemExit("CONNECTION_STRING env var is required")
-    engine = create_engine(connection)
+    engine = connect.engine()
     index = build_index(fetch_catalog())
     log.info("StatemapQuads: %d quad folders with products", len(index))
 
@@ -124,10 +120,8 @@ def main():
             counts["linked"] += 1
             if args.dry_run:
                 continue
-            dest_id = _upsert_page(
-                conn, url=target, title=None, crawl_run_id=None, is_seed=False
-            )
-            _upsert_link(
+            dest_id = upsert_page(conn, url=target)
+            upsert_link(
                 conn,
                 source_page_id=seed_id,
                 destination_page_id=dest_id,

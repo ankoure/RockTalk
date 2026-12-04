@@ -2,10 +2,7 @@ import scrapy
 from sqlalchemy import create_engine, text
 
 from rocktalk.items import NgmdbItem
-from rocktalk.parsers.ngmdb import extract_ngmdb_metadata
-
-
-NGMDB_FACTPAGE_URL = "https://ngmdb.usgs.gov/Prodesc/proddesc_{ngmdb_id}.htm"
+from rocktalk.parsers.ngmdb import NGMDB_FACTPAGE_URL, extract_ngmdb_metadata
 
 
 class UsgsSpider(scrapy.Spider):

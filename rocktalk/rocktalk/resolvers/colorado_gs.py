@@ -53,10 +53,9 @@ from rocktalk.resolvers.catalog import (
     candidates_for,
 )
 from rocktalk.resolvers.direct_file import _extension_for
-from rocktalk.resolvers.http import session
+from rocktalk.resolvers.http import TIMEOUT, session
 
 
-_TIMEOUT = (10, 60)
 _MAX_BYTES = 5 * 1024 * 1024
 _CGS_HOST = "coloradogeologicalsurvey.org"
 _DOI_HOSTS = {"doi.org", "dx.doi.org"}
@@ -245,7 +244,7 @@ def fetch_publication(url: str) -> Publication:
     Raises CgsPublicationUnavailable if the page has no button and the
     media library has no file named after its series.
     """
-    r = session().get(url, timeout=_TIMEOUT, stream=True, allow_redirects=True)
+    r = session().get(url, timeout=TIMEOUT, stream=True, allow_redirects=True)
     r.raise_for_status()
     final = r.url
     body = r.raw.read(_MAX_BYTES, decode_content=True)
@@ -266,7 +265,7 @@ def fetch_publication(url: str) -> Publication:
     series = title_series(title)
     if not files and series:
         m = session().get(
-            MEDIA_API, params={"search": series, "per_page": 100}, timeout=_TIMEOUT
+            MEDIA_API, params={"search": series, "per_page": 100}, timeout=TIMEOUT
         )
         try:
             files = media_files(series, m.json()) if m.ok else []

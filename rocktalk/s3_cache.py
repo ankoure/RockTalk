@@ -74,6 +74,7 @@ from pathlib import Path, PurePosixPath
 
 from botocore.exceptions import BotoCoreError, ClientError
 
+import connect
 import remote_zip
 
 log = logging.getLogger("s3_cache")
@@ -1263,15 +1264,8 @@ def main(argv: list[str] | None = None) -> int:
                 "killed workers, e.g. /tmp/ingest_*), so it can't be freed until those go"
             )
     elif args.cmd == "sync":
-        import boto3
-
-        bucket = os.getenv("BUCKET_NAME")
-        if not bucket:
-            raise SystemExit("BUCKET_NAME is required (from .env)")
-        profile = os.getenv("AWS_PROFILE") or None
-        s3 = (
-            boto3.Session(profile_name=profile) if profile else boto3.Session()
-        ).client("s3")
+        bucket = connect.bucket()
+        s3 = connect.s3_client()
         with exit_on_cap():
             c = sync(s3, bucket, args.prefix)
         root = cache_root()
@@ -1281,9 +1275,7 @@ def main(argv: list[str] | None = None) -> int:
             f"TILES_PATH={object_path(root, bucket, 'tiles/features.pmtiles')}"
         )
     elif args.cmd == "import-parquet-cache":
-        bucket = os.getenv("BUCKET_NAME")
-        if not bucket:
-            raise SystemExit("BUCKET_NAME is required (from .env)")
+        bucket = connect.bucket()
         imported, skipped = import_parquet_cache(args.dir.expanduser(), bucket)
         print(
             f"imported {imported} parquets, skipped {skipped}. {args.dir} can be deleted now; "

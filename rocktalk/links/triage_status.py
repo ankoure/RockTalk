@@ -26,13 +26,12 @@ Acceptance query:
 import argparse
 import csv
 import logging
-import os
 import sys
 from collections import defaultdict
 from pathlib import Path
 
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 
 if __package__ in (
     None,
@@ -40,6 +39,7 @@ if __package__ in (
 ):  # run as rocktalk/links/triage_status.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect
 from rocktalk.resolvers.generic_html import GenericHtmlResolver
 from rocktalk.resolvers.http import robots_allowed, session
 from rocktalk.triage import (
@@ -136,13 +136,6 @@ UPSERT_MANUAL = text("""
 """)
 
 
-def _engine():
-    connection = os.getenv("CONNECTION_STRING")
-    if not connection:
-        raise SystemExit("CONNECTION_STRING env var is required")
-    return create_engine(connection)
-
-
 def gather_evidence(conn):
     """ngmdb_id -> list[LinkEvidence] for every record with a crawled fact page."""
     files = defaultdict(list)
@@ -173,7 +166,7 @@ def gather_evidence(conn):
 
 
 def cmd_rollup(args):
-    engine = _engine()
+    engine = connect.engine()
     with engine.begin() as conn:
         evidence = gather_evidence(conn)
         if args.publisher:
@@ -231,7 +224,7 @@ def cmd_load_manual(args):
         raise SystemExit(
             f"unknown status in {path}: {sorted({r['status'] for r in bad})}"
         )
-    engine = _engine()
+    engine = connect.engine()
     with engine.begin() as conn:
         known = {r[0] for r in conn.execute(text("SELECT ngmdb_id FROM ngmdb_item"))}
         loaded = 0
@@ -273,7 +266,7 @@ def shared_generic_rows(conn):
 
 
 def cmd_report(args):
-    engine = _engine()
+    engine = connect.engine()
     with engine.connect() as conn:
         print("== records by triage_state")
         for state, n in conn.execute(
@@ -318,7 +311,7 @@ def cmd_report(args):
 
 
 def cmd_purge_shared_generic(args):
-    engine = _engine()
+    engine = connect.engine()
     with engine.begin() as conn:
         rows = shared_generic_rows(conn)
         pages = sorted({r["url"] for r in rows})

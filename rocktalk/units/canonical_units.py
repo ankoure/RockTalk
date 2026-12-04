@@ -34,15 +34,12 @@ import argparse
 import csv
 import json
 import logging
-import os
-import random
 import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
-from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 
 if __package__ in (
     None,
@@ -50,6 +47,8 @@ if __package__ in (
 ):  # run as rocktalk/units/canonical_units.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect
+from sampling import allocate_shares, draw
 from units import canonical as C
 
 log = logging.getLogger("canonical_units")
@@ -143,14 +142,6 @@ SAMPLE_COLUMNS = ("stratum",) + REVIEW_COLUMNS[:-2] + ("pick_ok", "note")
 # OCR copies (#221's acceptance).
 SAMPLE_WEIGHTS = {"ocr": 0.3, "pdf": 0.5, "structured": 0.2}
 PDF_SOURCES = {"pdf_text", "doc_text", "llm_extracted"}
-
-
-def _engine():
-    load_dotenv()
-    conn = os.getenv("CONNECTION_STRING")
-    if not conn:
-        raise SystemExit("CONNECTION_STRING env var is required")
-    return create_engine(conn)
 
 
 def scope(args) -> tuple[str, dict]:
@@ -400,7 +391,7 @@ def run_scope(
 def cmd_run(args) -> dict:
     where, params = scope(args)
     return run_scope(
-        _engine(), where, params, dry_run=args.dry_run, picks_csv=args.picks_csv
+        connect.engine(), where, params, dry_run=args.dry_run, picks_csv=args.picks_csv
     )
 
 
@@ -571,7 +562,7 @@ def conflict_summary(entries: list[dict]) -> dict:
 
 def cmd_report(args) -> dict:
     where, params = scope(args) if (args.publisher or args.dataset_id) else ("TRUE", {})
-    engine = _engine()
+    engine = connect.engine()
     with engine.connect() as conn:
         coverage = dict(
             conn.execute(
@@ -679,7 +670,7 @@ def copy_rows(
 
 def cmd_review(args) -> dict:
     where, params = scope(args) if (args.publisher or args.dataset_id) else ("TRUE", {})
-    engine = _engine()
+    engine = connect.engine()
     with engine.connect() as conn:
         lexicon = load_lexicon(conn)
         members = load_members(conn, where, params)
@@ -713,7 +704,7 @@ def read_choices(path: Path) -> tuple[list[dict], list[dict]]:
 
 def cmd_apply_review(args) -> dict:
     sets, clears = read_choices(args.path)
-    engine = _engine()
+    engine = connect.engine()
     errors, touched = [], set()
     with engine.begin() as conn:
         for r in clears:
@@ -802,26 +793,18 @@ def stratum(rows: list[dict]) -> str:
 
 def draw_sample(by_variant: dict, n: int, seed: int) -> list[tuple[str, list[dict]]]:
     """``n`` variants, split by SAMPLE_WEIGHTS; a stratum short of its share
-    gives the rest to the others."""
+    gives the rest to the others, in proportion to their weights."""
     strata: dict[str, list] = defaultdict(list)
-    for key in sorted(by_variant):
-        strata[stratum(by_variant[key])].append(key)
-    rng = random.Random(seed)
-    for keys in strata.values():
-        rng.shuffle(keys)
-    quota = {s: round(n * w) for s, w in SAMPLE_WEIGHTS.items()}
-    picked: list[tuple[str, tuple]] = []
-    for s, q in quota.items():
-        picked += [(s, k) for k in strata[s][:q]]
-    spare = [(s, k) for s in SAMPLE_WEIGHTS for k in strata[s][quota[s] :]]
-    rng.shuffle(spare)
-    picked += spare[: max(0, n - len(picked))]
-    return [(s, by_variant[k]) for s, k in picked[:n]]
+    for key, rows in by_variant.items():
+        strata[stratum(rows)].append(key)
+    quota = allocate_shares({s: len(v) for s, v in strata.items()}, n, SAMPLE_WEIGHTS)
+    picked = draw(strata, quota, seed)
+    return [(s, by_variant[k]) for s, keys in picked.items() for k in keys]
 
 
 def cmd_sample(args) -> dict:
     where, params = scope(args) if (args.publisher or args.dataset_id) else ("TRUE", {})
-    engine = _engine()
+    engine = connect.engine()
     with engine.connect() as conn:
         lexicon = load_lexicon(conn)
         members = load_members(conn, where, params)

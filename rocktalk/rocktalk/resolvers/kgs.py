@@ -34,9 +34,9 @@ from bs4 import BeautifulSoup
 
 from rocktalk.resolvers.base import FileCandidate, Resolver
 from rocktalk.resolvers.direct_file import _extension_for
+from rocktalk.resolvers.http import TIMEOUT, session
 
 
-_TIMEOUT = (10, 60)
 _MAX_BYTES = 5 * 1024 * 1024
 
 # Extensions we harvest from KGS pages. Images only count when the page
@@ -83,7 +83,7 @@ def _norm_name(url):
 
 
 def _get(url, stream=False):
-    return requests.get(url, timeout=_TIMEOUT, allow_redirects=True, stream=stream)
+    return session().get(url, timeout=TIMEOUT, allow_redirects=True, stream=stream)
 
 
 def _fetch_html(url):

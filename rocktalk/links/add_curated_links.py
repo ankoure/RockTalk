@@ -21,12 +21,11 @@ Run (from rocktalk/, like the other workers):
 
 import csv
 import logging
-import os
 import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 
 if __package__ in (
     None,
@@ -34,7 +33,9 @@ if __package__ in (
 ):  # run as rocktalk/links/add_curated_links.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from rocktalk.pipelines import _upsert_link, _upsert_page
+import connect
+from rocktalk.parsers.ngmdb import NGMDB_FACTPAGE_URL
+from rocktalk.pipelines import upsert_link, upsert_page
 
 
 load_dotenv()
@@ -42,7 +43,6 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(mes
 log = logging.getLogger("add_curated_links")
 
 CURATED_DIR = Path(__file__).resolve().parent / "curated_links"
-SEED_URL = "https://ngmdb.usgs.gov/Prodesc/proddesc_{ngmdb_id}.htm"
 FIELDS = ("ngmdb_id", "url", "anchor_text", "evidence")
 
 
@@ -67,17 +67,14 @@ def load_rows(directory: Path = CURATED_DIR):
 
 
 def main():
-    connection = os.getenv("CONNECTION_STRING")
-    if not connection:
-        raise SystemExit("CONNECTION_STRING env var is required")
-    engine = create_engine(connection)
+    engine = connect.engine()
 
     added = missing = 0
     with engine.begin() as conn:
         for row in load_rows():
             seed_id = conn.execute(
                 text("SELECT id FROM page WHERE url = :u"),
-                {"u": SEED_URL.format(ngmdb_id=row["ngmdb_id"])},
+                {"u": NGMDB_FACTPAGE_URL.format(ngmdb_id=row["ngmdb_id"])},
             ).scalar()
             if seed_id is None:
                 log.warning(
@@ -87,14 +84,8 @@ def main():
                 )
                 missing += 1
                 continue
-            dest_id = _upsert_page(
-                conn,
-                url=row["url"],
-                title=None,
-                crawl_run_id=None,
-                is_seed=False,
-            )
-            _upsert_link(
+            dest_id = upsert_page(conn, url=row["url"])
+            upsert_link(
                 conn,
                 source_page_id=seed_id,
                 destination_page_id=dest_id,

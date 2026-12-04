@@ -6,12 +6,13 @@ static series index pages (`index_*.html`).
 """
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 import requests
 
-from rocktalk.resolvers import usgs_pubs
+from rocktalk.resolvers import http, usgs_pubs
 from rocktalk.resolvers.base import FileCandidate, FollowUrl, Unobtainable
 from rocktalk.resolvers.usgs_pubs import (
     UsgsPubsNoFiles,
@@ -105,7 +106,7 @@ class FakeScienceBase:
 
 def run(monkeypatch, url, routes, sciencebase=None, dois=None):
     get, calls = fake_web(routes)
-    monkeypatch.setattr(usgs_pubs.requests, "get", get)
+    monkeypatch.setattr(http, "_session", SimpleNamespace(get=get))
     resolver = UsgsPubsResolver(sciencebase=sciencebase or FakeScienceBase())
     monkeypatch.setattr(resolver, "follow_doi", lambda u: (dois or {})[u])
     return list(resolver.resolve(url)), calls
@@ -676,7 +677,7 @@ def test_data_release_landing_on_usgs_data_catalog(monkeypatch):
         ],
     }
     get, _ = fake_web({catalog: "page_cmgds_offshore_aptos_catalog.html"})
-    monkeypatch.setattr(usgs_pubs.requests, "get", get)
+    monkeypatch.setattr(http, "_session", SimpleNamespace(get=get))
     resolver = UsgsPubsResolver(sciencebase=FakeScienceBase())
     monkeypatch.setattr(resolver, "fetch_record", lambda i: record)
     monkeypatch.setattr(resolver, "follow_doi", lambda u: catalog)
@@ -726,7 +727,7 @@ def test_archive_named_only_in_the_readme(monkeypatch):
             base + "readme.txt": "readme_of_2003_0367.txt",
         }
     )
-    monkeypatch.setattr(usgs_pubs.requests, "get", get)
+    monkeypatch.setattr(http, "_session", SimpleNamespace(get=get))
     resolver = UsgsPubsResolver(sciencebase=FakeScienceBase())
     probed = []
     monkeypatch.setattr(

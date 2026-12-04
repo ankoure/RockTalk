@@ -38,7 +38,7 @@ from pathlib import Path
 
 import requests
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 
 if __package__ in (
     None,
@@ -46,6 +46,7 @@ if __package__ in (
 ):  # run as rocktalk/ops/bench_report.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect
 from api.queries import CATALOG_SQL
 from api.search import bbox_area_km2
 
@@ -133,7 +134,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     if not key:
         raise SystemExit("give --key-file or set ROCKTALK_API_KEY")
-    engine = create_engine(os.environ["CONNECTION_STRING"])
+    engine = connect.engine()
 
     with engine.connect() as conn:
         centres = [(r.x, r.y) for r in conn.execute(text(CENTRES_SQL))]

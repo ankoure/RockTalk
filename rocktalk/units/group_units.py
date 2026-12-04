@@ -32,15 +32,13 @@ import argparse
 import csv
 import json
 import logging
-import os
 import random
 import sys
 import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 
 if __package__ in (
     None,
@@ -48,6 +46,8 @@ if __package__ in (
 ):  # run as rocktalk/units/group_units.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect
+from sampling import draw
 from units import unit_grouping as U
 
 log = logging.getLogger("group_units")
@@ -63,14 +63,6 @@ ROWS_SQL = """
      WHERE d.status = 'ingested' AND d.bbox_minx IS NOT NULL AND d.publisher IS NOT NULL
        AND {where}
 """
-
-
-def _engine():
-    load_dotenv()
-    conn = os.getenv("CONNECTION_STRING")
-    if not conn:
-        raise SystemExit("CONNECTION_STRING env var is required")
-    return create_engine(conn)
 
 
 def load_rows(conn, publishers: list[str] | None) -> list[dict]:
@@ -346,7 +338,7 @@ def write_groups(conn, publisher: str, groups: list[U.Group]) -> dict:
 
 def cmd_run(args) -> dict:
     t0 = time.time()
-    engine = _engine()
+    engine = connect.engine()
     with engine.connect() as conn:
         pubs = resolve_publishers(conn, args)
         rows = load_rows(conn, pubs)
@@ -392,7 +384,7 @@ def cmd_report(args) -> dict:
     where, params = "", {}
     if args.publisher:
         where, params = "WHERE g.publisher = ANY(:pubs)", {"pubs": args.publisher}
-    with _engine().connect() as conn:
+    with connect.engine().connect() as conn:
         rows = conn.execute(
             text(f"""
             SELECT g.publisher,
@@ -485,12 +477,10 @@ def stratified_pairs(
     cells: dict[str, list[U.Pair]] = defaultdict(list)
     for p in pairs:
         cells[sample_stratum(p)].append(p)
-    rng = random.Random(seed)
-    picked = []
-    for k in sorted(cells):
-        members = sorted(cells[k], key=lambda p: p.key)
-        picked.extend(rng.sample(members, min(per_cell, len(members))))
-    return picked, {k: len(v) for k, v in sorted(cells.items())}
+    quota = {k: min(per_cell, len(v)) for k, v in cells.items()}
+    picked = draw(cells, quota, seed, key=lambda p: p.key)
+    population = {k: len(v) for k, v in sorted(cells.items())}
+    return [p for ps in picked.values() for p in ps], population
 
 
 def pair_id(p: U.Pair) -> str:
@@ -498,7 +488,7 @@ def pair_id(p: U.Pair) -> str:
 
 
 def cmd_sample(args) -> dict:
-    with _engine().connect() as conn:
+    with connect.engine().connect() as conn:
         rows = load_rows(conn, args.publisher or None)
     by_id = {str(r["map_unit_id"]): r for r in rows}
     occs = [U.Occurrence.from_row(r) for r in rows]
@@ -697,7 +687,7 @@ def metrics(scored: list[dict], population: dict | None = None) -> dict:
 
 def cmd_evaluate(args) -> dict:
     labels = read_labels(args.path)
-    with _engine().connect() as conn:
+    with connect.engine().connect() as conn:
         pubs = sorted({r["publisher"] for r in labels if r.get("publisher")}) or None
         rows = load_rows(conn, pubs)
         verdicts = load_verdicts(conn, pubs) if args.with_verdicts else {}
@@ -762,7 +752,7 @@ def cmd_apply_review(args) -> dict:
     rows = read_verdicts(args.path)
     upsert = [r for r in rows if r["verdict"] != "clear"]
     clear = [r for r in rows if r["verdict"] == "clear"]
-    with _engine().begin() as conn:
+    with connect.engine().begin() as conn:
         if upsert:
             conn.execute(
                 text("""

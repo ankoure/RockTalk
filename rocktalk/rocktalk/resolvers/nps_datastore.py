@@ -35,14 +35,12 @@ which the resolver worker logs.
 import re
 from urllib.parse import urlparse
 
-import requests
-
 from rocktalk.resolvers.base import FileCandidate, Resolver
+from rocktalk.resolvers.http import TIMEOUT, session
 
 
 _PROFILE_RE = re.compile(r"/DataStore/Reference/Profile/(\d+)", re.IGNORECASE)
 _API = "https://irmaservices.nps.gov/datastore/v7/rest"
-_TIMEOUT = (10, 60)
 
 # Preference order for the single vector package we keep.
 _VECTOR_SUFFIXES = ("_gdb_pro.zip", "_gdb.zip", "_gpkg.zip", "_shp.zip")
@@ -96,7 +94,7 @@ class NpsDataStoreResolver(Resolver):
         return host.endswith("irma.nps.gov") and reference_id(url) is not None
 
     def _get_json(self, path):
-        r = requests.get(f"{_API}/{path}", timeout=_TIMEOUT)
+        r = session().get(f"{_API}/{path}", timeout=TIMEOUT)
         if r.status_code in (401, 403, 404):
             return None, r.status_code
         r.raise_for_status()

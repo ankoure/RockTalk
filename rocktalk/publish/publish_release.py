@@ -63,7 +63,6 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import os
 import shutil
 import subprocess
 import sys
@@ -76,11 +75,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-import boto3
 from botocore.config import Config as BotoConfig
 from botocore.exceptions import ClientError
 from dotenv import load_dotenv
-from sqlalchemy import Connection, Engine, create_engine, text
+from sqlalchemy import Connection, Engine, text
 
 if __package__ in (
     None,
@@ -88,6 +86,7 @@ if __package__ in (
 ):  # run as rocktalk/publish/publish_release.py: put rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import connect
 from api.releases import (
     EXTRACTION_TABLES,
     GROUP_TABLES,
@@ -1196,14 +1195,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = ap.parse_args(argv)
 
-    connection = os.getenv("CONNECTION_STRING")
-    bucket = os.getenv("BUCKET_NAME")
-    if not (connection and bucket):
-        raise SystemExit("CONNECTION_STRING and BUCKET_NAME env vars are required")
-    engine = create_engine(connection)
-    profile = os.getenv("AWS_PROFILE") or None
-    s3 = (boto3.Session(profile_name=profile) if profile else boto3.Session()).client(
-        "s3", config=BotoConfig(max_pool_connections=2 * COPY_WORKERS)
+    engine, s3, bucket = connect.engine_s3_bucket(
+        config=BotoConfig(max_pool_connections=2 * COPY_WORKERS)
     )
     if args.cmd == "publish":
         return publish(engine, s3, bucket, args)
