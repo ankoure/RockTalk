@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 
-import { AuthError } from '../api/client';
+import { AuthError, isIgnorable } from '../api/client';
 import type { ReportJob } from '../api/types';
 import { useSession } from '../auth/AuthProvider';
 import { listReports } from './api';
@@ -32,7 +32,7 @@ export function ReportsPage() {
       const r = await listReports(session, { limit: shown.current }, signal);
       setList({ status: 'ok', reports: r.reports, more: r.reports.length === r.limit });
     } catch (e) {
-      if ((e as Error).name === 'AbortError' || e instanceof AuthError) return;
+      if (isIgnorable(e)) return;
       setList((l) => (l.status === 'ok' ? l : { status: 'error', message: (e as Error).message }));
     }
   }, [session]);
