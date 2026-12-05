@@ -45,7 +45,13 @@ from urllib.parse import urljoin, urlparse
 from bs4 import BeautifulSoup, NavigableString, Tag
 
 from rocktalk.resolvers.base import FileCandidate, Resolver
-from rocktalk.resolvers.catalog import CatalogMatch, CatalogResolver, CatalogResult
+from rocktalk.resolvers.catalog import (
+    CatalogMatch,
+    CatalogResolver,
+    CatalogResult,
+    candidates_for,
+    match_seeds,
+)
 from rocktalk.resolvers.direct_file import _extension_for, file_type_for
 from rocktalk.resolvers.http import TIMEOUT, session
 
@@ -330,25 +336,18 @@ class VermontCatalogResolver(CatalogResolver):
         # their zip from the index), only the index for an index match.
         entries = self.entries() if is_ofr_url(url) else []
         zips = self.zips()
-        matches, candidates, seen = [], [], set()
-        for seed in seeds:
+
+        def one(seed):
             key, files, why = files_for_record(seed.title, url, entries, zips)
             if key is None:
-                matches.append(CatalogMatch(seed.seed_page_id, None, reason=why))
-                continue
-            matches.append(CatalogMatch(seed.seed_page_id, key, method=why))
-            for _anchor, file_url in files:
-                if file_url not in seen:
-                    seen.add(file_url)
-                    candidates.append(
-                        FileCandidate(
-                            url=file_url,
-                            file_type=file_type_for(file_url),
-                            resolver=CATALOG,
-                            catalog_key=key,
-                        )
-                    )
-        return CatalogResult(matches=matches, candidates=candidates)
+                return CatalogMatch(seed.seed_page_id, None, reason=why), None
+            files = [(file_type_for(u), u) for _anchor, u in files]
+            return (
+                CatalogMatch(seed.seed_page_id, key, method=why),
+                candidates_for(key, files, CATALOG),
+            )
+
+        return match_seeds(seeds, one)
 
 
 # --- per-publication pages -------------------------------------------------

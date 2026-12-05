@@ -34,7 +34,12 @@ from urllib.parse import urljoin, urlparse
 from bs4 import BeautifulSoup
 
 from rocktalk.resolvers.base import FileCandidate
-from rocktalk.resolvers.catalog import CatalogMatch, CatalogResolver, CatalogResult
+from rocktalk.resolvers.catalog import (
+    CatalogMatch,
+    CatalogResult,
+    FetchedCatalogResolver,
+    match_seeds,
+)
 from rocktalk.resolvers.direct_file import file_type_for
 from rocktalk.resolvers.http import TIMEOUT, session
 
@@ -152,21 +157,15 @@ def match_record(series, title, catalog):
     return entry, None
 
 
-class MnDnrCgaCatalogResolver(CatalogResolver):
+class MnDnrCgaCatalogResolver(FetchedCatalogResolver):
     name = CATALOG
 
     def __init__(self, fetch=fetch_catalog, fetch_gis=fetch_gis_zips):
-        self._fetch = fetch
+        super().__init__(fetch)
         self._fetch_gis = fetch_gis
-        self._catalog = None
 
     def matches(self, url: str) -> bool:
         return is_catalog_url(url)
-
-    def catalog(self):
-        if self._catalog is None:
-            self._catalog = self._fetch()
-        return self._catalog
 
     def candidates(self, entry):
         urls = self._fetch_gis(entry.gis_page) if entry.gis_page else []
@@ -187,16 +186,17 @@ class MnDnrCgaCatalogResolver(CatalogResolver):
 
     def resolve_catalog(self, url, seeds) -> CatalogResult:
         catalog = self.catalog()
-        matches, candidates, done = [], [], set()
-        for seed in seeds:
+        files = {}  # entry key -> its candidates: one GIS page fetch per entry
+
+        def one(seed):
             entry, reason = match_record(seed.series, seed.title, catalog)
             if entry is None:
-                matches.append(CatalogMatch(seed.seed_page_id, None, reason=reason))
-                continue
-            matches.append(
-                CatalogMatch(seed.seed_page_id, entry.key, method="atlas_number")
+                return CatalogMatch(seed.seed_page_id, None, reason=reason), None
+            if entry.key not in files:
+                files[entry.key] = self.candidates(entry)
+            return (
+                CatalogMatch(seed.seed_page_id, entry.key, method="atlas_number"),
+                files[entry.key],
             )
-            if entry.key not in done:
-                done.add(entry.key)
-                candidates.extend(self.candidates(entry))
-        return CatalogResult(matches=matches, candidates=candidates)
+
+        return match_seeds(seeds, one)

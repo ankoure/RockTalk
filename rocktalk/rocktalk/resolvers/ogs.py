@@ -38,8 +38,8 @@ from rocktalk.resolvers.base import FileCandidate, Resolver
 from rocktalk.resolvers.catalog import (
     CatalogMatch,
     CatalogResolver,
-    CatalogResult,
     candidates_for,
+    match_seeds,
 )
 from rocktalk.resolvers.direct_file import _extension_for
 from rocktalk.resolvers.http import TIMEOUT, session
@@ -181,29 +181,20 @@ class OgsOgqCatalogResolver(CatalogResolver):
         return self.match_entries(_fetch_entries(), seeds)
 
     def match_entries(self, entries, seeds):
-        matches, candidates, emitted = [], [], set()
-        for seed in seeds:
+        def one(seed):
             entry, method, reason = match_seed(seed, entries)
             if entry is None:
-                matches.append(CatalogMatch(seed.seed_page_id, None, reason=reason))
-                continue
-            files = select_files(entry)
+                return CatalogMatch(seed.seed_page_id, None, reason=reason), None
+            files = [(_extension_for(u), u) for _, u in select_files(entry)]
             if not files:
-                matches.append(
-                    CatalogMatch(
-                        seed.seed_page_id,
-                        None,
-                        reason=f"catalog entry {entry.key} has no downloadable files",
-                    )
-                )
-                continue
-            matches.append(CatalogMatch(seed.seed_page_id, entry.key, method=method))
-            if entry.key not in emitted:
-                emitted.add(entry.key)
-                candidates += candidates_for(
-                    entry.key, [(_extension_for(u), u) for _, u in files], self.name
-                )
-        return CatalogResult(matches=matches, candidates=candidates)
+                reason = f"catalog entry {entry.key} has no downloadable files"
+                return CatalogMatch(seed.seed_page_id, None, reason=reason), None
+            return (
+                CatalogMatch(seed.seed_page_id, entry.key, method=method),
+                candidates_for(entry.key, files, self.name),
+            )
+
+        return match_seeds(seeds, one)
 
 
 class OgsOgqFileResolver(Resolver):
