@@ -1,4 +1,33 @@
-import { useCallback, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+
+import { isIgnorable } from './api/client';
+
+/** Runs `fn`, with a busy flag and the message of its error (none for a
+ *  sign-out or a cancelled request). `run` calls the `fn` of the latest render. */
+export function useAction<A extends unknown[]>(fn: (...args: A) => Promise<void>):
+    { run: (...args: A) => void; busy: boolean; error: string | null } {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const run = (...args: A) => {
+    setBusy(true);
+    setError(null);
+    void (async () => {
+      try {
+        await fn(...args);
+      } catch (e) {
+        if (mounted.current && !isIgnorable(e)) setError((e as Error).message);
+      } finally {
+        if (mounted.current) setBusy(false);
+      }
+    })();
+  };
+  return { run, busy, error };
+}
 
 /** State kept in localStorage under `key`; a stored value `valid` rejects is ignored. */
 export function useStoredState<T extends string>(key: string, initial: T,

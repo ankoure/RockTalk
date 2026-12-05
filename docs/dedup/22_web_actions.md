@@ -80,13 +80,32 @@ const { run: download, busy, error } = useAction(() => downloadReport(session, i
 
 ## Steps
 
-- [ ] `isIgnorable` in `api/client.ts`; the three effect loaders use it.
-- [ ] `useAction` in `hooks.ts`, with a test; `DownloadButton` and `SaveReport` use it.
+- [x] `isIgnorable` in `api/client.ts`; the three effect loaders use it.
+- [x] `useAction` in `hooks.ts`, with a test; `DownloadButton` and `SaveReport` use it.
+
+### What changed from the design
+
+- **The hook ignores a cancelled request too.** It tests its error with `isIgnorable`, where the buttons tested only for `AuthError`. Neither button passes an abort signal, so nothing shows differently today.
+- **`run` calls the action of the latest render.** It is a new function each render, not memoised: `SaveReport`'s action reads the box and the polygons checkbox, and must see their current values.
+- **`SaveReport` calls the hook above its early returns** (saved; signed out), as a hook must be. The action itself is unchanged.
+- **The decisions above, as taken:**
+  - The retry button (`ReportPage`'s `again`) keeps its own code; no `stayBusy` option.
+  - `loadMore` keeps its own code and its `AuthError` test. It has no abort signal, so `isIgnorable` would add nothing.
+  - `ExplorePage` and `MapPopup` are untouched.
+  - The hook doesn't set state once its component is gone.
+- **It is not shorter.** The two buttons lose 28 lines and the three loaders get shorter lines; the hook and the helper are 34. The payoff is the second one in the summary: a new button gets the rule without writing it.
+
+Nothing behaves differently.
 
 ## Tests
 
-`web/src/api/client.test.ts` for `isIgnorable`. The components have little coverage (`reports/api.test.ts` covers the calls, not the buttons), so add a hook test: busy while pending, the error's message, none for `AuthError`.
+`npm run typecheck` and `npm test` pass (99 tests; 92 before). Added:
+
+- `web/src/api/client.test.ts`: `isIgnorable` is true for an `AbortError` and an `AuthError`, false for an `ApiError` (a 401 that isn't an `AuthError` included), a network `TypeError`, null and a string.
+- `web/src/hooks.test.tsx` (new, jsdom): busy while the action is pending, and its arguments passed on; the error's message shown, and cleared by the next run; nothing shown for a sign-out or a cancelled request; the action of the latest render is the one run; an action that fails after its component is gone changes nothing. React 19 doesn't warn about state set after unmount, so that last test would also pass without the guard; it checks the hook doesn't throw.
+
+The two buttons still have no component tests of their own.
 
 ## Done when
 
-`grep -rn "instanceof AuthError" web/src --include=*.tsx` finds `ExplorePage.tsx`, `MapPopup.tsx`, `ReportPage.tsx`'s retry and `ReportsPage.tsx`'s `loadMore`.
+`grep -rn "instanceof AuthError" web/src --include=*.tsx` finds `ExplorePage.tsx`, `MapPopup.tsx`, `ReportPage.tsx`'s retry and `ReportsPage.tsx`'s `loadMore`. ✓
