@@ -26,6 +26,7 @@ from functools import lru_cache
 from pathlib import Path
 from xml.sax.saxutils import quoteattr
 
+from nlp import ls_export as X
 from nlp import rules as R
 
 GEOMATERIAL_DICT = (
@@ -240,34 +241,30 @@ def parse_result(
     text: str, result: list[dict]
 ) -> tuple[list[R.Span], list[tuple[int, int]], str | None, list[str]]:
     """Spans, relations, GeoMaterial and flags from a Label Studio ``result`` list."""
+    lab = X.fold_result(result)
+    index = X.code_points(text)
     regions: dict[str, R.Span] = {}
-    choices: dict[str, dict[str, list[str]]] = {}
-    geomaterial, flags, rels = None, [], []
-    for r in result:
-        v = r.get("value") or {}
-        if r.get("type") == "relation":
-            rels.append((r["from_id"], r["to_id"]))
-        elif r.get("from_name") == "label" and "start" in v:
-            s, e = int(v["start"]), int(v["end"])
-            regions[r["id"]] = R.Span(
-                v["labels"][0], s, e, text[s:e], score=r.get("score")
-            )
-        elif r.get("from_name") == "geomaterial":
-            paths = v.get("taxonomy") or []
-            geomaterial = paths[0][-1] if paths and paths[0] else None
-        elif r.get("from_name") == "flags":
-            flags = list(v.get("choices") or [])
-        elif r.get("type") == "choices" and "start" in v:
-            choices.setdefault(r["id"], {})[r["from_name"]] = list(
-                v.get("choices") or []
-            )
-    for rid, ch in choices.items():
-        if rid in regions:
-            regions[rid].choices.update(ch)
+    for r in lab.regions:
+        if not r.label or r.start is None or r.end is None:
+            continue
+        # Offsets that don't give the span's text either way are kept as given.
+        s, e = X.offsets(text, r.start, r.end, r.text, index) or (
+            int(r.start),
+            int(r.end),
+        )
+        regions[r.id] = R.Span(
+            r.label,
+            s,
+            e,
+            text[s:e],
+            {k: list(v) for k, v in r.choices.items()},
+            score=r.score,
+        )
     order = sorted(regions, key=lambda k: (regions[k].start, -regions[k].end))
-    index = {k: i for i, k in enumerate(order)}
-    relations = [(index[a], index[b]) for a, b in rels if a in index and b in index]
-    return [regions[k] for k in order], relations, geomaterial, flags
+    at = {k: i for i, k in enumerate(order)}
+    relations = [(at[a], at[b]) for a, b in lab.relations if a in at and b in at]
+    geomaterial = lab.geomaterial[-1] if lab.geomaterial else None
+    return [regions[k] for k in order], relations, geomaterial, list(lab.flags)
 
 
 def labelled(task: dict, source: str = "annotation") -> Labelled | None:
@@ -280,17 +277,10 @@ def labelled(task: dict, source: str = "annotation") -> Labelled | None:
     replacing it. #243's build_dataset picks the same one.
     """
     if source == "annotation":
-        anns = [a for a in task.get("annotations") or [] if not a.get("was_cancelled")]
-        if not anns:
+        ann = X.annotation_of_record(task)
+        if ann is None:
             return None
-        res = min(
-            anns,
-            key=lambda a: (
-                not a.get("ground_truth"),
-                a.get("created_at") or "",
-                a.get("id") or 0,
-            ),
-        )["result"]
+        res = ann["result"]
     elif source.startswith("prediction:"):
         version = source.split(":", 1)[1]
         preds = [

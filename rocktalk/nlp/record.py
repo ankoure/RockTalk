@@ -48,6 +48,7 @@ from typing import Any
 
 from harmonize.age import parse_age
 from harmonize.geomaterial import Term, classify_text, find_term
+from nlp import ls_export as X
 from nlp import rules as R
 
 SCHEME_VERSION = "1"
@@ -545,52 +546,34 @@ def record_from_ls(text: str, result: list[dict]) -> dict:
     decide it. The document-level GeoMaterial is the taxonomy choice, else
     the dominant span's term."""
     rec: dict[str, Any] = {"scheme_version": SCHEME_VERSION, **{f: [] for f in FIELDS}}
-    regions: dict[str, dict] = {}
-    label_of: dict[str, str] = {}
-    geomaterial, flags, note = None, [], ""
-    for it in result:
-        v = it.get("value") or {}
-        name = it.get("from_name")
-        if it.get("type") == "labels" and name == "label" and v.get("labels"):
-            lab = str(v["labels"][0]).lower()
-            if lab not in FIELDS:
-                continue
-            item = {
-                "quote": v.get("text")
-                if isinstance(v.get("text"), str)
-                else text[v.get("start", 0) : v.get("end", 0)],
-                "start": v.get("start"),
-                "end": v.get("end"),
-            }
-            if isinstance(it.get("score"), (int, float)):
-                item["score"] = float(it["score"])
-            regions[it.get("id")] = item
-            label_of[it.get("id")] = lab
-            rec[lab].append(item)
-        elif it.get("type") == "taxonomy" and name == "geomaterial":
-            paths = v.get("taxonomy") or []
-            if paths and paths[0]:
-                geomaterial = paths[0][-1]
-        elif name == "flags":
-            flags = list(v.get("choices") or [])
-        elif name == "note":
-            note = " ".join(v.get("text") or [])
-    for it in result:  # per-span choices and relations, now that every region is known
-        v = it.get("value") or {}
-        key = _LS_CHOICES.get(it.get("from_name"))
-        if it.get("type") == "choices" and key and it.get("id") in regions:
-            vals = list(v.get("choices") or [])
-            regions[it["id"]][key] = (
-                vals
-                if it["from_name"] in _LIST_CHOICES
-                else (vals[0] if vals else None)
-            )
-        elif (
-            it.get("type") == "relation"
-            and label_of.get(it.get("from_id")) == "thickness"
-            and label_of.get(it.get("to_id")) == "part"
-        ):
-            regions[it["from_id"]]["part"] = regions[it["to_id"]]["quote"]
+    labels = X.fold_result(result)
+    items: dict[str, dict] = {}
+    field_of: dict[str, str] = {}
+    for r in labels.regions:
+        fld = r.label.lower()
+        if fld not in FIELDS:
+            continue
+        item = {
+            "quote": r.text or text[r.start or 0 : r.end or 0],
+            "start": r.start,
+            "end": r.end,
+        }
+        if isinstance(r.score, (int, float)):
+            item["score"] = float(r.score)
+        for name, values in r.choices.items():
+            if key := _LS_CHOICES.get(name):
+                item[key] = (
+                    list(values)
+                    if name in _LIST_CHOICES
+                    else (values[0] if values else None)
+                )
+        items[r.id], field_of[r.id] = item, fld
+        rec[fld].append(item)
+    for a, b in labels.relations:
+        if field_of.get(a) == "thickness" and field_of.get(b) == "part":
+            items[a]["part"] = items[b]["quote"]
+    geomaterial = labels.geomaterial[-1] if labels.geomaterial else None
+    flags, note = list(labels.flags), labels.note
     for item in rec["lithology"]:
         hit = classify_text(item["quote"])
         item["geomaterial"] = hit[0].name if hit else None

@@ -20,6 +20,7 @@ import pytest
 from nlp import build_dataset as BD
 from nlp import export_bio as EB
 from nlp import labelstudio as LS
+from nlp import ls_export as X
 from nlp import rules as R
 from nlp import terms as T
 
@@ -483,6 +484,128 @@ def test_public_build_holds_only_rows_nlp_terms_allows(built):
     assert BD.check_rows(rows, public=True)  # the private build isn't public
     m = json.loads((vdir.parent / "v0.1-public" / "manifest.json").read_text())
     assert m["public"] and not manifest["public"] and m["counts"]["texts"] == 3
+
+
+def astral_result():
+    """Spans after a character JavaScript counts twice, a relation and a flag."""
+    return (
+        region(
+            "v1",
+            "AGE",
+            ASTRAL,
+            *at(ASTRAL, "Miocene"),
+            shift=1,
+            age_certainty=["stated"],
+        )
+        + region(
+            "v2", "THICKNESS", ASTRAL, *at(ASTRAL, "as much as 30 m thick"), shift=1
+        )
+        + region("v3", "LITHOLOGY", ASTRAL, *at(ASTRAL, "Basalt"))
+        + [
+            geomaterial("Mafic-composition lava flows"),
+            {"type": "relation", "from_id": "v2", "to_id": "missing"},
+            {
+                "id": "doc-flags",
+                "from_name": "flags",
+                "type": "choices",
+                "value": {"choices": ["ocr noise", "fields swapped"]},
+            },
+        ]
+    )
+
+
+def test_the_three_readers_of_a_result_agree():
+    """ls_export folds a result; labelstudio and build_dataset build on the
+    fold, so they see the same spans, at the same place in the text."""
+    result = astral_result()
+    want = {
+        "AGE": "Miocene",
+        "THICKNESS": "as much as 30 m thick",
+        "LITHOLOGY": "Basalt",
+    }
+    labels = X.parse_result(result)
+    assert {r.label: r.text for r in labels.regions} == want
+    assert labels.flags == ("ocr noise", "fields swapped")
+
+    spans, relations, geo, flags = LS.parse_result(ASTRAL, result)
+    assert {s.label: s.text for s in spans} == want
+    assert all(ASTRAL[s.start : s.end] == s.text for s in spans)
+    assert [s.label for s in spans] == ["LITHOLOGY", "THICKNESS", "AGE"]
+    assert next(s for s in spans if s.label == "AGE").choices == {
+        "age_certainty": ["stated"]
+    }
+    assert (relations, geo) == ([], "Mafic-composition lava flows")
+    assert flags == ["ocr noise", "fields swapped"]
+
+    regions, doc, errors = BD.parse_result(ASTRAL, result)
+    assert [(r.label, r.start, r.end) for r in regions] == [
+        (s.label, s.start, s.end) for s in spans
+    ]
+    assert doc["geomaterial"] == geo and doc["flags"] == sorted(flags)
+    assert errors == ["relation v2->missing: no such span"]
+
+
+def test_fold_result_leaves_a_malformed_span_for_the_reader_to_judge():
+    two = region("a", "AGE", QT, *at(QT, "Pleistocene"))
+    two[0]["value"]["labels"] = ["AGE", "PART"]
+    off = region("b", "AGE", QT, 0, 4)
+    off[0]["value"]["text"] = "not the text"
+    result = (
+        two
+        + off
+        + [
+            {
+                "id": "c",
+                "type": "choices",
+                "from_name": "age_certainty",
+                "value": {"choices": ["stated"]},
+            }
+        ]
+    )
+    assert [r.labels for r in X.fold_result(result).regions] == [
+        ("AGE", "PART"),
+        ("AGE",),
+    ]
+    regions, _, errors = BD.parse_result(QT, result)
+    assert regions == []
+    assert errors == [
+        "region a: labels ['AGE', 'PART']",
+        "region b: offsets 0-4 don't give 'not the text'",
+    ]
+
+
+def test_one_annotation_of_record_for_the_dataset_and_the_models():
+    """build_dataset.annotations and labelstudio.labelled take the same one:
+    marked ground truth, else the earliest, by id when the times tie."""
+    age = region("x", "AGE", QT, *at(QT, "Pleistocene"))
+
+    def ann(aid, created, **more):
+        return annotation(
+            aid, age if more.pop("labelled", False) else [], created=created, **more
+        )
+
+    def record(anns):
+        t = task(9, QT, "t", ["u"], "train", "c", anns)
+        first = BD.annotations(t)[0]
+        assert first.id == X.annotation_of_record(t)["id"]
+        assert bool(LS.labelled(t).spans) == bool(first.regions)
+        return first.id
+
+    earliest = [
+        ann(12, "2026-12-02T10:00:00Z"),
+        ann(11, "2026-12-01T10:00:00Z", labelled=True),
+    ]
+    assert record(earliest) == 11
+    tie = [
+        ann(10, "2026-12-01T10:00:00Z"),
+        ann(9, "2026-12-01T10:00:00Z", labelled=True),
+    ]
+    assert record(tie) == 9  # 9 before 10: by number, not as text
+    truth = [a | {"ground_truth": a["id"] == 12} for a in earliest]
+    assert record(truth) == 12
+    skipped = [earliest[1] | {"was_cancelled": True}, earliest[0]]
+    assert record(skipped) == 12
+    assert X.annotation_of_record({"annotations": []}) is None
 
 
 def test_offsets_after_a_character_javascript_counts_twice(built):
