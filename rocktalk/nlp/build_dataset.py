@@ -73,7 +73,6 @@ import json
 import re
 import shutil
 import statistics
-import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass, field
@@ -84,6 +83,7 @@ if __package__ in (None, ""):  # run as a script: rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import connect  # noqa: E402
+from provenance import git_commit, git_dirty  # noqa: E402
 from nlp import labelstudio as LS  # noqa: E402
 from nlp import ls_export as X  # noqa: E402
 from nlp import rules as R  # noqa: E402
@@ -1436,27 +1436,8 @@ def read_rows(version_dir: Path) -> list[dict]:
 
 
 def _git() -> dict:
-    root = Path(__file__).resolve().parents[2]
-    try:
-        commit = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
-            cwd=root,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.strip()
-        dirty = bool(
-            subprocess.run(
-                ["git", "status", "--porcelain", "--", "rocktalk"],
-                cwd=root,
-                capture_output=True,
-                text=True,
-                check=True,
-            ).stdout.strip()
-        )
-    except (OSError, subprocess.CalledProcessError):
-        return {"commit": None, "dirty": None}
-    return {"commit": commit, "dirty": dirty}
+    """The commit this build ran from, and whether rocktalk/ had changes."""
+    return {"commit": git_commit(), "dirty": git_dirty("rocktalk")}
 
 
 def _context_meta(path: Path) -> dict:

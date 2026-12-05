@@ -70,7 +70,7 @@ Done after clusters 1–8 landed, looking for what was left. Six of the fourteen
 | 14 | [Review CSVs](14_review_csv.md) | ~12 writers, ~10 readers; a private helper pair | S | borrow's `apply-review` reads a file saved by Excel | implemented |
 | 15 | [Fake HTTP in tests](15_test_fake_http.md) | `FakeResponse` in 22 test files | M | About 300 lines (155; the route servers stay) | implemented |
 | 16 | [A map's citation](16_map_citation.md) | 2 formatters with different output | S | Popup, report and exports cite a map the same way | implemented |
-| 17 | [The commit of a run](17_git_commit.md) | 4 copies; 1 knows the batch runner | S | Provenance names a commit on the runner too | |
+| 17 | [The commit of a run](17_git_commit.md) | 4 copies; 1 knows the batch runner | S | Provenance names a commit on the runner too | implemented |
 | 18 | [HEAD probes and redirects](18_http_probes.md) | Helper exists; 2 re-do it; 5 probes | S | One rule for "a 200 that is an error page" | |
 | 19 | [The links on a page](19_page_links.md) | ~17 loops; kgs has the generator | S–M | The skip list written once | |
 | 20 | [pg_trgm trigrams](20_trigrams.md) | 2 copies | S | One Python stand-in for `pg_trgm` | |

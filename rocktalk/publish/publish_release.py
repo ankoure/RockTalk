@@ -87,6 +87,7 @@ if __package__ in (
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import connect
+from provenance import git_commit
 from api.releases import (
     EXTRACTION_TABLES,
     GROUP_TABLES,
@@ -779,27 +780,6 @@ def copy_tiles(s3, bucket: str, source_key: str, tiles_key: str) -> None:
 
 
 # -------------------------------------------------------------- the commands
-
-
-def git_commit() -> str | None:
-    """HEAD of this checkout, or, on the batch runner (which ships files
-    without .git), the commit batch_run.py recorded in the job's job.json."""
-    try:
-        out = subprocess.run(
-            ["git", "-C", str(REPO), "rev-parse", "HEAD"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        return out.stdout.strip() or None
-    except (OSError, subprocess.CalledProcessError):
-        pass
-    try:
-        return (
-            json.loads((REPO.parent / "job.json").read_text()).get("git_head") or None
-        )
-    except (OSError, ValueError):
-        return None
 
 
 def preflight(conn: Connection) -> None:
