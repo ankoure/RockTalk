@@ -234,16 +234,10 @@ def refresh_feature_codes(
     conn, s3, bucket, dataset_id, s3_key, unit_column, workdir: Path
 ) -> int:
     """Rewrite feature_unit_codes for one dataset from its parquet."""
-    import pandas as pd
+    from ingest.feature_parquet import feature_attrs
     from ingest.ingest_features import _write_feature_unit_codes, feature_unit_codes
 
-    local = s3_cache.download_file(
-        s3, bucket, s3_key, workdir / f"{dataset_id}.parquet"
-    )
-    try:
-        attrs = pd.read_parquet(local, columns=["attrs"])["attrs"]
-    finally:
-        local.unlink(missing_ok=True)
+    attrs = feature_attrs(s3, bucket, s3_key, workdir)
     codes = feature_unit_codes(attrs, unit_column)
     _write_feature_unit_codes(conn, dataset_id, unit_column, codes)
     return len(codes)

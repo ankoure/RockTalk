@@ -71,7 +71,7 @@ if __package__ in (
 import connect
 from ingest import detect_schema
 import s3_cache
-from units.unit_codes import parse_unit_code
+from units.unit_codes import code_text, parse_unit_code
 
 
 load_dotenv()
@@ -294,11 +294,7 @@ class DocCodes:
 
 def _value(v) -> str | None:
     """A feature's value as feature_unit_codes would store it; None if empty."""
-    if v is None:
-        return None
-    if isinstance(v, float) and v.is_integer():
-        v = int(v)
-    s = str(v).strip()
+    s = code_text(v)
     return s if s and parse_unit_code(s) is not None else None
 
 

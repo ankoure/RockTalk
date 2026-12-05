@@ -37,6 +37,31 @@ MIN_ROW_GROUP_ROWS = 256
 MAX_ROW_GROUP_ROWS = 65536
 
 
+def feature_attrs(s3, bucket: str, s3_key: str, workdir: Path) -> list[dict]:
+    """The attributes of each feature in the parquet at ``s3_key``, read
+    through the S3 cache. A feature whose ``attrs`` isn't a JSON object is
+    left out."""
+    import pandas as pd
+
+    import s3_cache
+
+    local = s3_cache.download_file(s3, bucket, s3_key, workdir / "features.parquet")
+    try:
+        blobs = pd.read_parquet(local, columns=["attrs"])["attrs"]
+    finally:
+        local.unlink(missing_ok=True)
+    out = []
+    for a in blobs:
+        if isinstance(a, str):
+            try:
+                a = json.loads(a)
+            except ValueError:
+                continue
+        if isinstance(a, dict):
+            out.append(a)
+    return out
+
+
 def hilbert_sorted(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     """Rows in Hilbert order of their bounding-box centres."""
     if len(gdf) < 2:
