@@ -47,6 +47,7 @@ if __package__ in (
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import connect
+from api.catalog import publication_year
 from csvio import read_rows, write_rows
 from sampling import allocate_shares, draw
 from units import canonical as C
@@ -209,7 +210,7 @@ def to_copy(r: dict) -> C.Copy:
         source_rank=int(r["source_rank"]),
         description=r["description"],
         name=r.get("name"),
-        publication_year=C.publication_year(r.get("publication_date")),
+        publication_year=publication_year(r.get("publication_date")),
         manual_at=r.get("manual_at"),
         joined_by=r.get("joined_by"),
     )

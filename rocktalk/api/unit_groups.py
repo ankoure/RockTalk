@@ -33,7 +33,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from .catalog import feature_codes, unit_info
+from .catalog import DATASET_INFO_KEYS, feature_codes, unit_info
 from .search import locate_unit_features
 
 
@@ -190,16 +190,7 @@ class Group:
         return [(m.dataset_id, m.unit_code_norm) for m in self.members]
 
 
-DATASET_KEYS = (
-    "title",
-    "authors",
-    "publisher",
-    "series",
-    "publication_date",
-    "map_scale",
-    "classification",
-    "source_url",
-)
+DATASET_KEYS = tuple(k for k in DATASET_INFO_KEYS if k != "id")
 
 
 def groups_of(conn, keys: Iterable[Key]) -> dict[Key, int]:
