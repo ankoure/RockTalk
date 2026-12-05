@@ -156,7 +156,14 @@ Reaching 90%: Antero Reservoir NE (39/39), Jones Hill, Hells Kitchen, Lands End,
 
 `water`, `w`, `W`, `Ice`, `unk` and `unknown` are polygons, not units, and no document describes them. `sidecars.NON_UNIT_CODES` already leaves them out when it scores a lookup table; the `unit_join_coverage` view counts them. Leaving them out of the view would put Pikeview, Paonia, Rattlesnake Mesa and Cheyenne Mountain at 90%. That changes the metric for every publisher, so it is not done here.
 
-`--llm auto` has still not been run on these.
+**Applied to the live DB, 2026-12-05.** The rules run on the 29 datasets gave the dry-run figures exactly: 2,330 / 2,610 (89.3%), 19 datasets under 90%. `--llm auto --llm-backend claude-code` was then run on 12 of those 19 and stopped there (its $5 per-run cap, then by choice). Seven have not had it. Rules Hill and Cattle Creek did not qualify for `auto`, because their name-only plates match the codes. The rest were cut off: Pikeview, Paonia, Leadville South, Rattlesnake Mesa, Cheyenne Mountain. Harmonize (rules only), the triage rollup, `group_units.py` and `canonical_units.py` were rerun for the publisher.
+
+| | Codes described | Datasets at ≥90% |
+|---|---|---|
+| After the rules | 2,330 / 2,610 (89.3%) | 72 of 91 |
+| After the LLM rows (`llm_extracted`) | 2,396 / 2,610 (91.8%) | 76 of 91 |
+
+The LLM took Lazear, North Delta, Mack and Elbert past 90%, and raised Breckenridge from 30 to 41 of 73 and Center Mountain from 7 to 14 of 20. Still under 90%: Rules Hill 19%, Cattle Creek 30%, Breckenridge 56%, Center Mountain 70%, Hermosa 81%, Elsmere 83%, Keystone 84%, Monument 87%, Gowanda 87%, Pikeview 88%, and Paonia, Antero Reservoir, Leadville South, Rattlesnake Mesa and Cheyenne Mountain at 89–90%, one code short each.
 
 **To apply** (writes `map_unit`; the 29 dataset ids are the `unit_join_coverage` rows under 0.9 for this publisher):
 
