@@ -1,15 +1,20 @@
 # Consolidating duplicated code
 
-This is a review of duplicated and near-duplicated code, done in December 2026 at commit `6afcd19`. Each file below covers one cluster:
+Two reviews of duplicated and near-duplicated code. Each file below covers one cluster:
 
 - every copy and what differs between them;
 - a proposed shared helper and where it goes;
 - the decisions to make before merging the copies;
 - the steps, the tests, and when the work is done.
 
-Nothing here is implemented yet. Line numbers are as of `6afcd19` and will drift, so each one comes with the name of its function.
+| Review | At commit | Clusters | State |
+|---|---|---|---|
+| First, December 2026 | `6afcd19` | 1–8 | all implemented |
+| Second, December 2026 | `1bee7a4` | 9–22 | see [the second review](#second-review-clusters-922) |
 
-## Clusters
+Line numbers are as of each review's commit and will drift, so each one comes with the name of its function.
+
+## First review: clusters 1–8
 
 | # | Cluster | What we found | Effort | Main payoff |
 |---|---|---|---|---|
@@ -51,6 +56,54 @@ These look duplicated but shouldn't be merged.
 - **ArcGIS "HTTP 200 with an error body" checks** in `arcgis_export._get_json` and `nebraska_csd.fetch_catalog`. They handle the error differently on purpose: a classified `Unresolvable` in one, a `RuntimeError` in the other.
 - **`web/`.** The two `format.ts` files hold different helpers, and every API call already goes through `api/client.ts`. `bboxAreaKm2` mirrors Python's `bbox_area_km2` across a language boundary, and each points at the other.
 
+## Second review: clusters 9–22
+
+Done after clusters 1–8 landed, looking for what was left. Six of the fourteen are a helper that exists and isn't used everywhere (11, 13, 14, 16, 18, 19).
+
+| # | Cluster | What we found | Effort | Main payoff | State |
+|---|---|---|---|---|---|
+| 9 | [Label Studio results](09_label_studio_results.md) | 4 parsers of one `result` list; 2 copies of "which annotation counts" | M | The UTF-16 offset fix reaches model scoring | implemented |
+| 10 | [Thickness → metres](10_thickness_parsing.md) | 3 length grammars; 2 parsers that disagree | M | The dataset and the stored record agree on a thickness | |
+| 11 | [Unit codes from feature attrs](11_feature_unit_codes.md) | Helper exists; 2 extractors re-implement it | S | csd_units matches the unit column in any case | |
+| 12 | [Catalog resolvers' match loop](12_catalog_match_loop.md) | 9 copies of the loop, 3 of a lazy fetch | S–M | About 120 lines | |
+| 13 | [Extension of a URL or name](13_raw_extension.md) | 11 copies beside `direct_file.py` | S | `file_type` capped at its column width everywhere | |
+| 14 | [Review CSVs](14_review_csv.md) | ~12 writers, ~10 readers; a private helper pair | S | borrow's `apply-review` reads a file saved by Excel | |
+| 15 | [Fake HTTP in tests](15_test_fake_http.md) | `FakeResponse` in 22 test files | M | About 300 lines | |
+| 16 | [A map's citation](16_map_citation.md) | 2 formatters with different output | S | Popup, report and exports cite a map the same way | |
+| 17 | [The commit of a run](17_git_commit.md) | 4 copies; 1 knows the batch runner | S | Provenance names a commit on the runner too | |
+| 18 | [HEAD probes and redirects](18_http_probes.md) | Helper exists; 2 re-do it; 5 probes | S | One rule for "a 200 that is an error page" | |
+| 19 | [The links on a page](19_page_links.md) | ~17 loops; kgs has the generator | S–M | The skip list written once | |
+| 20 | [pg_trgm trigrams](20_trigrams.md) | 2 copies | S | One Python stand-in for `pg_trgm` | |
+| 21 | [Lookups in `api/unit_groups.py`](21_unit_group_lookups.md) | 3 functions with one body | S | About 20 lines | |
+| 22 | [Web: busy/error actions](22_web_actions.md) | 4 copies; the "ignore this error" test 5 ways | S | A new button gets the sign-out rule | |
+
+### Order
+
+Ranked by payoff against effort, as numbered. They are independent, except:
+
+- **12, 13, 18 and 19** all edit resolvers. They touch different functions, but land them one at a time.
+- **15** is easier after 18: the probes' tests then share one HEAD fake.
+- **9 and 10** both edit `nlp/build_dataset.py`, in different sections.
+
+Clusters 16 and 20 have two copies each. They are here because each tracks one outside definition (what users see; what Postgres computes), not because of their size.
+
+### Considered and rejected (second review)
+
+- **`run_dataset`** in `csd_units.py`, `vgs_legend.py` and `extract_pdf_dmu.py`. The name is shared; the algorithms aren't (the best file for a dataset; the best row per code across sheets).
+- **The `x0`/`y0`/`x1`/`y1` properties**, now on five dataclasses (`Row` and `LegendBox` in `extract_pdf_dmu.py`, `Line` in `kgs_legend.py`, `Box` and `Line` in `vgs_legend.py`). A mixin would need a hook for `bbox` against `rect`, to save 60 lines that can't go wrong.
+- **The `links/match_*` and `link_nebraska_csd.py` scaffolds.** What they shared (the upserts) went to `pipelines.py` in cluster 4. What is left is `--dry-run`, logging and a different match in each.
+- **The three `flush()` closures in `ingest/sidecars.py`.** Each ends a different legend layout's entry.
+- **`percentile`** in `ops/bench_report.py` and `ops/bench_unit_search.py`; **`_parse_shard`** in `extract_pdf_dmu.py` and `ingest_features.py`; **`result_key` / `status_key`** in `api/report_job.py` and `ops/report_jobs.py`. Two copies each, two to eight lines; the last pair is commented as a mirror, and `ops/` doesn't import the API.
+- **`_int_or_none`** in `links/resolve_links.py` and `links/seed_ngmdb_items.py`. One swallows a bad value, the other raises.
+- **`length_bucket`** in `nlp/order.py` and `nlp/score.py`. Different edges for different purposes (ordering a labelling batch; breaking down scores).
+- **`nlp/order.is_public` and `nlp/terms.is_public`.** The first reads a task and calls the second.
+- **`group_code_units` and `group_feature_codes`** in `api/search.py`. They already share `_codes_by_dataset` and `_units_by_dataset`; each body is one expression.
+- **`release_tiles` in `api/main.py`** repeats `_release_id`'s try/except once. Fix it in passing.
+- **The engine and session set-up still written by hand** (`simulate_dispatch.py`, `report_outputs.py`, `cost_report.py`, the API). Cluster 2 decided each of these; nothing has changed.
+- **Everything the first review rejected** was looked at again. None has gained a third real copy.
+
 ## How the review was done
 
-We searched for repeated shapes in `rocktalk/` and `web/src`: environment and engine set-up, HTTP calls, SQL upserts, subprocess calls, CSV writers, samplers and normalisers. For every candidate we read each copy and listed what differs. The sampling differences in cluster 7 were checked by running both implementations on the same input.
+**First review.** We searched for repeated shapes in `rocktalk/` and `web/src`: environment and engine set-up, HTTP calls, SQL upserts, subprocess calls, CSV writers, samplers and normalisers. For every candidate we read each copy and listed what differs. The sampling differences in cluster 7 were checked by running both implementations on the same input.
+
+**Second review.** Two scans over `rocktalk/`: functions with the same name in more than one file, and functions whose bodies are the same once names and literals are blanked; then a seven-line sliding window over every file for repeated blocks. Each hit was read in full, with its callers. `web/src` and `tests/` were searched by hand for repeated fetch, error and fake-response code. No tests were run for the review.
