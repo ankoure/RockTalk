@@ -58,12 +58,16 @@ None. One boolean (`nulls`) is the only switch.
 
 ## Steps
 
-- [ ] `_by_key`; the three functions call it.
+- [x] `_by_key`; the three functions call it.
+
+### What changed from the design
+
+Nothing. `_by_key(conn, sql, keys, column, *, nulls=True)` is as designed, and the three keep their names, signatures and docstrings. Nothing behaves differently. Twelve lines shorter.
 
 ## Tests
 
-`tests/test_unit_groups.py` (with its `FakeConn`), `tests/test_borrowed_api.py`.
+`tests/test_unit_groups.py` and `tests/test_borrowed_api.py` pass unchanged; the whole suite passes (3667 passed, 58 skipped). No test called the three directly (`tests/test_report_outputs.py` replaces `canonical_descriptions`), so one is added to `tests/test_unit_groups.py`: `test_lookups_by_occurrence_keep_only_the_pairs_asked_for` (a row for a pair that wasn't asked for is left out; a null canonical row is no answer and a null text is one; the parameters are the sorted datasets and codes; `numbers_differ` adds its clause; no keys means no query).
 
 ## Done when
 
-`grep -c 'k\[0\] for k in keys' rocktalk/api/unit_groups.py` is 2 (`_by_key` and the members loader).
+`grep -c 'k\[0\] for k in keys' rocktalk/api/unit_groups.py` is 2 (`_by_key` and the members loader). ✓
