@@ -25,10 +25,11 @@ A page with no downloadable files raises `NmbgmrNoDownloads` with a
 reason, which the resolver worker logs.
 """
 
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urlparse
 
 from bs4 import BeautifulSoup
 
+from rocktalk.parsers.links import page_links
 from rocktalk.resolvers.base import FileCandidate, Resolver
 from rocktalk.resolvers.direct_file import _extension_for, url_extension
 from rocktalk.resolvers.http import TIMEOUT, session
@@ -72,16 +73,12 @@ def extract_downloads(html, base_url):
     """
     soup = BeautifulSoup(html, "html.parser")
     tables = soup.select("table.DirTable")
-    anchors = [a for t in tables for a in t.find_all("a", href=True)]
-    if not anchors:
-        anchors = soup.find_all("a", href=True)
+    urls = [u for t in tables for u, _text in page_links(t, base_url)]
+    if not any(t.find("a", href=True) for t in tables):
+        urls = [u for u, _text in page_links(soup, base_url)]
 
     out = []
-    for a in anchors:
-        href = a["href"].strip()
-        if not href or href.startswith(("#", "mailto:", "javascript:")):
-            continue
-        url = urljoin(base_url, href)
+    for url in urls:
         if urlparse(url).netloc.lower() not in _HOSTS:
             continue
         if _keep(url) and url not in out:

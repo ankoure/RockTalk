@@ -31,10 +31,11 @@ reason for the resolver worker to log (#9).
 """
 
 import re
-from urllib.parse import unquote, urljoin, urlparse, urlunparse
+from urllib.parse import unquote, urlparse, urlunparse
 
 from bs4 import BeautifulSoup
 
+from rocktalk.parsers.links import page_links
 from rocktalk.resolvers.base import FileCandidate, Resolver
 from rocktalk.resolvers.direct_file import _extension_for
 from rocktalk.resolvers.http import TIMEOUT, session
@@ -110,11 +111,7 @@ def harvest_links(html, base_url):
     """Absolute pubs.oregon.gov .zip/.pdf links on a landing page, in page order."""
     soup = BeautifulSoup(html, "html.parser")
     seen, out = set(), []
-    for a in soup.find_all("a", href=True):
-        href = a["href"].strip()
-        if not href or href.startswith(("#", "mailto:", "javascript:")):
-            continue
-        url = urljoin(base_url, href)
+    for url, _text in page_links(soup, base_url):
         if _host(url) != _PUBS_HOST:
             continue  # site chrome: oregon.gov nav PDFs, etc.
         if _extension_for(url) not in ("zip", "gdb.zip", "shp.zip", "pdf"):

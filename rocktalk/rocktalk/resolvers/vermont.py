@@ -44,6 +44,7 @@ from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup, NavigableString, Tag
 
+from rocktalk.parsers.links import page_links
 from rocktalk.resolvers.base import FileCandidate, Resolver
 from rocktalk.resolvers.catalog import (
     CatalogMatch,
@@ -228,8 +229,7 @@ def parse_directory_index(html, base_url=INDEX_URL):
     """Zip URLs from the anrmaps IIS directory listing."""
     soup = BeautifulSoup(html, "html.parser")
     out = []
-    for a in soup.find_all("a", href=True):
-        url = urljoin(base_url, a["href"])
+    for url, _text in page_links(soup, base_url):
         if urlparse(url).path.lower().endswith(".zip") and url not in out:
             out.append(url)
     return out
@@ -361,8 +361,7 @@ def harvest_body_files(html, base_url):
         soup.find("main") or soup
     ]
     seen = []
-    for a in (a for body in bodies for a in body.find_all("a", href=True)):
-        url = urljoin(base_url, a["href"].strip())
+    for url, _text in (link for body in bodies for link in page_links(body, base_url)):
         ext = _extension_for(url)
         if ext and url not in {u for u, _ in seen}:
             seen.append((url, ext))

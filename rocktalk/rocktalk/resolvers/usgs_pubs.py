@@ -62,6 +62,7 @@ from urllib.parse import unquote, urljoin, urlparse
 import requests
 from bs4 import BeautifulSoup
 
+from rocktalk.parsers.links import NOT_A_LINK, page_links
 from rocktalk.resolvers.base import FileCandidate, FollowUrl, Resolver, Unobtainable
 from rocktalk.resolvers.http import TIMEOUT, file_exists, head_or_get, session
 from rocktalk.resolvers.sciencebase import ScienceBaseResolver
@@ -618,9 +619,10 @@ def parse_page(page_url, html, scope=None) -> PageLinks:
     seen_pages = set()
     subpages = []  # (url, scope, is_data_catalog)
     shp_stems = set()  # loose shapefiles in a listing: their .dbf alone is useless
+    # Not page_links: what follows also reads the href as the page wrote it.
     for a in soup.find_all("a", href=True):
         href = a["href"].strip()
-        if not href or href.startswith(("#", "mailto:", "javascript:", "?")):
+        if not href or href.startswith((*NOT_A_LINK, "?")):
             continue
         abs_url = urljoin(page_url, href).split("#", 1)[0]
         if urlparse(abs_url).query and not file_extension(abs_url):
@@ -669,8 +671,8 @@ def parse_page(page_url, html, scope=None) -> PageLinks:
         subpages = [s for s in subpages if not s[2]]
     out.subpages = [(u, s) for u, s, _ in subpages]
     if not out.files and _SUPERSEDED_RE.search(soup.get_text(" ")):
-        for a in soup.find_all("a", href=True):
-            target = urljoin(page_url, a["href"].strip()).split("#", 1)[0]
+        for target, _text in page_links(soup, page_url):
+            target = target.split("#", 1)[0]
             if (
                 is_series_page(target)
                 or (_host(target) in _PUBS_HOSTS and index_id_from_url(target))

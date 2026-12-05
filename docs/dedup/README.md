@@ -72,7 +72,7 @@ Done after clusters 1–8 landed, looking for what was left. Six of the fourteen
 | 16 | [A map's citation](16_map_citation.md) | 2 formatters with different output | S | Popup, report and exports cite a map the same way | implemented |
 | 17 | [The commit of a run](17_git_commit.md) | 4 copies; 1 knows the batch runner | S | Provenance names a commit on the runner too | implemented |
 | 18 | [HEAD probes and redirects](18_http_probes.md) | Helper exists; 2 re-do it; 5 probes | S | One rule for "a 200 that is an error page" | implemented |
-| 19 | [The links on a page](19_page_links.md) | ~17 loops; kgs has the generator | S–M | The skip list written once | |
+| 19 | [The links on a page](19_page_links.md) | ~17 loops; kgs has the generator | S–M | The skip list written once | implemented |
 | 20 | [pg_trgm trigrams](20_trigrams.md) | 2 copies | S | One Python stand-in for `pg_trgm` | |
 | 21 | [Lookups in `api/unit_groups.py`](21_unit_group_lookups.md) | 3 functions with one body | S | About 20 lines | |
 | 22 | [Web: busy/error actions](22_web_actions.md) | 4 copies; the "ignore this error" test 5 ways | S | A new button gets the sign-out rule | |
