@@ -55,7 +55,7 @@ from bs4 import BeautifulSoup
 from urllib3.util.retry import Retry
 
 from rocktalk.resolvers.base import FileCandidate, Resolver, Unobtainable
-from rocktalk.resolvers.direct_file import _extension_for
+from rocktalk.resolvers.direct_file import _extension_for, url_extension
 from rocktalk.resolvers.http import TIMEOUT, new_session
 
 
@@ -249,8 +249,5 @@ class MbmgResolver(Resolver):
             if file_url in seen:
                 continue
             seen.add(file_url)
-            name = urlparse(file_url).path.rsplit("/", 1)[-1]
-            ext = _extension_for(file_url) or (
-                name.rsplit(".", 1)[-1].lower() if "." in name else None
-            )
+            ext = _extension_for(file_url) or url_extension(file_url)
             yield FileCandidate(url=file_url, file_type=ext, resolver=self.name)

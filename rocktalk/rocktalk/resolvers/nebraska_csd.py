@@ -35,6 +35,7 @@ from typing import Iterable, Optional
 from urllib.parse import urlparse
 
 from rocktalk.resolvers.base import FileCandidate, Resolver
+from rocktalk.resolvers.direct_file import url_extension
 from rocktalk.resolvers.http import TIMEOUT, session
 
 
@@ -207,13 +208,6 @@ def _is_live(url: str) -> bool:
     return "text/html" not in (r.headers.get("Content-Type") or "").lower()
 
 
-def _file_type(url: str) -> Optional[str]:
-    name = urlparse(url).path.rsplit("/", 1)[-1]
-    if "." not in name:
-        return None
-    return name.rsplit(".", 1)[-1].lower()
-
-
 class NebraskaCsdResolver(Resolver):
     name = "nebraska_csd"
 
@@ -264,7 +258,7 @@ class NebraskaCsdResolver(Resolver):
                     emitted.add(candidate.lower())
                     yield FileCandidate(
                         url=candidate,
-                        file_type=_file_type(candidate),
+                        file_type=url_extension(candidate),
                         resolver=self.name,
                     )
                     break

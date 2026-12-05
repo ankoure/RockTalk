@@ -64,7 +64,7 @@ from rocktalk.resolvers.catalog import (
     CatalogResolver,
     match_seeds,
 )
-from rocktalk.resolvers.direct_file import _extension_for
+from rocktalk.resolvers.direct_file import _extension_for, raw_extension
 from rocktalk.resolvers.http import TIMEOUT, session
 
 log = logging.getLogger(__name__)
@@ -181,8 +181,7 @@ def _file_type(url):
     ext = _extension_for(url)
     if ext:
         return ext
-    name = file_name(url)  # the ?q= of a file request
-    return name.rsplit(".", 1)[-1].lower() if "." in name else None
+    return raw_extension(file_name(url))  # the ?q= of a file request
 
 
 def file_request_url(name):
