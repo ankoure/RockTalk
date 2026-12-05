@@ -33,7 +33,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from .catalog import feature_codes, unit_info
+from .catalog import DATASET_INFO_KEYS, feature_codes, unit_info
 from .search import locate_unit_features
 
 
@@ -190,32 +190,33 @@ class Group:
         return [(m.dataset_id, m.unit_code_norm) for m in self.members]
 
 
-DATASET_KEYS = (
-    "title",
-    "authors",
-    "publisher",
-    "series",
-    "publication_date",
-    "map_scale",
-    "classification",
-    "source_url",
-)
+DATASET_KEYS = tuple(k for k in DATASET_INFO_KEYS if k != "id")
 
 
-def groups_of(conn, keys: Iterable[Key]) -> dict[Key, int]:
-    """The group of each of these occurrences that has one."""
+def _by_key(
+    conn, sql: str, keys: Iterable[Key], column: str, *, nulls: bool = True
+) -> dict[Key, Any]:
+    """``column`` of ``sql``'s row for each of these occurrences that has
+    one. The SQL matches any of the datasets and any of the codes, so it
+    also returns rows for pairs that weren't asked for; they are left out.
+    ``nulls=False`` leaves out a row whose value is null too."""
     keys = set(keys)
     if not keys:
         return {}
     rows = conn.execute(
-        text(GROUP_OF_SQL),
+        text(sql),
         {"ids": sorted({k[0] for k in keys}), "norms": sorted({k[1] for k in keys})},
     ).mappings()
     return {
-        (r["dataset_id"], r["unit_code_norm"]): r["group_id"]
+        (r["dataset_id"], r["unit_code_norm"]): r[column]
         for r in rows
-        if (r["dataset_id"], r["unit_code_norm"]) in keys
+        if (r["dataset_id"], r["unit_code_norm"]) in keys and (nulls or r[column])
     }
+
+
+def groups_of(conn, keys: Iterable[Key]) -> dict[Key, int]:
+    """The group of each of these occurrences that has one."""
+    return _by_key(conn, GROUP_OF_SQL, keys, "group_id")
 
 
 def load_groups(conn, group_ids: Iterable[int]) -> dict[int, Group]:
@@ -259,19 +260,8 @@ def canonical_units(
     """The canonical row (a ``map_unit`` id) of each of these occurrences'
     text, for those that are grouped, except where the copies state
     different numbers (when the view says, ``numbers_differ``)."""
-    keys = set(keys)
-    if not keys:
-        return {}
     sql = CANONICAL_SQL.format(differ=NOT_DIFFERING if numbers_differ else "")
-    rows = conn.execute(
-        text(sql),
-        {"ids": sorted({k[0] for k in keys}), "norms": sorted({k[1] for k in keys})},
-    ).mappings()
-    return {
-        (r["dataset_id"], r["unit_code_norm"]): r["canonical_unit_id"]
-        for r in rows
-        if (r["dataset_id"], r["unit_code_norm"]) in keys and r["canonical_unit_id"]
-    }
+    return _by_key(conn, sql, keys, "canonical_unit_id", nulls=False)
 
 
 def canonical_descriptions(
@@ -280,19 +270,8 @@ def canonical_descriptions(
     """The canonical text (#221) of each of these occurrences that's grouped,
     except where its copies state different numbers (when the view says,
     ``numbers_differ``)."""
-    keys = set(keys)
-    if not keys:
-        return {}
     sql = CANONICAL_TEXT_SQL.format(differ=NOT_DIFFERING if numbers_differ else "")
-    rows = conn.execute(
-        text(sql),
-        {"ids": sorted({k[0] for k in keys}), "norms": sorted({k[1] for k in keys})},
-    ).mappings()
-    return {
-        (r["dataset_id"], r["unit_code_norm"]): r["description"]
-        for r in rows
-        if (r["dataset_id"], r["unit_code_norm"]) in keys
-    }
+    return _by_key(conn, sql, keys, "description")
 
 
 @dataclass

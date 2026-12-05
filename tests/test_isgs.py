@@ -9,25 +9,12 @@ from types import SimpleNamespace
 
 import pytest
 
+from fakes import FakeResponse
 from rocktalk.resolvers import http
 from rocktalk.resolvers.isgs import IsgsPageUnavailable, IsgsResolver, guess_stems
 
 FIXTURES = Path(__file__).parent / "fixtures" / "isgs"
 CHF = "https://chf.isgs.illinois.edu/maps/quad/"
-
-
-class FakeResponse:
-    def __init__(self, status_code, url, text=""):
-        self.status_code = status_code
-        self.url = url
-        self.text = text
-
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            raise RuntimeError(f"HTTP {self.status_code}")
-
-    def close(self):
-        pass
 
 
 def fake_http(monkeypatch, pages=None, existing=()):
@@ -39,13 +26,13 @@ def fake_http(monkeypatch, pages=None, existing=()):
     def get(url, timeout=None, allow_redirects=True, stream=False):
         entry = pages.get(url, 404)
         if entry == 404:
-            return FakeResponse(404, url)
+            return FakeResponse(url, status_code=404)
         final, fixture = entry
-        return FakeResponse(200, final, (FIXTURES / fixture).read_text())
+        return FakeResponse(final, (FIXTURES / fixture).read_text())
 
     def head(url, timeout=None, allow_redirects=True):
         heads.append(url)
-        return FakeResponse(200 if url in existing else 404, url)
+        return FakeResponse(url, status_code=200 if url in existing else 404)
 
     monkeypatch.setattr(http, "_session", SimpleNamespace(get=get, head=head))
     return heads
@@ -132,7 +119,7 @@ def test_fallback_to_any_chf_link(monkeypatch):
     monkeypatch.setattr(
         http,
         "_session",
-        SimpleNamespace(get=lambda u, **kw: FakeResponse(200, u, page)),
+        SimpleNamespace(get=lambda u, **kw: FakeResponse(u, page)),
     )
     assert resolve(url) == [
         ("foo-sg-gems.zip", "zip", "isgs"),

@@ -14,6 +14,7 @@ from urllib.parse import urlencode
 import pytest
 import requests
 
+from fakes import FakeResponse
 from rocktalk.resolvers import azlibrary, dspace7, http
 from rocktalk.resolvers.azlibrary import AZLibraryItemUnavailable, AZLibraryResolver
 from rocktalk.resolvers.dspace7 import (
@@ -35,21 +36,6 @@ def load(rel):
     return json.loads((FIXTURES / rel).read_text())
 
 
-class FakeResponse:
-    def __init__(self, status_code, body):
-        self.status_code = status_code
-        self._body = body
-        self.headers = {}
-        self.content = body if isinstance(body, bytes) else json.dumps(body).encode()
-
-    def json(self):
-        return self._body
-
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            raise RuntimeError(f"HTTP {self.status_code}")
-
-
 class FakeSession:
     def __init__(self, routes):
         self.routes = routes
@@ -62,7 +48,9 @@ class FakeSession:
         status, body = entry if isinstance(entry, tuple) else (200, entry)
         if isinstance(body, str):
             body = load(body)
-        return FakeResponse(status, body)
+        if isinstance(body, bytes):
+            return FakeResponse(key, body=body, status_code=status)
+        return FakeResponse(key, payload=body, status_code=status)
 
 
 def install(monkeypatch, module, routes):

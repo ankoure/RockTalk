@@ -288,6 +288,25 @@ def normalize_unit_code(raw, *, font_map: dict[str, str] | None = None) -> str |
     return u.norm if u else None
 
 
+def code_text(v) -> str | None:
+    """A feature attribute's value as the text of a unit code: a whole float
+    as an integer (numeric PTYPE-style codes: 12.0 -> '12'), stripped; None
+    if blank."""
+    if v is None:
+        return None
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)
+    return str(v).strip() or None
+
+
+def unit_value(attrs: dict, want: str) -> str | None:
+    """The unit code in one feature's ``attrs``. ``want`` is the dataset's
+    unit column, lower-cased; it is matched case-insensitively, since a
+    dataset tagged 'LithCode' may store 'LITHCODE'."""
+    key = next((k for k in attrs if k.lower() == want), None)
+    return code_text(attrs[key]) if key is not None else None
+
+
 if __name__ == "__main__":
     geoage = "--geoage" in sys.argv
     for a in (a for a in sys.argv[1:] if a != "--geoage"):

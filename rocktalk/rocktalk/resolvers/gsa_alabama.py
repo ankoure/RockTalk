@@ -29,7 +29,12 @@ from dataclasses import dataclass, field
 from urllib.parse import quote, urlparse
 
 from rocktalk.resolvers.base import FileCandidate
-from rocktalk.resolvers.catalog import CatalogMatch, CatalogResolver, CatalogResult
+from rocktalk.resolvers.catalog import (
+    CatalogMatch,
+    CatalogResult,
+    FetchedCatalogResolver,
+    match_seeds,
+)
 from rocktalk.resolvers.direct_file import file_type_for
 from rocktalk.resolvers.http import TIMEOUT, session
 
@@ -130,36 +135,27 @@ def match_record(series, title, catalog):
     return entry, "series_number", reason
 
 
-class GsaAlabamaCatalogResolver(CatalogResolver):
+class GsaAlabamaCatalogResolver(FetchedCatalogResolver):
     name = CATALOG
 
     def __init__(self, fetch=fetch_catalog):
-        self._fetch = fetch
-        self._catalog = None
+        super().__init__(fetch)
 
     def matches(self, url: str) -> bool:
         return is_catalog_url(url)
 
-    def catalog(self):
-        if self._catalog is None:
-            self._catalog = self._fetch()
-        return self._catalog
-
     def resolve_catalog(self, url, seeds) -> CatalogResult:
         catalog = self.catalog()
-        matches, candidates, seen = [], [], set()
-        for seed in seeds:
+
+        def one(seed):
             entry, method, reason = match_record(seed.series, seed.title, catalog)
             if entry is None:
-                matches.append(CatalogMatch(seed.seed_page_id, None, reason=reason))
-                continue
-            matches.append(
+                return CatalogMatch(seed.seed_page_id, None, reason=reason), None
+            return (
                 CatalogMatch(
                     seed.seed_page_id, entry.pub_id, method=method, reason=reason
-                )
+                ),
+                entry.candidates(),
             )
-            for c in entry.candidates():
-                if c.url not in seen:
-                    seen.add(c.url)
-                    candidates.append(c)
-        return CatalogResult(matches=matches, candidates=candidates)
+
+        return match_seeds(seeds, one)

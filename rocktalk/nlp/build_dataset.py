@@ -73,7 +73,6 @@ import json
 import re
 import shutil
 import statistics
-import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass, field
@@ -84,7 +83,9 @@ if __package__ in (None, ""):  # run as a script: rocktalk/ on the path
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import connect  # noqa: E402
+from provenance import git_commit, git_dirty  # noqa: E402
 from nlp import labelstudio as LS  # noqa: E402
+from nlp import ls_export as X  # noqa: E402
 from nlp import rules as R  # noqa: E402
 from nlp import terms as T  # noqa: E402
 
@@ -232,34 +233,6 @@ class Annotation:
         )
 
 
-def _utf16_index(text: str) -> list[int] | None:
-    """UTF-16 code unit offset -> code point index, if the two differ.
-
-    Label Studio's offsets come from JavaScript strings, which count a
-    character beyond the Basic Multilingual Plane as two."""
-    if all(ord(c) < 0x10000 for c in text):
-        return None
-    index = []
-    for i, c in enumerate(text):
-        index.append(i)
-        if ord(c) >= 0x10000:
-            index.append(i)
-    index.append(len(text))
-    return index
-
-
-def _offsets(text: str, value: dict, u16: list[int] | None) -> tuple[int, int] | None:
-    s, e = value.get("start"), value.get("end")
-    if not isinstance(s, int) or not isinstance(e, int):
-        return None
-    want = value.get("text")
-    if want is None or text[s:e] == want:
-        return s, e
-    if u16 and e < len(u16) and text[u16[s] : u16[e]] == want:
-        return u16[s], u16[e]
-    return None
-
-
 def _annotator(completed_by: Any) -> str:
     """A label for the annotator that carries no e-mail address or name."""
     uid = completed_by.get("id") if isinstance(completed_by, dict) else completed_by
@@ -268,52 +241,34 @@ def _annotator(completed_by: Any) -> str:
 
 def parse_result(text: str, result: list[dict]) -> tuple[list[Region], dict, list[str]]:
     """Label Studio result items -> regions, document-level values, errors."""
-    u16 = _utf16_index(text)
-    items: dict[str, list[dict]] = collections.defaultdict(list)
-    doc: dict[str, Any] = {"flags": []}
-    relations, errors = [], []
-    for it in result:
-        if it.get("type") == "relation":
-            relations.append(it)
-        elif it.get("from_name") == "geomaterial" and it.get("type") == "taxonomy":
-            paths = it["value"].get("taxonomy") or []
-            if paths and paths[0]:
-                doc["geomaterial"] = paths[0][-1]
-                doc["geomaterial_origin"] = LS_ORIGIN.get(
-                    it.get("origin", "manual"), "manual"
-                )
-        elif it.get("from_name") == "flags" and "start" not in it.get("value", {}):
-            doc["flags"] = sorted(it["value"].get("choices") or [])
-        elif it.get("from_name") == "note":
-            note = "\n".join(it["value"].get("text") or []).strip()
-            doc["note"] = note or None
-        elif it.get("id") is not None:
-            items[str(it["id"])].append(it)
+    lab = X.fold_result(result)
+    index = X.code_points(text)
+    doc: dict[str, Any] = {"flags": sorted(lab.flags)}
+    if lab.geomaterial:
+        doc["geomaterial"] = lab.geomaterial[-1]
+        doc["geomaterial_origin"] = LS_ORIGIN.get(
+            lab.geomaterial_origin or "manual", "manual"
+        )
+    if lab.note_lines:
+        doc["note"] = "\n".join(lab.note_lines).strip() or None
+    errors: list[str] = []
     regions: dict[str, Region] = {}
-    for rid, group in items.items():
-        lab = next((g for g in group if g.get("type") == "labels"), None)
-        if lab is None:
-            continue  # per-span choices left behind by a deleted span
-        labels = lab["value"].get("labels") or []
-        if len(labels) != 1 or labels[0] not in R.LABELS:
-            errors.append(f"region {rid}: labels {labels}")
+    for r in lab.regions:
+        rid = str(r.id)
+        if len(r.labels) != 1 or r.labels[0] not in R.LABELS:
+            errors.append(f"region {rid}: labels {list(r.labels)}")
             continue
-        where = _offsets(text, lab["value"], u16)
+        where = X.offsets(text, r.start, r.end, r.text, index)
         if where is None:
             errors.append(
-                f"region {rid}: offsets {lab['value'].get('start')}-"
-                f"{lab['value'].get('end')} don't give {lab['value'].get('text')!r}"
+                f"region {rid}: offsets {r.start}-{r.end} don't give {r.text!r}"
             )
             continue
         s, e = where
-        choices = {
-            g["from_name"]: sorted(g["value"].get("choices") or [])
-            for g in group
-            if g.get("type") == "choices"
-        }
+        choices = {name: sorted(values) for name, values in r.choices.items()}
         # Label Studio keeps one origin per region: manual, prediction, or
         # prediction-changed once anything about it was edited.
-        found = {LS_ORIGIN.get(g["origin"], "manual") for g in group if g.get("origin")}
+        found = {LS_ORIGIN.get(o, "manual") for o in r.origins}
         origin = (
             "unknown"
             if not found  # not recorded: _resolve_origins decides
@@ -321,13 +276,11 @@ def parse_result(text: str, result: list[dict]) -> tuple[list[Region], dict, lis
             if len(found) == 1
             else "edited"
         )
-        regions[rid] = Region(rid, labels[0], s, e, text[s:e], choices, origin)
-    for rel in relations:
-        a, b = regions.get(str(rel.get("from_id"))), regions.get(str(rel.get("to_id")))
+        regions[rid] = Region(rid, r.labels[0], s, e, text[s:e], choices, origin)
+    for from_id, to_id in lab.relations:
+        a, b = regions.get(str(from_id)), regions.get(str(to_id))
         if a is None or b is None:
-            errors.append(
-                f"relation {rel.get('from_id')}->{rel.get('to_id')}: no such span"
-            )
+            errors.append(f"relation {from_id}->{to_id}: no such span")
             continue
         if {a.label, b.label} != {"THICKNESS", "PART"}:
             errors.append(
@@ -416,12 +369,9 @@ def annotations(task: dict) -> list[Annotation]:
     The one of record is the ground-truth one if any, else the earliest. The
     rest are re-labels: #235's blind self-agreement set and #245's drift
     checks. They feed the card's quality numbers, not the rows."""
-    anns = [
-        parse_annotation(task, a)
-        for a in task.get("annotations") or []
-        if not a.get("was_cancelled")
+    return [
+        parse_annotation(task, a) for a in sorted(X.submitted(task), key=X.record_key)
     ]
-    return sorted(anns, key=lambda a: (not a.ground_truth, a.created_at, str(a.id)))
 
 
 def load_export(path: Path) -> list[dict]:
@@ -437,112 +387,32 @@ def load_export(path: Path) -> list[dict]:
 # Normalisers: rule values from human spans
 # ---------------------------------------------------------------------------
 
-_LEN_FACTOR = {
-    "m": 1.0,
-    "meter": 1.0,
-    "meters": 1.0,
-    "metre": 1.0,
-    "metres": 1.0,
-    "ft": 0.3048,
-    "feet": 0.3048,
-    "foot": 0.3048,
-    "cm": 0.01,
-    "centimeter": 0.01,
-    "centimeters": 0.01,
-    "centimetre": 0.01,
-    "centimetres": 0.01,
-    "mm": 0.001,
-    "km": 1000.0,
-    "kilometer": 1000.0,
-    "kilometers": 1000.0,
-    "kilometre": 1000.0,
-    "kilometres": 1000.0,
-    "in": 0.0254,
-    "in.": 0.0254,
-    "inch": 0.0254,
-    "inches": 0.0254,
-}
-_LEN_NUM = r"\d[\d,]*(?:\.\d+)?"
-_LEN_UNIT = (
-    r"(?:meters?|metres?|m|feet|foot|ft|centimeters?|centimetres?|cm|mm"
-    r"|kilometers?|kilometres?|km|inches|inch|in\.)"
-)
-_LEN_RE = re.compile(
-    rf"(?P<a>{_LEN_NUM})\s*(?P<ua>{_LEN_UNIT})?(?![a-z])"
-    rf"(?:\s*(?:-|–|—|to|and)\s*(?P<b>{_LEN_NUM})\s*(?P<ub>{_LEN_UNIT})?(?![a-z]))?",
-    re.I,
-)
-# Qualifiers just before the first number (or after it: "5 m or more").
-_QUALIFIERS = (
-    (
-        "max",
-        r"as much as|up to|as thick as|at most|a maximum of|maximum of|maximum|max\."
-        r"|less than|under|not more than|<|≤",
-    ),
-    (
-        "min",
-        r"more than|greater than|at least|a minimum of|minimum of|minimum|over|exceeds?"
-        r"|>|≥",
-    ),
-    ("average", r"averages?|average of|an average of|mean"),
-    (
-        "approx",
-        r"about|approximately|approx\.|roughly|nearly|almost|around|some|~|ca\.",
-    ),
-)
-_QUAL_AFTER = (("min", r"or more|\+|plus"), ("max", r"or less"))
-
-
-def _num(s: str) -> float:
-    return float(s.replace(",", ""))
-
 
 def parse_thickness(text: str) -> dict | None:
     """A THICKNESS span -> min and max in metres and a qualifier.
 
     The first length with a unit counts: "10 ft (3 m)" is 10 ft.
-    "as much as 5 m" has only a max, "more than 30 m" only a min."""
-    for m in _LEN_RE.finditer(text):
-        unit = m.group("ub") or m.group("ua")
-        if unit is None:
-            continue
-        a_unit = m.group("ua") or unit
-        f_a, f_b = _LEN_FACTOR[a_unit.lower()], _LEN_FACTOR[unit.lower()]
-        a = _num(m.group("a")) * f_a
-        b = _num(m.group("b")) * f_b if m.group("b") else None
-        before, after = text[: m.start()], text[m.end() :]
-        qualifier = next(
-            (
-                q
-                for q, rx in _QUALIFIERS
-                if re.search(rf"(?:^|\W)(?:{rx})\s*$", before, re.I)
-            ),
-            None,
-        )
-        if qualifier is None and m.group("b") is None:
-            qualifier = next(
-                (
-                    q
-                    for q, rx in _QUAL_AFTER
-                    if re.match(rf"\s*(?:{rx})(?!\w)", after, re.I)
-                ),
-                None,
-            )
-        if b is not None:
-            lo, hi = min(a, b), max(a, b)
-        elif qualifier == "max":
-            lo, hi = None, a
-        elif qualifier == "min":
-            lo, hi = a, None
-        else:
-            lo = hi = a
-        return {
-            "min_m": None if lo is None else round(lo, 4),
-            "max_m": None if hi is None else round(hi, 4),
-            "qualifier": qualifier,
-            "unit": unit.lower().rstrip("."),
-        }
-    return None
+    "as much as 5 m" has only a max, "more than 30 m" only a min. The
+    reading is ``nlp.record.read_length``, as for a stored record; a row
+    keeps its own qualifier words (max, min, average, approx) and a range's
+    two ends whatever its cue."""
+    from nlp.record import read_length
+
+    n = read_length(text)
+    if n is None:
+        return None
+    lo: float | None = n.lo
+    hi: float | None = n.hi
+    if not n.ranged and n.cue == "max":
+        lo = None
+    elif not n.ranged and n.cue == "min":
+        hi = None
+    return {
+        "min_m": None if lo is None else round(lo, 4),
+        "max_m": None if hi is None else round(hi, 4),
+        "qualifier": n.cue,
+        "unit": n.unit,
+    }
 
 
 def _round_ma(x: float) -> float:
@@ -892,21 +762,11 @@ def licence(u: dict) -> tuple[str, str]:
 
 
 def citation(u: dict) -> str:
-    from api.outputs import SourceMap, citation as cite
+    """The reference of a unit row's map. The row has the map's title as
+    ``dataset_title``."""
+    from api.catalog import citation as cite
 
-    return cite(
-        SourceMap(
-            url="",
-            id=str(u.get("dataset_id") or ""),
-            title=u.get("dataset_title"),
-            authors=u.get("authors"),
-            publisher=u.get("publisher"),
-            series=u.get("series"),
-            publication_date=u.get("publication_date"),
-            map_scale=u.get("map_scale"),
-            source_url=u.get("source_url"),
-        )
-    )
+    return cite({**u, "title": u.get("dataset_title")})
 
 
 @dataclass
@@ -1576,27 +1436,8 @@ def read_rows(version_dir: Path) -> list[dict]:
 
 
 def _git() -> dict:
-    root = Path(__file__).resolve().parents[2]
-    try:
-        commit = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
-            cwd=root,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.strip()
-        dirty = bool(
-            subprocess.run(
-                ["git", "status", "--porcelain", "--", "rocktalk"],
-                cwd=root,
-                capture_output=True,
-                text=True,
-                check=True,
-            ).stdout.strip()
-        )
-    except (OSError, subprocess.CalledProcessError):
-        return {"commit": None, "dirty": None}
-    return {"commit": commit, "dirty": dirty}
+    """The commit this build ran from, and whether rocktalk/ had changes."""
+    return {"commit": git_commit(), "dirty": git_dirty("rocktalk")}
 
 
 def _context_meta(path: Path) -> dict:

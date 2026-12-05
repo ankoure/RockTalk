@@ -29,13 +29,19 @@ favicon, other products) never becomes a file.
 """
 
 import re
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urlparse
 
 import requests
 from bs4 import BeautifulSoup
 
+from rocktalk.parsers.links import page_links
 from rocktalk.resolvers.base import FileCandidate, Resolver, Unobtainable
-from rocktalk.resolvers.catalog import CatalogMatch, CatalogResolver, CatalogResult
+from rocktalk.resolvers.catalog import (
+    CatalogMatch,
+    CatalogResolver,
+    CatalogResult,
+    match_seeds,
+)
 from rocktalk.resolvers.direct_file import file_type_for
 from rocktalk.resolvers.http import TIMEOUT, session
 
@@ -73,10 +79,7 @@ def parse_product(html, base_url):
     title = re.sub(r"\s*\|\s*The Bureau Store\s*$", "", title) or None
     files = []
     for field in soup.select("div.field--name-field-download"):
-        for a in field.find_all("a", href=True):
-            href = a["href"].strip()
-            if href:
-                files.append((a.get_text(" ", strip=True), urljoin(base_url, href)))
+        files += [(text, url) for url, text in page_links(field, base_url)]
     purchase = soup.find(id="commerce-product-add-to-cart-form") is not None
     return title, files, purchase
 
@@ -138,18 +141,15 @@ class BegStoreCatalogResolver(CatalogResolver):
         return is_store_root(url)
 
     def resolve_catalog(self, url, seeds) -> CatalogResult:
-        matches, candidates, seen = [], [], set()
-        for seed in seeds:
+        def unmatched(seed, reason):
+            return CatalogMatch(seed.seed_page_id, None, reason=reason), None
+
+        def one(seed):
             n = ofm_number(seed.series)
             if n is None:
-                matches.append(
-                    CatalogMatch(
-                        seed.seed_page_id,
-                        None,
-                        reason=f"no Open-File Map number in series {seed.series!r}",
-                    )
+                return unmatched(
+                    seed, f"no Open-File Map number in series {seed.series!r}"
                 )
-                continue
             product = PRODUCT_URL.format(n=n)
             key = f"OFM{n:04d}"
             try:
@@ -158,26 +158,16 @@ class BegStoreCatalogResolver(CatalogResolver):
                 code = e.response.status_code if e.response is not None else None
                 if code not in (404, 410):
                     raise
-                matches.append(
-                    CatalogMatch(
-                        seed.seed_page_id,
-                        None,
-                        reason=f"OFM {n} has no BEG store page ({product} -> HTTP {code})",
-                    )
+                return unmatched(
+                    seed, f"OFM {n} has no BEG store page ({product} -> HTTP {code})"
                 )
-                continue
             if not files:
-                matches.append(
-                    CatalogMatch(
-                        seed.seed_page_id,
-                        None,
-                        reason=f"paywalled: BEG store page {product} has no free download",
-                    )
+                return unmatched(
+                    seed, f"paywalled: BEG store page {product} has no free download"
                 )
-                continue
-            matches.append(CatalogMatch(seed.seed_page_id, key, method="ofm_number"))
-            for c in candidates_from_product(files, self.name, catalog_key=key):
-                if c.url not in seen:
-                    seen.add(c.url)
-                    candidates.append(c)
-        return CatalogResult(matches=matches, candidates=candidates)
+            return (
+                CatalogMatch(seed.seed_page_id, key, method="ofm_number"),
+                candidates_from_product(files, self.name, catalog_key=key),
+            )
+
+        return match_seeds(seeds, one)

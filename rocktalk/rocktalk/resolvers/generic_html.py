@@ -18,10 +18,11 @@ When a page yields nothing, raises triage.Unresolvable with the reason
 the worker can record it in page.resolve_status.
 """
 
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urlparse
 
 from bs4 import BeautifulSoup
 
+from rocktalk.parsers.links import page_links
 from rocktalk.resolvers.base import FileCandidate, Resolver
 from rocktalk.resolvers.direct_file import file_type_for
 from rocktalk.resolvers.http import TIMEOUT, robots_allowed, session
@@ -76,11 +77,7 @@ class GenericHtmlResolver(Resolver):
 
         soup = BeautifulSoup(body, "html.parser")
         seen = set()
-        for a in soup.find_all("a", href=True):
-            href = a["href"].strip()
-            if not href or href.startswith(("#", "mailto:", "javascript:")):
-                continue
-            abs_url = urljoin(r.url, href)
+        for abs_url, _text in page_links(soup, r.url):
             file_type = file_type_for(abs_url)
             email_only = email_only_reason(abs_url)
             if not file_type and not email_only and not looks_like_download(abs_url):

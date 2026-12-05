@@ -38,7 +38,6 @@ Units with no prediction count as wrong (coverage is reported separately).
 
 from __future__ import annotations
 
-import csv
 import json
 from collections import defaultdict
 from pathlib import Path
@@ -46,6 +45,7 @@ from pathlib import Path
 from harmonize import HARMONIZED_COLUMNS, REVIEW_THRESHOLD, harmonize_unit
 from harmonize.age import intervals_overlap, parse_age
 from harmonize.geomaterial import Term, find_term, parent
+from csvio import read_rows, write_rows
 from sampling import allocate, allocate_shares, draw
 
 TARGET_EXACT = 0.85
@@ -140,14 +140,8 @@ def stratified_sample(
 
 
 def write_sample(rows: list[dict], path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(
-            fh, fieldnames=[*INPUT_COLUMNS, *GOLD_COLUMNS], extrasaction="ignore"
-        )
-        w.writeheader()
-        for r in rows:
-            w.writerow({k: r.get(k) for k in INPUT_COLUMNS})
+    blank = ({k: r.get(k) for k in INPUT_COLUMNS} for r in rows)
+    write_rows(path, blank, [*INPUT_COLUMNS, *GOLD_COLUMNS])
 
 
 def strata_path(sample_path: Path) -> Path:
@@ -333,5 +327,4 @@ def metrics(scored: list[dict], strata: dict | None = None) -> dict:
 
 
 def read_labels(path: Path) -> list[dict]:
-    with open(path, newline="", encoding="utf-8-sig") as fh:
-        return list(csv.DictReader(fh))
+    return read_rows(path)

@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from fakes import FakeResponse
 from rocktalk.resolvers import doi, http, nebraska_csd
 from rocktalk.resolvers.nebraska_csd import (
     CLEANED_TREE,
@@ -38,12 +39,6 @@ def index():
     return build_index(ROWS)
 
 
-class FakeHead:
-    def __init__(self, status_code, ctype):
-        self.status_code = status_code
-        self.headers = {"Content-Type": ctype}
-
-
 def fake_site(monkeypatch, live, html_200=()):
     """Serve HEAD 200 for `live` paths (relative to the cleaned tree)."""
     calls = []
@@ -52,10 +47,10 @@ def fake_site(monkeypatch, live, html_200=()):
         calls.append(url)
         rel = url.removeprefix(CLEANED_TREE)
         if rel in live:
-            return FakeHead(200, "application/octet-stream")
+            return FakeResponse(url, content_type="application/octet-stream")
         if rel in html_200:
-            return FakeHead(200, "text/html")
-        return FakeHead(404, "text/html")
+            return FakeResponse(url, content_type="text/html")
+        return FakeResponse(url, status_code=404, content_type="text/html")
 
     monkeypatch.setattr(http, "_session", SimpleNamespace(head=head))
     return calls

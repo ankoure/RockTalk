@@ -12,24 +12,12 @@ from types import SimpleNamespace
 import pytest
 import requests
 
+from fakes import FakeResponse
 from rocktalk import arcgis_export
 from rocktalk.resolvers import http
 
 LAYER = "https://example.test/arcgis/rest/services/OpenData/X/MapServer/6"
 _RANGE = re.compile(r"OBJECTID >= (\d+) AND OBJECTID <= (\d+)")
-
-
-class FakeResponse:
-    def __init__(self, status_code, body):
-        self.status_code = status_code
-        self._body = body
-
-    def json(self):
-        return self._body
-
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            raise requests.HTTPError(f"{self.status_code} Server Error", response=self)
 
 
 def fake_layer(n_features, max_per_query, *, overload=None):
@@ -43,14 +31,16 @@ def fake_layer(n_features, max_per_query, *, overload=None):
         params = params or {}
         if url == LAYER:
             return FakeResponse(
-                200, {"maxRecordCount": 2000, "objectIdField": "OBJECTID"}
+                payload={"maxRecordCount": 2000, "objectIdField": "OBJECTID"}
             )
         if params.get("returnIdsOnly") == "true":
-            return FakeResponse(200, {"objectIds": list(range(n_features, 0, -1))})
+            return FakeResponse(payload={"objectIds": list(range(n_features, 0, -1))})
         lo, hi = map(int, _RANGE.search(params["where"]).groups())
         queries.append((lo, hi))
         if hi - lo + 1 > max_per_query:
-            return (overload or (lambda lo, hi: FakeResponse(500, {})))(lo, hi)
+            return (
+                overload or (lambda lo, hi: FakeResponse(payload={}, status_code=500))
+            )(lo, hi)
         feats = [
             {
                 "type": "Feature",
@@ -60,7 +50,7 @@ def fake_layer(n_features, max_per_query, *, overload=None):
             }
             for i in range(lo, hi + 1)
         ]
-        return FakeResponse(200, {"type": "FeatureCollection", "features": feats})
+        return FakeResponse(payload={"type": "FeatureCollection", "features": feats})
 
     return get, queries
 
@@ -84,7 +74,9 @@ def test_export_halves_on_arcgis_error_body_and_timeout(monkeypatch, tmp_path):
         if lo == 1:
             raise requests.ReadTimeout("read timed out")
         return FakeResponse(
-            200, {"error": {"code": 500, "message": "Error performing query operation"}}
+            payload={
+                "error": {"code": 500, "message": "Error performing query operation"}
+            }
         )
 
     get, _ = fake_layer(8, max_per_query=2, overload=overload)
@@ -104,7 +96,7 @@ def test_export_does_not_split_on_client_errors(monkeypatch, tmp_path):
         10,
         max_per_query=1,
         overload=lambda lo, hi: FakeResponse(
-            200, {"error": {"code": 498, "message": "Invalid token"}}
+            payload={"error": {"code": 498, "message": "Invalid token"}}
         ),
     )
     monkeypatch.setattr(http, "_session", SimpleNamespace(get=get))
