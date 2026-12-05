@@ -217,6 +217,26 @@ def test_citation():
     assert T.citation({"authors": "A"}) is None
 
 
+def test_citation_is_the_reports_without_the_url():
+    # The popup and a report cite one map the same way: a year from the
+    # date, and the scale with its "1:". The popup links the source itself.
+    from api import outputs
+
+    d = {
+        "authors": "Roe,  R.",
+        "publication_date": "2019-05-01",
+        "title": "Geology of\nX.",
+        "publisher": "State Survey",
+        "map_scale": "24000",
+        "source_url": "https://example.org/x",
+    }
+    want = "Roe, R., 2019, Geology of X: State Survey, scale 1:24,000"
+    assert T.citation(d) == want + "."
+    assert outputs.citation(d) == want + ", https://example.org/x."
+    m = outputs.SourceMap(url="u", id="i", **d)
+    assert outputs.citation(m) == outputs.citation(d)
+
+
 def test_dataset_entry():
     d = {
         "title": "Surficial Geology of the Arlington Quadrangle, Nebraska",

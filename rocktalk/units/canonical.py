@@ -343,11 +343,6 @@ class Pick:
         return self.quality.get(self.canonical.key)
 
 
-def publication_year(publication_date: str | None) -> int | None:
-    m = re.search(r"\b(1[6-9]\d\d|20\d\d)\b", publication_date or "")
-    return int(m.group(1)) if m else None
-
-
 def _narrow(cands: list[Copy], key, tie: float) -> list[Copy]:
     """The candidates whose ``key`` is within ``tie`` of the best (highest)."""
     best = max(key(c) for c in cands)
