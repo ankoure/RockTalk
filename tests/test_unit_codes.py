@@ -17,6 +17,7 @@ from units.unit_codes import (
     fold_unit_code,
     normalize_unit_code,
     parse_unit_code,
+    unit_value,
 )
 
 
@@ -251,6 +252,60 @@ def test_feature_unit_codes_counts_and_normalises():
     assert rows["Qal/Tb"]["components"] == ["Qal", "Tb"]
     assert rows["Qt"]["n_features"] == 1  # column matched case-insensitively
     assert set(rows) == {"Qal", "Qal?", "Qc", "Qal/Tb", "Qt"}
+
+
+@pytest.mark.parametrize(
+    "attrs,want",
+    [
+        ({"LITHCODE": " Qt "}, "Qt"),
+        ({"LithCode": 12.0}, "12"),
+        ({"lithcode": 12.5}, "12.5"),
+        ({"LithCode": 7}, "7"),
+        ({"LithCode": "  "}, None),
+        ({"LithCode": None}, None),
+        ({"OTHER": "Qt"}, None),
+    ],
+)
+def test_unit_value_matches_the_column_in_any_case(attrs, want):
+    assert unit_value(attrs, "lithcode") == want
+
+
+def _parquet_in_s3(monkeypatch, blobs):
+    """s3_cache.download_file writes a feature parquet with these attrs."""
+    import s3_cache
+
+    def download(s3, bucket, key, dest):
+        pd.DataFrame({"attrs": blobs}).to_parquet(dest)
+        return Path(dest)
+
+    monkeypatch.setattr(s3_cache, "download_file", download)
+
+
+def test_feature_attrs_reads_the_objects_and_removes_its_download(
+    tmp_path, monkeypatch
+):
+    from ingest.feature_parquet import feature_attrs
+
+    _parquet_in_s3(monkeypatch, ['{"MapUnit": "Qal"}', "not json", None, "[1]"])
+    assert feature_attrs(None, "b", "k", tmp_path) == [{"MapUnit": "Qal"}]
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_every_reader_of_a_parquet_gives_the_same_codes(tmp_path, monkeypatch):
+    # The column in another case and a float code: csd_units read neither,
+    # and extract_pdf_dmu read the float as '12.0'.
+    from descriptions import csd_units, extract_pdf_dmu
+    from ingest.feature_parquet import feature_attrs
+
+    blobs = [json.dumps({"LITHCODE": c}) for c in ("Qt", 12.0, " Qal ", "Qt", "")]
+    _parquet_in_s3(monkeypatch, blobs)
+    want = ["12", "Qal", "Qt"]
+    assert csd_units.feature_codes(None, "b", "k", "LithCode", tmp_path) == want
+    attrs = feature_attrs(None, "b", "k", tmp_path)
+    assert [
+        r["unit_code_raw"] for r in ing.feature_unit_codes(attrs, "LithCode")
+    ] == want
+    assert sorted(extract_pdf_dmu.codes_from_attrs(attrs, "LithCode").raw) == want
 
 
 def test_feature_unit_codes_numeric_ptype():

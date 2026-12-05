@@ -64,7 +64,7 @@ Done after clusters 1–8 landed, looking for what was left. Six of the fourteen
 |---|---|---|---|---|---|
 | 9 | [Label Studio results](09_label_studio_results.md) | 4 parsers of one `result` list; 2 copies of "which annotation counts" | M | The UTF-16 offset fix reaches model scoring | implemented |
 | 10 | [Thickness → metres](10_thickness_parsing.md) | 3 length grammars; 2 parsers that disagree | M | The dataset and the stored record agree on a thickness | implemented |
-| 11 | [Unit codes from feature attrs](11_feature_unit_codes.md) | Helper exists; 2 extractors re-implement it | S | csd_units matches the unit column in any case | |
+| 11 | [Unit codes from feature attrs](11_feature_unit_codes.md) | Helper exists; 2 extractors re-implement it | S | csd_units matches the unit column in any case | implemented |
 | 12 | [Catalog resolvers' match loop](12_catalog_match_loop.md) | 9 copies of the loop, 3 of a lazy fetch | S–M | About 120 lines | |
 | 13 | [Extension of a URL or name](13_raw_extension.md) | 11 copies beside `direct_file.py` | S | `file_type` capped at its column width everywhere | |
 | 14 | [Review CSVs](14_review_csv.md) | ~12 writers, ~10 readers; a private helper pair | S | borrow's `apply-review` reads a file saved by Excel | |
