@@ -650,6 +650,28 @@ FAMILIES: tuple[Family, ...] = (
             "geomaterial": "LITHOLOGY",
         },
     ),
+    # South Carolina GS statewide geology (GeologicRegionsAGOL/FeatureServer/0,
+    # "SC Geologic Map": the 1:1,000,000 units of GGMS-1, #31). Like fgs it
+    # arrives as arcgis_layer.geojson and is known by its columns. SCGS named
+    # them the other way round: `Name` holds the unit's abbreviation ('ho',
+    # 'ghsh'), `Map_Unit` its name ('Holocene', 'Gold Hill/Silver Hill'). The
+    # printed map has no unit symbols and no descriptions; `units_desc` is
+    # the only description of these units SCGS publishes. unit_column is a
+    # tuple so that 'Name' does not become a unit-column candidate for other
+    # publishers' layers (tag_unit_columns.CROSSWALK_COLUMNS takes the string
+    # ones).
+    Family(
+        name="scgs_general",
+        requires=(),
+        polygon=named(r".+"),
+        polygon_columns=("units_desc",),
+        unit_column=("Name",),
+        attribute_columns={
+            "unit_code": "Name",
+            "name": "Map_Unit",
+            "description": "units_desc",
+        },
+    ),
 )
 
 FAMILY_BY_NAME = {f.name: f for f in FAMILIES}

@@ -465,3 +465,25 @@ def test_row_with_a_pdf_is_matched_and_emitted(entries):
 )
 def test_matches_only_the_catalog_page(url, ok):
     assert SCGSPublicationsCatalogResolver().matches(url) is ok
+
+
+def test_curated_link_gives_ggms1_its_statewide_layer():
+    # GGMS-1 (42956) is the one record with vector data: SCGS's own
+    # "SC Geologic Map" feature layer, which NGMDB does not link.
+    pytest.importorskip("dotenv")
+    from links import add_curated_links
+    from links.resolve_links import RESOLVERS
+
+    rows = [
+        r
+        for r in add_curated_links.load_rows()
+        if r["source"] == "south_carolina_gs.csv"
+    ]
+    assert [(r["ngmdb_id"], r["url"]) for r in rows] == [
+        (
+            42956,
+            "https://services.arcgis.com/acgZYxoN5Oj8pDLa/arcgis/rest/services/"
+            "GeologicRegionsAGOL/FeatureServer/0",
+        )
+    ]
+    assert next(r.name for r in RESOLVERS if r.matches(rows[0]["url"])) == "arcgis_rest"
