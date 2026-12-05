@@ -24,6 +24,7 @@ import re
 from urllib.parse import quote, urlparse
 
 from rocktalk.resolvers.base import FileCandidate, Resolver
+from rocktalk.resolvers.direct_file import raw_extension
 from rocktalk.resolvers.http import TIMEOUT, session
 
 
@@ -43,12 +44,6 @@ def collection_id(url: str):
 
 def file_url(coll_id: str, name: str) -> str:
     return f"{API}/collections/{quote(coll_id, safe='')}/{quote(name, safe='')}"
-
-
-def _extension_of(name):
-    if not name or "." not in name:
-        return None
-    return name.rsplit(".", 1)[-1].lower()[:32]
 
 
 def _rank(f):
@@ -93,6 +88,6 @@ class AZLibraryResolver(Resolver):
         for f in chosen:
             yield FileCandidate(
                 url=file_url(coll_id, f["name"]),
-                file_type=_extension_of(f["name"]),
+                file_type=raw_extension(f["name"]),
                 resolver=self.name,
             )

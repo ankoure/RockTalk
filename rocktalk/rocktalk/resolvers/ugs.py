@@ -30,6 +30,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 from requests.utils import requote_uri
 
 from rocktalk.resolvers.base import FileCandidate, Resolver
+from rocktalk.resolvers.direct_file import url_extension
 from rocktalk.resolvers.http import TIMEOUT, session
 
 
@@ -60,16 +61,9 @@ def pub_id(url: str):
     return None
 
 
-def _extension_of(url):
-    name = urlparse(url).path.rsplit("/", 1)[-1]
-    if "." not in name:
-        return None
-    return name.rsplit(".", 1)[-1].lower()[:32] or None
-
-
 def is_raster_only(label: str, url: str) -> bool:
     return (
-        bool(_RASTER_LABEL_RE.search(label or "")) or _extension_of(url) in _IMAGE_EXTS
+        bool(_RASTER_LABEL_RE.search(label or "")) or url_extension(url) in _IMAGE_EXTS
     )
 
 
@@ -93,7 +87,7 @@ def candidates_from_data(data, resolver_name="ugs"):
         out.append(
             FileCandidate(
                 url=url,
-                file_type=_extension_of(url),
+                file_type=url_extension(url),
                 resolver=resolver_name,
                 status="skipped" if raster else "pending",
                 reason=f"raster_only: {label}" if raster else None,
