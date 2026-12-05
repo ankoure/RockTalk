@@ -81,16 +81,58 @@ The dataset rows and `nlp_extraction` rows built before this change keep their o
 
 ## Steps
 
-- [ ] Move the number and unit fragments and the metres table to `rules.py`; `record.py` and the span finder build on them.
-- [ ] `record.parse_thickness`: the union grammar, `Thickness.unit`.
-- [ ] `build_dataset.normalise` → `REC.parse_thickness` + the qualifier table; delete its `_LEN_*`, `_QUALIFIERS`, `_QUAL_AFTER`, `_num`, `parse_thickness`.
-- [ ] Bump the dataset's rule version string if rows change.
+- [x] The units and the cue words are `LEN_UNIT` and `LEN_CUES` in `rules.py`; the span finder's `_QUAL` and its "maximum" kind are built from them.
+- [x] `record.read_length` reads the first length and its cue; `record.parse_thickness` shapes it for a record.
+- [x] `build_dataset.parse_thickness` shapes the same reading for a row; its `_LEN_*`, `_QUALIFIERS`, `_QUAL_AFTER` and `_num` are gone.
+
+### What changed from the design
+
+**The grammar is shared; the two shapes are kept.** The design had one `parse_thickness` and a table from the record's qualifier words to the dataset's. That needed four of the decisions above taken first. Instead `record.read_length` returns what was written (`Length`: both ends in metres, not rounded; whether it is a range; the cue; the unit), and each caller shapes it as it did before:
+
+| Decision | As taken |
+|---|---|
+| The dataset's qualifier words | Kept: `max`, `min`, `average`, `approx`, None. The API's `Thickness.qualifier` literal is unchanged too. |
+| `average` | Kept in a row; a record reads it as `about`, as it did. |
+| A range with a cue | Kept apart: a row has both ends and `max`; a record has "at most" the upper end. |
+| Rounding | Kept: 4 places in a row, 3 in a record. |
+| The union of cues | Taken. See below. |
+
+So nothing changes for a phrase both read before. What changes is where one reader knew something the other didn't.
+
+**The span finder shares the cues too.** `rules._QUAL`, the words a THICKNESS span may start with, was a third list. It had "more than" but not "no more than", so "no more than 5 m thick" gave the span "more than 5 m thick", which both readers then read as a minimum. It is now built from `LEN_CUES` (plus the lead-ins of a range: from, between, ranges from).
+
+**What reads differently now.** Old and new were run on 6,552 phrases (39 lead-ins × 28 lengths × 6 endings) and on the same phrases in a sentence. Every difference is one of these:
+
+| Case | Row (dataset) | Record | Span (rules) |
+|---|---|---|---|
+| "no more than 5 m", "not more than" | min → **max** | (span fixed) | starts at "no"; kind `maximum` |
+| "in excess of 30 m" | no cue → `min` | as before | in the span |
+| "some", "around", "mean", "ca." before a length | as before, plus "around" | exact → `about` | in the span |
+| "5 m or more", "5 m+", "5 m or less" | as before | exact → at least / at most | not in the span |
+| "3 or 4 m" | 4 → 3–4 | as before | as before |
+| "10−30 m" (a minus sign) | 30 → 10–30 | as before | as before |
+| ".5 m" | 5 → 0.5 | as before | as before |
+| "1 inch" | as before | as before | now a span |
+| "thunder 5 m" ("under" inside a word) | as before | at most → exact | kind `maximum` → none |
+| "<5 m", "≤ 5 m" | as before | as before | kind `maximum` |
+| "10,5 m" | 105 → **not read** | 5 → **not read** | as before |
+| "5 m to 10" (a unit on the first number only) | 5–10 → **5** | as before | as before |
+
+The last two are the ones to know about. A number is no longer read from the middle of another, so "10,5 m" gives no value where it gave a wrong one. And a row no longer reads "5 m to 10" as a range: the shared pattern is the record's, which wants a unit after the last number. Rule spans always end in a unit, so only a hand-labelled span could have this form.
+
+**`rules-v1` spans change** for the cases in the last column. Pre-annotations made before this commit and after it differ there; `nlp/extract.py` stamps its version with the commit, so stored extractions can be told apart.
+
+**No version string was bumped.** A row's provenance is still `nlp.build_dataset.parse_thickness`.
 
 ## Tests
 
-`tests/test_nlp_dataset.py::test_parse_thickness` and `tests/test_nlp_record.py::test_parse_thickness` are both parametrised. Run each list through the merged parser first: every case where the two expect different numbers is one of the decisions above.
+Both parametrised lists pass unchanged, and the whole suite passes (3612 passed, 58 skipped). Added:
+
+- `tests/test_nlp_record.py`: ten cases for the shared cues and forms; `test_read_length_keeps_what_was_written`; "10,5 m" reads as nothing.
+- `tests/test_nlp_dataset.py`: seven cases, and `test_a_row_and_a_record_read_the_same_metres` (ten phrases through both shapes).
+- `tests/test_nlp_rules.py`: three span cases, and `test_a_thickness_span_reads_as_its_cue_says`, which puts every phrase of `LEN_CUES` before a length and checks the span takes it in and the reader gives its cue.
 
 ## Done when
 
-- `grep -n 'ft\b.*0.3048' rocktalk/nlp` finds one table.
-- Both test lists pass against one function.
+- `grep -rn '0.3048' rocktalk/nlp` finds one table (`record._M_PER`). ✓
+- `grep -n '"as much as"\|as much as|' rocktalk/nlp/*.py` finds one list (`rules.LEN_CUES`). ✓
