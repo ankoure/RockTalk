@@ -85,6 +85,7 @@ if __package__ in (None, ""):  # run as a script: rocktalk/ on the path
 
 import connect  # noqa: E402
 from nlp import labelstudio as LS  # noqa: E402
+from nlp import ls_export as X  # noqa: E402
 from nlp import rules as R  # noqa: E402
 from nlp import terms as T  # noqa: E402
 
@@ -232,34 +233,6 @@ class Annotation:
         )
 
 
-def _utf16_index(text: str) -> list[int] | None:
-    """UTF-16 code unit offset -> code point index, if the two differ.
-
-    Label Studio's offsets come from JavaScript strings, which count a
-    character beyond the Basic Multilingual Plane as two."""
-    if all(ord(c) < 0x10000 for c in text):
-        return None
-    index = []
-    for i, c in enumerate(text):
-        index.append(i)
-        if ord(c) >= 0x10000:
-            index.append(i)
-    index.append(len(text))
-    return index
-
-
-def _offsets(text: str, value: dict, u16: list[int] | None) -> tuple[int, int] | None:
-    s, e = value.get("start"), value.get("end")
-    if not isinstance(s, int) or not isinstance(e, int):
-        return None
-    want = value.get("text")
-    if want is None or text[s:e] == want:
-        return s, e
-    if u16 and e < len(u16) and text[u16[s] : u16[e]] == want:
-        return u16[s], u16[e]
-    return None
-
-
 def _annotator(completed_by: Any) -> str:
     """A label for the annotator that carries no e-mail address or name."""
     uid = completed_by.get("id") if isinstance(completed_by, dict) else completed_by
@@ -268,52 +241,34 @@ def _annotator(completed_by: Any) -> str:
 
 def parse_result(text: str, result: list[dict]) -> tuple[list[Region], dict, list[str]]:
     """Label Studio result items -> regions, document-level values, errors."""
-    u16 = _utf16_index(text)
-    items: dict[str, list[dict]] = collections.defaultdict(list)
-    doc: dict[str, Any] = {"flags": []}
-    relations, errors = [], []
-    for it in result:
-        if it.get("type") == "relation":
-            relations.append(it)
-        elif it.get("from_name") == "geomaterial" and it.get("type") == "taxonomy":
-            paths = it["value"].get("taxonomy") or []
-            if paths and paths[0]:
-                doc["geomaterial"] = paths[0][-1]
-                doc["geomaterial_origin"] = LS_ORIGIN.get(
-                    it.get("origin", "manual"), "manual"
-                )
-        elif it.get("from_name") == "flags" and "start" not in it.get("value", {}):
-            doc["flags"] = sorted(it["value"].get("choices") or [])
-        elif it.get("from_name") == "note":
-            note = "\n".join(it["value"].get("text") or []).strip()
-            doc["note"] = note or None
-        elif it.get("id") is not None:
-            items[str(it["id"])].append(it)
+    lab = X.fold_result(result)
+    index = X.code_points(text)
+    doc: dict[str, Any] = {"flags": sorted(lab.flags)}
+    if lab.geomaterial:
+        doc["geomaterial"] = lab.geomaterial[-1]
+        doc["geomaterial_origin"] = LS_ORIGIN.get(
+            lab.geomaterial_origin or "manual", "manual"
+        )
+    if lab.note_lines:
+        doc["note"] = "\n".join(lab.note_lines).strip() or None
+    errors: list[str] = []
     regions: dict[str, Region] = {}
-    for rid, group in items.items():
-        lab = next((g for g in group if g.get("type") == "labels"), None)
-        if lab is None:
-            continue  # per-span choices left behind by a deleted span
-        labels = lab["value"].get("labels") or []
-        if len(labels) != 1 or labels[0] not in R.LABELS:
-            errors.append(f"region {rid}: labels {labels}")
+    for r in lab.regions:
+        rid = str(r.id)
+        if len(r.labels) != 1 or r.labels[0] not in R.LABELS:
+            errors.append(f"region {rid}: labels {list(r.labels)}")
             continue
-        where = _offsets(text, lab["value"], u16)
+        where = X.offsets(text, r.start, r.end, r.text, index)
         if where is None:
             errors.append(
-                f"region {rid}: offsets {lab['value'].get('start')}-"
-                f"{lab['value'].get('end')} don't give {lab['value'].get('text')!r}"
+                f"region {rid}: offsets {r.start}-{r.end} don't give {r.text!r}"
             )
             continue
         s, e = where
-        choices = {
-            g["from_name"]: sorted(g["value"].get("choices") or [])
-            for g in group
-            if g.get("type") == "choices"
-        }
+        choices = {name: sorted(values) for name, values in r.choices.items()}
         # Label Studio keeps one origin per region: manual, prediction, or
         # prediction-changed once anything about it was edited.
-        found = {LS_ORIGIN.get(g["origin"], "manual") for g in group if g.get("origin")}
+        found = {LS_ORIGIN.get(o, "manual") for o in r.origins}
         origin = (
             "unknown"
             if not found  # not recorded: _resolve_origins decides
@@ -321,13 +276,11 @@ def parse_result(text: str, result: list[dict]) -> tuple[list[Region], dict, lis
             if len(found) == 1
             else "edited"
         )
-        regions[rid] = Region(rid, labels[0], s, e, text[s:e], choices, origin)
-    for rel in relations:
-        a, b = regions.get(str(rel.get("from_id"))), regions.get(str(rel.get("to_id")))
+        regions[rid] = Region(rid, r.labels[0], s, e, text[s:e], choices, origin)
+    for from_id, to_id in lab.relations:
+        a, b = regions.get(str(from_id)), regions.get(str(to_id))
         if a is None or b is None:
-            errors.append(
-                f"relation {rel.get('from_id')}->{rel.get('to_id')}: no such span"
-            )
+            errors.append(f"relation {from_id}->{to_id}: no such span")
             continue
         if {a.label, b.label} != {"THICKNESS", "PART"}:
             errors.append(
@@ -416,12 +369,9 @@ def annotations(task: dict) -> list[Annotation]:
     The one of record is the ground-truth one if any, else the earliest. The
     rest are re-labels: #235's blind self-agreement set and #245's drift
     checks. They feed the card's quality numbers, not the rows."""
-    anns = [
-        parse_annotation(task, a)
-        for a in task.get("annotations") or []
-        if not a.get("was_cancelled")
+    return [
+        parse_annotation(task, a) for a in sorted(X.submitted(task), key=X.record_key)
     ]
-    return sorted(anns, key=lambda a: (not a.ground_truth, a.created_at, str(a.id)))
 
 
 def load_export(path: Path) -> list[dict]:
