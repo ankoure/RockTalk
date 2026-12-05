@@ -3897,6 +3897,11 @@ def test_codes_from_attrs_matches_the_unit_column_case_insensitively():
     assert X.codes_from_attrs([{"OTHER": "x"}], "LithCode") is None
 
 
+def test_codes_from_attrs_reads_a_numeric_code_as_feature_unit_codes_does():
+    codes = X.codes_from_attrs([{"PTYPE": 12.0, "NAME": "Till"}, {"PTYPE": 7}], "ptype")
+    assert sorted(codes.raw) == ["12", "7"]
+
+
 @needs_pdfs
 def test_acceptance_nps_gri_flfo():
     # flfo_geology.pdf (IRMA DataStore), checked against FLFO's GLG_SYM codes.
