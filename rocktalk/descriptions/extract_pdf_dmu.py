@@ -56,7 +56,10 @@ Pipeline, per document:
    members' descriptions (SDGS sheets, #34). Parenthesised members the
    document doesn't describe (``Qms(Jn)``) take their parent's text
    (``Qms``), and where the box column and the text layout each read units
-   the other misses, the result has both (#16).
+   the other misses, the result has both (#16). A head set on rows of its
+   own is split from the paragraph below it; a composite's first member
+   paragraph goes to the unit the GIS names so, and heads stacked over one
+   paragraph share it (MBMG, #26).
 6. Legend-box columns (#23) win when they describe more units, or (B) as
    many when the text pass gave a unit another's text. Box labels drawn as
    glyph outlines (OGS, #24) are OCR'd in B mode only.
@@ -1276,6 +1279,68 @@ def _paragraph_break(entry: Entry, r: Row) -> bool:
     return bool(steps) and r.y0 - rows[-1].y0 > 1.4 * min(steps)
 
 
+def _head_break(e: Entry, name: str | None) -> int | None:
+    """Index of the row that opens an entry's text, when its parsed name ran
+    on past its head into the paragraph below; None when it didn't.
+
+    MBMG reports set a head on rows of its own, with no separator, and the
+    text in a paragraph below it:
+
+        Kmdt  Muddy Sandstone and Thermopolis Formation, undivided (Lower
+              Cretaceous) (Kmt of Kellogg and Williams, 2000)
+
+              Muddy Sandstone: Thin-to medium-bedded, ...        (MBMG 529)
+
+        Qaf2  Alluvial fan deposit, second youngest
+
+              Lowest alluvial deposits above modern floodplain. Deposits
+              on irregularly shaped, ...                         (MBMG 271)
+
+    The name is then read up to the first separator, which is in the
+    paragraph ("... 2000) Muddy Sandstone"). The head is at most three rows
+    with no separator; the row after them is a paragraph gap below, on the
+    same page. A wrapped head ("Morrison Formation and" / "Ellis Group,
+    undivided--...") has no gap and is left whole. Where a page ends between
+    the two, the row has to open like text, not like the rest of a name
+    (_opens_text).
+    """
+    if not name:
+        return None
+    steps = [
+        b.y0 - a.y0 if a.page == b.page else 0.0 for a, b in zip(e.rows, e.rows[1:])
+    ]
+    pitch = min((d for d in steps if d > 0), default=0)
+    for k, r in enumerate(e.rows[:4]):
+        if k and (
+            steps[k - 1] > 1.4 * pitch > 0
+            if r.page == e.rows[k - 1].page
+            else _opens_text(r.text)
+        ):
+            head = _clean(_join_lines(x.text for x in e.rows[:k]))
+            ok = _clean(name).startswith(head) and len(_clean(name)) > len(head)
+            return k if ok and _unit_name_ok(head) else None
+        if _HEAD_RE.match(r.text.strip()) or _DOT_HEAD_RE.match(r.text.strip()):
+            return None
+    return None
+
+
+def _opens_text(text: str) -> bool:
+    """A row that opens with a sentence ("Lowest glacial deposits within
+    valley. Outwash gravels ...") rather than the rest of a wrapped name
+    ("Limestone--Medium- to massive-bedded")."""
+    t = text.strip()
+    m = _HEAD_RE.match(t) or _DOT_HEAD_RE.match(t)
+    lead = m["name"] if m else t
+    return t[:1].isupper() and len(lead.split()) >= 4 and not _title_like(lead)
+
+
+def _paragraph_name(text: str) -> str | None:
+    """The name of a paragraph's run-in head ("Muddy Sandstone: Thin-to
+    ...", "Quadrant Sandstone (Pennsylvanian)--Medium- ..."), or None."""
+    m = _HEAD_RE.match(text)
+    return _clean(m["name"]) if m and _title_like(_clean(m["name"])) else None
+
+
 def _head_like(row: Row) -> bool:
     """A row that can open an entry on its own: a head ("NAME⎯", "**Name.**"),
     bold, or a caps first word ("LOESS (Peoria Loess in Nebraska; ...")."""
@@ -2273,6 +2338,29 @@ def extract_units(
         parsed[id(e)] = (code, name, desc)
     gated = list(entries)  # for name lookups from a box legend
     groups = _group_heads(entries, parsed, min_words, headings)
+    # A head on rows of its own, read together with the start of the
+    # paragraph below it, is split from it again (B mode, see _head_break).
+    # Under a composite's head that paragraph is its first member's ("Muddy
+    # Sandstone: ..." under "Muddy Sandstone and Thermopolis Formation,
+    # undivided"), which is a unit of its own when the GIS names one so.
+    first_members: list[tuple[Entry, str, str]] = []
+    if codes is not None:
+        for e in entries:
+            if id(e) in groups or e.after_anchor is None:
+                continue
+            code, name, text = parsed[id(e)]
+            k = _head_break(e, name)
+            if k is not None:
+                name = _clean(_join_lines(r.text for r in e.rows[:k]))
+                text = _join_lines(r.text for r in e.rows[k:])
+                parsed[id(e)] = (code, name, text)
+            member = _paragraph_name(text)
+            if (
+                member
+                and _name_tokens(member) & _name_tokens(name)
+                and codes.by_name(member, set())
+            ):
+                first_members.append((e, member, _clean(_HEAD_RE.match(text)["rest"])))
 
     def coded(
         e,
@@ -2309,7 +2397,7 @@ def extract_units(
 
     def described(e: Entry) -> bool:
         desc = parsed[id(e)][2]
-        if _bare_name(desc):
+        if _bare_name(desc) or _pointer_only(desc):
             return False
         if strong(e):
             if len(desc.split()) >= 3 and _prose_like(desc, min_lower=2):
@@ -2327,6 +2415,11 @@ def extract_units(
         )
 
     content = [e for e in entries if described(e)]
+    stacked = (
+        _stacked_heads(entries, parsed, {id(e) for e in content}, codes)
+        if codes is not None
+        else {}
+    )
 
     def named(e: Entry) -> bool:
         return bool(
@@ -2531,6 +2624,9 @@ def extract_units(
             if id(e) in groups:
                 row.match_method += "/group"
             add(row)
+        for a, head in stacked.get(id(e), ()):
+            for extra in unit_rows(a.raw, "stacked", 0.8, e, head, desc):
+                add(extra)
         # A shared box is weaker evidence: below the review threshold in C.
         for a in boxes:
             for extra in unit_rows(a.raw, "shared", 0.8, e, name, desc):
@@ -2551,6 +2647,24 @@ def extract_units(
                     e.bbox,
                     0.7,
                     "name",
+                    True,
+                    source,
+                )
+                taken[code] = r
+                out.append(r)
+        for e, name, desc in first_members:
+            code = codes.by_name(name, set(taken))
+            if code:
+                r = UnitRow(
+                    None,
+                    code,
+                    name,
+                    age_from_name(name) or e.age_text,
+                    desc,
+                    e.page + 1,
+                    e.bbox,
+                    0.7,
+                    "member_name",
                     True,
                     source,
                 )
@@ -2750,6 +2864,80 @@ def _shared_entry(
         ):
             return None
     return best[1]
+
+
+# "For more detailed mapping of these units, refer to Vuke and others
+# (2002)." (MBMG 481), "See Skipp (1984).": one sentence that sends the
+# reader to another report, cited by its year.
+_POINTER_RE = re.compile(
+    r"^(?:See\b|For\b[^.;]{0,80}?,?\s+(?:refer to|see)\b)[^.;]{0,80}\b(?:1[89]|20)\d\d\b[^.;]{0,20}\.?$",
+    re.I,
+)
+
+
+def _pointer_only(text: str) -> bool:
+    """Text that describes nothing itself: a pointer to another report."""
+    return bool(_POINTER_RE.match(_clean(text)))
+
+
+def _stacked_heads(
+    entries: list[Entry], parsed: dict, described: set[int], codes: "CodeSet"
+) -> dict[int, list[tuple[Anchor, str]]]:
+    """Heads stacked over one paragraph share it: entry id -> the (label,
+    name) of the heads above it.
+
+    MBMG 271 describes the deposits of one terrace level together:
+
+        Qgo1  Glacial outwash gravel
+        Qat4  Alluvial terrace deposit
+        Qaf5  Alluvial fan deposit, oldest
+
+              Lowest glacial deposits within valley. Outwash gravels ...
+
+    The paragraph belongs to the last head. The heads above it are entries
+    of one row, a feature code on its baseline and a name with no text, each
+    one line above the next head in the same column. The last head is a
+    name alone on its row, too: one that carries its text ("Tcau  Upper
+    Climbing Arrow Formation--Light gray, ..." under "Tca  Climbing Arrow
+    Formation", MBMG 586) is a member of the head above, not its equal.
+    """
+    out: dict[int, list[tuple[Anchor, str]]] = defaultdict(list)
+    run: list[Entry] = []
+    for e in entries:
+        a, h = e.after_anchor, e.head
+        prev = run[-1].head if run else None
+        follows = (
+            prev is not None
+            and a is not None
+            and e.anchor_how == "baseline"
+            and h.page == prev.page
+            and 0 < h.y0 - prev.y0 <= 1.6 * max(h.size, prev.size)
+            and abs(h.x0 - prev.x0) <= h.size
+        )
+        _, name, desc = parsed[id(e)]
+        if (
+            follows
+            and id(e) in described
+            and name == _clean(h.text)
+            and not _HEAD_RE.match(h.text.strip())
+            and not _pointer_only(desc)
+        ):
+            for b in run:
+                out[id(e)].append((b.after_anchor, _clean(b.text)))
+        if not follows:
+            run = []
+        if (
+            id(e) not in described
+            and a is not None
+            and e.anchor_how == "baseline"
+            and len(e.rows) == 1
+            and _name_like(_clean(f"{name} {desc}" if name else desc))
+            and codes.resolve(a.code, None)[1] in ("exact", "glyph")
+        ):
+            run.append(e)
+        else:
+            run = []
+    return out
 
 
 def _prose_like(text: str, min_lower: int = 3) -> bool:
@@ -5159,7 +5347,18 @@ def _mentioned_members(
                     source,
                 )
         mentions = list(_MEMBER_MENTION_RE.finditer(text))
-        found = [(m, _member_code(m["labels"], codes)) for m in mentions]
+        # "Landslide deposits labeled Qls (Tfet) between ..." (MBMG 543): the
+        # bracket qualifies another unit's label, and the sentence is about
+        # that unit.
+        found = [
+            (
+                m,
+                None
+                if _member_code(m["name"].split()[-1], codes)
+                else _member_code(m["labels"], codes),
+            )
+            for m in mentions
+        ]
         coded = [m for m, code in found if code is not None]
         for m, code in found:
             if code is not None:
