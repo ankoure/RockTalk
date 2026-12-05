@@ -379,13 +379,7 @@ def feature_unit_codes(attrs, unit_column: str) -> list[dict]:
                 continue
         if not isinstance(a, dict):
             continue
-        key = next((k for k in a if k.lower() == want), None)
-        v = a.get(key) if key is not None else None
-        if v is None:
-            continue
-        if isinstance(v, float) and v.is_integer():
-            v = int(v)  # numeric PTYPE-style codes: 12.0 -> '12'
-        raw = str(v).strip()
+        raw = unit_codes.unit_value(a, want)
         if raw:
             counts[raw] = counts.get(raw, 0) + 1
     out = []

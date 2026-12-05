@@ -17,7 +17,7 @@ files.
 """
 
 from dataclasses import dataclass
-from typing import Iterable, Optional
+from typing import Callable, Iterable, Optional
 
 from rocktalk.resolvers.base import FileCandidate
 
@@ -58,6 +58,42 @@ class CatalogResolver:
 
     def resolve_catalog(self, url: str, seeds: Iterable[SeedRecord]) -> CatalogResult:
         raise NotImplementedError
+
+
+class FetchedCatalogResolver(CatalogResolver):
+    """A resolver whose catalog is one fetch: ``catalog()`` makes it on first
+    use, and every page of the run shares the result."""
+
+    def __init__(self, fetch: Callable):
+        self._fetch = fetch
+        self._catalog = None
+
+    def catalog(self):
+        if self._catalog is None:
+            self._catalog = self._fetch()
+        return self._catalog
+
+
+def match_seeds(seeds: Iterable[SeedRecord], match_one: Callable) -> CatalogResult:
+    """Rules 2 and 3 above, given a site's way to match one seed.
+
+    ``match_one(seed)`` returns ``(CatalogMatch, files)``: the seed's match
+    row, and the FileCandidates of the entry it matched (None when it
+    didn't). Every seed gets its row. A file is emitted once, for the first
+    seed whose entry lists it, so seeds that share an entry don't repeat its
+    files.
+    """
+    matches, candidates, seen = [], [], set()
+    for seed in seeds:
+        match, files = match_one(seed)
+        matches.append(match)
+        if match.catalog_key is None:
+            continue
+        for c in files or ():
+            if c.url not in seen:
+                seen.add(c.url)
+                candidates.append(c)
+    return CatalogResult(matches=matches, candidates=candidates)
 
 
 def candidates_for(key: str, urls: Iterable[tuple], resolver: str) -> list:

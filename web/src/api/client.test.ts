@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ApiError, AuthError, apiFetch, apiJson, apiUrl, errorText, type Credentials } from './client';
+import {
+  ApiError, AuthError, apiFetch, apiJson, apiUrl, errorText, isIgnorable, type Credentials,
+} from './client';
 
 const ORIGIN = 'https://rocktalk.example';
 
@@ -66,5 +68,20 @@ describe('apiFetch', () => {
     expect(err).not.toBeInstanceOf(AuthError);
     expect(err?.status).toBe(400);
     expect(err?.message).toBe("bbox covers too much");
+  });
+});
+
+describe('isIgnorable', () => {
+  it('is a cancelled request or a session that ended', () => {
+    expect(isIgnorable(new DOMException('The operation was aborted.', 'AbortError'))).toBe(true);
+    expect(isIgnorable(new AuthError('Sign in again'))).toBe(true);
+  });
+
+  it('is not any other failure', () => {
+    expect(isIgnorable(new ApiError(500, 'It broke'))).toBe(false);
+    expect(isIgnorable(new ApiError(401, 'Not an AuthError'))).toBe(false);
+    expect(isIgnorable(new TypeError('Failed to fetch'))).toBe(false);
+    expect(isIgnorable(null)).toBe(false);
+    expect(isIgnorable('AbortError')).toBe(false);
   });
 });

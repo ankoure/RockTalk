@@ -44,8 +44,15 @@ from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup, NavigableString, Tag
 
+from rocktalk.parsers.links import page_links
 from rocktalk.resolvers.base import FileCandidate, Resolver
-from rocktalk.resolvers.catalog import CatalogMatch, CatalogResolver, CatalogResult
+from rocktalk.resolvers.catalog import (
+    CatalogMatch,
+    CatalogResolver,
+    CatalogResult,
+    candidates_for,
+    match_seeds,
+)
 from rocktalk.resolvers.direct_file import _extension_for, file_type_for
 from rocktalk.resolvers.http import TIMEOUT, session
 
@@ -222,8 +229,7 @@ def parse_directory_index(html, base_url=INDEX_URL):
     """Zip URLs from the anrmaps IIS directory listing."""
     soup = BeautifulSoup(html, "html.parser")
     out = []
-    for a in soup.find_all("a", href=True):
-        url = urljoin(base_url, a["href"])
+    for url, _text in page_links(soup, base_url):
         if urlparse(url).path.lower().endswith(".zip") and url not in out:
             out.append(url)
     return out
@@ -330,25 +336,18 @@ class VermontCatalogResolver(CatalogResolver):
         # their zip from the index), only the index for an index match.
         entries = self.entries() if is_ofr_url(url) else []
         zips = self.zips()
-        matches, candidates, seen = [], [], set()
-        for seed in seeds:
+
+        def one(seed):
             key, files, why = files_for_record(seed.title, url, entries, zips)
             if key is None:
-                matches.append(CatalogMatch(seed.seed_page_id, None, reason=why))
-                continue
-            matches.append(CatalogMatch(seed.seed_page_id, key, method=why))
-            for _anchor, file_url in files:
-                if file_url not in seen:
-                    seen.add(file_url)
-                    candidates.append(
-                        FileCandidate(
-                            url=file_url,
-                            file_type=file_type_for(file_url),
-                            resolver=CATALOG,
-                            catalog_key=key,
-                        )
-                    )
-        return CatalogResult(matches=matches, candidates=candidates)
+                return CatalogMatch(seed.seed_page_id, None, reason=why), None
+            files = [(file_type_for(u), u) for _anchor, u in files]
+            return (
+                CatalogMatch(seed.seed_page_id, key, method=why),
+                candidates_for(key, files, CATALOG),
+            )
+
+        return match_seeds(seeds, one)
 
 
 # --- per-publication pages -------------------------------------------------
@@ -362,8 +361,7 @@ def harvest_body_files(html, base_url):
         soup.find("main") or soup
     ]
     seen = []
-    for a in (a for body in bodies for a in body.find_all("a", href=True)):
-        url = urljoin(base_url, a["href"].strip())
+    for url, _text in (link for body in bodies for link in page_links(body, base_url)):
         ext = _extension_for(url)
         if ext and url not in {u for u, _ in seen}:
             seen.append((url, ext))

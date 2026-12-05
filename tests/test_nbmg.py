@@ -11,7 +11,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import requests
 
+from fakes import FakeResponse
 from rocktalk.resolvers import http, nbmg
 from rocktalk.resolvers.nbmg import (
     NbmgPaywalled,
@@ -25,18 +27,6 @@ FIXTURES = Path(__file__).parent / "fixtures" / "nbmg"
 FREE = "https://data.nbmg.unr.edu/public/freedownloads/"
 
 
-class FakeResponse:
-    def __init__(self, status_code, text="", url="", content_type="text/html"):
-        self.status_code = status_code
-        self.text = text
-        self.url = url
-        self.headers = {"Content-Type": content_type}
-
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            raise RuntimeError(f"HTTP {self.status_code}")
-
-
 @pytest.fixture
 def fake_http(monkeypatch):
     """heads: {url: status}; pages: {url: fixture name}. Records calls."""
@@ -47,14 +37,16 @@ def fake_http(monkeypatch):
         calls.append(("HEAD", url))
         status = routes["heads"].get(url, 404)
         ctype = "application/x-zip-compressed" if status == 200 else "text/html"
-        return FakeResponse(status, url=url, content_type=ctype)
+        return FakeResponse(url, status_code=status, content_type=ctype)
 
     def get(url, **kw):
         calls.append(("GET", url))
         name = routes["pages"].get(url)
         if name is None:
-            return FakeResponse(404, url=url)
-        return FakeResponse(200, (FIXTURES / name).read_text(), url=url)
+            return FakeResponse(url, status_code=404, content_type="text/html")
+        return FakeResponse(
+            url, (FIXTURES / name).read_text(), content_type="text/html"
+        )
 
     monkeypatch.setattr(http, "_session", SimpleNamespace(get=get, head=head))
     monkeypatch.setattr(nbmg, "_CRAWL_DELAY", 0)
@@ -205,7 +197,7 @@ def test_scan_store_page_finds_base_page_and_price():
 def test_head_errors_other_than_missing_propagate(fake_http):
     routes, _ = fake_http
     routes["heads"][FREE + "m/m077.zip"] = 500
-    with pytest.raises(RuntimeError, match="HTTP 500"):
+    with pytest.raises(requests.HTTPError, match="HTTP 500"):
         list(
             NbmgResolver().resolve(
                 "https://pubs.nbmg.unr.edu/CDP-Geol-Yerington-district-p/m077z.htm"

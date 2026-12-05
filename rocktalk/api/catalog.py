@@ -45,6 +45,49 @@ DATASET_INFO_KEYS = (
 )
 
 
+def publication_year(publication_date: str | None) -> int | None:
+    """The year in a publication date as sources give it: '2019-05',
+    'May 2008', 'circa 1998'. None when it has none."""
+    m = re.search(r"\b(1[6-9]\d\d|20\d\d)\b", publication_date or "")
+    return int(m.group(1)) if m else None
+
+
+def scale_text(map_scale: str | None) -> str | None:
+    """``24000`` or ``1:24000`` -> ``1:24,000``; anything else as it is."""
+    if not map_scale or not map_scale.strip():
+        return None
+    n = scale_denominator(map_scale)
+    return f"1:{n:,}" if n else map_scale.strip()
+
+
+def citation(m, *, url: bool = True) -> str:
+    """A map's reference in the USGS style: "Authors, Year, Title:
+    Publisher, Series, scale 1:24,000, URL." Parts it doesn't have are left
+    out, and a map with no title is "Untitled map".
+
+    ``m`` has the citation fields (``DATASET_INFO_KEYS``) as keys or as
+    attributes. ``url=False`` leaves the URL out, for a reader that links the
+    source beside the reference.
+    """
+    get = m.get if isinstance(m, Mapping) else lambda k: getattr(m, k, None)
+
+    def part(key: str) -> str:
+        return re.sub(r"\s+", " ", str(get(key) or "")).strip(" ,;")
+
+    date = part("publication_date")
+    year = publication_year(date)
+    head = (part("authors"), str(year) if year else date, part("title").rstrip("."))
+    tail = [p for p in (part("publisher"), part("series")) if p]
+    if scale := scale_text(part("map_scale")):
+        tail.append(f"scale {scale}")
+    if url and part("source_url"):
+        tail.append(part("source_url"))
+    text = ", ".join(p for p in head if p) or "Untitled map"
+    if tail:
+        text += ": " + ", ".join(tail)
+    return text.rstrip(".") + "."
+
+
 def catalog(
     conn,
     box: Box,

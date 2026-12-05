@@ -43,6 +43,7 @@ if __package__ in (
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import connect
+from csvio import read_rows, write_rows
 from harmonize import (
     HARMONIZED_COLUMNS,
     above_cut,
@@ -192,12 +193,11 @@ def update_review(rows: list[dict], processed, path: Path) -> int:
     new = {str(r["map_unit_id"]): r for r in rows}
     queue: dict[str, dict] = {}
     if path.exists():
-        with open(path, newline="", encoding="utf-8-sig") as fh:
-            for r in csv.DictReader(fh):  # older queues were append-only: last row wins
-                prev = queue.get(r["map_unit_id"])
-                if prev and _has_manual(prev) and not _has_manual(r):
-                    r = {**r, **{c: prev.get(c, "") for c in MANUAL_REVIEW_COLUMNS}}
-                queue[r["map_unit_id"]] = r
+        for r in read_rows(path):  # older queues were append-only: last row wins
+            prev = queue.get(r["map_unit_id"])
+            if prev and _has_manual(prev) and not _has_manual(r):
+                r = {**r, **{c: prev.get(c, "") for c in MANUAL_REVIEW_COLUMNS}}
+            queue[r["map_unit_id"]] = r
     for uid in processed:
         old = queue.get(uid)
         if uid in new:
@@ -425,12 +425,11 @@ def cmd_report(args) -> dict:
 def read_review(path: Path) -> dict[str, dict]:
     """Last reviewed row per map_unit_id (older queues can repeat a unit)."""
     out: dict[str, dict] = {}
-    with open(path, newline="", encoding="utf-8-sig") as fh:
-        for r in csv.DictReader(fh):
-            if (r.get("manual_geomaterial") or "").strip() or (
-                r.get("manual_age_text") or ""
-            ).strip():
-                out[r["map_unit_id"]] = r
+    for r in read_rows(path):
+        if (r.get("manual_geomaterial") or "").strip() or (
+            r.get("manual_age_text") or ""
+        ).strip():
+            out[r["map_unit_id"]] = r
     return out
 
 
@@ -548,11 +547,7 @@ def cmd_evaluate(args) -> dict:
     stored = stored_values([r["map_unit_id"] for r in labels]) if args.stored else None
     scored = ev.score_rows(labels, llm=llm, stored=stored)
     if args.scored_out:
-        with open(args.scored_out, "w", newline="", encoding="utf-8") as fh:
-            keys = list(dict.fromkeys(k for r in scored for k in r))
-            w = csv.DictWriter(fh, fieldnames=keys)
-            w.writeheader()
-            w.writerows(scored)
+        write_rows(args.scored_out, scored)
     out = ev.metrics(scored, ev.read_strata(args.path))
     if llm is not None:
         out["llm_calls"], out["llm_failures"] = llm.calls, llm.failures

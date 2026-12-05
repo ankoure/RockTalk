@@ -19,6 +19,8 @@ from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 
+from rocktalk.parsers.links import NOT_A_LINK
+
 
 # Column indexes into the row's <td> cells (the quad name is the <th>).
 _COL_AUTHORS = 1
@@ -85,7 +87,7 @@ def _cell_href(cell, base_url):
     if not a:
         return None
     href = a["href"].strip()
-    if not href or href.startswith(("#", "mailto:", "javascript:")):
+    if not href or href.startswith(NOT_A_LINK):
         return None
     # A few hrefs carry a doubled slash ("/maps//UNION2024.1_ArcPro.zip").
     href = re.sub(r"(?<!:)/{2,}", "/", href)

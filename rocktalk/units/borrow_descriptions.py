@@ -83,6 +83,7 @@ if __package__ in (
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import connect
+from csvio import read_rows, write_rows
 from api.catalog import scale_denominator, sheet_label
 from sampling import allocate, draw
 from units.unit_coverage import match_code
@@ -861,19 +862,6 @@ def stored_borrows(conn, corpus: Corpus) -> list[Borrow]:
 # --------------------------------------------------------------------- CLI
 
 
-def _write_csv(path: Path, rows: Sequence[Mapping], columns: Sequence[str]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", newline="") as fh:
-        w = csv.DictWriter(fh, fieldnames=columns, extrasaction="ignore")
-        w.writeheader()
-        w.writerows(rows)
-
-
-def _read_csv(path: Path) -> list[dict]:
-    with open(path, newline="") as fh:
-        return list(csv.DictReader(fh))
-
-
 def cmd_run(args) -> int:
     engine = connect.engine()
     lines, review = [], []
@@ -910,7 +898,7 @@ def cmd_run(args) -> int:
             )
     print_table(lines + [total(lines)])
     if args.csv:
-        _write_csv(Path(args.csv), review, REVIEW_COLUMNS)
+        write_rows(args.csv, review, REVIEW_COLUMNS)
         log.info("wrote %d rows to %s", len(review), args.csv)
     return 0
 
@@ -929,7 +917,7 @@ def cmd_report(args) -> int:
 
 def cmd_sample(args) -> int:
     if getattr(args, "from_csv", None):
-        rows = _read_csv(Path(args.from_csv))
+        rows = read_rows(args.from_csv)
     else:
         engine = connect.engine()
         rows = []
@@ -939,13 +927,13 @@ def cmd_sample(args) -> int:
                 gaps = find_gaps(corpus, corpus.sheets)
                 rows += review_rows(conn, corpus, gaps, stored_borrows(conn, corpus))
     picked = stratified_sample(rows, args.n, seed=args.seed)
-    _write_csv(Path(args.out), picked, REVIEW_COLUMNS)
+    write_rows(args.out, picked, REVIEW_COLUMNS)
     print(f"wrote {len(picked)} of {len(rows)} borrowed descriptions to {args.out}")
     return 0
 
 
 def cmd_evaluate(args) -> int:
-    out = evaluate(_read_csv(Path(args.csv)))
+    out = evaluate(read_rows(args.csv))
     w = csv.DictWriter(
         sys.stdout,
         fieldnames=("by", "value", "reviewed", "right", "wrong", "precision"),
@@ -961,7 +949,7 @@ def cmd_apply_review(args) -> int:
 
     rows = [
         r
-        for r in _read_csv(Path(args.csv))
+        for r in read_rows(args.csv)
         if (r.get("verdict") or "").strip().lower() in ("right", "wrong")
     ]
     engine = connect.engine()

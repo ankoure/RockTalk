@@ -54,8 +54,9 @@ from urllib.parse import parse_qs, urljoin, urlparse
 from bs4 import BeautifulSoup
 from urllib3.util.retry import Retry
 
+from rocktalk.parsers.links import page_links
 from rocktalk.resolvers.base import FileCandidate, Resolver, Unobtainable
-from rocktalk.resolvers.direct_file import _extension_for
+from rocktalk.resolvers.direct_file import _extension_for, url_extension
 from rocktalk.resolvers.http import TIMEOUT, new_session
 
 
@@ -112,12 +113,10 @@ def parse_citation(html, base_url=""):
     """
     soup = BeautifulSoup(html, "html.parser")
     links, seen = [], set()
-    for a in soup.find_all("a", href=True):
-        url = urljoin(base_url, a["href"].strip())
+    for url, text in page_links(soup, base_url):
         if "filedirector.asp" not in url.lower() or url in seen:
             continue
         seen.add(url)
-        text = a.get_text(" ", strip=True)
         links.append((classify(text), text, url))
 
     info = {}
@@ -249,8 +248,5 @@ class MbmgResolver(Resolver):
             if file_url in seen:
                 continue
             seen.add(file_url)
-            name = urlparse(file_url).path.rsplit("/", 1)[-1]
-            ext = _extension_for(file_url) or (
-                name.rsplit(".", 1)[-1].lower() if "." in name else None
-            )
+            ext = _extension_for(file_url) or url_extension(file_url)
             yield FileCandidate(url=file_url, file_type=ext, resolver=self.name)

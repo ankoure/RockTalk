@@ -10,22 +10,11 @@ from types import SimpleNamespace
 
 import pytest
 
+from fakes import FakeResponse
 from rocktalk.resolvers import http, ugs
 from rocktalk.resolvers.ugs import UgsPubsResolver, UgsPubUnavailable, pub_id
 
 FIXTURES = Path(__file__).parent / "fixtures" / "ugs"
-
-
-class FakeResponse:
-    def __init__(self, body):
-        self._body = body
-        self.status_code = 200
-
-    def json(self):
-        return json.loads(self._body)
-
-    def raise_for_status(self):
-        pass
 
 
 def resolve(monkeypatch, url, body):
@@ -33,7 +22,7 @@ def resolve(monkeypatch, url, body):
 
     def get(u, params=None, timeout=None):
         calls.append((u, params))
-        return FakeResponse(body)
+        return FakeResponse(text=body)
 
     monkeypatch.setattr(http, "_session", SimpleNamespace(get=get))
     return list(UgsPubsResolver().resolve(url)), calls

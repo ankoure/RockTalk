@@ -378,22 +378,87 @@ def _age_spans(text: str) -> list[Span]:
 # THICKNESS
 # ---------------------------------------------------------------------------
 
-_LEN_NUM = r"\d+(?:[.,]\d+)?"
-_LEN_UNIT = (
+# The length grammar. nlp.record reads a span's metres with the same units
+# and cues (``read_length``), so a cue the span finder takes into a span is
+# one the reader knows.
+LEN_UNIT = (
     r"(?:m|meters?|metres?|ft|feet|foot|cm|centimeters?|centimetres?|km|kilometers?"
-    r"|kilometres?|mm|in\.|inches)"
+    r"|kilometres?|mm|in\.|inch(?:es)?)"
 )
+# What the words just before a length say about it: (cue, phrases). The
+# phrases are regex fragments; a space in one is any whitespace.
+LEN_CUES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "max",
+        (
+            "as much as",
+            "up to",
+            "as thick as",
+            "at most",
+            "not more than",
+            "no more than",
+            "a maximum of",
+            "maximum of",
+            "maximum",
+            r"max\.",
+            "less than",
+            "under",
+            "<",
+            "≤",
+        ),
+    ),
+    (
+        "min",
+        (
+            "more than",
+            "greater than",
+            "at least",
+            "in excess of",
+            "a minimum of",
+            "minimum of",
+            "minimum",
+            "over",
+            "exceeds?",
+            ">",
+            "≥",
+        ),
+    ),
+    ("average", ("an average of", "average of", "averages? of", "averages?", "mean")),
+    (
+        "approx",
+        (
+            "about",
+            "approximately",
+            r"approx\.",
+            "roughly",
+            "nearly",
+            "almost",
+            "around",
+            "some",
+            "~",
+            r"ca\.",
+        ),
+    ),
+)
+
+
+def cue_pattern(*cues: str) -> str:
+    """An alternation of the phrases of these LEN_CUES (all of them, if none
+    is named), longest first."""
+    phrases = [p for cue, ps in LEN_CUES if not cues or cue in cues for p in ps]
+    return "|".join(
+        p.replace(" ", r"\s+") for p in sorted(phrases, key=len, reverse=True)
+    )
+
+
+_LEN_NUM = r"\d+(?:[.,]\d+)?"
 _LEN = (
-    rf"{_LEN_NUM}(?:\s*{_LEN_UNIT})?(?:\s*(?:-|–|—|to|and)\s*{_LEN_NUM})?\s*{_LEN_UNIT}"
+    rf"{_LEN_NUM}(?:\s*{LEN_UNIT})?(?:\s*(?:-|–|—|to|and)\s*{_LEN_NUM})?\s*{LEN_UNIT}"
     r"(?![a-z])"
 )
-_QUAL = (
-    r"(?:as\s+much\s+as|up\s+to|as\s+thick\s+as|about|approximately|approx\.|roughly|nearly"
-    r"|almost|more\s+than|greater\s+than|over|less\s+than|under|at\s+least|at\s+most"
-    r"|(?:a\s+)?maximum\s+(?:of\s+)?|max\.\s*|(?:a\s+)?minimum\s+(?:of\s+)?|from|between"
-    r"|ranges?\s+(?:from\s+)?|ranging\s+(?:from\s+)?|averages?\s+(?:of\s+)?|average\s+of"
-    r"|<|>|≤|≥|~)"
-)
+# Words a thickness span starts with: the cues, and the lead-in of a range.
+_QUAL = rf"(?:{cue_pattern()}|from|between|ranges?(?:\s+from)?|ranging(?:\s+from)?)"
+_MAX_CUE = re.compile(rf"(?<!\w)(?:{cue_pattern('max')})(?![a-z])", re.I)
 _THICK_RE = re.compile(
     rf"(?<![\w.]){_QUAL}?(?:\s*{_QUAL})*\s*{_LEN}"
     rf"(?:\s*\(\s*(?:{_QUAL}\s*)*{_LEN}\s*\))?(?:\s+thick\b)?",
@@ -449,11 +514,7 @@ def _thickness_spans(text: str) -> list[Span]:
             else "local"
             if re.search(r"\blocal(?:ly)?\b", ctx)
             else "maximum"
-            if re.search(
-                r"as much as|up to|as thick as|maximum|max\.|at most"
-                r"|less than|under\b",
-                ctx,
-            )
+            if _MAX_CUE.search(ctx)
             else "typical"
             if re.search(r"generally|typically|commonly|usually|average", ctx)
             else None

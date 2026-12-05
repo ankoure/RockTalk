@@ -5,11 +5,11 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 
-import { AuthError } from '../api/client';
 import type { BBox, ReportRequest } from '../api/types';
 import { useSession, useSessionState } from '../auth/AuthProvider';
 import { SignInPrompt } from '../auth/SignIn';
 import { exploreLink } from '../explore/links';
+import { useAction } from '../hooks';
 import { submitReport, type Submitted } from './api';
 import { DownloadButton, JobProgress, StatusChip } from './bits';
 import { JOB_GEOMETRY_MAX_KM2, areaText, bboxAreaKm2, isActive } from './format';
@@ -23,11 +23,16 @@ export function SaveReport({ box, classification, note }: {
   const session = useSession();
   const signedIn = useSessionState().status === 'signedIn';
   const [geometry, setGeometry] = useState(false);
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<Submitted | null>(null);
   const area = bboxAreaKm2(box);
   const polygonsTooBig = area > JOB_GEOMETRY_MAX_KM2;
+  const { run: save, busy: sending, error } = useAction(async () => {
+    const [minx, miny, maxx, maxy] = box;
+    setSaved(await submitReport(session, {
+      minx, miny, maxx, maxy, classification: (classification || null) as ReportRequest['classification'],
+      geometry: geometry && !polygonsTooBig,
+    }));
+  });
 
   if (saved) return <SavedReport key={saved.job.id} saved={saved} />;
   // Explore asks before showing a box's report; this is a sign-in that ended since.
@@ -39,27 +44,11 @@ export function SaveReport({ box, classification, note }: {
     );
   }
 
-  const save = async () => {
-    setSending(true);
-    setError(null);
-    try {
-      const [minx, miny, maxx, maxy] = box;
-      setSaved(await submitReport(session, {
-        minx, miny, maxx, maxy, classification: (classification || null) as ReportRequest['classification'],
-        geometry: geometry && !polygonsTooBig,
-      }));
-    } catch (e) {
-      if (!(e instanceof AuthError)) setError((e as Error).message);
-    } finally {
-      setSending(false);
-    }
-  };
-
   return (
     <section className="save-report" aria-label="Save as a report">
       {note && <p className="meta">{note}</p>}
       <div className="save-row">
-        <button type="button" className="primary" disabled={sending} onClick={() => void save()}>
+        <button type="button" className="primary" disabled={sending} onClick={() => save()}>
           {sending ? 'Saving…' : 'Save report'}
         </button>
         <label className="opt">

@@ -20,6 +20,7 @@ import pytest
 from nlp import build_dataset as BD
 from nlp import export_bio as EB
 from nlp import labelstudio as LS
+from nlp import ls_export as X
 from nlp import rules as R
 from nlp import terms as T
 
@@ -485,6 +486,128 @@ def test_public_build_holds_only_rows_nlp_terms_allows(built):
     assert m["public"] and not manifest["public"] and m["counts"]["texts"] == 3
 
 
+def astral_result():
+    """Spans after a character JavaScript counts twice, a relation and a flag."""
+    return (
+        region(
+            "v1",
+            "AGE",
+            ASTRAL,
+            *at(ASTRAL, "Miocene"),
+            shift=1,
+            age_certainty=["stated"],
+        )
+        + region(
+            "v2", "THICKNESS", ASTRAL, *at(ASTRAL, "as much as 30 m thick"), shift=1
+        )
+        + region("v3", "LITHOLOGY", ASTRAL, *at(ASTRAL, "Basalt"))
+        + [
+            geomaterial("Mafic-composition lava flows"),
+            {"type": "relation", "from_id": "v2", "to_id": "missing"},
+            {
+                "id": "doc-flags",
+                "from_name": "flags",
+                "type": "choices",
+                "value": {"choices": ["ocr noise", "fields swapped"]},
+            },
+        ]
+    )
+
+
+def test_the_three_readers_of_a_result_agree():
+    """ls_export folds a result; labelstudio and build_dataset build on the
+    fold, so they see the same spans, at the same place in the text."""
+    result = astral_result()
+    want = {
+        "AGE": "Miocene",
+        "THICKNESS": "as much as 30 m thick",
+        "LITHOLOGY": "Basalt",
+    }
+    labels = X.parse_result(result)
+    assert {r.label: r.text for r in labels.regions} == want
+    assert labels.flags == ("ocr noise", "fields swapped")
+
+    spans, relations, geo, flags = LS.parse_result(ASTRAL, result)
+    assert {s.label: s.text for s in spans} == want
+    assert all(ASTRAL[s.start : s.end] == s.text for s in spans)
+    assert [s.label for s in spans] == ["LITHOLOGY", "THICKNESS", "AGE"]
+    assert next(s for s in spans if s.label == "AGE").choices == {
+        "age_certainty": ["stated"]
+    }
+    assert (relations, geo) == ([], "Mafic-composition lava flows")
+    assert flags == ["ocr noise", "fields swapped"]
+
+    regions, doc, errors = BD.parse_result(ASTRAL, result)
+    assert [(r.label, r.start, r.end) for r in regions] == [
+        (s.label, s.start, s.end) for s in spans
+    ]
+    assert doc["geomaterial"] == geo and doc["flags"] == sorted(flags)
+    assert errors == ["relation v2->missing: no such span"]
+
+
+def test_fold_result_leaves_a_malformed_span_for_the_reader_to_judge():
+    two = region("a", "AGE", QT, *at(QT, "Pleistocene"))
+    two[0]["value"]["labels"] = ["AGE", "PART"]
+    off = region("b", "AGE", QT, 0, 4)
+    off[0]["value"]["text"] = "not the text"
+    result = (
+        two
+        + off
+        + [
+            {
+                "id": "c",
+                "type": "choices",
+                "from_name": "age_certainty",
+                "value": {"choices": ["stated"]},
+            }
+        ]
+    )
+    assert [r.labels for r in X.fold_result(result).regions] == [
+        ("AGE", "PART"),
+        ("AGE",),
+    ]
+    regions, _, errors = BD.parse_result(QT, result)
+    assert regions == []
+    assert errors == [
+        "region a: labels ['AGE', 'PART']",
+        "region b: offsets 0-4 don't give 'not the text'",
+    ]
+
+
+def test_one_annotation_of_record_for_the_dataset_and_the_models():
+    """build_dataset.annotations and labelstudio.labelled take the same one:
+    marked ground truth, else the earliest, by id when the times tie."""
+    age = region("x", "AGE", QT, *at(QT, "Pleistocene"))
+
+    def ann(aid, created, **more):
+        return annotation(
+            aid, age if more.pop("labelled", False) else [], created=created, **more
+        )
+
+    def record(anns):
+        t = task(9, QT, "t", ["u"], "train", "c", anns)
+        first = BD.annotations(t)[0]
+        assert first.id == X.annotation_of_record(t)["id"]
+        assert bool(LS.labelled(t).spans) == bool(first.regions)
+        return first.id
+
+    earliest = [
+        ann(12, "2026-12-02T10:00:00Z"),
+        ann(11, "2026-12-01T10:00:00Z", labelled=True),
+    ]
+    assert record(earliest) == 11
+    tie = [
+        ann(10, "2026-12-01T10:00:00Z"),
+        ann(9, "2026-12-01T10:00:00Z", labelled=True),
+    ]
+    assert record(tie) == 9  # 9 before 10: by number, not as text
+    truth = [a | {"ground_truth": a["id"] == 12} for a in earliest]
+    assert record(truth) == 12
+    skipped = [earliest[1] | {"was_cancelled": True}, earliest[0]]
+    assert record(skipped) == 12
+    assert X.annotation_of_record({"annotations": []}) is None
+
+
 def test_offsets_after_a_character_javascript_counts_twice(built):
     _, _, rows = built
     row = by_id(rows)["t_astral"]
@@ -715,11 +838,47 @@ def test_next_version_changelog(built, inputs):
         ("5–10 cm", (0.05, 0.1, None)),
         ("2 m or more", (2.0, None, "min")),
         ("generally less than 2 m thick", (None, 2.0, "max")),
+        # The cues and forms shared with the record's reader (rules.LEN_CUES).
+        ("no more than 5 m", (None, 5.0, "max")),  # not "more than"
+        ("in excess of 30 m", (30.0, None, "min")),
+        ("averages 5 m", (5.0, 5.0, "average")),
+        ("3 or 4 m", (3.0, 4.0, None)),
+        ("up to 2 to 3 m", (2.0, 3.0, "max")),  # a row keeps both ends of a range
+        ("10−30 m", (10.0, 30.0, None)),  # a minus sign
+        (".5 m", (0.5, 0.5, None)),
     ],
 )
 def test_parse_thickness(text, want):
     got = BD.parse_thickness(text)
     assert (got["min_m"], got["max_m"], got["qualifier"]) == want
+
+
+def test_a_row_and_a_record_read_the_same_metres():
+    """Both shapes come from nlp.record.read_length: the same numbers, each
+    in its own words."""
+    from nlp import record as REC
+
+    words = {"max": "at_most", "min": "at_least", "average": "about", "approx": "about"}
+    for text in (
+        "as much as 5 m thick",
+        "no more than 12 ft",
+        "more than 30 m",
+        "2 m or more",
+        "approximately 11 m thick",
+        "averages 1,200 ft",
+        "ranges from 53 to 70 m",
+        "10 ft (3 m) thick",
+        "5–10 cm",
+        "6 in.",
+    ):
+        row, th = BD.parse_thickness(text), REC.parse_thickness(text)
+        assert (row["min_m"], row["max_m"]) == pytest.approx(
+            (th.min_m, th.max_m), abs=1e-3
+        ), text
+        want = (
+            "range" if th.qualifier == "range" else words.get(row["qualifier"], "exact")
+        )
+        assert th.qualifier == want, text
 
 
 def test_parse_thickness_needs_a_unit():

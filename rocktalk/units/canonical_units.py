@@ -31,7 +31,6 @@ weighted toward PDF and OCR. Mark ``pick_ok`` y or n on each canonical row
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import logging
 import sys
@@ -48,6 +47,8 @@ if __package__ in (
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import connect
+from api.catalog import publication_year
+from csvio import read_rows, write_rows
 from sampling import allocate_shares, draw
 from units import canonical as C
 
@@ -209,7 +210,7 @@ def to_copy(r: dict) -> C.Copy:
         source_rank=int(r["source_rank"]),
         description=r["description"],
         name=r.get("name"),
-        publication_year=C.publication_year(r.get("publication_date")),
+        publication_year=publication_year(r.get("publication_date")),
         manual_at=r.get("manual_at"),
         joined_by=r.get("joined_by"),
     )
@@ -346,17 +347,16 @@ def pick_stats(groups: list[GroupPicks]) -> dict:
 
 def write_picks_csv(path: Path, groups: list[GroupPicks], rows_by_key: dict) -> None:
     cols = ("publisher", "title") + VARIANT_COLUMNS
-    with open(path, "w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=cols, extrasaction="ignore")
-        w.writeheader()
-        pubs = {g.group_id: g.publisher for g in groups}
+    pubs = {g.group_id: g.publisher for g in groups}
+
+    def rows():
         for r in variant_rows(groups):
             src = rows_by_key.get(
                 (r["canonical_dataset_id"], r["canonical_unit_code_norm"]), {}
             )
-            w.writerow(
-                {**r, "publisher": pubs[r["group_id"]], "title": src.get("title")}
-            )
+            yield {**r, "publisher": pubs[r["group_id"]], "title": src.get("title")}
+
+    write_rows(path, rows(), cols)
 
 
 def run_scope(
@@ -588,19 +588,17 @@ def cmd_report(args) -> dict:
             + CONFLICT_KEYS
             + ("own_geomaterials", "own_ages")
         )
-        with open(args.conflicts_csv, "w", newline="", encoding="utf-8") as fh:
-            w = csv.DictWriter(fh, fieldnames=cols, extrasaction="ignore")
-            w.writeheader()
-            for e in entries:
-                if any(e[k] for k in CONFLICT_KEYS):
-                    w.writerow(
-                        {
-                            **e,
-                            "codes": " ".join(e["codes"]),
-                            "own_geomaterials": json.dumps(e["own_geomaterials"]),
-                            "own_ages": json.dumps(e["own_ages"]),
-                        }
-                    )
+        conflicts = (
+            {
+                **e,
+                "codes": " ".join(e["codes"]),
+                "own_geomaterials": json.dumps(e["own_geomaterials"]),
+                "own_ages": json.dumps(e["own_ages"]),
+            }
+            for e in entries
+            if any(e[k] for k in CONFLICT_KEYS)
+        )
+        write_rows(args.conflicts_csv, conflicts, cols)
     coverage["acceptance_every_multi_copy_variant_picked"] = (
         coverage["multi_copy_without_pick"] == 0
     )
@@ -676,12 +674,8 @@ def cmd_review(args) -> dict:
         members = load_members(conn, where, params)
     groups = build_picks(members, lexicon)
     by_variant = copy_rows(groups, members, only_differing=not args.all_variants)
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    with open(args.out, "w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=REVIEW_COLUMNS, extrasaction="ignore")
-        w.writeheader()
-        for rows in by_variant.values():
-            w.writerows(rows)
+    review = (r for rows in by_variant.values() for r in rows)
+    write_rows(args.out, review, REVIEW_COLUMNS)
     return {
         "variants": len(by_variant),
         "rows": sum(len(r) for r in by_variant.values()),
@@ -692,13 +686,12 @@ def cmd_review(args) -> dict:
 def read_choices(path: Path) -> tuple[list[dict], list[dict]]:
     """(set, clear): review rows marked x (or any other mark) and rows marked -."""
     sets, clears = [], []
-    with open(path, newline="", encoding="utf-8-sig") as fh:
-        for r in csv.DictReader(fh):
-            mark = (r.get("manual_canonical") or "").strip()
-            if mark == "-":
-                clears.append(r)
-            elif mark:
-                sets.append(r)
+    for r in read_rows(path):
+        mark = (r.get("manual_canonical") or "").strip()
+        if mark == "-":
+            clears.append(r)
+        elif mark:
+            sets.append(r)
     return sets, clears
 
 
@@ -811,12 +804,8 @@ def cmd_sample(args) -> dict:
     groups = build_picks(members, lexicon)
     by_variant = copy_rows(groups, members, only_differing=True)
     sample = draw_sample(by_variant, args.n, args.seed)
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    with open(args.out, "w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=SAMPLE_COLUMNS, extrasaction="ignore")
-        w.writeheader()
-        for s, rows in sample:
-            w.writerows({**r, "stratum": s} for r in rows)
+    picked = ({**r, "stratum": s} for s, rows in sample for r in rows)
+    write_rows(args.out, picked, SAMPLE_COLUMNS)
     return {
         "population": dict(Counter(stratum(r) for r in by_variant.values())),
         "sampled": dict(Counter(s for s, _ in sample)),
@@ -856,8 +845,7 @@ def evaluate_rows(rows: list[dict]) -> dict:
 
 
 def cmd_evaluate(args) -> dict:
-    with open(args.path, newline="", encoding="utf-8-sig") as fh:
-        return evaluate_rows(list(csv.DictReader(fh)))
+    return evaluate_rows(read_rows(args.path))
 
 
 # ---------------------------------------------------------------------------

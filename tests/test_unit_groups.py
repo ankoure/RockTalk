@@ -188,3 +188,54 @@ def test_a_release_has_no_group_tables_or_both():
     assert group_table_problems(
         "release_x", ["unit_group_member", "map_unit_canonical"]
     ) == ["release_x has map_unit_canonical, unit_group_member but no unit_group"]
+
+
+class RowsConn:
+    """Answers every query with ``rows``; records the SQL and its parameters."""
+
+    def __init__(self, rows):
+        self.rows = rows
+        self.calls = []
+
+    def execute(self, sql, params):
+        self.calls.append((str(sql), params))
+        rows = self.rows
+
+        class Result:
+            def mappings(self_inner):
+                return rows
+
+        return Result()
+
+
+def test_lookups_by_occurrence_keep_only_the_pairs_asked_for():
+    from api import unit_groups as G
+
+    def row(dataset, code, **values):
+        return {"dataset_id": dataset, "unit_code_norm": code, **values}
+
+    values = {"group_id": 7, "canonical_unit_id": "u1", "description": "sand"}
+    rows = [
+        row("d1", "Qal", **values),
+        # The SQL matches any dataset and any code: d1's Qt wasn't asked for.
+        row("d1", "Qt", **values),
+        row("d2", "Qt", group_id=8, canonical_unit_id=None, description=None),
+    ]
+    keys = [("d2", "Qt"), ("d1", "Qal"), ("d1", "Qal")]
+
+    conn = RowsConn(rows)
+    assert G.groups_of(conn, keys) == {("d1", "Qal"): 7, ("d2", "Qt"): 8}
+    assert conn.calls[0][1] == {"ids": ["d1", "d2"], "norms": ["Qal", "Qt"]}
+    # A canonical row that is null is no answer; a null text is one.
+    assert G.canonical_units(conn, keys) == {("d1", "Qal"): "u1"}
+    assert G.canonical_descriptions(conn, keys) == {
+        ("d1", "Qal"): "sand",
+        ("d2", "Qt"): None,
+    }
+    assert G.NOT_DIFFERING not in conn.calls[2][0]
+    G.canonical_descriptions(conn, keys, numbers_differ=True)
+    assert G.NOT_DIFFERING in conn.calls[3][0]
+
+    empty = RowsConn(rows)
+    assert G.groups_of(empty, []) == G.canonical_units(empty, []) == {}
+    assert G.canonical_descriptions(empty, iter(())) == {} and empty.calls == []

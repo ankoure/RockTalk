@@ -49,6 +49,8 @@ from itertools import combinations
 
 from api.catalog import scale_denominator
 from api.search import SYNONYM_GROUPS
+from units import canonical
+from units.canonical import trigrams  # noqa: F401  (pg_trgm's, one copy; read here as U.trigrams)
 
 METHOD_VERSION = "2026-11-24.1"
 
@@ -103,20 +105,12 @@ def text_key(normalized: str) -> str:
     return " ".join(_WORD.findall(normalized))
 
 
-def trigrams(s: str) -> frozenset[str]:
-    """pg_trgm's trigram set: each word lower-cased and padded with two
-    spaces in front and one behind."""
-    out: set[str] = set()
-    for w in _WORD.findall(s.lower()):
-        p = f"  {w} "
-        out.update(p[i : i + 3] for i in range(len(p) - 2))
-    return frozenset(out)
-
-
 def similarity(a: frozenset[str], b: frozenset[str]) -> float:
-    """pg_trgm ``similarity()``: shared trigrams over all distinct trigrams."""
-    union = len(a | b)
-    return len(a & b) / union if union else 0.0
+    """pg_trgm ``similarity()`` on two trigram sets (``canonical.similarity``),
+    but 0 for two texts with no words: two occurrences that say nothing are
+    not linked for saying the same. Picking a canonical copy counts them as
+    the same text, 1."""
+    return canonical.similarity(a, b) if a or b else 0.0
 
 
 # ---------------------------------------------------------------------------

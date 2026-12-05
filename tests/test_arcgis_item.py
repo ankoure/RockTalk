@@ -16,6 +16,7 @@ import pytest
 import requests
 
 from ingest import download_worker
+from fakes import FakeResponse
 from rocktalk import arcgis_export
 from rocktalk.resolvers import arcgis_item, http
 from rocktalk.resolvers.arcgis_item import (
@@ -54,19 +55,6 @@ def fixture(name):
     return json.loads((FIXTURES / name).read_text())
 
 
-class FakeResponse:
-    def __init__(self, body, status_code=200):
-        self.body = body
-        self.status_code = status_code
-
-    def json(self):
-        return self.body
-
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            raise requests.HTTPError(f"HTTP {self.status_code}", response=None)
-
-
 @pytest.fixture
 def web(monkeypatch):
     """Serve {url: body}; anything else is a 404. Returns the routes and calls."""
@@ -90,8 +78,8 @@ def web(monkeypatch):
     def get(url, params=None, timeout=None, **kw):
         calls.append((url, params))
         if url in routes:
-            return FakeResponse(routes[url])
-        return FakeResponse({}, 404)
+            return FakeResponse(url, payload=routes[url])
+        return FakeResponse(url, payload={}, status_code=404)
 
     monkeypatch.setattr(http, "_session", SimpleNamespace(get=get))
     return routes, calls
@@ -214,7 +202,7 @@ def test_service_error_body_is_classified(monkeypatch):
         "_session",
         SimpleNamespace(
             get=lambda *a, **k: FakeResponse(
-                {"error": {"code": 499, "message": "Token Required"}}
+                payload={"error": {"code": 499, "message": "Token Required"}}
             )
         ),
     )
@@ -236,7 +224,7 @@ def test_query_rows_pages_until_transfer_limit_clears(monkeypatch):
     def get(url, params=None, timeout=None):
         assert url == f"{LGS_LINKS_TABLE}/query"
         offsets.append(params["resultOffset"])
-        return FakeResponse(pages[len(offsets) - 1])
+        return FakeResponse(payload=pages[len(offsets) - 1])
 
     monkeypatch.setattr(http, "_session", SimpleNamespace(get=get))
     assert [r["quadrangle"] for r in arcgis_export.query_rows(LGS_LINKS_TABLE)] == [

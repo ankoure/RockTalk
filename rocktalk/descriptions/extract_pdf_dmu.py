@@ -149,6 +149,7 @@ from units.unit_codes import (
     expand_glyphs,
     fold_unit_code,
     normalize_unit_code,
+    unit_value,
 )
 
 log = logging.getLogger("extract_pdf_dmu")
@@ -5918,7 +5919,7 @@ def _codes_from_dataset(conn, s3, bucket, dataset_id, workdir: Path) -> CodeSet 
     the LLM prompt use them); else from the #7 ``feature_unit_codes`` table.
     """
     from sqlalchemy import text
-    import pandas as pd
+    from ingest.feature_parquet import feature_attrs
 
     row = (
         conn.execute(
@@ -5932,11 +5933,7 @@ def _codes_from_dataset(conn, s3, bucket, dataset_id, workdir: Path) -> CodeSet 
     )
     names: dict[str, str | None] = {}
     if row and row["s3_feature_key"] and row["unit_column"]:
-        local = s3_cache.download_file(
-            s3, bucket, row["s3_feature_key"], workdir / "features.parquet"
-        )
-        attrs = pd.read_parquet(local, columns=["attrs"])["attrs"].map(json.loads)
-        local.unlink()
+        attrs = feature_attrs(s3, bucket, row["s3_feature_key"], workdir)
         found = codes_from_attrs(
             attrs, row["unit_column"], code_glyphs(row["schema_family"])
         )
@@ -5953,18 +5950,17 @@ def _codes_from_dataset(conn, s3, bucket, dataset_id, workdir: Path) -> CodeSet 
 def codes_from_attrs(
     attrs, unit_column: str, glyphs: dict[str, str] | None = None
 ) -> CodeSet | None:
-    """CodeSet from feature attribute dicts. ``unit_column`` is matched
-    case-insensitively, as in feature_unit_codes: a dataset tagged
-    'LithCode' may store 'LITHCODE'. ``glyphs``: the family's code glyphs."""
+    """CodeSet from feature attribute dicts. Each code is read by
+    ``unit_value``, as feature_unit_codes reads it: the column in any case,
+    and 12.0 as '12'. ``glyphs``: the family's code glyphs."""
     want = unit_column.lower()
     names: dict[str, str | None] = {}
     for a in attrs:
-        key = next((k for k in a if k.lower() == want), None)
-        c = a.get(key) if key is not None else None
-        if c is None or str(c).strip() == "":
+        c = unit_value(a, want)
+        if c is None:
             continue
         name_col = next((k for k in NAME_COLUMNS if k in a), None)
-        names.setdefault(str(c).strip(), a.get(name_col) if name_col else None)
+        names.setdefault(c, a.get(name_col) if name_col else None)
     return CodeSet(names, glyphs) if names else None
 
 

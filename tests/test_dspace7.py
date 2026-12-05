@@ -7,12 +7,12 @@ conservancy.umn.edu/server/api (2026-11-17):
 - 11299/256920: C-55 Otter Tail County atlas (6 plates + 1.8 GB DVD zip)
 """
 
-import copy
 import json
 from pathlib import Path
 
 import pytest
 
+from fakes import FakeResponse
 from rocktalk.resolvers import dspace7
 from rocktalk.resolvers.dspace7 import (
     DSpace7Resolver,
@@ -30,21 +30,6 @@ C55_ORIGINAL = "a22f5b89-f3e0-4f19-a2d5-c6cd9aacd987"
 
 def load(name):
     return json.loads((FIXTURES / name).read_text())
-
-
-class FakeResponse:
-    def __init__(self, status_code, body):
-        self.status_code = status_code
-        self._body = body
-        self.headers = {}
-        self.content = json.dumps(body).encode()
-
-    def json(self):
-        return copy.deepcopy(self._body)
-
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            raise RuntimeError(f"HTTP {self.status_code}")
 
 
 def bundles_url(uuid):
@@ -70,7 +55,7 @@ def resolve(monkeypatch, url, routes=None):
             calls.append(u)
             entry = routes.get(u, (404, None))
             status, body = entry if isinstance(entry, tuple) else (200, entry)
-            return FakeResponse(status, body)
+            return FakeResponse(u, payload=body, status_code=status)
 
     fake = FakeSession()
     monkeypatch.setattr(dspace7, "session", lambda: fake)

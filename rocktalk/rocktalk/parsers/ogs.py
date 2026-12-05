@@ -23,6 +23,8 @@ from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 
+from rocktalk.parsers.links import NOT_A_LINK
+
 
 # "OGQ-96 GIS", "OGQ-78A Color", "OGQ-18 Sheet 2 BW"
 _ANCHOR_RE = re.compile(r"^\s*OGQ-(\d+[A-Z]?)\s+(.+?)\s*$", re.IGNORECASE)
@@ -125,7 +127,7 @@ def parse_ogq_catalog(html: str, base_url: str) -> list:
         if not m:
             continue
         href = a["href"].strip()
-        if not href or href.startswith(("#", "mailto:", "javascript:")):
+        if not href or href.startswith(NOT_A_LINK):
             continue
 
         number = normalize_number(m.group(1))

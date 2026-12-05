@@ -33,11 +33,12 @@ import re
 import time
 from dataclasses import dataclass
 from typing import Iterator, List, Optional, Tuple
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urlparse
 
 import requests
 from bs4 import BeautifulSoup
 
+from rocktalk.parsers.links import page_links
 from rocktalk.resolvers.base import FileCandidate, Resolver
 from rocktalk.resolvers.direct_file import _extension_for
 from rocktalk.resolvers.http import TIMEOUT, new_session
@@ -82,13 +83,12 @@ def extract_upload_links(html: str, base_url: str) -> List[UploadLink]:
     """Non-image `/wp-content/uploads/` anchors on a publication post, in page order."""
     soup = BeautifulSoup(html, "html.parser")
     out, seen = [], set()
-    for a in soup.find_all("a", href=True):
-        url = urljoin(base_url, a["href"].strip())
+    for url, text in page_links(soup, base_url):
         path = urlparse(url).path
         if _UPLOADS not in path or _IMAGE_RE.search(path) or url in seen:
             continue
         seen.add(url)
-        out.append(UploadLink(url=url, anchor_text=a.get_text(" ", strip=True)))
+        out.append(UploadLink(url=url, anchor_text=text))
     return out
 
 
@@ -173,9 +173,7 @@ def parse_catalog_page(
     soup = BeautifulSoup(html, "html.parser")
     entries, seen = [], set()
     next_url = None
-    for a in soup.find_all("a", href=True):
-        text = a.get_text(" ", strip=True)
-        url = urljoin(base_url, a["href"].strip())
+    for url, text in page_links(soup, base_url):
         if next_url is None and text.lower().endswith("next page"):
             next_url = url
             continue

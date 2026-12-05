@@ -36,11 +36,13 @@ import logging
 import re
 import threading
 import time
-from urllib.parse import parse_qs, urljoin, urlparse
+from urllib.parse import parse_qs, urlparse
 
 from bs4 import BeautifulSoup
 
+from rocktalk.parsers.links import page_links
 from rocktalk.resolvers.base import FileCandidate, Resolver, Unobtainable
+from rocktalk.resolvers.direct_file import url_extension
 from rocktalk.resolvers.http import TIMEOUT, session
 
 
@@ -103,11 +105,6 @@ def free_download_url(series: str, code: str) -> str:
     return f"{_FREE_BASE}{series}/{code}.zip"
 
 
-def _file_type(url):
-    path = urlparse(url).path.lower()
-    return path.rsplit(".", 1)[-1] if "." in path.rsplit("/", 1)[-1] else None
-
-
 def scan_store_page(html: str, base_url: str, code: str):
     """Pull what we need out of a Volusion product page.
 
@@ -118,11 +115,10 @@ def scan_store_page(html: str, base_url: str, code: str):
     """
     soup = BeautifulSoup(html, "html.parser")
     free, base_page = [], None
-    for a in soup.find_all("a", href=True):
-        href = urljoin(base_url, a["href"].strip())
+    for href, _text in page_links(soup, base_url):
         if href.startswith("http://data."):
             href = "https://" + href[len("http://") :]
-        if href.startswith(_FREE_BASE) and _file_type(href) in ("zip", "pdf"):
+        if href.startswith(_FREE_BASE) and url_extension(href) in ("zip", "pdf"):
             if href not in free:
                 free.append(href)
         elif base_page is None and urlparse(href).netloc.lower() == _STORE_HOST:
@@ -200,7 +196,9 @@ class NbmgResolver(Resolver):
 
         if free:
             for f in free:
-                yield FileCandidate(url=f, file_type=_file_type(f), resolver=self.name)
+                yield FileCandidate(
+                    url=f, file_type=url_extension(f), resolver=self.name
+                )
             return
 
         price_note = f" (store price ${' / $'.join(prices)})" if prices else ""

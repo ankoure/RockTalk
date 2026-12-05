@@ -1,10 +1,8 @@
 // Pieces the report pages and Explore's panel share.
 
-import { useState } from 'react';
-
-import { AuthError } from '../api/client';
 import type { ReportJob, ReportStatus } from '../api/types';
 import { useSession } from '../auth/AuthProvider';
+import { useAction } from '../hooks';
 import { downloadReport } from './api';
 import { STATUS_TEXT } from './format';
 
@@ -27,21 +25,9 @@ export function JobProgress({ job }: { job: ReportJob }) {
 /** Downloads the result: a fresh link each time, since they expire. */
 export function DownloadButton({ id, className }: { id: string; className?: string }) {
   const session = useSession();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const download = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      await downloadReport(session, id);
-    } catch (e) {
-      if (!(e instanceof AuthError)) setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const { run: download, busy, error } = useAction(() => downloadReport(session, id));
   return <>
-    <button type="button" className={className} disabled={busy} onClick={() => void download()}
+    <button type="button" className={className} disabled={busy} onClick={() => download()}
             title="The report as JSON: each map in the box, with its units and counts">
       Download JSON
     </button>

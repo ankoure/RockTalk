@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from fakes import FakeResponse
 from rocktalk.resolvers.direct_file import DirectFileResolver
 from rocktalk.resolvers.mdeq import (
     MDEQResolver,
@@ -45,15 +46,6 @@ OF323 = PUB + (
 
 def fixture(name):
     return (FIXTURES / name).read_text()
-
-
-class FakeResponse:
-    def __init__(self, url, text):
-        self.url = url
-        self.text = text
-
-    def raise_for_status(self):
-        pass
 
 
 class FakeSession:

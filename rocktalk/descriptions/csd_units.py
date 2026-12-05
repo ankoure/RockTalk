@@ -1462,16 +1462,13 @@ def load_datasets(conn, dataset_ids: list[str] | None = None) -> list[dict]:
 def feature_codes(
     s3, bucket: str, s3_key: str, unit_column: str, workdir: Path
 ) -> list[str]:
-    import pandas as pd
+    """The dataset's distinct unit codes, as ``feature_unit_codes`` reads
+    them, in sorted order."""
+    from ingest.feature_parquet import feature_attrs
+    from ingest.ingest_features import feature_unit_codes
 
-    local = s3_cache.download_file(s3, bucket, s3_key, workdir / "features.parquet")
-    attrs = pd.read_parquet(local, columns=["attrs"])["attrs"]
-    out: dict[str, None] = {}
-    for a in attrs:
-        v = json.loads(a).get(unit_column) if isinstance(a, str) else None
-        if v not in (None, ""):
-            out.setdefault(str(v), None)
-    return list(out)
+    attrs = feature_attrs(s3, bucket, s3_key, workdir)
+    return [c["unit_code_raw"] for c in feature_unit_codes(attrs, unit_column)]
 
 
 def write_units(

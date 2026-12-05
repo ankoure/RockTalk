@@ -24,13 +24,14 @@ If both the page and the guesses come up empty, `IsgsPageUnavailable` is
 raised with a reason, which the resolver worker logs.
 """
 
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urlparse
 
 from bs4 import BeautifulSoup
 
+from rocktalk.parsers.links import page_links
 from rocktalk.resolvers.base import FileCandidate, Resolver
 from rocktalk.resolvers.direct_file import _extension_for
-from rocktalk.resolvers.http import TIMEOUT, session
+from rocktalk.resolvers.http import TIMEOUT, file_exists, session
 
 
 _HOSTS = {"isgs.illinois.edu", "www.isgs.illinois.edu", "resources.isgs.illinois.edu"}
@@ -77,8 +78,7 @@ def _role_files(soup, base_url):
     seen = set()
     for field, role in _FIELDS:
         for div in soup.find_all(class_=f"field--name-{field}"):
-            for a in div.find_all("a", href=True):
-                url = urljoin(base_url, a["href"].strip())
+            for url, _text in page_links(div, base_url):
                 if url not in seen and _extension_for(url):
                     seen.add(url)
                     out.append((role, url))
@@ -89,8 +89,7 @@ def _any_files(soup, base_url):
     """Fallback for pages without the known fields: any chf file link."""
     out = []
     seen = set()
-    for a in soup.find_all("a", href=True):
-        url = urljoin(base_url, a["href"].strip())
+    for url, _text in page_links(soup, base_url):
         if urlparse(url).netloc.lower() != "chf.isgs.illinois.edu":
             continue
         if url in seen or not _extension_for(url):
@@ -137,21 +136,13 @@ def guess_stems(url):
     return stems
 
 
-def _exists(url):
-    r = session().head(url, allow_redirects=True, timeout=TIMEOUT)
-    if r.status_code == 405:
-        r = session().get(url, allow_redirects=True, stream=True, timeout=TIMEOUT)
-        r.close()
-    return r.status_code == 200
-
-
 def guess_files(url):
     """HEAD-check guessed chf names for the first stem that has any file."""
     for stem in guess_stems(url):
         found = []
         for suffix in _GUESS_SUFFIXES:
             candidate = f"{_CHF}{stem}{suffix}"
-            if _exists(candidate):
+            if file_exists(candidate):
                 role = (
                     "gems"
                     if suffix == "-gems.zip"
