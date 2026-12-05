@@ -62,7 +62,7 @@ One polygon layer per map unit (#24, `detect_schema.unit_layers()`): a group who
 
 ### Florida Geological Survey statewide map (#25)
 
-All 69 FGS records have downloaded files via `match_fgs_catalog.py`. Only Map Series 146 (NGMDB 54101, the 2001 state geologic map) has GIS: the ArcGIS layer `FGS_PUBLIC/MapServer/6`, 37 polygons. Its first export failed with HTTP 500 because the server cannot build all 37 full-resolution polygons in one query. `export_layer_geojson` now halves a page on 5xx or a timeout. The other 68 records (county maps OFMS 3–68 and RI 123) are archetype C. Their PDFs are vector drawings with no text layer, so their unit text would need OCR (#6).
+All 69 FGS records have downloaded files via `match_fgs_catalog.py`. Only Map Series 146 (NGMDB 54101, the 2001 state geologic map) has GIS: the ArcGIS layer `FGS_PUBLIC/MapServer/6`, 37 polygons. Its first export failed with HTTP 500 because the server cannot build all 37 full-resolution polygons in one query. `export_layer_geojson` now halves a page on 5xx or a timeout. The other 68 records (county maps OFMS 3–68 and RI 123) are archetype C. Their PDFs are vector drawings with no text layer, so their unit text needs OCR; that work is #289.
 
 - [ ] Re-queue the layer and the dataset. The download and ingest workers then pick them up with the rest of their queues:
   ```sql
