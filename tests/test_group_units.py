@@ -90,6 +90,21 @@ def test_similarity_is_pg_trgm():
     assert U.similarity(frozenset(), frozenset()) == 0.0
 
 
+def test_grouping_and_canonical_picks_compare_text_the_same_way():
+    # One copy of pg_trgm's trigrams, and one formula. They differ only on
+    # two texts with no words: nothing to link on, but the same text.
+    from units import canonical as C
+
+    assert U.trigrams is C.trigrams
+    a, b = U.trigrams("sand and gravel"), U.trigrams("sandy gravel, silt")
+    assert 0 < U.similarity(a, b) == C.similarity(a, b) < 1
+    assert U.similarity(a, frozenset()) == C.similarity(a, frozenset()) == 0.0
+    assert (
+        U.similarity(frozenset(), frozenset()),
+        C.similarity(frozenset(), frozenset()),
+    ) == (0.0, 1.0)
+
+
 def test_norm_text_and_key():
     assert U.norm_text("Allu-\n vium  “Qal” – sand") == 'alluvium "qal" - sand'
     assert U.text_key(U.norm_text("Clay, silt; and SAND.")) == "clay silt and sand"
