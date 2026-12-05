@@ -29,11 +29,12 @@ favicon, other products) never becomes a file.
 """
 
 import re
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urlparse
 
 import requests
 from bs4 import BeautifulSoup
 
+from rocktalk.parsers.links import page_links
 from rocktalk.resolvers.base import FileCandidate, Resolver, Unobtainable
 from rocktalk.resolvers.catalog import (
     CatalogMatch,
@@ -78,10 +79,7 @@ def parse_product(html, base_url):
     title = re.sub(r"\s*\|\s*The Bureau Store\s*$", "", title) or None
     files = []
     for field in soup.select("div.field--name-field-download"):
-        for a in field.find_all("a", href=True):
-            href = a["href"].strip()
-            if href:
-                files.append((a.get_text(" ", strip=True), urljoin(base_url, href)))
+        files += [(text, url) for url, text in page_links(field, base_url)]
     purchase = soup.find(id="commerce-product-add-to-cart-form") is not None
     return title, files, purchase
 

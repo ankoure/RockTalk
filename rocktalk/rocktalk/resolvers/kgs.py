@@ -32,6 +32,7 @@ from urllib.parse import urljoin, urlparse, urlunparse
 import requests
 from bs4 import BeautifulSoup
 
+from rocktalk.parsers.links import page_links
 from rocktalk.resolvers.base import FileCandidate, Resolver
 from rocktalk.resolvers.direct_file import _extension_for
 from rocktalk.resolvers.http import TIMEOUT, session
@@ -100,11 +101,8 @@ def _fetch_html(url):
 
 def _links(base_url, soup):
     """Yield (absolute url, anchor text) for every <a href>."""
-    for a in soup.find_all("a", href=True):
-        href = a["href"].strip()
-        if not href or href.startswith(("#", "?", "mailto:", "javascript:")):
-            continue
-        yield _https(urljoin(base_url, href)), a.get_text(" ", strip=True)
+    for url, text in page_links(soup, base_url, skip=("?",)):
+        yield _https(url), text
 
 
 def select_files(urls):

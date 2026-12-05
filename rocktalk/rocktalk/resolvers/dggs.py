@@ -48,6 +48,7 @@ from urllib.parse import parse_qsl, urljoin, urlparse
 
 from bs4 import BeautifulSoup
 
+from rocktalk.parsers.links import page_links
 from rocktalk.resolvers.base import FileCandidate, Resolver, Unobtainable
 from rocktalk.resolvers.direct_file import _extension_for
 from rocktalk.resolvers.http import TIMEOUT, session
@@ -143,8 +144,7 @@ def parse_publication(html, base_url):
             fmt = tds[1].get_text(" ", strip=True) if len(tds) > 1 else ""
             page.data.append(DataProduct(url=url, format=fmt))
 
-    for a in soup.find_all("a", href=True):
-        url = urljoin(base_url, a["href"].strip())
+    for url, _text in page_links(soup, base_url):
         parsed = urlparse(url)
         if parsed.netloc.lower() in _DGGS_HOSTS and _PDF_PATH_RE.match(parsed.path):
             if url not in seen:
