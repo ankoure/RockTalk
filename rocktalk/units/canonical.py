@@ -143,7 +143,9 @@ def trigrams(text: str) -> frozenset[str]:
 
 
 def similarity(a: frozenset[str], b: frozenset[str]) -> float:
-    """pg_trgm ``similarity()`` on two trigram sets."""
+    """pg_trgm ``similarity()`` on two trigram sets: the share of their
+    distinct trigrams that both have. Two texts with no words are the same
+    text, 1; ``unit_grouping.similarity`` says 0 for those."""
     if not a and not b:
         return 1.0
     return len(a & b) / len(a | b)

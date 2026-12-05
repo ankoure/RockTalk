@@ -31,12 +31,24 @@ A related pair, left alone: `_edit1` ("one edit apart") in `unit_grouping.py:367
 
 ## Steps
 
-- [ ] `unit_grouping.trigrams` → `from units.canonical import trigrams`; drop its copy. Keep `U.trigrams` importable, since `tests/test_group_units.py` and `seam_match.py` may use it.
+- [x] `unit_grouping.trigrams` is `canonical.trigrams`: imported, its copy dropped. `U.trigrams` still works (`tests/test_group_units.py` and the module itself use it).
+- [x] `unit_grouping.similarity` calls `canonical.similarity` and states its own empty case.
+
+### What changed from the design
+
+- **`similarity` shares its formula too.** The design left it as two functions unless the empty case was decided. It doesn't need deciding to share the rest: `unit_grouping.similarity(a, b)` is `canonical.similarity(a, b) if a or b else 0.0`, so the ratio is written once and each module still says what two wordless texts are.
+- **The decision above, as taken:** both empty-case values are kept. I did not run `similarity('', '')` in Postgres; neither value is there to match it, as the doc says.
+
+Nothing behaves differently: the two `trigrams` bodies were the same line for line, their word patterns the same regex, and the two `similarity` functions agree on every input but the one kept apart.
+
+### Left as they are
+
+The `_edit1` pair, as above.
 
 ## Tests
 
-`tests/test_canonical.py`, `tests/test_group_units.py`, `tests/test_unit_groups.py`.
+`tests/test_canonical.py`, `tests/test_group_units.py` and `tests/test_unit_groups.py` pass unchanged; the whole suite passes (3666 passed, 58 skipped). Added to `tests/test_group_units.py`: `test_grouping_and_canonical_picks_compare_text_the_same_way` (one `trigrams`; the two `similarity` functions agree on two texts and on one empty side, and give 0 and 1 for two empty ones).
 
 ## Done when
 
-`grep -rn 'def trigrams' rocktalk` finds one.
+`grep -rn 'def trigrams' rocktalk` finds one. ✓
