@@ -56,16 +56,42 @@ def fixture_json(*parts): ...
 
 ## Steps
 
-- [ ] `tests/fakes.py`, with its own short test.
-- [ ] The simple ones first (a dict of pages, GET only): dggs, kgs, ugs, sdgs, nmbgmr, igs, wgnhs, nps_datastore, lgs_index.
-- [ ] GET and HEAD: isgs, nbmg, dogami, nebraska_csd.
-- [ ] JSON APIs: arcgis_item, arcgis_export, azgs, dspace7, long_tail_a.
-- [ ] The rest, keeping local sessions where they hold state.
+- [x] `tests/fakes.py`, with its own short test (`tests/test_fakes.py`).
+- [x] `FakeResponse` in all 23 files (22 `FakeResponse` classes, and `FakeHead` in `test_nebraska_csd`).
+- [x] `FakeSession` and `use_session` where a dict of pages was all the test had: `test_long_tail_a` (its own pair, moved), `test_nmbgmr`, `test_vermont`.
+- [ ] The other route servers. Left, see below.
+
+### What changed from the design
+
+- **The response is shared everywhere; most route servers stay.** The 23 response classes were the same idea with the fields in a different order. The route servers are not: each one's `routes` means something of its own. In `test_dggs` a route is `(final url, fixture id)`; in `test_kgs` a fixture name or a status; in `test_dogami` an unlisted URL is S3's 403 page; in `test_wgnhs` the key is a package id from the query; in `test_resolvers` it is `(method, url prefix)`. One `FakeSession` covering them would need a flag for each, or every test's routes rewritten into responses, which hides what the test says. So each keeps its `get` and builds `FakeResponse`s in it.
+- **`FakeResponse` takes its body three ways:** `text`, `body` (bytes) or `payload` (what `json()` returns). The other forms follow, so one class serves the tests that read `.text`, `.content`, `.raw` or `.json()`. Arguments after `status_code` are keyword-only: the 23 classes had five different positional orders.
+- **`use_session(monkeypatch, routes, module=None)`.** Without `module` it replaces `http._session`. `test_long_tail_a` replaces a module's own `session`, so it passes `module=`.
+- **No `fixture_text` or `fixture_json`.** The readers are one line each and differ in folder, file-name pattern and encoding (`test_dggs` reads latin-1). A shared one would be the same line with more arguments.
+- **The decision above, as taken:** `raise_for_status` raises `requests.HTTPError` with `.response` set. Three tests asserted `RuntimeError` from the fake and now assert `requests.HTTPError`: `test_dggs.test_resolve_http_error`, `test_colorado_gs` (`:459`) and `test_nbmg.test_head_errors_other_than_missing_propagate`. No other test changed its outcome.
+
+### What the fakes do differently now
+
+| | Before (in some files) | Now |
+|---|---|---|
+| `raise_for_status` | `RuntimeError`; or `HTTPError` with `response=None` | `requests.HTTPError` carrying the response |
+| `headers` | a plain dict, or none | case-insensitive, as requests' |
+| `json()` | the test's own object | a copy of it |
+| `test_long_tail_a`: a URL with no route | `AssertionError` | a 404 response (the resolver then raises) |
+| `usgs_pubs`: `raw.read(n)` | the first `n` bytes every time | consumes the stream |
+
+All of these are closer to `requests`. A resolver that caught `requests.RequestException` was never exercised by a fake that raised `RuntimeError`; it is now.
+
+### Left as they are
+
+- The route servers named above, and `test_mbmg`'s `FakeSession`, `test_mdeq_resolver`'s (it has a default page for any URL), `test_va_energy_store`'s `FakeStore` and `test_resolvers`' prefix router. All build the shared `FakeResponse`.
+- The fixture readers.
+
+344 lines out of the 23 test files; `fakes.py` is 131 and its test 58, so 155 fewer in all. The estimate of 300 assumed the route servers went too.
 
 ## Tests
 
-The tests are the code here: the suite passing unchanged is the check.
+The tests are the code here. The suite passes with the same tests as before plus the five in `tests/test_fakes.py` (3647 passed, 58 skipped).
 
 ## Done when
 
-`grep -c 'class FakeResponse' tests/*.py` counts only `fakes.py` and the files deliberately left.
+`grep -c 'class FakeResponse' tests/*.py` counts only `fakes.py`. ✓

@@ -10,8 +10,8 @@ live on 2026-11-19: a 302 to `/commerce/frmDownload.aspx?f=`, then an
 from pathlib import Path
 
 import pytest
-from requests.structures import CaseInsensitiveDict
 
+from fakes import FakeResponse
 from rocktalk.resolvers import va_energy_store
 from rocktalk.resolvers.base import Unobtainable
 from rocktalk.resolvers.va_energy_store import (
@@ -35,32 +35,6 @@ def attachment(name):
         "Content-Type": "application/octet-stream",
         "Content-Disposition": f'attachment; filename="{name}"',
     }
-
-
-class FakeResponse:
-    def __init__(self, url, text="", status_code=200, headers=None):
-        self.url = url
-        self.text = text
-        self.status_code = status_code
-        self.headers = CaseInsensitiveDict(headers or {})
-        self.closed = False
-
-    @property
-    def is_redirect(self):
-        return "Location" in self.headers and self.status_code in (
-            301,
-            302,
-            303,
-            307,
-            308,
-        )
-
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            raise RuntimeError(f"HTTP {self.status_code}")
-
-    def close(self):
-        self.closed = True
 
 
 class FakeStore:

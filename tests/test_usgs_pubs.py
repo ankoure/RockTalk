@@ -10,8 +10,8 @@ from types import SimpleNamespace
 
 import pytest
 
-import requests
 
+from fakes import FakeResponse
 from rocktalk.resolvers import http, usgs_pubs
 from rocktalk.resolvers.base import FileCandidate, FollowUrl, Unobtainable
 from rocktalk.resolvers.usgs_pubs import (
@@ -29,40 +29,6 @@ FIXTURES = Path(__file__).parent / "fixtures" / "usgs_pubs"
 API = "https://pubs.usgs.gov/pubs-services/publication/"
 
 
-class FakeRaw:
-    def __init__(self, body):
-        self.body = body
-
-    def read(self, n, decode_content=False):
-        return self.body[:n]
-
-
-class FakeResponse:
-    def __init__(self, url, status_code, body, ctype):
-        self.url = url
-        self.status_code = status_code
-        self.body = body
-        self.headers = {"Content-Type": ctype}
-        self.raw = FakeRaw(body)
-
-    def json(self):
-        import json
-
-        return json.loads(self.body)
-
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            raise RuntimeError(f"HTTP {self.status_code}")
-
-    def close(self):
-        pass
-
-
-class FakeHTTPErrorResponse(FakeResponse):
-    def raise_for_status(self):
-        raise requests.HTTPError(f"{self.status_code} Client Error", response=self)
-
-
 def fake_web(routes):
     """routes: {url: fixture filename, or (status, final_url) for an error
     reached after redirecting}. Anything else is a 404."""
@@ -73,15 +39,17 @@ def fake_web(routes):
         calls.append(url)
         name = routes.get(url)
         if name is None:
-            return FakeResponse(url, 404, b"not found", "text/html")
+            return FakeResponse(
+                url, status_code=404, body=b"not found", content_type="text/html"
+            )
         if isinstance(name, tuple):
             status, final = name
-            return FakeHTTPErrorResponse(final, status, b"", "text/html")
+            return FakeResponse(final, status_code=status, content_type="text/html")
         body = (FIXTURES / name).read_bytes()
         ctype = (
             "application/json" if name.endswith(".json") else "text/html; charset=utf-8"
         )
-        return FakeResponse(url, 200, body, ctype)
+        return FakeResponse(url, body=body, content_type=ctype)
 
     return get, calls
 

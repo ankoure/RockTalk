@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from fakes import FakeResponse
 from rocktalk.resolvers import http, nps_datastore
 from rocktalk.resolvers.nps_datastore import (
     NpsDataStoreResolver,
@@ -19,19 +20,6 @@ from rocktalk.resolvers.nps_datastore import (
 )
 
 FIXTURES = Path(__file__).parent / "fixtures" / "nps"
-
-
-class FakeResponse:
-    def __init__(self, status_code, body):
-        self.status_code = status_code
-        self._body = body
-
-    def json(self):
-        return json.loads(self._body)
-
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            raise RuntimeError(f"HTTP {self.status_code}")
 
 
 def fake_api(routes):
@@ -50,7 +38,7 @@ def fake_api(routes):
             body = (FIXTURES / body).read_text()
         else:
             body = json.dumps(body)
-        return FakeResponse(status, body)
+        return FakeResponse(text=body, status_code=status)
 
     return get, calls
 

@@ -4,12 +4,12 @@ Fixtures in tests/fixtures/dogami are pages saved from pubs.oregon.gov and
 www.oregon.gov on 2026-11-17.
 """
 
-import io
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from fakes import FakeResponse
 from rocktalk.resolvers import http
 from rocktalk.resolvers.dogami import (
     DogamiResolver,
@@ -21,22 +21,6 @@ from rocktalk.resolvers.dogami import (
 
 FIXTURES = Path(__file__).parent / "fixtures" / "dogami"
 PUBS = "https://pubs.oregon.gov/dogami"
-
-
-class FakeResponse:
-    def __init__(self, url, status_code, body=b"", content_type="text/html"):
-        self.url = url
-        self.status_code = status_code
-        self.headers = {"Content-Type": content_type}
-        self.raw = io.BytesIO(body)
-        self.raw.read = lambda n=-1, decode_content=False, _r=self.raw.read: _r(n)
-
-    def close(self):
-        pass
-
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            raise RuntimeError(f"HTTP {self.status_code}")
 
 
 def fake_http(monkeypatch, routes):
@@ -56,9 +40,13 @@ def fake_http(monkeypatch, routes):
                     if entry == 403
                     else b""
                 )
-                return FakeResponse(url, entry, body, "application/xml")
+                return FakeResponse(
+                    url, status_code=entry, body=body, content_type="application/xml"
+                )
             final, name = entry if isinstance(entry, tuple) else (url, entry)
-            return FakeResponse(final, 200, (FIXTURES / name).read_bytes())
+            return FakeResponse(
+                final, body=(FIXTURES / name).read_bytes(), content_type="text/html"
+            )
 
         return handler
 

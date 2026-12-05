@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import create_engine, text
 
+from fakes import FakeResponse
 from rocktalk.resolvers.mbmg import (
     MbmgNoDownloads,
     MbmgResolver,
@@ -29,18 +30,6 @@ def page(pub_id):
     return (FIXTURES / f"ListCitation_{pub_id}.html").read_text()
 
 
-class FakeResponse:
-    def __init__(self, url, status=200, headers=None, text=""):
-        self.url = url
-        self.status_code = status
-        self.headers = headers or {}
-        self.text = text
-
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            raise RuntimeError(f"HTTP {self.status_code}")
-
-
 class FakeSession:
     """pages: {url: (final url, html)}; redirects: {fn: Location};
     heads: {file url: (status, content type)}."""
@@ -56,14 +45,14 @@ class FakeSession:
         if "FileDirector.asp" in url:
             fn = int(url.split("fn=")[1].rstrip("&"))
             loc = self.redirects.get(fn, "Missing.asp")
-            return FakeResponse(url, 302, {"Location": loc})
+            return FakeResponse(url, status_code=302, headers={"Location": loc})
         final, html = self.pages[url]
-        return FakeResponse(final, 200, {"Content-Type": "text/html"}, html)
+        return FakeResponse(final, html, content_type="text/html")
 
     def head(self, url, timeout=None, allow_redirects=True):
         self.calls.append(("HEAD", url))
         status, ctype = self.heads.get(url, (404, "text/html"))
-        return FakeResponse(url, status, {"Content-Type": ctype})
+        return FakeResponse(url, status_code=status, content_type=ctype)
 
 
 def resolve(url, **kw):
