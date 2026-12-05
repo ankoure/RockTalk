@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { ApiError, AuthError, type Credentials } from '../api/client';
+import { ApiError, isIgnorable, type Credentials } from '../api/client';
 import type { ReportJob } from '../api/types';
 import { getReport } from './api';
 import { isActive, pollDelay } from './format';
@@ -33,7 +33,7 @@ export function useReportJob(creds: Credentials, id: string, initial?: ReportJob
         setState({ job, error: null, missing: false });
         if (isActive(job.status)) later();
       } catch (e) {
-        if (!live || (e as Error).name === 'AbortError' || e instanceof AuthError) return;
+        if (!live || isIgnorable(e)) return;
         const missing = e instanceof ApiError && e.status === 404;
         setState((s) => ({ ...s, error: (e as Error).message, missing }));
         if (!missing) later();

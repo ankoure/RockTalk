@@ -30,6 +30,10 @@ export class AuthError extends ApiError {
   }
 }
 
+/** A cancelled request, or a session that ended: nothing to tell the user here. */
+export const isIgnorable = (e: unknown): boolean =>
+  (e as Error | null)?.name === 'AbortError' || e instanceof AuthError;
+
 type Param = string | number | boolean | null | undefined | readonly (string | number)[];
 
 /** An API URL on this origin, with the given query parameters; arrays repeat
