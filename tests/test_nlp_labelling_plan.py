@@ -561,3 +561,64 @@ def test_acceptance_counts():
     same = C.Acceptance()
     C.compare(suggested, suggested, same)
     assert same.rate() == 1.0 and same.unchanged_tasks == 1
+
+
+# ---------------------------------------------------------------------------
+# Export from Label Studio (#244)
+# ---------------------------------------------------------------------------
+
+
+class _Resp:
+    def __init__(self, body=None, chunks=()):
+        self.body, self.chunks = body, chunks
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return self.body
+
+    def iter_content(self, size):
+        yield from self.chunks
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def test_export_every_project_and_refuse_a_cut_off_download(tmp_path, monkeypatch):
+    import requests
+
+    exports = {
+        1: [b'[{"id": 1, ', b'"data": {"text": "x"}}]\n'],
+        2: [b'[{"id": 2, "da'],
+    }
+    params = []
+
+    def get(url, **kw):
+        if "/export" in url:
+            params.append(kw["params"])
+            return _Resp(chunks=exports[int(url.split("/")[-2])])
+        if url.endswith("page=2"):
+            return _Resp({"results": [{"id": 2}], "next": None})
+        return _Resp({"results": [{"id": 1}], "next": "http://ls/api/projects?page=2"})
+
+    monkeypatch.setattr(ls_tasks, "ls_api", lambda: ("http://ls", {}))
+    monkeypatch.setattr(requests, "get", get)
+
+    assert [p["id"] for p in ls_tasks.ls_projects()] == [1, 2]
+
+    one = tmp_path / "one.json"
+    assert ls_tasks.main(["export", "--project-id", "1", "--out", str(one)]) == 0
+    assert X.load_tasks(one) == [{"id": 1, "data": {"text": "x"}}]
+    assert params[-1] == {"exportType": "JSON", "download_all_tasks": "true"}
+
+    out = tmp_path / "all"
+    try:
+        ls_tasks.main(["export", "--out", str(out)])
+        raise AssertionError("a cut-off export was kept")
+    except SystemExit as e:
+        assert "project 2" in str(e)
+    assert sorted(p.name for p in out.iterdir()) == ["project-1.json"]
