@@ -117,7 +117,7 @@ Description=Back up Label Studio (docs/nlp/labelstudio.md)
 [Service]
 Type=oneshot
 ExecStart=$PWD/rocktalk/nlp/ls_backup.sh
-Environment=PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment="PATH=$PATH"
 EOF
 cat > ~/.config/systemd/user/rocktalk-ls-backup.timer <<EOF
 [Unit]
@@ -136,6 +136,8 @@ systemctl --user start rocktalk-ls-backup     # one now, to check it works
 journalctl --user -u rocktalk-ls-backup -n 20
 ```
 
+- The unit gets the PATH of the shell that wrote it, so it finds `uv`, `docker` and `aws` wherever they are (a snap's `aws` is in `/snap/bin`). Run the snippet again if one of them moves.
+- The unit runs the script in this checkout. A branch without `ls_backup.sh` checked out makes the nightly run fail.
 - If the machine was off at 02:00, `Persistent=true` runs the backup at the next login.
 - User timers run only while you're logged in. To run them otherwise, use `loginctl enable-linger`.
 - `AWS_PROFILE` has to work unattended. An SSO profile's session expires, and the upload then fails. `systemctl --user status rocktalk-ls-backup` shows the failure.

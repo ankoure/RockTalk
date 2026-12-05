@@ -622,3 +622,7 @@ def test_export_every_project_and_refuse_a_cut_off_download(tmp_path, monkeypatc
     except SystemExit as e:
         assert "project 2" in str(e)
     assert sorted(p.name for p in out.iterdir()) == ["project-1.json"]
+
+    # no projects yet: nothing to export, and not an error (the nightly backup)
+    monkeypatch.setattr(ls_tasks, "ls_projects", lambda: [])
+    assert ls_tasks.main(["export", "--out", str(tmp_path / "none")]) == 0
