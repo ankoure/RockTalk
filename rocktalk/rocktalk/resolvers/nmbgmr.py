@@ -30,7 +30,7 @@ from urllib.parse import urljoin, urlparse
 from bs4 import BeautifulSoup
 
 from rocktalk.resolvers.base import FileCandidate, Resolver
-from rocktalk.resolvers.direct_file import _extension_for
+from rocktalk.resolvers.direct_file import _extension_for, url_extension
 from rocktalk.resolvers.http import TIMEOUT, session
 
 
@@ -48,8 +48,7 @@ class NmbgmrNoDownloads(Exception):
 
 
 def file_type(url):
-    path = urlparse(url).path.lower()
-    ext = path.rsplit(".", 1)[-1] if "." in path.rsplit("/", 1)[-1] else ""
+    ext = url_extension(url)
     if ext in _PACKAGE_EXTENSIONS:
         return ext
     return _extension_for(url)

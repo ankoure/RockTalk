@@ -13,17 +13,12 @@ import re
 from urllib.parse import urlparse
 
 from rocktalk.resolvers.base import FileCandidate, Resolver
+from rocktalk.resolvers.direct_file import raw_extension
 from rocktalk.resolvers.http import TIMEOUT, session
 
 
 _ITEM_ID_RE = re.compile(r"/catalog/item/([0-9a-fA-F]{24})")
 _API = "https://www.sciencebase.gov/catalog/item/{id}?format=json&fields=files,webLinks,title"
-
-
-def _extension_of(name: str):
-    if not name or "." not in name:
-        return None
-    return name.rsplit(".", 1)[-1].lower()[:32]
 
 
 class ScienceBaseResolver(Resolver):
@@ -50,6 +45,6 @@ class ScienceBaseResolver(Resolver):
                 continue
             yield FileCandidate(
                 url=dl,
-                file_type=_extension_of(f.get("name")) or f.get("contentType"),
+                file_type=raw_extension(f.get("name")) or f.get("contentType"),
                 resolver=self.name,
             )

@@ -66,7 +66,7 @@ Done after clusters 1–8 landed, looking for what was left. Six of the fourteen
 | 10 | [Thickness → metres](10_thickness_parsing.md) | 3 length grammars; 2 parsers that disagree | M | The dataset and the stored record agree on a thickness | implemented |
 | 11 | [Unit codes from feature attrs](11_feature_unit_codes.md) | Helper exists; 2 extractors re-implement it | S | csd_units matches the unit column in any case | implemented |
 | 12 | [Catalog resolvers' match loop](12_catalog_match_loop.md) | 9 copies of the loop, 3 of a lazy fetch | S–M | About 120 lines (none in the end; the rule is written once) | implemented |
-| 13 | [Extension of a URL or name](13_raw_extension.md) | 11 copies beside `direct_file.py` | S | `file_type` capped at its column width everywhere | |
+| 13 | [Extension of a URL or name](13_raw_extension.md) | 11 copies beside `direct_file.py` | S | `file_type` capped at its column width everywhere | implemented |
 | 14 | [Review CSVs](14_review_csv.md) | ~12 writers, ~10 readers; a private helper pair | S | borrow's `apply-review` reads a file saved by Excel | |
 | 15 | [Fake HTTP in tests](15_test_fake_http.md) | `FakeResponse` in 22 test files | M | About 300 lines | |
 | 16 | [A map's citation](16_map_citation.md) | 2 formatters with different output | S | Popup, report and exports cite a map the same way | |

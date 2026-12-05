@@ -50,6 +50,22 @@ def _extension_for(url: str):
     return None
 
 
+def raw_extension(name: str | None) -> str | None:
+    """What follows the last dot of a file name (or of a path's last
+    segment), lower-cased: the ``file_type`` of a file that isn't one of the
+    types we know. At most 32 characters, the width of
+    ``filereference.file_type``. None without one."""
+    name = (name or "").rsplit("/", 1)[-1]
+    if "." not in name:
+        return None
+    return name.rsplit(".", 1)[-1].lower()[:32] or None
+
+
+def url_extension(url: str | None) -> str | None:
+    """``raw_extension`` of a URL's path: its query and fragment don't count."""
+    return raw_extension(urlparse(url or "").path)
+
+
 def file_type_for(url: str):
     """file_type for a URL or bare filename, or None if not a known file."""
     ext = _extension_for(url)

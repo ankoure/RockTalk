@@ -36,6 +36,7 @@ import re
 from urllib.parse import urlparse
 
 from rocktalk.resolvers.base import FileCandidate, Resolver
+from rocktalk.resolvers.direct_file import raw_extension
 from rocktalk.resolvers.http import TIMEOUT, session
 
 
@@ -49,12 +50,6 @@ _PDF_SUFFIXES = ("_geology.pdf", "_gis_readme.pdf")
 
 class NpsReferenceUnavailable(Exception):
     """The reference has no publicly downloadable files."""
-
-
-def _extension_of(name):
-    if not name or "." not in name:
-        return None
-    return name.rsplit(".", 1)[-1].lower()[:32]
 
 
 def reference_id(url: str):
@@ -136,7 +131,7 @@ class NpsDataStoreResolver(Resolver):
             yield FileCandidate(
                 url=f["downloadLink"],
                 file_type=(
-                    f.get("extension") or _extension_of(f["fileName"]) or ""
+                    f.get("extension") or raw_extension(f["fileName"]) or ""
                 ).lower()
                 or None,
                 resolver=self.name,

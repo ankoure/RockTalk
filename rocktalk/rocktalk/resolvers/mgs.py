@@ -31,6 +31,7 @@ from rocktalk.resolvers.catalog import (
     candidates_for,
     match_seeds,
 )
+from rocktalk.resolvers.direct_file import url_extension
 from rocktalk.resolvers.http import TIMEOUT, session
 
 
@@ -45,11 +46,6 @@ def series_version_code(series):
         return None
     m = _VERSION_TOKEN_RE.search(series.strip())
     return m.group(1) if m else None
-
-
-def _file_type(url):
-    path = urlparse(url).path.lower()
-    return path.rsplit(".", 1)[-1] if "." in path.rsplit("/", 1)[-1] else None
 
 
 def _names_all(quads, title_norm):
@@ -132,7 +128,7 @@ class MGSQuadrangleCatalogResolver(CatalogResolver):
             if not entry.files:
                 reason = f"catalog row {key} has no downloadable files"
                 return CatalogMatch(seed.seed_page_id, None, reason=reason), None
-            files = [(_file_type(u), u) for _, u in entry.files]
+            files = [(url_extension(u), u) for _, u in entry.files]
             return (
                 CatalogMatch(seed.seed_page_id, key, method=method),
                 candidates_for(key, files, self.name),

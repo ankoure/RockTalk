@@ -729,3 +729,42 @@ def test_fetched_catalog_resolver_fetches_once():
     assert calls == []
     assert r.catalog() == {"k": "v"} and r.catalog() is r.catalog()
     assert calls == [1]
+
+
+# --- direct_file.raw_extension, url_extension --------------------------------
+
+
+@pytest.mark.parametrize(
+    "name,want",
+    [
+        ("Map.PDF", "pdf"),
+        ("ofr_2019.gdb.zip", "zip"),
+        ("what is this?.e00", "e00"),  # a name is not a URL: nothing is cut
+        ("dir.v2/readme", None),
+        ("readme", None),
+        ("trailing.", None),
+        ("", None),
+        (None, None),
+        ("a." + "x" * 40, "x" * 32),
+    ],
+)
+def test_raw_extension(name, want):
+    from rocktalk.resolvers.direct_file import raw_extension
+
+    assert raw_extension(name) == want
+
+
+@pytest.mark.parametrize(
+    "url,want",
+    [
+        ("https://x.org/pubs/Map.E00?download=1#top", "e00"),
+        ("https://x.org/pubs.v2/map", None),
+        ("https://x.org/get?file=map.zip", None),
+        ("https://x.org/", None),
+        (None, None),
+    ],
+)
+def test_url_extension_reads_the_path_only(url, want):
+    from rocktalk.resolvers.direct_file import url_extension
+
+    assert url_extension(url) == want
