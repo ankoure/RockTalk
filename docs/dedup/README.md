@@ -68,7 +68,7 @@ Done after clusters 1–8 landed, looking for what was left. Six of the fourteen
 | 12 | [Catalog resolvers' match loop](12_catalog_match_loop.md) | 9 copies of the loop, 3 of a lazy fetch | S–M | About 120 lines (none in the end; the rule is written once) | implemented |
 | 13 | [Extension of a URL or name](13_raw_extension.md) | 11 copies beside `direct_file.py` | S | `file_type` capped at its column width everywhere | implemented |
 | 14 | [Review CSVs](14_review_csv.md) | ~12 writers, ~10 readers; a private helper pair | S | borrow's `apply-review` reads a file saved by Excel | implemented |
-| 15 | [Fake HTTP in tests](15_test_fake_http.md) | `FakeResponse` in 22 test files | M | About 300 lines | |
+| 15 | [Fake HTTP in tests](15_test_fake_http.md) | `FakeResponse` in 22 test files | M | About 300 lines (155; the route servers stay) | implemented |
 | 16 | [A map's citation](16_map_citation.md) | 2 formatters with different output | S | Popup, report and exports cite a map the same way | |
 | 17 | [The commit of a run](17_git_commit.md) | 4 copies; 1 knows the batch runner | S | Provenance names a commit on the runner too | |
 | 18 | [HEAD probes and redirects](18_http_probes.md) | Helper exists; 2 re-do it; 5 probes | S | One rule for "a 200 that is an error page" | |

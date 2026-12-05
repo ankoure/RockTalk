@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from fakes import FakeResponse
 from rocktalk.resolvers import http
 from rocktalk.resolvers.sdgs import (
     SdgsFileUnavailable,
@@ -80,15 +81,6 @@ EXPECTED = {
 }
 
 
-class FakeResponse:
-    def __init__(self, text):
-        self.text = text
-        self.status_code = 200
-
-    def raise_for_status(self):
-        pass
-
-
 @pytest.fixture
 def resolver(monkeypatch):
     pages = {
@@ -99,7 +91,7 @@ def resolver(monkeypatch):
 
     def get(url, timeout=None):
         calls.append(url)
-        return FakeResponse(pages[url])
+        return FakeResponse(url, pages[url])
 
     monkeypatch.setattr(http, "_session", SimpleNamespace(get=get))
     r = SdgsResolver()

@@ -8,7 +8,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import requests
 
+from fakes import FakeResponse
 from rocktalk.resolvers import dggs, http
 from rocktalk.triage import classify_exception
 from rocktalk.resolvers.dggs import (
@@ -22,17 +24,6 @@ from rocktalk.resolvers.dggs import (
 
 FIXTURES = Path(__file__).parent / "fixtures" / "dggs"
 PUB = "https://dggs.alaska.gov/pubs/id/{}"
-
-
-class FakeResponse:
-    def __init__(self, url, text, status_code=200):
-        self.url = url
-        self.text = text
-        self.status_code = status_code
-
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            raise RuntimeError(f"HTTP {self.status_code}")
 
 
 def fixture(pub_id):
@@ -305,5 +296,5 @@ def test_resolve_empty_publication_page_is_no_files(monkeypatch):
 
 def test_resolve_http_error(monkeypatch):
     url = PUB.format(99999999)
-    with pytest.raises(RuntimeError, match="404"):
+    with pytest.raises(requests.HTTPError, match="404"):
         resolve(monkeypatch, url, {})

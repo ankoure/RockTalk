@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from fakes import FakeResponse
 from rocktalk.resolvers import wgnhs
 from rocktalk.resolvers.wgnhs import (
     WgnhsPublicationUnavailable,
@@ -19,23 +20,6 @@ from rocktalk.resolvers.wgnhs import (
 from rocktalk.triage import Unresolvable, classify_exception
 
 FIXTURES = Path(__file__).parent / "fixtures" / "wgnhs"
-
-
-class FakeResponse:
-    def __init__(self, status_code, body=None, url=None):
-        self.status_code = status_code
-        self._body = body
-        self.url = url
-
-    def json(self):
-        return json.loads(self._body)
-
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            raise RuntimeError(f"HTTP {self.status_code}")
-
-    def close(self):
-        pass
 
 
 def install(monkeypatch, packages, redirects=None):
@@ -53,10 +37,10 @@ def install(monkeypatch, packages, redirects=None):
             body = (FIXTURES / body).read_text()
         else:
             body = json.dumps(body)
-        return FakeResponse(status, body)
+        return FakeResponse(text=body, status_code=status)
 
     def head(url, allow_redirects=True, timeout=None):
-        return FakeResponse(200, url=(redirects or {}).get(url, url))
+        return FakeResponse((redirects or {}).get(url, url))
 
     class FakeSession:
         pass
