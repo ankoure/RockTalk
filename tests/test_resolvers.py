@@ -4,6 +4,7 @@ HTTP is replaced by FakeSession; nothing here touches the network.
 """
 
 import io
+from types import SimpleNamespace
 
 import pytest
 import requests
@@ -562,7 +563,9 @@ SESSION_CALLS = {
         igs.IdahoResolver().resolve("https://www.idahogeology.org/product/DWM-200")
     ),
     "indiana_dnr": lambda: indiana_dnr.fetch_catalog(),
-    "isgs": lambda: isgs._exists("https://chf.isgs.illinois.edu/maps/quad/foo-sg.zip"),
+    "isgs": lambda: isgs.file_exists(
+        "https://chf.isgs.illinois.edu/maps/quad/foo-sg.zip"
+    ),
     "kgs": lambda: kgs._get("https://www.kgs.ku.edu/General/Geology/County/abc/"),
     "mgs": lambda: mgs.MGSQuadrangleCatalogResolver().fetch_entries(
         "http://www.mgs.md.gov/publications/data_pages/quadrangle_geo.html"
@@ -574,7 +577,7 @@ SESSION_CALLS = {
         "https://data.nbmg.unr.edu/public/freedownloads/m/m077.zip"
     ),
     "nebraska_csd_get": lambda: nebraska_csd.fetch_catalog(),
-    "nebraska_csd_head": lambda: nebraska_csd._is_live(
+    "nebraska_csd_head": lambda: nebraska_csd.file_exists(
         nebraska_csd.CLEANED_TREE + "Mead/Mead_Quad.pdf"
     ),
     "nmbgmr": lambda: list(
@@ -750,3 +753,80 @@ def test_url_extension_reads_the_path_only(url, want):
     from rocktalk.resolvers.direct_file import url_extension
 
     assert url_extension(url) == want
+
+
+# --- http.file_exists, http.head_or_get --------------------------------------
+
+
+class _HeadThenGet:
+    """Answers HEAD and GET differently, and records which were asked."""
+
+    def __init__(self, head, get=None):
+        self.answers = {"HEAD": head, "GET": get}
+        self.asked = []
+
+    def head(self, url, **kw):
+        self.asked.append("HEAD")
+        return self.answers["HEAD"]
+
+    def get(self, url, **kw):
+        assert kw.get("stream"), "a probe doesn't read the body"
+        self.asked.append("GET")
+        return self.answers["GET"]
+
+
+def _zip(status_code=200):
+    return FakeResponse(
+        "https://x/a.zip", status_code=status_code, content_type="application/zip"
+    )
+
+
+@pytest.mark.parametrize(
+    "head, get, want, asked",
+    [
+        (_zip(), None, True, ["HEAD"]),
+        (FakeResponse(), None, True, ["HEAD"]),  # no Content-Type given
+        # A site's error page, served with 200.
+        (FakeResponse(content_type="text/html; charset=utf-8"), None, False, ["HEAD"]),
+        (FakeResponse(content_type="application/xhtml+xml"), None, False, ["HEAD"]),
+        (_zip(404), None, False, ["HEAD"]),
+        (_zip(403), None, False, ["HEAD"]),
+        (_zip(500), None, False, ["HEAD"]),
+        # HEAD refused: ask with GET.
+        (_zip(405), _zip(), True, ["HEAD", "GET"]),
+        (_zip(405), _zip(404), False, ["HEAD", "GET"]),
+        (_zip(405), FakeResponse(content_type="text/html"), False, ["HEAD", "GET"]),
+    ],
+)
+def test_file_exists(monkeypatch, head, get, want, asked):
+    s = _HeadThenGet(head, get)
+    monkeypatch.setattr(http, "_session", s)
+    assert http.file_exists("https://x/a.zip") is want
+    assert s.asked == asked and (get is None or get.closed)
+
+
+def test_file_exists_raises_a_network_error(monkeypatch):
+    def head(url, **kw):
+        raise requests.ConnectionError("no route")
+
+    monkeypatch.setattr(http, "_session", SimpleNamespace(head=head))
+    with pytest.raises(requests.ConnectionError):
+        http.file_exists("https://x/a.zip")
+
+
+def test_head_or_get_asks_again_with_get_on_any_error(monkeypatch):
+    landed = FakeResponse("https://x/landing")
+    s = _HeadThenGet(FakeResponse("https://x/doi", status_code=403), landed)
+    monkeypatch.setattr(http, "_session", s)
+    assert http.head_or_get("https://x/doi") is landed and landed.closed
+    assert s.asked == ["HEAD", "GET"]
+
+    s = _HeadThenGet(landed)
+    monkeypatch.setattr(http, "_session", s)
+    assert http.head_or_get("https://x/doi") is landed and s.asked == ["HEAD"]
+
+    # Still an error after the GET: the caller decides what that means.
+    gone = FakeResponse("https://x/gone", status_code=404)
+    s = _HeadThenGet(FakeResponse(status_code=404), gone)
+    monkeypatch.setattr(http, "_session", s)
+    assert http.head_or_get("https://x/doi").status_code == 404

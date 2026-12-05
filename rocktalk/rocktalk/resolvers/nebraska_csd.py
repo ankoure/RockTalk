@@ -36,7 +36,7 @@ from urllib.parse import urlparse
 
 from rocktalk.resolvers.base import FileCandidate, Resolver
 from rocktalk.resolvers.direct_file import url_extension
-from rocktalk.resolvers.http import TIMEOUT, session
+from rocktalk.resolvers.http import TIMEOUT, file_exists, session
 
 
 log = logging.getLogger(__name__)
@@ -200,14 +200,6 @@ def _alternates(folder: str, filename: str) -> list:
     return out
 
 
-def _is_live(url: str) -> bool:
-    r = session().head(url, allow_redirects=True, timeout=_TIMEOUT)
-    if r.status_code != 200:
-        return False
-    # A 200 HTML page here is an error page, not a product.
-    return "text/html" not in (r.headers.get("Content-Type") or "").lower()
-
-
 class NebraskaCsdResolver(Resolver):
     name = "nebraska_csd"
 
@@ -247,7 +239,7 @@ class NebraskaCsdResolver(Resolver):
                 candidate = CLEANED_TREE + f_folder + "/" + name
                 if candidate.lower() in emitted:
                     break
-                if _is_live(candidate):
+                if file_exists(candidate, timeout=_TIMEOUT):
                     if name != f_name:
                         log.info(
                             "nebraska_csd: %s/%s not found; using %s",

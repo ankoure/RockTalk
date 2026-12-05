@@ -57,14 +57,51 @@ This is the cluster where the copies differ in behaviour, and some of it is deli
 
 ## Steps
 
-- [ ] `http.file_exists`, with tests (200 file, 200 HTML, 404, 405 then 200).
-- [ ] nebraska_csd, usgs_pubs.exists, isgs.
-- [ ] The two DOI followers, if the two differences above are accepted.
+- [x] `http.file_exists`, with tests (200 file, 200 HTML, 404, 405 then 200).
+- [x] nebraska_csd, usgs_pubs.exists, isgs.
+- [x] The two DOI followers, through a new `http.head_or_get` (below), so neither changes.
+
+### What changed from the design
+
+- **The DOI followers share the request, not `follow_redirects`.** The design had `usgs_pubs.follow_doi` and `wgnhs._follow_doi` call `handle.follow_redirects`, and listed what that would change: wgnhs would stop raising on a dead DOI, and usgs_pubs would get its own URL back where it got the final one. What the three really share is two lines, "HEAD, and a GET if that is an error". That is now `http.head_or_get(url, timeout)`, which returns the response. Each caller does what it did with it:
+
+  | Caller | With the response |
+  |---|---|
+  | `handle.follow_redirects` | records the hops; the final URL, or the one it was given on an error |
+  | `usgs_pubs.follow_doi` | `.url`, whatever the status |
+  | `wgnhs._follow_doi` | `raise_for_status()`, then `.url` |
+
+  So the two open decisions about the followers don't need taking.
+- **`file_exists` takes a `timeout`.** nebraska_csd probes with its own, shorter than the default.
+- **The decisions above, as taken:** only nebraska_csd, `usgs_pubs.exists` and isgs are converted. A network error is raised; `usgs_pubs.exists` catches it and says False, as before. nbmg and mbmg stay.
+
+### What behaves differently now
+
+| Resolver | Case | Before | Now |
+|---|---|---|---|
+| nebraska_csd, usgs_pubs | the server refuses HEAD (405) | no file | asked again with GET |
+| isgs | a 200 whose type is HTML | a file | not a file |
+| nebraska_csd | a 200 whose type is `application/xhtml+xml` | a file (it looked for `text/html`) | not a file |
+
+**The isgs row is not confirmed against the site.** `isgs.guess_files` probes names ending in `.zip` and `.pdf` on chf.isgs.illinois.edu; a 200 with an HTML type there would be an error page, which is the case the rule is for. I didn't request the site to check that it never labels a real file as HTML.
+
+### Left as they are
+
+- `nbmg._free_file_exists`: raises on a 5xx so the URL is retried.
+- `mbmg`'s `follow`: needs the final URL, on its own session.
+- `cgs._status`, `dogami._first_live`: want the status code.
+
+Eight lines shorter over the six files; the gain is the rule, written once.
 
 ## Tests
 
-`tests/test_nebraska_csd.py`, `test_usgs_pubs.py`, `test_isgs.py`, `test_wgnhs.py`. Their fakes answer HEAD; the 405 path needs a GET route.
+`tests/test_nebraska_csd.py`, `test_usgs_pubs.py`, `test_isgs.py` and `test_wgnhs.py` pass with the same assertions; the whole suite passes (3664 passed, 58 skipped). Changed:
+
+- `tests/test_wgnhs.py` also installs its fake as `http._session`: a DOI is now followed by `http.head_or_get`, which uses the shared session and not `wgnhs.session`.
+- `tests/test_resolvers.py`'s User-Agent table called `isgs._exists` and `nebraska_csd._is_live`; it calls `file_exists` through each module.
+
+Added to `tests/test_resolvers.py`: `test_file_exists` (ten cases: a file, no type given, two HTML types, 404, 403, 500, and 405 followed by a file, a 404 and an HTML page), `test_file_exists_raises_a_network_error`, and `test_head_or_get_asks_again_with_get_on_any_error`.
 
 ## Done when
 
-`grep -rn 'session().head(' rocktalk/rocktalk/resolvers` finds `http.py`, `handle.py`, `sniff.py`, and the four left on purpose (nbmg, cgs, dogami; mbmg uses its own session).
+`grep -rn 'session().head(' rocktalk/rocktalk/resolvers` finds `http.py` and the three left on purpose (nbmg, cgs, dogami; mbmg uses its own session). `handle.py` no longer has one. ✓

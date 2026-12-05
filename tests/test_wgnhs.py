@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from fakes import FakeResponse
-from rocktalk.resolvers import wgnhs
+from rocktalk.resolvers import http, wgnhs
 from rocktalk.resolvers.wgnhs import (
     WgnhsPublicationUnavailable,
     WgnhsResolver,
@@ -48,6 +48,7 @@ def install(monkeypatch, packages, redirects=None):
     fake = FakeSession()
     fake.get, fake.head = get, head
     monkeypatch.setattr(wgnhs, "session", lambda: fake)
+    monkeypatch.setattr(http, "_session", fake)  # a DOI is followed by http.head_or_get
     return calls
 
 
