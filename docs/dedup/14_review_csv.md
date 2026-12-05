@@ -73,14 +73,41 @@ write_rows(args.out, rows, REVIEW_COLUMNS)
 
 ## Steps
 
-- [ ] `rocktalk/csvio.py` with tests (a BOM, a missing folder, extra keys).
-- [ ] borrow_descriptions: drop `_read_csv` and `_write_csv`.
-- [ ] group_units, canonical_units, harmonize_units, seam_match, `harmonize/evaluate.py`.
+- [x] `rocktalk/csvio.py` with tests (a BOM, a missing folder, extra keys).
+- [x] borrow_descriptions: `_read_csv` and `_write_csv` are gone.
+- [x] group_units, canonical_units, harmonize_units, seam_match, `harmonize/evaluate.py`.
+
+### What changed from the design
+
+Nothing in the design. Two readers the list above left out are converted too: `seam_match.SeamIndex.from_csv` (`:1045`, `:1050`) read the run's own two files as plain UTF-8. They now go through `read_rows` like the rest.
+
+**The decisions, as taken:**
+
+- Extra keys are left out everywhere. This is new for `group_units sample` and the two `evaluate --scored-out` writers, where an extra key used to raise.
+- Every writer makes its folder. This is new for `canonical_units.write_picks_csv`, `canonical_units report --conflicts-csv` and the two `--scored-out` writers.
+- `harmonize_units.write_review`, `extract_pdf_dmu.write_review_queue` and `seam_match`'s `Writer` are left alone.
+
+### What behaves differently now
+
+| Case | Before | Now |
+|---|---|---|
+| `borrow_descriptions apply-review`, `evaluate`, `sample --from-csv` on a file saved with a byte-order mark | the first column was `\ufeffdataset_id`; `apply-review` failed with a `KeyError` | read |
+| `borrow_descriptions` on a machine whose locale isn't UTF-8 | read and written in the locale's encoding | UTF-8 |
+| `group_units evaluate --scored-out` with no scored rows | `IndexError` | an empty file |
+| `group_units evaluate --scored-out` columns | the first row's keys | every row's keys (the rows have the same keys, so the same) |
+| A reader that looped over the open file | row by row | the whole file as a list first |
+
+The last is the one cost: `SeamIndex.from_csv` reads a run's match file, the largest of these, into memory before indexing it. It indexes every row anyway.
+
+14 lines shorter over the seven files, counting the new module (156 in, 170 out); the estimate was about 70. Most writers were five lines and are now two, but three of them built their rows inside the `with` block and now need a generator to hand over.
 
 ## Tests
 
-`tests/test_borrow_descriptions.py`, `test_group_units.py`, `test_canonical.py`, `test_seam_match.py`, `test_harmonize.py`. Add: `borrow_descriptions apply-review` on a file with a BOM.
+`tests/test_borrow_descriptions.py`, `test_group_units.py`, `test_canonical.py`, `test_seam_match.py` and `test_harmonize.py` pass unchanged, and the whole suite passes (3642 passed, 58 skipped). Added:
+
+- `tests/test_csvio.py`: a missing folder, extra keys and a generator of rows; columns from every row; a file as Excel saves it (a byte-order mark, CRLF, a quoted line break).
+- `tests/test_borrow_descriptions.py`: `test_apply_review_reads_a_file_saved_with_a_byte_order_mark`.
 
 ## Done when
 
-`grep -rn 'csv.DictReader\|csv.DictWriter' rocktalk/units rocktalk/harmonize` finds only the three left alone above, the stdout writers (`unit_coverage.py:371`, `borrow_descriptions.py:949`) and the lookup-table readers in `harmonize/age.py` and `harmonize/geomaterial.py`.
+`grep -rn 'csv.DictReader\|csv.DictWriter' rocktalk/units rocktalk/harmonize` finds only the three left alone above (`harmonize_units.py:215`, `seam_match.py:799` and `:802`), the stdout writers (`unit_coverage.py:365`, `borrow_descriptions.py:531` and `:937`) and the lookup-table readers in `harmonize/age.py` and `harmonize/geomaterial.py`. ✓
