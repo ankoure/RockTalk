@@ -1,6 +1,6 @@
 # Montana BMG (mbmg.mtech.edu): 60 records (#26)
 
-Publisher: Montana Bureau of Mines and Geology. Resolver: #77 (2026-11-17). Report-PDF descriptions: #139 (2026-11-19). Report label variants: 2026-11-21.
+Publisher: Montana Bureau of Mines and Geology. Resolver: #77 (2026-11-17). Report-PDF descriptions: #139 (2026-11-19). Report label variants: 2026-11-21. Heads set apart from their text: 2026-12-05.
 
 ## Summary
 
@@ -50,6 +50,49 @@ Live on 2026-11-19, 1,566 of 1,861 feature codes were described (84.1%), and 33 
 Two more guards came out of reading every new row:
 - A name and its age with no text ("Andesite and basalt (Oligocene and Eocene)") is never a description.
 - A 7-word fragment cut at a page break (OF 537 `Tdc`) stays out.
+
+## Heads set apart from their text (2026-12-05)
+
+Some MBMG reports set a unit's head on rows of its own and its text in a paragraph below. Three layouts lost units that way:
+
+| Report prints | Was read as | Now |
+|---|---|---|
+| OF 529: `Kmdt  Muddy Sandstone and Thermopolis Formation, undivided ...`, then a paragraph per member: `Muddy Sandstone: Thin-to medium-bedded ...`, `Thermopolis Formation: ...` | The head's name ran on to the first member's separator (`... 2000) Muddy Sandstone`). `Kmdt` took that paragraph, and the member got no row | The name stops at the paragraph gap. The first member is a row of its own (`member_name`) when the GIS names one unit so: `Kmd`, `IPq`, `MDt`, `Cw`. The composite keeps the paragraph, with the member's name in front |
+| OF 271: `Qgo1  Glacial outwash gravel` / `Qat4  Alluvial terrace deposit` / `Qaf5  Alluvial fan deposit, oldest`, then one paragraph for all three | Only the last head got the text, and its name ran on into the first sentence | Heads stacked one line apart over a paragraph share it (`stacked`): `Qat1`-`Qat4`, `Qgo1`-`Qgo3`. A head that carries its own text is a member of the head above, not its equal (OF 586 `Tca` over `Tcau`), and takes nothing |
+| OF 481: `Amt  Archean metamorphic rocks, undivided` / `For more detailed mapping of these units, refer to Vuke and others (2002).` | The pointer was `Amt`'s description | One sentence that only cites another report is not a description. OF 490 `Obg` ("See Skipp (1984).") was already out |
+
+Also: OF 543 `Tfet` no longer takes the sentence "Landslide deposits labeled Qls (Tfet) ... are composed of ...". A bracket after another unit's label qualifies that label.
+
+Offline, the same way as the 2026-11-21 run (report PDFs from mbmg.mtech.edu, codes from the live `feature_unit_codes`, `--no-ocr`), against `main` at 470c19d:
+
+| | Before | After |
+|---|---|---|
+| Codes described, 32 non-GeMS datasets | 1,111 / 1,344 | **1,120 / 1,344 (83.3%)** |
+| OF 271 Deer Lodge 48k | 41 / 52 | **48 / 52**, now over 90% |
+| OF 529 Ennis | 97 / 122 | 101 / 122 |
+| OF 481 W Gallatin | 16 / 20 | 15 / 20 (`Amt`'s pointer) |
+| OF 543 Central Madison | 38 / 51 | 37 / 51 (`Tfet`) |
+
+11 codes gained and 2 wrong rows removed. Six composites in OF 529 and OF 593 and six fans in OF 271 keep their code but get a cleaner name and text. No other dataset changes.
+
+Live, 2026-12-05. All 32 non-GeMS datasets were re-extracted (`--no-ocr`) and harmonised; all came back `done`.
+
+| 53 vector datasets | Before | After |
+|---|---|---|
+| Codes described | 1,634 / 1,874 (87.2%) | **1,653 / 1,874 (88.2%)** |
+| Datasets at ≥90% | 38 | **40** |
+
+- OF 271: 41 → 48 / 52, and OF 529: +`Kmd`, `IPq`, `MDt`, `Cw` (104 / 122).
+- OF 506 Upper Clark Fork: 41 → 52 / 55. Its `pdf_text` rows predated the #133 re-ingest, which added 11 codes.
+- OF 481 `Amt` and OF 543 `Tfet` lost their wrong rows.
+- The "before" count of datasets at ≥90% is 38, not the 39 reported on 2026-11-21: the #133 re-ingest had dropped OF 506 below 90%.
+
+Looked at and left:
+- OF 585: the report drops the age glyph from its labels (`d` for `@d`, `Msr` for `&Msr`, `Mqs` for `&Mqs`, `D   mr` for `D^mr`). Reading them would give 73 / 85, still under 90%.
+- OF 480: `Kco`, `Kf`, `Km` and `Ktf` are run-in members of `Kcf`/`Kmfr` ("Cody Shale: ... Frontier Formation: ..."). The ArcInfo GIS has no unit names, so only the code's letters tie `Kco` to "Cody Shale".
+- OF 529 `Mm`: a group head whose two members are on either side of a page break.
+- OF 271 `Qal`: the report prints it `Qa1`.
+- OF 511: its name-only composites have no member paragraphs, and the report's Sedan members (`Kseu`, `Ksel`) are not the GIS's (`Ksle`, `Ksls`, `Ksms`, `Ksmu`).
 
 ## Results (offline, 2026-11-21)
 
