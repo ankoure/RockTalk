@@ -18,6 +18,8 @@ import re
 
 from bs4 import BeautifulSoup
 
+from rocktalk.parsers.links import NOT_A_LINK
+
 
 _BLOCK_ID = "ContentPlaceHolder1_DigitalDownloadsBlock"
 _ROW_PREFIX = "ContentPlaceHolder1_Documents_"
@@ -66,7 +68,7 @@ def extract_igs_product(html_content):
 
     for a in block.find_all("a", id=_LINK_ID, href=True):
         href = a["href"].strip()
-        if not href or href.startswith(("#", "javascript:", "mailto:")):
+        if not href or href.startswith(NOT_A_LINK):
             continue
         kind, row = _LINK_ID.match(a["id"]).groups()
         entry = {

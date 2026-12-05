@@ -33,6 +33,7 @@ from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup
 
+from rocktalk.parsers.links import page_links
 from rocktalk.resolvers.base import FileCandidate
 from rocktalk.resolvers.catalog import (
     CatalogMatch,
@@ -112,8 +113,7 @@ def parse_gis_page(html, base_url):
     """Data zips linked from a Part B FGDC metadata page."""
     soup = BeautifulSoup(html, "html.parser")
     urls = []
-    for a in soup.find_all("a", href=True):
-        url = urljoin(base_url, a["href"].strip())
+    for url, _text in page_links(soup, base_url):
         if file_type_for(url) == "zip" and url not in urls:
             urls.append(url)
     return urls

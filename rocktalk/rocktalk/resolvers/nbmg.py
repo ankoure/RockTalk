@@ -36,10 +36,11 @@ import logging
 import re
 import threading
 import time
-from urllib.parse import parse_qs, urljoin, urlparse
+from urllib.parse import parse_qs, urlparse
 
 from bs4 import BeautifulSoup
 
+from rocktalk.parsers.links import page_links
 from rocktalk.resolvers.base import FileCandidate, Resolver, Unobtainable
 from rocktalk.resolvers.direct_file import url_extension
 from rocktalk.resolvers.http import TIMEOUT, session
@@ -114,8 +115,7 @@ def scan_store_page(html: str, base_url: str, code: str):
     """
     soup = BeautifulSoup(html, "html.parser")
     free, base_page = [], None
-    for a in soup.find_all("a", href=True):
-        href = urljoin(base_url, a["href"].strip())
+    for href, _text in page_links(soup, base_url):
         if href.startswith("http://data."):
             href = "https://" + href[len("http://") :]
         if href.startswith(_FREE_BASE) and url_extension(href) in ("zip", "pdf"):

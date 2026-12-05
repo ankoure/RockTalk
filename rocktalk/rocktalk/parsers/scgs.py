@@ -18,10 +18,12 @@ NGMDB records in its series field, so it is the match key.
 
 import re
 from dataclasses import dataclass, field
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urlparse
 
 from bs4 import BeautifulSoup
 from requests.utils import requote_uri
+
+from rocktalk.parsers.links import page_links
 
 
 _COL_TYPE = 0
@@ -91,11 +93,8 @@ def _file_type(url: str) -> str | None:
 
 def _row_files(tr, base_url):
     files, seen = [], set()
-    for a in tr.find_all("a", href=True):
-        href = a["href"].strip()
-        if not href or href.startswith(("#", "mailto:", "javascript:")):
-            continue
-        url = requote_uri(urljoin(base_url, href))
+    for url, _text in page_links(tr, base_url):
+        url = requote_uri(url)
         ftype = _file_type(url)
         if ftype and url not in seen:
             seen.add(url)

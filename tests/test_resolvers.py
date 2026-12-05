@@ -830,3 +830,38 @@ def test_head_or_get_asks_again_with_get_on_any_error(monkeypatch):
     s = _HeadThenGet(FakeResponse(status_code=404), gone)
     monkeypatch.setattr(http, "_session", s)
     assert http.head_or_get("https://x/doi").status_code == 404
+
+
+# --- parsers.links.page_links -------------------------------------------------
+
+
+def test_page_links_gives_each_link_absolute_with_its_text():
+    from bs4 import BeautifulSoup
+
+    from rocktalk.parsers.links import page_links
+
+    soup = BeautifulSoup(
+        """
+        <p><a href=" maps/a.zip ">Map <b>A</b>
+           data</a> <a href="#top">top</a> <a href="">empty</a>
+        <a href="mailto:x@example.org">write</a> <a name="here">no href</a>
+        <a href="JavaScript:void(0)">menu</a> <a href="javascript:go()">go</a></p>
+        <div id="files"><a href="/b.pdf">B</a> <a href="?sort=name">sorted</a>
+        <a href="https://other.example/c.zip#frag"></a> <a href="/b.pdf">B again</a></div>
+        """,
+        "html.parser",
+    )
+    base = "https://x.example/pubs/index.html"
+    assert list(page_links(soup, base)) == [
+        ("https://x.example/pubs/maps/a.zip", "Map A data"),
+        ("https://x.example/b.pdf", "B"),
+        ("https://x.example/pubs/index.html?sort=name", "sorted"),
+        ("https://other.example/c.zip#frag", ""),
+        ("https://x.example/b.pdf", "B again"),  # repeats are the caller's to drop
+    ]
+    files = soup.find(id="files")
+    assert [u for u, _ in page_links(files, base, skip=("?",))] == [
+        "https://x.example/b.pdf",
+        "https://other.example/c.zip#frag",
+        "https://x.example/b.pdf",
+    ]
