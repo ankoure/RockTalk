@@ -74,7 +74,7 @@ Done after clusters 1–8 landed, looking for what was left. Six of the fourteen
 | 18 | [HEAD probes and redirects](18_http_probes.md) | Helper exists; 2 re-do it; 5 probes | S | One rule for "a 200 that is an error page" | implemented |
 | 19 | [The links on a page](19_page_links.md) | ~17 loops; kgs has the generator | S–M | The skip list written once | implemented |
 | 20 | [pg_trgm trigrams](20_trigrams.md) | 2 copies | S | One Python stand-in for `pg_trgm` | implemented |
-| 21 | [Lookups in `api/unit_groups.py`](21_unit_group_lookups.md) | 3 functions with one body | S | About 20 lines | |
+| 21 | [Lookups in `api/unit_groups.py`](21_unit_group_lookups.md) | 3 functions with one body | S | About 20 lines | implemented |
 | 22 | [Web: busy/error actions](22_web_actions.md) | 4 copies; the "ignore this error" test 5 ways | S | A new button gets the sign-out rule | |
 
 ### Order
