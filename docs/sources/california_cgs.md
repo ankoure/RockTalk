@@ -46,24 +46,28 @@ Every CGS GIS archive has `<area>_geo_poly` (`PTYPE` = unit code) next to `geo_a
 
 The family names `PTYPE` as the unit column. Without it, RGM-2 Oceanside got no units: its `PTYPE` holds offshore labels such as `area of acoustic anomaly, offshore` (over 32 characters), so sidecar matching dropped the column.
 
-Dry runs on this branch (`ingest_features.py --local`), by unit code:
+Live DB on 2026-12-05 (`feature_unit_match`), by unit code:
 
-| NGMDB | Dataset | Polygons | Matched | Described |
-|---|---|---|---|---|
-| 63084 | RGM-1 Monterey | 7,794 | 100% | 96% |
-| 82679 | RGM-2 Oceanside | 4,903 | 100% | 79% (93% of polygons) |
-| 84173 | RGM-3 San Diego | 2,769 | 100% | 92% |
-| 71051 | RGM-4 Lake Tahoe basin | 4,634 | 100% | 99% |
-| 96750 | GDM-2 Geologic Map of California, 1:750k | 13,923 | 100% | 97% |
-| 115626 | SR 217 southern California Quaternary surficial deposits | 129,420 | 100% | 0% (41 units with names only; the legend is email-only) |
+| NGMDB | Dataset | Polygons | Codes | Matched | Described |
+|---|---|---|---|---|---|
+| 63084 | RGM-1 Monterey | 7,794 | 142 | 100% | 97% |
+| 82679 | RGM-2 Oceanside | 4,903 | 152 | 100% | 84%, and 92% once the unit ranges are refreshed (below) |
+| 84173 | RGM-3 San Diego | 2,769 | 75 | 100% | 92% |
+| 71051 | RGM-4 Lake Tahoe basin | 4,634 | 160 | 100% | 100% |
+| 96750 | GDM-2 Geologic Map of California, 1:750k | 13,923 | 68 | 100% | 97% |
+| 115626 | SR 217 southern California Quaternary surficial deposits | 129,420 | 41 | 100% | 0% (names only; the legend is email-only) |
+| 119451 | GDM-9 Sierra Nevada (GeMS) | 6,221 | 266 | 100% | 97% |
+| 119452 | PSGM 25-01 SSJB (GeMS) | 1,956 | 75 | 100% | 100% |
 
-The two other ingested CGS datasets are GeMS: GDM-9 Sierra Nevada (100% matched, 97% described) and SSJB (100%/100%), both live.
+**Unit ranges.** Oceanside labels 15 codes as a run of numbered units: `Qop2-4`, `Qvop10-13`. Its DMU describes `Qop2`, `Qop3` and `Qop4` one by one. `parse_unit_code` now lists every unit of such a range as a component, so the range takes the first described unit's text. 13 of the 15 gain a description this way (2 already borrowed one across a sheet seam). The rule also describes 3 codes outside CGS: `Qat2-3` and `Qat3-4` on UGS Ogden, and `Qa3-4?` on Colorado GS Fort Garland SW.
 
-Oceanside's undescribed codes are offshore features (`slump, offshore`), unit ranges (`Qop1-2`, `Qvop10-13`) and `<code>, depression` modifiers. These are unit-code normalisation cases for #7.
+Oceanside's 12 other undescribed codes are not units: `water`, `QTso and fault zone`, and ten offshore features (`slump, offshore`). SR 217's metadata (`metadata_geo_poly.zip`) defines the `name` column as "geologic unit description" and has no longer text. Its descriptions are in the report and Plate 2, which CGS sends by email only.
 
 The 21 PDF-only records (19 PGM maps, RGM-5 Stockton, MS-68) have no geometry to join to.
 
 ## Applying to the live DB
+
+Steps 1 to 5 are done: on 2026-12-05 the live DB had 29 records downloaded, 91 `login_required` and 1 `blocked`, and none untriaged. The 21 PDF-only records have `pdf_text` or `pdf_ocr` units. Every CGS `map_unit` row has a `source_locator`.
 
 Every step below writes to the live DB. Scope each one to CGS rows: other sources have pending work in the same tables.
 
@@ -72,4 +76,5 @@ Every step below writes to the live DB. Scope each one to CGS rows: other source
 3. Download the two new pending files (the GMC zip and the SR 217 gdb).
 4. Reset RGM 1–4, 96750 and 115626 to `status='pending', attempts=0`, then ingest them.
 5. `harmonize_units.py run --dataset-id <id>` for each, then roll up `record_status` for the CGS records only. Expect 29 downloaded, 91 `login_required` and 1 `blocked`.
-6. Rebuild the unit groups (#220, `docs/unit_groups.md`): `group_units.py run --publisher 'California Geological Survey'`, then `canonical_units.py run --publisher 'California Geological Survey'` (#221).
+6. Unit ranges: `unit_coverage.py --refresh --dataset <id>` for Oceanside (`0ce02618-eab6-4313-9258-5d14f75223f4`), and for the five other datasets with range codes (ids start `a10c6183`, `db070f49`, `9a0cfb6a`, `219f2e3a`, `f1240f95`). It rewrites their `feature_unit_codes.components`. **Not run yet.**
+7. Rebuild the unit groups (#220, `docs/unit_groups.md`): `group_units.py run --publisher 'California Geological Survey'`, then `canonical_units.py run --publisher 'California Geological Survey'` (#221).
