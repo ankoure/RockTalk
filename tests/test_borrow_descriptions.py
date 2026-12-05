@@ -414,3 +414,38 @@ def test_evaluate_reports_precision_by_evidence_and_publisher():
     assert out[("all", "all")]["precision"] == round(20 / 21, 4)
     assert out[("evidence", "seam")]["precision"] == 0.5
     assert out[("publisher", "CGS")]["precision"] == 1.0
+
+
+def test_apply_review_reads_a_file_saved_with_a_byte_order_mark(tmp_path, monkeypatch):
+    # Excel saves "CSV UTF-8" with one. Read as plain text it became part of
+    # the first column's name, and r["dataset_id"] was a KeyError.
+    import argparse
+    import contextlib
+
+    path = tmp_path / "reviewed.csv"
+    row = dict.fromkeys(bd.REVIEW_COLUMNS, "")
+    row.update(
+        dataset_id="d1",
+        unit_code_norm="Qal",
+        lender_dataset_id="d2",
+        lender_unit_code_norm="Qa",
+        verdict="Right",
+    )
+    bd.write_rows(path, [row, {**row, "verdict": ""}], bd.REVIEW_COLUMNS)
+    path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())
+    assert bd.REVIEW_COLUMNS[0] == "dataset_id"
+
+    calls = []
+
+    class Engine:
+        @contextlib.contextmanager
+        def begin(self):
+            yield self
+
+        def execute(self, sql, params):
+            calls.append(params)
+
+    monkeypatch.setattr(bd.connect, "engine", Engine)
+    bd.cmd_apply_review(argparse.Namespace(csv=str(path)))
+    assert len(calls) == 1
+    assert (calls[0]["dataset_id"], calls[0]["verdict"]) == ("d1", "right")

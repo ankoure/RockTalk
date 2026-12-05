@@ -108,6 +108,7 @@ if __package__ in (
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import connect
+from csvio import read_rows, write_rows
 from api.catalog import scale_denominator
 from api.features import (
     code_sql,
@@ -1043,13 +1044,11 @@ class SeamIndex:
     def from_csv(cls, matches: Path) -> "SeamIndex":
         idx = cls()
         pairs = matches.with_name(matches.stem + "_pairs" + matches.suffix)
-        with open(pairs, newline="", encoding="utf-8") as fh:
-            for r in csv.DictReader(fh):
-                if not r["error"]:
-                    idx.add_pair(r["dataset_a"], r["dataset_b"], r)
-        with open(matches, newline="", encoding="utf-8") as fh:
-            for r in csv.DictReader(fh):
-                idx.add_match(r)
+        for r in read_rows(pairs):
+            if not r["error"]:
+                idx.add_pair(r["dataset_a"], r["dataset_b"], r)
+        for r in read_rows(matches):
+            idx.add_match(r)
         return idx
 
     def classify(self, d1: str, c1: str, d2: str, c2: str) -> Evidence:
@@ -1328,11 +1327,7 @@ def cmd_review(args) -> dict:
                 t.get("name"),
                 t.get("description"),
             )
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    with open(args.out, "w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=REVIEW_COLUMNS, extrasaction="ignore")
-        w.writeheader()
-        w.writerows(rows)
+    write_rows(args.out, rows, REVIEW_COLUMNS)
     return {
         "candidates": len(rows),
         "out": str(args.out),
@@ -1391,29 +1386,27 @@ def read_labels(path: Path, scored: Path | None = None) -> list[dict]:
     pair_id, where a pair the grouping keeps apart predicts nothing."""
     decided: dict[str, str] = {}
     if scored:
-        with open(scored, newline="", encoding="utf-8-sig") as fh:
-            for r in csv.DictReader(fh):
-                decided[r["pair_id"]] = (
-                    "" if r.get("outcome") == "apart" else (r.get("link") or "grouped")
-                )
-    out = []
-    with open(path, newline="", encoding="utf-8-sig") as fh:
-        for r in csv.DictReader(fh):
-            label = (r.get("label") or r.get("verdict") or "").strip()
-            if not label:
-                continue
-            predicted = decided.get(r.get("pair_id") or "", r.get("predicted") or "")
-            out.append(
-                {
-                    "d1": r.get("dataset_id_a") or r.get("dataset_a"),
-                    "c1": r.get("unit_code_norm_a") or r.get("code_a"),
-                    "d2": r.get("dataset_id_b") or r.get("dataset_b"),
-                    "c2": r.get("unit_code_norm_b") or r.get("code_b"),
-                    "label": label,
-                    "predicted": predicted.strip() or None,
-                    "publisher": r.get("publisher"),
-                }
+        for r in read_rows(scored):
+            decided[r["pair_id"]] = (
+                "" if r.get("outcome") == "apart" else (r.get("link") or "grouped")
             )
+    out = []
+    for r in read_rows(path):
+        label = (r.get("label") or r.get("verdict") or "").strip()
+        if not label:
+            continue
+        predicted = decided.get(r.get("pair_id") or "", r.get("predicted") or "")
+        out.append(
+            {
+                "d1": r.get("dataset_id_a") or r.get("dataset_a"),
+                "c1": r.get("unit_code_norm_a") or r.get("code_a"),
+                "d2": r.get("dataset_id_b") or r.get("dataset_b"),
+                "c2": r.get("unit_code_norm_b") or r.get("code_b"),
+                "label": label,
+                "predicted": predicted.strip() or None,
+                "publisher": r.get("publisher"),
+            }
+        )
     if scored and not any(r["predicted"] for r in out):
         raise SystemExit(f"no pair_id of {path} is in {scored}")
     return out
