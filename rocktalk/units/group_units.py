@@ -29,7 +29,6 @@ with dataset_id_a, unit_code_norm_a, dataset_id_b, unit_code_norm_b and
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import logging
 import random
@@ -47,6 +46,7 @@ if __package__ in (
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import connect
+from csvio import read_rows, write_rows
 from sampling import draw
 from units import unit_grouping as U
 
@@ -223,12 +223,8 @@ def pair_row(p: U.Pair, titles: dict, where: dict | None = None) -> dict:
 
 
 def write_pairs_csv(path: Path, pairs: list[U.Pair], titles: dict, where: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=PAIR_COLUMNS, extrasaction="ignore")
-        w.writeheader()
-        for p in sorted(pairs, key=lambda p: (p.a.publisher, p.key)):
-            w.writerow(pair_row(p, titles, where))
+    ordered = sorted(pairs, key=lambda p: (p.a.publisher, p.key))
+    write_rows(path, (pair_row(p, titles, where) for p in ordered), PAIR_COLUMNS)
 
 
 def write_groups(conn, publisher: str, groups: list[U.Group]) -> dict:
@@ -494,16 +490,14 @@ def cmd_sample(args) -> dict:
     occs = [U.Occurrence.from_row(r) for r in rows]
     pairs = U.candidate_pairs(occs)
     picked, population = stratified_pairs(pairs, args.per_cell, args.seed)
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    with open(args.out, "w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=SAMPLE_COLUMNS)
-        w.writeheader()
-        rng = random.Random(args.seed + 1)
+    rng = random.Random(args.seed + 1)
+
+    def sample_rows():
         for p in rng.sample(
             picked, len(picked)
         ):  # shuffled: the order doesn't give the band away
             ra, rb = by_id[p.a.map_unit_id], by_id[p.b.map_unit_id]
-            w.writerow(
+            yield (
                 {
                     "pair_id": pair_id(p),
                     "publisher": p.a.publisher,
@@ -527,6 +521,8 @@ def cmd_sample(args) -> dict:
                     "description_b": (rb["description"] or "")[: args.max_chars],
                 }
             )
+
+    write_rows(args.out, sample_rows(), SAMPLE_COLUMNS)
     sidecar = strata_path(args.out)
     sidecar.write_text(
         json.dumps(
@@ -551,8 +547,7 @@ def strata_path(path: Path) -> Path:
 
 
 def read_labels(path: Path) -> list[dict]:
-    with open(path, newline="", encoding="utf-8-sig") as fh:
-        rows = [r for r in csv.DictReader(fh) if (r.get("label") or "").strip()]
+    rows = [r for r in read_rows(path) if (r.get("label") or "").strip()]
     for r in rows:
         r["label"] = r["label"].strip()
         if r["label"] not in LABEL_VALUES:
@@ -701,10 +696,7 @@ def cmd_evaluate(args) -> dict:
     if sidecar.exists():
         population = json.loads(sidecar.read_text())["population"]
     if args.scored_out:
-        with open(args.scored_out, "w", newline="", encoding="utf-8") as fh:
-            w = csv.DictWriter(fh, fieldnames=list(scored[0]))
-            w.writeheader()
-            w.writerows(scored)
+        write_rows(args.scored_out, scored)
     return metrics(scored, population)
 
 
@@ -716,35 +708,33 @@ def cmd_evaluate(args) -> dict:
 def read_verdicts(path: Path) -> list[dict]:
     """Verdict rows from a CSV: the pair's keys and ``verdict`` (or ``label``)."""
     out = []
-    with open(path, newline="", encoding="utf-8-sig") as fh:
-        for r in csv.DictReader(fh):
-            v = (r.get("verdict") or r.get("label") or "").strip()
-            if not v:
-                continue
-            if v not in (*U.VERDICTS, "clear"):
-                raise SystemExit(f"verdict {v!r}: use one of {U.VERDICTS} or 'clear'")
-            ka = (
-                r["dataset_id_a"].strip(),
-                (r.get("unit_code_norm_a") or r["unit_code_norm"]).strip(),
-            )
-            kb = (
-                r["dataset_id_b"].strip(),
-                (r.get("unit_code_norm_b") or r["unit_code_norm"]).strip(),
-            )
-            if ka == kb:
-                raise SystemExit(f"{ka}: a pair needs two occurrences")
-            a, b = sorted((ka, kb))
-            out.append(
-                {
-                    "da": a[0],
-                    "ca": a[1],
-                    "db": b[0],
-                    "cb": b[1],
-                    "verdict": v,
-                    "note": (r.get("note") or r.get("label_notes") or "").strip()
-                    or None,
-                }
-            )
+    for r in read_rows(path):
+        v = (r.get("verdict") or r.get("label") or "").strip()
+        if not v:
+            continue
+        if v not in (*U.VERDICTS, "clear"):
+            raise SystemExit(f"verdict {v!r}: use one of {U.VERDICTS} or 'clear'")
+        ka = (
+            r["dataset_id_a"].strip(),
+            (r.get("unit_code_norm_a") or r["unit_code_norm"]).strip(),
+        )
+        kb = (
+            r["dataset_id_b"].strip(),
+            (r.get("unit_code_norm_b") or r["unit_code_norm"]).strip(),
+        )
+        if ka == kb:
+            raise SystemExit(f"{ka}: a pair needs two occurrences")
+        a, b = sorted((ka, kb))
+        out.append(
+            {
+                "da": a[0],
+                "ca": a[1],
+                "db": b[0],
+                "cb": b[1],
+                "verdict": v,
+                "note": (r.get("note") or r.get("label_notes") or "").strip() or None,
+            }
+        )
     return out
 
 

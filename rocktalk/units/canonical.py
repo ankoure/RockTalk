@@ -143,7 +143,9 @@ def trigrams(text: str) -> frozenset[str]:
 
 
 def similarity(a: frozenset[str], b: frozenset[str]) -> float:
-    """pg_trgm ``similarity()`` on two trigram sets."""
+    """pg_trgm ``similarity()`` on two trigram sets: the share of their
+    distinct trigrams that both have. Two texts with no words are the same
+    text, 1; ``unit_grouping.similarity`` says 0 for those."""
     if not a and not b:
         return 1.0
     return len(a & b) / len(a | b)
@@ -341,11 +343,6 @@ class Pick:
     @property
     def canonical_quality(self) -> Quality | None:
         return self.quality.get(self.canonical.key)
-
-
-def publication_year(publication_date: str | None) -> int | None:
-    m = re.search(r"\b(1[6-9]\d\d|20\d\d)\b", publication_date or "")
-    return int(m.group(1)) if m else None
 
 
 def _narrow(cands: list[Copy], key, tie: float) -> list[Copy]:

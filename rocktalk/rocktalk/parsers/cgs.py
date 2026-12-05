@@ -36,6 +36,8 @@ from urllib.parse import parse_qs, unquote, urljoin, urlparse
 
 from bs4 import BeautifulSoup
 
+from rocktalk.parsers.links import page_links
+
 FILEREQUEST_HOST = "filerequest.conservation.ca.gov"
 
 _YEAR_RE = re.compile(r"\b(1[89]\d{2}|20\d{2})\b")
@@ -214,8 +216,7 @@ def parse_series_documents(html: str, base_url: str) -> list:
     holding every file with that number."""
     soup = BeautifulSoup(html, "html.parser")
     entries = {}
-    for a in soup.find_all("a", href=True):
-        url = urljoin(base_url, a["href"].strip())
+    for url, text in page_links(soup, base_url):
         if is_email_gated(url) or not _is_document(url):
             continue
         series = series_from_file(url)
@@ -235,5 +236,5 @@ def parse_series_documents(html: str, base_url: str) -> list:
                 year=int(m.group(2)) if m else None,
             )
         if url not in (u for _, u in entry.files):
-            entry.files.append((_role(a.get_text(" ", strip=True)), url))
+            entry.files.append((_role(text), url))
     return list(entries.values())

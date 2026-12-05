@@ -4,11 +4,13 @@ HTTP is replaced by FakeSession; nothing here touches the network.
 """
 
 import io
+from types import SimpleNamespace
 
 import pytest
 import requests
 
 from links import resolve_links
+from fakes import FakeResponse
 from rocktalk import arcgis_export
 from rocktalk.resolvers import (
     arcgis_item,
@@ -57,25 +59,6 @@ from rocktalk.resolvers.wrappers import is_webmap_only, unwrap_ngmdb_wrapper
 from rocktalk.settings import USER_AGENT
 
 
-class FakeResponse:
-    def __init__(self, url, status=200, headers=None, json_data=None, history=None):
-        self.url = url
-        self.status_code = status
-        self.headers = headers or {}
-        self._json = json_data
-        self.history = history or []
-
-    def json(self):
-        return self._json
-
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            raise RuntimeError(f"HTTP {self.status_code}")
-
-    def close(self):
-        pass
-
-
 class FakeSession:
     """Routes (method, url-prefix) → FakeResponse; records calls."""
 
@@ -88,7 +71,7 @@ class FakeSession:
         for (m, prefix), resp in self.routes.items():
             if m == method and url.startswith(prefix):
                 return resp(url, params) if callable(resp) else resp
-        return FakeResponse(url, status=404)
+        return FakeResponse(url, status_code=404)
 
     def get(self, url, params=None, **kw):
         return self._route("GET", url, params)
@@ -110,7 +93,7 @@ def fake_http(monkeypatch):
 def handle_api(url_value):
     return FakeResponse(
         "",
-        json_data={
+        payload={
             "responseCode": 1,
             "values": [{"index": 1, "type": "URL", "data": {"value": url_value}}],
         },
@@ -175,9 +158,9 @@ def test_follow_doi_uses_api_then_redirects(fake_http):
             ("HEAD", "http://www.dggs.alaska.gov/"): FakeResponse(
                 "https://dggs.alaska.gov/pubs/id/29718",
                 history=[
-                    FakeResponse(registered, status=301),
+                    FakeResponse(registered, status_code=301),
                     FakeResponse(
-                        "https://www.dggs.alaska.gov/pubs/id/29718", status=301
+                        "https://www.dggs.alaska.gov/pubs/id/29718", status_code=301
                     ),
                 ],
             ),
@@ -211,10 +194,10 @@ def test_follow_handle_keeps_registered_url_when_landing_errors(fake_http):
                 "https://repository.arizona.edu/handle/10150/630944"
             ),
             ("HEAD", "https://repository.arizona.edu/"): FakeResponse(
-                "https://repository.arizona.edu/items/x", status=500
+                "https://repository.arizona.edu/items/x", status_code=500
             ),
             ("GET", "https://repository.arizona.edu/"): FakeResponse(
-                "https://repository.arizona.edu/items/x", status=500
+                "https://repository.arizona.edu/items/x", status_code=500
             ),
         }
     )
@@ -260,7 +243,7 @@ def test_wrapped_doi_chain_and_error_keeps_partial_chain(fake_http):
     fake_http(
         {
             ("GET", "https://doi.org/api/handles/"): FakeResponse(
-                "", json_data={"responseCode": 100}
+                "", payload={"responseCode": 100}
             )
         }
     )
@@ -273,7 +256,7 @@ def test_unregistered_doi_is_dead_link(fake_http):
     fake_http(
         {
             ("GET", "https://doi.org/api/handles/"): FakeResponse(
-                "", json_data={"responseCode": 100}
+                "", payload={"responseCode": 100}
             )
         }
     )
@@ -386,10 +369,10 @@ def test_sniffer_emits_file_and_falls_back_to_ranged_get(fake_http):
     url = "https://www.mbmg.mtech.edu/mbmgcat/public/FileDirector.asp?fn=3848&"
     s = fake_http(
         {
-            ("HEAD", url): FakeResponse(url, status=405),
+            ("HEAD", url): FakeResponse(url, status_code=405),
             ("GET", url): FakeResponse(
                 url,
-                status=206,
+                status_code=206,
                 headers={
                     "Content-Type": "application/x-zip-compressed",
                     "Content-Disposition": "attachment; filename=MBMG450_Belt.zip",
@@ -580,7 +563,9 @@ SESSION_CALLS = {
         igs.IdahoResolver().resolve("https://www.idahogeology.org/product/DWM-200")
     ),
     "indiana_dnr": lambda: indiana_dnr.fetch_catalog(),
-    "isgs": lambda: isgs._exists("https://chf.isgs.illinois.edu/maps/quad/foo-sg.zip"),
+    "isgs": lambda: isgs.file_exists(
+        "https://chf.isgs.illinois.edu/maps/quad/foo-sg.zip"
+    ),
     "kgs": lambda: kgs._get("https://www.kgs.ku.edu/General/Geology/County/abc/"),
     "mgs": lambda: mgs.MGSQuadrangleCatalogResolver().fetch_entries(
         "http://www.mgs.md.gov/publications/data_pages/quadrangle_geo.html"
@@ -592,7 +577,7 @@ SESSION_CALLS = {
         "https://data.nbmg.unr.edu/public/freedownloads/m/m077.zip"
     ),
     "nebraska_csd_get": lambda: nebraska_csd.fetch_catalog(),
-    "nebraska_csd_head": lambda: nebraska_csd._is_live(
+    "nebraska_csd_head": lambda: nebraska_csd.file_exists(
         nebraska_csd.CLEANED_TREE + "Mead/Mead_Quad.pdf"
     ),
     "nmbgmr": lambda: list(
@@ -676,3 +661,207 @@ def test_mbmg_session_keeps_its_retries():
     retries = mbmg.make_session().get_adapter("https://mbmg.mtech.edu/").max_retries
     assert (retries.total, retries.connect, retries.status) == (4, 4, 2)
     assert 503 in retries.status_forcelist
+
+
+# --- catalog.match_seeds, catalog.FetchedCatalogResolver ---------------------
+
+
+def test_match_seeds_gives_every_seed_a_row_and_each_file_once():
+    from rocktalk.resolvers.catalog import (
+        CatalogMatch,
+        SeedRecord,
+        candidates_for,
+        match_seeds,
+    )
+
+    files = {
+        "A": [("zip", "https://x/a.zip"), ("pdf", "https://x/shared.pdf")],
+        "B": [("pdf", "https://x/shared.pdf"), ("pdf", "https://x/b.pdf")],
+    }
+
+    def one(seed):
+        key = seed.title
+        if key not in files:
+            # files given with an unmatched row are not emitted
+            stray = candidates_for("Z", [("pdf", "https://x/stray.pdf")], "r")
+            return CatalogMatch(seed.seed_page_id, None, reason="no entry"), stray
+        return (
+            CatalogMatch(seed.seed_page_id, key, method="title"),
+            candidates_for(key, files[key], "r"),
+        )
+
+    seeds = [SeedRecord(str(i), t, None, None) for i, t in enumerate("A?BA")]
+    got = match_seeds(seeds, one)
+    assert [(m.seed_page_id, m.status, m.catalog_key) for m in got.matches] == [
+        ("0", "matched", "A"),
+        ("1", "unmatched", None),
+        ("2", "matched", "B"),
+        ("3", "matched", "A"),
+    ]
+    # In seed order; a file two entries list goes to the first.
+    assert [(c.url, c.catalog_key) for c in got.candidates] == [
+        ("https://x/a.zip", "A"),
+        ("https://x/shared.pdf", "A"),
+        ("https://x/b.pdf", "B"),
+    ]
+
+
+def test_fetched_catalog_resolver_fetches_once():
+    from rocktalk.resolvers.catalog import FetchedCatalogResolver
+
+    calls = []
+    r = FetchedCatalogResolver(lambda: calls.append(1) or {"k": "v"})
+    assert calls == []
+    assert r.catalog() == {"k": "v"} and r.catalog() is r.catalog()
+    assert calls == [1]
+
+
+# --- direct_file.raw_extension, url_extension --------------------------------
+
+
+@pytest.mark.parametrize(
+    "name,want",
+    [
+        ("Map.PDF", "pdf"),
+        ("ofr_2019.gdb.zip", "zip"),
+        ("what is this?.e00", "e00"),  # a name is not a URL: nothing is cut
+        ("dir.v2/readme", None),
+        ("readme", None),
+        ("trailing.", None),
+        ("", None),
+        (None, None),
+        ("a." + "x" * 40, "x" * 32),
+    ],
+)
+def test_raw_extension(name, want):
+    from rocktalk.resolvers.direct_file import raw_extension
+
+    assert raw_extension(name) == want
+
+
+@pytest.mark.parametrize(
+    "url,want",
+    [
+        ("https://x.org/pubs/Map.E00?download=1#top", "e00"),
+        ("https://x.org/pubs.v2/map", None),
+        ("https://x.org/get?file=map.zip", None),
+        ("https://x.org/", None),
+        (None, None),
+    ],
+)
+def test_url_extension_reads_the_path_only(url, want):
+    from rocktalk.resolvers.direct_file import url_extension
+
+    assert url_extension(url) == want
+
+
+# --- http.file_exists, http.head_or_get --------------------------------------
+
+
+class _HeadThenGet:
+    """Answers HEAD and GET differently, and records which were asked."""
+
+    def __init__(self, head, get=None):
+        self.answers = {"HEAD": head, "GET": get}
+        self.asked = []
+
+    def head(self, url, **kw):
+        self.asked.append("HEAD")
+        return self.answers["HEAD"]
+
+    def get(self, url, **kw):
+        assert kw.get("stream"), "a probe doesn't read the body"
+        self.asked.append("GET")
+        return self.answers["GET"]
+
+
+def _zip(status_code=200):
+    return FakeResponse(
+        "https://x/a.zip", status_code=status_code, content_type="application/zip"
+    )
+
+
+@pytest.mark.parametrize(
+    "head, get, want, asked",
+    [
+        (_zip(), None, True, ["HEAD"]),
+        (FakeResponse(), None, True, ["HEAD"]),  # no Content-Type given
+        # A site's error page, served with 200.
+        (FakeResponse(content_type="text/html; charset=utf-8"), None, False, ["HEAD"]),
+        (FakeResponse(content_type="application/xhtml+xml"), None, False, ["HEAD"]),
+        (_zip(404), None, False, ["HEAD"]),
+        (_zip(403), None, False, ["HEAD"]),
+        (_zip(500), None, False, ["HEAD"]),
+        # HEAD refused: ask with GET.
+        (_zip(405), _zip(), True, ["HEAD", "GET"]),
+        (_zip(405), _zip(404), False, ["HEAD", "GET"]),
+        (_zip(405), FakeResponse(content_type="text/html"), False, ["HEAD", "GET"]),
+    ],
+)
+def test_file_exists(monkeypatch, head, get, want, asked):
+    s = _HeadThenGet(head, get)
+    monkeypatch.setattr(http, "_session", s)
+    assert http.file_exists("https://x/a.zip") is want
+    assert s.asked == asked and (get is None or get.closed)
+
+
+def test_file_exists_raises_a_network_error(monkeypatch):
+    def head(url, **kw):
+        raise requests.ConnectionError("no route")
+
+    monkeypatch.setattr(http, "_session", SimpleNamespace(head=head))
+    with pytest.raises(requests.ConnectionError):
+        http.file_exists("https://x/a.zip")
+
+
+def test_head_or_get_asks_again_with_get_on_any_error(monkeypatch):
+    landed = FakeResponse("https://x/landing")
+    s = _HeadThenGet(FakeResponse("https://x/doi", status_code=403), landed)
+    monkeypatch.setattr(http, "_session", s)
+    assert http.head_or_get("https://x/doi") is landed and landed.closed
+    assert s.asked == ["HEAD", "GET"]
+
+    s = _HeadThenGet(landed)
+    monkeypatch.setattr(http, "_session", s)
+    assert http.head_or_get("https://x/doi") is landed and s.asked == ["HEAD"]
+
+    # Still an error after the GET: the caller decides what that means.
+    gone = FakeResponse("https://x/gone", status_code=404)
+    s = _HeadThenGet(FakeResponse(status_code=404), gone)
+    monkeypatch.setattr(http, "_session", s)
+    assert http.head_or_get("https://x/doi").status_code == 404
+
+
+# --- parsers.links.page_links -------------------------------------------------
+
+
+def test_page_links_gives_each_link_absolute_with_its_text():
+    from bs4 import BeautifulSoup
+
+    from rocktalk.parsers.links import page_links
+
+    soup = BeautifulSoup(
+        """
+        <p><a href=" maps/a.zip ">Map <b>A</b>
+           data</a> <a href="#top">top</a> <a href="">empty</a>
+        <a href="mailto:x@example.org">write</a> <a name="here">no href</a>
+        <a href="JavaScript:void(0)">menu</a> <a href="javascript:go()">go</a></p>
+        <div id="files"><a href="/b.pdf">B</a> <a href="?sort=name">sorted</a>
+        <a href="https://other.example/c.zip#frag"></a> <a href="/b.pdf">B again</a></div>
+        """,
+        "html.parser",
+    )
+    base = "https://x.example/pubs/index.html"
+    assert list(page_links(soup, base)) == [
+        ("https://x.example/pubs/maps/a.zip", "Map A data"),
+        ("https://x.example/b.pdf", "B"),
+        ("https://x.example/pubs/index.html?sort=name", "sorted"),
+        ("https://other.example/c.zip#frag", ""),
+        ("https://x.example/b.pdf", "B again"),  # repeats are the caller's to drop
+    ]
+    files = soup.find(id="files")
+    assert [u for u, _ in page_links(files, base, skip=("?",))] == [
+        "https://x.example/b.pdf",
+        "https://other.example/c.zip#frag",
+        "https://x.example/b.pdf",
+    ]

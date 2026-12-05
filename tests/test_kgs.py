@@ -4,32 +4,17 @@ Fixtures in tests/fixtures/kgs are pages saved from www.kgs.ku.edu
 (2026-11-17).
 """
 
-import io
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from fakes import FakeResponse
 from rocktalk.resolvers import http
 from rocktalk.resolvers.kgs import KgsResolver, KgsUnavailable, select_files
 
 FIXTURES = Path(__file__).parent / "fixtures" / "kgs"
 GEO = "https://www.kgs.ku.edu/General/Geology/"
-
-
-class FakeResponse:
-    def __init__(self, url, status_code, body=b""):
-        self.url = url
-        self.status_code = status_code
-        self.raw = io.BytesIO(body)
-        self.raw.read = lambda n=-1, decode_content=True, _r=self.raw.read: _r(n)
-
-    def close(self):
-        pass
-
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            raise RuntimeError(f"HTTP {self.status_code}")
 
 
 def resolve(monkeypatch, url, routes):
@@ -40,8 +25,8 @@ def resolve(monkeypatch, url, routes):
         calls.append(u)
         entry = routes.get(u, 404)
         if isinstance(entry, int):
-            return FakeResponse(u, entry)
-        return FakeResponse(u, 200, (FIXTURES / entry).read_bytes())
+            return FakeResponse(u, status_code=entry)
+        return FakeResponse(u, body=(FIXTURES / entry).read_bytes())
 
     monkeypatch.setattr(http, "_session", SimpleNamespace(get=get))
     return [c.url for c in KgsResolver().resolve(url)], calls

@@ -78,9 +78,11 @@ from .catalog import (
     DATASET_INFO_KEYS,
     borrowed_descriptions,
     catalog,
+    citation,
     code_units,
     exportable_ids,
     scale_denominator,
+    scale_text,
     sheet_label,
     unit_info,
     with_borrowed,
@@ -498,34 +500,6 @@ SOURCE_LABELS = {
     "llm_extracted": "the map's text, read by a language model",
     "manual": "entered by hand",
 }
-
-
-def scale_text(map_scale: str | None) -> str | None:
-    """``24000`` or ``1:24000`` -> ``1:24,000``; anything else as it is."""
-    if not map_scale or not map_scale.strip():
-        return None
-    n = scale_denominator(map_scale)
-    return f"1:{n:,}" if n else map_scale.strip()
-
-
-def citation(m: SourceMap) -> str:
-    """A reference in the USGS style: Authors, year, Title: Publisher,
-    Series, scale, URL."""
-    year = None
-    if m.publication_date:
-        found = re.search(r"\b(1[6-9]\d\d|20\d\d)\b", m.publication_date)
-        year = found.group(1) if found else m.publication_date.strip()
-    title = m.title.strip().rstrip(".") if m.title else None
-    head = ", ".join(p.strip() for p in (m.authors, year, title) if p and p.strip())
-    tail = [p.strip() for p in (m.publisher, m.series) if p and p.strip()]
-    if scale := scale_text(m.map_scale):
-        tail.append(f"scale {scale}")
-    if m.source_url:
-        tail.append(m.source_url.strip())
-    text = head or "Untitled map"
-    if tail:
-        text += ": " + ", ".join(tail)
-    return text.rstrip(".") + "."
 
 
 @dataclass

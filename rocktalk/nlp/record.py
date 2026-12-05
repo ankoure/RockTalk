@@ -48,6 +48,7 @@ from typing import Any
 
 from harmonize.age import parse_age
 from harmonize.geomaterial import Term, classify_text, find_term
+from nlp import ls_export as X
 from nlp import rules as R
 
 SCHEME_VERSION = "1"
@@ -179,30 +180,35 @@ _M_PER = {
     "inches": 0.0254,
 }
 _NUM = r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+"
-_UNIT = (
-    r"(?:m|meters?|metres?|ft|feet|foot|cm|centimeters?|centimetres?|km|kilometers?"
-    r"|kilometres?|mm|in\.|inch(?:es)?)(?![a-z])"
-)
+_UNIT = R.LEN_UNIT + "(?![a-z])"
+# A number starts at its first digit: "10,5 m" is not read as 5 m.
 _LENGTH = re.compile(
-    rf"(?P<a>{_NUM})\s*(?P<ua>{_UNIT})?"
+    rf"(?<!\d)(?<!\d[.,])(?P<a>{_NUM})\s*(?P<ua>{_UNIT})?"
     rf"(?:\s*(?:-|to|and|or)\s*(?P<b>{_NUM}))?\s*(?P<u>{_UNIT})",
     re.I,
 )
-_AT_MOST = re.compile(
-    r"(?:as much as|up to|as thick as|less than|under|at most|not more than"
-    r"|no more than|maximum(?: of)?|max\.|<|≤)\s*$",
-    re.I,
+# A cue just before the length, the first that matches: "no more than"
+# before "more than".
+_CUE_BEFORE = tuple(
+    (cue, re.compile(rf"(?:^|\W)(?:{R.cue_pattern(cue)})\s*$", re.I))
+    for cue, _ in R.LEN_CUES
 )
-_AT_LEAST = re.compile(
-    r"(?:at least|more than|greater than|over|in excess of|minimum(?: of)?"
-    r"|exceeds?|>|≥)\s*$",
-    re.I,
+# ... or just after it: "5 m or more".
+_CUE_AFTER = (
+    ("min", re.compile(r"\s*(?:or more|\+|plus)(?!\w)", re.I)),
+    ("max", re.compile(r"\s*or less(?!\w)", re.I)),
 )
-_ABOUT = re.compile(
-    r"(?:about|approximately|approx\.|roughly|nearly|almost|around|~|"
-    r"averages?(?: of)?|average of)\s*$",
-    re.I,
-)
+
+
+@dataclass(frozen=True)
+class Length:
+    """The first length in a quote, as written: metres, not rounded."""
+
+    lo: float
+    hi: float  # lo again, unless it's a range
+    ranged: bool
+    cue: str | None  # max | min | average | approx (rules.LEN_CUES)
+    unit: str  # the unit as written, lower-cased: "ft"
 
 
 @dataclass(frozen=True)
@@ -218,11 +224,14 @@ def _metres(num: str, unit: str) -> float:
     return float(num.replace(",", "")) * _M_PER[u]
 
 
-def parse_thickness(quote: str | None) -> Thickness | None:
-    """The first length in a thickness statement, in metres. "ranges from
-    53 to 70 m" -> 53-70; "as much as 5 m" -> at most 5; "at least 30 ft"
-    -> at least 9.144. A parenthetical conversion after it ("30 ft (9 m)")
-    is ignored. None when there's no length with a unit."""
+def read_length(quote: str | None) -> Length | None:
+    """The first number, or range, in ``quote`` that has a unit, with the cue
+    beside it. A conversion in brackets after it ("30 ft (9 m)") isn't read.
+    A cue after the length ("or more") counts when none comes before a
+    single value. None when no number has a unit.
+
+    Every reader of a thickness in metres starts here: :func:`parse_thickness`
+    for a record, ``nlp.build_dataset.parse_thickness`` for a dataset row."""
     if not quote:
         return None
     m = _LENGTH.search(quote.translate(_DASHES))
@@ -230,19 +239,31 @@ def parse_thickness(quote: str | None) -> Thickness | None:
         return None
     unit = m.group("u")
     a = _metres(m.group("a"), m.group("ua") or unit)
-    b = _metres(m.group("b"), unit) if m.group("b") else None
-    before = quote[: m.start()]
-    if b is not None:
-        lo, hi = min(a, b), max(a, b)
-        if _AT_MOST.search(before):
-            return Thickness(None, round(hi, 3), "at_most")
-        return Thickness(round(lo, 3), round(hi, 3), "range")
-    a = round(a, 3)
-    if _AT_MOST.search(before):
-        return Thickness(None, a, "at_most")
-    if _AT_LEAST.search(before):
-        return Thickness(a, None, "at_least")
-    return Thickness(a, a, "about" if _ABOUT.search(before) else "exact")
+    b = _metres(m.group("b"), unit) if m.group("b") else a
+    before, after = quote[: m.start()], quote[m.end() :]
+    cue = next((c for c, rx in _CUE_BEFORE if rx.search(before)), None)
+    ranged = m.group("b") is not None
+    if cue is None and not ranged:
+        cue = next((c for c, rx in _CUE_AFTER if rx.match(after)), None)
+    return Length(min(a, b), max(a, b), ranged, cue, unit.lower().rstrip("."))
+
+
+def parse_thickness(quote: str | None) -> Thickness | None:
+    """The first length in a thickness statement, in metres. "ranges from
+    53 to 70 m" -> 53-70; "as much as 5 m" -> at most 5; "at least 30 ft"
+    -> at least 9.144. A parenthetical conversion after it ("30 ft (9 m)")
+    is ignored. None when there's no length with a unit."""
+    n = read_length(quote)
+    if n is None:
+        return None
+    lo, hi = round(n.lo, 3), round(n.hi, 3)
+    if n.cue == "max":
+        return Thickness(None, hi, "at_most")
+    if n.ranged:
+        return Thickness(lo, hi, "range")
+    if n.cue == "min":
+        return Thickness(lo, None, "at_least")
+    return Thickness(lo, hi, "about" if n.cue else "exact")
 
 
 # ---------------------------------------------------------------------------
@@ -545,52 +566,34 @@ def record_from_ls(text: str, result: list[dict]) -> dict:
     decide it. The document-level GeoMaterial is the taxonomy choice, else
     the dominant span's term."""
     rec: dict[str, Any] = {"scheme_version": SCHEME_VERSION, **{f: [] for f in FIELDS}}
-    regions: dict[str, dict] = {}
-    label_of: dict[str, str] = {}
-    geomaterial, flags, note = None, [], ""
-    for it in result:
-        v = it.get("value") or {}
-        name = it.get("from_name")
-        if it.get("type") == "labels" and name == "label" and v.get("labels"):
-            lab = str(v["labels"][0]).lower()
-            if lab not in FIELDS:
-                continue
-            item = {
-                "quote": v.get("text")
-                if isinstance(v.get("text"), str)
-                else text[v.get("start", 0) : v.get("end", 0)],
-                "start": v.get("start"),
-                "end": v.get("end"),
-            }
-            if isinstance(it.get("score"), (int, float)):
-                item["score"] = float(it["score"])
-            regions[it.get("id")] = item
-            label_of[it.get("id")] = lab
-            rec[lab].append(item)
-        elif it.get("type") == "taxonomy" and name == "geomaterial":
-            paths = v.get("taxonomy") or []
-            if paths and paths[0]:
-                geomaterial = paths[0][-1]
-        elif name == "flags":
-            flags = list(v.get("choices") or [])
-        elif name == "note":
-            note = " ".join(v.get("text") or [])
-    for it in result:  # per-span choices and relations, now that every region is known
-        v = it.get("value") or {}
-        key = _LS_CHOICES.get(it.get("from_name"))
-        if it.get("type") == "choices" and key and it.get("id") in regions:
-            vals = list(v.get("choices") or [])
-            regions[it["id"]][key] = (
-                vals
-                if it["from_name"] in _LIST_CHOICES
-                else (vals[0] if vals else None)
-            )
-        elif (
-            it.get("type") == "relation"
-            and label_of.get(it.get("from_id")) == "thickness"
-            and label_of.get(it.get("to_id")) == "part"
-        ):
-            regions[it["from_id"]]["part"] = regions[it["to_id"]]["quote"]
+    labels = X.fold_result(result)
+    items: dict[str, dict] = {}
+    field_of: dict[str, str] = {}
+    for r in labels.regions:
+        fld = r.label.lower()
+        if fld not in FIELDS:
+            continue
+        item = {
+            "quote": r.text or text[r.start or 0 : r.end or 0],
+            "start": r.start,
+            "end": r.end,
+        }
+        if isinstance(r.score, (int, float)):
+            item["score"] = float(r.score)
+        for name, values in r.choices.items():
+            if key := _LS_CHOICES.get(name):
+                item[key] = (
+                    list(values)
+                    if name in _LIST_CHOICES
+                    else (values[0] if values else None)
+                )
+        items[r.id], field_of[r.id] = item, fld
+        rec[fld].append(item)
+    for a, b in labels.relations:
+        if field_of.get(a) == "thickness" and field_of.get(b) == "part":
+            items[a]["part"] = items[b]["quote"]
+    geomaterial = labels.geomaterial[-1] if labels.geomaterial else None
+    flags, note = list(labels.flags), labels.note
     for item in rec["lithology"]:
         hit = classify_text(item["quote"])
         item["geomaterial"] = hit[0].name if hit else None

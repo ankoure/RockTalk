@@ -33,6 +33,7 @@ from collections.abc import Iterable, Mapping
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
+from api import catalog
 from publish import geo_keywords as gk
 
 SCHEMA_VERSION = gk.SCHEMA_VERSION
@@ -325,25 +326,12 @@ def quad_name(title: str | None) -> str | None:
 
 
 def citation(d: Mapping) -> str | None:
-    """A map's reference: "Authors, Year, Title: Publisher, Series, scale
-    1:24,000." Parts it doesn't have are left out."""
-
-    def clean(s, keep_period: bool = False) -> str:
-        s = re.sub(r"\s+", " ", str(s or "")).strip(" ,;")
-        return s if keep_period else s.rstrip(".")
-
-    title = clean(d.get("title"))
-    if not title:
+    """A map's reference, as reports and exports give it
+    (``api.catalog.citation``), without the URL: the popup links the source
+    itself. None for a map with no title."""
+    if not str(d.get("title") or "").strip(" ,;."):
         return None
-    authors = clean(d.get("authors"), keep_period=True)  # "Joeckel, R.M."
-    head = ", ".join(p for p in (authors, clean(d.get("publication_date")), title) if p)
-    tail = ", ".join(
-        p for p in (clean(d.get("publisher")), clean(d.get("series"))) if p
-    )
-    scale = clean(d.get("map_scale"))
-    if scale:
-        tail = f"{tail}, scale {scale}" if tail else f"scale {scale}"
-    return f"{head}: {tail}." if tail else f"{head}."
+    return catalog.citation(d, url=False)
 
 
 DATASET_FIELDS: tuple[str, ...] = ("map_scale", "quadname", "website_url", "citation")

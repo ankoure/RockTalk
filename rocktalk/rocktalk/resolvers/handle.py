@@ -16,7 +16,7 @@ DOIs are handles too; see doi.py.
 
 from urllib.parse import unquote, urlparse
 
-from rocktalk.resolvers.http import session
+from rocktalk.resolvers.http import head_or_get, session
 
 
 _HANDLE_HOSTS = {"hdl.handle.net", "handle.net", "www.handle.net"}
@@ -78,13 +78,7 @@ def follow_redirects(url: str, chain=None) -> str:
     kept.
     """
     try:
-        r = session().head(url, allow_redirects=True, timeout=_REDIRECT_TIMEOUT)
-        if r.status_code >= 400:
-            # Some servers only answer GET.
-            r = session().get(
-                url, allow_redirects=True, stream=True, timeout=_REDIRECT_TIMEOUT
-            )
-            r.close()
+        r = head_or_get(url, timeout=_REDIRECT_TIMEOUT)
     except Exception as e:
         if chain is not None:
             chain.append(hop("redirect", url, error=str(e)[:500]))

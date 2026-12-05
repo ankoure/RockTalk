@@ -5,14 +5,15 @@ Fixtures in tests/fixtures/colorado_gs are the <main> of real publication pages
 (trimmed to the fields used), fetched 2026-11-21.
 """
 
-import io
 import json
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import requests
 from sqlalchemy import create_engine, text
 
+from fakes import FakeResponse
 from rocktalk.resolvers import http
 from rocktalk.resolvers.catalog import SeedRecord
 from rocktalk.resolvers.colorado_gs import (
@@ -355,27 +356,6 @@ def test_no_matched_record_no_files():
 # --- fetching ------------------------------------------------------------------------
 
 
-class FakeResponse:
-    def __init__(self, url, body, status_code=200):
-        self.url = url
-        self.status_code = status_code
-        self.ok = status_code < 400
-        self.encoding = "utf-8"
-        self._body = body
-        self.raw = io.BytesIO(body.encode("utf-8"))
-        self.raw.read = lambda n, decode_content=False, _r=self.raw.read: _r(n)
-
-    def json(self):
-        return json.loads(self._body)
-
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            raise RuntimeError(f"HTTP {self.status_code}")
-
-    def close(self):
-        pass
-
-
 def fake_session(monkeypatch, routes):
     """routes: {requested url: (final url, body, status)}; records each call."""
     calls = []
@@ -456,7 +436,7 @@ def test_fetch_doi_to_unexpected_page_raises(monkeypatch):
 
 def test_fetch_http_error_propagates(monkeypatch):
     fake_session(monkeypatch, {WINDSOR: (WINDSOR, "", 404)})
-    with pytest.raises(RuntimeError, match="404"):
+    with pytest.raises(requests.HTTPError, match="404"):
         fetch_publication(WINDSOR)
 
 

@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 
-import { AuthError } from '../api/client';
+import { AuthError, isIgnorable } from '../api/client';
 import type { Report, ReportJob } from '../api/types';
 import { useSession } from '../auth/AuthProvider';
 import { ReportPanel } from '../explore/panels';
@@ -39,7 +39,7 @@ function ReportView({ id }: { id: string }) {
     getResult(session, id, ac.signal)
       .then((data) => setResult({ status: 'ok', data }))
       .catch((e) => {
-        if ((e as Error).name === 'AbortError' || e instanceof AuthError) return;
+        if (isIgnorable(e)) return;
         setResult({ status: 'error', message: (e as Error).message });
       });
     return () => ac.abort();

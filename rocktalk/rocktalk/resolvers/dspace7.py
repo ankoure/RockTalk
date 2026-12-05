@@ -44,7 +44,7 @@ import re
 from urllib.parse import parse_qsl, unquote, urlencode, urlparse
 
 from rocktalk.resolvers.base import FileCandidate, Resolver
-from rocktalk.resolvers.direct_file import _FILE_EXTENSIONS
+from rocktalk.resolvers.direct_file import _FILE_EXTENSIONS, raw_extension
 from rocktalk.resolvers.http import TIMEOUT, session
 from rocktalk.triage import Outcome, Unresolvable, classify_http
 
@@ -89,9 +89,7 @@ def file_type_for(name):
     for ext in _FILE_EXTENSIONS:
         if lower.endswith(ext):
             return ext.lstrip(".")
-    if "." not in lower:
-        return None
-    return lower.rsplit(".", 1)[-1][:32] or None
+    return raw_extension(lower)
 
 
 def parse_target(url):

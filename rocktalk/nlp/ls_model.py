@@ -39,7 +39,6 @@ from __future__ import annotations
 import argparse
 import collections
 import json
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -53,6 +52,7 @@ if __package__ in (
 from nlp import labelstudio as LS
 from nlp import rules as R
 from nlp import score as S
+from provenance import git_commit, git_dirty
 
 
 def _load(path: Path) -> list[dict]:
@@ -68,27 +68,10 @@ BASE_LICENSES = {"microsoft/deberta-v3": "MIT", "answerdotai/ModernBERT": "Apach
 
 
 def _git_sha() -> tuple[str, bool]:
-    """The commit of the code doing the training, and whether the tree has changes."""
-    here = Path(__file__).resolve().parent
-    try:
-        sha = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
-            cwd=here,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.strip()
-        dirty = bool(
-            subprocess.run(
-                ["git", "status", "--porcelain", "--untracked-files=no"],
-                cwd=here,
-                capture_output=True,
-                text=True,
-            ).stdout.strip()
-        )
-        return sha, dirty
-    except (OSError, subprocess.CalledProcessError):
-        return "0000000", True
+    """The commit of the code doing the training, and whether the tree has
+    changes to tracked files. Where that can't be known it counts as changed."""
+    dirty = git_dirty(untracked=False)
+    return git_commit() or "0000000", True if dirty is None else dirty
 
 
 def _card(meta: dict, info: dict, dev_table: str) -> str:

@@ -152,10 +152,33 @@ def test_numeric_age_method():
             "Less than 3m (10 ft) thick, crudely stratified.",
             ["Less than 3m (10 ft) thick"],
         ),
+        # The span takes in every cue its reader knows (LEN_CUES).
+        ("No more than 5 m thick.", ["No more than 5 m thick"]),
+        ("In excess of 300 m thick.", ["In excess of 300 m thick"]),
+        ("Some 30 m thick.", ["Some 30 m thick"]),
     ],
 )
 def test_thickness(text, expected):
     assert texts(text, "THICKNESS") == expected
+
+
+def test_a_thickness_span_reads_as_its_cue_says():
+    """The span finder and the reader share their cues: "no more than" is
+    in the span, so it isn't read as "more than"."""
+    from nlp import record as REC
+
+    (span,) = spans("The unit is no more than 5 m thick.", "THICKNESS")
+    assert span.choices["thickness_kind"] == ["maximum"]
+    assert REC.parse_thickness(span.text) == REC.Thickness(None, 5.0, "at_most")
+    # "under" inside a word is no cue.
+    (span,) = spans("Near Thunder Creek the unit is 5 m thick.", "THICKNESS")
+    assert not span.choices.get("thickness_kind")
+    for cue, phrases in R.LEN_CUES:
+        for phrase in phrases:
+            words = phrase.replace("\\", "").replace("?", "")
+            (span,) = spans(f"The unit is {words} 5 m thick.", "THICKNESS")
+            assert span.text == f"{words} 5 m thick", phrase
+            assert REC.read_length(span.text).cue == cue, phrase
 
 
 def test_lithology_names_and_clast_sizes():
