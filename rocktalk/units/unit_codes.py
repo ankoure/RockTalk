@@ -106,8 +106,40 @@ GEOLOGIC_AGE_FONT_MAP: dict[str, str] = {
 }
 
 
+# Colorado GS (#20). Its legacy GIS (2009-2019 open-file reports, no schema
+# family) types age symbols as the keys of whichever font labelled the map:
+# 'aaaGeology', the TTF shipped in the zips (GIS_Data/font/aaaGeology.ttf),
+# or FGDCGeoAge. Rendered from that TTF and from the FGDCGeoAge subset
+# embedded in the OF-19-05 plate, '$' in aaaGeology and ':' in FGDCGeoAge
+# draw the same Paleogene symbol (a P with a small e): OF-18-03 Lands End
+# types the Green River Formation '$g', OF-19-08 Mesa Lakes ':g', and
+# OF-19-05 Hells Kitchen spells the symbol out ('PeKoc'), hence 'Pe'. '&'
+# (aaaGeology) and '*' (FGDCGeoAge) are the Pennsylvanian symbol: OF-17-04
+# Hartsel's GIS has '&me' where its plate prints '*me' in FGDCGeoAge.
+# As with MBMG_ARCINFO_GLYPHS the stored norm does not change;
+# extract_pdf_dmu.py matches through the expansion.
+CGS_CODE_GLYPHS: dict[str, str] = {
+    "$": "Pe",  # Paleogene (aaaGeology)
+    ":": "Pe",  # Paleogene (FGDCGeoAge)
+    "&": "IP",  # Pennsylvanian (aaaGeology)
+    "*": "IP",  # Pennsylvanian (FGDCGeoAge)
+}
+# PDF text in the aaaGeology font; only the glyphs the plates use in codes.
+AAA_GEOLOGY_FONT_RE = re.compile(r"aaageology", re.I)
+AAA_GEOLOGY_FONT_MAP: dict[str, str] = {
+    "$": "Pe",  # Paleogene
+    "&": "IP",  # Pennsylvanian
+}
+# On CGS plates the FGDCGeoAge ':' is that Paleogene symbol, where
+# GEOAGE_FONT_MAP reads it as Phanerozoic. Passed as the extractor's
+# glyph-map override for CGS datasets only.
+CGS_GEOAGE_GLYPHS: dict[str, str] = {":": "Pe"}
+
+
 def font_glyph_map(font: str) -> dict[str, str] | None:
     """Glyph map for text in PDF font ``font``, or None for ordinary fonts."""
+    if AAA_GEOLOGY_FONT_RE.search(font or ""):
+        return AAA_GEOLOGY_FONT_MAP
     if GEOAGE_FONT_RE.search(font or ""):
         return GEOAGE_FONT_MAP
     if AGES_FONT_RE.search(font or ""):
