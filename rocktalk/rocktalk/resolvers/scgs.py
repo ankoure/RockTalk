@@ -38,8 +38,8 @@ from rocktalk.parsers.scgs import parse_publications_catalog, series_key
 from rocktalk.resolvers.catalog import (
     CatalogMatch,
     CatalogResolver,
-    CatalogResult,
     candidates_for,
+    match_seeds,
 )
 from rocktalk.resolvers.http import TIMEOUT, session
 
@@ -209,21 +209,16 @@ class SCGSPublicationsCatalogResolver(CatalogResolver):
         return self.match_entries(self.fetch_entries(url), seeds)
 
     def match_entries(self, entries, seeds):
-        matches, candidates, emitted = [], [], set()
-        for seed in seeds:
+        def one(seed):
             entry, method, reason = match_seed(seed, entries)
             if entry is None:
-                matches.append(CatalogMatch(seed.seed_page_id, None, reason=reason))
-                continue
+                return CatalogMatch(seed.seed_page_id, None, reason=reason), None
             if not entry.files:
-                matches.append(
-                    CatalogMatch(
-                        seed.seed_page_id, None, reason=_no_file_reason(entry, entries)
-                    )
-                )
-                continue
-            matches.append(CatalogMatch(seed.seed_page_id, entry.key, method=method))
-            if entry.key not in emitted:
-                emitted.add(entry.key)
-                candidates += candidates_for(entry.key, entry.files, self.name)
-        return CatalogResult(matches=matches, candidates=candidates)
+                reason = _no_file_reason(entry, entries)
+                return CatalogMatch(seed.seed_page_id, None, reason=reason), None
+            return (
+                CatalogMatch(seed.seed_page_id, entry.key, method=method),
+                candidates_for(entry.key, entry.files, self.name),
+            )
+
+        return match_seeds(seeds, one)
