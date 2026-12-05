@@ -38,13 +38,35 @@ DAKOTA = (
         ("5 ft to 10 ft", 1.524, 3.048, "range"),
         ("70 to 53 m", 53.0, 70.0, "range"),
         ("less than 1 m", None, 1.0, "at_most"),
+        # The cues and forms shared with the dataset's reader (rules.LEN_CUES).
+        ("no more than 5 m", None, 5.0, "at_most"),  # not "more than"
+        ("in excess of 30 m", 30.0, None, "at_least"),
+        ("2 m or more", 2.0, None, "at_least"),
+        ("2 m or less", None, 2.0, "at_most"),
+        ("some 30 m", 30.0, 30.0, "about"),
+        ("averages 5 m", 5.0, 5.0, "about"),
+        ("3 or 4 m", 3.0, 4.0, "range"),
+        (".5 m", 0.5, 0.5, "exact"),
+        ("1 inch", 0.025, 0.025, "exact"),
+        ("thunder 5 m", 5.0, 5.0, "exact"),  # "under" inside a word is no cue
     ],
 )
 def test_parse_thickness(quote, lo, hi, qualifier):
     assert REC.parse_thickness(quote) == REC.Thickness(lo, hi, qualifier)
 
 
-@pytest.mark.parametrize("quote", ["a few meters", "thick", "", None, "5 beds"])
+def test_read_length_keeps_what_was_written():
+    n = REC.read_length("averages 5 to 10 ft thick")
+    assert (n.ranged, n.cue, n.unit) == (True, "average", "ft")
+    assert (round(n.lo, 4), round(n.hi, 4)) == (1.524, 3.048)
+    assert REC.read_length("2 m plus").cue == "min"
+    assert REC.read_length("about 2 m plus").cue == "approx"  # the cue before wins
+    assert REC.read_length("6 in. thick").unit == "in"
+
+
+@pytest.mark.parametrize(
+    "quote", ["a few meters", "thick", "", None, "5 beds", "10,5 m"]
+)
 def test_parse_thickness_needs_a_length(quote):
     assert REC.parse_thickness(quote) is None
 
