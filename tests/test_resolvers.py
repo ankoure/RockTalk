@@ -9,6 +9,7 @@ import pytest
 import requests
 
 from links import resolve_links
+from fakes import FakeResponse
 from rocktalk import arcgis_export
 from rocktalk.resolvers import (
     arcgis_item,
@@ -57,25 +58,6 @@ from rocktalk.resolvers.wrappers import is_webmap_only, unwrap_ngmdb_wrapper
 from rocktalk.settings import USER_AGENT
 
 
-class FakeResponse:
-    def __init__(self, url, status=200, headers=None, json_data=None, history=None):
-        self.url = url
-        self.status_code = status
-        self.headers = headers or {}
-        self._json = json_data
-        self.history = history or []
-
-    def json(self):
-        return self._json
-
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            raise RuntimeError(f"HTTP {self.status_code}")
-
-    def close(self):
-        pass
-
-
 class FakeSession:
     """Routes (method, url-prefix) → FakeResponse; records calls."""
 
@@ -88,7 +70,7 @@ class FakeSession:
         for (m, prefix), resp in self.routes.items():
             if m == method and url.startswith(prefix):
                 return resp(url, params) if callable(resp) else resp
-        return FakeResponse(url, status=404)
+        return FakeResponse(url, status_code=404)
 
     def get(self, url, params=None, **kw):
         return self._route("GET", url, params)
@@ -110,7 +92,7 @@ def fake_http(monkeypatch):
 def handle_api(url_value):
     return FakeResponse(
         "",
-        json_data={
+        payload={
             "responseCode": 1,
             "values": [{"index": 1, "type": "URL", "data": {"value": url_value}}],
         },
@@ -175,9 +157,9 @@ def test_follow_doi_uses_api_then_redirects(fake_http):
             ("HEAD", "http://www.dggs.alaska.gov/"): FakeResponse(
                 "https://dggs.alaska.gov/pubs/id/29718",
                 history=[
-                    FakeResponse(registered, status=301),
+                    FakeResponse(registered, status_code=301),
                     FakeResponse(
-                        "https://www.dggs.alaska.gov/pubs/id/29718", status=301
+                        "https://www.dggs.alaska.gov/pubs/id/29718", status_code=301
                     ),
                 ],
             ),
@@ -211,10 +193,10 @@ def test_follow_handle_keeps_registered_url_when_landing_errors(fake_http):
                 "https://repository.arizona.edu/handle/10150/630944"
             ),
             ("HEAD", "https://repository.arizona.edu/"): FakeResponse(
-                "https://repository.arizona.edu/items/x", status=500
+                "https://repository.arizona.edu/items/x", status_code=500
             ),
             ("GET", "https://repository.arizona.edu/"): FakeResponse(
-                "https://repository.arizona.edu/items/x", status=500
+                "https://repository.arizona.edu/items/x", status_code=500
             ),
         }
     )
@@ -260,7 +242,7 @@ def test_wrapped_doi_chain_and_error_keeps_partial_chain(fake_http):
     fake_http(
         {
             ("GET", "https://doi.org/api/handles/"): FakeResponse(
-                "", json_data={"responseCode": 100}
+                "", payload={"responseCode": 100}
             )
         }
     )
@@ -273,7 +255,7 @@ def test_unregistered_doi_is_dead_link(fake_http):
     fake_http(
         {
             ("GET", "https://doi.org/api/handles/"): FakeResponse(
-                "", json_data={"responseCode": 100}
+                "", payload={"responseCode": 100}
             )
         }
     )
@@ -386,10 +368,10 @@ def test_sniffer_emits_file_and_falls_back_to_ranged_get(fake_http):
     url = "https://www.mbmg.mtech.edu/mbmgcat/public/FileDirector.asp?fn=3848&"
     s = fake_http(
         {
-            ("HEAD", url): FakeResponse(url, status=405),
+            ("HEAD", url): FakeResponse(url, status_code=405),
             ("GET", url): FakeResponse(
                 url,
-                status=206,
+                status_code=206,
                 headers={
                     "Content-Type": "application/x-zip-compressed",
                     "Content-Disposition": "attachment; filename=MBMG450_Belt.zip",

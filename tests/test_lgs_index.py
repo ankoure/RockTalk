@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from links import add_curated_links
+from fakes import FakeResponse
 from rocktalk.resolvers import box, http, lgs_index
 from rocktalk.resolvers.box import (
     BoxItemUnavailable,
@@ -37,20 +38,6 @@ def download_url(token, file_id):
     )
 
 
-class FakeResponse:
-    def __init__(self, status_code, text, url=None):
-        self.status_code = status_code
-        self.text = text
-        self.url = url
-
-    def json(self):
-        return json.loads(self.text)
-
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            raise RuntimeError(f"HTTP {self.status_code}")
-
-
 def fake_get(box_pages, index="index.json"):
     """box_pages: {shared url: fixture name | (status, text, final url)}."""
     calls = []
@@ -58,14 +45,15 @@ def fake_get(box_pages, index="index.json"):
     def get(url, params=None, headers=None, timeout=None, allow_redirects=True):
         calls.append(url)
         if url == lgs_index.INDEX_URL:
-            return FakeResponse(200, (FIXTURES / index).read_text())
+            return FakeResponse(text=(FIXTURES / index).read_text())
         entry = box_pages.get(url)
         if entry is None:
-            return FakeResponse(404, "")
+            return FakeResponse(status_code=404)
         if isinstance(entry, tuple):
-            return FakeResponse(*entry)
+            status, text, *final = entry
+            return FakeResponse(*final, text=text, status_code=status)
         final = url.replace("lsu.box.com", "lsu.app.box.com")
-        return FakeResponse(200, (FIXTURES / entry).read_text(), final)
+        return FakeResponse(final, (FIXTURES / entry).read_text())
 
     return get, calls
 

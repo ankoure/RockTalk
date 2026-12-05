@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from links import resolve_links
+from fakes import FakeResponse, use_session
 from rocktalk.resolvers import esploro, ojs, pa_dcnr
 from rocktalk.resolvers.esploro import (
     EsploroAssetUnavailable,
@@ -45,39 +46,6 @@ FIXTURES = Path(__file__).parent / "fixtures"
 
 def fixture(path):
     return (FIXTURES / path).read_text()
-
-
-class FakeResponse:
-    def __init__(self, url, text="", status_code=200, payload=None):
-        self.url = url
-        self.text = text
-        self.status_code = status_code
-        self._payload = payload
-
-    def json(self):
-        return json.loads(json.dumps(self._payload))
-
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            raise RuntimeError(f"HTTP {self.status_code}")
-
-
-class FakeSession:
-    def __init__(self, routes):
-        self.routes = routes
-        self.calls = []
-
-    def get(self, url, **kwargs):
-        self.calls.append((url, kwargs))
-        if url not in self.routes:
-            raise AssertionError(f"unexpected GET {url}")
-        return self.routes[url]
-
-
-def use_session(monkeypatch, module, routes):
-    fake = FakeSession(routes)
-    monkeypatch.setattr(module, "session", lambda: fake)
-    return fake
 
 
 # --------------------------------------------------------------------------
@@ -134,8 +102,8 @@ def test_pa_stream_link():
 def test_pa_resolve(monkeypatch):
     use_session(
         monkeypatch,
-        pa_dcnr,
-        {
+        module=pa_dcnr,
+        routes={
             PA_1004: FakeResponse(PA_1004, fixture("pa_dcnr/pub_1004.html")),
             PA_DOC: FakeResponse(PA_DOC, fixture("pa_dcnr/getdocument_5086262.html")),
         },
@@ -147,8 +115,8 @@ def test_pa_resolve(monkeypatch):
 def test_pa_page_without_button_is_no_files(monkeypatch):
     use_session(
         monkeypatch,
-        pa_dcnr,
-        {PA_1004: FakeResponse(PA_1004, "<html><body>gone</body></html>")},
+        module=pa_dcnr,
+        routes={PA_1004: FakeResponse(PA_1004, "<html><body>gone</body></html>")},
     )
     with pytest.raises(PaDcnrFileUnavailable) as exc:
         list(PaDcnrResolver().resolve(PA_1004))
@@ -196,7 +164,9 @@ def test_ojs_parse_galleys():
 def test_ojs_resolve_emits_download_urls(monkeypatch):
     url = f"{IJES}/view/36220"
     use_session(
-        monkeypatch, ojs, {url: FakeResponse(url, fixture("ojs/ijes_36220.html"))}
+        monkeypatch,
+        module=ojs,
+        routes={url: FakeResponse(url, fixture("ojs/ijes_36220.html"))},
     )
     cands = list(OjsResolver().resolve(url))
     assert [c.url for c in cands] == [
@@ -209,21 +179,25 @@ def test_ojs_resolve_emits_download_urls(monkeypatch):
 def test_ojs_pdf_only_article(monkeypatch):
     url = f"{IJES}/view/29173"
     use_session(
-        monkeypatch, ojs, {url: FakeResponse(url, fixture("ojs/ijes_29173.html"))}
+        monkeypatch,
+        module=ojs,
+        routes={url: FakeResponse(url, fixture("ojs/ijes_29173.html"))},
     )
     [c] = list(OjsResolver().resolve(url))
     assert (c.url, c.file_type) == (f"{IJES}/download/29173/34699", "pdf")
 
 
 def test_ojs_galley_link_needs_no_fetch(monkeypatch):
-    use_session(monkeypatch, ojs, {})
+    use_session(monkeypatch, module=ojs, routes={})
     [c] = list(OjsResolver().resolve(f"{IJES}/view/36220/39581"))
     assert c.url == f"{IJES}/download/36220/39581"
 
 
 def test_ojs_no_galleys(monkeypatch):
     url = f"{IJES}/view/1"
-    use_session(monkeypatch, ojs, {url: FakeResponse(url, "<html></html>")})
+    use_session(
+        monkeypatch, module=ojs, routes={url: FakeResponse(url, "<html></html>")}
+    )
     with pytest.raises(OjsGalleysUnavailable):
         list(OjsResolver().resolve(url))
 
@@ -304,17 +278,21 @@ def test_esploro_resolve_doi(monkeypatch):
         return ASSET_PAGE
 
     monkeypatch.setattr(esploro, "lookup_handle", lookup)
-    fake = use_session(monkeypatch, esploro, {API: FakeResponse(API, payload=asset())})
+    fake = use_session(
+        monkeypatch, module=esploro, routes={API: FakeResponse(API, payload=asset())}
+    )
     [c] = list(EsploroResolver().resolve("https://doi.org/10.25820/map.006647"))
     assert looked_up == [("doi.org", "10.25820/map.006647")]
     assert c.url == DELIVERY
-    assert fake.calls[0][1]["params"]["institution"] == "01IOWA_INST"
+    assert fake.calls[0][2]["params"]["institution"] == "01IOWA_INST"
 
 
 def test_esploro_asset_without_files(monkeypatch):
     payload = asset()
     payload["esploroAssetForPortalFullAssetPage"]["filesMetadata"] = []
-    use_session(monkeypatch, esploro, {API: FakeResponse(API, payload=payload)})
+    use_session(
+        monkeypatch, module=esploro, routes={API: FakeResponse(API, payload=payload)}
+    )
     with pytest.raises(EsploroAssetUnavailable) as exc:
         list(EsploroResolver().resolve(ASSET_PAGE))
     assert classify_exception(exc.value, ASSET_PAGE).status == "no_files"
