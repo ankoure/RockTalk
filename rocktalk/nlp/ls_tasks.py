@@ -20,13 +20,15 @@ The labelling order (:mod:`nlp.order`, docs/nlp/labelling_plan.md):
         --out review/ls_batches/batch_03.json [--model-predictions review/ls_queue_scored.json]
     uv run python rocktalk/nlp/ls_tasks.py pending --plan review/ls_plan.json --export ls_export.json \
         --out review/ls_queue.json   # then: ls_model.py predict <model> review/ls_queue.json
+    uv run python rocktalk/nlp/ls_tasks.py export --project-id 1 --out ls_export.json
     uv run python rocktalk/nlp/ls_tasks.py checks --export ls_export.json --out review/ls_checks.json
     uv run python rocktalk/nlp/ls_tasks.py progress --plan review/ls_plan.json --export ls_export.json \
         --batches review/ls_batches/*.json
 
 ``build`` and ``plan`` only read the database, in a read-only transaction.
 ``batch``, ``checks`` and ``progress`` read files only; ``checks --post``
-creates Label Studio views.
+creates Label Studio views, and ``export`` downloads every task from Label
+Studio (docs/nlp/labelstudio.md).
 
 Use terms (#233, ``nlp.terms``): tasks are the private dataset's, so by
 default they hold every class. Each task says whether its text may go in a
@@ -47,7 +49,6 @@ import collections
 import csv
 import hashlib
 import json
-import os
 import random
 import re
 import sys
@@ -523,11 +524,83 @@ def ls_headers(url: str, key: str) -> dict[str, str]:
     return {"Authorization": f"Token {key}"}
 
 
+def ls_api() -> tuple[str, dict[str, str]]:
+    """Label Studio's URL and auth headers, from LABEL_STUDIO_URL and
+    LABEL_STUDIO_API_KEY (the environment or .env). The access token a
+    personal access token gives lasts minutes: call again per long job."""
+    url, key = connect.require_env("LABEL_STUDIO_URL", "LABEL_STUDIO_API_KEY")
+    url = url.rstrip("/")
+    return url, ls_headers(url, key)
+
+
+def ls_projects() -> list[dict]:
+    """Every project the token's user can see."""
+    import requests
+
+    url, headers = ls_api()
+    out: list[dict] = []
+    page: str | None = f"{url}/api/projects?page_size=100"
+    while page:
+        r = requests.get(page, headers=headers, timeout=30)
+        r.raise_for_status()
+        body = r.json()
+        if isinstance(body, list):
+            return body
+        out += body["results"]
+        page = body.get("next")
+    return out
+
+
+def download_export(project_id: int, out: Path) -> int:
+    """Write a project's JSON export to ``out``: every task, labelled or not
+    (``download_all_tasks``), as ``plan --export`` and ``batch --export``
+    want it. Returns its size in bytes. Written to ``out.part`` first, and
+    refused if it doesn't end like a JSON list (a cut-off download)."""
+    import requests
+
+    url, headers = ls_api()
+    part = out.with_name(out.name + ".part")
+    with requests.get(
+        f"{url}/api/projects/{project_id}/export",
+        params={"exportType": "JSON", "download_all_tasks": "true"},
+        headers=headers,
+        stream=True,
+        timeout=(30, 900),
+    ) as r:
+        r.raise_for_status()
+        with open(part, "wb") as fh:
+            for chunk in r.iter_content(1 << 20):
+                fh.write(chunk)
+    with open(part, "rb") as fh:
+        head = fh.read(64).lstrip()
+        fh.seek(max(0, part.stat().st_size - 64))
+        tail = fh.read().rstrip()
+    if not (head.startswith(b"[") and tail.endswith(b"]")):
+        part.unlink()
+        raise SystemExit(f"project {project_id}: the export isn't a whole JSON list")
+    part.replace(out)
+    return out.stat().st_size
+
+
+def cmd_export(args) -> None:
+    if args.project_id is not None:
+        targets = [(args.project_id, args.out)]
+    else:
+        targets = [
+            (p["id"], args.out / f"project-{p['id']}.json") for p in ls_projects()
+        ]
+        if not targets:
+            raise SystemExit("no Label Studio projects to export")
+    for project_id, path in targets:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        size = download_export(project_id, path)
+        print(f"project {project_id}: {size / 1e6:.1f} MB -> {path}")
+
+
 def _post_views(payloads: list[dict]) -> None:
     import requests
 
-    url = os.environ["LABEL_STUDIO_URL"].rstrip("/")
-    headers = ls_headers(url, os.environ["LABEL_STUDIO_API_KEY"])
+    url, headers = ls_api()
     for p in payloads:
         r = requests.post(f"{url}/api/dm/views", json=p, headers=headers, timeout=30)
         r.raise_for_status()
@@ -655,6 +728,18 @@ def main(argv: list[str] | None = None) -> int:
         default=[],
         help="batch files imported (the suggestions shown, if the export holds only ids)",
     )
+    p = sub.add_parser(
+        "export",
+        help="download Label Studio's JSON export, every task (LABEL_STUDIO_URL, "
+        "LABEL_STUDIO_API_KEY)",
+    )
+    p.add_argument(
+        "--project-id",
+        type=int,
+        help="this project, written to --out; default: every project, as "
+        "--out/project-<id>.json",
+    )
+    p.add_argument("--out", type=Path, required=True)
     args = ap.parse_args(argv)
 
     if args.cmd == "config":
@@ -712,6 +797,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{len(tasks)} {args.tier} tasks not imported -> {args.out}")
     elif args.cmd == "checks":
         cmd_checks(args)
+    elif args.cmd == "export":
+        import requests
+
+        try:
+            cmd_export(args)
+        except requests.RequestException as e:
+            raise SystemExit(f"export: {e}") from None
     elif args.cmd == "progress":
         from nlp import ls_progress
 

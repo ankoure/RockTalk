@@ -103,7 +103,8 @@ web/                      the web app: the public map, and login for reports and
 tests/                    pytest suite; fixtures/ holds saved pages and sample tables
 docs/                     design plan, runbook, deployment, per-source notes
 Dockerfile, compose.yaml  API image and its Caddy front end
-deploy/, terraform/       API deployment (see docs/deploy.md)
+deploy/, terraform/       API deployment (see docs/deploy.md); deploy/labelstudio/ is the
+                          hand-labelling stack (docs/nlp/labelstudio.md)
 ```
 
 Run scripts by path from the repo root (`uv run python
@@ -317,6 +318,7 @@ large sample files and are skipped unless you point them at a local copy:
 - [`docs/next_steps.md`](docs/next_steps.md): setup checklist and pipeline runbook
 - [`docs/deploy.md`](docs/deploy.md): deploying and operating the API
 - [`docs/report_outputs.md`](docs/report_outputs.md): report exports (GeoPackage, GeoJSON, shapefile) and the summary page
+- [`docs/nlp/labelstudio.md`](docs/nlp/labelstudio.md): the Label Studio project for hand labels: setup, daily use, backups and restore
 - [`docs/nlp/models.md`](docs/nlp/models.md): trained models' files, the model pipeline step, write-back and serving records; [`docs/nlp/results.md`](docs/nlp/results.md) logs the runs
 - [`docs/sources/`](docs/sources/): per-publisher notes and runbooks
 - [`docs/openapi.json`](docs/openapi.json): the API's OpenAPI spec
