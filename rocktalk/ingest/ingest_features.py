@@ -24,7 +24,9 @@ keys its DMU on (product_id, map_unit)), is split into one dataset row per
 map: same source page, ``source_layer`` '<map_scope>=<map id>', its own
 parquet, map_unit rows (its DMU rows only) and feature_unit_codes, and the
 title, date and scale from the family's map table. A map whose own
-publication is linked by another NGMDB record is left to that record. The
+publication is linked by another NGMDB record is left to that record, and
+the container lends that record's dataset the map's DMU rows for the codes
+it has no description of (#17: MP 29's own packages have no DMU). The
 container row itself ends with status 'split'.
 
 Descriptions the family doesn't provide are then looked for in sidecar
@@ -251,6 +253,57 @@ def _unit_source(u: dict, family, default: str | None = None) -> str:
     return u.get("description_source") or default or family.description_source
 
 
+_MAP_UNIT_COLUMNS = (
+    "unit_code_raw",
+    "unit_code_norm",
+    "unit_code_fold",
+    "name",
+    "full_name",
+    "age_text",
+    "description",
+    "hierarchy_key",
+    "paragraph_style",
+    "geomaterial",
+    "geomaterial_confidence",
+)
+
+_INSERT_MAP_UNIT_SQL = """
+INSERT INTO map_unit (
+    dataset_id, unit_code_raw, unit_code_norm, unit_code_fold, name, full_name,
+    age_text, description, hierarchy_key, paragraph_style,
+    geomaterial, geomaterial_confidence, description_source,
+    source_filereference_id, source_locator, extraction_confidence,
+    schema_family
+) VALUES (
+    :dataset_id, :unit_code_raw, :unit_code_norm, :unit_code_fold, :name, :full_name,
+    :age_text, :description, :hierarchy_key, :paragraph_style,
+    :geomaterial, :geomaterial_confidence, :description_source,
+    :source_filereference_id, CAST(:source_locator AS jsonb),
+    :extraction_confidence,
+    :schema_family
+)
+"""
+
+
+def _insert_map_unit(
+    conn, dataset_id, u, src, ref_id, fam_name, *, locator=None, tail=""
+):
+    """Insert unit ``u`` as a map_unit row of ``dataset_id``. ``locator``
+    replaces the unit's own source_locator; ``tail`` ends the statement."""
+    return conn.execute(
+        text(_INSERT_MAP_UNIT_SQL + tail),
+        {
+            **{k: u.get(k) for k in _MAP_UNIT_COLUMNS},
+            "dataset_id": dataset_id,
+            "description_source": src,
+            "source_filereference_id": ref_id,
+            "source_locator": json.dumps(locator or u["source_locator"]),
+            "extraction_confidence": u.get("extraction_confidence", 1.0),
+            "schema_family": fam_name,
+        },
+    )
+
+
 def _write_map_units(
     conn,
     dataset_id,
@@ -300,49 +353,13 @@ def _write_map_units(
                 )
                 continue
             seen.add((code, src))
-        conn.execute(
-            text("""
-            INSERT INTO map_unit (
-                dataset_id, unit_code_raw, unit_code_norm, unit_code_fold, name, full_name,
-                age_text, description, hierarchy_key, paragraph_style,
-                geomaterial, geomaterial_confidence, description_source,
-                source_filereference_id, source_locator, extraction_confidence,
-                schema_family
-            ) VALUES (
-                :dataset_id, :unit_code_raw, :unit_code_norm, :unit_code_fold, :name, :full_name,
-                :age_text, :description, :hierarchy_key, :paragraph_style,
-                :geomaterial, :geomaterial_confidence, :description_source,
-                :source_filereference_id, CAST(:source_locator AS jsonb),
-                :extraction_confidence,
-                :schema_family
-            )
-        """),
-            {
-                **{
-                    k: u.get(k)
-                    for k in (
-                        "unit_code_raw",
-                        "unit_code_norm",
-                        "unit_code_fold",
-                        "name",
-                        "full_name",
-                        "age_text",
-                        "description",
-                        "hierarchy_key",
-                        "paragraph_style",
-                        "geomaterial",
-                        "geomaterial_confidence",
-                    )
-                },
-                "dataset_id": dataset_id,
-                "description_source": src,
-                "source_filereference_id": (
-                    plate_refs[u["plate"]] if plate_refs and "plate" in u else ref_id
-                ),
-                "source_locator": json.dumps(u["source_locator"]),
-                "extraction_confidence": u.get("extraction_confidence", 1.0),
-                "schema_family": fam_name,
-            },
+        _insert_map_unit(
+            conn,
+            dataset_id,
+            u,
+            src,
+            plate_refs[u["plate"]] if plate_refs and "plate" in u else ref_id,
+            fam_name,
         )
 
 
@@ -490,6 +507,10 @@ def _write_unit_rows(conn, dataset_id, res: "IngestResult") -> None:
     layer are cleared even when the new one yields none. A unit_column set
     earlier (tag_unit_columns, possibly by hand) is kept while the selected
     layer still has that column; '' (reviewed, no unit column) is kept too.
+
+    Rows a split container lent this dataset (:func:`_lend_units`) are kept
+    unless this ingest has rows of their source: the dataset's own table
+    then replaces them.
     """
     fam = res.selection.family
     ref_id = res.origin["id"]
@@ -502,6 +523,7 @@ def _write_unit_rows(conn, dataset_id, res: "IngestResult") -> None:
         text("""
         DELETE FROM map_unit
          WHERE dataset_id = :did AND description_source = ANY(CAST(:src AS text[]))
+           AND source_locator->>'lent_by' IS NULL
     """),
         {"did": dataset_id, "src": list(INGESTER_SOURCES)},
     )
@@ -1813,24 +1835,85 @@ SELECT d.id::text AS dataset_id, d.source_url, p.url
 """
 
 
-def own_records(conn, dataset_id, maps: list[IngestResult]) -> dict[str, str]:
+def own_records(conn, dataset_id, maps: list[IngestResult]) -> dict[str, dict]:
     """The maps of a split container (by map id) that are NGMDB records of
     their own: another record's seed page links the map's own publication
-    (``MapInfo.citation``). Each maps to that record ('NGMDB 12345')."""
+    (``MapInfo.citation``). Each maps to those records' datasets, as
+    {dataset id: 'NGMDB 12345'}."""
     want: dict[str, list[str]] = {}
     for m in maps:
         if key := publication_key(m.map_info.citation):
             want.setdefault(key, []).append(m.map_info.map_id)
-    out: dict[str, str] = {}
+    out: dict[str, dict] = {}
     if not want:
         return out
     for r in conn.execute(text(RECORD_LINKS_SQL), {"id": dataset_id}).mappings():
         for map_id in want.get(publication_key(r["url"]), ()):
             n = re.search(r"proddesc_(\d+)", r["source_url"] or "")
-            out.setdefault(
-                map_id, f"NGMDB {n.group(1)}" if n else f"dataset {r['dataset_id']}"
+            out.setdefault(map_id, {}).setdefault(
+                r["dataset_id"],
+                f"NGMDB {n.group(1)}" if n else f"dataset {r['dataset_id']}",
             )
     return out
+
+
+def _lend_units(conn, container_id, m: IngestResult, owners: dict) -> dict[str, int]:
+    """Lend map ``m`` of a split container's DMU rows to the datasets of the
+    NGMDB records it was left to (``owners``, from :func:`own_records`).
+
+    The map is that record's own publication, so its DMU rows in the
+    container describe the record's polygons (#17: neither of MP 29's own
+    GeMS packages has a DMU, and DDS 24 describes all its codes). A dataset
+    is lent only the rows for feature codes it has no description of, and
+    never a row where it has one of the same source. Each lent row keeps
+    the container's file and table as its source, with ``lent_by`` (the
+    container's dataset id) and ``map`` in its source_locator.
+
+    Returns the number of rows lent per dataset id, for those lent any.
+    """
+    fam = m.selection.family
+    lent: dict[str, int] = {}
+    for owner in owners:
+        needs = conn.execute(
+            text("""
+            SELECT unit_code_norm
+              FROM feature_unit_match
+             WHERE dataset_id = :id AND NOT has_description
+        """),
+            {"id": owner},
+        ).scalars()
+        needs = {c for c in needs if c}
+        folds = {c.lower() for c in needs}
+        seen = set()
+        for u in m.units:
+            code = u["unit_code_norm"]
+            if code is None or code in seen or not (u.get("description") or "").strip():
+                continue
+            if (
+                code not in needs
+                and (u.get("unit_code_fold") or code.lower()) not in folds
+            ):
+                continue
+            seen.add(code)
+            done = _insert_map_unit(
+                conn,
+                owner,
+                u,
+                _unit_source(u, fam),
+                m.origin["id"],
+                fam.name,
+                locator={
+                    **u["source_locator"],
+                    "lent_by": str(container_id),
+                    "map": m.map_info.source_layer,
+                },
+                tail="ON CONFLICT (dataset_id, unit_code_norm, description_source) "
+                "DO NOTHING",
+            )
+            lent[owner] = lent.get(owner, 0) + done.rowcount
+        if not lent.get(owner):
+            lent.pop(owner, None)
+    return lent
 
 
 def map_dataset_id(dataset_id, info: MapInfo) -> str:
@@ -1877,7 +1960,9 @@ def _write_split(
     as status 'split' with no features of its own.
 
     Maps that are NGMDB records of their own (:func:`own_records`) are left
-    to them, so no map is ingested twice. The rows of maps an earlier run
+    to them, so no map is ingested twice; their datasets are lent the map's
+    DMU rows for the codes they don't describe (:func:`_lend_units`), and
+    need harmonize_units.py afterwards. The rows of maps an earlier run
     wrote and this one doesn't are deleted. Rows are upserted, so a
     re-ingest keeps each map's dataset id and its rows from other tools
     (pdf_text, manual, ...), as for any re-ingested dataset.
@@ -1899,7 +1984,7 @@ def _write_split(
     note = res.note
     if owned:
         note += f"; {len(owned)} of them left to their own NGMDB records: " + ", ".join(
-            f"{m.map_info.name()} ({owned[m.map_info.map_id]})"
+            f"{m.map_info.name()} ({', '.join(owned[m.map_info.map_id].values())})"
             for m in res.maps
             if m.map_info.map_id in owned
         )
@@ -1938,6 +2023,22 @@ def _write_split(
                 },
             )
             _write_unit_rows(conn, mid, m)
+        # Rows an earlier run lent, also to records that no longer own a map.
+        conn.execute(
+            text("DELETE FROM map_unit WHERE source_locator->>'lent_by' = :id"),
+            {"id": str(dataset_id)},
+        )
+        lent = []
+        for m in res.maps:
+            owners = owned.get(m.map_info.map_id)
+            if not owners:
+                continue
+            for owner, n in _lend_units(conn, dataset_id, m, owners).items():
+                lent.append(f"{m.map_info.name()} ({owners[owner]}): {n}")
+        if lent:
+            note += "; DMU rows lent to records with undescribed codes: " + ", ".join(
+                lent
+            )
         _clear_ingest(conn, dataset_id, keep_maps=[mid for mid, _, _ in written])
         _mark(
             conn,
