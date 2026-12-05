@@ -40,6 +40,7 @@ def test_every_family_has_a_crosswalk_and_fixture():
         "sdgs",
         "dogami_legacy",
         "fgs",
+        "scgs_general",
         "cgs_geo_poly",
         "ak_gems",
     }
@@ -861,6 +862,57 @@ def test_ingest_fgs_arcgis_export_with_mixed_polygon_types(tmp_path):
     assert len(res.features) == 5
     assert {u["description_source"] for u in res.units} == {"attribute"}
     assert ing.local_coverage(res)["match_rate"] == 1.0
+
+
+def test_scgs_general_reads_code_name_and_description():
+    # SCGS's columns are named the other way round: Name is the abbreviation.
+    units = read_dmu.units_from_attributes(
+        _csv("scgs_general_SC_Geologic_Map.csv"),
+        ds.FAMILY_BY_NAME["scgs_general"],
+        "arcgis_layer",
+    )
+    by_code = {u["unit_code_norm"]: u for u in units}
+    assert set(by_code) == {"ho", "ple", "bz", "gra", "ghsh"}
+    assert by_code["ghsh"]["name"] == "Gold Hill/Silver Hill"
+    assert by_code["ple"]["description"] == (
+        "Contains recent fluvial sands, backbarrier muds (i.e. marsh), and "
+        "barrier beach sands that are less than 3 million years."
+    )
+    assert by_code["ho"]["description"].startswith("Active deposition along the shore")
+    assert all(u["description_source"] == "attribute" for u in units)
+    assert by_code["bz"]["source_locator"]["column"] == "Name"
+
+
+def test_ingest_scgs_general_arcgis_export(tmp_path):
+    df = _csv("scgs_general_SC_Geologic_Map.csv")
+    feats = []
+    for i, row in enumerate(df.to_dict("records")):
+        ring = [[-82 + i, 33], [-81.5 + i, 33], [-81.5 + i, 33.5], [-82 + i, 33]]
+        geom = {"type": "MultiPolygon", "coordinates": [[ring]]}
+        feats.append({"type": "Feature", "geometry": geom, "properties": row})
+    path = tmp_path / "arcgis_layer.geojson"
+    path.write_text(json.dumps({"type": "FeatureCollection", "features": feats}))
+
+    res = ing.ingest_local([path])
+    assert res.selection.family.name == "scgs_general"
+    assert res.unit_column == "Name"
+    assert len(res.features) == 5
+    assert all(u["description"] for u in res.units)
+    assert ing.local_coverage(res)["match_rate"] == 1.0
+
+
+def test_scgs_general_needs_the_description_column(tmp_path):
+    # A layer with Name and Map_Unit but no units_desc is not this family.
+    assert not ds._has_polygon_columns(
+        ds.FAMILY_BY_NAME["scgs_general"],
+        ds.Layer(
+            path=tmp_path / "arcgis_layer.geojson",
+            layer=None,
+            name="arcgis_layer",
+            geom_type="Polygon",
+            fields=("Name", "Map_Unit"),
+        ),
+    )
 
 
 def test_mixed_geometry_with_points_stays_unknown(tmp_path):
