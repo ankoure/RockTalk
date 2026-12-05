@@ -838,11 +838,47 @@ def test_next_version_changelog(built, inputs):
         ("5–10 cm", (0.05, 0.1, None)),
         ("2 m or more", (2.0, None, "min")),
         ("generally less than 2 m thick", (None, 2.0, "max")),
+        # The cues and forms shared with the record's reader (rules.LEN_CUES).
+        ("no more than 5 m", (None, 5.0, "max")),  # not "more than"
+        ("in excess of 30 m", (30.0, None, "min")),
+        ("averages 5 m", (5.0, 5.0, "average")),
+        ("3 or 4 m", (3.0, 4.0, None)),
+        ("up to 2 to 3 m", (2.0, 3.0, "max")),  # a row keeps both ends of a range
+        ("10−30 m", (10.0, 30.0, None)),  # a minus sign
+        (".5 m", (0.5, 0.5, None)),
     ],
 )
 def test_parse_thickness(text, want):
     got = BD.parse_thickness(text)
     assert (got["min_m"], got["max_m"], got["qualifier"]) == want
+
+
+def test_a_row_and_a_record_read_the_same_metres():
+    """Both shapes come from nlp.record.read_length: the same numbers, each
+    in its own words."""
+    from nlp import record as REC
+
+    words = {"max": "at_most", "min": "at_least", "average": "about", "approx": "about"}
+    for text in (
+        "as much as 5 m thick",
+        "no more than 12 ft",
+        "more than 30 m",
+        "2 m or more",
+        "approximately 11 m thick",
+        "averages 1,200 ft",
+        "ranges from 53 to 70 m",
+        "10 ft (3 m) thick",
+        "5–10 cm",
+        "6 in.",
+    ):
+        row, th = BD.parse_thickness(text), REC.parse_thickness(text)
+        assert (row["min_m"], row["max_m"]) == pytest.approx(
+            (th.min_m, th.max_m), abs=1e-3
+        ), text
+        want = (
+            "range" if th.qualifier == "range" else words.get(row["qualifier"], "exact")
+        )
+        assert th.qualifier == want, text
 
 
 def test_parse_thickness_needs_a_unit():

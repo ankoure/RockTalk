@@ -180,30 +180,35 @@ _M_PER = {
     "inches": 0.0254,
 }
 _NUM = r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+"
-_UNIT = (
-    r"(?:m|meters?|metres?|ft|feet|foot|cm|centimeters?|centimetres?|km|kilometers?"
-    r"|kilometres?|mm|in\.|inch(?:es)?)(?![a-z])"
-)
+_UNIT = R.LEN_UNIT + "(?![a-z])"
+# A number starts at its first digit: "10,5 m" is not read as 5 m.
 _LENGTH = re.compile(
-    rf"(?P<a>{_NUM})\s*(?P<ua>{_UNIT})?"
+    rf"(?<!\d)(?<!\d[.,])(?P<a>{_NUM})\s*(?P<ua>{_UNIT})?"
     rf"(?:\s*(?:-|to|and|or)\s*(?P<b>{_NUM}))?\s*(?P<u>{_UNIT})",
     re.I,
 )
-_AT_MOST = re.compile(
-    r"(?:as much as|up to|as thick as|less than|under|at most|not more than"
-    r"|no more than|maximum(?: of)?|max\.|<|≤)\s*$",
-    re.I,
+# A cue just before the length, the first that matches: "no more than"
+# before "more than".
+_CUE_BEFORE = tuple(
+    (cue, re.compile(rf"(?:^|\W)(?:{R.cue_pattern(cue)})\s*$", re.I))
+    for cue, _ in R.LEN_CUES
 )
-_AT_LEAST = re.compile(
-    r"(?:at least|more than|greater than|over|in excess of|minimum(?: of)?"
-    r"|exceeds?|>|≥)\s*$",
-    re.I,
+# ... or just after it: "5 m or more".
+_CUE_AFTER = (
+    ("min", re.compile(r"\s*(?:or more|\+|plus)(?!\w)", re.I)),
+    ("max", re.compile(r"\s*or less(?!\w)", re.I)),
 )
-_ABOUT = re.compile(
-    r"(?:about|approximately|approx\.|roughly|nearly|almost|around|~|"
-    r"averages?(?: of)?|average of)\s*$",
-    re.I,
-)
+
+
+@dataclass(frozen=True)
+class Length:
+    """The first length in a quote, as written: metres, not rounded."""
+
+    lo: float
+    hi: float  # lo again, unless it's a range
+    ranged: bool
+    cue: str | None  # max | min | average | approx (rules.LEN_CUES)
+    unit: str  # the unit as written, lower-cased: "ft"
 
 
 @dataclass(frozen=True)
@@ -219,11 +224,14 @@ def _metres(num: str, unit: str) -> float:
     return float(num.replace(",", "")) * _M_PER[u]
 
 
-def parse_thickness(quote: str | None) -> Thickness | None:
-    """The first length in a thickness statement, in metres. "ranges from
-    53 to 70 m" -> 53-70; "as much as 5 m" -> at most 5; "at least 30 ft"
-    -> at least 9.144. A parenthetical conversion after it ("30 ft (9 m)")
-    is ignored. None when there's no length with a unit."""
+def read_length(quote: str | None) -> Length | None:
+    """The first number, or range, in ``quote`` that has a unit, with the cue
+    beside it. A conversion in brackets after it ("30 ft (9 m)") isn't read.
+    A cue after the length ("or more") counts when none comes before a
+    single value. None when no number has a unit.
+
+    Every reader of a thickness in metres starts here: :func:`parse_thickness`
+    for a record, ``nlp.build_dataset.parse_thickness`` for a dataset row."""
     if not quote:
         return None
     m = _LENGTH.search(quote.translate(_DASHES))
@@ -231,19 +239,31 @@ def parse_thickness(quote: str | None) -> Thickness | None:
         return None
     unit = m.group("u")
     a = _metres(m.group("a"), m.group("ua") or unit)
-    b = _metres(m.group("b"), unit) if m.group("b") else None
-    before = quote[: m.start()]
-    if b is not None:
-        lo, hi = min(a, b), max(a, b)
-        if _AT_MOST.search(before):
-            return Thickness(None, round(hi, 3), "at_most")
-        return Thickness(round(lo, 3), round(hi, 3), "range")
-    a = round(a, 3)
-    if _AT_MOST.search(before):
-        return Thickness(None, a, "at_most")
-    if _AT_LEAST.search(before):
-        return Thickness(a, None, "at_least")
-    return Thickness(a, a, "about" if _ABOUT.search(before) else "exact")
+    b = _metres(m.group("b"), unit) if m.group("b") else a
+    before, after = quote[: m.start()], quote[m.end() :]
+    cue = next((c for c, rx in _CUE_BEFORE if rx.search(before)), None)
+    ranged = m.group("b") is not None
+    if cue is None and not ranged:
+        cue = next((c for c, rx in _CUE_AFTER if rx.match(after)), None)
+    return Length(min(a, b), max(a, b), ranged, cue, unit.lower().rstrip("."))
+
+
+def parse_thickness(quote: str | None) -> Thickness | None:
+    """The first length in a thickness statement, in metres. "ranges from
+    53 to 70 m" -> 53-70; "as much as 5 m" -> at most 5; "at least 30 ft"
+    -> at least 9.144. A parenthetical conversion after it ("30 ft (9 m)")
+    is ignored. None when there's no length with a unit."""
+    n = read_length(quote)
+    if n is None:
+        return None
+    lo, hi = round(n.lo, 3), round(n.hi, 3)
+    if n.cue == "max":
+        return Thickness(None, hi, "at_most")
+    if n.ranged:
+        return Thickness(lo, hi, "range")
+    if n.cue == "min":
+        return Thickness(lo, None, "at_least")
+    return Thickness(lo, hi, "about" if n.cue else "exact")
 
 
 # ---------------------------------------------------------------------------

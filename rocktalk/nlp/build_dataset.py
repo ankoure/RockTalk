@@ -387,112 +387,32 @@ def load_export(path: Path) -> list[dict]:
 # Normalisers: rule values from human spans
 # ---------------------------------------------------------------------------
 
-_LEN_FACTOR = {
-    "m": 1.0,
-    "meter": 1.0,
-    "meters": 1.0,
-    "metre": 1.0,
-    "metres": 1.0,
-    "ft": 0.3048,
-    "feet": 0.3048,
-    "foot": 0.3048,
-    "cm": 0.01,
-    "centimeter": 0.01,
-    "centimeters": 0.01,
-    "centimetre": 0.01,
-    "centimetres": 0.01,
-    "mm": 0.001,
-    "km": 1000.0,
-    "kilometer": 1000.0,
-    "kilometers": 1000.0,
-    "kilometre": 1000.0,
-    "kilometres": 1000.0,
-    "in": 0.0254,
-    "in.": 0.0254,
-    "inch": 0.0254,
-    "inches": 0.0254,
-}
-_LEN_NUM = r"\d[\d,]*(?:\.\d+)?"
-_LEN_UNIT = (
-    r"(?:meters?|metres?|m|feet|foot|ft|centimeters?|centimetres?|cm|mm"
-    r"|kilometers?|kilometres?|km|inches|inch|in\.)"
-)
-_LEN_RE = re.compile(
-    rf"(?P<a>{_LEN_NUM})\s*(?P<ua>{_LEN_UNIT})?(?![a-z])"
-    rf"(?:\s*(?:-|–|—|to|and)\s*(?P<b>{_LEN_NUM})\s*(?P<ub>{_LEN_UNIT})?(?![a-z]))?",
-    re.I,
-)
-# Qualifiers just before the first number (or after it: "5 m or more").
-_QUALIFIERS = (
-    (
-        "max",
-        r"as much as|up to|as thick as|at most|a maximum of|maximum of|maximum|max\."
-        r"|less than|under|not more than|<|≤",
-    ),
-    (
-        "min",
-        r"more than|greater than|at least|a minimum of|minimum of|minimum|over|exceeds?"
-        r"|>|≥",
-    ),
-    ("average", r"averages?|average of|an average of|mean"),
-    (
-        "approx",
-        r"about|approximately|approx\.|roughly|nearly|almost|around|some|~|ca\.",
-    ),
-)
-_QUAL_AFTER = (("min", r"or more|\+|plus"), ("max", r"or less"))
-
-
-def _num(s: str) -> float:
-    return float(s.replace(",", ""))
-
 
 def parse_thickness(text: str) -> dict | None:
     """A THICKNESS span -> min and max in metres and a qualifier.
 
     The first length with a unit counts: "10 ft (3 m)" is 10 ft.
-    "as much as 5 m" has only a max, "more than 30 m" only a min."""
-    for m in _LEN_RE.finditer(text):
-        unit = m.group("ub") or m.group("ua")
-        if unit is None:
-            continue
-        a_unit = m.group("ua") or unit
-        f_a, f_b = _LEN_FACTOR[a_unit.lower()], _LEN_FACTOR[unit.lower()]
-        a = _num(m.group("a")) * f_a
-        b = _num(m.group("b")) * f_b if m.group("b") else None
-        before, after = text[: m.start()], text[m.end() :]
-        qualifier = next(
-            (
-                q
-                for q, rx in _QUALIFIERS
-                if re.search(rf"(?:^|\W)(?:{rx})\s*$", before, re.I)
-            ),
-            None,
-        )
-        if qualifier is None and m.group("b") is None:
-            qualifier = next(
-                (
-                    q
-                    for q, rx in _QUAL_AFTER
-                    if re.match(rf"\s*(?:{rx})(?!\w)", after, re.I)
-                ),
-                None,
-            )
-        if b is not None:
-            lo, hi = min(a, b), max(a, b)
-        elif qualifier == "max":
-            lo, hi = None, a
-        elif qualifier == "min":
-            lo, hi = a, None
-        else:
-            lo = hi = a
-        return {
-            "min_m": None if lo is None else round(lo, 4),
-            "max_m": None if hi is None else round(hi, 4),
-            "qualifier": qualifier,
-            "unit": unit.lower().rstrip("."),
-        }
-    return None
+    "as much as 5 m" has only a max, "more than 30 m" only a min. The
+    reading is ``nlp.record.read_length``, as for a stored record; a row
+    keeps its own qualifier words (max, min, average, approx) and a range's
+    two ends whatever its cue."""
+    from nlp.record import read_length
+
+    n = read_length(text)
+    if n is None:
+        return None
+    lo: float | None = n.lo
+    hi: float | None = n.hi
+    if not n.ranged and n.cue == "max":
+        lo = None
+    elif not n.ranged and n.cue == "min":
+        hi = None
+    return {
+        "min_m": None if lo is None else round(lo, 4),
+        "max_m": None if hi is None else round(hi, 4),
+        "qualifier": n.cue,
+        "unit": n.unit,
+    }
 
 
 def _round_ma(x: float) -> float:
