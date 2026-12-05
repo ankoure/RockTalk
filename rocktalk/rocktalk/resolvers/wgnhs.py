@@ -54,7 +54,7 @@ from urllib.parse import urlparse
 
 from rocktalk.resolvers.base import FileCandidate, Resolver
 from rocktalk.resolvers.direct_file import _extension_for
-from rocktalk.resolvers.http import TIMEOUT, session
+from rocktalk.resolvers.http import TIMEOUT, head_or_get, session
 from rocktalk.triage import Outcome, Unresolvable
 
 
@@ -185,11 +185,7 @@ class WgnhsResolver(Resolver):
         return host in _CATALOG_HOSTS and package_id(url) is not None
 
     def _follow_doi(self, url):
-        r = session().head(url, allow_redirects=True, timeout=TIMEOUT)
-        if r.status_code >= 400:
-            # Some DOI targets only answer GET.
-            r = session().get(url, allow_redirects=True, stream=True, timeout=TIMEOUT)
-            r.close()
+        r = head_or_get(url)
         r.raise_for_status()
         return r.url
 

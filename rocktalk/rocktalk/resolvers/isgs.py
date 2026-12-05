@@ -30,7 +30,7 @@ from bs4 import BeautifulSoup
 
 from rocktalk.resolvers.base import FileCandidate, Resolver
 from rocktalk.resolvers.direct_file import _extension_for
-from rocktalk.resolvers.http import TIMEOUT, session
+from rocktalk.resolvers.http import TIMEOUT, file_exists, session
 
 
 _HOSTS = {"isgs.illinois.edu", "www.isgs.illinois.edu", "resources.isgs.illinois.edu"}
@@ -137,21 +137,13 @@ def guess_stems(url):
     return stems
 
 
-def _exists(url):
-    r = session().head(url, allow_redirects=True, timeout=TIMEOUT)
-    if r.status_code == 405:
-        r = session().get(url, allow_redirects=True, stream=True, timeout=TIMEOUT)
-        r.close()
-    return r.status_code == 200
-
-
 def guess_files(url):
     """HEAD-check guessed chf names for the first stem that has any file."""
     for stem in guess_stems(url):
         found = []
         for suffix in _GUESS_SUFFIXES:
             candidate = f"{_CHF}{stem}{suffix}"
-            if _exists(candidate):
+            if file_exists(candidate):
                 role = (
                     "gems"
                     if suffix == "-gems.zip"

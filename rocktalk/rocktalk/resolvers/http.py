@@ -44,6 +44,32 @@ def session() -> requests.Session:
     return _session
 
 
+def head_or_get(url: str, timeout=TIMEOUT) -> requests.Response:
+    """The response at the end of ``url``'s redirects, without its body: a
+    HEAD, or a GET where the server answers HEAD with an error (some answer
+    only GET). The caller reads ``.url`` and ``.status_code``; a network
+    error is raised."""
+    r = session().head(url, allow_redirects=True, timeout=timeout)
+    if r.status_code >= 400:
+        r = session().get(url, allow_redirects=True, stream=True, timeout=timeout)
+        r.close()
+    return r
+
+
+def file_exists(url: str, timeout=TIMEOUT) -> bool:
+    """Whether a file answers at ``url``, for a resolver checking a URL it
+    guessed. A 200 that is an HTML page is a site's error page, not a file.
+    A server that refuses HEAD (405) is asked with a GET. A network error is
+    raised, so the worker records it and doesn't take the file for missing."""
+    r = session().head(url, allow_redirects=True, timeout=timeout)
+    if r.status_code == 405:
+        r = session().get(url, allow_redirects=True, stream=True, timeout=timeout)
+        r.close()
+    if r.status_code != 200:
+        return False
+    return "html" not in (r.headers.get("Content-Type") or "").lower()
+
+
 ROBOTS_TIMEOUT = (10, 20)
 
 
