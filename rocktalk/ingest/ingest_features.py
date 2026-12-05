@@ -261,9 +261,11 @@ def _write_map_units(
     description_source=None,
     schema_family=None,
     plate_refs=None,
+    unit_kind="geologic",
 ):
     """Replace this dataset's map_unit rows from the description source(s)
     the units came from (the family's table source, or 'attribute').
+    ``unit_kind`` is what the units are (``detect_schema.unit_kind``).
 
     Sidecar descriptions pass their own ``description_source`` and
     ``schema_family`` (``family`` may then be None). A unit tagged with a
@@ -307,14 +309,14 @@ def _write_map_units(
                 age_text, description, hierarchy_key, paragraph_style,
                 geomaterial, geomaterial_confidence, description_source,
                 source_filereference_id, source_locator, extraction_confidence,
-                schema_family
+                schema_family, unit_kind
             ) VALUES (
                 :dataset_id, :unit_code_raw, :unit_code_norm, :unit_code_fold, :name, :full_name,
                 :age_text, :description, :hierarchy_key, :paragraph_style,
                 :geomaterial, :geomaterial_confidence, :description_source,
                 :source_filereference_id, CAST(:source_locator AS jsonb),
                 :extraction_confidence,
-                :schema_family
+                :schema_family, :unit_kind
             )
         """),
             {
@@ -342,6 +344,7 @@ def _write_map_units(
                 "source_locator": json.dumps(u["source_locator"]),
                 "extraction_confidence": u.get("extraction_confidence", 1.0),
                 "schema_family": fam_name,
+                "unit_kind": unit_kind,
             },
         )
 
@@ -520,9 +523,16 @@ def _write_unit_rows(conn, dataset_id, res: "IngestResult") -> None:
             "fields": [f.lower() for f in res.selection.polygon.fields],
         },
     )
+    kind = detect_schema.unit_kind(res.selection.polygon_layer_names)
     if fam and res.units:
         _write_map_units(
-            conn, dataset_id, ref_id, fam, res.units, plate_refs=plate_refs
+            conn,
+            dataset_id,
+            ref_id,
+            fam,
+            res.units,
+            plate_refs=plate_refs,
+            unit_kind=kind,
         )
     for sc in res.sidecars or []:
         _write_map_units(
@@ -534,6 +544,7 @@ def _write_unit_rows(conn, dataset_id, res: "IngestResult") -> None:
             description_source=sc.description_source,
             schema_family=fam.name if fam else None,
             plate_refs=plate_refs,
+            unit_kind=kind,
         )
     unit_col = conn.execute(
         text("SELECT unit_column FROM dataset WHERE id = :id"), {"id": dataset_id}
