@@ -59,7 +59,11 @@ from rocktalk.parsers.cgs import (
     series_from_file,
 )
 from rocktalk.resolvers.base import FileCandidate, Resolver
-from rocktalk.resolvers.catalog import CatalogMatch, CatalogResolver, CatalogResult
+from rocktalk.resolvers.catalog import (
+    CatalogMatch,
+    CatalogResolver,
+    match_seeds,
+)
 from rocktalk.resolvers.direct_file import _extension_for
 from rocktalk.resolvers.http import TIMEOUT, session
 
@@ -287,21 +291,18 @@ class CGSCatalogResolver(CatalogResolver):
         return self.match_entries(list(self._load()), seeds)
 
     def match_entries(self, entries, seeds):
-        matches, candidates, emitted = [], [], set()
-        for seed in seeds:
+        def one(seed):
             entry, method, reason = match_seed(seed, entries)
             if entry is None:
-                matches.append(CatalogMatch(seed.seed_page_id, None, reason=reason))
-                continue
-            matches.append(
+                return CatalogMatch(seed.seed_page_id, None, reason=reason), None
+            return (
                 CatalogMatch(
                     seed.seed_page_id, entry.key, method=method, reason=entry.note
-                )
+                ),
+                self.candidates_for_entry(entry),
             )
-            if entry.key not in emitted:
-                emitted.add(entry.key)
-                candidates += self.candidates_for_entry(entry)
-        return CatalogResult(matches=matches, candidates=candidates)
+
+        return match_seeds(seeds, one)
 
     def candidates_for_entry(self, entry):
         """Every file of an entry; email-only ones are recorded as skipped."""

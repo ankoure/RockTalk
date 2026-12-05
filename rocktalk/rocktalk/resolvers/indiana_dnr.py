@@ -37,7 +37,12 @@ from urllib.parse import urljoin, urlparse, urlunparse
 from bs4 import BeautifulSoup
 
 from rocktalk.resolvers.base import FileCandidate
-from rocktalk.resolvers.catalog import CatalogMatch, CatalogResolver, CatalogResult
+from rocktalk.resolvers.catalog import (
+    CatalogMatch,
+    CatalogResult,
+    FetchedCatalogResolver,
+    match_seeds,
+)
 from rocktalk.resolvers.direct_file import _extension_for
 from rocktalk.resolvers.http import TIMEOUT, session
 
@@ -231,41 +236,32 @@ def match_record(title, link_urls, catalog):
     return Match("matched", entry=entry, kind=kind, method=method, reason=reason)
 
 
-class IndianaDnrCatalogResolver(CatalogResolver):
+class IndianaDnrCatalogResolver(FetchedCatalogResolver):
     """Per-record matching for the Indiana DNR aquifer catalog tree."""
 
     name = CATALOG
 
     def __init__(self, fetch=fetch_catalog):
-        self._fetch = fetch
-        self._catalog = None  # fetched once per run, shared by every page
+        super().__init__(fetch)
 
     def matches(self, url: str) -> bool:
         return is_catalog_url(url)
 
-    def catalog(self):
-        if self._catalog is None:
-            self._catalog = self._fetch()
-        return self._catalog
-
     def resolve_catalog(self, url, seeds) -> CatalogResult:
         catalog = self.catalog()
-        matches, candidates, seen = [], [], set()
-        for seed in seeds:
+
+        def one(seed):
             m = match_record(seed.title, [url], catalog)
             if m.status != "matched":
-                matches.append(CatalogMatch(seed.seed_page_id, None, reason=m.reason))
-                continue
-            matches.append(
+                return CatalogMatch(seed.seed_page_id, None, reason=m.reason), None
+            return (
                 CatalogMatch(
                     seed.seed_page_id,
                     m.entry.catalog_key(m.kind),
                     method=m.method,
                     reason=m.reason,
-                )
+                ),
+                m.entry.candidates(m.kind),
             )
-            for c in m.entry.candidates(m.kind):
-                if c.url not in seen:
-                    seen.add(c.url)
-                    candidates.append(c)
-        return CatalogResult(matches=matches, candidates=candidates)
+
+        return match_seeds(seeds, one)

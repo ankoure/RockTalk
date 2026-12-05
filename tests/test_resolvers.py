@@ -676,3 +676,56 @@ def test_mbmg_session_keeps_its_retries():
     retries = mbmg.make_session().get_adapter("https://mbmg.mtech.edu/").max_retries
     assert (retries.total, retries.connect, retries.status) == (4, 4, 2)
     assert 503 in retries.status_forcelist
+
+
+# --- catalog.match_seeds, catalog.FetchedCatalogResolver ---------------------
+
+
+def test_match_seeds_gives_every_seed_a_row_and_each_file_once():
+    from rocktalk.resolvers.catalog import (
+        CatalogMatch,
+        SeedRecord,
+        candidates_for,
+        match_seeds,
+    )
+
+    files = {
+        "A": [("zip", "https://x/a.zip"), ("pdf", "https://x/shared.pdf")],
+        "B": [("pdf", "https://x/shared.pdf"), ("pdf", "https://x/b.pdf")],
+    }
+
+    def one(seed):
+        key = seed.title
+        if key not in files:
+            # files given with an unmatched row are not emitted
+            stray = candidates_for("Z", [("pdf", "https://x/stray.pdf")], "r")
+            return CatalogMatch(seed.seed_page_id, None, reason="no entry"), stray
+        return (
+            CatalogMatch(seed.seed_page_id, key, method="title"),
+            candidates_for(key, files[key], "r"),
+        )
+
+    seeds = [SeedRecord(str(i), t, None, None) for i, t in enumerate("A?BA")]
+    got = match_seeds(seeds, one)
+    assert [(m.seed_page_id, m.status, m.catalog_key) for m in got.matches] == [
+        ("0", "matched", "A"),
+        ("1", "unmatched", None),
+        ("2", "matched", "B"),
+        ("3", "matched", "A"),
+    ]
+    # In seed order; a file two entries list goes to the first.
+    assert [(c.url, c.catalog_key) for c in got.candidates] == [
+        ("https://x/a.zip", "A"),
+        ("https://x/shared.pdf", "A"),
+        ("https://x/b.pdf", "B"),
+    ]
+
+
+def test_fetched_catalog_resolver_fetches_once():
+    from rocktalk.resolvers.catalog import FetchedCatalogResolver
+
+    calls = []
+    r = FetchedCatalogResolver(lambda: calls.append(1) or {"k": "v"})
+    assert calls == []
+    assert r.catalog() == {"k": "v"} and r.catalog() is r.catalog()
+    assert calls == [1]

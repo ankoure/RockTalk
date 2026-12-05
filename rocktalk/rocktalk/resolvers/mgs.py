@@ -28,8 +28,8 @@ from rocktalk.parsers.mgs import (
 from rocktalk.resolvers.catalog import (
     CatalogMatch,
     CatalogResolver,
-    CatalogResult,
     candidates_for,
+    match_seeds,
 )
 from rocktalk.resolvers.http import TIMEOUT, session
 
@@ -124,26 +124,18 @@ class MGSQuadrangleCatalogResolver(CatalogResolver):
         return self.match_entries(self.fetch_entries(url), seeds)
 
     def match_entries(self, entries, seeds):
-        matches, candidates, emitted = [], [], set()
-        for seed in seeds:
+        def one(seed):
             entry, method, reason = match_seed(seed, entries)
             if entry is None:
-                matches.append(CatalogMatch(seed.seed_page_id, None, reason=reason))
-                continue
+                return CatalogMatch(seed.seed_page_id, None, reason=reason), None
             key = entry_key(entry)
             if not entry.files:
-                matches.append(
-                    CatalogMatch(
-                        seed.seed_page_id,
-                        None,
-                        reason=f"catalog row {key} has no downloadable files",
-                    )
-                )
-                continue
-            matches.append(CatalogMatch(seed.seed_page_id, key, method=method))
-            if key not in emitted:
-                emitted.add(key)
-                candidates += candidates_for(
-                    key, [(_file_type(u), u) for _, u in entry.files], self.name
-                )
-        return CatalogResult(matches=matches, candidates=candidates)
+                reason = f"catalog row {key} has no downloadable files"
+                return CatalogMatch(seed.seed_page_id, None, reason=reason), None
+            files = [(_file_type(u), u) for _, u in entry.files]
+            return (
+                CatalogMatch(seed.seed_page_id, key, method=method),
+                candidates_for(key, files, self.name),
+            )
+
+        return match_seeds(seeds, one)
