@@ -63,7 +63,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from rocktalk.resolvers.base import FileCandidate, FollowUrl, Resolver, Unobtainable
-from rocktalk.resolvers.http import TIMEOUT, session
+from rocktalk.resolvers.http import TIMEOUT, file_exists, head_or_get, session
 from rocktalk.resolvers.sciencebase import ScienceBaseResolver
 
 
@@ -740,20 +740,12 @@ class UsgsPubsResolver(Resolver):
     def exists(self, url):
         """Whether a file (not an HTML error page) is served at ``url``."""
         try:
-            r = session().head(url, allow_redirects=True, timeout=TIMEOUT)
+            return file_exists(url)
         except requests.RequestException:
             return False
-        return (
-            r.status_code == 200
-            and "html" not in (r.headers.get("Content-Type") or "").lower()
-        )
 
     def follow_doi(self, url):
-        r = session().head(url, allow_redirects=True, timeout=TIMEOUT)
-        if r.status_code >= 400:
-            r = session().get(url, allow_redirects=True, stream=True, timeout=TIMEOUT)
-            r.close()
-        return r.url
+        return head_or_get(url).url
 
     # -- parsing ---------------------------------------------------------
 
