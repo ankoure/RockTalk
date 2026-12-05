@@ -107,7 +107,7 @@ backup() {
   if ! running app; then
     warning="Label Studio isn't running, so there's no JSON export"
   elif (cd "$repo" && uv run --quiet python rocktalk/nlp/ls_tasks.py export --out "$part"); then
-    gzip "$part"/project-*.json
+    find "$part" -maxdepth 1 -name 'project-*.json' -exec gzip {} +
   else
     warning="the JSON export failed"
   fi
