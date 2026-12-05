@@ -51,15 +51,49 @@ One boolean is the limit: if tiles also need a different year or scale, the two 
 
 ## Steps
 
-- [ ] One `publication_year`.
-- [ ] `outputs.citation` takes a mapping or a `SourceMap`, and `url=`.
-- [ ] `tile_schema.citation` → it. `build_dataset.citation` passes its row directly.
-- [ ] `DATASET_KEYS` from `DATASET_INFO_KEYS`.
+- [x] One `publication_year`, in `api/catalog.py`.
+- [x] `catalog.citation` takes a mapping or a `SourceMap`, and `url=`.
+- [x] `tile_schema.citation` → it. `build_dataset.citation` passes its row directly.
+- [x] `DATASET_KEYS` from `DATASET_INFO_KEYS`.
+
+### What changed from the design
+
+- **The formatter is in `api/catalog.py`, not `api/outputs.py`.** `outputs.py` imports pyarrow and the feature readers; `tile_schema.py` imported nothing heavier than `re`. `catalog.py` already holds `scale_denominator` and `DATASET_INFO_KEYS` ("the citation fields of a dataset"), and `build_tiles.py`, the one importer of `tile_schema`, already imports it. `scale_text` moved with it. `outputs.citation` and `outputs.scale_text` are still importable from `outputs`.
+- **`publication_year` left `units/canonical.py`.** `canonical.py` imports nothing from the project (cluster 20 relies on that), and `api` imports nothing from `units`, so the one copy is in `api/catalog.py` and `canonical_units.py`, its caller, imports it from there.
+- **The decisions above, as taken:**
+  - The year and the scale are the API's: the four-digit year in the date, and the scale as `1:24,000`.
+  - Tiles leave the URL out (`url=False`).
+  - `tile_schema.citation` still returns None for a map with no title, so `datasets.json` has no `citation` for it; a report says "Untitled map".
+- **Where the two cleaned a part differently, one rule:**
+
+  | | Reports before | Tiles before | Now |
+  |---|---|---|---|
+  | Runs of spaces, line breaks | kept | one space | one space |
+  | A stray `,` or `;` at either end of a part | kept | dropped | dropped |
+  | A final period on the publisher or series ("Nebraska Geol. Surv.") | kept | dropped | kept |
+  | A date with no year in it ("n.d.") | as written | without its final period | as written |
+
+### What reads differently now
+
+| Where | Case | Before | Now |
+|---|---|---|---|
+| Popup (`datasets.json`) | a date that isn't just a year, `2019-05-01` | `2019-05-01` | `2019` |
+| Popup | a scale stored as `24000` or `1:24000` | as stored | `1:24,000` |
+| Popup | a publisher or series ending in an abbreviation | its period dropped | kept |
+| Report, exports, the NLP dataset's `citation` and `attribution` | a title or author with a line break or doubled space | kept | one space |
+| Report, exports, NLP dataset | a part with a stray comma or semicolon at its end | kept | dropped |
+
+**Tiles must be rebuilt** for the popup to change. A map whose date is a bare year and whose scale is `1:24,000` reads the same in both, before and after.
+
+### Left as it is
+
+`ingest_features._year` (`:1380`) has the same year regex, for a map table's date cell (it also takes a `datetime`). `ingest/` imports nothing from `api`, and one regex isn't a reason to start.
 
 ## Tests
 
-`tests/test_report_outputs.py`, `tests/test_tile_schema.py`, `tests/test_nlp_dataset.py` (the row's citation).
+`tests/test_report_outputs.py`, `tests/test_tile_schema.py` and `tests/test_nlp_dataset.py` pass with their pinned strings unchanged; the whole suite passes (3648 passed, 58 skipped). Added to `tests/test_tile_schema.py`: `test_citation_is_the_reports_without_the_url` (one map, with a full date, a bare scale, a line break in the title and a doubled space, cited by tiles, by `outputs.citation` from a dict and from a `SourceMap`). `tests/test_canonical.py`'s `test_publication_year` reads the function from `api.catalog`.
 
 ## Done when
 
-`grep -rn '1\[6-9\]\\\\d\\\\d' rocktalk` finds one year regex, and `grep -rn 'def citation' rocktalk` finds one formatter and thin callers.
+- `grep -rn '1\[6-9\]' rocktalk` finds `api/catalog.py`, and `ingest_features._year`, left above. ✓
+- `grep -rn 'def citation' rocktalk` finds one formatter (`api/catalog.py`) and two thin callers (`tile_schema.py`, `build_dataset.py`). ✓

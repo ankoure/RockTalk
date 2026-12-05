@@ -168,9 +168,11 @@ def test_numbers():
 
 
 def test_publication_year():
-    assert C.publication_year("2019-05") == 2019
-    assert C.publication_year("May 2008") == 2008
-    assert C.publication_year(None) is None
+    from api.catalog import publication_year
+
+    assert publication_year("2019-05") == 2019
+    assert publication_year("May 2008") == 2008
+    assert publication_year(None) is None
 
 
 def test_source_tier_merges_structured_sources():

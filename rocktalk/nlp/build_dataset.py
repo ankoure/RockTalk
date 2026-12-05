@@ -762,21 +762,11 @@ def licence(u: dict) -> tuple[str, str]:
 
 
 def citation(u: dict) -> str:
-    from api.outputs import SourceMap, citation as cite
+    """The reference of a unit row's map. The row has the map's title as
+    ``dataset_title``."""
+    from api.catalog import citation as cite
 
-    return cite(
-        SourceMap(
-            url="",
-            id=str(u.get("dataset_id") or ""),
-            title=u.get("dataset_title"),
-            authors=u.get("authors"),
-            publisher=u.get("publisher"),
-            series=u.get("series"),
-            publication_date=u.get("publication_date"),
-            map_scale=u.get("map_scale"),
-            source_url=u.get("source_url"),
-        )
-    )
+    return cite({**u, "title": u.get("dataset_title")})
 
 
 @dataclass
