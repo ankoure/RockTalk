@@ -64,7 +64,6 @@ import hashlib
 import json
 import logging
 import os
-import subprocess
 import sys
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
@@ -79,6 +78,7 @@ if __package__ in (None, ""):  # run as rocktalk/nlp/extract.py
 from sqlalchemy import Connection, text
 
 import connect
+from provenance import git_commit
 from harmonize import HARMONIZED_COLUMNS, above_cut, harmonize_unit
 from harmonize.geomaterial import Term
 from nlp import artifacts, record as REC
@@ -147,19 +147,6 @@ class Extractor(Protocol):
 
     def extract(self, inputs: list[UnitInput]) -> list[dict | None]:
         """One schema-v1 record per input, or None where it has none."""
-
-
-def git_commit() -> str | None:
-    try:
-        out = subprocess.run(
-            ["git", "-C", str(REPO), "rev-parse", "HEAD"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        return out.stdout.strip() or None
-    except (OSError, subprocess.CalledProcessError):
-        return None
 
 
 class RulesBaseline:
