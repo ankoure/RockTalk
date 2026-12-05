@@ -590,7 +590,7 @@ def cmd_export(args) -> None:
             (p["id"], args.out / f"project-{p['id']}.json") for p in ls_projects()
         ]
         if not targets:
-            raise SystemExit("no Label Studio projects to export")
+            print("no Label Studio projects to export")
     for project_id, path in targets:
         path.parent.mkdir(parents=True, exist_ok=True)
         size = download_export(project_id, path)
