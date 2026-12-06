@@ -1078,6 +1078,27 @@ def test_rank_sibling_docs():
     assert [r["id"] for r in X.rank_sibling_docs(refs)] == [3, 2, 4]
 
 
+def test_rank_sibling_docs_reads_the_stored_name_and_puts_surficial_first():
+    # UMN Conservancy (DSpace): every URL ends in /content, and the stored
+    # file carries the plate's name. Chisago County atlas, C-22.
+    def ref(i, name):
+        return {
+            "id": i,
+            "url": f"https://conservancy.umn.edu/server/api/core/bitstreams/{i}/content",
+            "storage_key": f"ngmdb/page/sha/{name}",
+            "anchor_text": "Publication",
+            "file_type": "pdf",
+        }
+
+    names = ["pl1_db.pdf", "pl2_bg.pdf", "pl4_qstrat.pdf", "pl3_sg.pdf", "plate_6.pdf"]
+    refs = [ref(i, n) for i, n in enumerate(names)]
+    assert [r["id"] for r in X.rank_sibling_docs(refs)] == [3, 4, 0, 1, 2]
+    for name in ("dakota_plt3_surficial[1].pdf", "chis_srf.pdf", "fms_sgpg.pdf"):
+        assert X.SURFICIAL_DOC_RE.search(name), name
+    for name in ("pl2_bg.pdf", "msgs.pdf", "plate_3.pdf", "pl4_qstrat.pdf"):
+        assert not X.SURFICIAL_DOC_RE.search(name), name
+
+
 def _units_pdf(page):
     """Nebraska CSD *_Geologic_Units.pdf: bold code and name on one baseline,
     body flush with the code (not the name), bold "CODE sentence" sub-units,
@@ -4062,3 +4083,23 @@ def test_acceptance_nbmg(name):
             "upper Holocene",
         )
         assert qy.description.startswith("Unconsolidated silt, sand, and gravel")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "St. Peter Sandstone—Fine- to medium-grained quartz sandstone",
+        "Mt. Simon Sandstone—Medium- to coarse-grained sandstone",
+    ],
+)
+def test_split_head_keeps_an_abbreviated_place_name(text):
+    """The stop of 'St.' or 'Mt.' is not the end of the unit's name (#19)."""
+    row = X.Row(0, 0, text, (0, 0, 100, 10), 10, False, False)
+    _, name, _ = X.Entry(0, [row]).split_head()
+    assert name == text.split("—")[0]
+
+
+def test_lead_name_keeps_an_abbreviated_place_name():
+    name, desc = X._lead_name("St. Mary's terrace. Sand and gravel")
+    assert name != "St"
+    assert "St. Mary's" in (name or desc)

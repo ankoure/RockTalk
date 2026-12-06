@@ -63,7 +63,9 @@ does not mark a row as taken, so unsharded workers can process the same row.
 from __future__ import annotations
 
 import argparse
+import csv
 import dataclasses
+import hashlib
 import html
 import json
 import logging
@@ -101,6 +103,7 @@ import connect
 from ingest import detect_schema
 from ingest import e00_polygons
 from ingest import feature_parquet
+from ingest import mgs_codes
 from ingest import read_dmu
 import s3_cache
 from ingest import sidecars
@@ -132,8 +135,10 @@ NON_ARCHIVE_ZIPS = {".kmz", ".docx", ".xlsx", ".pptx", ".odt", ".ods"}
 # ArcGIS map / layer / project / geoprocessing packages are 7-zip archives
 # around a file geodatabase or shapefiles (NMBGMR ships .mpk and .ppkx, #28).
 SEVEN_ZIP_SUFFIXES = {".7z", ".mpk", ".mpkx", ".lpk", ".lpkx", ".ppkx", ".gpk"}
-# Archive members that expand_archive opens in turn.
-NESTED_ARCHIVE_SUFFIXES = {".zip"} | SEVEN_ZIP_SUFFIXES
+# Archive members that expand_archive opens in turn. A .exe is opened only
+# when it is a self-extracting zip (MGS RHA-3's rrv.exe holds every coverage);
+# any other is left alone, as expand_archive sniffs the content.
+NESTED_ARCHIVE_SUFFIXES = {".zip", ".exe"} | SEVEN_ZIP_SUFFIXES
 RASTER_EXTS = {".tif", ".tiff", ".img", ".jp2", ".ecw", ".sid", ".asc", ".dem"}
 # Stand-alone metadata files (FGDC text/XML) a publication lists next to
 # its archives. They're fetched, small ones only, to find a layer's CRS.
@@ -971,6 +976,51 @@ def _check_coordinates(gdf: gpd.GeoDataFrame, label: str) -> None:
 # ---------------------------------------------------------------------------
 
 
+MANUAL_CRS_CSV = Path(__file__).with_name("manual_crs.csv")
+
+
+def manual_crs(path: Path, table: Path | None = None) -> tuple[CRS | None, str | None]:
+    """The CRS a person worked out for this exact file (manual_crs.csv, keyed
+    by the file's sha256, with the evidence), for a layer that ships with no
+    statement of one anywhere. Only asked after everything else."""
+    table = table or MANUAL_CRS_CSV
+    if not path.is_file() or not table.exists():
+        return None, None
+    with table.open(newline="") as f:
+        rows = {r["sha256"]: r for r in csv.DictReader(f)}
+    if not rows:
+        return None, None
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    row = rows.get(h.hexdigest())
+    if row is None:
+        return None, None
+    return CRS.from_user_input(row["crs"]), f"manual_crs.csv ({row['file']})"
+
+
+def _unique_columns(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    """Rename repeated column names (NAME, NAME_2, ...). A shapefile made
+    from an ArcInfo coverage cuts both 'SGPG83_DNR#' and 'SGPG83_DNR-ID' to
+    SGPG83_DNR; pandas then hands back a frame, not a column, for that name."""
+    if gdf.columns.is_unique:
+        return gdf
+    taken, seen, names = set(gdf.columns), set(), []
+    for c in gdf.columns:
+        name = c
+        if c in seen:
+            n = 2
+            while (name := f"{c}_{n}") in taken:
+                n += 1
+        seen.add(c)
+        taken.add(name)
+        names.append(name)
+    out = gdf.copy()
+    out.columns = names
+    return out
+
+
 def read_layer(
     layer: Layer,
     root: Path,
@@ -987,8 +1037,11 @@ def read_layer(
         gdf = gpd.read_file(
             layer.path, layer=layer.layer, engine="pyogrio", on_invalid="fix"
         )
+    gdf = mgs_codes.add_labels(_unique_columns(gdf))
     if gdf.crs is None:
         crs, where = recover_crs(layer, root, metadata_dirs, sibling_roots)
+        if crs is None:
+            crs, where = manual_crs(layer.path)
         if crs is None:
             raise MissingCRS(
                 f"missing CRS: {layer.label()} has no .prj / spatial reference, "
@@ -1318,9 +1371,13 @@ def ingest_sources(
         unit_column = fam.unit_column_in(sel.polygon.fields)
     elif sel.unit_layers:
         unit_column = detect_schema.UNIT_LAYER_COLUMN
+    elif mgs_codes.LABEL_COLUMN in gdf.columns:
+        unit_column = mgs_codes.LABEL_COLUMN
     unit_column = dmu_unit_column(gdf, unit_column, units)
 
     found = find_sidecars(gdf, sel, units, unit_column, plate_roots)
+    if unit_column == mgs_codes.LABEL_COLUMN:
+        found.append(mgs_codes.name_units(gdf))
     if (
         unit_column is not None
         and fam

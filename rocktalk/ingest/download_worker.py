@@ -23,6 +23,16 @@ descriptions inside it can be found without the download (#5). Set
 REMOTE_MANIFEST=0 to turn that off. `remote_zip.py URL --sidecars --out DIR`
 fetches just those members.
 
+`--partial-large` goes back to the deferred zips in scope (one of the scope
+flags below is required) and stores each one without its bulk: the member
+list is read as above, the geodatabases and folders over PARTIAL_GROUP_BYTES
+(env, default 1 GiB uncompressed; rasters, in practice) are left out, and the
+rest is fetched member by member with Range requests and stored as
+`<name>.partial.zip`. The row becomes 'downloaded', with what was left out
+in last_error ("partial: ..."). A zip whose remainder is still over the cap
+stays deferred. UMN's C-51 atlas DVD (8.4 GB, 15 GB of sand-model grids)
+comes to about 1 GB this way.
+
 `--publisher NAME` only claims files linked from that publisher's records
 (dataset.publisher), so one source can be downloaded while other sources'
 queues are left to their own runs. `--url-regex REGEX` only claims rows
@@ -81,6 +91,9 @@ REQUEST_TIMEOUT = (15, 120)  # (connect, read) seconds
 MAX_ATTEMPTS = 3
 MAX_DOWNLOAD_BYTES = int(os.getenv("MAX_DOWNLOAD_BYTES", str(4 * 1024**3)))
 REMOTE_MANIFEST = os.getenv("REMOTE_MANIFEST", "1") not in ("0", "false", "no")
+# --partial-large leaves out geodatabases and folders bigger than this.
+PARTIAL_GROUP_BYTES = int(os.getenv("PARTIAL_GROUP_BYTES", str(1024**3)))
+PARTIAL_PREFIX = "partial:"
 
 
 class TooLarge(Exception):
@@ -521,6 +534,111 @@ def process_one(engine, s3, bucket, publisher=None, url_regex=None, ngmdb_ids=No
     return True
 
 
+def _human(n: int) -> str:
+    return f"{n / 1e9:.1f} GB" if n >= 1e9 else f"{n / 1e6:.0f} MB"
+
+
+def _partial_name(basename: str) -> str:
+    stem, dot, ext = basename.rpartition(".")
+    return f"{stem}.partial.{ext}" if dot else f"{basename}.partial.zip"
+
+
+def _disposition(url: str) -> str | None:
+    """The server's Content-Disposition for ``url``, without the body (a
+    DSpace bitstream URL ends in /content; the header names the file)."""
+    try:
+        r = session().head(url, timeout=REQUEST_TIMEOUT, allow_redirects=True)
+        return r.headers.get("Content-Disposition")
+    except Exception:
+        return None
+
+
+def _deferred_zips(conn, publisher=None, url_regex=None, ngmdb_ids=None):
+    scope, params = "", {"publisher": publisher, "url_regex": url_regex}
+    if ngmdb_ids:
+        scope = RECORD_SCOPE_SQL
+        params["seed_urls"] = seed_urls(ngmdb_ids)
+    rows = conn.execute(
+        text(f"""
+        SELECT f.id, f.url, f.source_page_id, f.file_type
+          FROM filereference f
+         WHERE f.status = 'deferred_large'
+           AND (CAST(:publisher AS TEXT) IS NULL OR EXISTS (
+               SELECT 1 FROM page_filereference pf
+                 JOIN link l ON l.destination_page_id = pf.page_id
+                 JOIN dataset d ON d.source_page_id = l.source_page_id
+                WHERE pf.filereference_id = f.id
+                  AND d.publisher = CAST(:publisher AS TEXT)))
+           AND (CAST(:url_regex AS TEXT) IS NULL OR f.url ~* CAST(:url_regex AS TEXT)){scope}
+         ORDER BY f.created_at
+        """),
+        params,
+    ).fetchall()
+    return [r for r in rows if _looks_like_zip(r.url, r.file_type)]
+
+
+def fetch_partial(engine, s3, bucket, row) -> bool:
+    """Store a deferred zip without its bulk. True if the row is now
+    'downloaded'; False if it stays deferred (the reason is logged)."""
+    try:
+        members = remote_zip.list_members(row.url, session())
+    except Exception as e:
+        log.info("no partial download of %s: %s", row.url, e)
+        return False
+    kept, left_out = remote_zip.without_bulk(members, PARTIAL_GROUP_BYTES)
+    if not left_out:
+        log.info("no partial download of %s: no member group over the limit", row.url)
+        return False
+    packed = sum(m.compressed_size for m in kept)
+    if not kept or packed > MAX_DOWNLOAD_BYTES:
+        log.info(
+            "no partial download of %s: %s would remain, over MAX_DOWNLOAD_BYTES",
+            row.url,
+            _human(packed),
+        )
+        return False
+    note = (
+        f"{PARTIAL_PREFIX} {len(kept)} of {len(members)} members; left out "
+        + ", ".join(
+            f"{g or '(top level)'} ({_human(n)})"
+            for g, n in sorted(left_out.items(), key=lambda kv: -kv[1])
+        )
+    )
+    log.info("%s: %s", row.url, note)
+    tmp = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
+    tmp.close()
+    try:
+        remote_zip.repack_members(
+            remote_zip.RangeFile(row.url, session()), {m.path for m in kept}, tmp.name
+        )
+        h = hashlib.sha256()
+        with open(tmp.name, "rb") as f:
+            for chunk in iter(lambda: f.read(CHUNK), b""):
+                h.update(chunk)
+        checksum, size = h.hexdigest(), os.path.getsize(tmp.name)
+        basename = _partial_name(
+            _pick_basename(row.url, row.file_type, _disposition(row.url))
+        )
+        storage_key = f"rocktalk/{row.source_page_id}/{checksum}/{basename}"
+        _upload(s3, bucket, storage_key, tmp.name)
+        log.info("uploaded s3://%s/%s (%d bytes)", bucket, storage_key, size)
+        s3_cache.put_file(bucket, storage_key, tmp.name, sha256=checksum)
+        with engine.begin() as conn:
+            _mark_downloaded(
+                conn, row.id, storage_key=storage_key, checksum=checksum, size=size
+            )
+            conn.execute(
+                text("UPDATE filereference SET last_error = :note WHERE id = :id"),
+                {"id": row.id, "note": note[:4000]},
+            )
+        return True
+    finally:
+        try:
+            os.unlink(tmp.name)
+        except OSError:
+            pass
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument(
@@ -541,9 +659,24 @@ def main():
         metavar="ID",
         help="only files linked from these NGMDB records",
     )
+    ap.add_argument(
+        "--partial-large",
+        action="store_true",
+        help="instead of the pending queue: store the deferred zips in scope "
+        "without their bulk (needs --publisher, --url-regex or --ngmdb-id)",
+    )
     args = ap.parse_args()
+    if args.partial_large and not (args.publisher or args.url_regex or args.ngmdb_id):
+        ap.error("--partial-large needs --publisher, --url-regex or --ngmdb-id")
 
     engine, s3, bucket = connect.engine_s3_bucket()
+
+    if args.partial_large:
+        with engine.connect() as conn:
+            rows = _deferred_zips(conn, args.publisher, args.url_regex, args.ngmdb_id)
+        done = sum(fetch_partial(engine, s3, bucket, r) for r in rows)
+        log.info("done. deferred zips=%d stored in part=%d", len(rows), done)
+        return
 
     processed = 0
     while process_one(
