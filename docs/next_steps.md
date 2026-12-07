@@ -102,21 +102,22 @@ All 69 FGS records have downloaded files via `match_fgs_catalog.py`. Only Map Se
 - [ ] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/021_feature_unit_match_described.sql` (`feature_unit_match` takes a described match over an undescribed one, then method order; fresh DBs get it from `schema.sql`). Only composite labels change: a composite whose own row only names it (UGS `Qlgb/Qafo` from the GIS unit table, SDGS `Xqss - Inferred`) now matches a described part. The issue #16 estimate: 206 Utah codes, Utah from 104 to about 112 of 132 datasets at ≥90%. The API labels polygons by the same rule from the same deploy (`GET /features/at` shows the part's row, `Qlgb`, for such a polygon). Until 021 is applied, coverage lags the API on these codes. Take `unit_coverage.py --format csv` before and after to see which datasets move
 - [ ] `uv run python rocktalk/units/unit_coverage.py --unmatched` (or `GET /coverage`, served with `ENABLE_COVERAGE_ENDPOINT=1`): per-dataset match and description rates. Every source issue reports this as its acceptance metric
 
-### PDF descriptions for NPS GRI datasets (#41)
+### NPS GRI (#41)
 
-GRI gdbs name every unit in `<park>unit` (ingested as `lookup_table` rows) but describe none; the text is in `<park>_geology.pdf`, which bookmarks each unit as `CODE - Name (Age)`. `extract_pdf_dmu.py` reads that outline before anything else (no layout inference, no OCR) and checks each entry against the dataset's `<park>unit` name and age.
+8 of the 9 records are downloaded, ingested as `nps_gri` and described from the map document's outline: 439 of 472 feature codes (93.0%), 7 of 8 datasets at ≥90%. `docs/sources/nps_gri.md` has the per-park table and why DINO stays at 80%.
 
-- [ ] Existing DBs: `psql "$CONNECTION_STRING" -f rocktalk/migrations/018_map_unit_best_described.sql` (`map_unit_best` takes a described row over an undescribed one, then source rank; fresh DBs get it from `schema.sql`). Without it the undescribed `lookup_table` rows outrank the PDF text, and coverage stays at 0. `GET /units` applies the same order inline, so it doesn't matter whether the API deploys before or after
-- [ ] Extract, then harmonise the new rows, for each ingested GRI dataset:
+- [x] Migration 018 (`map_unit_best` takes a described row over an undescribed one), and `extract_pdf_dmu.py --dataset-id` + `harmonize_units.py run --dataset-id` for the 8 ingested datasets. Checked on 2026-12-05: 453 `pdf_text` rows beside 884 `lookup_table` rows
+- [ ] Craters of the Moon (NGMDB 103828): NPS deleted the linked reference (1045906, `no_files`). `curated_links/nps_gri.csv` links the public 1:24,000 replacement, reference 2313650:
   ```sh
-  for id in $(psql "$CONNECTION_STRING" -Atc "SELECT DISTINCT df.dataset_id FROM dataset_file df
-      JOIN filereference fr ON fr.id = df.filereference_id JOIN dataset d ON d.id = df.dataset_id
-      WHERE fr.resolver = 'nps_datastore' AND d.status = 'ingested'"); do
-    uv run python rocktalk/descriptions/extract_pdf_dmu.py --dataset-id "$id"
-    uv run python rocktalk/units/harmonize_units.py run --dataset-id "$id"
-  done
+  uv run python rocktalk/links/add_curated_links.py
+  uv run python rocktalk/links/resolve_links.py
+  uv run python rocktalk/ingest/download_worker.py --ngmdb-id 103828
+  uv run python rocktalk/ingest/ingest_features.py --ngmdb-id 103828
   ```
-- [ ] `uv run python rocktalk/units/unit_coverage.py --unmatched`. A dry run on 2026-11-19 gave these description rates: FOBO 47/47, LISP 18/19, BLCA-CURE 175/182, COLM 32/33, GSAM 56/58, MCMO 25/27, FLFO 10/11, DINO 76/95. The misses are water, unmapped area and fault zone; units whose only text is "No (additional) description provided"; and BLCA-CURE's `Tfpg`, whose text GRI files under `Tfg`. DINO is under 90% because the 18 units from the Mellen Hill Quadrangle source map have only that placeholder, and the document reproduces that map's legend as images
+  then `extract_pdf_dmu.py --dataset-id <uuid>` and `harmonize_units.py run --dataset-id <uuid>` for the new dataset. A local dry run described 108 / 108 units, all 96 polygon codes
+- [ ] Optional: LISP's `lisp_geology_gis_readme.pdf` (`DownloadFile/686600`) failed with a 504 and is `unreachable`; the URL answers 200 now
+- [ ] Undecided: DINO's 18 Mellen Hill units are described only in a scanned columnar section (PDF page 157). Transcribing it as `manual` rows would take DINO from 76 to about 89 of 95
+
 ### Montana BMG (#26)
 
 58 of the 60 MBMG records are downloaded. The vector datasets come in three shapes, and in none of them does the GIS carry the unit text: `MapUnitDesc` is empty in every `*_legacy.gdb`, and the ArcInfo `contacts` coverages have only `MBMG_CODE`. The descriptions are in the report PDF.
