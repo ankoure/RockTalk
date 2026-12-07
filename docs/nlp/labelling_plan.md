@@ -152,7 +152,8 @@ labeller, and they all show as Data Manager columns.
 L="uv run python rocktalk/nlp/ls_tasks.py"
 $L plan --out review/ls_plan.json                      # once; with --export after re-ingests
 $L batch --plan review/ls_plan.json --out review/ls_batches/01.json        # gold
-# ... import into Label Studio, label, export JSON (all tasks) to ls_export.json
+# ... import into Label Studio, label, then export every task (docs/nlp/labelstudio.md):
+$L export --project-id 1 --out ls_export.json
 $L batch --plan review/ls_plan.json --export ls_export.json --out review/ls_batches/02.json   # core
 $L checks --export ls_export.json --batch 02-core --project-id 1 --post
 $L progress --plan review/ls_plan.json --export ls_export.json --batches review/ls_batches/*.json
@@ -226,4 +227,4 @@ because the export lists predictions by id only.
 
 - `split`: #234 assigns it, and its clusters replace `near_dup.py`'s.
 - Gold's self-agreement re-labels (25 tasks, #235) and `score.py`.
-- The import itself, the project settings and the backups (#244).
+- The Label Studio stack, project settings, export and backups (#244): [labelstudio.md](labelstudio.md).

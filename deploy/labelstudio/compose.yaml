@@ -1,0 +1,76 @@
+# Label Studio for hand-labelling unit descriptions (#244). Setup and daily
+# use: docs/nlp/labelstudio.md. Community Edition with its own Postgres, on
+# this workstation only: the port is bound to localhost, and nothing runs on
+# AWS but the backups (rocktalk/nlp/ls_backup.sh).
+#
+#   docker compose -f deploy/labelstudio/compose.yaml up -d --wait
+#
+# then open http://localhost:8080.
+#
+# Settings are environment variables on the command line (this file's
+# directory has no .env, and the repo's .env isn't read here):
+#
+#   LS_PORT               the host port (default 8080)
+#   COMPOSE_PROJECT_NAME  the stack's name (default rocktalk-labelstudio). A
+#                         second name is a second, empty stack with its own
+#                         database directory: ls_backup.sh's restore test uses
+#                         one.
+
+name: rocktalk-labelstudio
+
+services:
+  app:
+    # 1.23.2 is the version labelling_plan.md's checks were made on (the
+    # labelling stream's model_version, the Data Manager views). Read the
+    # release notes before changing it: a new version migrates the database
+    # on start, and there's no going back without a restore.
+    image: heartexlabs/label-studio:1.23.2
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${LS_PORT:-8080}:8080"
+    environment:
+      DJANGO_DB: default
+      POSTGRE_HOST: db
+      POSTGRE_PORT: 5432
+      POSTGRE_NAME: labelstudio
+      POSTGRE_USER: labelstudio
+      POSTGRE_PASSWORD: ""
+    volumes:
+      # Label Studio's own files: its secret key (sessions and access tokens
+      # are signed with it), uploaded import files and export files. The
+      # labels are all in the database.
+      - data:/label-studio/data
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 3m # the first start migrates an empty database
+
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: labelstudio
+      POSTGRES_USER: labelstudio
+      # No password: the database has no published port, so only the app
+      # container can reach it. Don't add `ports:` here without setting one.
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      # A directory, not a named volume, so `docker compose down -v` and
+      # volume pruning can't delete the labels. One per stack name, directly
+      # in ~/.local/share: Docker creates a missing directory as root, and any
+      # parent it had to create would be root's too. It belongs to the
+      # container's postgres user: removing it takes sudo.
+      - ${HOME}/.local/share/${COMPOSE_PROJECT_NAME}-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "labelstudio", "-d", "labelstudio"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  data:
