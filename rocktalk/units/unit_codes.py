@@ -153,6 +153,10 @@ _CHAR_MAP: dict[str, str] = {
     # symbol as byte 0x99 ("\x99dl" = IPdl); read as cp1252 it is "™".
     "\x99": "IP",
     "™": "IP",
+    # KGS's statewide_geology feature service (M-118, #32) stores it as the
+    # spacing diaeresis U+00A8: '¨kc' is the Kansas City Group, IPkc on the
+    # M-118 sheet. Mapped before NFKC, which would make it ' ̈'.
+    "¨": "IP",
     "′": "'",  # ′ prime
     "’": "'",  # ’
     "‘": "'",  # ‘
