@@ -56,7 +56,10 @@ Pipeline, per document:
    members' descriptions (SDGS sheets, #34). Parenthesised members the
    document doesn't describe (``Qms(Jn)``) take their parent's text
    (``Qms``), and where the box column and the text layout each read units
-   the other misses, the result has both (#16).
+   the other misses, the result has both (#16). A head set on rows of its
+   own is split from the paragraph below it; a composite's first member
+   paragraph goes to the unit the GIS names so, and heads stacked over one
+   paragraph share it (MBMG, #26).
 6. Legend-box columns (#23) win when they describe more units, or (B) as
    many when the text pass gave a unit another's text. Box labels drawn as
    glyph outlines (OGS, #24) are OCR'd in B mode only.
@@ -139,8 +142,12 @@ import connect
 import s3_cache
 from descriptions.ocr import tesseract
 from units.unit_codes import (
+    AAA_GEOLOGY_FONT_MAP,
+    AAA_GEOLOGY_FONT_RE,
     AGES_FONT_MAP,
     AGES_FONT_RE,
+    CGS_CODE_GLYPHS,
+    CGS_GEOAGE_GLYPHS,
     GEOAGE_FONT_MAP,
     GEOLOGIC_AGE_FONT_MAP,
     GEOLOGIC_AGE_FONT_RE,
@@ -226,6 +233,9 @@ _CODE_THEN_NAME_RE = re.compile(
 
 # A box-labelled head that ends its name with a full stop.
 _DOT_HEAD_RE = re.compile(r"^(?P<name>[A-Z][^.;:]{1,80}?)\.\s+(?P<rest>\S.*)$", re.S)
+# ... unless the stop closes an abbreviation: "St. Peter Sandstone—Massive
+# ...", "St. Mary's terrace", "Mt. Simon Sandstone" (MGS sheets, #19).
+_ABBREV_END_RE = re.compile(r"(?:^|\s)(?:St|Ste|Mt|Mts|Ft|Pt)$")
 _BOX_PREFIX_RE = re.compile(
     rf"^[|\[(]?\s*(?P<code>{_CODE_CORE})\s*[|\])]?\s+(?P<rest>[A-Z].*)$"
 )
@@ -256,6 +266,10 @@ _GENERIC = {
     "to",
     "&",
 }
+
+# Rank words a member's GIS name and its DMU head spell differently: "lower
+# part" for "Lower unit", "upper part (... Mbrs)" for "Upper members".
+_RANK_WORDS = {"part", "parts", "members", "formations", "mbr", "mbrs", "fm"}
 
 AGE_RE = re.compile(
     r"\b(HOLOCENE|PLEISTOCENE|PLIOCENE|MIOCENE|OLIGOCENE|EOCENE|PALEOCENE|"
@@ -314,7 +328,9 @@ def _name_like(text: str) -> bool:
 def _name_tokens(name: str | None, *, drop_generic: bool = True) -> set[str]:
     if not name:
         return set()
-    name = re.sub(r"\([^)]*\)", " ", name)
+    # Bracketed text is not the name, nor is a bracket the head leaves open
+    # ("Moenave Formation ... of Kayenta Formation (Lower Jurassic").
+    name = re.sub(r"\([^)]*(\)|$)", " ", name)
     toks = set(re.findall(r"[a-z0-9]+", name.lower()))
     return toks - _GENERIC if drop_generic else toks - _STOP
 
@@ -489,6 +505,7 @@ class Entry:
             if (
                 d
                 and _title_like(d["name"])
+                and not _ABBREV_END_RE.search(d["name"])
                 and (not m or len(m["name"]) > len(d["name"]))
             ):
                 return None, _clean(d["name"]), _clean(d["rest"])
@@ -733,6 +750,11 @@ def _plausible_prefix_code(code: str) -> bool:
     return len(code) <= 3 or caps_or_digits >= 2
 
 
+# Short words that head a sheet's notes, not units: "Use: As a professional
+# courtesy, the FGS asks ..." (FGS RI 123 Plate 1).
+_NOTE_WORDS = {"use", "note", "data", "date", "key", "map", "base"}
+
+
 def _code_is_word(tok: str) -> bool:
     """Ordinary words that would otherwise pass CODE_RE ("Linear", "The", "SAND")."""
     if tok.isupper() and len(tok) > 2:
@@ -740,8 +762,22 @@ def _code_is_word(tok: str) -> bool:
     if tok.isalpha() and tok.islower() and len(tok) > 4:
         return True  # "using GASP assemblages ...", "grade"
     if tok[0].isupper() and tok[1:].islower():
-        return len(tok) > 4 or tok.lower() in _STOP | {"the", "a", "an"}
+        return len(tok) > 4 or tok.lower() in _STOP | _NOTE_WORDS | {"the", "a", "an"}
     return False
+
+
+def _drop_code_echo(
+    raw: str, name: str | None, desc: str | None
+) -> tuple[str | None, str | None]:
+    """A head that repeats its box label, "Holocene sediments (Qh) -
+    Holocene sediments is ...", without the label: the name loses a closing
+    "(Qh)", the description an opening "(Qh) -" (FGS RI 123 Plate 1)."""
+    echo = re.escape(raw.strip())
+    if name:
+        name = re.sub(rf"\s*\({echo}\)\s*$", "", name).strip() or name
+    if desc:
+        desc = re.sub(rf"^\({echo}\)\s*(?:[-–—⎯:]+\s*)?", "", desc).strip() or desc
+    return name, desc
 
 
 def _span_text(span, glyph_map: dict[str, str]) -> str:
@@ -757,6 +793,9 @@ def _span_text(span, glyph_map: dict[str, str]) -> str:
     elif STRATAGEM_FONT_RE.search(span["font"]):
         # Illinois SGS's StratagemAge: its own fixed table (#23).
         t = "".join(STRATAGEM_AGE_FONT_MAP.get(ch, ch) for ch in t)
+    elif AAA_GEOLOGY_FONT_RE.search(span["font"]):
+        # Colorado GS's aaaGeology: '$g' is Peg, 'P&m' is PIPm (#20).
+        t = "".join(AAA_GEOLOGY_FONT_MAP.get(ch, ch) for ch in t)
     return _fix_ligatures(t)
 
 
@@ -881,18 +920,58 @@ def _line_tuple(spans, glyph_map: dict[str, str], label: bool = False):
     )
 
 
+# page_text_flags: gap-based spaces are dropped when they split this share
+# of the page's words. Colorado GS plates (#20) are at 0.17-0.63; a sheet
+# whose words are positioned one by one, where dropping the gaps joins
+# "BELTRAMI COUNTY", stays under 0.11.
+SPLIT_WORD_SHARE = 0.15
+
+
+def _split_word_share(gapped: list[str], plain: list[str]) -> float | None:
+    """Share of the words of ``plain`` (letters only, four or more) that
+    ``gapped`` reads in pieces. Both are one page's words in reading order,
+    with and without PyMuPDF's gap-based spaces; None when they do not line
+    up word for word."""
+    i = split = words = 0
+    for w in plain:
+        if i >= len(gapped):
+            return None
+        j, acc = i, ""
+        while j < len(gapped) and len(acc) < len(w) and w.startswith(acc + gapped[j]):
+            acc += gapped[j]
+            j += 1
+        if acc != w:
+            return None
+        if len(w) >= 4 and w.isalpha():
+            words += 1
+            split += j - i > 1
+        i = j
+    return split / words if words else None
+
+
 def page_text_flags(page: pymupdf.Page) -> int:
     """Text flags for a page: inhibit PyMuPDF's gap-based spaces when the
     page carries its own space characters and the gaps split words
     ("Hum m oc ky to rolling up land" on Orangeville quad SGM). A page whose
-    words are only positioned, with no space characters, keeps them."""
+    words are only positioned, with no space characters, keeps them.
+
+    On a map sheet the DMU is a small part of the words, so the gaps add
+    few of them in all (Colorado GS OF-18-05: 1.15 times, for "conglom
+    erate", "W hite", "Fo rma tio n"). There the words themselves are
+    compared: see ``SPLIT_WORD_SHARE``."""
     base = pymupdf.TEXTFLAGS_DICT
     inhibit = base | pymupdf.TEXT_INHIBIT_SPACES
     a = page.get_text("text", flags=base).split()
     b = page.get_text("text", flags=inhibit).split()
-    if not b or len(a) <= 1.3 * len(b):
+    if not b or sum(map(len, b)) / len(b) >= 9:
         return base
-    return inhibit if sum(map(len, b)) / len(b) < 9 else base
+    if len(a) > 1.3 * len(b):
+        return inhibit
+    if len(a) > len(b):
+        share = _split_word_share(a, b)
+        if share is not None and share >= SPLIT_WORD_SHARE:
+            return inhibit
+    return base
 
 
 def read_rows(doc: pymupdf.Document, glyph_map: dict[str, str]) -> list[Row]:
@@ -1131,6 +1210,10 @@ def _baseline_anchor(
     return None
 
 
+def _bracket_open(text: str) -> bool:
+    return text.count("(") > text.count(")")
+
+
 def _continues_entry(cur: "Entry | None", r: Row, codes: "CodeSet | None") -> bool:
     """Row ``r`` is the next line of entry ``cur``'s text, so a legend box
     label on its baseline doesn't start an entry.
@@ -1274,6 +1357,68 @@ def _paragraph_break(entry: Entry, r: Row) -> bool:
     rows = [x for x in entry.rows if x.page == r.page]
     steps = [b.y0 - a.y0 for a, b in zip(rows, rows[1:]) if b.y0 > a.y0]
     return bool(steps) and r.y0 - rows[-1].y0 > 1.4 * min(steps)
+
+
+def _head_break(e: Entry, name: str | None) -> int | None:
+    """Index of the row that opens an entry's text, when its parsed name ran
+    on past its head into the paragraph below; None when it didn't.
+
+    MBMG reports set a head on rows of its own, with no separator, and the
+    text in a paragraph below it:
+
+        Kmdt  Muddy Sandstone and Thermopolis Formation, undivided (Lower
+              Cretaceous) (Kmt of Kellogg and Williams, 2000)
+
+              Muddy Sandstone: Thin-to medium-bedded, ...        (MBMG 529)
+
+        Qaf2  Alluvial fan deposit, second youngest
+
+              Lowest alluvial deposits above modern floodplain. Deposits
+              on irregularly shaped, ...                         (MBMG 271)
+
+    The name is then read up to the first separator, which is in the
+    paragraph ("... 2000) Muddy Sandstone"). The head is at most three rows
+    with no separator; the row after them is a paragraph gap below, on the
+    same page. A wrapped head ("Morrison Formation and" / "Ellis Group,
+    undivided--...") has no gap and is left whole. Where a page ends between
+    the two, the row has to open like text, not like the rest of a name
+    (_opens_text).
+    """
+    if not name:
+        return None
+    steps = [
+        b.y0 - a.y0 if a.page == b.page else 0.0 for a, b in zip(e.rows, e.rows[1:])
+    ]
+    pitch = min((d for d in steps if d > 0), default=0)
+    for k, r in enumerate(e.rows[:4]):
+        if k and (
+            steps[k - 1] > 1.4 * pitch > 0
+            if r.page == e.rows[k - 1].page
+            else _opens_text(r.text)
+        ):
+            head = _clean(_join_lines(x.text for x in e.rows[:k]))
+            ok = _clean(name).startswith(head) and len(_clean(name)) > len(head)
+            return k if ok and _unit_name_ok(head) else None
+        if _HEAD_RE.match(r.text.strip()) or _DOT_HEAD_RE.match(r.text.strip()):
+            return None
+    return None
+
+
+def _opens_text(text: str) -> bool:
+    """A row that opens with a sentence ("Lowest glacial deposits within
+    valley. Outwash gravels ...") rather than the rest of a wrapped name
+    ("Limestone--Medium- to massive-bedded")."""
+    t = text.strip()
+    m = _HEAD_RE.match(t) or _DOT_HEAD_RE.match(t)
+    lead = m["name"] if m else t
+    return t[:1].isupper() and len(lead.split()) >= 4 and not _title_like(lead)
+
+
+def _paragraph_name(text: str) -> str | None:
+    """The name of a paragraph's run-in head ("Muddy Sandstone: Thin-to
+    ...", "Quadrant Sandstone (Pennsylvanian)--Medium- ..."), or None."""
+    m = _HEAD_RE.match(text)
+    return _clean(m["name"]) if m and _title_like(_clean(m["name"])) else None
 
 
 def _head_like(row: Row) -> bool:
@@ -1459,15 +1604,41 @@ def segment(
     # 2000), or a bold name that wraps into a lowercase bold run
     # ("**Glaciolacustrine terrace**" / "**undifferentiated:** Bedded ...").
     bold_heads: set[int] = set()
+    bracket_heads: set[int] = set()
     for i, r in enumerate(rows):
+        nxt = rows[i + 1] if i + 1 < len(rows) else None
+        # A bold name whose bracket closes on the next row: "**Upper members
+        # (Church Rock, ... and Monitor Butte**" / "**Members) –** Picturesque
+        # ...", "**Moenave Formation ... of Kayenta Formation** (Lower" /
+        # "Jurassic - Upper Triassic) – Generally ..." (UGS Kanab 30x60).
+        t = r.text.strip()
+        if (
+            r.bold
+            and nxt is not None
+            and _bracket_open(t)
+            and len(r.bold_prefix.strip()) >= t.rfind("(") - 1
+            and nxt.page == r.page
+            and ")" in nxt.text[:60]
+            and re.search(_SEP, nxt.text) is not None
+            and abs(nxt.x0 - r.x0) <= 2 * r.size
+            and 0 < nxt.y0 - r.y0 <= 1.6 * r.size
+        ):
+            bracket_heads.add(id(r))
+            bold_heads.add(id(r))
+            continue
         if not (r.all_bold or _is_heading(r)):
             continue
-        nxt = rows[i + 1] if i + 1 < len(rows) else None
+        # ... or into the rest of an age left open: "**Younger fan deposits
+        # (Holocene and latest**" / "**Pleistocene)—**Includes ..." (Colorado
+        # GS booklets, #20).
         wraps = (
             r.all_bold
             and nxt is not None
             and (nxt.page, nxt.block) == (r.page, r.block)
-            and nxt.bold_prefix[:1].islower()
+            and (
+                nxt.bold_prefix[:1].islower()
+                or (_bracket_open(r.text) and ")" in nxt.bold_prefix)
+            )
             and abs(nxt.x0 - r.x0) <= r.size
             and 0 < nxt.y0 - r.y0 <= 1.6 * r.size
         )
@@ -1711,6 +1882,21 @@ def segment(
             and r.page == current.rows[-1].page
             and -0.5 * r.size <= r.y0 - current.rows[-1].y1 < 1.0 * r.size
             and abs(r.x0 - current.rows[0].x0) <= 2 * r.size
+            # "**Claron Formation (Eocene - Paleocene)**" / "**White member
+            # –** White ...": a finished name, then its first member's head.
+            and not (
+                current.rows[-1].text.rstrip().endswith(")")
+                and not _bracket_open(current.rows[-1].text)
+                and r.x0 > current.rows[0].x0 + 0.3 * r.size
+                and _is_head_row(r)
+            )
+        )
+        # The row under a head that left its bracket open closes it.
+        bracket_open = (
+            current is not None
+            and len(current.rows) == 1
+            and prev is current.rows[0]
+            and id(prev) in bracket_heads
         )
         # A box centred on a paragraph shares its baseline with a middle row
         # ("Mostly capped by several meters ..." on Orangeville quad): a row
@@ -1817,7 +2003,7 @@ def segment(
         elif name_open:
             target.rows.append(r)
             current = target
-        elif bold_open or sentence_open or bold_wrap:
+        elif bold_open or sentence_open or bold_wrap or bracket_open:
             current.rows.append(r)
         elif column_jump:
             current.col_start = len(current.rows)
@@ -2162,11 +2348,22 @@ class CodeSet:
         ]
         return hits[0] if len(hits) == 1 else None
 
-    def by_name(self, entry_name: str | None, exclude: set[str]) -> str | None:
-        """Unique code whose GIS name is contained in the entry name."""
+    def by_name(
+        self, entry_name: str | None, exclude: set[str], parent: str | None = None
+    ) -> str | None:
+        """Unique code whose GIS name is contained in the entry name.
+
+        With ``parent``, the name of the head the entry sits under, the GIS
+        name may be the two together: "Carmel Formation, Winsor Member" for
+        "Winsor Member" under "Carmel Formation", "Straight Cliffs Formation,
+        lower part" for "Lower unit" (UGS Kanab 30x60). Rank words don't
+        count, and of several the fullest one wins when it holds the others
+        ("Lower member" alone is the Chinle's)."""
         have = _name_tokens(entry_name)
         if not have:
             return None
+        if parent is not None:
+            return self._by_parent_name(have, _name_tokens(parent), exclude)
         hits = []
         for norm, raw in self.by_norm.items():
             want = _name_tokens(self.raw.get(raw))
@@ -2176,6 +2373,29 @@ class CodeSet:
         names = {frozenset(_name_tokens(self.raw.get(self.by_norm[h]))) for h in hits}
         if len(hits) == 1 and hits[0] not in exclude and len(names) == 1:
             return hits[0]
+        return None
+
+    def _by_parent_name(
+        self, own: set[str], parent: set[str], exclude: set[str]
+    ) -> str | None:
+        own, parent = own - _RANK_WORDS, parent - _RANK_WORDS
+        if not own or not parent:
+            return None
+        hits: dict[str, frozenset[str]] = {}
+        for norm, raw in self.by_norm.items():
+            want = _name_tokens(self.raw.get(raw)) - _RANK_WORDS
+            if want and want <= own | parent and want & own - parent:
+                hits[norm] = frozenset(want)
+        if not hits:
+            return None
+        best = max(hits.values(), key=len)
+        top = [n for n, want in hits.items() if want == best]
+        if (
+            len(top) == 1
+            and top[0] not in exclude
+            and all(want <= best for want in hits.values())
+        ):
+            return top[0]
         return None
 
 
@@ -2273,6 +2493,29 @@ def extract_units(
         parsed[id(e)] = (code, name, desc)
     gated = list(entries)  # for name lookups from a box legend
     groups = _group_heads(entries, parsed, min_words, headings)
+    # A head on rows of its own, read together with the start of the
+    # paragraph below it, is split from it again (B mode, see _head_break).
+    # Under a composite's head that paragraph is its first member's ("Muddy
+    # Sandstone: ..." under "Muddy Sandstone and Thermopolis Formation,
+    # undivided"), which is a unit of its own when the GIS names one so.
+    first_members: list[tuple[Entry, str, str]] = []
+    if codes is not None:
+        for e in entries:
+            if id(e) in groups or e.after_anchor is None:
+                continue
+            code, name, text = parsed[id(e)]
+            k = _head_break(e, name)
+            if k is not None:
+                name = _clean(_join_lines(r.text for r in e.rows[:k]))
+                text = _join_lines(r.text for r in e.rows[k:])
+                parsed[id(e)] = (code, name, text)
+            member = _paragraph_name(text)
+            if (
+                member
+                and _name_tokens(member) & _name_tokens(name)
+                and codes.by_name(member, set())
+            ):
+                first_members.append((e, member, _clean(_HEAD_RE.match(text)["rest"])))
 
     def coded(
         e,
@@ -2309,7 +2552,7 @@ def extract_units(
 
     def described(e: Entry) -> bool:
         desc = parsed[id(e)][2]
-        if _bare_name(desc):
+        if _bare_name(desc) or _pointer_only(desc):
             return False
         if strong(e):
             if len(desc.split()) >= 3 and _prose_like(desc, min_lower=2):
@@ -2327,6 +2570,11 @@ def extract_units(
         )
 
     content = [e for e in entries if described(e)]
+    stacked = (
+        _stacked_heads(entries, parsed, {id(e) for e in content}, codes)
+        if codes is not None
+        else {}
+    )
 
     def named(e: Entry) -> bool:
         return bool(
@@ -2460,6 +2708,7 @@ def extract_units(
     def unit_rows(raw, how, conf, e, name, desc) -> list[UnitRow]:
         """unit_row, or one row per unit of a multi-unit label ("Qae, Qaeo",
         "Qat2-Qat5"): the units share the entry's text."""
+        name, desc = _drop_code_echo(raw, name, desc)
         row = unit_row(raw, how, conf, e, name, desc)
         if row is not None or codes is None:
             return [row] if row is not None else []
@@ -2531,6 +2780,9 @@ def extract_units(
             if id(e) in groups:
                 row.match_method += "/group"
             add(row)
+        for a, head in stacked.get(id(e), ()):
+            for extra in unit_rows(a.raw, "stacked", 0.8, e, head, desc):
+                add(extra)
         # A shared box is weaker evidence: below the review threshold in C.
         for a in boxes:
             for extra in unit_rows(a.raw, "shared", 0.8, e, name, desc):
@@ -2538,7 +2790,50 @@ def extract_units(
 
     # Archetype B: name-only fallback for codes still missing.
     if codes is not None:
+        # A member's GIS name can carry its formation's ("Carmel Formation,
+        # Winsor Member"), so those pair first; a bare "Lower unit" would
+        # otherwise go to another formation's "Lower member".
+        parents = _parent_heads(gated, parsed, headings, rows)
+        heads = {id(p) for _, p in parents.values() if p is not None}
+        by_parent, plain = [], []
+        paired: set[int] = set()
         for e, name, desc in leftovers:
+            if id(e) in parents:
+                by_parent.append((e, name, desc, parents[id(e)][0]))
+            plain.append((e, name, desc, None))
+        for e, name, desc, parent in by_parent + plain:
+            if id(e) in paired:
+                continue  # under its parent's name
+            code = codes.by_name(name, set(taken), parent)
+            if not code and parent is None and name:
+                # The head over its members is the formation undivided, and
+                # a name can stop at its comma ("Dakota and Cedar Mountain
+                # Formations" / ", undivided (Upper-Lower Cretaceous ...").
+                m = _UNDIVIDED_RE.match(desc)
+                if m or id(e) in heads:
+                    code = codes.by_name(f"{name} undivided", set(taken))
+                    if code and m:
+                        name, desc = f"{name}, {m[1]}", desc[m.end() :]
+            if parent is not None:
+                parent = _clean(re.sub(r"\([^)]*\)", " ", parent))
+            if code:
+                r = UnitRow(
+                    None,
+                    code,
+                    name if parent is None else f"{parent}, {name}",
+                    age_from_name(name) or e.age_text,
+                    desc,
+                    e.page + 1,
+                    e.bbox,
+                    0.7,
+                    "name" if parent is None else "name/parent",
+                    True,
+                    source,
+                )
+                taken[code] = r
+                paired.add(id(e))
+                out.append(r)
+        for e, name, desc in first_members:
             code = codes.by_name(name, set(taken))
             if code:
                 r = UnitRow(
@@ -2550,7 +2845,7 @@ def extract_units(
                     e.page + 1,
                     e.bbox,
                     0.7,
-                    "name",
+                    "member_name",
                     True,
                     source,
                 )
@@ -2704,6 +2999,78 @@ def _add_llm_units(doc, gmap, codes, llm, out, anchors, used, source):
     return out, report
 
 
+_UNDIVIDED_RE = re.compile(r"^,\s*(undivided|undifferentiated)\b\s*", re.I)
+
+
+def _parent_heads(
+    entries: list[Entry],
+    parsed: dict[int, tuple[str | None, str | None, str]],
+    headings: list[Row],
+    rows: list[Row],
+) -> dict[int, tuple[str, Entry | None]]:
+    """The named head each member entry sits under, by entry id: its name,
+    and its entry when it is one.
+
+    A member is indented under its formation's head ("Claron Formation
+    (Eocene - Paleocene)" / "  White member – ...", UGS Kanab 30x60), with
+    its fellow members between them, or comes right after a head that has
+    no text of its own at the same indent ("Page Sandstone (Middle
+    Jurassic)" / "Thousand Pockets Tongue – ..."). The head is an entry, or
+    a bold line read as a heading. A section heading in capitals or an age
+    heading ("JURASSIC ROCKS") ends the formation."""
+    order = {id(r): i for i, r in enumerate(rows)}
+
+    def bare(e: Entry) -> bool:
+        desc = re.sub(r"\([^)]*\)", " ", parsed[id(e)][2])
+        return len(re.findall(r"[A-Za-z]{2,}", desc)) <= 3
+
+    def lone(e: Entry) -> str | None:
+        # A bold line of its own whose only dash is inside its bracket:
+        # "**Claron Formation (Eocene - Paleocene)**".
+        if len(e.rows) == 1 and e.head.all_bold and e.inline_code is None:
+            return _clean(e.head.text)
+        return None
+
+    def section(h: Row) -> bool:
+        letters = re.sub(r"[^A-Za-z]", "", re.sub(r"\([^)]*\)", " ", h.text))
+        return not letters or letters.isupper() or _is_age_heading(h)
+
+    # (row index, head row, name, entry): entries and headings in reading order.
+    heads: list[tuple[int, Row, str | None, Entry | None]] = [
+        (order[id(e.head)], e.head, parsed[id(e)][1] or lone(e), e)
+        for e in entries
+        if id(e.head) in order
+    ] + [
+        (order[id(h)], h, None if section(h) else _clean(h.text), None)
+        for h in headings
+        if id(h) in order
+    ]
+    heads.sort(key=lambda t: t[0])
+    out: dict[int, tuple[str, Entry | None]] = {}
+    for i, (_, head, name, e) in enumerate(heads):
+        if e is None or not parsed[id(e)][1]:
+            continue
+        s, x = head.size, head.x0
+        for j in range(i - 1, max(-1, i - 13), -1):
+            _, prow, pname, p = heads[j]
+            if head.page - prow.page > 1 or (p is None and pname is None):
+                break  # a section heading: the formation ended
+            px = prow.x0
+            under = x - 4 * s <= px < x - 0.3 * s
+            after = abs(px - x) <= 0.3 * s and j == i - 1 and (p is None or bare(p))
+            if under or after:
+                if pname and not (
+                    p is not None and (parsed[id(p)][0] or p.after_anchor is not None)
+                ):
+                    out[id(e)] = (pname, p)
+                break
+            if px < x - 0.3 * s or (
+                px > x + 0.3 * s and p is not None and id(p) not in out
+            ):
+                break  # another column or layout
+    return out
+
+
 def _code_is_head(e: Entry, desc: str) -> bool:
     """A code-opened entry with no separate name ("Qap1a Deposits have
     abundant bar and swale topography.", an atlas legend's "Mtd  Ophitic
@@ -2733,7 +3100,13 @@ def _shared_entry(
         if own is None or own[1] != "left" or own[0].page != a.page:
             continue
         s = max(e.head.size, a.size)
-        if not _x_aligned(own[0], a) or not _left_gap_ok(e.head.x0 - a.bbox[2], s):
+        # In the entry's own label column, or in a second one just left of
+        # it: "Qa2r" over "Qa2" beside "Qa2b" over "Qa2a" (Colorado GS
+        # OF-03-15 booklet).
+        beside = 0 <= own[0].bbox[0] - a.bbox[2] <= 2 * s
+        if not (_x_aligned(own[0], a) or beside) or not _left_gap_ok(
+            e.head.x0 - a.bbox[2], s
+        ):
             continue
         _, ey0, _, ey1 = e.bbox
         dist = max(ey0 - acy, acy - ey1, 0.0)
@@ -2750,6 +3123,80 @@ def _shared_entry(
         ):
             return None
     return best[1]
+
+
+# "For more detailed mapping of these units, refer to Vuke and others
+# (2002)." (MBMG 481), "See Skipp (1984).": one sentence that sends the
+# reader to another report, cited by its year.
+_POINTER_RE = re.compile(
+    r"^(?:See\b|For\b[^.;]{0,80}?,?\s+(?:refer to|see)\b)[^.;]{0,80}\b(?:1[89]|20)\d\d\b[^.;]{0,20}\.?$",
+    re.I,
+)
+
+
+def _pointer_only(text: str) -> bool:
+    """Text that describes nothing itself: a pointer to another report."""
+    return bool(_POINTER_RE.match(_clean(text)))
+
+
+def _stacked_heads(
+    entries: list[Entry], parsed: dict, described: set[int], codes: "CodeSet"
+) -> dict[int, list[tuple[Anchor, str]]]:
+    """Heads stacked over one paragraph share it: entry id -> the (label,
+    name) of the heads above it.
+
+    MBMG 271 describes the deposits of one terrace level together:
+
+        Qgo1  Glacial outwash gravel
+        Qat4  Alluvial terrace deposit
+        Qaf5  Alluvial fan deposit, oldest
+
+              Lowest glacial deposits within valley. Outwash gravels ...
+
+    The paragraph belongs to the last head. The heads above it are entries
+    of one row, a feature code on its baseline and a name with no text, each
+    one line above the next head in the same column. The last head is a
+    name alone on its row, too: one that carries its text ("Tcau  Upper
+    Climbing Arrow Formation--Light gray, ..." under "Tca  Climbing Arrow
+    Formation", MBMG 586) is a member of the head above, not its equal.
+    """
+    out: dict[int, list[tuple[Anchor, str]]] = defaultdict(list)
+    run: list[Entry] = []
+    for e in entries:
+        a, h = e.after_anchor, e.head
+        prev = run[-1].head if run else None
+        follows = (
+            prev is not None
+            and a is not None
+            and e.anchor_how == "baseline"
+            and h.page == prev.page
+            and 0 < h.y0 - prev.y0 <= 1.6 * max(h.size, prev.size)
+            and abs(h.x0 - prev.x0) <= h.size
+        )
+        _, name, desc = parsed[id(e)]
+        if (
+            follows
+            and id(e) in described
+            and name == _clean(h.text)
+            and not _HEAD_RE.match(h.text.strip())
+            and not _pointer_only(desc)
+        ):
+            for b in run:
+                out[id(e)].append((b.after_anchor, _clean(b.text)))
+        if not follows:
+            run = []
+        if (
+            id(e) not in described
+            and a is not None
+            and e.anchor_how == "baseline"
+            and len(e.rows) == 1
+            and _name_like(_clean(f"{name} {desc}" if name else desc))
+            and codes.resolve(a.code, None)[1] in ("exact", "glyph")
+        ):
+            run.append(e)
+        else:
+            run = []
+    return out
 
 
 def _prose_like(text: str, min_lower: int = 3) -> bool:
@@ -3162,7 +3609,12 @@ def _lead_name(desc: str) -> tuple[str | None, str]:
     """(name, description) for an entry with no separator: a short leading
     sentence is the name ("Glaciofluvial fan. Bedded sand and gravel ...")."""
     m = re.match(r"^([A-Z][^.;:]{2,80})\.\s+(?=[A-Z(])", desc)
-    if m and len(m[1].split()) <= 6 and _bold_name_ok(m[1]):
+    if (
+        m
+        and len(m[1].split()) <= 6
+        and _bold_name_ok(m[1])
+        and not _ABBREV_END_RE.search(m[1])
+    ):
         return m[1].strip(), desc[m.end() :].strip()
     return None, desc
 
@@ -5030,6 +5482,24 @@ _DASHED_MEMBER_RE = re.compile(
     r"(?P<name>[A-Z][A-Z'’-]+(?:\s+[A-Z][A-Z'’-]+)*(?:\s+[a-z]+)?)\s*"
     r"\((?:mapped\s+as\s+)?(?P<labels>[^()]{1,30})\)\s*[—–⎯]\s*"
 )
+# An informal unit a formation's text names mid-sentence, its own text
+# later in the entry: "an intervening, interbedded limestone and shale
+# interval termed the Nowata flagstones (IPnwf). ... The Nowata flagstone
+# interval is 100 to 130 ft of interbedded shale and limestone ..."
+# (OGQ-75 and OGQ-87's Nowata Formation).
+_TERMED_MEMBER_RE = re.compile(
+    r"\b(?:termed|called|named|known\s+as|referred\s+to\s+as)\s+(?:the\s+)?"
+    r"(?P<name>[A-Z][A-Za-z'’-]*(?:\s+[A-Za-z][A-Za-z'’-]*){0,4}?)\s*"
+    r"\((?P<labels>[^()]{1,30})\)"
+)
+# A sentence for _termed_text: one ending at '.', so a clause after ';'
+# ("...; the top of which occurs 15 ft below the top of the formation")
+# stays with the sentence it belongs to.
+_FULL_SENTENCE_RE = re.compile(r".+?(?:\.(?=\s|$)|$)", re.S)
+# A sentence about the whole formation ends an informal unit's text:
+# "Further to the south, the shales of the Nowata Formation grade into ...",
+# "Only the uppermost 150 ft of the formation is exposed ...".
+_FORMATION_WORD_RE = re.compile(r"\b(?:formation|group)s?\b", re.I)
 # How a bracketed label may match: never by family, tail or name.
 _MEMBER_METHODS = (
     "exact",
@@ -5042,10 +5512,16 @@ _MEMBER_METHODS = (
 )
 MEMBER_HEAD_FACTOR = 0.9  # "Name (CODE): text", a head of its own
 MEMBER_SENTENCE_FACTOR = 0.75  # "The Name (CODE) is ...", a sentence in prose
+MEMBER_TERMED_FACTOR = 0.7  # "termed the Name (CODE)", its text sentences later
 
 
 def _member_code(labels: str, codes: CodeSet) -> str | None:
-    """The one feature code among a bracket's labels ('IPsnc; c; c,t')."""
+    """The one feature code among a bracket's labels ('IPsnc; c; c,t').
+
+    A bracket that opens with a space before a lower-case label lost its
+    age glyph from the text layer: OGQ-75 prints "(IPnwf)" with the IP
+    glyph in a font the text layer drops, so it reads "( nwf)". It names
+    the one feature code with that tail after an age prefix ('Pnwf')."""
     hits = set()
     for label in re.split(r"[;,]\s*|\s+", labels.strip()):
         norm = normalize_code(label)
@@ -5054,7 +5530,54 @@ def _member_code(labels: str, codes: CodeSet) -> str | None:
         hit, method, _ = codes.resolve(norm, None)
         if hit and method in _MEMBER_METHODS:
             hits.add(hit)
+    if not hits:
+        m = re.fullmatch(r"\s+([a-z][a-z0-9]{1,5})\s*", labels)
+        tails = codes.by_tail.get(m[1], []) if m else []
+        if len(tails) == 1:
+            hits.add(tails[0][1])
     return hits.pop() if len(hits) == 1 else None
+
+
+def _name_stems(text: str) -> list[str]:
+    """Casefolded words without a plural 's': "Nowata flagstones" and "The
+    Nowata Flagstone interval" share 'nowata flagstone'."""
+    return [
+        re.sub(r"(?<=[a-z]{3})s$", "", w.casefold())
+        for w in re.findall(r"[A-Za-z][A-Za-z'’-]*", text)
+    ]
+
+
+def _termed_text(text: str, m: re.Match, codes: CodeSet) -> str:
+    """The text of an informal unit a sentence names (_TERMED_MEMBER_RE):
+    from the first later sentence that opens with its name ("The Nowata
+    flagstone interval is ...") up to a sentence about the whole formation,
+    another member's bracketed mention or a run-in head. '' when no
+    sentence opens with its name."""
+    name = _name_stems(m["name"])
+    start = None
+    for s in _FULL_SENTENCE_RE.finditer(text, m.end()):
+        words = _name_stems(s.group())
+        if words[:1] == ["the"]:
+            words = words[1:]
+        if words[: len(name)] == name:
+            start = s.start()
+            break
+    if start is None:
+        return ""
+    keep = []
+    for i, s in enumerate(_FULL_SENTENCE_RE.finditer(text, start)):
+        sentence = s.group()
+        if i and (
+            _FORMATION_WORD_RE.search(sentence)
+            or _RUN_IN_HEAD_RE.match(sentence)
+            or any(
+                _member_code(o["labels"], codes)
+                for o in _MEMBER_MENTION_RE.finditer(sentence)
+            )
+        ):
+            break
+        keep.append(sentence)
+    return _clean("".join(keep))
 
 
 def _member_text(
@@ -5099,13 +5622,15 @@ def _mentioned_members(
     unit's entry, their code in brackets.
 
     ``texts``: (text, page, bbox, age, confidence, source) of the result's
-    described rows and of the document's entries. Three forms:
+    described rows and of the document's entries. Four forms:
 
     - ``_DASHED_MEMBER_RE``: a head inside the text, its sentence.
     - ``_MEMBER_MENTION_RE``, at a sentence start. A run-in head takes its
       paragraph, up to the next member head. A prose mention takes its
       sentence; when the entry names several units in turn, each takes the
       sentences up to the next.
+    - ``_TERMED_MEMBER_RE``, an informal unit named mid-sentence: the later
+      sentences that open with its name (``_termed_text``).
     - A run-in caps head named like a member a text names with its code
       (``_NAMED_MEMBER_RE``): the head's paragraph.
 
@@ -5159,7 +5684,18 @@ def _mentioned_members(
                     source,
                 )
         mentions = list(_MEMBER_MENTION_RE.finditer(text))
-        found = [(m, _member_code(m["labels"], codes)) for m in mentions]
+        # "Landslide deposits labeled Qls (Tfet) between ..." (MBMG 543): the
+        # bracket qualifies another unit's label, and the sentence is about
+        # that unit.
+        found = [
+            (
+                m,
+                None
+                if _member_code(m["name"].split()[-1], codes)
+                else _member_code(m["labels"], codes),
+            )
+            for m in mentions
+        ]
         coded = [m for m, code in found if code is not None]
         for m, code in found:
             if code is not None:
@@ -5175,6 +5711,22 @@ def _mentioned_members(
                     conf,
                     MEMBER_HEAD_FACTOR if head else MEMBER_SENTENCE_FACTOR,
                     "member_head" if head else "member_mention",
+                    source,
+                )
+        for m in _TERMED_MEMBER_RE.finditer(text):
+            code = _member_code(m["labels"], codes)
+            if code is not None:
+                add(
+                    code,
+                    m["labels"],
+                    m["name"],
+                    _termed_text(text, m, codes),
+                    age,
+                    page,
+                    bbox,
+                    conf,
+                    MEMBER_TERMED_FACTOR,
+                    "member_termed",
                     source,
                 )
         if named:
@@ -5594,6 +6146,20 @@ def code_glyphs(schema_family: str | None) -> dict[str, str]:
     return dict(fam.code_glyphs) if fam else {}
 
 
+# Glyph conventions of publishers whose GIS layouts have no schema family to
+# carry them: (stand-ins in the GIS codes, as Family.code_glyphs; overrides
+# for GeoAge-font text in their PDFs, as --glyph-map).
+PUBLISHER_GLYPHS: dict[str, tuple[dict[str, str], dict[str, str]]] = {
+    "Colorado Geological Survey": (CGS_CODE_GLYPHS, CGS_GEOAGE_GLYPHS),
+}
+
+
+def publisher_glyphs(publisher: str | None) -> tuple[dict[str, str], dict[str, str]]:
+    """(code glyphs, PDF GeoAge overrides) for an ngmdb_item.publisher."""
+    code, pdf = PUBLISHER_GLYPHS.get(publisher or "", ({}, {}))
+    return dict(code), dict(pdf)
+
+
 def codes_from_gis(
     src: str,
     layer: str | None,
@@ -5654,6 +6220,16 @@ def reference_from_gis(
 
 
 PREFER_RE = re.compile(r"pamphlet|text|booklet|explanation|plate", re.I)
+# A file named for the surficial map (pl3_sg.pdf, dakota_plt3_surficial.pdf,
+# chis_srf.pdf): this corpus is surficial-first, like the layer the ingester
+# picks (detect_schema._SURFICIAL_HINT).
+SURFICIAL_DOC_RE = re.compile(
+    r"(?<![a-z])(?:sg(?:pg)?|srf|surf[a-z]*|quat[a-z]*)(?![a-z])", re.I
+)
+# Sibling documents tried per dataset. A county atlas is six to ten plates,
+# one of them the surficial map: under a cap of five, which plates were read
+# was down to their order (MGS, #19).
+MAX_DOCS = 12
 DOC_EXTS = {".pdf"} | IMAGE_EXTS
 
 
@@ -5664,7 +6240,9 @@ def _ref_ext(r: dict) -> str:
 
 
 def rank_sibling_docs(refs: list[dict]) -> list[dict]:
-    """PDF/image siblings, preferred names first (pamphlet|text|...)."""
+    """PDF/image siblings: files named for the surficial map first, then
+    preferred names (pamphlet|text|...). The name is the stored file's as
+    well as the URL's: a DSpace bitstream URL ends in /content."""
     ext = _ref_ext
     docs = [
         r
@@ -5673,8 +6251,14 @@ def rank_sibling_docs(refs: list[dict]) -> list[dict]:
     ]
 
     def key(r):
-        hint = f"{r.get('anchor_text') or ''} {Path(r.get('url') or '').name}"
-        return (0 if PREFER_RE.search(hint) else 1, 0 if ext(r) == ".pdf" else 1)
+        names = " ".join(
+            Path((r.get(k) or "").split("?")[0]).name for k in ("url", "storage_key")
+        )
+        hint = f"{r.get('anchor_text') or ''} {names}"
+        return (
+            0 if SURFICIAL_DOC_RE.search(names) else 1 if PREFER_RE.search(hint) else 2,
+            0 if ext(r) == ".pdf" else 1,
+        )
 
     return sorted(docs, key=key)
 
@@ -5857,7 +6441,13 @@ def upsert_map_unit(
 
 
 def write_map_units(
-    conn, dataset_id, filereference_id, rows: list[UnitRow], member: str | None = None
+    conn,
+    dataset_id,
+    filereference_id,
+    rows: list[UnitRow],
+    member: str | None = None,
+    *,
+    replace: bool = True,
 ) -> int:
     """Replace the dataset's PDF-extracted map_unit rows (#3) with ``rows``;
     rows from other sources (GIS tables, LLM, manual) are left alone, and
@@ -5865,20 +6455,24 @@ def write_map_units(
     (``source_locator.extractor``: vgs_legend, csd_units).
 
     ``member`` is the PDF's path inside the archive ``filereference_id``
-    when it came from one; it goes into ``source_locator``.
+    when it came from one; it goes into ``source_locator``. With
+    ``replace=False`` the rows are added to those already written: the
+    units a second document of the same dataset describes
+    (:func:`fill_from_documents`).
     """
     from sqlalchemy import text
 
     if conn.execute(text("SELECT to_regclass('map_unit')")).scalar() is None:
         raise RuntimeError("map_unit table missing: apply the #3 migration first")
-    conn.execute(
-        text("""
-        DELETE FROM map_unit
-         WHERE dataset_id = :did AND description_source = ANY(:srcs)
-           AND source_locator->>'extractor' IS NULL
-    """),
-        {"did": dataset_id, "srcs": list(PDF_SOURCES)},
-    )
+    if replace:
+        conn.execute(
+            text("""
+            DELETE FROM map_unit
+             WHERE dataset_id = :did AND description_source = ANY(:srcs)
+               AND source_locator->>'extractor' IS NULL
+        """),
+            {"did": dataset_id, "srcs": list(PDF_SOURCES)},
+        )
     # One row per code (the upsert key): the most confident one, not the last.
     best: dict[str, UnitRow] = {}
     for r in rows:
@@ -5912,11 +6506,28 @@ def write_map_units(
     return len(best)
 
 
-def _codes_from_dataset(conn, s3, bucket, dataset_id, workdir: Path) -> CodeSet | None:
+def _dataset_publisher(conn, dataset_id) -> str | None:
+    from sqlalchemy import text
+
+    return conn.execute(
+        text("""
+        SELECT i.publisher FROM dataset d
+          JOIN ngmdb_item i
+            ON d.source_url = 'https://ngmdb.usgs.gov/Prodesc/proddesc_' || i.ngmdb_id || '.htm'
+         WHERE d.id = :id
+    """),
+        {"id": dataset_id},
+    ).scalar()
+
+
+def _codes_from_dataset(
+    conn, s3, bucket, dataset_id, workdir: Path, glyphs: dict[str, str] | None = None
+) -> CodeSet | None:
     """Distinct unit codes (and names) of the dataset's features.
 
     From the feature parquet, which also gives unit names (name matching and
     the LLM prompt use them); else from the #7 ``feature_unit_codes`` table.
+    ``glyphs``: the publisher's code glyphs, for a dataset with no family.
     """
     from sqlalchemy import text
     from ingest.feature_parquet import feature_attrs
@@ -5935,7 +6546,9 @@ def _codes_from_dataset(conn, s3, bucket, dataset_id, workdir: Path) -> CodeSet 
     if row and row["s3_feature_key"] and row["unit_column"]:
         attrs = feature_attrs(s3, bucket, row["s3_feature_key"], workdir)
         found = codes_from_attrs(
-            attrs, row["unit_column"], code_glyphs(row["schema_family"])
+            attrs,
+            row["unit_column"],
+            code_glyphs(row["schema_family"]) or glyphs,
         )
         if found is not None:
             return found
@@ -5944,7 +6557,7 @@ def _codes_from_dataset(conn, s3, bucket, dataset_id, workdir: Path) -> CodeSet 
         {"id": dataset_id},
     ):
         names.setdefault(r[0].strip(), None)
-    return CodeSet(names) if names else None
+    return CodeSet(names, glyphs) if names else None
 
 
 def codes_from_attrs(
@@ -6051,13 +6664,83 @@ def _score(report: dict, rows: list[UnitRow]) -> tuple[int, int]:
     return described, report.get("matched", 0)
 
 
+# fill_from_documents: a second document's row is taken at this confidence
+# or better (an exact or glyph match beside its text; not a case-folded
+# label, a name read off the text, or a mention in another unit's entry),
+# and only from a document with this many such rows for the feature codes:
+# a readme matches one code by chance ("Water Resources ..." for 'water').
+FILL_MIN_CONFIDENCE = 0.8
+FILL_MIN_ROWS = 3
+
+
+def fill_from_documents(
+    rows: list[UnitRow], report: dict, others: list[tuple]
+) -> tuple[list[UnitRow], list[tuple]]:
+    """Feature codes the best document leaves undescribed, from the
+    dataset's other documents (archetype B).
+
+    A Colorado GS zip (#20) splits its DMU between the plate and a booklet
+    ("Authors Notes", "Unit Descriptions"): OF-15-07 Paonia has 27 of its 35
+    codes in the notes and four terrace units on Plate 1 only. ``others`` is
+    ``(ref, member, rows)`` per document, best first. Only rows whose code was checked
+    against the features, that carry text and that are confident
+    (``FILL_MIN_CONFIDENCE``) are taken, one per code, from the first
+    document that has it; a document with fewer than ``FILL_MIN_ROWS`` such
+    rows is not a DMU and gives none. Returns ``rows`` without the name-only
+    rows a later document describes, and ``(ref, member, rows)`` for each
+    document that added any. ``report`` gets the new totals and
+    ``also_from``.
+    """
+    have = {r.unit_code_norm for r in rows if r.unit_code_norm and r.description}
+    extras: list[tuple] = []
+    for ref, member, orows in others:
+        add: dict[str, UnitRow] = {}
+        good = set()
+        for r in orows:
+            code = r.unit_code_norm
+            if not (code and r.description and r.verified):
+                continue
+            if r.extraction_confidence < FILL_MIN_CONFIDENCE:
+                continue
+            good.add(code)
+            if code in have:
+                continue
+            if (
+                code not in add
+                or r.extraction_confidence > add[code].extraction_confidence
+            ):
+                add[code] = r
+        if add and len(good) >= FILL_MIN_ROWS:
+            have |= set(add)
+            extras.append((ref, member, list(add.values())))
+    if not extras:
+        return rows, []
+    added = {r.unit_code_norm for _, _, rs in extras for r in rs}
+    rows = [r for r in rows if r.description or r.unit_code_norm not in added]
+    report["also_from"] = [
+        {
+            "filereference_id": str(ref["id"]),
+            **({"member": member} if member else {}),
+            "codes": sorted(r.unit_code_norm for r in rs),
+        }
+        for ref, member, rs in extras
+    ]
+    report["units"] = report.get("units", 0) + len(added)
+    report["with_description"] = report.get("with_description", 0) + len(added)
+    if "missing" in report:
+        report["missing"] = [c for c in report["missing"] if c not in added]
+        report["matched"] = report["expected"] - len(report["missing"])
+        report["coverage"] = round(report["matched"] / report["expected"], 3)
+    return rows, extras
+
+
 def run_dataset(
     dataset_id: str,
     *,
     review_csv: Path,
     allow_ocr: bool = True,
     llm=None,
-    max_docs: int = 5,
+    max_docs: int = MAX_DOCS,
     max_mb: float = 200,
     dry_run: bool = False,
     conn_info=None,
@@ -6068,7 +6751,9 @@ def run_dataset(
     The rules run on every candidate (up to ``max_docs`` siblings, preferred
     names first, then the zips' PDFs); the LLM, if any, runs only on the
     best of them, so a dataset with five plates costs one request, not five.
-    A bookmarked DMU (GRI outline) covering the map ends the search.
+    A bookmarked DMU (GRI outline) covering the map ends the search. With
+    feature codes to check against, codes the best document leaves
+    undescribed are then filled from the others (``fill_from_documents``).
     """
     engine, s3, bucket = conn_info or connect.engine_s3_bucket()
 
@@ -6087,7 +6772,8 @@ def run_dataset(
     with tempfile.TemporaryDirectory(prefix="dmu_ds_") as tmp:
         work = Path(tmp)
         with engine.connect() as conn:
-            codes = _codes_from_dataset(conn, s3, bucket, dataset_id, work)
+            code_map, pdf_map = publisher_glyphs(_dataset_publisher(conn, dataset_id))
+            codes = _codes_from_dataset(conn, s3, bucket, dataset_id, work, code_map)
             reference = _reference_units(conn, dataset_id)
         if codes is not None:
             codes.fill_names(reference)
@@ -6107,6 +6793,7 @@ def run_dataset(
                     yield ref, path, member
 
         tried, best, ocr_skipped = [], None, False
+        found: list[tuple] = []  # (score, ref, member, rows) of every document read
         for ref, local, member in candidates():
             label = {
                 "filereference_id": str(ref["id"]),
@@ -6124,6 +6811,7 @@ def run_dataset(
                 rows, report = extract_file(
                     local,
                     codes,
+                    glyph_map=pdf_map or None,
                     allow_ocr=allow_ocr,
                     ocr_dir=local.parent,
                     reference=reference,
@@ -6142,6 +6830,7 @@ def run_dataset(
             tried.append(
                 {**label, "score": score, "source": report["description_source"]}
             )
+            found.append((score, ref, member, rows))
             if best is None or score > best[0]:
                 best = (score, ref, member, local, rows, report)
             if (
@@ -6162,6 +6851,7 @@ def run_dataset(
             rows, report = extract_file(
                 local,
                 codes,
+                glyph_map=pdf_map or None,
                 allow_ocr=allow_ocr,
                 llm=llm,
                 ocr_dir=local.parent,
@@ -6183,22 +6873,43 @@ def run_dataset(
                 "tried": tried,
                 **report,
             }
+        extras: list[tuple] = []
+        if codes is not None and report.get("method") != "outline":
+            others = sorted(
+                (f for f in found if (f[1], f[2]) != (ref, member)),
+                key=lambda f: f[0],
+                reverse=True,
+            )
+            rows, extras = fill_from_documents(
+                rows, report, [(r, m, rs) for _, r, m, rs in others]
+            )
         written = queued = pruned = 0
         if not dry_run:
+            every = rows + [r for _, _, rs in extras for r in rs]
             with engine.begin() as conn:
-                pruned = prune_pdf_units(conn, dataset_id, rows)
+                pruned = prune_pdf_units(conn, dataset_id, every)
                 written = write_map_units(
                     conn, dataset_id, ref["id"], rows, member=member
                 )
-            queued = write_review_queue(
-                rows,
-                review_csv,
-                context={
-                    "dataset_id": dataset_id,
-                    "filereference_id": str(ref["id"]),
-                    "member": member or "",
-                },
-            )
+                for xref, xmember, xrows in extras:
+                    written += write_map_units(
+                        conn,
+                        dataset_id,
+                        xref["id"],
+                        xrows,
+                        member=xmember,
+                        replace=False,
+                    )
+            for qref, qmember, qrows in [(ref, member, rows), *extras]:
+                queued += write_review_queue(
+                    qrows,
+                    review_csv,
+                    context={
+                        "dataset_id": dataset_id,
+                        "filereference_id": str(qref["id"]),
+                        "member": qmember or "",
+                    },
+                )
     return {
         **base,
         "status": "done" if rows else ("needs_ocr" if ocr_skipped else "no_units"),
@@ -6423,7 +7134,7 @@ def run_all(
     limit: int | None = None,
     redo: bool = False,
     include_described: bool = False,
-    max_docs: int = 5,
+    max_docs: int = MAX_DOCS,
     max_mb: float = 200,
     dry_run: bool = False,
     skip_pdf_described: bool = False,
@@ -6689,8 +7400,8 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument(
         "--max-docs",
         type=int,
-        default=5,
-        help="sibling documents to try per dataset (default 5)",
+        default=MAX_DOCS,
+        help=f"sibling documents to try per dataset (default {MAX_DOCS})",
     )
     g.add_argument(
         "--max-mb",
