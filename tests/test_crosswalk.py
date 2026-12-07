@@ -961,17 +961,20 @@ def test_service_polygon_export_alone_keeps_no_family(tmp_path):
     assert res.units == []
 
 
-def test_dmu_table_of_another_service_is_not_borrowed(tmp_path):
+# None: in this process. 120: in the child process the worker uses, which
+# sees stand-ins for the FileReference rows and must still get their URLs
+# (#299: the first live run wrote the rows with no URL).
+@pytest.mark.parametrize("timeout", [None, 120])
+def test_dmu_table_of_another_service_is_not_borrowed(tmp_path, timeout):
     polys, dmu = _service_exports(tmp_path)
     base = "https://services2.arcgis.com/x/arcgis/rest/services"
+    polys_ref = {"id": "fr-0", "url": f"{base}/statewide_geology/FeatureServer/0"}
 
     def ingest(table_url):
-        return ing.ingest_sources(
-            [
-                ({"url": f"{base}/statewide_geology/FeatureServer/0"}, polys.parent),
-                ({"url": table_url}, dmu.parent),
-            ],
+        return ing.ingest_sources_budgeted(
+            [(polys_ref, polys.parent), ({"id": "fr-4", "url": table_url}, dmu.parent)],
             tmp_path,
+            timeout=timeout,
         )
 
     other = ingest(f"{base}/Shawnee_County/FeatureServer/4")
@@ -979,6 +982,7 @@ def test_dmu_table_of_another_service_is_not_borrowed(tmp_path):
     assert other.units == []
 
     same = ingest(f"{base}/statewide_geology/FeatureServer/4")
+    assert same.origin == polys_ref
     assert len(same.units) == 2
     # The rows say which layer of the service they were read from.
     assert {u["source_locator"]["url"] for u in same.units} == {
