@@ -750,6 +750,11 @@ def _plausible_prefix_code(code: str) -> bool:
     return len(code) <= 3 or caps_or_digits >= 2
 
 
+# Short words that head a sheet's notes, not units: "Use: As a professional
+# courtesy, the FGS asks ..." (FGS RI 123 Plate 1).
+_NOTE_WORDS = {"use", "note", "data", "date", "key", "map", "base"}
+
+
 def _code_is_word(tok: str) -> bool:
     """Ordinary words that would otherwise pass CODE_RE ("Linear", "The", "SAND")."""
     if tok.isupper() and len(tok) > 2:
@@ -757,8 +762,22 @@ def _code_is_word(tok: str) -> bool:
     if tok.isalpha() and tok.islower() and len(tok) > 4:
         return True  # "using GASP assemblages ...", "grade"
     if tok[0].isupper() and tok[1:].islower():
-        return len(tok) > 4 or tok.lower() in _STOP | {"the", "a", "an"}
+        return len(tok) > 4 or tok.lower() in _STOP | _NOTE_WORDS | {"the", "a", "an"}
     return False
+
+
+def _drop_code_echo(
+    raw: str, name: str | None, desc: str | None
+) -> tuple[str | None, str | None]:
+    """A head that repeats its box label, "Holocene sediments (Qh) -
+    Holocene sediments is ...", without the label: the name loses a closing
+    "(Qh)", the description an opening "(Qh) -" (FGS RI 123 Plate 1)."""
+    echo = re.escape(raw.strip())
+    if name:
+        name = re.sub(rf"\s*\({echo}\)\s*$", "", name).strip() or name
+    if desc:
+        desc = re.sub(rf"^\({echo}\)\s*(?:[-–—⎯:]+\s*)?", "", desc).strip() or desc
+    return name, desc
 
 
 def _span_text(span, glyph_map: dict[str, str]) -> str:
@@ -2689,6 +2708,7 @@ def extract_units(
     def unit_rows(raw, how, conf, e, name, desc) -> list[UnitRow]:
         """unit_row, or one row per unit of a multi-unit label ("Qae, Qaeo",
         "Qat2-Qat5"): the units share the entry's text."""
+        name, desc = _drop_code_echo(raw, name, desc)
         row = unit_row(raw, how, conf, e, name, desc)
         if row is not None or codes is None:
             return [row] if row is not None else []

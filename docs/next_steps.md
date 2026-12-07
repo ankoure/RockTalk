@@ -61,9 +61,15 @@ One map shipped as several packages (#133, `detect_schema._plates()`): when a pu
 
 One polygon layer per map unit (#24, `detect_schema.unit_layers()`): a group whose polygon layers are mostly named like unit symbols (`Qal.shp`, `Qtg1.shp`, `Pgr_polygon.shp`, `af.shp`) is read as one map-unit layer. It needs at least 3 capitalised names, layers with no unit attribute of their own, and no polygon layer named like a geologic map. Each feature takes its layer's name, without a `_polygon` suffix, as its `MapUnit`, keeps its layer name as `source_layer`, and the dataset's `unit_column` is `MapUnit`. `Water` counts as a unit; point and line layers, and polygons named for something else (`Map_Extent`, `Tailings`, `Large_Collapse`), are left out.
 
-### Florida Geological Survey statewide map (#25)
+### Florida Geological Survey statewide map (#25) and county maps (#289)
 
-All 69 FGS records have downloaded files via `match_fgs_catalog.py`. Only Map Series 146 (NGMDB 54101, the 2001 state geologic map) has GIS: the ArcGIS layer `FGS_PUBLIC/MapServer/6`, 37 polygons. Its first export failed with HTTP 500 because the server cannot build all 37 full-resolution polygons in one query. `export_layer_geojson` now halves a page on 5xx or a timeout. The other 68 records (county maps OFMS 3–68 and RI 123) are archetype C. Their PDFs are vector drawings with no text layer, so their unit text needs OCR; that work is #289.
+All 69 FGS records have downloaded files via `match_fgs_catalog.py`. Only Map Series 146 (NGMDB 54101, the 2001 state geologic map) has GIS: the ArcGIS layer `FGS_PUBLIC/MapServer/6`, 37 polygons. Its first export failed with HTTP 500 because the server cannot build all 37 full-resolution polygons in one query. `export_layer_geojson` now halves a page on 5xx or a timeout.
+
+The other 68 records (county maps OFMS 3–68 and RI 123) are archetype C: documents, no GIS. Their unit descriptions come from the sheets themselves (#289). Done on the live DB on 2026-12-07: all 68 records have rows, 451 units, all described and harmonised. Per-record results and known limits are in `docs/sources/florida_gs.md`.
+
+- County maps, OFMS 3–68 (67 records): `rocktalk/descriptions/fgs_county.py --all` reads each sheet's legend (OFMS 13–68) or text column (the radon maps, OFMS 3–12). The sheets' text is plotter-pen strokes with no text layer, often drawn sideways; the script finds the text blocks, turns each upright and OCRs it. OFMS 66 is a scan with a text layer (two records, one page each). Rows are `pdf_ocr` (`pdf_text` for OFMS 66), tagged `source_locator.extractor = 'fgs_county'`, and replace the generic extractor's rows from the 2026-11-19 gap run. To redo one: `uv run python rocktalk/descriptions/fgs_county.py --dataset-id <uuid> [--pdf-dir <folder of the public PDFs>]`, then `harmonize_units.py run --dataset-id <uuid>`.
+- RI 123 (NGMDB 119383): plate 1 has a text-layer DMU of 7 units, which `extract_pdf_dmu.py --dataset-id f468f3ae-6dc5-4ccf-8fad-0d0ba53c026b` reads. Its note line `Use: As a professional courtesy ...` is no longer taken for a unit, and the `(Qh) - ` echo of the code is dropped from the text.
+- OFR 80 was not used to describe the county units (no borrowed descriptions): every county sheet carries its own unit text.
 
 - [ ] Re-queue the layer and the dataset. The download and ingest workers then pick them up with the rest of their queues:
   ```sql
