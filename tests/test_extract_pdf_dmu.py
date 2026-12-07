@@ -2637,6 +2637,39 @@ def test_member_dashed_and_named_heads():
     assert got["Pbe"].match_method == "member_named"
 
 
+def test_member_termed_mid_sentence_takes_its_later_text():
+    # OGQ-75's Nowata Formation: the IP glyph of "(IPnwf)" is lost from the
+    # text layer, and the flagstones' own text starts two sentences later.
+    nowata = (
+        "Formation can be segregated into three informal units, an upper and lower "
+        "shale, and an intervening, interbedded limestone and shale interval termed "
+        "the Nowata flagstones ( nwf). Upper and lower shale intervals consist of "
+        "medium gray clayshales. The Nowata flagstone interval is 100 to 130 ft of "
+        "interbedded shale and limestone; the top of which occurs 65 ft below the top "
+        "of the formation. Limestones are light olive gray carbonate mudstones. The "
+        "flagstone facies is capped by a very sandy limestone. Further to the south, "
+        "the shales of the Nowata Formation grade into the Wewoka Formation."
+    )
+    codes = ("Pnw", "Pnwf", "Pwk", "Qal")
+    got = _members([nowata], codes)
+    assert set(got) == {"Pnwf"}
+    assert got["Pnwf"].name == "Nowata flagstones"
+    assert got["Pnwf"].description == (
+        "The Nowata flagstone interval is 100 to 130 ft of interbedded shale and "
+        "limestone; the top of which occurs 65 ft below the top of the formation. "
+        "Limestones are light olive gray carbonate mudstones. The flagstone facies "
+        "is capped by a very sandy limestone."
+    )
+    assert got["Pnwf"].match_method == "member_termed"
+    assert got["Pnwf"].extraction_confidence == round(0.9 * X.MEMBER_TERMED_FACTOR, 2)
+    # The glyph-less tail must name one feature code ...
+    assert _members([nowata], ("Pnwf", "IPnwf", "Pnw")) == {}
+    # ... and a later sentence must open with the unit's name.
+    assert _members([nowata.replace("The Nowata flagstone", "This")], codes) == {}
+    # A bare lower-case bracket with no lost glyph names no code.
+    assert _members([nowata.replace("( nwf)", "(nwf)")], codes) == {}
+
+
 def test_with_members_replaces_a_parents_text():
     # OGQ-44: the inset label 'Pbv' beside the Blaine head took the formation's text.
     codes = X.CodeSet({c: None for c in ("Pbe", "Pbv", "Qal")})
