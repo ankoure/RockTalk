@@ -142,8 +142,12 @@ import connect
 import s3_cache
 from descriptions.ocr import tesseract
 from units.unit_codes import (
+    AAA_GEOLOGY_FONT_MAP,
+    AAA_GEOLOGY_FONT_RE,
     AGES_FONT_MAP,
     AGES_FONT_RE,
+    CGS_CODE_GLYPHS,
+    CGS_GEOAGE_GLYPHS,
     GEOAGE_FONT_MAP,
     GEOLOGIC_AGE_FONT_MAP,
     GEOLOGIC_AGE_FONT_RE,
@@ -766,6 +770,9 @@ def _span_text(span, glyph_map: dict[str, str]) -> str:
     elif STRATAGEM_FONT_RE.search(span["font"]):
         # Illinois SGS's StratagemAge: its own fixed table (#23).
         t = "".join(STRATAGEM_AGE_FONT_MAP.get(ch, ch) for ch in t)
+    elif AAA_GEOLOGY_FONT_RE.search(span["font"]):
+        # Colorado GS's aaaGeology: '$g' is Peg, 'P&m' is PIPm (#20).
+        t = "".join(AAA_GEOLOGY_FONT_MAP.get(ch, ch) for ch in t)
     return _fix_ligatures(t)
 
 
@@ -890,18 +897,58 @@ def _line_tuple(spans, glyph_map: dict[str, str], label: bool = False):
     )
 
 
+# page_text_flags: gap-based spaces are dropped when they split this share
+# of the page's words. Colorado GS plates (#20) are at 0.17-0.63; a sheet
+# whose words are positioned one by one, where dropping the gaps joins
+# "BELTRAMI COUNTY", stays under 0.11.
+SPLIT_WORD_SHARE = 0.15
+
+
+def _split_word_share(gapped: list[str], plain: list[str]) -> float | None:
+    """Share of the words of ``plain`` (letters only, four or more) that
+    ``gapped`` reads in pieces. Both are one page's words in reading order,
+    with and without PyMuPDF's gap-based spaces; None when they do not line
+    up word for word."""
+    i = split = words = 0
+    for w in plain:
+        if i >= len(gapped):
+            return None
+        j, acc = i, ""
+        while j < len(gapped) and len(acc) < len(w) and w.startswith(acc + gapped[j]):
+            acc += gapped[j]
+            j += 1
+        if acc != w:
+            return None
+        if len(w) >= 4 and w.isalpha():
+            words += 1
+            split += j - i > 1
+        i = j
+    return split / words if words else None
+
+
 def page_text_flags(page: pymupdf.Page) -> int:
     """Text flags for a page: inhibit PyMuPDF's gap-based spaces when the
     page carries its own space characters and the gaps split words
     ("Hum m oc ky to rolling up land" on Orangeville quad SGM). A page whose
-    words are only positioned, with no space characters, keeps them."""
+    words are only positioned, with no space characters, keeps them.
+
+    On a map sheet the DMU is a small part of the words, so the gaps add
+    few of them in all (Colorado GS OF-18-05: 1.15 times, for "conglom
+    erate", "W hite", "Fo rma tio n"). There the words themselves are
+    compared: see ``SPLIT_WORD_SHARE``."""
     base = pymupdf.TEXTFLAGS_DICT
     inhibit = base | pymupdf.TEXT_INHIBIT_SPACES
     a = page.get_text("text", flags=base).split()
     b = page.get_text("text", flags=inhibit).split()
-    if not b or len(a) <= 1.3 * len(b):
+    if not b or sum(map(len, b)) / len(b) >= 9:
         return base
-    return inhibit if sum(map(len, b)) / len(b) < 9 else base
+    if len(a) > 1.3 * len(b):
+        return inhibit
+    if len(a) > len(b):
+        share = _split_word_share(a, b)
+        if share is not None and share >= SPLIT_WORD_SHARE:
+            return inhibit
+    return base
 
 
 def read_rows(doc: pymupdf.Document, glyph_map: dict[str, str]) -> list[Row]:
@@ -1558,11 +1605,17 @@ def segment(
             continue
         if not (r.all_bold or _is_heading(r)):
             continue
+        # ... or into the rest of an age left open: "**Younger fan deposits
+        # (Holocene and latest**" / "**Pleistocene)—**Includes ..." (Colorado
+        # GS booklets, #20).
         wraps = (
             r.all_bold
             and nxt is not None
             and (nxt.page, nxt.block) == (r.page, r.block)
-            and nxt.bold_prefix[:1].islower()
+            and (
+                nxt.bold_prefix[:1].islower()
+                or (_bracket_open(r.text) and ")" in nxt.bold_prefix)
+            )
             and abs(nxt.x0 - r.x0) <= r.size
             and 0 < nxt.y0 - r.y0 <= 1.6 * r.size
         )
@@ -3023,7 +3076,13 @@ def _shared_entry(
         if own is None or own[1] != "left" or own[0].page != a.page:
             continue
         s = max(e.head.size, a.size)
-        if not _x_aligned(own[0], a) or not _left_gap_ok(e.head.x0 - a.bbox[2], s):
+        # In the entry's own label column, or in a second one just left of
+        # it: "Qa2r" over "Qa2" beside "Qa2b" over "Qa2a" (Colorado GS
+        # OF-03-15 booklet).
+        beside = 0 <= own[0].bbox[0] - a.bbox[2] <= 2 * s
+        if not (_x_aligned(own[0], a) or beside) or not _left_gap_ok(
+            e.head.x0 - a.bbox[2], s
+        ):
             continue
         _, ey0, _, ey1 = e.bbox
         dist = max(ey0 - acy, acy - ey1, 0.0)
@@ -5969,6 +6028,20 @@ def code_glyphs(schema_family: str | None) -> dict[str, str]:
     return dict(fam.code_glyphs) if fam else {}
 
 
+# Glyph conventions of publishers whose GIS layouts have no schema family to
+# carry them: (stand-ins in the GIS codes, as Family.code_glyphs; overrides
+# for GeoAge-font text in their PDFs, as --glyph-map).
+PUBLISHER_GLYPHS: dict[str, tuple[dict[str, str], dict[str, str]]] = {
+    "Colorado Geological Survey": (CGS_CODE_GLYPHS, CGS_GEOAGE_GLYPHS),
+}
+
+
+def publisher_glyphs(publisher: str | None) -> tuple[dict[str, str], dict[str, str]]:
+    """(code glyphs, PDF GeoAge overrides) for an ngmdb_item.publisher."""
+    code, pdf = PUBLISHER_GLYPHS.get(publisher or "", ({}, {}))
+    return dict(code), dict(pdf)
+
+
 def codes_from_gis(
     src: str,
     layer: str | None,
@@ -6232,7 +6305,13 @@ def upsert_map_unit(
 
 
 def write_map_units(
-    conn, dataset_id, filereference_id, rows: list[UnitRow], member: str | None = None
+    conn,
+    dataset_id,
+    filereference_id,
+    rows: list[UnitRow],
+    member: str | None = None,
+    *,
+    replace: bool = True,
 ) -> int:
     """Replace the dataset's PDF-extracted map_unit rows (#3) with ``rows``;
     rows from other sources (GIS tables, LLM, manual) are left alone, and
@@ -6240,20 +6319,24 @@ def write_map_units(
     (``source_locator.extractor``: vgs_legend, csd_units).
 
     ``member`` is the PDF's path inside the archive ``filereference_id``
-    when it came from one; it goes into ``source_locator``.
+    when it came from one; it goes into ``source_locator``. With
+    ``replace=False`` the rows are added to those already written: the
+    units a second document of the same dataset describes
+    (:func:`fill_from_documents`).
     """
     from sqlalchemy import text
 
     if conn.execute(text("SELECT to_regclass('map_unit')")).scalar() is None:
         raise RuntimeError("map_unit table missing: apply the #3 migration first")
-    conn.execute(
-        text("""
-        DELETE FROM map_unit
-         WHERE dataset_id = :did AND description_source = ANY(:srcs)
-           AND source_locator->>'extractor' IS NULL
-    """),
-        {"did": dataset_id, "srcs": list(PDF_SOURCES)},
-    )
+    if replace:
+        conn.execute(
+            text("""
+            DELETE FROM map_unit
+             WHERE dataset_id = :did AND description_source = ANY(:srcs)
+               AND source_locator->>'extractor' IS NULL
+        """),
+            {"did": dataset_id, "srcs": list(PDF_SOURCES)},
+        )
     # One row per code (the upsert key): the most confident one, not the last.
     best: dict[str, UnitRow] = {}
     for r in rows:
@@ -6287,11 +6370,28 @@ def write_map_units(
     return len(best)
 
 
-def _codes_from_dataset(conn, s3, bucket, dataset_id, workdir: Path) -> CodeSet | None:
+def _dataset_publisher(conn, dataset_id) -> str | None:
+    from sqlalchemy import text
+
+    return conn.execute(
+        text("""
+        SELECT i.publisher FROM dataset d
+          JOIN ngmdb_item i
+            ON d.source_url = 'https://ngmdb.usgs.gov/Prodesc/proddesc_' || i.ngmdb_id || '.htm'
+         WHERE d.id = :id
+    """),
+        {"id": dataset_id},
+    ).scalar()
+
+
+def _codes_from_dataset(
+    conn, s3, bucket, dataset_id, workdir: Path, glyphs: dict[str, str] | None = None
+) -> CodeSet | None:
     """Distinct unit codes (and names) of the dataset's features.
 
     From the feature parquet, which also gives unit names (name matching and
     the LLM prompt use them); else from the #7 ``feature_unit_codes`` table.
+    ``glyphs``: the publisher's code glyphs, for a dataset with no family.
     """
     from sqlalchemy import text
     from ingest.feature_parquet import feature_attrs
@@ -6310,7 +6410,9 @@ def _codes_from_dataset(conn, s3, bucket, dataset_id, workdir: Path) -> CodeSet 
     if row and row["s3_feature_key"] and row["unit_column"]:
         attrs = feature_attrs(s3, bucket, row["s3_feature_key"], workdir)
         found = codes_from_attrs(
-            attrs, row["unit_column"], code_glyphs(row["schema_family"])
+            attrs,
+            row["unit_column"],
+            code_glyphs(row["schema_family"]) or glyphs,
         )
         if found is not None:
             return found
@@ -6319,7 +6421,7 @@ def _codes_from_dataset(conn, s3, bucket, dataset_id, workdir: Path) -> CodeSet 
         {"id": dataset_id},
     ):
         names.setdefault(r[0].strip(), None)
-    return CodeSet(names) if names else None
+    return CodeSet(names, glyphs) if names else None
 
 
 def codes_from_attrs(
@@ -6426,6 +6528,76 @@ def _score(report: dict, rows: list[UnitRow]) -> tuple[int, int]:
     return described, report.get("matched", 0)
 
 
+# fill_from_documents: a second document's row is taken at this confidence
+# or better (an exact or glyph match beside its text; not a case-folded
+# label, a name read off the text, or a mention in another unit's entry),
+# and only from a document with this many such rows for the feature codes:
+# a readme matches one code by chance ("Water Resources ..." for 'water').
+FILL_MIN_CONFIDENCE = 0.8
+FILL_MIN_ROWS = 3
+
+
+def fill_from_documents(
+    rows: list[UnitRow], report: dict, others: list[tuple]
+) -> tuple[list[UnitRow], list[tuple]]:
+    """Feature codes the best document leaves undescribed, from the
+    dataset's other documents (archetype B).
+
+    A Colorado GS zip (#20) splits its DMU between the plate and a booklet
+    ("Authors Notes", "Unit Descriptions"): OF-15-07 Paonia has 27 of its 35
+    codes in the notes and four terrace units on Plate 1 only. ``others`` is
+    ``(ref, member, rows)`` per document, best first. Only rows whose code was checked
+    against the features, that carry text and that are confident
+    (``FILL_MIN_CONFIDENCE``) are taken, one per code, from the first
+    document that has it; a document with fewer than ``FILL_MIN_ROWS`` such
+    rows is not a DMU and gives none. Returns ``rows`` without the name-only
+    rows a later document describes, and ``(ref, member, rows)`` for each
+    document that added any. ``report`` gets the new totals and
+    ``also_from``.
+    """
+    have = {r.unit_code_norm for r in rows if r.unit_code_norm and r.description}
+    extras: list[tuple] = []
+    for ref, member, orows in others:
+        add: dict[str, UnitRow] = {}
+        good = set()
+        for r in orows:
+            code = r.unit_code_norm
+            if not (code and r.description and r.verified):
+                continue
+            if r.extraction_confidence < FILL_MIN_CONFIDENCE:
+                continue
+            good.add(code)
+            if code in have:
+                continue
+            if (
+                code not in add
+                or r.extraction_confidence > add[code].extraction_confidence
+            ):
+                add[code] = r
+        if add and len(good) >= FILL_MIN_ROWS:
+            have |= set(add)
+            extras.append((ref, member, list(add.values())))
+    if not extras:
+        return rows, []
+    added = {r.unit_code_norm for _, _, rs in extras for r in rs}
+    rows = [r for r in rows if r.description or r.unit_code_norm not in added]
+    report["also_from"] = [
+        {
+            "filereference_id": str(ref["id"]),
+            **({"member": member} if member else {}),
+            "codes": sorted(r.unit_code_norm for r in rs),
+        }
+        for ref, member, rs in extras
+    ]
+    report["units"] = report.get("units", 0) + len(added)
+    report["with_description"] = report.get("with_description", 0) + len(added)
+    if "missing" in report:
+        report["missing"] = [c for c in report["missing"] if c not in added]
+        report["matched"] = report["expected"] - len(report["missing"])
+        report["coverage"] = round(report["matched"] / report["expected"], 3)
+    return rows, extras
+
+
 def run_dataset(
     dataset_id: str,
     *,
@@ -6443,7 +6615,9 @@ def run_dataset(
     The rules run on every candidate (up to ``max_docs`` siblings, preferred
     names first, then the zips' PDFs); the LLM, if any, runs only on the
     best of them, so a dataset with five plates costs one request, not five.
-    A bookmarked DMU (GRI outline) covering the map ends the search.
+    A bookmarked DMU (GRI outline) covering the map ends the search. With
+    feature codes to check against, codes the best document leaves
+    undescribed are then filled from the others (``fill_from_documents``).
     """
     engine, s3, bucket = conn_info or connect.engine_s3_bucket()
 
@@ -6462,7 +6636,8 @@ def run_dataset(
     with tempfile.TemporaryDirectory(prefix="dmu_ds_") as tmp:
         work = Path(tmp)
         with engine.connect() as conn:
-            codes = _codes_from_dataset(conn, s3, bucket, dataset_id, work)
+            code_map, pdf_map = publisher_glyphs(_dataset_publisher(conn, dataset_id))
+            codes = _codes_from_dataset(conn, s3, bucket, dataset_id, work, code_map)
             reference = _reference_units(conn, dataset_id)
         if codes is not None:
             codes.fill_names(reference)
@@ -6482,6 +6657,7 @@ def run_dataset(
                     yield ref, path, member
 
         tried, best, ocr_skipped = [], None, False
+        found: list[tuple] = []  # (score, ref, member, rows) of every document read
         for ref, local, member in candidates():
             label = {
                 "filereference_id": str(ref["id"]),
@@ -6499,6 +6675,7 @@ def run_dataset(
                 rows, report = extract_file(
                     local,
                     codes,
+                    glyph_map=pdf_map or None,
                     allow_ocr=allow_ocr,
                     ocr_dir=local.parent,
                     reference=reference,
@@ -6517,6 +6694,7 @@ def run_dataset(
             tried.append(
                 {**label, "score": score, "source": report["description_source"]}
             )
+            found.append((score, ref, member, rows))
             if best is None or score > best[0]:
                 best = (score, ref, member, local, rows, report)
             if (
@@ -6537,6 +6715,7 @@ def run_dataset(
             rows, report = extract_file(
                 local,
                 codes,
+                glyph_map=pdf_map or None,
                 allow_ocr=allow_ocr,
                 llm=llm,
                 ocr_dir=local.parent,
@@ -6558,22 +6737,43 @@ def run_dataset(
                 "tried": tried,
                 **report,
             }
+        extras: list[tuple] = []
+        if codes is not None and report.get("method") != "outline":
+            others = sorted(
+                (f for f in found if (f[1], f[2]) != (ref, member)),
+                key=lambda f: f[0],
+                reverse=True,
+            )
+            rows, extras = fill_from_documents(
+                rows, report, [(r, m, rs) for _, r, m, rs in others]
+            )
         written = queued = pruned = 0
         if not dry_run:
+            every = rows + [r for _, _, rs in extras for r in rs]
             with engine.begin() as conn:
-                pruned = prune_pdf_units(conn, dataset_id, rows)
+                pruned = prune_pdf_units(conn, dataset_id, every)
                 written = write_map_units(
                     conn, dataset_id, ref["id"], rows, member=member
                 )
-            queued = write_review_queue(
-                rows,
-                review_csv,
-                context={
-                    "dataset_id": dataset_id,
-                    "filereference_id": str(ref["id"]),
-                    "member": member or "",
-                },
-            )
+                for xref, xmember, xrows in extras:
+                    written += write_map_units(
+                        conn,
+                        dataset_id,
+                        xref["id"],
+                        xrows,
+                        member=xmember,
+                        replace=False,
+                    )
+            for qref, qmember, qrows in [(ref, member, rows), *extras]:
+                queued += write_review_queue(
+                    qrows,
+                    review_csv,
+                    context={
+                        "dataset_id": dataset_id,
+                        "filereference_id": str(qref["id"]),
+                        "member": qmember or "",
+                    },
+                )
     return {
         **base,
         "status": "done" if rows else ("needs_ocr" if ocr_skipped else "no_units"),
