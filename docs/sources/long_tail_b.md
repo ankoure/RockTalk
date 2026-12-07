@@ -23,7 +23,7 @@
 
 The Alabama page is no longer listed in `GENERIC_URL_PATTERNS`, because a catalog resolver owns it now. Curated links (`curated_links/alabama_gsa.csv`, `wyoming_sgs.csv`) cover 3 records that have no NGMDB link. The other statuses are in `triage_manual.csv`.
 
-MN DNR Part B map units are hydrostratigraphic (#3). Nothing sets `map_unit.unit_kind` yet; set it when those files are ingested.
+MN DNR Part B map units are hydrostratigraphic (#3). The ingester sets `map_unit.unit_kind` from the polygon layer's name (`detect_schema.unit_kind`: `aqsys`, `aquifer`, `hydrostrat`, added for #21); check those files' layer names when they are ingested.
 
 ## Per-record outcome
 | NGMDB id | Publisher | Series | Files / status |

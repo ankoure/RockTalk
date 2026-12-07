@@ -56,7 +56,10 @@ Pipeline, per document:
    members' descriptions (SDGS sheets, #34). Parenthesised members the
    document doesn't describe (``Qms(Jn)``) take their parent's text
    (``Qms``), and where the box column and the text layout each read units
-   the other misses, the result has both (#16).
+   the other misses, the result has both (#16). A head set on rows of its
+   own is split from the paragraph below it; a composite's first member
+   paragraph goes to the unit the GIS names so, and heads stacked over one
+   paragraph share it (MBMG, #26).
 6. Legend-box columns (#23) win when they describe more units, or (B) as
    many when the text pass gave a unit another's text. Box labels drawn as
    glyph outlines (OGS, #24) are OCR'd in B mode only.
@@ -257,6 +260,10 @@ _GENERIC = {
     "&",
 }
 
+# Rank words a member's GIS name and its DMU head spell differently: "lower
+# part" for "Lower unit", "upper part (... Mbrs)" for "Upper members".
+_RANK_WORDS = {"part", "parts", "members", "formations", "mbr", "mbrs", "fm"}
+
 AGE_RE = re.compile(
     r"\b(HOLOCENE|PLEISTOCENE|PLIOCENE|MIOCENE|OLIGOCENE|EOCENE|PALEOCENE|"
     r"QUATERNARY|TERTIARY|NEOGENE|PALEOGENE|CRETACEOUS|JURASSIC|TRIASSIC|"
@@ -314,7 +321,9 @@ def _name_like(text: str) -> bool:
 def _name_tokens(name: str | None, *, drop_generic: bool = True) -> set[str]:
     if not name:
         return set()
-    name = re.sub(r"\([^)]*\)", " ", name)
+    # Bracketed text is not the name, nor is a bracket the head leaves open
+    # ("Moenave Formation ... of Kayenta Formation (Lower Jurassic").
+    name = re.sub(r"\([^)]*(\)|$)", " ", name)
     toks = set(re.findall(r"[a-z0-9]+", name.lower()))
     return toks - _GENERIC if drop_generic else toks - _STOP
 
@@ -1131,6 +1140,10 @@ def _baseline_anchor(
     return None
 
 
+def _bracket_open(text: str) -> bool:
+    return text.count("(") > text.count(")")
+
+
 def _continues_entry(cur: "Entry | None", r: Row, codes: "CodeSet | None") -> bool:
     """Row ``r`` is the next line of entry ``cur``'s text, so a legend box
     label on its baseline doesn't start an entry.
@@ -1274,6 +1287,68 @@ def _paragraph_break(entry: Entry, r: Row) -> bool:
     rows = [x for x in entry.rows if x.page == r.page]
     steps = [b.y0 - a.y0 for a, b in zip(rows, rows[1:]) if b.y0 > a.y0]
     return bool(steps) and r.y0 - rows[-1].y0 > 1.4 * min(steps)
+
+
+def _head_break(e: Entry, name: str | None) -> int | None:
+    """Index of the row that opens an entry's text, when its parsed name ran
+    on past its head into the paragraph below; None when it didn't.
+
+    MBMG reports set a head on rows of its own, with no separator, and the
+    text in a paragraph below it:
+
+        Kmdt  Muddy Sandstone and Thermopolis Formation, undivided (Lower
+              Cretaceous) (Kmt of Kellogg and Williams, 2000)
+
+              Muddy Sandstone: Thin-to medium-bedded, ...        (MBMG 529)
+
+        Qaf2  Alluvial fan deposit, second youngest
+
+              Lowest alluvial deposits above modern floodplain. Deposits
+              on irregularly shaped, ...                         (MBMG 271)
+
+    The name is then read up to the first separator, which is in the
+    paragraph ("... 2000) Muddy Sandstone"). The head is at most three rows
+    with no separator; the row after them is a paragraph gap below, on the
+    same page. A wrapped head ("Morrison Formation and" / "Ellis Group,
+    undivided--...") has no gap and is left whole. Where a page ends between
+    the two, the row has to open like text, not like the rest of a name
+    (_opens_text).
+    """
+    if not name:
+        return None
+    steps = [
+        b.y0 - a.y0 if a.page == b.page else 0.0 for a, b in zip(e.rows, e.rows[1:])
+    ]
+    pitch = min((d for d in steps if d > 0), default=0)
+    for k, r in enumerate(e.rows[:4]):
+        if k and (
+            steps[k - 1] > 1.4 * pitch > 0
+            if r.page == e.rows[k - 1].page
+            else _opens_text(r.text)
+        ):
+            head = _clean(_join_lines(x.text for x in e.rows[:k]))
+            ok = _clean(name).startswith(head) and len(_clean(name)) > len(head)
+            return k if ok and _unit_name_ok(head) else None
+        if _HEAD_RE.match(r.text.strip()) or _DOT_HEAD_RE.match(r.text.strip()):
+            return None
+    return None
+
+
+def _opens_text(text: str) -> bool:
+    """A row that opens with a sentence ("Lowest glacial deposits within
+    valley. Outwash gravels ...") rather than the rest of a wrapped name
+    ("Limestone--Medium- to massive-bedded")."""
+    t = text.strip()
+    m = _HEAD_RE.match(t) or _DOT_HEAD_RE.match(t)
+    lead = m["name"] if m else t
+    return t[:1].isupper() and len(lead.split()) >= 4 and not _title_like(lead)
+
+
+def _paragraph_name(text: str) -> str | None:
+    """The name of a paragraph's run-in head ("Muddy Sandstone: Thin-to
+    ...", "Quadrant Sandstone (Pennsylvanian)--Medium- ..."), or None."""
+    m = _HEAD_RE.match(text)
+    return _clean(m["name"]) if m and _title_like(_clean(m["name"])) else None
 
 
 def _head_like(row: Row) -> bool:
@@ -1459,10 +1534,30 @@ def segment(
     # 2000), or a bold name that wraps into a lowercase bold run
     # ("**Glaciolacustrine terrace**" / "**undifferentiated:** Bedded ...").
     bold_heads: set[int] = set()
+    bracket_heads: set[int] = set()
     for i, r in enumerate(rows):
+        nxt = rows[i + 1] if i + 1 < len(rows) else None
+        # A bold name whose bracket closes on the next row: "**Upper members
+        # (Church Rock, ... and Monitor Butte**" / "**Members) –** Picturesque
+        # ...", "**Moenave Formation ... of Kayenta Formation** (Lower" /
+        # "Jurassic - Upper Triassic) – Generally ..." (UGS Kanab 30x60).
+        t = r.text.strip()
+        if (
+            r.bold
+            and nxt is not None
+            and _bracket_open(t)
+            and len(r.bold_prefix.strip()) >= t.rfind("(") - 1
+            and nxt.page == r.page
+            and ")" in nxt.text[:60]
+            and re.search(_SEP, nxt.text) is not None
+            and abs(nxt.x0 - r.x0) <= 2 * r.size
+            and 0 < nxt.y0 - r.y0 <= 1.6 * r.size
+        ):
+            bracket_heads.add(id(r))
+            bold_heads.add(id(r))
+            continue
         if not (r.all_bold or _is_heading(r)):
             continue
-        nxt = rows[i + 1] if i + 1 < len(rows) else None
         wraps = (
             r.all_bold
             and nxt is not None
@@ -1711,6 +1806,21 @@ def segment(
             and r.page == current.rows[-1].page
             and -0.5 * r.size <= r.y0 - current.rows[-1].y1 < 1.0 * r.size
             and abs(r.x0 - current.rows[0].x0) <= 2 * r.size
+            # "**Claron Formation (Eocene - Paleocene)**" / "**White member
+            # –** White ...": a finished name, then its first member's head.
+            and not (
+                current.rows[-1].text.rstrip().endswith(")")
+                and not _bracket_open(current.rows[-1].text)
+                and r.x0 > current.rows[0].x0 + 0.3 * r.size
+                and _is_head_row(r)
+            )
+        )
+        # The row under a head that left its bracket open closes it.
+        bracket_open = (
+            current is not None
+            and len(current.rows) == 1
+            and prev is current.rows[0]
+            and id(prev) in bracket_heads
         )
         # A box centred on a paragraph shares its baseline with a middle row
         # ("Mostly capped by several meters ..." on Orangeville quad): a row
@@ -1817,7 +1927,7 @@ def segment(
         elif name_open:
             target.rows.append(r)
             current = target
-        elif bold_open or sentence_open or bold_wrap:
+        elif bold_open or sentence_open or bold_wrap or bracket_open:
             current.rows.append(r)
         elif column_jump:
             current.col_start = len(current.rows)
@@ -2162,11 +2272,22 @@ class CodeSet:
         ]
         return hits[0] if len(hits) == 1 else None
 
-    def by_name(self, entry_name: str | None, exclude: set[str]) -> str | None:
-        """Unique code whose GIS name is contained in the entry name."""
+    def by_name(
+        self, entry_name: str | None, exclude: set[str], parent: str | None = None
+    ) -> str | None:
+        """Unique code whose GIS name is contained in the entry name.
+
+        With ``parent``, the name of the head the entry sits under, the GIS
+        name may be the two together: "Carmel Formation, Winsor Member" for
+        "Winsor Member" under "Carmel Formation", "Straight Cliffs Formation,
+        lower part" for "Lower unit" (UGS Kanab 30x60). Rank words don't
+        count, and of several the fullest one wins when it holds the others
+        ("Lower member" alone is the Chinle's)."""
         have = _name_tokens(entry_name)
         if not have:
             return None
+        if parent is not None:
+            return self._by_parent_name(have, _name_tokens(parent), exclude)
         hits = []
         for norm, raw in self.by_norm.items():
             want = _name_tokens(self.raw.get(raw))
@@ -2176,6 +2297,29 @@ class CodeSet:
         names = {frozenset(_name_tokens(self.raw.get(self.by_norm[h]))) for h in hits}
         if len(hits) == 1 and hits[0] not in exclude and len(names) == 1:
             return hits[0]
+        return None
+
+    def _by_parent_name(
+        self, own: set[str], parent: set[str], exclude: set[str]
+    ) -> str | None:
+        own, parent = own - _RANK_WORDS, parent - _RANK_WORDS
+        if not own or not parent:
+            return None
+        hits: dict[str, frozenset[str]] = {}
+        for norm, raw in self.by_norm.items():
+            want = _name_tokens(self.raw.get(raw)) - _RANK_WORDS
+            if want and want <= own | parent and want & own - parent:
+                hits[norm] = frozenset(want)
+        if not hits:
+            return None
+        best = max(hits.values(), key=len)
+        top = [n for n, want in hits.items() if want == best]
+        if (
+            len(top) == 1
+            and top[0] not in exclude
+            and all(want <= best for want in hits.values())
+        ):
+            return top[0]
         return None
 
 
@@ -2273,6 +2417,29 @@ def extract_units(
         parsed[id(e)] = (code, name, desc)
     gated = list(entries)  # for name lookups from a box legend
     groups = _group_heads(entries, parsed, min_words, headings)
+    # A head on rows of its own, read together with the start of the
+    # paragraph below it, is split from it again (B mode, see _head_break).
+    # Under a composite's head that paragraph is its first member's ("Muddy
+    # Sandstone: ..." under "Muddy Sandstone and Thermopolis Formation,
+    # undivided"), which is a unit of its own when the GIS names one so.
+    first_members: list[tuple[Entry, str, str]] = []
+    if codes is not None:
+        for e in entries:
+            if id(e) in groups or e.after_anchor is None:
+                continue
+            code, name, text = parsed[id(e)]
+            k = _head_break(e, name)
+            if k is not None:
+                name = _clean(_join_lines(r.text for r in e.rows[:k]))
+                text = _join_lines(r.text for r in e.rows[k:])
+                parsed[id(e)] = (code, name, text)
+            member = _paragraph_name(text)
+            if (
+                member
+                and _name_tokens(member) & _name_tokens(name)
+                and codes.by_name(member, set())
+            ):
+                first_members.append((e, member, _clean(_HEAD_RE.match(text)["rest"])))
 
     def coded(
         e,
@@ -2309,7 +2476,7 @@ def extract_units(
 
     def described(e: Entry) -> bool:
         desc = parsed[id(e)][2]
-        if _bare_name(desc):
+        if _bare_name(desc) or _pointer_only(desc):
             return False
         if strong(e):
             if len(desc.split()) >= 3 and _prose_like(desc, min_lower=2):
@@ -2327,6 +2494,11 @@ def extract_units(
         )
 
     content = [e for e in entries if described(e)]
+    stacked = (
+        _stacked_heads(entries, parsed, {id(e) for e in content}, codes)
+        if codes is not None
+        else {}
+    )
 
     def named(e: Entry) -> bool:
         return bool(
@@ -2531,6 +2703,9 @@ def extract_units(
             if id(e) in groups:
                 row.match_method += "/group"
             add(row)
+        for a, head in stacked.get(id(e), ()):
+            for extra in unit_rows(a.raw, "stacked", 0.8, e, head, desc):
+                add(extra)
         # A shared box is weaker evidence: below the review threshold in C.
         for a in boxes:
             for extra in unit_rows(a.raw, "shared", 0.8, e, name, desc):
@@ -2538,7 +2713,50 @@ def extract_units(
 
     # Archetype B: name-only fallback for codes still missing.
     if codes is not None:
+        # A member's GIS name can carry its formation's ("Carmel Formation,
+        # Winsor Member"), so those pair first; a bare "Lower unit" would
+        # otherwise go to another formation's "Lower member".
+        parents = _parent_heads(gated, parsed, headings, rows)
+        heads = {id(p) for _, p in parents.values() if p is not None}
+        by_parent, plain = [], []
+        paired: set[int] = set()
         for e, name, desc in leftovers:
+            if id(e) in parents:
+                by_parent.append((e, name, desc, parents[id(e)][0]))
+            plain.append((e, name, desc, None))
+        for e, name, desc, parent in by_parent + plain:
+            if id(e) in paired:
+                continue  # under its parent's name
+            code = codes.by_name(name, set(taken), parent)
+            if not code and parent is None and name:
+                # The head over its members is the formation undivided, and
+                # a name can stop at its comma ("Dakota and Cedar Mountain
+                # Formations" / ", undivided (Upper-Lower Cretaceous ...").
+                m = _UNDIVIDED_RE.match(desc)
+                if m or id(e) in heads:
+                    code = codes.by_name(f"{name} undivided", set(taken))
+                    if code and m:
+                        name, desc = f"{name}, {m[1]}", desc[m.end() :]
+            if parent is not None:
+                parent = _clean(re.sub(r"\([^)]*\)", " ", parent))
+            if code:
+                r = UnitRow(
+                    None,
+                    code,
+                    name if parent is None else f"{parent}, {name}",
+                    age_from_name(name) or e.age_text,
+                    desc,
+                    e.page + 1,
+                    e.bbox,
+                    0.7,
+                    "name" if parent is None else "name/parent",
+                    True,
+                    source,
+                )
+                taken[code] = r
+                paired.add(id(e))
+                out.append(r)
+        for e, name, desc in first_members:
             code = codes.by_name(name, set(taken))
             if code:
                 r = UnitRow(
@@ -2550,7 +2768,7 @@ def extract_units(
                     e.page + 1,
                     e.bbox,
                     0.7,
-                    "name",
+                    "member_name",
                     True,
                     source,
                 )
@@ -2704,6 +2922,78 @@ def _add_llm_units(doc, gmap, codes, llm, out, anchors, used, source):
     return out, report
 
 
+_UNDIVIDED_RE = re.compile(r"^,\s*(undivided|undifferentiated)\b\s*", re.I)
+
+
+def _parent_heads(
+    entries: list[Entry],
+    parsed: dict[int, tuple[str | None, str | None, str]],
+    headings: list[Row],
+    rows: list[Row],
+) -> dict[int, tuple[str, Entry | None]]:
+    """The named head each member entry sits under, by entry id: its name,
+    and its entry when it is one.
+
+    A member is indented under its formation's head ("Claron Formation
+    (Eocene - Paleocene)" / "  White member – ...", UGS Kanab 30x60), with
+    its fellow members between them, or comes right after a head that has
+    no text of its own at the same indent ("Page Sandstone (Middle
+    Jurassic)" / "Thousand Pockets Tongue – ..."). The head is an entry, or
+    a bold line read as a heading. A section heading in capitals or an age
+    heading ("JURASSIC ROCKS") ends the formation."""
+    order = {id(r): i for i, r in enumerate(rows)}
+
+    def bare(e: Entry) -> bool:
+        desc = re.sub(r"\([^)]*\)", " ", parsed[id(e)][2])
+        return len(re.findall(r"[A-Za-z]{2,}", desc)) <= 3
+
+    def lone(e: Entry) -> str | None:
+        # A bold line of its own whose only dash is inside its bracket:
+        # "**Claron Formation (Eocene - Paleocene)**".
+        if len(e.rows) == 1 and e.head.all_bold and e.inline_code is None:
+            return _clean(e.head.text)
+        return None
+
+    def section(h: Row) -> bool:
+        letters = re.sub(r"[^A-Za-z]", "", re.sub(r"\([^)]*\)", " ", h.text))
+        return not letters or letters.isupper() or _is_age_heading(h)
+
+    # (row index, head row, name, entry): entries and headings in reading order.
+    heads: list[tuple[int, Row, str | None, Entry | None]] = [
+        (order[id(e.head)], e.head, parsed[id(e)][1] or lone(e), e)
+        for e in entries
+        if id(e.head) in order
+    ] + [
+        (order[id(h)], h, None if section(h) else _clean(h.text), None)
+        for h in headings
+        if id(h) in order
+    ]
+    heads.sort(key=lambda t: t[0])
+    out: dict[int, tuple[str, Entry | None]] = {}
+    for i, (_, head, name, e) in enumerate(heads):
+        if e is None or not parsed[id(e)][1]:
+            continue
+        s, x = head.size, head.x0
+        for j in range(i - 1, max(-1, i - 13), -1):
+            _, prow, pname, p = heads[j]
+            if head.page - prow.page > 1 or (p is None and pname is None):
+                break  # a section heading: the formation ended
+            px = prow.x0
+            under = x - 4 * s <= px < x - 0.3 * s
+            after = abs(px - x) <= 0.3 * s and j == i - 1 and (p is None or bare(p))
+            if under or after:
+                if pname and not (
+                    p is not None and (parsed[id(p)][0] or p.after_anchor is not None)
+                ):
+                    out[id(e)] = (pname, p)
+                break
+            if px < x - 0.3 * s or (
+                px > x + 0.3 * s and p is not None and id(p) not in out
+            ):
+                break  # another column or layout
+    return out
+
+
 def _code_is_head(e: Entry, desc: str) -> bool:
     """A code-opened entry with no separate name ("Qap1a Deposits have
     abundant bar and swale topography.", an atlas legend's "Mtd  Ophitic
@@ -2750,6 +3040,80 @@ def _shared_entry(
         ):
             return None
     return best[1]
+
+
+# "For more detailed mapping of these units, refer to Vuke and others
+# (2002)." (MBMG 481), "See Skipp (1984).": one sentence that sends the
+# reader to another report, cited by its year.
+_POINTER_RE = re.compile(
+    r"^(?:See\b|For\b[^.;]{0,80}?,?\s+(?:refer to|see)\b)[^.;]{0,80}\b(?:1[89]|20)\d\d\b[^.;]{0,20}\.?$",
+    re.I,
+)
+
+
+def _pointer_only(text: str) -> bool:
+    """Text that describes nothing itself: a pointer to another report."""
+    return bool(_POINTER_RE.match(_clean(text)))
+
+
+def _stacked_heads(
+    entries: list[Entry], parsed: dict, described: set[int], codes: "CodeSet"
+) -> dict[int, list[tuple[Anchor, str]]]:
+    """Heads stacked over one paragraph share it: entry id -> the (label,
+    name) of the heads above it.
+
+    MBMG 271 describes the deposits of one terrace level together:
+
+        Qgo1  Glacial outwash gravel
+        Qat4  Alluvial terrace deposit
+        Qaf5  Alluvial fan deposit, oldest
+
+              Lowest glacial deposits within valley. Outwash gravels ...
+
+    The paragraph belongs to the last head. The heads above it are entries
+    of one row, a feature code on its baseline and a name with no text, each
+    one line above the next head in the same column. The last head is a
+    name alone on its row, too: one that carries its text ("Tcau  Upper
+    Climbing Arrow Formation--Light gray, ..." under "Tca  Climbing Arrow
+    Formation", MBMG 586) is a member of the head above, not its equal.
+    """
+    out: dict[int, list[tuple[Anchor, str]]] = defaultdict(list)
+    run: list[Entry] = []
+    for e in entries:
+        a, h = e.after_anchor, e.head
+        prev = run[-1].head if run else None
+        follows = (
+            prev is not None
+            and a is not None
+            and e.anchor_how == "baseline"
+            and h.page == prev.page
+            and 0 < h.y0 - prev.y0 <= 1.6 * max(h.size, prev.size)
+            and abs(h.x0 - prev.x0) <= h.size
+        )
+        _, name, desc = parsed[id(e)]
+        if (
+            follows
+            and id(e) in described
+            and name == _clean(h.text)
+            and not _HEAD_RE.match(h.text.strip())
+            and not _pointer_only(desc)
+        ):
+            for b in run:
+                out[id(e)].append((b.after_anchor, _clean(b.text)))
+        if not follows:
+            run = []
+        if (
+            id(e) not in described
+            and a is not None
+            and e.anchor_how == "baseline"
+            and len(e.rows) == 1
+            and _name_like(_clean(f"{name} {desc}" if name else desc))
+            and codes.resolve(a.code, None)[1] in ("exact", "glyph")
+        ):
+            run.append(e)
+        else:
+            run = []
+    return out
 
 
 def _prose_like(text: str, min_lower: int = 3) -> bool:
@@ -5159,7 +5523,18 @@ def _mentioned_members(
                     source,
                 )
         mentions = list(_MEMBER_MENTION_RE.finditer(text))
-        found = [(m, _member_code(m["labels"], codes)) for m in mentions]
+        # "Landslide deposits labeled Qls (Tfet) between ..." (MBMG 543): the
+        # bracket qualifies another unit's label, and the sentence is about
+        # that unit.
+        found = [
+            (
+                m,
+                None
+                if _member_code(m["name"].split()[-1], codes)
+                else _member_code(m["labels"], codes),
+            )
+            for m in mentions
+        ]
         coded = [m for m, code in found if code is not None]
         for m, code in found:
             if code is not None:
