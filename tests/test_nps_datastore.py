@@ -183,3 +183,30 @@ def test_select_files_unrecognized_names_returns_everything():
         {"fileName": "nolink.zip"},
     ]
     assert names(select_files(files)) == ["map.tif", "notes.txt"]
+
+
+def test_curated_replacement_for_deleted_reference(monkeypatch):
+    # NGMDB 103828 (CRMO) links reference 1045906, which NPS has deleted.
+    # curated_links/nps_gri.csv attaches the public 1:24,000 replacement.
+    from links import add_curated_links
+
+    rows = [r for r in add_curated_links.load_rows() if r["source"] == "nps_gri.csv"]
+    assert [(r["ngmdb_id"], r["url"]) for r in rows] == [
+        (103828, "https://irma.nps.gov/DataStore/Reference/Profile/2313650")
+    ]
+    assert NpsDataStoreResolver().matches(rows[0]["url"])
+
+    cands, _ = resolve(
+        monkeypatch,
+        rows[0]["url"],
+        {
+            "ReferenceCodeSearch?q=2313650": "search_2313650.json",
+            "Reference/2313650/DigitalFiles": "files_2313650.json",
+        },
+    )
+    # The map document keeps the park's prefix (crmo_) beside the cotm_ GIS.
+    assert [(c.url.rsplit("/", 1)[1], c.file_type) for c in cands] == [
+        ("730826", "zip"),  # cotm_geology_gdb_pro.zip
+        ("730830", "pdf"),  # crmo_geology.pdf
+        ("730829", "pdf"),  # crmo_geology_gis_readme.pdf
+    ]
