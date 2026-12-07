@@ -233,6 +233,9 @@ _CODE_THEN_NAME_RE = re.compile(
 
 # A box-labelled head that ends its name with a full stop.
 _DOT_HEAD_RE = re.compile(r"^(?P<name>[A-Z][^.;:]{1,80}?)\.\s+(?P<rest>\S.*)$", re.S)
+# ... unless the stop closes an abbreviation: "St. Peter Sandstone—Massive
+# ...", "St. Mary's terrace", "Mt. Simon Sandstone" (MGS sheets, #19).
+_ABBREV_END_RE = re.compile(r"(?:^|\s)(?:St|Ste|Mt|Mts|Ft|Pt)$")
 _BOX_PREFIX_RE = re.compile(
     rf"^[|\[(]?\s*(?P<code>{_CODE_CORE})\s*[|\])]?\s+(?P<rest>[A-Z].*)$"
 )
@@ -502,6 +505,7 @@ class Entry:
             if (
                 d
                 and _title_like(d["name"])
+                and not _ABBREV_END_RE.search(d["name"])
                 and (not m or len(m["name"]) > len(d["name"]))
             ):
                 return None, _clean(d["name"]), _clean(d["rest"])
@@ -3585,7 +3589,12 @@ def _lead_name(desc: str) -> tuple[str | None, str]:
     """(name, description) for an entry with no separator: a short leading
     sentence is the name ("Glaciofluvial fan. Bedded sand and gravel ...")."""
     m = re.match(r"^([A-Z][^.;:]{2,80})\.\s+(?=[A-Z(])", desc)
-    if m and len(m[1].split()) <= 6 and _bold_name_ok(m[1]):
+    if (
+        m
+        and len(m[1].split()) <= 6
+        and _bold_name_ok(m[1])
+        and not _ABBREV_END_RE.search(m[1])
+    ):
         return m[1].strip(), desc[m.end() :].strip()
     return None, desc
 
@@ -6102,6 +6111,16 @@ def reference_from_gis(
 
 
 PREFER_RE = re.compile(r"pamphlet|text|booklet|explanation|plate", re.I)
+# A file named for the surficial map (pl3_sg.pdf, dakota_plt3_surficial.pdf,
+# chis_srf.pdf): this corpus is surficial-first, like the layer the ingester
+# picks (detect_schema._SURFICIAL_HINT).
+SURFICIAL_DOC_RE = re.compile(
+    r"(?<![a-z])(?:sg(?:pg)?|srf|surf[a-z]*|quat[a-z]*)(?![a-z])", re.I
+)
+# Sibling documents tried per dataset. A county atlas is six to ten plates,
+# one of them the surficial map: under a cap of five, which plates were read
+# was down to their order (MGS, #19).
+MAX_DOCS = 12
 DOC_EXTS = {".pdf"} | IMAGE_EXTS
 
 
@@ -6112,7 +6131,9 @@ def _ref_ext(r: dict) -> str:
 
 
 def rank_sibling_docs(refs: list[dict]) -> list[dict]:
-    """PDF/image siblings, preferred names first (pamphlet|text|...)."""
+    """PDF/image siblings: files named for the surficial map first, then
+    preferred names (pamphlet|text|...). The name is the stored file's as
+    well as the URL's: a DSpace bitstream URL ends in /content."""
     ext = _ref_ext
     docs = [
         r
@@ -6121,8 +6142,14 @@ def rank_sibling_docs(refs: list[dict]) -> list[dict]:
     ]
 
     def key(r):
-        hint = f"{r.get('anchor_text') or ''} {Path(r.get('url') or '').name}"
-        return (0 if PREFER_RE.search(hint) else 1, 0 if ext(r) == ".pdf" else 1)
+        names = " ".join(
+            Path((r.get(k) or "").split("?")[0]).name for k in ("url", "storage_key")
+        )
+        hint = f"{r.get('anchor_text') or ''} {names}"
+        return (
+            0 if SURFICIAL_DOC_RE.search(names) else 1 if PREFER_RE.search(hint) else 2,
+            0 if ext(r) == ".pdf" else 1,
+        )
 
     return sorted(docs, key=key)
 
@@ -6604,7 +6631,7 @@ def run_dataset(
     review_csv: Path,
     allow_ocr: bool = True,
     llm=None,
-    max_docs: int = 5,
+    max_docs: int = MAX_DOCS,
     max_mb: float = 200,
     dry_run: bool = False,
     conn_info=None,
@@ -6998,7 +7025,7 @@ def run_all(
     limit: int | None = None,
     redo: bool = False,
     include_described: bool = False,
-    max_docs: int = 5,
+    max_docs: int = MAX_DOCS,
     max_mb: float = 200,
     dry_run: bool = False,
     skip_pdf_described: bool = False,
@@ -7264,8 +7291,8 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument(
         "--max-docs",
         type=int,
-        default=5,
-        help="sibling documents to try per dataset (default 5)",
+        default=MAX_DOCS,
+        help=f"sibling documents to try per dataset (default {MAX_DOCS})",
     )
     g.add_argument(
         "--max-mb",
