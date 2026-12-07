@@ -110,6 +110,7 @@ from ingest import sidecars
 from units import unit_codes
 from ingest.backfill_datasets import classify
 from ingest.detect_schema import Layer, Selection, UnsupportedFormat
+from rocktalk.arcgis_export import split_service_url
 from rocktalk.fgdc_crs import (
     find_metadata_crs,
     metadata_crs_candidates,
@@ -1127,12 +1128,28 @@ def _read_plate(
     return gdf, crs, frames
 
 
-def _plate_units(sel: Selection, gdf: gpd.GeoDataFrame, root: Path) -> list[dict]:
+def _plate_units(
+    sel: Selection, gdf: gpd.GeoDataFrame, root: Path, groups: tuple = ()
+) -> list[dict]:
     """One plate's map_unit dicts: its family's unit table, else the unit
-    text on its polygons."""
+    text on its polygons. A unit table from another of ``groups`` (a
+    feature service's table export) is located by its own URL."""
     fam = sel.family
     if fam and sel.unit_table is not None:
-        return read_dmu.read_units(sel.unit_table, fam, root)
+        units = read_dmu.read_units(sel.unit_table, fam, root)
+        url = _origin_url(sel.group.origin)
+        table_url = next(
+            (
+                _origin_url(g.origin)
+                for g in groups
+                if any(lyr is sel.unit_table for lyr in g.layers)
+            ),
+            None,
+        )
+        if table_url and table_url != url:  # a service table exported apart
+            for u in units:
+                u["source_locator"]["url"] = table_url
+        return units
     if fam and fam.attribute_columns:
         try:
             container = str(sel.polygon.path.relative_to(root))
@@ -1145,6 +1162,20 @@ def _plate_units(sel: Selection, gdf: gpd.GeoDataFrame, root: Path) -> list[dict
             container,
         )
     return []
+
+
+def _origin_url(origin) -> str | None:
+    return origin.get("url") if hasattr(origin, "get") else None
+
+
+def _same_service(a, b) -> bool:
+    """Whether two origins are layers of one ArcGIS service. Origins with
+    no URL (``--local`` paths) are taken to be."""
+    urls = (_origin_url(a), _origin_url(b))
+    if None in urls:
+        return True
+    services = [split_service_url(u) for u in urls]
+    return all(services) and services[0][0] == services[1][0]
 
 
 def _description_length(u: dict) -> int:
@@ -1319,6 +1350,9 @@ def ingest_sources(
             "(point, line and reference layers are never selected)"
         )
 
+    sel = detect_schema.with_export_unit_table(
+        sel, [g for g in groups if _same_service(g.origin, sel.group.origin)]
+    )
     root = roots[id(sel.group)]
     fam = sel.family
     log.info(
@@ -1348,7 +1382,7 @@ def ingest_sources(
         raise NoVectorSource(f"{sel.polygon_label()} has no non-empty geometries")
 
     per_plate = [
-        _plate_units(p, g, r)
+        _plate_units(p, g, r, tuple(groups))
         for p, r, (g, _, _) in zip(sel.all_plates, plate_roots, plates)
     ]
     if (

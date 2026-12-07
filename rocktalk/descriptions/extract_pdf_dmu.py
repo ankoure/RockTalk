@@ -260,6 +260,10 @@ _GENERIC = {
     "&",
 }
 
+# Rank words a member's GIS name and its DMU head spell differently: "lower
+# part" for "Lower unit", "upper part (... Mbrs)" for "Upper members".
+_RANK_WORDS = {"part", "parts", "members", "formations", "mbr", "mbrs", "fm"}
+
 AGE_RE = re.compile(
     r"\b(HOLOCENE|PLEISTOCENE|PLIOCENE|MIOCENE|OLIGOCENE|EOCENE|PALEOCENE|"
     r"QUATERNARY|TERTIARY|NEOGENE|PALEOGENE|CRETACEOUS|JURASSIC|TRIASSIC|"
@@ -317,7 +321,9 @@ def _name_like(text: str) -> bool:
 def _name_tokens(name: str | None, *, drop_generic: bool = True) -> set[str]:
     if not name:
         return set()
-    name = re.sub(r"\([^)]*\)", " ", name)
+    # Bracketed text is not the name, nor is a bracket the head leaves open
+    # ("Moenave Formation ... of Kayenta Formation (Lower Jurassic").
+    name = re.sub(r"\([^)]*(\)|$)", " ", name)
     toks = set(re.findall(r"[a-z0-9]+", name.lower()))
     return toks - _GENERIC if drop_generic else toks - _STOP
 
@@ -1135,6 +1141,10 @@ def _baseline_anchor(
     return None
 
 
+def _bracket_open(text: str) -> bool:
+    return text.count("(") > text.count(")")
+
+
 def _continues_entry(cur: "Entry | None", r: Row, codes: "CodeSet | None") -> bool:
     """Row ``r`` is the next line of entry ``cur``'s text, so a legend box
     label on its baseline doesn't start an entry.
@@ -1463,10 +1473,30 @@ def segment(
     # 2000), or a bold name that wraps into a lowercase bold run
     # ("**Glaciolacustrine terrace**" / "**undifferentiated:** Bedded ...").
     bold_heads: set[int] = set()
+    bracket_heads: set[int] = set()
     for i, r in enumerate(rows):
+        nxt = rows[i + 1] if i + 1 < len(rows) else None
+        # A bold name whose bracket closes on the next row: "**Upper members
+        # (Church Rock, ... and Monitor Butte**" / "**Members) –** Picturesque
+        # ...", "**Moenave Formation ... of Kayenta Formation** (Lower" /
+        # "Jurassic - Upper Triassic) – Generally ..." (UGS Kanab 30x60).
+        t = r.text.strip()
+        if (
+            r.bold
+            and nxt is not None
+            and _bracket_open(t)
+            and len(r.bold_prefix.strip()) >= t.rfind("(") - 1
+            and nxt.page == r.page
+            and ")" in nxt.text[:60]
+            and re.search(_SEP, nxt.text) is not None
+            and abs(nxt.x0 - r.x0) <= 2 * r.size
+            and 0 < nxt.y0 - r.y0 <= 1.6 * r.size
+        ):
+            bracket_heads.add(id(r))
+            bold_heads.add(id(r))
+            continue
         if not (r.all_bold or _is_heading(r)):
             continue
-        nxt = rows[i + 1] if i + 1 < len(rows) else None
         wraps = (
             r.all_bold
             and nxt is not None
@@ -1715,6 +1745,21 @@ def segment(
             and r.page == current.rows[-1].page
             and -0.5 * r.size <= r.y0 - current.rows[-1].y1 < 1.0 * r.size
             and abs(r.x0 - current.rows[0].x0) <= 2 * r.size
+            # "**Claron Formation (Eocene - Paleocene)**" / "**White member
+            # –** White ...": a finished name, then its first member's head.
+            and not (
+                current.rows[-1].text.rstrip().endswith(")")
+                and not _bracket_open(current.rows[-1].text)
+                and r.x0 > current.rows[0].x0 + 0.3 * r.size
+                and _is_head_row(r)
+            )
+        )
+        # The row under a head that left its bracket open closes it.
+        bracket_open = (
+            current is not None
+            and len(current.rows) == 1
+            and prev is current.rows[0]
+            and id(prev) in bracket_heads
         )
         # A box centred on a paragraph shares its baseline with a middle row
         # ("Mostly capped by several meters ..." on Orangeville quad): a row
@@ -1821,7 +1866,7 @@ def segment(
         elif name_open:
             target.rows.append(r)
             current = target
-        elif bold_open or sentence_open or bold_wrap:
+        elif bold_open or sentence_open or bold_wrap or bracket_open:
             current.rows.append(r)
         elif column_jump:
             current.col_start = len(current.rows)
@@ -2166,11 +2211,22 @@ class CodeSet:
         ]
         return hits[0] if len(hits) == 1 else None
 
-    def by_name(self, entry_name: str | None, exclude: set[str]) -> str | None:
-        """Unique code whose GIS name is contained in the entry name."""
+    def by_name(
+        self, entry_name: str | None, exclude: set[str], parent: str | None = None
+    ) -> str | None:
+        """Unique code whose GIS name is contained in the entry name.
+
+        With ``parent``, the name of the head the entry sits under, the GIS
+        name may be the two together: "Carmel Formation, Winsor Member" for
+        "Winsor Member" under "Carmel Formation", "Straight Cliffs Formation,
+        lower part" for "Lower unit" (UGS Kanab 30x60). Rank words don't
+        count, and of several the fullest one wins when it holds the others
+        ("Lower member" alone is the Chinle's)."""
         have = _name_tokens(entry_name)
         if not have:
             return None
+        if parent is not None:
+            return self._by_parent_name(have, _name_tokens(parent), exclude)
         hits = []
         for norm, raw in self.by_norm.items():
             want = _name_tokens(self.raw.get(raw))
@@ -2180,6 +2236,29 @@ class CodeSet:
         names = {frozenset(_name_tokens(self.raw.get(self.by_norm[h]))) for h in hits}
         if len(hits) == 1 and hits[0] not in exclude and len(names) == 1:
             return hits[0]
+        return None
+
+    def _by_parent_name(
+        self, own: set[str], parent: set[str], exclude: set[str]
+    ) -> str | None:
+        own, parent = own - _RANK_WORDS, parent - _RANK_WORDS
+        if not own or not parent:
+            return None
+        hits: dict[str, frozenset[str]] = {}
+        for norm, raw in self.by_norm.items():
+            want = _name_tokens(self.raw.get(raw)) - _RANK_WORDS
+            if want and want <= own | parent and want & own - parent:
+                hits[norm] = frozenset(want)
+        if not hits:
+            return None
+        best = max(hits.values(), key=len)
+        top = [n for n, want in hits.items() if want == best]
+        if (
+            len(top) == 1
+            and top[0] not in exclude
+            and all(want <= best for want in hits.values())
+        ):
+            return top[0]
         return None
 
 
@@ -2542,23 +2621,48 @@ def extract_units(
 
     # Archetype B: name-only fallback for codes still missing.
     if codes is not None:
+        # A member's GIS name can carry its formation's ("Carmel Formation,
+        # Winsor Member"), so those pair first; a bare "Lower unit" would
+        # otherwise go to another formation's "Lower member".
+        parents = _parent_heads(gated, parsed, headings, rows)
+        heads = {id(p) for _, p in parents.values() if p is not None}
+        by_parent, plain = [], []
+        paired: set[int] = set()
         for e, name, desc in leftovers:
-            code = codes.by_name(name, set(taken))
+            if id(e) in parents:
+                by_parent.append((e, name, desc, parents[id(e)][0]))
+            plain.append((e, name, desc, None))
+        for e, name, desc, parent in by_parent + plain:
+            if id(e) in paired:
+                continue  # under its parent's name
+            code = codes.by_name(name, set(taken), parent)
+            if not code and parent is None and name:
+                # The head over its members is the formation undivided, and
+                # a name can stop at its comma ("Dakota and Cedar Mountain
+                # Formations" / ", undivided (Upper-Lower Cretaceous ...").
+                m = _UNDIVIDED_RE.match(desc)
+                if m or id(e) in heads:
+                    code = codes.by_name(f"{name} undivided", set(taken))
+                    if code and m:
+                        name, desc = f"{name}, {m[1]}", desc[m.end() :]
+            if parent is not None:
+                parent = _clean(re.sub(r"\([^)]*\)", " ", parent))
             if code:
                 r = UnitRow(
                     None,
                     code,
-                    name,
+                    name if parent is None else f"{parent}, {name}",
                     age_from_name(name) or e.age_text,
                     desc,
                     e.page + 1,
                     e.bbox,
                     0.7,
-                    "name",
+                    "name" if parent is None else "name/parent",
                     True,
                     source,
                 )
                 taken[code] = r
+                paired.add(id(e))
                 out.append(r)
         # Entries whose own code isn't a feature code can still define
         # sub-units ("Xqsq - Quartzite bed ... Xqss - Muscovite-quartz ...").
@@ -2706,6 +2810,78 @@ def _add_llm_units(doc, gmap, codes, llm, out, anchors, used, source):
     report.update(info)
     report["llm_added"] = len(added)
     return out, report
+
+
+_UNDIVIDED_RE = re.compile(r"^,\s*(undivided|undifferentiated)\b\s*", re.I)
+
+
+def _parent_heads(
+    entries: list[Entry],
+    parsed: dict[int, tuple[str | None, str | None, str]],
+    headings: list[Row],
+    rows: list[Row],
+) -> dict[int, tuple[str, Entry | None]]:
+    """The named head each member entry sits under, by entry id: its name,
+    and its entry when it is one.
+
+    A member is indented under its formation's head ("Claron Formation
+    (Eocene - Paleocene)" / "  White member – ...", UGS Kanab 30x60), with
+    its fellow members between them, or comes right after a head that has
+    no text of its own at the same indent ("Page Sandstone (Middle
+    Jurassic)" / "Thousand Pockets Tongue – ..."). The head is an entry, or
+    a bold line read as a heading. A section heading in capitals or an age
+    heading ("JURASSIC ROCKS") ends the formation."""
+    order = {id(r): i for i, r in enumerate(rows)}
+
+    def bare(e: Entry) -> bool:
+        desc = re.sub(r"\([^)]*\)", " ", parsed[id(e)][2])
+        return len(re.findall(r"[A-Za-z]{2,}", desc)) <= 3
+
+    def lone(e: Entry) -> str | None:
+        # A bold line of its own whose only dash is inside its bracket:
+        # "**Claron Formation (Eocene - Paleocene)**".
+        if len(e.rows) == 1 and e.head.all_bold and e.inline_code is None:
+            return _clean(e.head.text)
+        return None
+
+    def section(h: Row) -> bool:
+        letters = re.sub(r"[^A-Za-z]", "", re.sub(r"\([^)]*\)", " ", h.text))
+        return not letters or letters.isupper() or _is_age_heading(h)
+
+    # (row index, head row, name, entry): entries and headings in reading order.
+    heads: list[tuple[int, Row, str | None, Entry | None]] = [
+        (order[id(e.head)], e.head, parsed[id(e)][1] or lone(e), e)
+        for e in entries
+        if id(e.head) in order
+    ] + [
+        (order[id(h)], h, None if section(h) else _clean(h.text), None)
+        for h in headings
+        if id(h) in order
+    ]
+    heads.sort(key=lambda t: t[0])
+    out: dict[int, tuple[str, Entry | None]] = {}
+    for i, (_, head, name, e) in enumerate(heads):
+        if e is None or not parsed[id(e)][1]:
+            continue
+        s, x = head.size, head.x0
+        for j in range(i - 1, max(-1, i - 13), -1):
+            _, prow, pname, p = heads[j]
+            if head.page - prow.page > 1 or (p is None and pname is None):
+                break  # a section heading: the formation ended
+            px = prow.x0
+            under = x - 4 * s <= px < x - 0.3 * s
+            after = abs(px - x) <= 0.3 * s and j == i - 1 and (p is None or bare(p))
+            if under or after:
+                if pname and not (
+                    p is not None and (parsed[id(p)][0] or p.after_anchor is not None)
+                ):
+                    out[id(e)] = (pname, p)
+                break
+            if px < x - 0.3 * s or (
+                px > x + 0.3 * s and p is not None and id(p) not in out
+            ):
+                break  # another column or layout
+    return out
 
 
 def _code_is_head(e: Entry, desc: str) -> bool:
