@@ -122,11 +122,57 @@ The embedded `FGDCGeoAge` subset only draws `:`. CGS uses that Pε symbol for Pa
 - `:` in a GIS typed for `FGDCGeoAge` (`:g`, Mesa Lakes);
 - spelt out as `Pe` (`PeKoc`, Hells Kitchen).
 
-The DMU boxes type `:`. `unit_codes.GEOAGE_FONT_MAP` reads `:` as `Ph` (Phanerozoic), which these plates contradict. Joining them would need:
-- a CGS `code_glyphs` map on the GIS side, which needs a schema family for these layouts (none today);
-- a per-font map on the PDF side.
+The DMU boxes type `:`. `unit_codes.GEOAGE_FONT_MAP` reads `:` as `Ph` (Phanerozoic), which these plates contradict. The global map is unchanged; the CGS reading is applied to CGS datasets only (below).
 
-That would help eight datasets, seven of them below 90%. It is left for #6/#7 so the global GeoAge map is not changed on one publisher's evidence.
+### Coverage follow-up (2026-12-05)
+
+Five extractor changes, measured by dry runs on the 29 datasets that were under 90% on the live DB on 2026-12-03 (text layer only, nothing written):
+
+- **CGS glyph convention.** `unit_codes.CGS_CODE_GLYPHS` reads `$` and `:` in a GIS code as `Pe`, `&` and `*` as `IP`. PDF text in the `aaaGeology` font is read the same way, and on CGS plates the FGDCGeoAge `:` is `Pe` (`CGS_GEOAGE_GLYPHS`). These layouts have no schema family, so `extract_pdf_dmu.PUBLISHER_GLYPHS` applies the convention by `ngmdb_item.publisher`. The stored code does not change: `$g` stays `$g`, and the plate's `Peg` resolves to it.
+- **One DMU in several documents.** `run_dataset` kept only the best document. It now also takes, from the dataset's other documents, confident rows for codes the best one leaves undescribed (`fill_from_documents`). Each row's `source_locator` names its own zip member.
+- **Bold heads whose age wraps.** `**Younger fan deposits (Holocene and latest**` / `**Pleistocene)—**` was cut at the second line, and its label found no entry (2001–03 booklets).
+- **Labels in a second margin column** share the entry (`Qa2r`, `Qa2` beside `Qa2b`, `Qa2a`; OF-03-15).
+- **Words split by PyMuPDF's gap-based spaces.** The 2014–2019 plates read as `conglom erate`, `Fo rma tio n`. The existing check compares word counts over the whole page, and the map face hides the DMU. `page_text_flags` now also measures the share of words read in pieces (`SPLIT_WORD_SHARE`).
+
+The last one lowers the count as well as cleaning the text. On the three 2014 plates and the OF-15-09 plate the legend is a **list of unit names**. With the words split, a name such as `Lan dslide deposits (Holocen e an d Pleistocen e)` passed as a description; read correctly it is a name, and the row has no description. So part of the 86.9% reported on 2026-12-03 was split-up unit names.
+
+| | Live, 2026-12-03 | Dry run, these changes |
+|---|---|---|
+| The 29 datasets: codes described | 790 / 1,097 | 851 / 1,097 |
+| The 29 datasets: at ≥90% | 0 | 10 |
+| All 91 vector datasets, if the other 62 are unchanged | 2,269 / 2,610 (86.9%), 62 at ≥90% | 2,330 / 2,610 (89.3%), 72 at ≥90% |
+
+Reaching 90%: Antero Reservoir NE (39/39), Jones Hill, Hells Kitchen, Lands End, Mesa Lakes, Marmot Peak, Minturn, Taylor Ranch, Fort Garland SW, Hartsel.
+
+**Still under 90% (19):**
+
+| Maps | Described | Why |
+|---|---|---|
+| OF-14-10 Center Mountain, 14-11 Rules Hill, 14-14 Cattle Creek | 19–35% | The plate is a list of names: "The complete description of map units and references are in CGS OFR 96-02" (97-01, 96-01). Those are other publications, PDF only: `woocommerce_uploads/OF-96-02.pdf`, `OF-97-01.pdf` (page `…rules-hill-quadrangle-la-plata-colorado-2/`), `OF-96-01.pdf` (record `41277`). They are scans with an old OCR layer (`deposihl`, `Obi` for `Qbf`) and box labels that are not text; the rules read 6/20, 12/37 and 14/40 from them. |
+| OF-02-07 Breckenridge | 41% | The booklet is prose with no unit list; the DMU is on the scanned plate. OCR of the plate gave no units (also Monument, Hermosa, Elsmere, Fort Garland SW, Taylor Ranch: 0–3 each). |
+| OF-15-08 Lazear, 15-09 North Delta | 57%, 74% | Terrace subunits (`Qag1a`…`Qg8`) are in a table in the booklet and named only on the plate. |
+| Monument, Hermosa, Elsmere, Keystone, Mack | 73–81% | Codes the documents do not describe (`Qp1`–`Qp3`, `QaC_1`–`QaC_7`), `unk` / `unknown`, `water`. |
+| Gowanda, Elbert, Antero Reservoir, Pikeview, Paonia, Leadville South, Rattlesnake Mesa, Cheyenne Mountain | 80–90%, one or two codes short | `water` / `wate` / `w` is one of the missing codes on five of them. Cheyenne Mountain lists `Qg1,` / `Qg1l,` / `Qg1u` down the margin; reading that list changed a Utah box-legend result, so it is not read. |
+
+`water`, `w`, `W`, `Ice`, `unk` and `unknown` are polygons, not units, and no document describes them. `sidecars.NON_UNIT_CODES` already leaves them out when it scores a lookup table; the `unit_join_coverage` view counts them. Leaving them out of the view would put Pikeview, Paonia, Rattlesnake Mesa and Cheyenne Mountain at 90%. That changes the metric for every publisher, so it is not done here.
+
+**Applied to the live DB, 2026-12-05.** The rules run on the 29 datasets gave the dry-run figures exactly: 2,330 / 2,610 (89.3%), 19 datasets under 90%. `--llm auto --llm-backend claude-code` was then run on 12 of those 19 and stopped there (its $5 per-run cap, then by choice). Seven have not had it. Rules Hill and Cattle Creek did not qualify for `auto`, because their name-only plates match the codes. The rest were cut off: Pikeview, Paonia, Leadville South, Rattlesnake Mesa, Cheyenne Mountain. Harmonize (rules only), the triage rollup, `group_units.py` and `canonical_units.py` were rerun for the publisher.
+
+| | Codes described | Datasets at ≥90% |
+|---|---|---|
+| After the rules | 2,330 / 2,610 (89.3%) | 72 of 91 |
+| After the LLM rows (`llm_extracted`) | 2,396 / 2,610 (91.8%) | 76 of 91 |
+
+The LLM took Lazear, North Delta, Mack and Elbert past 90%, and raised Breckenridge from 30 to 41 of 73 and Center Mountain from 7 to 14 of 20. Still under 90%: Rules Hill 19%, Cattle Creek 30%, Breckenridge 56%, Center Mountain 70%, Hermosa 81%, Elsmere 83%, Keystone 84%, Monument 87%, Gowanda 87%, Pikeview 88%, and Paonia, Antero Reservoir, Leadville South, Rattlesnake Mesa and Cheyenne Mountain at 89–90%, one code short each.
+
+**To apply** (writes `map_unit`; the 29 dataset ids are the `unit_join_coverage` rows under 0.9 for this publisher):
+
+```sh
+uv run python rocktalk/descriptions/extract_pdf_dmu.py --no-ocr \
+    --dataset-id <id> [--dataset-id <id> ...]
+```
+
+then steps 7 and 8 of the runbook below. `--no-ocr` is what the dry runs used; OCR adds nothing here and takes one to seven minutes a plate.
 
 ### Provenance
 
@@ -136,7 +182,7 @@ That would help eight datasets, seven of them below 90%. It is left for #6/#7 so
 ## Acceptance
 
 - **Records:** 93/93 reach a downloaded file once the curated links and the catalog resolver are applied (target ≥95%). 92 are zips; 41277 is a PDF-only publication.
-- **Vector datasets:** 62 of 89 with unit codes are ≥90% described. All 39 GeMS are. 23 of the 50 tagged legacy datasets are. Pooled, 85.5% of codes are described. **The target is not met for the legacy layouts.** The gap is PDF extraction (#6) and code normalisation (#7), detailed above. OCR was not tried, and `--llm auto` was not run.
+- **Vector datasets** (2026-11-21 dry runs; see [Coverage follow-up](#coverage-follow-up-2026-12-05) for the current figures)**:** 62 of 89 with unit codes are ≥90% described. All 39 GeMS are. 23 of the 50 tagged legacy datasets are. Pooled, 85.5% of codes are described. **The target is not met for the legacy layouts.** The gap is PDF extraction (#6) and code normalisation (#7), detailed above. OCR was not tried, and `--llm auto` was not run.
 - **Provenance:** every row the pipeline writes for these datasets has `description_source` and `source_locator`.
 
 ## Applying to the live DB

@@ -3962,6 +3962,7 @@ def test_unreadable_candidate_without_ocr_is_its_own_error(tmp_path, monkeypatch
     good = _three_pages(tmp_path, [200, 200, 200])
     zip_ref = {"id": "z1", "storage_key": "k/OF-18-05.zip", "url": "u/OF-18-05.zip"}
     monkeypatch.setattr(X, "_sibling_refs", lambda conn, did: [zip_ref])
+    monkeypatch.setattr(X, "_dataset_publisher", lambda conn, did: None)
     monkeypatch.setattr(X, "_codes_from_dataset", lambda *a: None)
     monkeypatch.setattr(X, "_reference_units", lambda conn, did: {})
     monkeypatch.setattr(
