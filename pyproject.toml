@@ -2,6 +2,8 @@
 name = "rocktalk"
 version = "0.1.0"
 description = "RockTalk: crawl USGS NGMDB fact pages, download linked GIS data, and serve bbox reports"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.12"
 dependencies = [
     # Scraper / pipeline
