@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from typing import Iterable, Optional
 from urllib.parse import urlparse
 
-from rocktalk.resolvers.base import FileCandidate, Resolver
+from rocktalk.resolvers.base import FileCandidate, Resolver, Unobtainable
 from rocktalk.resolvers.direct_file import url_extension
 from rocktalk.resolvers.http import TIMEOUT, file_exists, session
 
@@ -77,8 +77,11 @@ _ROLE_SUFFIX_RE = re.compile(
 _TIMEOUT = (10, 30)
 
 
-class NebraskaCsdNotFound(Exception):
-    """No file could be found for a quad folder (reason starts with a #9 status word)."""
+class NebraskaCsdNotFound(Unobtainable):
+    """No file could be found for a quad folder: the page is a `dead_link`."""
+
+    def __init__(self, reason: str, evidence_url: Optional[str] = None):
+        super().__init__("dead_link", reason, evidence_url)
 
 
 @dataclass
@@ -258,7 +261,7 @@ class NebraskaCsdResolver(Resolver):
                 log.warning("nebraska_csd: no live file for %s/%s", f_folder, f_name)
         if not emitted:
             raise NebraskaCsdNotFound(
-                f"dead_link: no CSD file found in quad folder {folder!r} (from {url})"
+                f"no CSD file found in quad folder {folder!r}", url
             )
 
 
