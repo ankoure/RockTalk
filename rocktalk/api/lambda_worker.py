@@ -75,6 +75,11 @@ log.setLevel(logging.INFO)
 # say why it failed.
 TIMEOUT_MARGIN_S = 20
 
+# Starts the WARNING line logged once for each job that ends failed. A
+# metric filter in terraform/monitoring.tf counts these lines and an alarm
+# emails about them (#194), so keep the phrase exactly as it is.
+FAILED_LOG = "report job failed"
+
 
 @dataclass
 class State:
@@ -250,6 +255,14 @@ def run_one(
         error = f"{type(e).__name__}: {e}"
         if attempt >= max_attempts:
             state.store.mark_failed(job_id, error)
+            log.warning(
+                "%s: %s, on attempt %d of %d: %s",
+                FAILED_LOG,
+                job_id,
+                attempt,
+                max_attempts,
+                error,
+            )
         else:
             state.store.mark_retrying(
                 job_id, attempt, f"attempt {attempt} of {max_attempts}: {error}"
@@ -259,6 +272,9 @@ def run_one(
         if timer:
             timer.cancel()
     state.store.record(status)
+    if status.get("status") == "failed":
+        # A final failure: a job rejected or out of time, or a release gone.
+        log.warning("%s: %s: %s", FAILED_LOG, job_id, status.get("error"))
     log.info(
         "job %s",
         json.dumps(
