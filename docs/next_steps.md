@@ -75,6 +75,12 @@ All 69 FGS records have downloaded files via `match_fgs_catalog.py`. Only Map Se
 - [ ] `uv run python rocktalk/descriptions/extract_fgs_ofr80.py` (use `--dry-run` first). It writes 37 `pdf_text` rows from Open-File Report 80, the map's companion text. Then run `harmonize_units.py run`.
 - [ ] Coverage counts these descriptions only where `map_unit_best` puts described rows first (migration 018, #41). Otherwise the undescribed `attribute` rows rank first. The live DB already has that ordering: on 2026-11-19, 37/37 codes were matched and described.
 
+### South Carolina GS statewide map (#31)
+
+GGMS-1 (NGMDB 42956), the one SCGS record with a file, has vector data NGMDB doesn't link: SCGS's "SC Geologic Map" feature layer, 22 polygons with a description on every unit. `curated_links/south_carolina_gs.csv` attaches it and schema family `scgs_general` reads it.
+
+- [ ] Run the five steps in `docs/sources/south_carolina_gs.md` ("Runbook"): add the curated link, resolve, download, re-queue the dataset and delete its four misread `pdf_text` rows, then ingest. Expect 22 features and 22 described `attribute` units.
+
 ### Known risks in the ingester that will surface here
 
 - **geopandas `to_parquet` geom encoding**: the API assumes `geom` is queryable by DuckDB spatial directly. If geopandas writes WKB, the API's `ST_Intersects(geom, ...)` needs `ST_GeomFromWKB(geom)`. Check first query; adjust `rocktalk/api/main.py:_features_for` if needed.
