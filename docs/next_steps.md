@@ -86,7 +86,7 @@ The other 68 records (county maps OFMS 3–68 and RI 123) are archetype C: docum
 
 GGMS-1 (NGMDB 42956), the one SCGS record with a file, has vector data NGMDB doesn't link: SCGS's "SC Geologic Map" feature layer, 22 polygons with a description on every unit. `curated_links/south_carolina_gs.csv` attaches it and schema family `scgs_general` reads it.
 
-- [ ] Run the five steps in `docs/sources/south_carolina_gs.md` ("Runbook"): add the curated link, resolve, download, re-queue the dataset and delete its four misread `pdf_text` rows, then ingest. Expect 22 features and 22 described `attribute` units.
+- [x] Run the five steps in `docs/sources/south_carolina_gs.md` ("Runbook"): add the curated link, resolve, download, re-queue the dataset and delete its four misread `pdf_text` rows, then ingest. Expect 22 features and 22 described `attribute` units. Done 2026-12-07: 22 features, 22 / 22 codes described. Harmonized (rules + LLM), tiles rebuilt; #31 closed
 
 ### Known risks in the ingester that will surface here
 
@@ -118,10 +118,10 @@ GGMS-1 (NGMDB 42956), the one SCGS record with a file, has vector data NGMDB doe
 
 ### NPS GRI (#41)
 
-8 of the 9 records are downloaded, ingested as `nps_gri` and described from the map document's outline: 439 of 472 feature codes (93.0%), 7 of 8 datasets at ≥90%. `docs/sources/nps_gri.md` has the per-park table and why DINO stays at 80%.
+All 9 records are downloaded, ingested as `nps_gri` and described from the map document's outline: 535 of 568 feature codes (94.2%), 8 of 9 datasets at ≥90% (2026-12-07). `docs/sources/nps_gri.md` has the per-park table and why DINO stays at 80%.
 
 - [x] Migration 018 (`map_unit_best` takes a described row over an undescribed one), and `extract_pdf_dmu.py --dataset-id` + `harmonize_units.py run --dataset-id` for the 8 ingested datasets. Checked on 2026-12-05: 453 `pdf_text` rows beside 884 `lookup_table` rows
-- [ ] Craters of the Moon (NGMDB 103828): NPS deleted the linked reference (1045906, `no_files`). `curated_links/nps_gri.csv` links the public 1:24,000 replacement, reference 2313650:
+- [x] Craters of the Moon (NGMDB 103828): NPS deleted the linked reference (1045906, `no_files`). `curated_links/nps_gri.csv` links the public 1:24,000 replacement, reference 2313650. Done 2026-12-07 (#290): 829 polygons, 96 / 96 codes described. The commands as run are in `docs/sources/nps_gri.md`. The runbook:
   ```sh
   uv run python rocktalk/links/add_curated_links.py
   uv run python rocktalk/links/resolve_links.py
@@ -129,8 +129,8 @@ GGMS-1 (NGMDB 42956), the one SCGS record with a file, has vector data NGMDB doe
   uv run python rocktalk/ingest/ingest_features.py --ngmdb-id 103828
   ```
   then `extract_pdf_dmu.py --dataset-id <uuid>` and `harmonize_units.py run --dataset-id <uuid>` for the new dataset. A local dry run described 108 / 108 units, all 96 polygon codes
-- [ ] Optional: LISP's `lisp_geology_gis_readme.pdf` (`DownloadFile/686600`) failed with a 504 and is `unreachable`; the URL answers 200 now
-- [ ] Undecided: DINO's 18 Mellen Hill units are described only in a scanned columnar section (PDF page 157). Transcribing it as `manual` rows would take DINO from 76 to about 89 of 95
+- [x] Optional: LISP's `lisp_geology_gis_readme.pdf` (`DownloadFile/686600`) failed with a 504 and is `unreachable`; the URL answers 200 now. Retried and downloaded 2026-12-07
+- [ ] DINO's 18 Mellen Hill units are described only in a scanned columnar section (PDF page 157). Decided 2026-12-07: transcribe it by hand as `manual` rows (#318), which would take DINO from 76 to about 89 of 95
 
 ### Montana BMG (#26)
 
