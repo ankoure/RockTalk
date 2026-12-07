@@ -1608,14 +1608,35 @@ $0.20 per million requests:
 
 Cold starts are slow, and not just the first one after a deploy. A second
 cold start 22 minutes later took 5.0 s of init and 24.9 s of setup, and
-billed 36.4 s ($0.0019). The same setup takes 0.5 s in the image on a
-workstation, the same with or without a network, so setup isn't waiting on
-the network. The likely cause, not yet confirmed, is that Lambda loads an
-image's files on first read: setup imports DuckDB and loads its extensions,
-the biggest files in the image. Per-step timings in the `report worker ready`
-log line would confirm it. Meanwhile, a job after the worker has been idle
-starts about 30 s late and costs about $0.002 more, and the jobs after it,
-on the same worker, don't.
+billed 36.4 s ($0.0019). Those setup times left out the imports `connect()`
+starts with (boto3 and DuckDB), another 5.6 s: the log has 35.0 s from
+`START` to `report worker ready` on the first cold start, against 29.3 s of
+setup. So a job after the worker has been idle starts 35 to 40 s late and
+costs about $0.002 more, and the jobs after it, on the same worker, don't.
+
+The same steps take under a second in the image on a workstation, with a
+read-only filesystem and no network. Setup isn't waiting on the network.
+Traced with `strace` on 2026-12-07, init and setup made no `connect()`
+calls and never read `/etc/resolv.conf`, so nothing could hang in the VPC.
+They opened 1,239 files totalling 367 MB. That includes DuckDB's three
+extensions (spatial 104 MB, aws 69 MB, httpfs 26 MB), which DuckDB reads in
+full to check their signatures, and DuckDB's own 65 MB library. Read in
+40 s, that's about 9 MB/s. So the likely cause is that Lambda fetches an
+image's files from storage the first time they're read, but that isn't
+confirmed yet.
+
+Each cold start now logs how long each step of setup took, and the job's
+status has the same under `worker.setup_steps`. In the image on a
+workstation:
+
+```
+report worker ready in 0.37 s (imports 0.10, engine 0.04, duckdb 0.03, spatial 0.05, httpfs 0.01, aws 0.04, s3_secret 0.00, s3_client 0.08; duckdb s3 credentials: credential_chain)
+```
+
+On Lambda, if `spatial`, `aws` and `httpfs` take most of the time, the
+cause is reading the extensions, and the fix is to read fewer bytes from the
+image, for example by copying the extensions from S3 into `/tmp`. A slow
+`s3_secret` would point at the credential chain instead.
 
 ## Not done yet
 
