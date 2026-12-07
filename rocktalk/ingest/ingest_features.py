@@ -109,6 +109,7 @@ from ingest import sidecars
 from units import unit_codes
 from ingest.backfill_datasets import classify
 from ingest.detect_schema import Layer, Selection, UnsupportedFormat
+from rocktalk.arcgis_export import split_service_url
 from rocktalk.fgdc_crs import (
     find_metadata_crs,
     metadata_crs_candidates,
@@ -273,20 +274,29 @@ INSERT INTO map_unit (
     age_text, description, hierarchy_key, paragraph_style,
     geomaterial, geomaterial_confidence, description_source,
     source_filereference_id, source_locator, extraction_confidence,
-    schema_family
+    schema_family, unit_kind
 ) VALUES (
     :dataset_id, :unit_code_raw, :unit_code_norm, :unit_code_fold, :name, :full_name,
     :age_text, :description, :hierarchy_key, :paragraph_style,
     :geomaterial, :geomaterial_confidence, :description_source,
     :source_filereference_id, CAST(:source_locator AS jsonb),
     :extraction_confidence,
-    :schema_family
+    :schema_family, :unit_kind
 )
 """
 
 
 def _insert_map_unit(
-    conn, dataset_id, u, src, ref_id, fam_name, *, locator=None, tail=""
+    conn,
+    dataset_id,
+    u,
+    src,
+    ref_id,
+    fam_name,
+    *,
+    unit_kind="geologic",
+    locator=None,
+    tail="",
 ):
     """Insert unit ``u`` as a map_unit row of ``dataset_id``. ``locator``
     replaces the unit's own source_locator; ``tail`` ends the statement."""
@@ -300,6 +310,7 @@ def _insert_map_unit(
             "source_locator": json.dumps(locator or u["source_locator"]),
             "extraction_confidence": u.get("extraction_confidence", 1.0),
             "schema_family": fam_name,
+            "unit_kind": unit_kind,
         },
     )
 
@@ -314,9 +325,11 @@ def _write_map_units(
     description_source=None,
     schema_family=None,
     plate_refs=None,
+    unit_kind="geologic",
 ):
     """Replace this dataset's map_unit rows from the description source(s)
     the units came from (the family's table source, or 'attribute').
+    ``unit_kind`` is what the units are (``detect_schema.unit_kind``).
 
     Sidecar descriptions pass their own ``description_source`` and
     ``schema_family`` (``family`` may then be None). A unit tagged with a
@@ -360,6 +373,7 @@ def _write_map_units(
             src,
             plate_refs[u["plate"]] if plate_refs and "plate" in u else ref_id,
             fam_name,
+            unit_kind=unit_kind,
         )
 
 
@@ -542,9 +556,16 @@ def _write_unit_rows(conn, dataset_id, res: "IngestResult") -> None:
             "fields": [f.lower() for f in res.selection.polygon.fields],
         },
     )
+    kind = detect_schema.unit_kind(res.selection.polygon_layer_names)
     if fam and res.units:
         _write_map_units(
-            conn, dataset_id, ref_id, fam, res.units, plate_refs=plate_refs
+            conn,
+            dataset_id,
+            ref_id,
+            fam,
+            res.units,
+            plate_refs=plate_refs,
+            unit_kind=kind,
         )
     for sc in res.sidecars or []:
         _write_map_units(
@@ -556,6 +577,7 @@ def _write_unit_rows(conn, dataset_id, res: "IngestResult") -> None:
             description_source=sc.description_source,
             schema_family=fam.name if fam else None,
             plate_refs=plate_refs,
+            unit_kind=kind,
         )
     unit_col = conn.execute(
         text("SELECT unit_column FROM dataset WHERE id = :id"), {"id": dataset_id}
@@ -1096,12 +1118,28 @@ def _read_plate(
     return gdf, crs, frames
 
 
-def _plate_units(sel: Selection, gdf: gpd.GeoDataFrame, root: Path) -> list[dict]:
+def _plate_units(
+    sel: Selection, gdf: gpd.GeoDataFrame, root: Path, groups: tuple = ()
+) -> list[dict]:
     """One plate's map_unit dicts: its family's unit table, else the unit
-    text on its polygons."""
+    text on its polygons. A unit table from another of ``groups`` (a
+    feature service's table export) is located by its own URL."""
     fam = sel.family
     if fam and sel.unit_table is not None:
-        return read_dmu.read_units(sel.unit_table, fam, root)
+        units = read_dmu.read_units(sel.unit_table, fam, root)
+        url = _origin_url(sel.group.origin)
+        table_url = next(
+            (
+                _origin_url(g.origin)
+                for g in groups
+                if any(lyr is sel.unit_table for lyr in g.layers)
+            ),
+            None,
+        )
+        if table_url and table_url != url:  # a service table exported apart
+            for u in units:
+                u["source_locator"]["url"] = table_url
+        return units
     if fam and fam.attribute_columns:
         try:
             container = str(sel.polygon.path.relative_to(root))
@@ -1114,6 +1152,20 @@ def _plate_units(sel: Selection, gdf: gpd.GeoDataFrame, root: Path) -> list[dict
             container,
         )
     return []
+
+
+def _origin_url(origin) -> str | None:
+    return origin.get("url") if hasattr(origin, "get") else None
+
+
+def _same_service(a, b) -> bool:
+    """Whether two origins are layers of one ArcGIS service. Origins with
+    no URL (``--local`` paths) are taken to be."""
+    urls = (_origin_url(a), _origin_url(b))
+    if None in urls:
+        return True
+    services = [split_service_url(u) for u in urls]
+    return all(services) and services[0][0] == services[1][0]
 
 
 def _description_length(u: dict) -> int:
@@ -1288,6 +1340,9 @@ def ingest_sources(
             "(point, line and reference layers are never selected)"
         )
 
+    sel = detect_schema.with_export_unit_table(
+        sel, [g for g in groups if _same_service(g.origin, sel.group.origin)]
+    )
     root = roots[id(sel.group)]
     fam = sel.family
     log.info(
@@ -1317,7 +1372,7 @@ def ingest_sources(
         raise NoVectorSource(f"{sel.polygon_label()} has no non-empty geometries")
 
     per_plate = [
-        _plate_units(p, g, r)
+        _plate_units(p, g, r, tuple(groups))
         for p, r, (g, _, _) in zip(sel.all_plates, plate_roots, plates)
     ]
     if (
@@ -1872,6 +1927,7 @@ def _lend_units(conn, container_id, m: IngestResult, owners: dict) -> dict[str, 
     Returns the number of rows lent per dataset id, for those lent any.
     """
     fam = m.selection.family
+    kind = detect_schema.unit_kind(m.selection.polygon_layer_names)
     lent: dict[str, int] = {}
     for owner in owners:
         needs = conn.execute(
@@ -1902,6 +1958,7 @@ def _lend_units(conn, container_id, m: IngestResult, owners: dict) -> dict[str, 
                 _unit_source(u, fam),
                 m.origin["id"],
                 fam.name,
+                unit_kind=kind,
                 locator={
                     **u["source_locator"],
                     "lent_by": str(container_id),
