@@ -1,7 +1,21 @@
 # Nebraska CSD (snr.unl.edu): 57 records (#29)
 
 Publishers: University of Nebraska Conservation and Survey Division (54) and Nebraska Geological Survey (3).
-Probed on 2026-11-17.
+Probed on 2026-11-17. Live DB checked on 2026-12-05.
+
+## Status
+
+Done in the live DB (read-only check, 2026-12-05):
+
+| Acceptance (#29) | Result |
+|---|---|
+| Records with a downloaded file | **57 / 57**. 151 CSD files (1.3 GB; 17 JPG scans up to 68 MB, 70 PDFs up to 165 MB, 49 shapefile zips, 15 Word files) plus O'Neill's 5 from ScienceBase. None pending or failed. |
+| Records with a unit list with descriptions | **57 / 57** (target 80%). 872 `map_unit` rows: 572 `pdf_text`, 207 `doc_text`, 71 `pdf_ocr`, 22 `gems_dmu`. |
+| Feature codes with a description (the 50 datasets with GIS) | **755 / 835 (90%)** in `feature_unit_match`; 44 of the 50 are at 80% or more. |
+| Page + bbox | every `pdf_text` and `pdf_ocr` row (643). Word rows carry `paragraphs` instead. |
+| `description_source` and `source_locator` | set on every row. |
+| Dead or blocked NGMDB links | recorded on the page (see below); the records get their files another way. |
+| Hand check of 3 sheets | Columbus SW, Denton, Mead: see [Results](#results). |
 
 ## Summary
 
@@ -54,8 +68,8 @@ Marty (98754) is in both groups. Its old-tree link is dead, and its folder is no
 - **#4 ingest:** plain shapefiles, one polygon layer, unit column `Geology` (a `tag_unit_columns.py` candidate since #7). Stack maps have their own shapefile.
 - **#6 descriptions:** done by `csd_units.py`; see [Unit descriptions](#unit-descriptions-csd_unitspy) below.
 - Arlington, Arlington_Stk, Valley, Valley_Stk and Fremont_East `*_Geologic_Units.pdf` are one file: Open-File Report 68, which describes all five Platte valley quads. Wann's folder holds OFR 56 (Fort Calhoun and Kennard quads) instead, and Ashland East's a one-page list. Leshara/Meadville/Richland/Mead `*_Units.pdf` are byte-for-byte their `*_Quad.pdf`. The download worker dedups by checksum.
-- **Unit columns to fix in the DB:** Wynot's `unit_column` is `Geology`, which holds names; the codes are in `Geology2`. Obert (`SurfGeo`) and the stack maps (`STACKUNIT`) are untagged. Stack units are composites such as `Qa/Qafb/Qasg (< 25 feet)`; they join to `map_unit` through their components.
-- **#9:** the dead `quadsearch.aspx`/`index.aspx` destinations and the digitalcommons 403 still fall to `generic_html` and log a failure on every run. They need #9's status rows. Those records still get their files through the linker or the DOI.
+- **Unit columns:** the shapefiles name the code column ten different ways (`Geology`, `GEO`, `Surfgeol`, `surf_geol`, `SURFUNIT`, `Symbol`, `Map_Unit`, `GeolUnit`, `Feature`, ...). All 50 are tagged in the live DB. Three needed care, and a fresh DB needs the same: Wynot's `Geology` holds names and its codes are in `Geology2`; Obert's column is `SurfGeo`; the stack maps' is `STACKUNIT`. Stack units are composites such as `Qa/Qafb/Qasg (< 25 feet)`; they join to `map_unit` through their components.
+- **#9:** the dead and blocked NGMDB destinations now carry a `page.resolve_status`: `quadsearch.aspx` and `index.aspx` are `dead_link` (HTTP 404), and the digitalcommons link is `blocked` (Cloudflare, HTTP 403). No record needs a `record_status` row, because each gets its files through the linker or the DOI.
 
 ## Unit descriptions (`csd_units.py`)
 
@@ -92,7 +106,7 @@ Migration 019 adds `doc_text` to `map_unit.description_source`, ranked with `pdf
 
 ### Results
 
-Feature codes with a description, per dataset, from a read-only `--dry-run` over the live DB (37 ingested datasets) and the same code over local copies of the 20 records not linked yet:
+Feature codes with a description, per dataset, from the `--dry-run` before the live run. The live DB's `feature_unit_match` gives the same counts for the units documents and map sheets (2026-12-05):
 
 - Units documents: Columbus SW 13/14, Columbus 18/19, Bennet 10/11, Cortland 10/11, Firth 9/11, Walton 9/10, Roca 15/16, Valley 20/21, Wann 24/25, Arlington 14/15, Ashland East 18/19, Fremont East 17/18, Silver Creek SE 10/11, Doniphan 17/19, Grand Island 20/22, Hartington 13/13, Verdel 25/26, Gothenburg 16/20, Kearney 14/16, Scotia 12/13, Table Rock 13/14, Crete North 13/14, Wilber 9/10, Rushville 11/11, Rushville SE 11/11, Clinton SW 18/19, Hay Springs SE 11/12, Hay Springs NE 15/17, Whiteclay SE 9/11, Spoon Butte 4/9.
 - Map sheets: Coleridge 11/11, Coleridge SE 8/8, Denton 9/11, Duncan 17/22, Hallam 9/12, Lynch 14/17, North Platte West 15/21, Ogallala 22/24, Schuyler 17/19, Emerald 12/14, Marty 14/15, Wynot 15/15 (once `Geology2` is its unit column).
@@ -101,7 +115,9 @@ Feature codes with a description, per dataset, from a read-only `--dry-run` over
 
 Almost all of the misses are `W` (Water), which every legend lists with no description. Also missed: names-only units (Spoon Butte's five "Unknown Tertiary Unit"s), and non-geology polygons in the shapefiles (`Platte River`, `Town`, `Canal`, `Lincoln`).
 
-With O'Neill's GeMS DMU (108044), all 57 records get a unit list with descriptions once the 20 unlinked records are linked and downloaded. The acceptance target is 80%.
+The datasets listed as "no feature codes" have a tagged unit column now, so they are counted too: Obert 15/17, the stack maps 26/27 to 38/39 (through their components; the miss is `W`), Springview 9/12, and Fremont West 8/13 on its `Feature` column (`Qp_Till`, `Qp_Todd`, `Qp_alluvium`, `City` and `Water` match no extracted unit). The six datasets under 80% are Spoon Butte (4/9), Fremont West (8/13), North Platte West (15/21), Hallam and Springview (9/12) and Duncan (17/22). The OCR quads have no GIS, so no feature codes to count.
+
+With O'Neill's GeMS DMU (108044, 21/21), all 57 records have a unit list with descriptions in the live DB. The acceptance target is 80%.
 
 **Hand check** of three sheets, comparing every extracted unit with the rendered legend:
 
@@ -125,13 +141,13 @@ uv run python ingest/ingest_features.py          # the new shapefiles
 uv run python ingest/tag_unit_columns.py         # then fix Wynot/Obert/stack maps by hand (see notes)
 cd ..
 psql "$CONNECTION_STRING" -f rocktalk/migrations/019_map_unit_doc_text.sql
-uv run --with ocrmypdf python rocktalk/descriptions/csd_units.py --all --ocr --dry-run --report csd_units.json
-uv run --with ocrmypdf python rocktalk/descriptions/csd_units.py --all --ocr
+uv run --group ocr python rocktalk/descriptions/csd_units.py --all --ocr --dry-run --report csd_units.json
+uv run --group ocr python rocktalk/descriptions/csd_units.py --all --ocr
 uv run python rocktalk/units/unit_coverage.py --refresh
 uv run python rocktalk/links/triage_status.py
 ```
 
-`--ocr` needs ocrmypdf (`uv run --with ocrmypdf`, or the `ocr` dependency group once it lands) and the `tesseract` binary. A sheet takes 30–60 s to OCR. `--cache DIR` keeps downloads and OCR output between runs.
+`--ocr` needs the `ocr` dependency group (ocrmypdf) and the `tesseract` binary. A sheet takes 30–60 s to OCR. `--cache DIR` keeps downloads and OCR output between runs.
 
 ## Per record
 

@@ -1705,6 +1705,57 @@ def _plates(first: Selection, others: list[Selection]) -> tuple[Selection, ...]:
     return tuple(taken)
 
 
+# download_worker stores every ArcGIS layer and table export under this stem.
+LAYER_EXPORT_STEM = "arcgis_layer"
+
+
+def _is_layer_export(layer: Layer) -> bool:
+    return layer.path.stem == LAYER_EXPORT_STEM and layer.path.suffix == ".geojson"
+
+
+def with_export_unit_table(sel: Selection, groups: list[Group]) -> Selection:
+    """``sel`` with the DMU table its feature service publishes beside it.
+
+    A GeMS / NCGMP09 feature service holds MapUnitPolys and
+    DescriptionOfMapUnits as a layer and a table, and download_worker
+    exports each to a file of its own, all named ``arcgis_layer.geojson``:
+    no group holds both, and no name says which is which (KGS's
+    ``statewide_geology`` service, #32). So they are known by their columns:
+    polygons with ``MapUnit`` and no family, and, among ``groups`` (the
+    other exports of the same service), a geometry-less export with
+    ``MapUnit`` and ``Description``. The selection then reads as
+    ``gems_partial``. Without such a table ``sel`` is returned unchanged.
+    """
+    fam = FAMILY_BY_NAME["gems_partial"]
+    if (
+        sel.family is not None
+        or sel.unit_layers
+        or not _is_layer_export(sel.polygon)
+        or fam.unit_column_in(sel.polygon.fields) is None
+    ):
+        return sel
+    tables = [
+        lyr
+        for g in groups
+        if g is not sel.group
+        for lyr in g.layers
+        # A table export has null geometries: GDAL types it 'Unknown'.
+        if _is_layer_export(lyr)
+        and str(lyr.geom_type or "unknown").lower() == "unknown"
+        and lyr.has_column(fam.columns["unit_code"])
+        and lyr.has_column(fam.columns["description"])
+    ]
+    if not tables:
+        return sel
+    table = max(tables, key=lambda lyr: lyr.feature_count)
+    log.info(
+        "%s: unit table from the service's export %s",
+        sel.group.path.name,
+        table.path.parent.name,
+    )
+    return replace(sel, family=fam, unit_table=table)
+
+
 def _surficial_container(group: Group) -> int:
     """1 if the group's container (or its folder) is named as surficial
     geology. A 30' x 60' compilation can ship one GeMS gdb per map, over the
