@@ -156,6 +156,21 @@ _GEOLOGY_HINT = re.compile(
 _POLYGON_HINT = re.compile(r"poly|pal$")
 
 
+# Layers whose units are aquifer systems, not geologic map units (#3): Indiana
+# DNR UNC_AQSYS / BED_AQSYS (#21), MN DNR County Atlas Part B.
+_HYDRO_LAYER = re.compile(r"aqsys|aquifer|hydrostrat")
+
+
+def unit_kind(layer_names) -> str:
+    """``map_unit.unit_kind`` for units read from these polygon layers:
+    'hydrostratigraphic' when every one is an aquifer-system layer, else
+    'geologic'."""
+    names = [normalize_name(n) for n in layer_names or ()]
+    if names and all(_HYDRO_LAYER.search(n) for n in names):
+        return "hydrostratigraphic"
+    return "geologic"
+
+
 def is_auxiliary_layer(name: str) -> bool:
     return bool(_AUX_LAYER.search(normalize_name(name)))
 
@@ -648,6 +663,28 @@ FAMILIES: tuple[Family, ...] = (
             "name": "GEOLOGICUNITNAME",
             "age_text": "GEOLOGICHISTORY",
             "geomaterial": "LITHOLOGY",
+        },
+    ),
+    # South Carolina GS statewide geology (GeologicRegionsAGOL/FeatureServer/0,
+    # "SC Geologic Map": the 1:1,000,000 units of GGMS-1, #31). Like fgs it
+    # arrives as arcgis_layer.geojson and is known by its columns. SCGS named
+    # them the other way round: `Name` holds the unit's abbreviation ('ho',
+    # 'ghsh'), `Map_Unit` its name ('Holocene', 'Gold Hill/Silver Hill'). The
+    # printed map has no unit symbols and no descriptions; `units_desc` is
+    # the only description of these units SCGS publishes. unit_column is a
+    # tuple so that 'Name' does not become a unit-column candidate for other
+    # publishers' layers (tag_unit_columns.CROSSWALK_COLUMNS takes the string
+    # ones).
+    Family(
+        name="scgs_general",
+        requires=(),
+        polygon=named(r".+"),
+        polygon_columns=("units_desc",),
+        unit_column=("Name",),
+        attribute_columns={
+            "unit_code": "Name",
+            "name": "Map_Unit",
+            "description": "units_desc",
         },
     ),
 )

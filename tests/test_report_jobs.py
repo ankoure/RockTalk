@@ -820,6 +820,41 @@ def test_handler_marks_a_retry_then_a_failure(worker, store):
     assert row["error"] == "ConnectionError: db down"
 
 
+def _failed_lines(caplog) -> list[str]:
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.levelname == "WARNING"
+        and r.getMessage().startswith(lambda_worker.FAILED_LOG)
+    ]
+
+
+def test_handler_logs_each_failed_job_once(worker, store, caplog):
+    """#194: a metric filter in terraform/monitoring.tf counts these lines,
+    and an alarm emails when there are any. Not for a job that's done, nor
+    for an attempt SQS will retry."""
+    caplog.set_level("INFO", logger=lambda_worker.log.name)
+    lambda_worker.handler(_sqs(_job()), FakeContext())
+    rejected = _job(
+        {"minx": -125, "miny": 25, "maxx": -66, "maxy": 49, "geometry": True}
+    )
+    lambda_worker.handler(_sqs(rejected), FakeContext())
+    (line,) = _failed_lines(caplog)
+    assert line.startswith(f"report job failed: {rejected['id']}: ")
+    assert "10,000 km²" in line
+
+    caplog.clear()
+    retried = _submitted(store)
+    lambda_worker._get_state()[0].build = _build(error=ConnectionError("db down"))
+    lambda_worker.handler(_sqs(retried, receive_count="1"), FakeContext())
+    assert _failed_lines(caplog) == []
+    lambda_worker.handler(_sqs(retried, receive_count="2"), FakeContext())
+    assert _failed_lines(caplog) == [
+        f"report job failed: {retried['id']}, on attempt 2 of 2: "
+        "ConnectionError: db down"
+    ]
+
+
 def test_handler_marks_a_rejected_job_failed(worker, store):
     job = _submitted(
         store,

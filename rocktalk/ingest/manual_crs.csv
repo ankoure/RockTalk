@@ -1,0 +1,2 @@
+sha256,file,crs,evidence
+7213bf4596ec87d0f8dbb0c10544bc6b07ccc538428b988723420be25c1100c4,sgpg.shp,EPSG:26915,"MGS C-6 Dakota County atlas (NGMDB 19368), 'C6 Extras.zip': two shapefiles with no .prj, metadata or export. The UTM_ZONE attribute is 15. Datum checked 2026-12-05 by overlaying its water polygons (MGSCODE 421) on those of the St. Paul 30x60 sheet (M-106 sgpg.e00, PRJ NAD83 UTM 15): overlap peaks at zero offset (IoU 0.335) and falls steadily either way (0.231 at 200 m north, 0.208 at 200 m south). NAD27 would sit about 210 m off."
