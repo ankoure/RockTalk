@@ -200,7 +200,12 @@ How it was applied (from `rocktalk/`):
 2. `uv run python links/resolve_links.py --url-regex 'statewide_geology/FeatureServer'`, then `uv run python ingest/download_worker.py --ngmdb-id 86375`. This creates two `arcgis_service` rows: 3,385 polygons and 30 table rows.
 3. `uv run python ingest/ingest_features.py --dataset-id ddac8c17-668d-4979-8a8a-04115024af06 --reingest`. A PDF-only dataset is `skipped`, and `--reingest` claims it from any status without leaving it `pending` for other workers. The log says `selected family=gems_partial ... table=arcgis_layer.geojson`.
 4. Run `uv run python units/unit_coverage.py --refresh --dataset ddac8c17-668d-4979-8a8a-04115024af06`. Keep the `--dataset`: an unscoped refresh reads every parquet. Then run `uv run python units/harmonize_units.py run --dataset-id ddac8c17-668d-4979-8a8a-04115024af06`.
-5. Rebuild the tiles (`publish/build_tiles.py --upload`) from code that has #309. Without it, the build misses the 10 `¨` codes' units.
+5. `uv run python units/group_units.py run --dataset-id ddac8c17-668d-4979-8a8a-04115024af06`, then `uv run python units/canonical_units.py run --publisher 'Kansas Geological Survey'` (#220, #221).
+   - This rebuilds every KGS group: 11 groups now, with 27 occurrences, where there were 7 groups with 14.
+   - M-118 anchors 5 of them, each joined to the county bulletin maps it overlaps whose unit names agree. Dune sand (`Qds`) spans 7 maps. Dakota (`Kd`), Niobrara (`Kn`), Pierre (`Kp`) and loess (`Ql`) span 2 each.
+   - Each occurrence is its own text variant, so it keeps its own text and harmonised values.
+   - This step ran after the 2026-12-07 tile builds, so those tiles don't have these 5 groups yet. The next build adds them.
+6. Rebuild the tiles (`publish/build_tiles.py --upload`) from code that has #309. Without it, the build misses the 10 `¨` codes' units.
 
 Records: 13 of the 35 with a file now have descriptions (M-118 joins the 12 above). 14 have geometry: the 13 DASC counties and M-118.
 
