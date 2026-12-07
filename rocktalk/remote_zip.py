@@ -319,6 +319,56 @@ def extract_members(
     return written
 
 
+def _group(path: str) -> str:
+    """The unit a member is kept or left out with: the file geodatabase it
+    is in ('c51_dvd/spatial/SandModel.gdb'), else its folder."""
+    parts = PurePosixPath(path).parts
+    for i, part in enumerate(parts[:-1]):
+        if part.lower().endswith(".gdb"):
+            return "/".join(parts[: i + 1])
+    return "/".join(parts[:-1])
+
+
+def without_bulk(
+    members: list[RemoteMember], max_group_bytes: int
+) -> tuple[list[RemoteMember], dict[str, int]]:
+    """``members`` without the geodatabases and folders that hold more than
+    ``max_group_bytes`` (uncompressed) between their own files, and what was
+    left out as ``{group: bytes}``.
+
+    The bulk of an atlas DVD zip is rasters: UMN C-51's 8.4 GB is 15 GB of
+    sand-model grids in one .gdb beside 0.1-0.3 GB vector geodatabases. A
+    geodatabase is kept or left out whole, since part of one can't be opened.
+    """
+    totals: dict[str, int] = {}
+    for m in members:
+        totals[_group(m.path)] = totals.get(_group(m.path), 0) + m.size
+    left_out = {g: n for g, n in totals.items() if n > max_group_bytes}
+    return [m for m in members if _group(m.path) not in left_out], left_out
+
+
+def repack_members(src, names, dest: Path) -> int:
+    """Write a zip at ``dest`` holding only ``names`` of the zip ``src`` (a
+    path or a seekable file, e.g. a :class:`RangeFile`), under the same member
+    names. Returns how many were written."""
+    wanted = set(names)
+    n = 0
+    with (
+        zipfile.ZipFile(src) as zin,
+        zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as zout,
+    ):
+        for info in zin.infolist():
+            if info.filename not in wanted or info.is_dir():
+                continue
+            with (
+                zin.open(info) as r,
+                zout.open(info.filename, "w", force_zip64=True) as w,
+            ):
+                shutil.copyfileobj(r, w, length=BLOCK)
+            n += 1
+    return n
+
+
 def sidecar_members(
     members: list[RemoteMember], max_bytes: int = MAX_SIDECAR_BYTES
 ) -> list[RemoteMember]:

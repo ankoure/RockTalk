@@ -257,13 +257,15 @@ being active or the box's subnet loses its route to it.
 
 | Host | Resolves to | Use from |
 |---|---|---|
-| `i.<cluster>.db.postgresbridge.com` (internal) | 172.18.0.4 | The VPC: the API box (`db_host` in Terraform) and the batch runner, once each has moved (see Status below). Postgres sees the client's private 172.31.x address |
+| `i.<cluster>.db.postgresbridge.com` (internal) | 172.18.0.4 | The VPC: the API box (`db_host` in Terraform), the batch runner (`DB_HOST`, derived from `db_host`) and the report worker. Postgres sees the client's private 172.31.x address |
 | `p.<cluster>.db.postgresbridge.com` (public) | A public 52.73.x address | Anywhere else: workstations, and the `CONNECTION_STRING` in `.env`. Postgres sees the client's public address |
 
 **Firewall.** The Crunchy Bridge firewall applies to peered traffic too. On
 2026-11-22 it allowed:
-- **`172.31.0.0/16`:** the whole default VPC. That includes gtfs-rt-rater and rail-archiver-poller, which share the VPC. Narrowing it means listing every RockTalk client: the box (`172.31.34.7`), the runner's subnet (after #195 each launch gets a new address), and the subnets of any VPC-attached Lambda (#186, #193).
-- **The two Elastic IPs:** 34.196.161.51 (the box) and 54.87.154.3 (the runner), for connections by the `p.` host. Remove each one once its client has moved to the `i.` host.
+- **`172.31.0.0/16`:** the whole default VPC. That includes gtfs-rt-rater and rail-archiver-poller, which share the VPC. Narrowing it means listing every RockTalk client's subnet: 172.31.32.0/20, the default subnet in us-east-1a, where the box (`172.31.34.7`) runs and every runner launches with a new address; and the report worker's 172.31.112.0/24 and 172.31.113.0/24.
+- **The two Elastic IPs:** 34.196.161.51 (the box) and 54.87.154.3 (the runner), for connections by the `p.` host. Neither client uses them for Postgres any more (see Status below), so both can go:
+  - 54.87.154.3 was released when the standing runner went (#200). AWS can hand a released address to anyone's instance, so it shouldn't stay on the list.
+  - 34.196.161.51 still belongs to the box, which serves the site from it. Once it's off the list, rolling the API back to the `p.` host means adding it again first.
 - **Residential /32s, for workstations:** these stay, since a workstation isn't in the VPC.
 - **Three broad entries nobody has identified yet:** `3.239.230.0/24` (AWS), `35.223.83.0/24` (Google Cloud) and `172.26.9.0/24`, which falls in the second peering's range (below).
 
@@ -281,18 +283,24 @@ Pin any other Docker network on the box clear of 172.18.0.0/20 and the
 VPC's 172.31.0.0/16 the same way. To check, run this on the box:
 `ip route get 172.18.0.4` must name `ens5`, not a `br-…` interface.
 
-**Status, 2026-11-22.**
-- **The API box** still connects by the `p.` host, from its Elastic IP. To move it, once #197 has deployed:
-  1. On the box, check that `ip route get 172.18.0.4` goes out `ens5`.
-  2. In the main checkout's `terraform/terraform.tfvars`, set `db_host` to the `i.` host. Then run `terraform apply`, which rewrites `/rocktalk-api/connection-string`.
-  3. Reload the box's `.env`: send `cd /opt/rocktalk && bash deploy/deploy.sh us-east-1 /rocktalk-api "$(sed -n 's/^API_IMAGE=//p' .env)"` over SSM RunCommand. It takes about 40 s.
-  4. As the admin role, check that `rocktalk_api` arrives from 172.31.34.7: `SELECT usename, client_addr FROM pg_stat_activity WHERE usename = 'rocktalk_api'`.
-  5. After a day without trouble, remove 34.196.161.51 from the Crunchy Bridge firewall.
-- **The batch runner** has no Docker, and the peering works from it as it is: a test job on 2026-11-22 connected by the `i.` host as client 172.31.42.13. It still connects by the `p.` host, from its Elastic IP. PR #200 (#195) moves it onto the peering and drops the Elastic IP:
-  - `/rocktalk-batch/settings` gets `DB_HOST`, which is `db_host` with `p.` turned into `i.`, so it needs nothing more when `db_host` switches.
-  - `run-job.sh` puts `DB_HOST` into each job's connection string.
-  - `/rocktalk-batch/connection-string` stays on the `p.` host, because `rocktalk/ops/pull_env.py` copies it to workstations.
-  - 54.87.154.3 comes off the Crunchy Bridge firewall once #200 is applied, as step 5 of its rollout.
+**Status, 2026-12-07.**
+- **The API box** connects by the `i.` host since 2026-12-07 (`db_host` in the main checkout's tfvars). Checked on the box, over SSM:
+  - Before the switch:
+    - `ip route get 172.18.0.4` went out `ens5`, and `rocktalk_default` was 10.89.0.0/24.
+    - A connection from inside the API container by the `i.` host arrived as `rocktalk_api` from 172.31.34.7, with TLS. By the `p.` host it came from 34.196.161.51.
+  - After the switch, the API container's only Postgres socket ran from 10.89.0.2 to 172.18.0.4:5432, and `/api/readyz` answered 200.
+- **The batch runner** uses the `i.` host too: `/rocktalk-batch/settings` has `DB_HOST`, and `run-job.sh` puts it into each job's connection string (#200). A test job on 2026-11-22 connected that way as client 172.31.42.13. `/rocktalk-batch/connection-string` stays on the `p.` host, because `rocktalk/ops/pull_env.py` copies it to workstations. No runner has launched since #200, because `batch_launch_users` isn't set yet (see [Batch runner](#batch-runner), one-time setup step 1). Once it is, `check` should report `over the VPC peering`.
+- **The report worker** has used the `i.` host since it went live (see [Report worker](#report-worker)).
+- **Still to do:**
+  - Remove both Elastic IPs from the Crunchy Bridge firewall (see Firewall above).
+  - Confirm the API's address as the admin role, which can see other roles' `client_addr`: `SELECT usename, client_addr FROM pg_stat_activity WHERE usename = 'rocktalk_api'` should give 172.31.34.7.
+
+**Switching `db_host`**, either way:
+1. Set `db_host` in the main checkout's `terraform/terraform.tfvars`.
+2. Apply. Only `/rocktalk-api/connection-string` changes: the runner's `DB_HOST` and the worker's host are both `i.` whichever form `db_host` takes. A full plan reads IAM, which needs the admin profile. A targeted one doesn't, so `KourePowerUser` can apply it: `terraform -chdir=terraform apply -target=aws_ssm_parameter.connection_string -var aws_profile=KourePowerUser`.
+3. Reload the box's `.env`. Send `cd /opt/rocktalk && bash deploy/deploy.sh us-east-1 /rocktalk-api "$(sed -n 's/^API_IMAGE=//p' .env)"` over SSM RunCommand. It takes about 40 s, and the API container restarts once.
+
+Going back to `p.` also needs the box's Elastic IP on the Crunchy Bridge firewall.
 
 **Cost.** The peering itself is free. Traffic over it is free within one
 Availability Zone and costs $0.01/GB each way between zones. The box is in

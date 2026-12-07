@@ -24,6 +24,7 @@ from rocktalk.resolvers.nebraska_csd import (
     parse_url,
     quad_phrase,
 )
+from rocktalk.triage import classify_exception
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "rocktalk"))
 from links.link_nebraska_csd import plan_link  # noqa: E402
@@ -233,12 +234,13 @@ def test_html_200_is_not_a_file(monkeypatch):
 def test_dead_folder_raises_dead_link(monkeypatch):
     # Marty's NGMDB link: old tree, folder is Marty_SD now.
     fake_site(monkeypatch, set())
-    with pytest.raises(NebraskaCsdNotFound, match="^dead_link: .*'Marty'"):
-        list(
-            NebraskaCsdResolver(catalog_rows=ROWS).resolve(
-                OLD_TREE + "Marty_Files/Marty_Quad.pdf"
-            )
-        )
+    url = OLD_TREE + "Marty_Files/Marty_Quad.pdf"
+    with pytest.raises(NebraskaCsdNotFound, match="^dead_link: .*'Marty'") as exc:
+        list(NebraskaCsdResolver(catalog_rows=ROWS).resolve(url))
+    # The page is recorded as dead_link, not the catch-all 'unreachable'.
+    outcome = classify_exception(exc.value, url)
+    assert (outcome.status, outcome.evidence_url) == ("dead_link", url)
+    assert outcome.reason == "no CSD file found in quad folder 'Marty'"
 
 
 def test_catalog_fetched_once(monkeypatch):

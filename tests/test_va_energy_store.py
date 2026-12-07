@@ -265,3 +265,16 @@ def test_open_free_download_without_file_is_classified_paywalled(monkeypatch):
 def test_open_free_download_rejects_other_urls():
     with pytest.raises(ValueError):
         open_free_download(STORE + "ProductDetails.aspx?productID=3085")
+
+
+def test_curated_links_cover_the_no_link_records_on_the_store():
+    from links import add_curated_links
+
+    rows = [
+        r for r in add_curated_links.load_rows() if r["source"] == "virginia_dgmr.csv"
+    ]
+    assert {r["ngmdb_id"]: product_id(r["url"]) for r in rows} == {
+        118787: 3117,
+        118891: 3126,
+    }
+    assert all(VaEnergyStoreResolver().matches(r["url"]) for r in rows)

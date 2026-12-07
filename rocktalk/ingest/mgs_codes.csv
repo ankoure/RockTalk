@@ -1,0 +1,39 @@
+mgscode,label,name
+443401,Hro,"river sediment, overbank - recent"
+443402,Qls,"lake sediment, shoreline (sand/silt)"
+443403,Qln,"lake sediment, nearshore"
+443404,Qlo,"lake sediment, offshore"
+443405,Ql/g,"lake sediment, thin, over sand & gravel"
+443406,Qlb,bog deposits/peat & muck
+443408,Pgl,"glacial sediment, thick drift"
+443409,Pgm,"glacial sediment, thin drift"
+443410,Pgh,"glacial sediment, stratified drift"
+443411,Pgw,"glacial sediment, wave eroded"
+443412,Pgr,"glacial sediment, river eroded"
+443413,Qrc,"river sediment, channel"
+443417,Qro,"river sediment, overbank - Pleistocene"
+443421,Qls,"lake sediment, shoreline (sand/gravel)"
+443471,Qwl,"windblown sediment, low relief"
+443472,Qwh,"windblown sediment, high relief"
+443500,thd,supraglacial till
+443501,tbd,"till, Bemis moraine"
+443502,tsd,subglacial till
+443503,tfd,till w/stream-modified surface
+443504,tmd,till modified by slope processes
+443505,tld,till beneath thin lake sediment
+443506,tv,till
+443507,to,"till, older undifferentiated"
+443508,tfo,older till w/stream-modified surface
+443509,two,older till covered w/windblown sediment
+443510,tlo,older till covered w/lake sediment
+443511,tfd-c,collapsed till w/stream-modified surface
+443512,tmd-c,collapsed till modified by slope processes
+443513,thd-c,collapsed supraglacial till
+443520,sb,stream sediment beyond Bemis moraine
+443522,sd,stream sediment within Bemis moraine
+443523,sld,stream sediment buried by lake sediment
+443524,sv,stream sediment (Verdi ice margin)
+443525,so,stream sediment
+443526,gl,ice-walled glacial lake sediment
+443527,sd-c,collapsed outwash
+443528,dtoc,collapsed till
