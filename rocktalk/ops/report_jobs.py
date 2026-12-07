@@ -197,7 +197,11 @@ def _summary(st: dict) -> str:
     w = st.get("worker") or {}
     bits = [st["status"], f"{st.get('seconds')} s"]
     if w.get("cold_start"):
-        bits.append(f"cold (setup {w.get('setup_seconds')} s)")
+        steps = ", ".join(f"{k} {v}" for k, v in (w.get("setup_steps") or {}).items())
+        bits.append(
+            f"cold (setup {w.get('setup_seconds')} s"
+            + (f": {steps})" if steps else ")")
+        )
     if m:
         bits.append(
             f"{m.get('files')} files, {m.get('datasets')} datasets, "
