@@ -38,6 +38,7 @@ Except for the GeMS releases and OGQ-74 (FGDC metadata), the descriptions exist 
 | Label printed twice (a shadow) | OGQ-56 `af` | one label |
 | Numbered informal units in a formation's entry | OGQ-76 `Unit 2 (IPcv2):` | `_numbered_units` (#162) |
 | Members described in a formation's entry, code in brackets | OGQ-57/64/67/68 `Chelsea Sandstone (IPsnc; c; c,t): …`; OGQ-81 `The Purcell Sandstone Member (Phyp) consists of …`; OGQ-88 `The Atoka Formation (IPat) … The Wapanucka Formation (IPw) …` | `_mentioned_members`: a run-in head takes its paragraph, a sentence mention its sentence, units described in turn the sentences up to the next |
+| An informal unit named mid-sentence, its age glyph lost from the text layer, its own text later in the entry | OGQ-75/87 Nowata Formation: `… interval termed the Nowata flagstones (IPnwf).` reads `( nwf)`; the unit's text starts at `The Nowata flagstone interval is …` | `_TERMED_MEMBER_RE`: a bracket opening with a space before a lower-case label names the one feature code with that tail (`Pnwf`). `_termed_text` takes the sentences from the first one opening with the unit's name up to one about the whole formation (`Further to the south, the shales of the Nowata Formation …`) |
 | Composite boxes: a formation's box with an inset for a member | OGQ-60 `Pbl` with `Pbv`/`Pbe`; OGQ-77A `Pm` with `Pv` | the box's own label is the one outside the inset; the members' own caps heads (named in the formation's text as `Elm Fork Member (Pbe)`), or `VERDEN SANDSTONE lentil (mapped as Pv)—…`, describe them |
 | Units with entries but no boxes after the last box: subsurface-only formations, then References | OGQ-80, 83, 84, 85 | a box's text stops at a flush caps head that is not a member, bed, etc. of its unit, and at a References heading |
 | Boxes the GIS doesn't map run text-pass entries together | OGQ-88: `Qal` took every Cretaceous entry, `Kan` the Stillwater Formation | on a tie, the box legend wins when a text-pass description runs into another entry's head (`_runs_on`) |
@@ -58,11 +59,37 @@ Before this change, the live DB had 862 of 920 codes described across the 78 ing
 
 Beyond coverage, the descriptions are cleaner. 25 units' texts no longer run into the next entry, the subsurface-only units or the References. Composite-box members no longer carry their formation's text: OGQ-44/59/60 `Pbv`, OGQ-77A `Pv`. OGQ-58's `Qcs` no longer has the terrace gravel's text. And the run-in heads now land in the name and age fields, out of the description.
 
+### Live DB (2026-12-07)
+
+The 68 non-GeMS datasets were re-extracted from main on 2026-12-03 (#172). On 2026-12-07 these five were re-extracted again, from the Nowata flagstones change, with `extract_pdf_dmu.py --llm off --dataset-id …`:
+- Tulsa (OGQ-87) and Bixby (OGQ-75), which gain `Pnwf`;
+- the three PDF-only sheets, Leonard (OGQ-72), Oklahoma City North (OGQ-99) and South (OGQ-100). Their rows dated from the rules-only `--all` gap run of 2026-11-19/20, before #162. Leonard's names had been `CORRELATION OF MAP UNITS`, `PLEISTOCENE` and `DESMOINESIAN`, with the caps heads left in the descriptions.
+
+After the extraction:
+- each dataset was harmonised (`harmonize_units.py run --redo --dataset-id`, rules only, one id per run);
+- `group_units.py`, `canonical_units.py` and `borrow_descriptions.py` were rerun with `--publisher 'Oklahoma Geological Survey'`.
+
+The rows the run replaced are backed up in `review/backups/ogs_map_unit_2026-12-07.json` (gitignored).
+
+A local run of the 67 non-GeMS sheets, main against the change, differs only in OGQ-75's and OGQ-87's `Pnwf`. Across the live corpus, the two `Nowata flagstones` rows are the only stored descriptions where the new rule names an undescribed code (468 candidate rows in 245 datasets checked).
+
+**Coverage** (`feature_unit_match`, all 78 ingested OGS datasets)
+
+| | 2026-12-03 | 2026-12-07 |
+|---|---|---|
+| Codes described | 884 / 920 | **886 / 920 (96.3%)** |
+| Not counting water (`Water`, `Wa`) | 878 / 884 | **880 / 884 (99.5%)** |
+| Datasets ≥ 90% | 58 | **59** |
+| Datasets ≥ 90%, not counting water | 75 | **76** |
+
+Two more codes show a neighbour's text through #224's seam borrowing: OGQ-85 `Pnwf` from Tulsa's, and OGQ-87 `Qtg` from Keystone Lake's. Borrowed text does not count toward these figures. The map tiles were not rebuilt, and no data release was published.
+
 ### Still undescribed
 
-- **Water** (30 codes, one per dataset that maps water). None of the OGQ legends describes water. 16 datasets are under 90% only because of it: OGQ-23, 25, 26, 30, 31, 33, 34, 35, 46, 47, 50, 51, 52, 54, 55, 57. These are 7.5′ quads with 4 to 9 codes, so one undescribed code puts them under 90%. The coverage metric counts water as a unit code, as it does for every source (Nebraska CSD and GRI misses are mostly water too); `sidecars.NON_UNIT_CODES` already treats water as a non-unit for sidecar coverage.
-- **`Pnwf`**, the Nowata flagstones (OGQ-75, 85, 87): an informal unit described inside the Nowata Formation's entry. The sheets name it mid-sentence, `termed the Nowata flagstones ( nwf)`, with the age glyph missing (OGQ-85 has no code at all). Its text is spread over several sentences of the formation's description.
-- **OGQ-87 `Pstm`, `Qtg`**: GIS codes with no legend entry. The legend's terrace unit is `Qtgo`, and nothing on the sheet is `Pstm`.
-- **OGQ-42 `af`**: in the correlation chart only. The Description of Map Units has no artificial-fill entry.
+- **Water** (30 codes: 28 `Water`, 2 `Wa`; one per dataset that maps water). None of the OGQ legends describes water. 17 of the 19 datasets under 90% would be at ≥ 90% without it. Alva is one of them (14/16, or 14/15 not counting water); the others are 7.5′ quads with 4 to 9 codes, so one undescribed code puts them under 90%. The coverage metric counts water as a unit code, as it does for every source (Nebraska CSD and GRI misses are mostly water too); `sidecars.NON_UNIT_CODES` already treats water as a non-unit for sidecar coverage.
+- **OGQ-85 `Pnwf`** (Jenks): the sheet names the Nowata flagstones (`termed the Nowata flagstones.`) with no code, so nothing on the sheet ties the text to `Pnwf`. Its polygons meet Tulsa's `Pnwf` along 1.7 km of the shared edge, and the API shows Tulsa's text for it, labelled as a neighbour's.
+- **OGQ-87 `Pstm`, `Qtg`** (Tulsa): GIS codes with no legend entry. Nothing on the sheet is `Pstm`; its three labels sit on the map face at the north edge. The legend's terrace unit is `Qtgo`, and the GIS types it `Qtg`: the seam match pairs Tulsa's `Qtg` with Jenks's `Qtgo`. A rule pairing a GIS code with a legend label one letter longer would also pair `Qa` with `Qao` (alluvium and older alluvium), so it is not made.
+- **OGQ-42 `af`** (Alva): in the correlation chart only. The Description of Map Units has no artificial-fill entry.
+- **Leonard (OGQ-72)**, PDF-only: `IPlb/IPwt` keeps its head `LABETTE / WETUMKA FORMATION (…) —` in the description, because `_caps_head` does not read a name with ` / `. The text of `IPsn` starts mid-entry.
 
-So 4 datasets stay under 90% for reasons other than water: OGQ-42, 75, 85 and 87.
+So 2 datasets stay under 90% for reasons other than water: OGQ-87 Tulsa (9/11) and OGQ-85 Jenks (8/9, with `Pnwf` borrowed).
