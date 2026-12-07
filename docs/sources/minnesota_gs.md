@@ -6,10 +6,10 @@
 - **Files:** 98 of 98 records have downloaded files (998 files). One zip stays `deferred_large` (Cass County `final_production.zip`, 6.67 GB; Cass is ingested from its other archives). Four NGMDB GeMS links are `skipped` (Cloudflare Turnstile); the same maps are downloaded from the Conservancy.
 - **Geometry:** 97 datasets ingested, 1 skipped (Mound quadrangle: PDFs only, 7 units read from the sheet).
 - **Unit column:** 95 of 97 tagged. The two without one are listed under "Known gaps".
-- **Descriptions:** 1,681 of 1,881 feature unit codes described (89%), up from 754 of 1,568 (48%). 61 of 95 datasets are at ≥90%, up from 21 of 83.
-- Every `map_unit` row has `description_source` and `source_locator` (1,596 `pdf_text`, 110 `pdf_ocr`, 71 `lookup_table`, 13 `attribute`).
+- **Descriptions:** 1,694 of 1,881 feature unit codes described (90%), up from 754 of 1,568 (48%). 65 of 95 datasets are at ≥90%, up from 21 of 83.
+- Every `map_unit` row has `description_source` and `source_locator` (1,596 `pdf_text`, 110 `pdf_ocr`, 71 `lookup_table`, 13 `attribute`, 13 `llm_extracted`).
 
-The issue's target of ≥90% of codes described on every vector dataset is **not met**: 34 datasets are below it. The reasons are under "Known gaps".
+The issue's target of ≥90% of codes described on every vector dataset is **not met**: 30 datasets are below it. The reasons are under "Known gaps".
 
 ## Findings
 - **Bitstream URLs end in `/content`.** The file name is in `Content-Disposition` and in `storage_key`, not in the URL. `extract_pdf_dmu.rank_sibling_docs` read names from the URL, so it could not tell plates apart. It now reads the stored name too.
@@ -29,21 +29,18 @@ The issue's target of ≥90% of codes described on every vector dataset is **not
   - OCR of a shade label is often wrong, so the GIS unit name is a third signal beside the label and the name's abbreviation. On the atlases the name is `DESCRIPTIO`; on RHA-2/3 it comes from `mgs_codes.csv`. The names are matched over the whole page in rounds.
   - A page whose matches don't fit the GIS names is another plate's legend and is skipped (a Stearns plate whose legend has none of the surficial names).
 
-  The rows are `pdf_ocr` from extractor `vgs_legend`. Only codes that no other source describes are written. The seven plates went from 29 to 110 of 126 codes described (live 2026-12-07). Dry runs of all 23 Vermont datasets that have `vgs_legend` rows give the same rows as before, plus three boxes found that were missed before.
+  - The PDF that reads the most units gives all of its codes; another PDF only fills codes it lacks. Before this, a two-box legend on another Ramsey plate replaced the surficial plate's `sh`.
+  - `--llm auto` sends the codes still without a description from any source to `extract_pdf_dmu`'s LLM pass (`pdf_dmu_llm`), over a full-page OCR of that main plate. The model returns line ids; the description is the OCR text of those lines, not the model's words. The rows are `llm_extracted`. Their codes are inferred, so they go to the review queue. Rows under 0.4 confidence are dropped.
+
+  The rows are `pdf_ocr` (and `llm_extracted`) from extractor `vgs_legend`. Only codes that no other source describes are written. The seven plates went from 29 to 110 of 126 codes described from the boxes. The LLM pass (`--llm-backend claude-code`, about $0.44 estimated) added 13 more, making 123 of 126 (live 2026-12-07). Each of the 13 was checked against its GIS name; RHA-3 `Qwh`'s entry ends "High-relief sand dunes." Dry runs of all 23 Vermont datasets that have `vgs_legend` rows give the same rows as before, plus three boxes found that were missed before.
 
 ## Known gaps
 - **Water, peat and undivided bedrock codes** (`W`, `oc`, `Pb`, `Pu`, `PA`, `b`, `bdrk`) have no legend entry on most sheets. They are the only misses on about 15 datasets.
 - **Terrace and phase subscripts** (`Qat1`–`Qat5`, `Qd2`–`Qd9`, `T1`–`T3`): the sheet describes them in one entry. Blue Earth, Nicollet, Carlton, Belle Plaine North.
-- **Scanned plates read by `vgs_legend` (16 of 126 codes left):**
-  - Dakota: `b`, `t1`.
-  - Fillmore: `pkt`.
-  - Ramsey: `tlg`, `tsg`.
-  - Rice: `dt`, `dtp`.
-  - Stearns: `dst`, `r`, `sl`.
-  - RHA-2: `sd-c`.
-  - RHA-3: `Pgh`, `Pgl`, `Pgm`, `Qlb`, `Qwh`. These five have a name from `mgs_codes.csv` but no description.
-
-  Each of these is a box the reader doesn't find or a label it reads as another code. `--llm auto` was not run.
+- **Scanned plates read by `vgs_legend` (3 of 126 codes left):**
+  - Ramsey `tlg`: the LLM found the entry ("Till beneath … sandy lake sediment"), but the full-page OCR of it is garbled. The row was dropped at 0.36 confidence.
+  - Dakota `b`: the LLM gave it a sentence fragment, dropped at 0.24.
+  - RHA-2 `sd-c`: the LLM found no entry.
 - **Geologic map of Minnesota, Quaternary geology (S-1): 0/54**, down from 5. The five were fallback matches of its upper-case `QGEOCODE` values that the re-run no longer produces. They were not checked before they were replaced.
 - **No unit column:** Hennepin County (old atlas, C-4), whose label columns are empty and whose `MGSCODE` is `0` on 3,122 of 4,170 polygons; and Anoka 30x60 (M-97), which has only `MGSCODE` values outside the list.
 - **St. Louis County (78/79):** `map_label` was set by hand over `MapLabel` (79 against 69 codes; `MapLabel` is empty on 2,952 polygons).
@@ -69,7 +66,8 @@ uv run --group ocr python rocktalk/descriptions/extract_pdf_dmu.py --pdf-only --
 
 # 5. scanned plates (CD-era atlases, RHA-2, RHA-3): box labels + GIS names
 uv run --group ocr python rocktalk/descriptions/vgs_legend.py --publisher mgs --dry-run --dataset-id <uuid> ...
-uv run --group ocr python rocktalk/descriptions/vgs_legend.py --publisher mgs --dataset-id <uuid> ... --run-log run.jsonl
+uv run --group ocr python rocktalk/descriptions/vgs_legend.py --publisher mgs --dataset-id <uuid> ... --run-log run.jsonl \
+    --llm auto --llm-backend claude-code   # LLM for what the boxes leave; without --llm a re-run drops those rows
 
 # 6. coverage
 uv run python rocktalk/units/unit_coverage.py --refresh --dataset <uuid> ...
@@ -96,9 +94,9 @@ The extraction of all 95 tagged datasets took about 1 h 50 min in four processes
 | 112409 | Geologic atlas of Cass County, Minnesota [Part A] | 404 | `maplabel` | 0/24 | 17/24 | `bdoc` `higc` `hioc` `htiw` `isoc` `istw` `ouc` |
 | 112395 | Geologic atlas of Clay County, Minnesota [Part A] | 254 | `MapLabel` | 8/16 | 16/16 |  |
 | 99233 | Geologic atlas of Crow Wing County, Minnesota [Part A] | 5077 | `MAPLABEL` | 0/25 | 24/25 | `w` |
-| 19478 | Geologic atlas of Dakota County, Minnesota | 402 | `MAP_LABEL` | — | 21/23 | `b` `t1` |
+| 19478 | Geologic atlas of Dakota County, Minnesota | 402 | `MAP_LABEL` | — | 22/23 | `b` |
 | 112416 | Geologic atlas of Dodge County, Minnesota | 461 | `MapLabel` | 8/12 | 12/12 |  |
-| 19479 | Geologic atlas of Fillmore County, Minnesota [Parts A and C] | 334 | `MAP_LABEL` | 0/7 | 6/7 | `pkt` |
+| 19479 | Geologic atlas of Fillmore County, Minnesota [Parts A and C] | 334 | `MAP_LABEL` | 0/7 | 7/7 |  |
 | 51524 | Geologic atlas of Goodhue County, Minnesota [Part A] | 577 | `MAP_LABEL` | 0/14 | 13/14 | `b` |
 | 19484 | Geologic atlas of Hennepin County, Minnesota | 4170 | — | — | — |  |
 | 112411 | Geologic atlas of Hennepin County, Minnesota [Part A] | 3665 | `MapLabel` | 17/24 | 20/24 | `Afsi` `Aftci` `Qafhl` `bdrk` |
@@ -117,15 +115,15 @@ The extraction of all 95 tagged datasets took about 1 h 50 min in four processes
 | 115613 | Geologic atlas of Otter Tail County, Minnesota | 12815 | `map_label` | 51/52 | 51/52 | `so` |
 | 51525 | Geologic atlas of Pine County, Minnesota [Part A] | 2399 | `MAP_LABEL` | 0/24 | 23/24 | `Ppd` |
 | 62251 | Geologic atlas of Pope County, Minnesota [Part A] | 1539 | `MAP_LABEL` | 0/28 | 27/28 | `w` |
-| 19481 | Geologic atlas of Ramsey County, Minnesota | 378 | `MAP_LABEL` | 5/21 | 19/21 | `tlg` `tsg` |
+| 19481 | Geologic atlas of Ramsey County, Minnesota | 378 | `MAP_LABEL` | 5/21 | 20/21 | `tlg` |
 | 112402 | Geologic atlas of Redwood County, Minnesota [Part A] | 6702 | `MAPLABEL` | 9/19 | 18/19 | `w` |
 | 112394 | Geologic atlas of Renville County, Minnesota [Part A] | 1867 | `LABEL` | 5/14 | 14/14 |  |
-| 19482 | Geologic atlas of Rice County, Minnesota [Part A] | 397 | `MAP_LABEL` | 0/14 | 12/14 | `dt` `dtp` |
+| 19482 | Geologic atlas of Rice County, Minnesota [Part A] | 397 | `MAP_LABEL` | 0/14 | 14/14 |  |
 | 112413 | Geologic atlas of Rock County, Minnesota | 1372 | `maplabel` | 3/8 | 7/8 | `Psq` |
 | 112398 | Geologic atlas of Sherburne County, Minnesota [Part A] | 391 | `MAP_LABEL` | 0/19 | 16/19 | `Pgd` `Qcc` `Quc` |
 | 112390 | Geologic atlas of Sibley County, Minnesota [Part A] | 1993 | `MAPLABEL` | 0/24 | 24/24 |  |
 | 115062 | Geologic atlas of St. Louis County, Minnesota | 34070 | `map_label` | — | 78/79 | `w` |
-| 19489 | Geologic atlas of Stearns County, Minnesota [Parts A and C] | 1463 | `MAP_LABEL` | 0/25 | 22/25 | `dst` `r` `sl` |
+| 19489 | Geologic atlas of Stearns County, Minnesota [Parts A and C] | 1463 | `MAP_LABEL` | 0/25 | 25/25 |  |
 | 115064 | Geologic atlas of Steele County, Minnesota | 503 | `MapLabel` | 12/12 | 12/12 |  |
 | 87111 | Geologic atlas of Todd county, Minnesota [Part A] | 5355 | `MAPLABEL` | 32/32 | 32/32 |  |
 | 51526 | Geologic atlas of Wabasha County, Minnesota [Part A] | 561 | `MAP_LABEL` | 6/13 | 12/13 | `OCu` |
@@ -136,7 +134,7 @@ The extraction of all 95 tagged datasets took about 1 h 50 min in four processes
 | 19464 | Geologic map of Minnesota, Quaternary geology | 1091 | `QGEOCODE` | 5/54 | 0/54 | `CO` `DAG` `DAS` `DBE` `DBG` `DBT` `DCE` `DCG` … |
 | 112422 | Geological mapping and 3D model of deposits that host ground-water … | 80 | `MAPLABEL` | 0/6 | 4/6 | `K_u` `preK_u` |
 | 52276 | Quaternary geology - Otter Tail area, west-central Minnesota | 1999 | `MAP_LABEL` | — | 31/32 | `W` |
-| 52274 | Quaternary geology - southern Red River Valley, Minnesota [part A] | 564 | `MGS_LABEL` | — | 10/15 | `Pgh` `Pgl` `Pgm` `Qlb` `Qwh` |
+| 52274 | Quaternary geology - southern Red River Valley, Minnesota [part A] | 564 | `MGS_LABEL` | — | 15/15 |  |
 | 78829 | Quaternary geology of the Crookston 30' x 60' quadrangle, northwest… | 1786 | `MAPLABEL` | 19/20 | 19/20 | `Qqp` |
 | 81895 | Quaternary geology of the Fosston 30' x 60' quadrangle, northwest M… | 6184 | `MAPLABEL` | — | 22/23 | `w` |
 | 78830 | Quaternary geology-Traverse-Grant area, west-central Minnesota [par… | 2155 | `MAPLABEL` | 39/40 | 39/40 | `w` |

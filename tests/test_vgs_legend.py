@@ -852,3 +852,67 @@ def test_box_columns_keep_going_past_one_narrow_box():
     ]
     cols = V.box_columns(boxes)
     assert len(cols) == 1 and len(cols[0]) == 6
+
+
+def _plate_row(code, description, conf, source="pdf_ocr"):
+    return UnitRow(
+        code, code, "Name", None, description, 1, [0, 0, 1, 1], conf, "x", True, source
+    )
+
+
+def test_merge_plates_main_plate_keeps_its_codes():
+    # Ramsey: a two-box plate reads another "Stream sediment" labelled sh,
+    # more confidently than the surficial plate's own sh.
+    other = [
+        _plate_row("sh", "Sand and gravel of Labradorean origin.", 0.75),
+        _plate_row("x", "Only on this plate.", 0.7),
+    ]
+    main = [
+        _plate_row("sh", "Sand and gravel with fine sediment.", 0.6),
+        _plate_row("tg", "Till.", 0.7),
+        _plate_row("cs", "Coarse sand and gravel.", 0.7),
+        _plate_row("ss", "", 0.7),
+    ]
+    rows = {r.unit_code_norm: r for r in V.merge_plates([other, main])}
+    assert rows["sh"].description == "Sand and gravel with fine sediment."
+    assert rows["x"].description == "Only on this plate."  # filled from the other
+    assert set(rows) == {"sh", "x", "tg", "cs", "ss"}
+
+
+def test_merge_plates_described_row_fills_an_empty_one():
+    main = [_plate_row("a", "A.", 0.7), _plate_row("b", "", 0.7)]
+    other = [_plate_row("b", "B.", 0.5)]
+    rows = {r.unit_code_norm: r for r in V.merge_plates([main, other])}
+    assert rows["b"].description == "B."
+
+
+def test_keep_llm_rows_only_missing_codes_and_confident():
+    found = [
+        _plate_row("tsg", "Till beneath stream sediment.", 0.45, "llm_extracted"),
+        _plate_row("tlg", "Tall beneath jas;mpehiias:: 20 fl", 0.36, "llm_extracted"),
+        _plate_row("tg", "Till; described by the legend already.", 0.5),
+        _plate_row("b", "", 0.5, "llm_extracted"),
+    ]
+    keep, dropped = V.keep_llm_rows(found, {"tsg", "tlg", "b"})
+    assert [r.unit_code_norm for r in keep] == ["tsg"]
+    assert dropped == ["tlg"]
+
+
+def test_write_rows_keeps_llm_source():
+    conn = _Conn([])
+    r = _row("tsg", "Till beneath stream sediment.")
+    r.description_source = "llm_extracted"
+    V.write_rows(conn, "ds-1", [r, _row("tg", "Till.")])
+    inserts = [p for sql, p in conn.calls if sql.startswith("INSERT INTO map_unit")]
+    assert [(p["norm"], p["src"]) for p in inserts] == [
+        ("tsg", "llm_extracted"),
+        ("tg", "pdf_ocr"),
+    ]
+
+
+def test_named_fills_gis_names_without_touching_the_codes():
+    codes = CodeSet({"tsg": None, "tg": "Till"})
+    named = V._named(codes, {"tsg": "Till under stream sediment", "tg": "other"})
+    assert named.name("tsg") == "Till under stream sediment"
+    assert named.name("tg") == "Till"
+    assert codes.name("tsg") is None

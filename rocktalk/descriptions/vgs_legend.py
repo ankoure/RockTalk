@@ -55,6 +55,14 @@ Rows go to ``map_unit`` as ``pdf_ocr`` with ``source_locator.extractor =
 codes the generic extractor left without a description, so rows it read
 from the text layer are kept.
 
+With ``--llm auto``, codes still without a description from any source go
+to the LLM pass of ``extract_pdf_dmu`` (``pdf_dmu_llm``) over a full-page OCR
+of the plate that read the most units. Its rows are ``llm_extracted``: the
+OCR text of the lines the model picked. Their codes are mostly inferred
+(the box label is what the rules could not read), which puts them in the
+review queue; rows under ``LLM_MIN_CONFIDENCE`` are dropped. They are this
+extractor's rows too, so a re-run without ``--llm`` removes them.
+
 Usage::
 
     uv run python rocktalk/descriptions/vgs_legend.py sheet.pdf --codes Ha,Haf,Pt,...
@@ -62,11 +70,14 @@ Usage::
     uv run python rocktalk/descriptions/vgs_legend.py --dataset-id <uuid> --dry-run
     uv run python rocktalk/descriptions/vgs_legend.py --all            # every VGS dataset
     uv run python rocktalk/descriptions/vgs_legend.py --all --publisher mgs
+    uv run python rocktalk/descriptions/vgs_legend.py --dataset-id <uuid> \\
+        --publisher mgs --llm auto --llm-backend claude-code
 """
 
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import logging
 import os
@@ -1849,7 +1860,13 @@ def write_rows(conn, dataset_id: str, rows: list[UnitRow]) -> dict:
             name=r.name,
             age=r.age_text,
             description=r.description,
-            source="pdf_ocr",
+            # The legend's own rows are OCR of the rendered page; the LLM
+            # fallback's are marked as such.
+            source=(
+                "llm_extracted"
+                if r.description_source == "llm_extracted"
+                else "pdf_ocr"
+            ),
             filereference_id=str(r.filereference_id),
             locator=loc,
             confidence=r.extraction_confidence,
@@ -1899,6 +1916,88 @@ def _sheet_pdfs(conn, s3, bucket, dataset_id: str, work: Path):
                 yield ref["id"], member, path
 
 
+def _plate_strength(rows: list[UnitRow]) -> tuple[int, float]:
+    described = [r for r in rows if r.description]
+    return len(described), sum(r.extraction_confidence for r in described)
+
+
+def merge_plates(plates: list[list[UnitRow]]) -> list[UnitRow]:
+    """One row per code over a dataset's PDFs. The PDF that reads the most
+    units gives all of its codes; the others only fill codes it lacks. A
+    short legend on another plate must not replace the surficial legend's
+    entry: Ramsey's two-box plate has another "Stream sediment" whose label
+    reads ``sh``."""
+
+    best: dict[str, UnitRow] = {}
+    for rows in sorted(plates, key=_plate_strength, reverse=True):
+        for r in rows:
+            o = best.get(r.unit_code_norm)
+            if o is None or (r.description and not o.description):
+                best[r.unit_code_norm] = r
+    return list(best.values())
+
+
+# LLM rows here mostly have an inferred code (the box labels are what the
+# rules could not read): 0.9 x 0.7 (inferred) x 0.85 (OCR) = 0.54 at most.
+# Under 0.4 the model itself was unsure: Ramsey tlg, whose OCR text is
+# garbled, and a sentence fragment it gave to Dakota's b.
+LLM_MIN_CONFIDENCE = 0.4
+
+
+def keep_llm_rows(
+    found: list[UnitRow], missing: set[str]
+) -> tuple[list[UnitRow], list[str]]:
+    """The LLM's rows for codes still undescribed, and the codes dropped
+    for low confidence."""
+    keep, dropped = [], []
+    for r in found:
+        if r.unit_code_norm not in missing or not r.description:
+            continue
+        if r.extraction_confidence < LLM_MIN_CONFIDENCE:
+            dropped.append(r.unit_code_norm)
+        else:
+            keep.append(r)
+    return keep, dropped
+
+
+def llm_rows(
+    llm, path: Path, codes: CodeSet, missing: set[str], work: Path
+) -> tuple[list[UnitRow], dict]:
+    """Ask the LLM (``extract_pdf_dmu``'s ``--llm`` pass, ``pdf_dmu_llm``)
+    for the entries of ``missing`` codes, from a full-page OCR of the plate
+    ``path``. The description is the OCR text of the lines the model
+    names, never its own words; rows are ``llm_extracted``."""
+    from descriptions.extract_pdf_dmu import ocr_to_pdf, read_rows
+    from descriptions.pdf_dmu_llm import BudgetExceeded
+
+    ocr = work / (path.stem + ".ocr.pdf")
+    if not ocr.exists():
+        ocr = ocr_to_pdf(path, work)
+    with pymupdf.open(ocr) as doc:
+        lines = read_rows(doc, {})
+        sizes = {i: (p.rect.width, p.rect.height) for i, p in enumerate(doc)}
+    try:
+        found, info = llm.extract(lines, codes, page_sizes=sizes, source="pdf_ocr")
+    except BudgetExceeded as e:
+        return [], {"llm_skipped": str(e)}
+    keep, dropped = keep_llm_rows(found, missing)
+    info.pop("llm_rejected", None)
+    info.update(llm_added=sorted(r.unit_code_norm for r in keep), llm_dropped=dropped)
+    return keep, info
+
+
+def _named(codes: CodeSet, gis_names: dict[str, str] | None) -> CodeSet:
+    """``codes`` with the GIS unit names filled in, for the LLM's code list."""
+    if not gis_names:
+        return codes
+    out = copy.copy(codes)
+    out.raw = dict(codes.raw)
+    for norm, raw in codes.by_norm.items():
+        if not out.raw.get(raw) and gis_names.get(norm):
+            out.raw[raw] = gis_names[norm]
+    return out
+
+
 def run_dataset(
     engine,
     s3,
@@ -1908,9 +2007,13 @@ def run_dataset(
     dry_run: bool,
     review_csv: Path,
     use_names: bool = False,
+    llm=None,
 ) -> dict:
     """Read the legends of a dataset's PDFs and (unless ``dry_run``) write
-    the rows. ``use_names``: match codes by the GIS unit names too."""
+    the rows. ``use_names``: match codes by the GIS unit names too. ``llm``
+    (a ``pdf_dmu_llm.LlmExtractor``): ask it for the codes still without a
+    description from any source, on the plate that read the most units."""
+    llm_info = None
     with tempfile.TemporaryDirectory(prefix="vgs_legend_") as tmp:
         work = Path(tmp)
         with engine.connect() as conn:
@@ -1925,7 +2028,7 @@ def run_dataset(
             )
         if codes is None:
             return {"dataset_id": dataset_id, "status": "no_codes"}
-        best: dict[str, UnitRow] = {}
+        plates: list[tuple[list[UnitRow], str, str | None, Path]] = []
         tried = []
         for frid, member, path in pdfs:
             try:
@@ -1956,14 +2059,23 @@ def run_dataset(
             )
             for r in rows:
                 r.filereference_id, r.member = frid, member  # type: ignore[attr-defined]
-                o = best.get(r.unit_code_norm)
-                if o is None or (bool(r.description), r.extraction_confidence) > (
-                    bool(o.description),
-                    o.extraction_confidence,
-                ):
-                    best[r.unit_code_norm] = r
-    rows = list(best.values())
-    described = {r.unit_code_norm for r in rows if r.description}
+            plates.append((rows, frid, member, path))
+        rows = merge_plates([p[0] for p in plates])
+        described = {r.unit_code_norm for r in rows if r.description}
+        if llm is not None and rows:
+            with engine.connect() as conn:
+                missing = (
+                    set(codes.by_norm) - described - set(_existing(conn, dataset_id))
+                )
+            if missing:
+                _, frid, member, path = max(plates, key=lambda p: _plate_strength(p[0]))
+                extra, llm_info = llm_rows(
+                    llm, path, _named(codes, gis_names), missing, work
+                )
+                for r in extra:
+                    r.filereference_id, r.member = frid, member  # type: ignore[attr-defined]
+                rows += extra
+                described |= {r.unit_code_norm for r in extra}
     report = {
         "dataset_id": dataset_id,
         "status": "done" if rows else "no_legend",
@@ -1972,6 +2084,7 @@ def run_dataset(
         "expected": len(codes.by_norm),
         "missing": sorted(set(codes.by_norm) - described),
         "tried": tried,
+        **({"llm": llm_info} if llm_info else {}),
     }
     if not dry_run and rows:
         with engine.begin() as conn:
@@ -2007,6 +2120,7 @@ def run(
     review_csv: Path,
     run_log: Path | None,
     publisher: str = "vgs",
+    llm=None,
 ) -> list[dict]:
     engine, s3, bucket = connect.engine_s3_bucket()
     require_tesseract()
@@ -2024,13 +2138,15 @@ def run(
             dry_run=dry_run,
             review_csv=review_csv,
             use_names=use_names,
+            llm=llm,
         )
         log.info(
-            "%s: %s units, %s described of %s codes%s",
+            "%s: %s units, %s described of %s codes%s%s",
             ds,
             rep.get("units"),
             rep.get("with_description"),
             rep.get("expected"),
+            f"; LLM added {rep['llm'].get('llm_added')}" if rep.get("llm") else "",
             ""
             if dry_run
             else f"; written {rep.get('written', 0)}, "
@@ -2060,6 +2176,25 @@ def _names_csv(path: Path) -> dict[str, str]:
             for r in csv.reader(fh)
             if len(r) >= 2 and r[0].strip() and r[1].strip()
         }
+
+
+def _make_llm(args):
+    if args.llm == "off":
+        return None
+    from descriptions.pdf_dmu_llm import (
+        DEFAULT_EFFORT,
+        DEFAULT_MODEL,
+        ApiBackend,
+        ClaudeCodeBackend,
+        LlmExtractor,
+    )
+
+    cls = ClaudeCodeBackend if args.llm_backend == "claude-code" else ApiBackend
+    return LlmExtractor(
+        cls(model=DEFAULT_MODEL, effort=DEFAULT_EFFORT),
+        mode="always",
+        max_usd=args.llm_max_usd,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -2098,6 +2233,27 @@ def main(argv: list[str] | None = None) -> int:
         "--run-log", type=Path, help="append one JSON line per dataset here"
     )
     ap.add_argument("--out", help="write the JSON report here")
+    g = ap.add_argument_group("LLM fallback (with --dataset-id / --all)")
+    g.add_argument(
+        "--llm",
+        choices=["off", "auto"],
+        default="off",
+        help="auto: ask the LLM for the codes the legend boxes leave without a "
+        "description from any source, on the plate that read the most units",
+    )
+    g.add_argument(
+        "--llm-backend",
+        choices=["api", "claude-code"],
+        default="api",
+        help="api: Messages API, billed per token; claude-code: `claude -p` "
+        "with Claude Code's login",
+    )
+    g.add_argument(
+        "--llm-max-usd",
+        type=float,
+        default=5.0,
+        help="stop asking the LLM once this much is spent in the run (default 5)",
+    )
     args = ap.parse_args(argv)
     if args.path:
         codes = (
@@ -2116,6 +2272,7 @@ def main(argv: list[str] | None = None) -> int:
             review_csv=args.review_csv,
             run_log=args.run_log,
             publisher=args.publisher,
+            llm=_make_llm(args),
         )
     else:
         ap.error("give a path, --dataset-id or --all")
