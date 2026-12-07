@@ -5030,6 +5030,24 @@ _DASHED_MEMBER_RE = re.compile(
     r"(?P<name>[A-Z][A-Z'’-]+(?:\s+[A-Z][A-Z'’-]+)*(?:\s+[a-z]+)?)\s*"
     r"\((?:mapped\s+as\s+)?(?P<labels>[^()]{1,30})\)\s*[—–⎯]\s*"
 )
+# An informal unit a formation's text names mid-sentence, its own text
+# later in the entry: "an intervening, interbedded limestone and shale
+# interval termed the Nowata flagstones (IPnwf). ... The Nowata flagstone
+# interval is 100 to 130 ft of interbedded shale and limestone ..."
+# (OGQ-75 and OGQ-87's Nowata Formation).
+_TERMED_MEMBER_RE = re.compile(
+    r"\b(?:termed|called|named|known\s+as|referred\s+to\s+as)\s+(?:the\s+)?"
+    r"(?P<name>[A-Z][A-Za-z'’-]*(?:\s+[A-Za-z][A-Za-z'’-]*){0,4}?)\s*"
+    r"\((?P<labels>[^()]{1,30})\)"
+)
+# A sentence for _termed_text: one ending at '.', so a clause after ';'
+# ("...; the top of which occurs 15 ft below the top of the formation")
+# stays with the sentence it belongs to.
+_FULL_SENTENCE_RE = re.compile(r".+?(?:\.(?=\s|$)|$)", re.S)
+# A sentence about the whole formation ends an informal unit's text:
+# "Further to the south, the shales of the Nowata Formation grade into ...",
+# "Only the uppermost 150 ft of the formation is exposed ...".
+_FORMATION_WORD_RE = re.compile(r"\b(?:formation|group)s?\b", re.I)
 # How a bracketed label may match: never by family, tail or name.
 _MEMBER_METHODS = (
     "exact",
@@ -5042,10 +5060,16 @@ _MEMBER_METHODS = (
 )
 MEMBER_HEAD_FACTOR = 0.9  # "Name (CODE): text", a head of its own
 MEMBER_SENTENCE_FACTOR = 0.75  # "The Name (CODE) is ...", a sentence in prose
+MEMBER_TERMED_FACTOR = 0.7  # "termed the Name (CODE)", its text sentences later
 
 
 def _member_code(labels: str, codes: CodeSet) -> str | None:
-    """The one feature code among a bracket's labels ('IPsnc; c; c,t')."""
+    """The one feature code among a bracket's labels ('IPsnc; c; c,t').
+
+    A bracket that opens with a space before a lower-case label lost its
+    age glyph from the text layer: OGQ-75 prints "(IPnwf)" with the IP
+    glyph in a font the text layer drops, so it reads "( nwf)". It names
+    the one feature code with that tail after an age prefix ('Pnwf')."""
     hits = set()
     for label in re.split(r"[;,]\s*|\s+", labels.strip()):
         norm = normalize_code(label)
@@ -5054,7 +5078,54 @@ def _member_code(labels: str, codes: CodeSet) -> str | None:
         hit, method, _ = codes.resolve(norm, None)
         if hit and method in _MEMBER_METHODS:
             hits.add(hit)
+    if not hits:
+        m = re.fullmatch(r"\s+([a-z][a-z0-9]{1,5})\s*", labels)
+        tails = codes.by_tail.get(m[1], []) if m else []
+        if len(tails) == 1:
+            hits.add(tails[0][1])
     return hits.pop() if len(hits) == 1 else None
+
+
+def _name_stems(text: str) -> list[str]:
+    """Casefolded words without a plural 's': "Nowata flagstones" and "The
+    Nowata Flagstone interval" share 'nowata flagstone'."""
+    return [
+        re.sub(r"(?<=[a-z]{3})s$", "", w.casefold())
+        for w in re.findall(r"[A-Za-z][A-Za-z'’-]*", text)
+    ]
+
+
+def _termed_text(text: str, m: re.Match, codes: CodeSet) -> str:
+    """The text of an informal unit a sentence names (_TERMED_MEMBER_RE):
+    from the first later sentence that opens with its name ("The Nowata
+    flagstone interval is ...") up to a sentence about the whole formation,
+    another member's bracketed mention or a run-in head. '' when no
+    sentence opens with its name."""
+    name = _name_stems(m["name"])
+    start = None
+    for s in _FULL_SENTENCE_RE.finditer(text, m.end()):
+        words = _name_stems(s.group())
+        if words[:1] == ["the"]:
+            words = words[1:]
+        if words[: len(name)] == name:
+            start = s.start()
+            break
+    if start is None:
+        return ""
+    keep = []
+    for i, s in enumerate(_FULL_SENTENCE_RE.finditer(text, start)):
+        sentence = s.group()
+        if i and (
+            _FORMATION_WORD_RE.search(sentence)
+            or _RUN_IN_HEAD_RE.match(sentence)
+            or any(
+                _member_code(o["labels"], codes)
+                for o in _MEMBER_MENTION_RE.finditer(sentence)
+            )
+        ):
+            break
+        keep.append(sentence)
+    return _clean("".join(keep))
 
 
 def _member_text(
@@ -5099,13 +5170,15 @@ def _mentioned_members(
     unit's entry, their code in brackets.
 
     ``texts``: (text, page, bbox, age, confidence, source) of the result's
-    described rows and of the document's entries. Three forms:
+    described rows and of the document's entries. Four forms:
 
     - ``_DASHED_MEMBER_RE``: a head inside the text, its sentence.
     - ``_MEMBER_MENTION_RE``, at a sentence start. A run-in head takes its
       paragraph, up to the next member head. A prose mention takes its
       sentence; when the entry names several units in turn, each takes the
       sentences up to the next.
+    - ``_TERMED_MEMBER_RE``, an informal unit named mid-sentence: the later
+      sentences that open with its name (``_termed_text``).
     - A run-in caps head named like a member a text names with its code
       (``_NAMED_MEMBER_RE``): the head's paragraph.
 
@@ -5175,6 +5248,22 @@ def _mentioned_members(
                     conf,
                     MEMBER_HEAD_FACTOR if head else MEMBER_SENTENCE_FACTOR,
                     "member_head" if head else "member_mention",
+                    source,
+                )
+        for m in _TERMED_MEMBER_RE.finditer(text):
+            code = _member_code(m["labels"], codes)
+            if code is not None:
+                add(
+                    code,
+                    m["labels"],
+                    m["name"],
+                    _termed_text(text, m, codes),
+                    age,
+                    page,
+                    bbox,
+                    conf,
+                    MEMBER_TERMED_FACTOR,
+                    "member_termed",
                     source,
                 )
         if named:
