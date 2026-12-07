@@ -55,13 +55,13 @@ About half the maps describe their units in the GIS. The other half are names on
 
 Migration 021 orders a described match before an undescribed one, then by method. The API labels polygons by the same rule (`api/search.py`, `_unit_resolver`). For such a polygon, `GET /features/at` now gives the described part's row, not the composite's name-only row. The composite row keeps its polygons for `GET /units`.
 
-The issue's estimate is that Utah goes to about 112 of 132 datasets at ≥90%, and about 95% of codes. It hasn't been measured on the live DB yet. To apply and measure:
+021 is applied on the live DB. Measured there on 2026-12-05 (the gain is 021's and the extractor changes merged since 2026-11-20 together):
 
-```sh
-uv run python rocktalk/units/unit_coverage.py --format csv > coverage_before_021.csv
-psql "$CONNECTION_STRING" -f rocktalk/migrations/021_feature_unit_match_described.sql
-uv run python rocktalk/units/unit_coverage.py --format csv > coverage_after_021.csv
-```
+| | 2026-11-20, before 021 | 2026-12-05 |
+|---|---:|---:|
+| Datasets with codes at ≥90% described | 104 / 132 | **111 / 132** |
+| Codes described (pooled) | 6,643 / 7,401 (89.8%) | **6,834 / 7,401 (92.3%)** |
+| …counting descriptions borrowed from a neighboring sheet (#224) | | 116 / 132, 6,979 (94.3%) |
 
 Only composite labels can change. A plain code with an exact match keeps it, and a composite whose own row is described keeps that row.
 
@@ -69,7 +69,8 @@ Only composite labels can change. A plain code with an exact match keeps it, and
 
 - **Scanned 30'×60' maps.** M-189 Nephi, M-190 Salt Lake City, MP-06-8 Logan, Manti, Price, Westwater, Huntington, the 1:500k state map and the M-243 SLC segment have image-only DMU sheets. OCR plus the rules read 15–55% of their codes. The rest needs the LLM pass. These datasets already have `pdf_ocr` rows, so `--needs-descriptions` skips them. Name them instead:
   `uv run --group ocr python rocktalk/descriptions/extract_pdf_dmu.py --dataset-id <uuid> --llm auto`
-- **Kanab 30'×60'.** Members such as "Co-op Creek Member" need their parent formation from the head above them.
+- **Kanab 30'×60' (MP-08-2DM).** Its `UnitDescriptions.pdf` has no codes, and the GIS names a member with its formation ("Carmel Formation, Winsor Member"). The extractor now pairs a member under its formation's head, so the rules read 37 of its 42 codes (18 before). Re-extracted live on 2026-12-05: 37 `pdf_text` rows, and `TRcl` no longer carries the Straight Cliffs "Lower unit" text.
+  The five left: `Kwk` has a head and no text; `Qes`, `Qea` and `Qmsc` are named differently in the PDF ("Windblown sand", "Mass-movement deposits"); `Jnl` is misspelled in the GIS ("Tounge").
 - **No descriptions in the source:**
   - MP-06-7 Abajo's sheet lists names only;
   - SS-133 Zion is a geologic-hazards map, not a unit map (7/25);
