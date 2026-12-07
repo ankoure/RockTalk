@@ -321,3 +321,25 @@ large sample files and are skipped unless you point them at a local copy:
 - [`docs/sources/`](docs/sources/): per-publisher notes and runbooks
 - [`docs/openapi.json`](docs/openapi.json): the API's OpenAPI spec
 - [`docs/prompts/file_dataset_issues.md`](docs/prompts/file_dataset_issues.md): the prompt used to file per-source triage issues
+
+## License
+
+The code is licensed under the [Apache License 2.0](LICENSE). `NOTICE`
+holds the attribution that copies of the code carry forward. The licence
+covers the code only:
+
+- **Map data and unit descriptions** belong to the USGS and the state
+  surveys that published them, under each publisher's own terms
+  ([`docs/data_terms.md`](docs/data_terms.md)). RockTalk's licence doesn't
+  change them.
+- **Hand labels** (the spans, choices, relations and records in the
+  training dataset) are licensed CC BY 4.0. Each row's text keeps its
+  source's terms, and rows from CC BY-SA records keep that licence, labels
+  included ([`docs/data_terms.md`](docs/data_terms.md), "The labels'
+  licence").
+- **Test fixtures** in `tests/fixtures/` are pages and sample files saved
+  from publishers' sites for the tests. They remain their owners'.
+- **PyMuPDF**, which the PDF readers in `rocktalk/descriptions/` and
+  `rocktalk/ingest/sidecars.py` import, is licensed AGPL-3.0 or under a
+  commercial licence from Artifex. Distributing RockTalk together with
+  it brings that licence's terms.
