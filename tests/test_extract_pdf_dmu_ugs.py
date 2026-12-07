@@ -623,3 +623,158 @@ def test_contents_line_does_not_open_the_dmu(tmp_path):
         out, X.CodeSet({"Qafy": None, "Jk": None}), allow_ocr=False
     )
     assert {r.unit_code_norm for r in rows if r.description} == {"Qafy", "Jk"}
+
+
+# --- Members named under their formation's head (Kanab 30'x60', MP-08-2DM) ---
+
+KANAB = X.CodeSet(
+    {
+        "Tcw": "Claron Formation, white member",
+        "Tcp": "Claron Formation, pink member",
+        "Ksu": "Straight Cliffs Formation, upper part (Drip Tank and John Henry Mbrs)",
+        "Ksl": "Straight Cliffs Formation, lower part (Smokey Hollow Mbr)",
+        "Jpt": "Page Sandstone, Thousand Pockets Tongue",
+        "JTRmo": "Moenave Formation",
+        "TRcu": "Chinle Formation, upper part (Owl Rock, Petrified Rock Mbrs)",
+        "TRcl": "Lower member (Shinarump Member and locally part of Monitor Butte)",
+        "TRm": "Moenkopi Formation, undivided",
+        "TRmu": "Moenkopi Formation, upper red member",
+        "Kdcm": "Dakota and Cedar Mountain Formations, undivided",
+        "Jn": "Navajo Sandstone",
+    }
+)
+
+
+@pytest.mark.parametrize(
+    "name,parent,code",
+    [
+        ("White member", "Claron Formation (Eocene to Paleocene)", "Tcw"),
+        ("Lower unit", "Straight Cliffs Formation", "Ksl"),
+        ("Upper unit", "Straight Cliffs Formation", "Ksu"),
+        ("Thousand Pockets Tongue", "Page Sandstone", "Jpt"),
+        ("Upper members (Church Rock, Owl Rock Members)", "Chinle Formation", "TRcu"),
+        # "Lower member" alone is the Chinle's, under the Chinle or not.
+        ("Lower member (Shinarump Conglomerate Member)", "Chinle Formation", "TRcl"),
+        ("Upper red member", "Moenkopi Formation", "TRmu"),
+        # No such member in the GIS, and the parent alone is not the member.
+        ("Middle red member", "Moenkopi Formation", None),
+        ("Lamb Point Tongue", "Navajo Sandstone", None),
+    ],
+)
+def test_by_name_under_a_parent_head(name, parent, code):
+    assert KANAB.by_name(name, set(), parent) == code
+
+
+def test_by_name_alone_does_not_cross_formations():
+    # Without the parent, "Lower unit" reads as the Chinle's "Lower member".
+    assert KANAB.by_name("Lower unit", set()) == "TRcl"
+    assert KANAB.by_name("Lower unit", set(), "Straight Cliffs Formation") == "Ksl"
+    assert KANAB.by_name("Lower unit", {"Ksl"}, "Straight Cliffs Formation") is None
+
+
+def _unit_descriptions(page):
+    """UnitDescriptions.pdf: no codes, bold names, members indented under a
+    formation head that has no text, heads whose bracket closes a row down."""
+    y = 60
+    page.insert_text((219, y), "DESCRIPTION OF MAP UNITS", fontsize=12, fontname="hebo")
+
+    def head(x, text, rest=None):
+        nonlocal y
+        y += 18
+        if rest is None:
+            page.insert_text((x, y), text, fontsize=10, fontname="hebo")
+        else:
+            _bold_head(page, x, y, text + " - ", rest)
+
+    def body(x=83, n=2):
+        nonlocal y
+        for i in range(n):
+            y += 12
+            page.insert_text((x, y), BODY[i * 60 : i * 60 + 60], fontsize=10)
+
+    head(72, "CRETACEOUS ROCKS")
+    head(72, "Claron Formation (Eocene to Paleocene)")
+    head(81, "White member", "White to light-gray limestone and")
+    body()
+    head(81, "Pink member", "Pink, orange, and pale gray limestone")
+    body()
+    head(72, "Straight Cliffs Formation (Upper Cretaceous)")
+    head(81, "Upper unit", "Interbedded yellow-gray sandstone and")
+    body()
+    head(81, "Lower unit", "Yellow-gray and orange-gray sandstone")
+    body()
+    # The bold name stops at its comma.
+    y += 18
+    _bold_head(
+        page,
+        72,
+        y,
+        "Dakota and Cedar Mountain Formations",
+        ", undivided (Upper Cretaceous) - Yellowish-brown sandstone",
+    )
+    body()
+    head(72, "JURASSIC ROCKS")
+    head(72, "Page Sandstone (Middle Jurassic)")
+    head(72, "Thousand Pockets Tongue", "Yellow, white, or brown sandstone")
+    body()
+    head(
+        72,
+        "Moenave Formation and Springdale Sandstone Member of Kayenta Formation (Lower",
+    )
+    y += 12
+    page.insert_text(
+        (83, y),
+        "Jurassic to Upper Triassic) - Generally red-orange to brown sandstone,",
+        fontsize=10,
+    )
+    body()
+    head(72, "TRIASSIC ROCKS")
+    head(72, "Chinle Formation (Upper Triassic) (cross section only)")
+    head(
+        81, "Upper members (Church Rock, Owl Rock, Petrified Forest, and Monitor Butte"
+    )
+    y += 12
+    _bold_head(
+        page, 90, y, "Members) - ", "Picturesque, varicolored and banded mudstone,"
+    )
+    body(90)
+    head(
+        81,
+        "Lower member (Shinarump Conglomerate Member and locally part of Monitor Butte",
+    )
+    y += 12
+    _bold_head(
+        page, 90, y, "Member) - ", "Gray, yellow-gray, and gray-orange sandstone,"
+    )
+    body(90)
+    head(
+        72,
+        "Moenkopi Formation (Lower Triassic)",
+        "Entire formation on cross section and",
+    )
+    body()
+    head(81, "Upper red member", "Dark-brown to dark-red sandstone in thin")
+    body()
+
+
+def test_members_pair_under_their_formation_head(tmp_path):
+    rows, rep = X.extract_file(
+        _sheet(tmp_path, _unit_descriptions, 612, 792), KANAB, allow_ocr=False
+    )
+    got = {r.unit_code_norm: r for r in rows}
+    assert set(got) == set(KANAB.by_norm) - {"Jn"}
+    assert got["Tcw"].description.startswith("White to light-gray")
+    assert got["Tcw"].name == "Claron Formation, White member"
+    assert got["Tcw"].match_method == "name/parent"
+    assert got["Ksl"].description.startswith("Yellow-gray and orange-gray")
+    assert got["Ksu"].description.startswith("Interbedded")
+    assert got["Jpt"].description.startswith("Yellow, white, or brown")
+    # Brackets that close on the next row keep the head and its text together.
+    assert got["TRcu"].description.startswith("Picturesque")
+    assert got["TRcl"].description.startswith("Gray, yellow-gray")
+    assert "Generally red-orange" in got["JTRmo"].description
+    # The head over its members is the formation undivided.
+    assert "Entire formation" in got["TRm"].description
+    assert got["TRmu"].description.startswith("Dark-brown")
+    assert got["Kdcm"].name == "Dakota and Cedar Mountain Formations, undivided"
+    assert "Yellowish-brown" in got["Kdcm"].description
