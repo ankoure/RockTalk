@@ -34,6 +34,66 @@ Notes on the DASC links:
 - The shapefiles store the Pennsylvanian symbol as byte `0x99` (`\x99dl` = IPdl). `unit_codes` now maps it, and its cp1252 reading `™`, to `IP`.
 - `tag_unit_columns.py` now has `areal_geol`/`areal_geog` in its code tier, so the unit column is tagged like any other.
 
+## Records with no vector data (#301)
+
+21 records have only a sheet PDF. `record_triage` counts each as `downloaded` because of the PDF. Every triage status is a reason a record has *no* file, and a manual `record_status` row would replace `downloaded` in `record_triage`, so triage has no row for them. This section records why each has no vector data.
+
+| NGMDB | Record | Unit list (live DB) | Why no vector data |
+|---|---|---|---|
+| `40502` | M-29 Phillips Co. | none: the text is drawn as outlines | GeMS database only at NGMDB `gems_download.pl?id=2540&pid=40502` (Turnstile, robots.txt) |
+| `81172` | M-102 Osborne Co. | 12, names only | GeMS only at `gems_download.pl?id=2549&pid=81172`. KGS's grid links it; NGMDB's fact page doesn't. |
+| `116087` | M-127 Lincoln Co. | 10, described | GeMS only at `gems_download.pl?id=2455&pid=116087` |
+| 18 OFRs, below | 2023 preliminary quadrangle maps | names only, 89 in all | No GIS published, as far as we can find (checks below) |
+
+The 18 OFRs. Each is `Publications/OFR/2023/KsGS_OFR_2023-NN_<Quad>.pdf`:
+
+| NGMDB | OFR | Quadrangle (county mapped) | Units |
+|---|---|---|---|
+| `114916` | 2023-28 | Zyba (Sedgwick) | 5 |
+| `114917` | 2023-23 | Belle Plaine (Sedgwick) | 3 |
+| `114918` | 2023-24 | Conway Springs (Sedgwick) | 3 |
+| `114919` | 2023-25 | Millerton (Sedgwick) | 5 |
+| `114920` | 2023-26 | Mulvane (Sedgwick) | 3 |
+| `114921` | 2023-27 | Rose Hill (Sedgwick) | 4 |
+| `115112` | 2023-29 | Rome (Sumner) | 4 |
+| `115113` | 2023-30 | South Haven NE (Sumner) | 4 |
+| `115114` | 2023-31 | Cambridge (Cowley) | 7 |
+| `115115` | 2023-32 | Cambridge NW (Cowley) | 8 |
+| `115116` | 2023-33 | Dexter (Cowley) | 7 |
+| `115117` | 2023-37 | Corwin (Harper) | 5 |
+| `115118` | 2023-38 | Crisfield (Harper) | 5 |
+| `115119` | 2023-39 | Zenda (Harper) | 1 |
+| `115120` | 2023-40 | Zenda SE (Harper) | 6 |
+| `115185` | 2023-34 | Elkader (Logan) | 6 |
+| `115186` | 2023-35 | Lake Scott (Logan) | 6 |
+| `115233` | 2023-36 | Russell Springs NE (Logan) | 7 |
+
+### Checks (2026-12-05, repeated 2026-12-07)
+
+- **KGS's `Publications/OFR/2023/` directory listing** has only PDFs.
+- **`Preliminary_STATEMAP_Geology`** is unchanged: 4,014 polygons in layer 1 (the 36 earlier quads) and 18 footprints in layer 4. See "Vector data" above.
+- **KGS's ArcGIS Online organization** (`ZOdjAzAQ2B0f85zi`, which is all of KU, 3,276 public items) has no file geodatabase, shapefile or feature service for the quads, or for the three counties' GeMS. A search for the quad names finds only `Dexter_Cowley` and `Dexter_Cowley_Lidar` (2025-03-12). Both are cached tile services of the Dexter quad (`115116`): image tiles with no features. KGS's three `REGIONAL_GEOLOGY` file geodatabases hold subsurface tops and isopachs.
+- **DASC** (`dasc.blob.core.windows.net/public`; the container listing needs an `x-ms-version` header):
+  - `detailed_surficial_geology_NCGMP09-GeMS/` has 7 counties: EL, FI, GE, MR, PN, SA and SN.
+  - `detailed_surficial_geology/24k_geology/` has 18. None of these 25 is a county of ours (SG, SU, CL, HP and LG for the OFRs; PL, OB and LC for the county maps).
+  - `historical_geology_county/` has Sumner, Cowley, Harper, Logan and Lincoln. Their metadata date them 2007, digitized from older county maps at 1:95,040 to 1:130,000. They predate the 2023 mapping and M-127, so they aren't linked to these records.
+- **The NCGMP09-GeMS download grid** (item edited 2026-12-01): Phillips, Osborne and Lincoln still link `gems_download.pl`. Sedgwick, Sumner, Cowley, Harper and Logan have no link. The older `Detailed_Surficial_Geology_Download_Grid` has no link for any of the eight.
+- **The grid's `Metadata_Link`s** are FGDC files on `maps.kgs.ku.edu`. They name DASC (`dasc@ku.edu`) as the distributor and `hub.kansasgis.org` as an online link. M-102's says "Downloadable data", format GDB. DASC's container has no such file, and no ArcGIS Online item matches. `maps.kgs.ku.edu`'s robots.txt disallows all paths, so don't crawl or link it. On 2026-12-07 the three metadata files were fetched once, by hand, before that was noticed.
+
+To re-check, when KGS or the NGMDB answers (see `docs/permission_requests.md`, "Data requests") or in June 2027:
+
+```sh
+S=https://services2.arcgis.com/ZOdjAzAQ2B0f85zi/arcgis/rest/services
+# grid links for the three county maps and the five OFR counties
+curl -s "$S/Detailed_Surficial_Geology_NCGMP09_Download_Grid/FeatureServer/0/query?where=CO_ABBR+IN+(%27PL%27,%27OB%27,%27LC%27,%27SG%27,%27SU%27,%27CL%27,%27HP%27,%27LG%27)&outFields=NAME,DwnldLink&returnGeometry=false&f=json"
+# STATEMAP polygons (4,014 on 2026-12-07)
+curl -s "$S/Preliminary_STATEMAP_Geology/FeatureServer/1/query?where=1%3D1&returnCountOnly=true&f=json"
+# DASC geology files
+curl -s -H 'x-ms-version: 2021-08-06' 'https://dasc.blob.core.windows.net/public?restype=container&comp=list&prefix=webdata/catalog/landcover_geology_soils/'
+# anything but PDFs in the OFR directory (no output = none)
+curl -s https://www.kgs.ku.edu/Publications/OFR/2023/ | grep -o 'href="[^"]*"' | grep -v -i -e '\.pdf"' -e '"?C=' -e '"/Publications/OFR/"'
+```
+
 ## Unit descriptions (#6): `rocktalk/descriptions/kgs_legend.py`
 
 The generic extractor reads almost nothing on these sheets (M-126: 3 units, OFR quads: 0). `kgs_legend.py` reads them by layout:
