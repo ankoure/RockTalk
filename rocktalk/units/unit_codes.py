@@ -20,7 +20,9 @@ compare equal across all of them:
   ``feature_unit_match`` view, migration 012).
 - Composite labels (``Qal/Tb``, ``Qal+Qc``, ``Qa-Qc``) keep the whole label as
   the norm and list their parts in ``components``; the coverage join counts a
-  match if the whole label or any part matches. Overlay labels are composites
+  match if the whole label or any part matches. A numbered range is a
+  composite of every unit in it (``Qop2-4`` lists ``Qop2``, ``Qop3``,
+  ``Qop4``). Overlay labels are composites
   too: ``Q on Ce`` (a Quaternary veneer on Ce) and ``water CZl`` (water over
   CZl), as Maryland GS coverages label them, list ``Q``/``Ce`` and
   ``water``/``CZl``.
@@ -178,6 +180,10 @@ _DQUOTES = '"“”'
 _SPLIT_RE = re.compile(r"\s*[/+&,]\s*")
 _DASH_RE = re.compile(r"\s*[-–—]\s*")
 _CODEISH = re.compile(r"[A-Za-z]\S+")
+# A numbered range: 'Qop2-4' is Qop2 to Qop4, undivided (CGS RGM-2 Oceanside
+# 'Qvop10-13'). Letters, then two ascending numbers; at most _RANGE_MAX units.
+_RANGE_RE = re.compile(r"([A-Za-z][A-Za-z']*)([1-9]\d*)\s*[-–—]\s*([1-9]\d*)")
+_RANGE_MAX = 20
 # Overlay labels: 'Q on Ce' (Quaternary veneer on Ce), 'water CZl' (water
 # over CZl). Both sides must look like codes (capital first), so prose such
 # as 'water bodies' or 'deposits on terraces' stays whole.
@@ -263,6 +269,12 @@ def parse_unit_code(raw, *, font_map: dict[str, str] | None = None) -> UnitCode 
 
     parts = []
     for p in (_strip_enclosing(x) for x in _SPLIT_RE.split(s)):
+        m = _RANGE_RE.fullmatch(p)
+        if m and 0 < int(m[3]) - int(m[2]) < _RANGE_MAX:
+            # The label first: 'Qa4-5/Tf' still matches a 'Qa4-5' row.
+            parts.append(p)
+            parts.extend(f"{m[1]}{n}" for n in range(int(m[2]), int(m[3]) + 1))
+            continue
         sub = [q for q in _DASH_RE.split(p) if q]
         parts.extend(
             sub if len(sub) > 1 and all(_CODEISH.fullmatch(q) for q in sub) else [p]
@@ -272,7 +284,9 @@ def parse_unit_code(raw, *, font_map: dict[str, str] | None = None) -> UnitCode 
         m = _OVERLAY_RE.match(parts[0])
         if m:
             parts = [m["top"] or m["water"], m["base"]]
-    components = tuple(dict.fromkeys(parts)) if len(parts) > 1 else ()
+    components = (
+        tuple(p for p in dict.fromkeys(parts) if p != s) if len(parts) > 1 else ()
+    )
     return UnitCode(
         raw=raw_s,
         norm=s,
