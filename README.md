@@ -8,10 +8,10 @@ data, downloads the GIS files, and reads every map's units and their
 descriptions. An API then answers "what do the maps say about this area?"
 for any bounding box, with each source reported in its own vocabulary.
 
-The site is live at **https://rocktalk.gtfscast.com**: anyone can explore the
+The site is live at **https://rocktalk.andrewkoure.com**: anyone can explore the
 map and click a polygon for its unit; a free account adds a box's report,
 saved reports to download, and search across unit descriptions. The API is at
-**https://rocktalk.gtfscast.com/api**; its `/api/docs` pages and `/api/release`
+**https://rocktalk.andrewkoure.com/api**; its `/api/docs` pages and `/api/release`
 are open, and data endpoints need a login token (`rocktalk/ops/login.py`) or an
 API key.
 
