@@ -30,7 +30,7 @@ them there: they get the web app's "No such page".
 | Map tiles | Each release's own archive, built by `rocktalk/publish/build_tiles.py` and served by CloudFront (see [Map tiles](#map-tiles)) |
 | Report jobs | `POST /api/reports` records a job in the `report` table and queues it for the Lambda worker, which writes its result to `reports/` in the bucket (see [Report jobs](#report-jobs) and [Report worker](#report-worker)) |
 | Batch runner | `terraform/batch_runner.tf`: a launch template for an instance in us-east-1, launched for corpus-wide pipeline passes and terminated once idle; `rocktalk/ops/batch_run.py` runs jobs on it (see [Batch runner](#batch-runner)) |
-| Uptime alerts | `terraform/monitoring.tf`: a Route 53 health check on `/api/readyz` and an alarm that emails through SNS when it fails (see [Monitoring](#monitoring)) |
+| Alerts | `terraform/monitoring.tf`: a Route 53 health check on `/api/readyz`, and alarms on it, on report jobs and on CloudFront's 5xx rate, emailed through SNS (see [Monitoring](#monitoring)) |
 | Cost alerts | `terraform/cost_monitoring.tf`: a monthly budget and anomaly detection on spend tagged `project=rocktalk`, emailed through SNS; `rocktalk/ops/cost_report.py` to look (see [Costs](#costs)) |
 | Report worker | `terraform/report_worker.tf`: a Lambda function, fed by an SQS queue, that runs report jobs too big to answer inline (#186). It reaches Postgres over the Crunchy Bridge VPC peering (see [Report worker](#report-worker)) |
 
@@ -821,12 +821,47 @@ uv run python rocktalk/ops/api_keys.py revoke rt_AbC123  # prefix from `list`, o
 
 ## Monitoring
 
-`terraform/monitoring.tf` watches the API from outside, as a customer would
-reach it:
+`terraform/monitoring.tf` has six alarms (#194). They all email the SNS
+topic `rocktalk-ops-alerts`:
+
+| Alarm | Fires when | Email |
+|---|---|---|
+| `rocktalk-api-down` | Route 53's health check on `/api/readyz` fails: the box, the API, Postgres or S3 ([Uptime](#uptime)) | in about 3–4 minutes, and again on recovery |
+| `rocktalk-cloudfront-5xx` | more than 5% of the site's requests get a 5xx, for two 5-minute periods in a row ([CloudFront errors](#cloudfront-errors)) | about 10 minutes in, and again on recovery |
+| `rocktalk-report-jobs-failed` | a report job ends failed ([Report job alarms](#report-job-alarms)) | within about 2 minutes, for each failure |
+| `rocktalk-report-worker-errors` | the report worker crashes outside a job's own error handling: while starting up, out of memory, or at Lambda's time limit | within about 2 minutes |
+| `rocktalk-report-jobs-dead-letters` | the dead-letter queue `rocktalk-report-jobs-dlq` holds a message | within 5–10 minutes. It stays in alarm until the queue is empty, so later dead letters don't email |
+| `rocktalk-report-worker-slow` | a job ran more than 75% of the worker's 15-minute time limit | within 5 minutes |
+
+Only the first two email again on recovery. The others go back to OK
+without an email.
+
+Some problems trip more than one alarm. An outage trips `api-down` and
+`cloudfront-5xx`. A job that fails the same unexpected way on every attempt
+trips `jobs-failed` and `dead-letters`.
+
+**Who gets them.** The topic emails `ops_alert_email`, or `cost_alert_email`
+if that isn't set. As with the cost alerts, nothing is delivered until AWS's
+confirmation email has been clicked.
+
+To see every alarm's state, or to check that an alarm's email arrives
+without breaking anything:
+
+```sh
+aws cloudwatch describe-alarms --region us-east-1 --alarm-name-prefix rocktalk- \
+  --query 'MetricAlarms[].[AlarmName,StateValue]' --output text
+aws cloudwatch set-alarm-state --region us-east-1 --alarm-name rocktalk-report-jobs-failed \
+  --state-value ALARM --state-reason "test"    # emails; back to OK by itself a minute later
+aws sns publish --region us-east-1 --subject "RockTalk ops alert test" --message test \
+  --topic-arn "$(terraform -chdir=terraform output -raw ops_alerts_topic_arn)"
+```
+
+### Uptime
+
+`rocktalk-api-down` watches the API from outside, as a customer would reach it:
 
 - **Health check.** Route 53 fetches `https://rocktalk.gtfscast.com/api/readyz` every 30 s from three regions (us-east-1, us-west-2 and eu-west-1). A checker calls the API unhealthy after three failures in a row. A failure is no connection within 4 s, no response within 2 s after that, or any status other than 2xx or 3xx.
-- **Alarm** `rocktalk-api-down`. It fires on the first minute the check is unhealthy and emails the SNS topic `rocktalk-ops-alerts`. It emails again when the check recovers. An outage reaches the inbox in about 3–4 minutes. A deploy's ~15 s restart is too short to trip it.
-- **Who gets it.** The topic emails `ops_alert_email`, or `cost_alert_email` if that isn't set. As with the cost alerts, nothing is delivered until AWS's confirmation email has been clicked.
+- **Alarm** `rocktalk-api-down`. It fires on the first minute the check is unhealthy, and emails again when the check recovers. An outage reaches the inbox in about 3–4 minutes. A deploy's ~15 s restart is too short to trip it.
 
 The check resolves the domain name, so it goes through CloudFront (#183),
 on the uncached `/api/*` behavior. It must stay under `/api`: since the web
@@ -850,7 +885,7 @@ The role has no `s3:ListBucket`, so a missing tile archive answers 403 like a
 credentials problem and fails the `s3` check too. The map would be broken
 anyway.
 
-When the alarm fires:
+When `rocktalk-api-down` fires:
 
 | What's wrong | What you see |
 |---|---|
@@ -867,7 +902,7 @@ cd /opt/rocktalk && sudo docker compose stop api   # ALARM email within about 5 
 sudo docker compose start api                      # OK email a few minutes later
 ```
 
-To look at the check and the alarm, or send a test email:
+To look at the check and the alarm:
 
 ```sh
 aws route53 get-health-check-status --output text \
@@ -875,20 +910,118 @@ aws route53 get-health-check-status --output text \
   --query 'HealthCheckObservations[].[Region,StatusReport.Status]'
 aws cloudwatch describe-alarms --region us-east-1 --alarm-names rocktalk-api-down \
   --query 'MetricAlarms[].[StateValue,StateReason]' --output text
-aws sns publish --region us-east-1 --subject "RockTalk ops alert test" --message test \
-  --topic-arn "$(terraform -chdir=terraform output -raw ops_alerts_topic_arn)"
 ```
 
-Not watched yet:
+### Report job alarms
 
-- **Report jobs** (#185, #186), which don't exist yet. When they do, add alarms in `monitoring.tf` on the same topic (`aws_sns_topic.ops_alerts`): the dead-letter queue holding any message (`ApproximateNumberOfMessagesVisible` > 0), the worker's errors (Lambda `Errors` > 0), and its `Duration` nearing the function's timeout. A job the on-box worker marks failed needs a metric of its own.
-- **CloudFront's 5xx rate** (#183): `5xxErrorRate` in `AWS/CloudFront`, with the dimensions `DistributionId` and `Region = Global`. CloudFront publishes it only in us-east-1, so create the alarm with the `aws.us_east_1` provider, like the topic.
+A [report job](#report-jobs) can go wrong in three ways. Each has its own
+alarm:
+
+- **It ends failed, and the failure is recorded.** The causes are:
+  - bad parameters;
+  - running out of time (the worker stops it 20 s before Lambda's limit);
+  - its data release has been pruned;
+  - an unexpected error on its last attempt.
+
+  The worker logs one line for each such job, at WARNING:
+  `report job failed: <id>: <error>` (`FAILED_LOG` in
+  `rocktalk/api/lambda_worker.py`). The metric filter
+  `rocktalk-report-jobs-failed` counts those lines as `RockTalk/ReportJobsFailed`,
+  and `rocktalk-report-jobs-failed` emails on any. An attempt that SQS will
+  retry doesn't log the line.
+- **The function crashes, and nothing is recorded.** It failed while starting
+  up, ran out of memory or hit Lambda's time limit. `rocktalk-report-worker-errors`
+  watches Lambda's `Errors` metric. A job error the handler catches doesn't
+  count there: it's reported to SQS as a batch item failure, not as a function
+  error. SQS retries the message, so a crash on the first attempt can still
+  end in a finished job.
+- **The job is dead-lettered.** Every attempt failed, so SQS moved the message
+  to `rocktalk-report-jobs-dlq` (14 days' retention).
+  `rocktalk-report-jobs-dead-letters` emails once and stays in alarm until the
+  queue is empty. It also catches what the first two miss: a message with no
+  valid job id, or a crash on every attempt.
+
+`rocktalk-report-worker-slow` is a warning. It fires when a job runs longer
+than 75% of `report_worker_timeout_s`, before jobs start failing on the limit.
+To give them room, raise `report_worker_timeout_s` or `report_worker_memory_mb`,
+or lower the jobs' area caps.
+
+One failure doesn't alarm here: `POST /api/reports` failing to queue a job.
+The API marks that row failed and answers 503, which counts toward
+`rocktalk-cloudfront-5xx`.
+
+When one fires:
+
+```sh
+# Failed jobs: the id and error of each, and the report rows
+aws logs filter-log-events --region us-east-1 --log-group-name /aws/lambda/rocktalk-report-worker \
+  --start-time $(( ($(date +%s) - 3600) * 1000 )) --filter-pattern '"report job failed"' \
+  --query 'events[].message' --output text
+psql "$CONNECTION_STRING" -c "SELECT id, attempts, error, finished_at FROM rocktalk.report
+  WHERE status = 'failed' ORDER BY finished_at DESC LIMIT 10"
+# Crashes: Lambda's own lines say which kind
+aws logs filter-log-events --region us-east-1 --log-group-name /aws/lambda/rocktalk-report-worker \
+  --start-time $(( ($(date +%s) - 3600) * 1000 )) \
+  --filter-pattern '?"Task timed out" ?"Runtime exited" ?Traceback' --query 'events[].message' --output text
+# Dead letters: read them, then send them back to the queue, or drop them
+DLQ=$(aws sqs get-queue-url --region us-east-1 --queue-name rocktalk-report-jobs-dlq --query QueueUrl --output text)
+aws sqs receive-message --region us-east-1 --queue-url "$DLQ" --max-number-of-messages 10 \
+  --visibility-timeout 0 --attribute-names All
+aws sqs start-message-move-task --region us-east-1 \
+  --source-arn "$(aws sqs get-queue-attributes --region us-east-1 --queue-url "$DLQ" \
+    --attribute-names QueueArn --query Attributes.QueueArn --output text)"
+aws sqs purge-queue --region us-east-1 --queue-url "$DLQ"
+```
+
+A dead-lettered job's `status.json` says why it failed, unless the run never
+got that far (see [Report worker](#report-worker)). A redriven job runs again
+and updates its row: running, then done or failed.
+
+To check the failed-job path end to end (#194's acceptance test), run a job
+the worker rejects. Invoke the function directly, since `POST /api/reports`
+refuses the box with a 400. Do it only while no jobs are running (see
+[Report worker](#report-worker), concurrency):
+
+```sh
+aws lambda invoke --region us-east-1 --function-name rocktalk-report-worker \
+  --cli-binary-format raw-in-base64-out --payload "{\"id\": \"$(uuidgen)\", \"kind\": \"report\",
+  \"params\": {\"minx\": -125, \"miny\": 25, \"maxx\": -66, \"maxy\": 49, \"geometry\": true}}" \
+  /dev/stdout    # "status": "failed", "error": "... 10,000 km² ..."; ALARM email within about 2 minutes
+```
+
+It writes only `reports/<id>/status.json`.
+
+### CloudFront errors
+
+`rocktalk-cloudfront-5xx` catches the errors the health check doesn't see:
+- an endpoint answering 500;
+- the origin timing out (504);
+- the tiles' S3 origin failing;
+- `POST /api/reports` answering 503.
+
+It watches CloudFront's `5xxErrorRate`, which is free and published only in
+us-east-1 (dimensions `DistributionId` and `Region = Global`).
+
+Every request through the distribution counts toward the rate: the web app's
+calls proxied through Vercel, and Route 53's checks. The checks are most of
+the traffic, about 11 requests a minute of about 12 in early December 2026.
+So a few failed requests is a few percent. A deploy's ~15 s restart makes a
+5-minute average of 2–4%, which is why it takes more than 5% for two periods
+in a row.
+
+CloudFront's standard logs aren't on. For the API, uvicorn's access log on
+the box shows which requests failed:
+`cd /opt/rocktalk && sudo docker compose logs --since 1h api | grep '" 5[0-9][0-9]'`.
+
+### Not watched yet
+
 - **The box's memory and disk**: see [Not done yet](#not-done-yet).
 
-The health check costs $1.00 a month for HTTPS. The basic check is one of the
-50 Route 53 gives free for AWS endpoints, or $0.50 past them. The alarm costs
-$0.10 a month, or nothing within CloudWatch's 10 free alarms, which the whole
-account shares.
+### What it costs
+
+- **The health check:** $1.00 a month for HTTPS. The basic check is one of the 50 Route 53 gives free for AWS endpoints, or $0.50 past them.
+- **The alarms:** $0.10 a month each past CloudWatch's 10 free alarms, which the whole account shares. On 2026-12-07 these six plus four others made exactly 10.
+- **The failed-jobs metric:** $0.30 a month, prorated by the hour. It's billed only for the hours a job fails in, so it comes to nearly nothing.
 
 ## Report jobs
 
@@ -1036,7 +1169,7 @@ Expected AWS spend, at us-east-1 on-demand prices:
 | S3 data out to a workstation (scripts reading the bucket; see [S3 egress](#s3-egress)) | $0.09/GB; capped at 25 GB, about $2.25, a day. 726 GB (about $65) on 2026-11-18/19, before the cap |
 | [Batch runner](#batch-runner) | $0 while idle; about $0.67 an hour while a box is up (instance, disk and public IPv4). Until 2026-11-22 a stopped instance with a 100 GB disk and an Elastic IP: $11.65 a month idle |
 | [Report worker](#report-worker): Lambda, SQS, its subnets and S3 gateway endpoint | nothing while idle, plus ECR storage (cents); a job costs about $0.0005 per 10 s at 4 GB |
-| [Uptime monitoring](#monitoring): HTTPS on the Route 53 health check, and its alarm | $1.10 |
+| [Monitoring](#monitoring): HTTPS on the Route 53 health check, six alarms and the failed-jobs metric | $1.00, plus $0.10 an alarm past the account's 10 free (see [What it costs](#what-it-costs)) |
 | **Total** | **about $25**, plus runner hours and workstation egress |
 
 Outside AWS, and not in the budget:
@@ -1210,7 +1343,7 @@ How it's put together (`terraform/report_worker.tf`, `Dockerfile.worker`,
 - **Queue:** batch size 1. A job that fails twice goes to `rocktalk-report-jobs-dlq` (`report_worker_max_attempts`), and the retry comes after the visibility timeout, the function's timeout plus 60 s. Bad parameters aren't retried, and neither is a job that runs out of time: the worker stops DuckDB 20 s before Lambda's limit and marks the job failed. Delivery is at least once, so a job can run twice; the second run writes the same result over the first.
 - **Concurrency:** reserved concurrency and the queue's maximum concurrency are both `report_worker_concurrency` (2). That caps cost and Postgres connections, and keeps SQS from being throttled: a throttled receive counts toward the dead-letter queue. So don't invoke the function directly while jobs are running.
 - **Settings:** 4 GB of memory (`report_worker_memory_mb`), of which DuckDB gets 70%. The timeout is 15 minutes (`report_worker_timeout_s`). Jobs have their own area caps: none for summaries, and 10,000 km² with geometry (`REPORT_JOB_SUMMARY_MAX_AREA_KM2`, `REPORT_JOB_MAX_AREA_KM2`). Set these, or `DUCKDB_THREADS`, through `extra_report_worker_env`.
-- **Logs:** `/aws/lambda/rocktalk-report-worker`, kept 30 days. Each job logs one `job {...}` line with its status, seconds and metrics. Lambda's `REPORT` lines have the billed duration, the peak memory and, on a cold start, the init duration.
+- **Logs:** `/aws/lambda/rocktalk-report-worker`, kept 30 days. Each job logs one `job {...}` line with its status, seconds and metrics, and a job that ends failed also logs a `report job failed: <id>: <error>` line, which an alarm counts (see [Report job alarms](#report-job-alarms)). Lambda's `REPORT` lines have the billed duration, the peak memory and, on a cold start, the init duration.
 
 ### First-time setup
 
@@ -1237,8 +1370,10 @@ From then on, a merge to `main` that changes the image deploys it. To
 roll back, point the function at an older tag:
 `aws lambda update-function-code --function-name rocktalk-report-worker --image-uri <report_worker_repository_url>:<short sha>`.
 
-Jobs that land in the dead-letter queue stay 14 days. Each one's `status.json`
-says `failed`, with the error, unless the run never got that far. The function's logs have the traceback.
+Jobs that land in the dead-letter queue stay 14 days, and the alarm
+`rocktalk-report-jobs-dead-letters` emails about them (see [Report job alarms](#report-job-alarms)).
+Each one's `status.json` says `failed`, with the error, unless the run never
+got that far. The function's logs have the traceback.
 
 ### Running it locally
 
@@ -1476,11 +1611,9 @@ on the same worker, don't.
 
 ## Not done yet
 
-- **Alarms on report jobs and CloudFront.** The uptime check covers the box, the API, Postgres and S3, and goes through CloudFront (see [Monitoring](#monitoring)). Nothing alarms on report jobs (#185, #186) or on CloudFront's own 5xx rate yet.
 - **The box's memory and disk.** Nothing publishes them (it would take the CloudWatch agent), so a full disk or an OOM loop shows only once it breaks `/readyz`.
 - **Per-user usage.** The access log doesn't record which user or key made a request, and there are no quotas (#189).
 - **Rate limiting.** Stock Caddy has none (it needs the `caddy-ratelimit` plugin and a custom build), so the bbox cap is the only guard on load. A WAF rate-based rule on the distribution would do it at the edge, for the API and the tiles. It's included on the flat-rate Free plan, and costs extra off it (see [CloudFront pricing](#cloudfront-pricing), #189).
 - **Faster builds.** The arm64 image builds under QEMU on an x86 runner, as rail-archiver's does; an arm64 runner would be faster.
-- **Report job alerts.** Nothing alerts when a report job lands in the dead-letter queue (#194). The API shows such a job as failed after `REPORT_JOB_GIVE_UP_S`.
 - **Report jobs from the web app.** The web app doesn't submit or list report jobs yet; downloading a result in a browser needs CORS on the bucket for the presigned link (#191).
 - **Publishing is manual.** Nothing publishes a [data release](#data-releases) after an ingest batch or a harmonize run; run `publish_release.py publish` on the batch runner by hand.
