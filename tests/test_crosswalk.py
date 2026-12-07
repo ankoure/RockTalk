@@ -889,6 +889,103 @@ def test_mixed_geometry_with_points_stays_unknown(tmp_path):
     assert not layer.is_polygon
 
 
+def _layer_export(root: Path, feats: list) -> Path:
+    """One layer or table of a feature service as download_worker stores it."""
+    root.mkdir()
+    path = root / "arcgis_layer.geojson"
+    path.write_text(json.dumps({"type": "FeatureCollection", "features": feats}))
+    return path
+
+
+def _service_exports(tmp_path) -> tuple[Path, Path]:
+    """KGS statewide_geology (#32): MapUnitPolys and DescriptionOfMapUnits
+    exported apart, each as arcgis_layer.geojson."""
+    ring = [[-98, 38], [-97, 38], [-97, 39], [-98, 38]]
+    polys = _layer_export(
+        tmp_path / "polys",
+        [
+            {
+                "type": "Feature",
+                "geometry": {"type": "Polygon", "coordinates": [ring]},
+                "properties": {"MapUnit": code, "Name": name},
+            }
+            for code, name in (("Qal3", "Alluvium"), ("Ql", "Loess"))
+        ],
+    )
+    dmu = _layer_export(
+        tmp_path / "dmu",
+        [
+            {
+                "type": "Feature",
+                "geometry": None,
+                "properties": {
+                    "MapUnit": code,
+                    "Name": name,
+                    "Age": "Pleistocene-Holocene",
+                    "Description": text,
+                },
+            }
+            for code, name, text in (
+                ("Qal3", "Alluvium", "Clay, silt, sand and gravel."),
+                ("Ql", "Loess", "Widespread, nonstratified, calcareous silt."),
+            )
+        ],
+    )
+    return polys, dmu
+
+
+def test_service_dmu_table_export_describes_the_polygon_export(tmp_path):
+    polys, dmu = _service_exports(tmp_path)
+    # Another table of the service, with no unit column.
+    glossary = _layer_export(
+        tmp_path / "glossary",
+        [{"type": "Feature", "geometry": None, "properties": {"Term": "loess"}}],
+    )
+
+    res = ing.ingest_local([polys, dmu, glossary])
+    assert res.selection.family.name == "gems_partial"
+    assert res.selection.unit_table.path == dmu
+    assert res.unit_column == "MapUnit"
+    assert {u["unit_code_raw"]: u["description"] for u in res.units} == {
+        "Qal3": "Clay, silt, sand and gravel.",
+        "Ql": "Widespread, nonstratified, calcareous silt.",
+    }
+    assert res.selection.family.description_source == "gems_dmu"
+    assert ing.local_coverage(res)["description_rate"] == 1.0
+
+
+def test_service_polygon_export_alone_keeps_no_family(tmp_path):
+    polys, _ = _service_exports(tmp_path)
+    res = ing.ingest_local([polys])
+    assert res.selection.family is None
+    assert res.units == []
+
+
+def test_dmu_table_of_another_service_is_not_borrowed(tmp_path):
+    polys, dmu = _service_exports(tmp_path)
+    base = "https://services2.arcgis.com/x/arcgis/rest/services"
+
+    def ingest(table_url):
+        return ing.ingest_sources(
+            [
+                ({"url": f"{base}/statewide_geology/FeatureServer/0"}, polys.parent),
+                ({"url": table_url}, dmu.parent),
+            ],
+            tmp_path,
+        )
+
+    other = ingest(f"{base}/Shawnee_County/FeatureServer/4")
+    assert other.selection.family is None
+    assert other.units == []
+
+    same = ingest(f"{base}/statewide_geology/FeatureServer/4")
+    assert len(same.units) == 2
+    # The rows say which layer of the service they were read from.
+    assert {u["source_locator"]["url"] for u in same.units} == {
+        f"{base}/statewide_geology/FeatureServer/4"
+    }
+
+
 def test_downloaded_arcgis_layer_export_is_not_a_document():
     ref = {
         "file_type": "arcgis_service",
