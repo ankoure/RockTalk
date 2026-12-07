@@ -1207,7 +1207,20 @@ def _plate_units(
     return []
 
 
+@dataclass(frozen=True)
+class _ChildOrigin:
+    """An origin as :func:`ingest_sources_budgeted`'s child sees it: its
+    index in the parent's list and its URL. FileReference rows stay in the
+    parent, but the child needs the URL to pair a feature service's layer
+    and table exports and to record which one the units came from (#299)."""
+
+    index: int
+    url: str | None
+
+
 def _origin_url(origin) -> str | None:
+    if isinstance(origin, _ChildOrigin):
+        return origin.url
     return origin.get("url") if hasattr(origin, "get") else None
 
 
@@ -1718,14 +1731,16 @@ def ingest_sources_budgeted(
     """:func:`ingest_sources` in a child process, given ``timeout`` seconds.
 
     No budget (in-process) when ``timeout`` is falsy. Origins stay in this
-    process: the child sees list indices.
+    process: the child sees each one's index and URL (:class:`_ChildOrigin`).
     """
     if not timeout:
         return ingest_sources(
             sources, workdir, with_contacts=with_contacts, metadata_dirs=metadata_dirs
         )
     origins = [o for o, _ in sources]
-    indexed = [(i, root) for i, (_, root) in enumerate(sources)]
+    indexed = [
+        (_ChildOrigin(i, _origin_url(o)), root) for i, (o, root) in enumerate(sources)
+    ]
     try:
         res = run_with_timeout(
             ingest_sources,
@@ -1737,11 +1752,11 @@ def ingest_sources_budgeted(
         raise IngestTimeout(
             f"{e} reading {', '.join(map(_origin_name, origins))}"
         ) from None
-    res.origin = origins[res.origin]
+    res.origin = origins[res.origin.index]
     for m in res.maps or ():  # a split container's maps (#157)
-        m.origin = origins[m.origin]
+        m.origin = origins[m.origin.index]
     for plate in res.selection.all_plates:  # shared with the maps' selection
-        plate.group.origin = origins[plate.group.origin]
+        plate.group.origin = origins[plate.group.origin.index]
     return res
 
 

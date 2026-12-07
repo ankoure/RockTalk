@@ -20,7 +20,7 @@ The issue said "no GIS seen". There is GIS for nearly every record, though not a
 | Source | Covers | Status |
 |---|---|---|
 | **DASC historical county geology** (`dasc.blob.core.windows.net/public/webdata/catalog/landcover_geology_soils/historical_geology_county/shp/<County>.zip`) | The 12 bulletins, plus Stanton (Bulletin 37) | Linked in `rocktalk/links/curated_links/kansas_gs.csv`. KGS digitized these in 2007 from the 1:126,720 county maps. Each zip's `metadata.txt` dates the source map, and the dates match the plates: Meade, Seward and Stanton 1940, Grant/Haskell/Stevens 1941, Thomas 1943, Scott 1947, Lane 1948, Sherman 1949, Barton 1950, Reno 1956, Sumner 1957, Franklin and Miami 1963. The plate legends read back the shapefile's unit codes (see below). Each zip has `<xx>_geol.shp` (polygons, EPSG:4269), with the unit code in `Areal_Geol` (`Areal_Geog` for Scott and Thomas) and the name in `Name`. There are no descriptions. |
-| KGS ArcGIS Online, `statewide_geology` FeatureServer (NCGMP09) | M-118 (`86375`) | Linked in `kansas_gs.csv` (2026-12-05): layer 0 `KS_MapUnitsPolys` (3,385 polygons) and table 4 `KS_DescriptionOfMapUnits` (30 units, all described). See "M-118 from the feature service" below. |
+| KGS ArcGIS Online, `statewide_geology` FeatureServer (NCGMP09) | M-118 (`86375`) | Linked in `kansas_gs.csv` (2026-12-05) and ingested on the live DB (2026-12-07): layer 0 `KS_MapUnitsPolys` (3,385 polygons) and table 4 `KS_DescriptionOfMapUnits` (30 units, all described). See "M-118 from the feature service" below. |
 | KGS ArcGIS Online, `Preliminary_STATEMAP_Geology` FeatureServer | Not the 18 OFR quads | Not linked. An earlier version of this page said layer 1 "geologic units" holds polygons for all 18 quads. It doesn't (checked 2026-12-05): its 4,014 polygons are the 36 "Past Mapping" quads. Layer 4 "Current Mapping" is only the footprints of the 18 quads. 16 of the 18 have no polygon inside them. Conway Springs and Millerton are about 80% covered, by the earlier mapping of those quads, and the unit code is spread over six columns (`Unit`, `Geology`, `revised_Geo`, `Revised_Name`, `Geo`, or none). No vector data was found for the 2023 OFR quads. |
 | NGMDB `ngm-bin/gems_download.pl?id=…&pid=<record>` | M-29 Phillips, M-102 Osborne, M-127 Lincoln | GeMS databases listed on KGS's NCGMP09 download grid. The link answers 403 "Missing Turnstile token!" and robots.txt disallows `/ngm-bin/`, so it isn't followed (same as Maine in `long_tail_a.md`). |
 | DASC detailed surficial geology / NCGMP09 county zips | Other counties | None of our records. |
@@ -178,25 +178,31 @@ Known gaps:
 
 - Records: 36/36 have a downloaded file, 34 have a unit list, 12 have descriptions. The triage rollup cleared Bulletin 37's `no_files`.
 
-## M-118 from the feature service (2026-12-05)
+## M-118 from the feature service (live 2026-12-07)
 
-Not yet applied to the live DB. Results are from a local dry run (`ingest_features.py --local`) on the two layers as `download_worker` exports them.
+Code from 2026-12-05 (#297), applied to the live DB on 2026-12-07 (#299). M-118's dataset is `ddac8c17-668d-4979-8a8a-04115024af06`. Before this it was `skipped`, with only the sheet PDF.
 
 - **Problem:** `download_worker` exports each layer and table of a service to its own `arcgis_layer.geojson`. The ingester read the polygons, but with no family, no unit column and no units: the DMU table was a separate file, and nothing in its name said what it was.
 - **Fix:** `detect_schema.with_export_unit_table`. When the selected polygons are a layer export with a `MapUnit` column and no family, a geometry-less export of the same service with `MapUnit` and `Description` columns is read as their DMU (`gems_partial`, `description_source = 'gems_dmu'`). Each row's `source_locator` carries the table's layer URL. This applies to any GeMS / NCGMP09 feature service, not only KGS's.
-- **Result:** 3,385 polygons, unit column `MapUnit`, 30 `map_unit` rows. 30 of 30 feature codes match, and all 30 have a description.
-- **With the PDF rows:** `kgs_legend.py` already wrote 30 name-only `pdf_text` rows for M-118, capped below the review threshold. `map_unit_best` ranks described rows first, so the `gems_dmu` rows are the ones served.
+- **Worker path (#299):** the first live run wrote the 30 `gems_dmu` rows with no URL in `source_locator`. The cause was `ingest_sources_budgeted`: it runs the ingest in a child process, and the child saw list indices instead of the `filereference` rows. With no URLs, the pairing took every export for one service, and the table's URL was never recorded. The child now gets each origin's index and URL (`_ChildOrigin`). The pairing test runs both in the parent process and in the child.
+- **Pennsylvanian glyph:** the service writes the Pennsylvanian symbol as `¨` (U+00A8): `¨a`, `¨kc`, `¨w` and so on. `unit_codes` maps `¨` to `IP` (#309), so these codes normalise to `IPa`, `IPkc`, `IPw`, the same codes the sheet PDF's legend uses. Before that mapping, NFKC turned `¨` into a space plus a combining diaeresis. The 10 codes then matched no PDF row, and `map_unit_best` served 10 name-only PDF rows beside the 30 `gems_dmu` rows.
+- **Result:** 3,385 features, unit column `MapUnit`, family `gems_partial`. 30 of 30 feature codes match. All 30 are described by `gems_dmu` rows whose `source_locator.url` is `.../statewide_geology/FeatureServer/4`.
+- **With the PDF rows:** `kgs_legend.py` had already written 30 name-only `pdf_text` rows for M-118, capped below the review threshold. They stay in `map_unit`. `map_unit_best` ranks described rows first, so it serves exactly the 30 `gems_dmu` rows.
+- **Harmonised (rules only):** lithology for 29 of 30 units (Douglas Group, `IPd`, gets none) and age for all 30. 19 rows went to the review queue.
+  - The 10 Pennsylvanian units have the age text `Carboniferous-Pennsylvanian`, and `M` has `Carboniferous-Mississippian`. The age rules read each as a range from the system to the subsystem.
+  - The resulting intervals are 358.9–298.9 Ma, where Pennsylvanian is 323.2–298.9 Ma and Mississippian is 358.9–323.2 Ma.
 - **Only layers 0 and 4 are linked.** The service also has contacts (10,762 lines), 14 kimberlite points, a data-sources table and a glossary, which the ingester has no use for.
 - **Not used:** `State_Geology_GeMS` ("Surficial Geologic Units (M-118)"), a 2022 update of the state geology. It has one polygon layer and no description table.
 
-To apply:
+How it was applied (from `rocktalk/`):
 
 1. `uv run python links/add_curated_links.py` adds the two links to `86375`.
-2. `uv run python links/resolve_links.py`, then `uv run python ingest/download_worker.py --ngmdb-id 86375` (two `arcgis_service` rows).
-3. `uv run python ingest/ingest_features.py --dataset-id <M-118's dataset id> --reingest`. A PDF-only dataset is `skipped`; `--reingest` claims it from any status without leaving it `pending` for other workers.
-4. `uv run python units/unit_coverage.py --refresh`, then rebuild the tiles when convenient.
+2. `uv run python links/resolve_links.py --url-regex 'statewide_geology/FeatureServer'`, then `uv run python ingest/download_worker.py --ngmdb-id 86375`. This creates two `arcgis_service` rows: 3,385 polygons and 30 table rows.
+3. `uv run python ingest/ingest_features.py --dataset-id ddac8c17-668d-4979-8a8a-04115024af06 --reingest`. A PDF-only dataset is `skipped`, and `--reingest` claims it from any status without leaving it `pending` for other workers. The log says `selected family=gems_partial ... table=arcgis_layer.geojson`.
+4. Run `uv run python units/unit_coverage.py --refresh --dataset ddac8c17-668d-4979-8a8a-04115024af06`. Keep the `--dataset`: an unscoped refresh reads every parquet. Then run `uv run python units/harmonize_units.py run --dataset-id ddac8c17-668d-4979-8a8a-04115024af06`.
+5. Rebuild the tiles (`publish/build_tiles.py --upload`) from code that has #309. Without it, the build misses the 10 `¨` codes' units.
 
-After this, 13 of the 35 records with a file have descriptions (M-118 joins the 12 above), and 14 have geometry (13 DASC counties and M-118).
+Records: 13 of the 35 with a file now have descriptions (M-118 joins the 12 above). 14 have geometry: the 13 DASC counties and M-118.
 
 ## Running it against the database
 
