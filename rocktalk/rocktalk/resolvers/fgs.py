@@ -37,6 +37,14 @@ and GEOLOGICHISTORY per polygon. The ingester knows it as schema family
 `fgs` (detect_schema.py), and `extract_fgs_ofr80.py` adds its unit
 descriptions from OFR 80. The county maps are vector PDFs whose text is
 drawn as outlines (no text layer), so they are archetype C: document only.
+
+Probed 2026-12-05 and found to hold nothing more for these 69 records:
+- The "Download STATEMAP Products" page lists only OFMS 83-117, the
+  STATEMAP quadrangle maps that came after the county series.
+- The geodata.dep.state.fl.us search for "geology" returns 52 items. The
+  one other geologic map is "STATEMAP Geology" (FGS_PUBLIC/MapServer/9):
+  40 polygons compiled from the STATEMAP mapping of 1995-2018, with no
+  OFMS number per polygon. None of the 69 records is in that series.
 """
 
 import re

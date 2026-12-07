@@ -43,6 +43,14 @@ def test_queried():
         ("Qal / Tb?", ("Qal", "Tb")),
         ("Tv-a", ()),  # suffix, not a second code
         ("Qal-1", ()),
+        # CGS RGM-2 Oceanside: units 2 to 4 of the old paralic deposits, undivided
+        ("Qop2-4", ("Qop2", "Qop3", "Qop4")),
+        ("Qvop10–13", ("Qvop10", "Qvop11", "Qvop12", "Qvop13")),
+        ("Qop1-2/Tb", ("Qop1-2", "Qop1", "Qop2", "Tb")),
+        ("Qt3-1", ()),  # not ascending: not a range
+        ("Qt2-2", ()),
+        ("Qt1-99", ()),  # too wide to be a run of units
+        ("Qt01-02", ()),
     ],
 )
 def test_composite(raw, components):

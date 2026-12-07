@@ -24,7 +24,9 @@ keys its DMU on (product_id, map_unit)), is split into one dataset row per
 map: same source page, ``source_layer`` '<map_scope>=<map id>', its own
 parquet, map_unit rows (its DMU rows only) and feature_unit_codes, and the
 title, date and scale from the family's map table. A map whose own
-publication is linked by another NGMDB record is left to that record. The
+publication is linked by another NGMDB record is left to that record, and
+the container lends that record's dataset the map's DMU rows for the codes
+it has no description of (#17: MP 29's own packages have no DMU). The
 container row itself ends with status 'split'.
 
 Descriptions the family doesn't provide are then looked for in sidecar
@@ -63,7 +65,9 @@ does not mark a row as taken, so unsharded workers can process the same row.
 from __future__ import annotations
 
 import argparse
+import csv
 import dataclasses
+import hashlib
 import html
 import json
 import logging
@@ -101,6 +105,7 @@ import connect
 from ingest import detect_schema
 from ingest import e00_polygons
 from ingest import feature_parquet
+from ingest import mgs_codes
 from ingest import read_dmu
 import s3_cache
 from ingest import sidecars
@@ -133,8 +138,10 @@ NON_ARCHIVE_ZIPS = {".kmz", ".docx", ".xlsx", ".pptx", ".odt", ".ods"}
 # ArcGIS map / layer / project / geoprocessing packages are 7-zip archives
 # around a file geodatabase or shapefiles (NMBGMR ships .mpk and .ppkx, #28).
 SEVEN_ZIP_SUFFIXES = {".7z", ".mpk", ".mpkx", ".lpk", ".lpkx", ".ppkx", ".gpk"}
-# Archive members that expand_archive opens in turn.
-NESTED_ARCHIVE_SUFFIXES = {".zip"} | SEVEN_ZIP_SUFFIXES
+# Archive members that expand_archive opens in turn. A .exe is opened only
+# when it is a self-extracting zip (MGS RHA-3's rrv.exe holds every coverage);
+# any other is left alone, as expand_archive sniffs the content.
+NESTED_ARCHIVE_SUFFIXES = {".zip", ".exe"} | SEVEN_ZIP_SUFFIXES
 RASTER_EXTS = {".tif", ".tiff", ".img", ".jp2", ".ecw", ".sid", ".asc", ".dem"}
 # Stand-alone metadata files (FGDC text/XML) a publication lists next to
 # its archives. They're fetched, small ones only, to find a layer's CRS.
@@ -252,6 +259,67 @@ def _unit_source(u: dict, family, default: str | None = None) -> str:
     return u.get("description_source") or default or family.description_source
 
 
+_MAP_UNIT_COLUMNS = (
+    "unit_code_raw",
+    "unit_code_norm",
+    "unit_code_fold",
+    "name",
+    "full_name",
+    "age_text",
+    "description",
+    "hierarchy_key",
+    "paragraph_style",
+    "geomaterial",
+    "geomaterial_confidence",
+)
+
+_INSERT_MAP_UNIT_SQL = """
+INSERT INTO map_unit (
+    dataset_id, unit_code_raw, unit_code_norm, unit_code_fold, name, full_name,
+    age_text, description, hierarchy_key, paragraph_style,
+    geomaterial, geomaterial_confidence, description_source,
+    source_filereference_id, source_locator, extraction_confidence,
+    schema_family, unit_kind
+) VALUES (
+    :dataset_id, :unit_code_raw, :unit_code_norm, :unit_code_fold, :name, :full_name,
+    :age_text, :description, :hierarchy_key, :paragraph_style,
+    :geomaterial, :geomaterial_confidence, :description_source,
+    :source_filereference_id, CAST(:source_locator AS jsonb),
+    :extraction_confidence,
+    :schema_family, :unit_kind
+)
+"""
+
+
+def _insert_map_unit(
+    conn,
+    dataset_id,
+    u,
+    src,
+    ref_id,
+    fam_name,
+    *,
+    unit_kind="geologic",
+    locator=None,
+    tail="",
+):
+    """Insert unit ``u`` as a map_unit row of ``dataset_id``. ``locator``
+    replaces the unit's own source_locator; ``tail`` ends the statement."""
+    return conn.execute(
+        text(_INSERT_MAP_UNIT_SQL + tail),
+        {
+            **{k: u.get(k) for k in _MAP_UNIT_COLUMNS},
+            "dataset_id": dataset_id,
+            "description_source": src,
+            "source_filereference_id": ref_id,
+            "source_locator": json.dumps(locator or u["source_locator"]),
+            "extraction_confidence": u.get("extraction_confidence", 1.0),
+            "schema_family": fam_name,
+            "unit_kind": unit_kind,
+        },
+    )
+
+
 def _write_map_units(
     conn,
     dataset_id,
@@ -262,9 +330,11 @@ def _write_map_units(
     description_source=None,
     schema_family=None,
     plate_refs=None,
+    unit_kind="geologic",
 ):
     """Replace this dataset's map_unit rows from the description source(s)
     the units came from (the family's table source, or 'attribute').
+    ``unit_kind`` is what the units are (``detect_schema.unit_kind``).
 
     Sidecar descriptions pass their own ``description_source`` and
     ``schema_family`` (``family`` may then be None). A unit tagged with a
@@ -301,49 +371,14 @@ def _write_map_units(
                 )
                 continue
             seen.add((code, src))
-        conn.execute(
-            text("""
-            INSERT INTO map_unit (
-                dataset_id, unit_code_raw, unit_code_norm, unit_code_fold, name, full_name,
-                age_text, description, hierarchy_key, paragraph_style,
-                geomaterial, geomaterial_confidence, description_source,
-                source_filereference_id, source_locator, extraction_confidence,
-                schema_family
-            ) VALUES (
-                :dataset_id, :unit_code_raw, :unit_code_norm, :unit_code_fold, :name, :full_name,
-                :age_text, :description, :hierarchy_key, :paragraph_style,
-                :geomaterial, :geomaterial_confidence, :description_source,
-                :source_filereference_id, CAST(:source_locator AS jsonb),
-                :extraction_confidence,
-                :schema_family
-            )
-        """),
-            {
-                **{
-                    k: u.get(k)
-                    for k in (
-                        "unit_code_raw",
-                        "unit_code_norm",
-                        "unit_code_fold",
-                        "name",
-                        "full_name",
-                        "age_text",
-                        "description",
-                        "hierarchy_key",
-                        "paragraph_style",
-                        "geomaterial",
-                        "geomaterial_confidence",
-                    )
-                },
-                "dataset_id": dataset_id,
-                "description_source": src,
-                "source_filereference_id": (
-                    plate_refs[u["plate"]] if plate_refs and "plate" in u else ref_id
-                ),
-                "source_locator": json.dumps(u["source_locator"]),
-                "extraction_confidence": u.get("extraction_confidence", 1.0),
-                "schema_family": fam_name,
-            },
+        _insert_map_unit(
+            conn,
+            dataset_id,
+            u,
+            src,
+            plate_refs[u["plate"]] if plate_refs and "plate" in u else ref_id,
+            fam_name,
+            unit_kind=unit_kind,
         )
 
 
@@ -491,6 +526,10 @@ def _write_unit_rows(conn, dataset_id, res: "IngestResult") -> None:
     layer are cleared even when the new one yields none. A unit_column set
     earlier (tag_unit_columns, possibly by hand) is kept while the selected
     layer still has that column; '' (reviewed, no unit column) is kept too.
+
+    Rows a split container lent this dataset (:func:`_lend_units`) are kept
+    unless this ingest has rows of their source: the dataset's own table
+    then replaces them.
     """
     fam = res.selection.family
     ref_id = res.origin["id"]
@@ -503,6 +542,7 @@ def _write_unit_rows(conn, dataset_id, res: "IngestResult") -> None:
         text("""
         DELETE FROM map_unit
          WHERE dataset_id = :did AND description_source = ANY(CAST(:src AS text[]))
+           AND source_locator->>'lent_by' IS NULL
     """),
         {"did": dataset_id, "src": list(INGESTER_SOURCES)},
     )
@@ -521,9 +561,16 @@ def _write_unit_rows(conn, dataset_id, res: "IngestResult") -> None:
             "fields": [f.lower() for f in res.selection.polygon.fields],
         },
     )
+    kind = detect_schema.unit_kind(res.selection.polygon_layer_names)
     if fam and res.units:
         _write_map_units(
-            conn, dataset_id, ref_id, fam, res.units, plate_refs=plate_refs
+            conn,
+            dataset_id,
+            ref_id,
+            fam,
+            res.units,
+            plate_refs=plate_refs,
+            unit_kind=kind,
         )
     for sc in res.sidecars or []:
         _write_map_units(
@@ -535,6 +582,7 @@ def _write_unit_rows(conn, dataset_id, res: "IngestResult") -> None:
             description_source=sc.description_source,
             schema_family=fam.name if fam else None,
             plate_refs=plate_refs,
+            unit_kind=kind,
         )
     unit_col = conn.execute(
         text("SELECT unit_column FROM dataset WHERE id = :id"), {"id": dataset_id}
@@ -972,6 +1020,51 @@ def _check_coordinates(gdf: gpd.GeoDataFrame, label: str) -> None:
 # ---------------------------------------------------------------------------
 
 
+MANUAL_CRS_CSV = Path(__file__).with_name("manual_crs.csv")
+
+
+def manual_crs(path: Path, table: Path | None = None) -> tuple[CRS | None, str | None]:
+    """The CRS a person worked out for this exact file (manual_crs.csv, keyed
+    by the file's sha256, with the evidence), for a layer that ships with no
+    statement of one anywhere. Only asked after everything else."""
+    table = table or MANUAL_CRS_CSV
+    if not path.is_file() or not table.exists():
+        return None, None
+    with table.open(newline="") as f:
+        rows = {r["sha256"]: r for r in csv.DictReader(f)}
+    if not rows:
+        return None, None
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    row = rows.get(h.hexdigest())
+    if row is None:
+        return None, None
+    return CRS.from_user_input(row["crs"]), f"manual_crs.csv ({row['file']})"
+
+
+def _unique_columns(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    """Rename repeated column names (NAME, NAME_2, ...). A shapefile made
+    from an ArcInfo coverage cuts both 'SGPG83_DNR#' and 'SGPG83_DNR-ID' to
+    SGPG83_DNR; pandas then hands back a frame, not a column, for that name."""
+    if gdf.columns.is_unique:
+        return gdf
+    taken, seen, names = set(gdf.columns), set(), []
+    for c in gdf.columns:
+        name = c
+        if c in seen:
+            n = 2
+            while (name := f"{c}_{n}") in taken:
+                n += 1
+        seen.add(c)
+        taken.add(name)
+        names.append(name)
+    out = gdf.copy()
+    out.columns = names
+    return out
+
+
 def read_layer(
     layer: Layer,
     root: Path,
@@ -988,8 +1081,11 @@ def read_layer(
         gdf = gpd.read_file(
             layer.path, layer=layer.layer, engine="pyogrio", on_invalid="fix"
         )
+    gdf = mgs_codes.add_labels(_unique_columns(gdf))
     if gdf.crs is None:
         crs, where = recover_crs(layer, root, metadata_dirs, sibling_roots)
+        if crs is None:
+            crs, where = manual_crs(layer.path)
         if crs is None:
             raise MissingCRS(
                 f"missing CRS: {layer.label()} has no .prj / spatial reference, "
@@ -1111,7 +1207,20 @@ def _plate_units(
     return []
 
 
+@dataclass(frozen=True)
+class _ChildOrigin:
+    """An origin as :func:`ingest_sources_budgeted`'s child sees it: its
+    index in the parent's list and its URL. FileReference rows stay in the
+    parent, but the child needs the URL to pair a feature service's layer
+    and table exports and to record which one the units came from (#299)."""
+
+    index: int
+    url: str | None
+
+
 def _origin_url(origin) -> str | None:
+    if isinstance(origin, _ChildOrigin):
+        return origin.url
     return origin.get("url") if hasattr(origin, "get") else None
 
 
@@ -1352,9 +1461,13 @@ def ingest_sources(
         unit_column = fam.unit_column_in(sel.polygon.fields)
     elif sel.unit_layers:
         unit_column = detect_schema.UNIT_LAYER_COLUMN
+    elif mgs_codes.LABEL_COLUMN in gdf.columns:
+        unit_column = mgs_codes.LABEL_COLUMN
     unit_column = dmu_unit_column(gdf, unit_column, units)
 
     found = find_sidecars(gdf, sel, units, unit_column, plate_roots)
+    if unit_column == mgs_codes.LABEL_COLUMN:
+        found.append(mgs_codes.name_units(gdf))
     if (
         unit_column is not None
         and fam
@@ -1618,14 +1731,16 @@ def ingest_sources_budgeted(
     """:func:`ingest_sources` in a child process, given ``timeout`` seconds.
 
     No budget (in-process) when ``timeout`` is falsy. Origins stay in this
-    process: the child sees list indices.
+    process: the child sees each one's index and URL (:class:`_ChildOrigin`).
     """
     if not timeout:
         return ingest_sources(
             sources, workdir, with_contacts=with_contacts, metadata_dirs=metadata_dirs
         )
     origins = [o for o, _ in sources]
-    indexed = [(i, root) for i, (_, root) in enumerate(sources)]
+    indexed = [
+        (_ChildOrigin(i, _origin_url(o)), root) for i, (o, root) in enumerate(sources)
+    ]
     try:
         res = run_with_timeout(
             ingest_sources,
@@ -1637,11 +1752,11 @@ def ingest_sources_budgeted(
         raise IngestTimeout(
             f"{e} reading {', '.join(map(_origin_name, origins))}"
         ) from None
-    res.origin = origins[res.origin]
+    res.origin = origins[res.origin.index]
     for m in res.maps or ():  # a split container's maps (#157)
-        m.origin = origins[m.origin]
+        m.origin = origins[m.origin.index]
     for plate in res.selection.all_plates:  # shared with the maps' selection
-        plate.group.origin = origins[plate.group.origin]
+        plate.group.origin = origins[plate.group.origin.index]
     return res
 
 
@@ -1847,24 +1962,87 @@ SELECT d.id::text AS dataset_id, d.source_url, p.url
 """
 
 
-def own_records(conn, dataset_id, maps: list[IngestResult]) -> dict[str, str]:
+def own_records(conn, dataset_id, maps: list[IngestResult]) -> dict[str, dict]:
     """The maps of a split container (by map id) that are NGMDB records of
     their own: another record's seed page links the map's own publication
-    (``MapInfo.citation``). Each maps to that record ('NGMDB 12345')."""
+    (``MapInfo.citation``). Each maps to those records' datasets, as
+    {dataset id: 'NGMDB 12345'}."""
     want: dict[str, list[str]] = {}
     for m in maps:
         if key := publication_key(m.map_info.citation):
             want.setdefault(key, []).append(m.map_info.map_id)
-    out: dict[str, str] = {}
+    out: dict[str, dict] = {}
     if not want:
         return out
     for r in conn.execute(text(RECORD_LINKS_SQL), {"id": dataset_id}).mappings():
         for map_id in want.get(publication_key(r["url"]), ()):
             n = re.search(r"proddesc_(\d+)", r["source_url"] or "")
-            out.setdefault(
-                map_id, f"NGMDB {n.group(1)}" if n else f"dataset {r['dataset_id']}"
+            out.setdefault(map_id, {}).setdefault(
+                r["dataset_id"],
+                f"NGMDB {n.group(1)}" if n else f"dataset {r['dataset_id']}",
             )
     return out
+
+
+def _lend_units(conn, container_id, m: IngestResult, owners: dict) -> dict[str, int]:
+    """Lend map ``m`` of a split container's DMU rows to the datasets of the
+    NGMDB records it was left to (``owners``, from :func:`own_records`).
+
+    The map is that record's own publication, so its DMU rows in the
+    container describe the record's polygons (#17: neither of MP 29's own
+    GeMS packages has a DMU, and DDS 24 describes all its codes). A dataset
+    is lent only the rows for feature codes it has no description of, and
+    never a row where it has one of the same source. Each lent row keeps
+    the container's file and table as its source, with ``lent_by`` (the
+    container's dataset id) and ``map`` in its source_locator.
+
+    Returns the number of rows lent per dataset id, for those lent any.
+    """
+    fam = m.selection.family
+    kind = detect_schema.unit_kind(m.selection.polygon_layer_names)
+    lent: dict[str, int] = {}
+    for owner in owners:
+        needs = conn.execute(
+            text("""
+            SELECT unit_code_norm
+              FROM feature_unit_match
+             WHERE dataset_id = :id AND NOT has_description
+        """),
+            {"id": owner},
+        ).scalars()
+        needs = {c for c in needs if c}
+        folds = {c.lower() for c in needs}
+        seen = set()
+        for u in m.units:
+            code = u["unit_code_norm"]
+            if code is None or code in seen or not (u.get("description") or "").strip():
+                continue
+            if (
+                code not in needs
+                and (u.get("unit_code_fold") or code.lower()) not in folds
+            ):
+                continue
+            seen.add(code)
+            done = _insert_map_unit(
+                conn,
+                owner,
+                u,
+                _unit_source(u, fam),
+                m.origin["id"],
+                fam.name,
+                unit_kind=kind,
+                locator={
+                    **u["source_locator"],
+                    "lent_by": str(container_id),
+                    "map": m.map_info.source_layer,
+                },
+                tail="ON CONFLICT (dataset_id, unit_code_norm, description_source) "
+                "DO NOTHING",
+            )
+            lent[owner] = lent.get(owner, 0) + done.rowcount
+        if not lent.get(owner):
+            lent.pop(owner, None)
+    return lent
 
 
 def map_dataset_id(dataset_id, info: MapInfo) -> str:
@@ -1911,7 +2089,9 @@ def _write_split(
     as status 'split' with no features of its own.
 
     Maps that are NGMDB records of their own (:func:`own_records`) are left
-    to them, so no map is ingested twice. The rows of maps an earlier run
+    to them, so no map is ingested twice; their datasets are lent the map's
+    DMU rows for the codes they don't describe (:func:`_lend_units`), and
+    need harmonize_units.py afterwards. The rows of maps an earlier run
     wrote and this one doesn't are deleted. Rows are upserted, so a
     re-ingest keeps each map's dataset id and its rows from other tools
     (pdf_text, manual, ...), as for any re-ingested dataset.
@@ -1933,7 +2113,7 @@ def _write_split(
     note = res.note
     if owned:
         note += f"; {len(owned)} of them left to their own NGMDB records: " + ", ".join(
-            f"{m.map_info.name()} ({owned[m.map_info.map_id]})"
+            f"{m.map_info.name()} ({', '.join(owned[m.map_info.map_id].values())})"
             for m in res.maps
             if m.map_info.map_id in owned
         )
@@ -1972,6 +2152,22 @@ def _write_split(
                 },
             )
             _write_unit_rows(conn, mid, m)
+        # Rows an earlier run lent, also to records that no longer own a map.
+        conn.execute(
+            text("DELETE FROM map_unit WHERE source_locator->>'lent_by' = :id"),
+            {"id": str(dataset_id)},
+        )
+        lent = []
+        for m in res.maps:
+            owners = owned.get(m.map_info.map_id)
+            if not owners:
+                continue
+            for owner, n in _lend_units(conn, dataset_id, m, owners).items():
+                lent.append(f"{m.map_info.name()} ({owners[owner]}): {n}")
+        if lent:
+            note += "; DMU rows lent to records with undescribed codes: " + ", ".join(
+                lent
+            )
         _clear_ingest(conn, dataset_id, keep_maps=[mid for mid, _, _ in written])
         _mark(
             conn,
