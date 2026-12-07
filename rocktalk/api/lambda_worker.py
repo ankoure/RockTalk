@@ -48,7 +48,7 @@ import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from sqlalchemy import Connection, text
@@ -87,6 +87,8 @@ class State:
     setup_seconds: float
     covering: CoveringCache
     store: ReportStore
+    # Seconds per step of connect(), in order; they sum to setup_seconds.
+    setup_steps: dict[str, float] = field(default_factory=dict)
 
     def feature_url(self, key: str) -> str:
         return f"{self.features_base_url or f's3://{self.bucket}'}/{key}"
@@ -162,33 +164,63 @@ def duckdb_config() -> dict:
     return config
 
 
-def connect() -> State:
-    """The engine, DuckDB and S3 client from the environment."""
-    import boto3
-    import duckdb
-    from sqlalchemy import create_engine
-    from sqlalchemy.pool import NullPool
-
-    from rocktalk.duckdb_s3 import configure_s3
-
+@contextmanager
+def _timed(steps: dict[str, float], name: str) -> Iterator[None]:
     t = time.perf_counter()
+    try:
+        yield
+    finally:
+        steps[name] = round(time.perf_counter() - t, 3)
+
+
+def connect() -> State:
+    """The engine, DuckDB and S3 client from the environment.
+
+    Each step is timed (``State.setup_steps``). On Lambda a cold start's setup
+    took 25 to 30 s, against under a second on a workstation, and setup makes
+    no network calls (#186), so the steps' times say which files are slow to
+    read from the image.
+    """
+    steps: dict[str, float] = {}
+    with _timed(steps, "imports"):
+        import boto3
+        import duckdb
+        from sqlalchemy import create_engine
+        from sqlalchemy.pool import NullPool
+
+        from rocktalk.duckdb_s3 import configure_s3
+
     region = os.getenv("AWS_REGION") or "us-east-1"
-    # NullPool: a frozen environment's pooled connections go stale, and a
-    # report opens only two or three.
-    engine = create_engine(
-        os.environ["CONNECTION_STRING"],
-        poolclass=NullPool,
-        connect_args={"connect_timeout": 10},
-    )
-    duck = duckdb.connect(database=":memory:", config=duckdb_config())
-    duck.execute(
-        "INSTALL spatial; LOAD spatial;"
-    )  # INSTALL: a no-op, it's in the image
-    provider = configure_s3(duck, region=region)
-    s3 = boto3.client("s3", region_name=region)
-    setup = round(time.perf_counter() - t, 3)
+    with _timed(steps, "engine"):
+        # NullPool: a frozen environment's pooled connections go stale, and a
+        # report opens only two or three.
+        engine = create_engine(
+            os.environ["CONNECTION_STRING"],
+            poolclass=NullPool,
+            connect_args={"connect_timeout": 10},
+        )
+    with _timed(steps, "duckdb"):
+        duck = duckdb.connect(database=":memory:", config=duckdb_config())
+    # One extension at a time, so each has a time; configure_s3 then finds
+    # httpfs and aws loaded. INSTALL is a no-op: they're in the image.
+    for ext in ("spatial", "httpfs", "aws"):
+        with _timed(steps, ext):
+            try:
+                duck.execute(f"INSTALL {ext}; LOAD {ext};")
+            except duckdb.Error:
+                if ext != "aws":
+                    raise
+                # Without aws, configure_s3 falls back to boto3's credentials.
+    with _timed(steps, "s3_secret"):
+        provider = configure_s3(duck, region=region)
+    with _timed(steps, "s3_client"):
+        s3 = boto3.client("s3", region_name=region)
+    setup = round(sum(steps.values()), 3)
     log.info(
-        "report worker ready in %.2f s (duckdb s3 credentials: %s)", setup, provider
+        "report worker ready in %.2f s (%s; duckdb s3 credentials: %s)",
+        setup,
+        ", ".join(f"{k} {v:.2f}" for k, v in steps.items()),
+        provider,
     )
     return State(
         engine,
@@ -200,6 +232,7 @@ def connect() -> State:
         setup,
         CoveringCache(),
         ReportStore(engine),
+        steps,
     )
 
 
@@ -288,6 +321,7 @@ def handler(event: dict, context: Any) -> dict:
         "memory_mb": int(getattr(context, "memory_limit_in_mb", 0) or 0) or None,
         "cold_start": cold,
         "setup_seconds": state.setup_seconds if cold else 0.0,
+        "setup_steps": state.setup_steps if cold else {},
         "s3_credentials": state.s3_provider,
     }
     max_attempts = int(os.getenv("REPORT_JOB_MAX_ATTEMPTS") or 2)

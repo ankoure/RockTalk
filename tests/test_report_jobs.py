@@ -692,6 +692,7 @@ def worker(monkeypatch, store):
         setup_seconds=1.5,
         covering=CoveringCache(),
         store=store,
+        setup_steps={"imports": 0.5, "spatial": 1.0},
     )
     state.build = _build()
     monkeypatch.setattr(lambda_worker, "_state", None)
@@ -766,6 +767,8 @@ def test_handler_runs_sqs_jobs(worker):
     assert (
         st2["worker"]["cold_start"] is False and st2["worker"]["setup_seconds"] == 0.0
     )
+    assert st1["worker"]["setup_steps"] == {"imports": 0.5, "spatial": 1.0}
+    assert st2["worker"]["setup_steps"] == {}
     assert st1["worker"]["memory_mb"] == 4096
     assert st1["worker"]["s3_credentials"] == "credential_chain"
 
@@ -943,3 +946,20 @@ def test_caps_from_env(monkeypatch):
     assert lambda_worker.caps_from_env() == Caps(
         max_area_km2=10_000, summary_max_area_km2=500_000
     )
+
+
+def test_summary_shows_a_cold_starts_setup_steps():
+    from ops.report_jobs import _summary
+
+    st = {
+        "status": "done",
+        "seconds": 1.9,
+        "worker": {
+            "cold_start": True,
+            "setup_seconds": 29.3,
+            "setup_steps": {"imports": 5.6, "spatial": 20.1},
+        },
+    }
+    assert _summary(st) == "done; 1.9 s; cold (setup 29.3 s: imports 5.6, spatial 20.1)"
+    st["worker"].pop("setup_steps")  # a status from before the steps were timed
+    assert _summary(st) == "done; 1.9 s; cold (setup 29.3 s)"
