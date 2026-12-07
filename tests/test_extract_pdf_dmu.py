@@ -822,6 +822,159 @@ def test_mbmg_report_layout(tmp_path):
     assert got["&Ma"].description.endswith("about 150 ft thick.")
 
 
+def _mbmg_rows(page, y, rows, pitch=12.7):
+    """Rows of an MBMG text pamphlet (OF 271, OF 529): 11 pt, single spaced.
+    A row is (code or None, text, bold); in a bold row the text after '|'
+    is regular. None leaves a blank line."""
+    for row in rows:
+        if row is not None:
+            code, text, bold = row
+            if code:
+                page.insert_text((72, y), code, fontsize=11, fontname="helv")
+            head, _, rest = text.partition("|") if bold else ("", "", text)
+            page.insert_text((108, y), head, fontsize=11, fontname="hebo")
+            w = pymupdf.get_text_length(head, fontname="hebo", fontsize=11)
+            page.insert_text((108 + w, y), rest, fontsize=11, fontname="helv")
+        y += pitch
+    return y
+
+
+def test_mbmg_heads_stacked_over_one_paragraph(tmp_path):
+    # MBMG 271: the deposits of one terrace level are headed one under the
+    # other and described together. MBMG 586: a head over its members is not
+    # one of them. MBMG 481: a pointer to another report describes nothing.
+    doc = pymupdf.open()
+    page = doc.new_page(width=612, height=792)
+    page.insert_text(
+        (200, 60), "DESCRIPTION OF MAP UNITS", fontsize=11, fontname="hebo"
+    )
+    _mbmg_rows(
+        page,
+        100,
+        [
+            ("Qgo1", "Glacial outwash gravel", True),
+            ("Qat4", "Alluvial terrace deposit", True),
+            ("Qaf5", "Alluvial fan deposit, oldest", True),
+            None,
+            (None, "Lowest glacial deposits within valley. Outwash gravels are", False),
+            (None, "poorly stratified, unconsolidated deposits, 10-15 m above", False),
+            (None, "modern floodplain, of subrounded cobbles and pebbles.", False),
+            None,
+            ("Tca", "Climbing Arrow Formation (Eocene)", True),
+            ("Tcau", "Upper Climbing Arrow Formation| -- Light gray, bentonitic", True),
+            (
+                None,
+                "mudstone and local small lenses of siltstone and sandstone,",
+                False,
+            ),
+            (None, "mostly devoid of modern vegetation other than lichens.", False),
+            None,
+            ("Pzs", "Paleozoic sedimentary rocks, undivided", True),
+            ("Amt", "Archean metamorphic rocks, undivided", True),
+            (None, "For more detailed mapping of these units, refer to Vuke", False),
+            (None, "and others (2002).", False),
+        ],
+    )
+    path = tmp_path / "MBMG271.pdf"
+    doc.save(path)
+    codes = X.CodeSet(
+        dict.fromkeys(["Qgo1", "Qat4", "Qaf5", "Tca", "Tcau", "Pzs", "Amt"])
+    )
+    rows, rep = X.extract_file(path, codes, allow_ocr=False)
+    got = {r.unit_code_norm: r for r in rows if r.description}
+    assert sorted(got) == ["Qaf5", "Qat4", "Qgo1", "Tcau"]
+    assert got["Qaf5"].name == "Alluvial fan deposit, oldest"
+    assert got["Qaf5"].match_method == "baseline/exact"
+    assert (got["Qat4"].name, got["Qat4"].match_method) == (
+        "Alluvial terrace deposit",
+        "stacked/exact",
+    )
+    assert got["Qgo1"].name == "Glacial outwash gravel"
+    for code in ("Qgo1", "Qat4", "Qaf5"):
+        assert got[code].description.startswith("Lowest glacial deposits within")
+        assert got[code].description.endswith("cobbles and pebbles.")
+    assert got["Tcau"].description.startswith("Light gray, bentonitic mudstone")
+
+
+def test_mbmg_composite_member_paragraphs(tmp_path):
+    # MBMG 529: a composite's head has no text; its members follow, each a
+    # paragraph under its own name. The first is read with the head.
+    doc = pymupdf.open()
+    page = doc.new_page(width=612, height=792)
+    page.insert_text(
+        (200, 60), "DESCRIPTION OF MAP UNITS", fontsize=11, fontname="hebo"
+    )
+    _mbmg_rows(
+        page,
+        100,
+        [
+            (
+                "Kmdt",
+                "Muddy Sandstone and Thermopolis Formation, undivided (Lower",
+                True,
+            ),
+            (None, "Cretaceous) (Kmt of Kellogg and Williams, 2000)", True),
+            None,
+            (None, "Muddy Sandstone:| Thin-to medium-bedded, medium- to coarse-", True),
+            (None, "grained, brown to brownish gray, clayey, ledge-forming", False),
+            (None, "salt-and-pepper sandstone. About 15 m thick.", False),
+            None,
+            (
+                None,
+                "Thermopolis Formation:| Composed of an upper sequence that is",
+                True,
+            ),
+            (None, "black to dark-gray, locally carbonaceous, fissile shale.", False),
+            (None, "Thickness throughout quadrangle about 70-80 m.", False),
+            None,
+            ("Jme", "Morrison Formation and", True),
+            (None, "Ellis Group, undivided| -- Variegated mudstone over brown,", True),
+            (None, "glauconitic sandstone and oolitic limestone; 100 m thick.", False),
+        ],
+    )
+    path = tmp_path / "ennis-text.pdf"
+    doc.save(path)
+    codes = X.CodeSet(
+        {
+            "Kmdt": "Muddy Sandstone and Thermopolis Formation",
+            "Kmd": "Muddy Formation",
+            "Kt": "Thermopolis Formation",
+            "Jme": "Morrison Formation and Ellis Group",
+            "Je": "Ellis Group",
+        }
+    )
+    rows, rep = X.extract_file(path, codes, allow_ocr=False)
+    got = {r.unit_code_norm: r for r in rows if r.description}
+    assert sorted(got) == ["Jme", "Kmd", "Kmdt", "Kt"]
+    assert got["Kmdt"].name.endswith("(Kmt of Kellogg and Williams, 2000)")
+    assert got["Kmdt"].description.startswith("Muddy Sandstone: Thin-to medium-")
+    assert (got["Kmd"].name, got["Kmd"].match_method) == (
+        "Muddy Sandstone",
+        "member_name",
+    )
+    assert got["Kmd"].description.startswith("Thin-to medium-bedded")
+    assert got["Kmd"].description.endswith("About 15 m thick.")
+    assert got["Kt"].description.startswith("Composed of an upper sequence")
+    # A wrapped head is one name: "Ellis Group" is not a member of it.
+    assert got["Jme"].name == "Morrison Formation and Ellis Group, undivided"
+    assert got["Jme"].description.startswith("Variegated mudstone")
+
+
+def test_bracketed_code_after_another_label_is_not_a_member():
+    # MBMG 543: "Qls (Tfet)" is a landslide in Tfet; the sentence is about Qls.
+    codes = X.CodeSet(dict.fromkeys(["Qls", "Tfet", "IPat"]))
+    text = (
+        "Ranges from chaotically oriented debris to slump blocks of bedrock. "
+        "Landslide deposits labeled Qls (Tfet) between Wigwam and Moran Creeks "
+        "are composed of pale-gray rhyolitic ash. "
+        "The Atoka Formation (IPat) consists of gray shale and thin sandstone."
+    )
+    found = X._mentioned_members(
+        [(text, 1, [0, 0, 1, 1], None, 0.9, "pdf_text")], codes, {"Qls"}
+    )
+    assert [r.unit_code_norm for r in found] == ["IPat"]
+
+
 def test_mbmg_report_label_variants(tmp_path):
     # Labels MBMG reports print that differ from the GIS code (#26).
     from units.unit_codes import MBMG_ARCINFO_GLYPHS
@@ -1076,6 +1229,27 @@ def test_rank_sibling_docs():
         },
     ]
     assert [r["id"] for r in X.rank_sibling_docs(refs)] == [3, 2, 4]
+
+
+def test_rank_sibling_docs_reads_the_stored_name_and_puts_surficial_first():
+    # UMN Conservancy (DSpace): every URL ends in /content, and the stored
+    # file carries the plate's name. Chisago County atlas, C-22.
+    def ref(i, name):
+        return {
+            "id": i,
+            "url": f"https://conservancy.umn.edu/server/api/core/bitstreams/{i}/content",
+            "storage_key": f"ngmdb/page/sha/{name}",
+            "anchor_text": "Publication",
+            "file_type": "pdf",
+        }
+
+    names = ["pl1_db.pdf", "pl2_bg.pdf", "pl4_qstrat.pdf", "pl3_sg.pdf", "plate_6.pdf"]
+    refs = [ref(i, n) for i, n in enumerate(names)]
+    assert [r["id"] for r in X.rank_sibling_docs(refs)] == [3, 4, 0, 1, 2]
+    for name in ("dakota_plt3_surficial[1].pdf", "chis_srf.pdf", "fms_sgpg.pdf"):
+        assert X.SURFICIAL_DOC_RE.search(name), name
+    for name in ("pl2_bg.pdf", "msgs.pdf", "plate_3.pdf", "pl4_qstrat.pdf"):
+        assert not X.SURFICIAL_DOC_RE.search(name), name
 
 
 def _units_pdf(page):
@@ -3809,6 +3983,7 @@ def test_unreadable_candidate_without_ocr_is_its_own_error(tmp_path, monkeypatch
     good = _three_pages(tmp_path, [200, 200, 200])
     zip_ref = {"id": "z1", "storage_key": "k/OF-18-05.zip", "url": "u/OF-18-05.zip"}
     monkeypatch.setattr(X, "_sibling_refs", lambda conn, did: [zip_ref])
+    monkeypatch.setattr(X, "_dataset_publisher", lambda conn, did: None)
     monkeypatch.setattr(X, "_codes_from_dataset", lambda *a: None)
     monkeypatch.setattr(X, "_reference_units", lambda conn, did: {})
     monkeypatch.setattr(
@@ -4062,3 +4237,23 @@ def test_acceptance_nbmg(name):
             "upper Holocene",
         )
         assert qy.description.startswith("Unconsolidated silt, sand, and gravel")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "St. Peter Sandstone—Fine- to medium-grained quartz sandstone",
+        "Mt. Simon Sandstone—Medium- to coarse-grained sandstone",
+    ],
+)
+def test_split_head_keeps_an_abbreviated_place_name(text):
+    """The stop of 'St.' or 'Mt.' is not the end of the unit's name (#19)."""
+    row = X.Row(0, 0, text, (0, 0, 100, 10), 10, False, False)
+    _, name, _ = X.Entry(0, [row]).split_head()
+    assert name == text.split("—")[0]
+
+
+def test_lead_name_keeps_an_abbreviated_place_name():
+    name, desc = X._lead_name("St. Mary's terrace. Sand and gravel")
+    assert name != "St"
+    assert "St. Mary's" in (name or desc)

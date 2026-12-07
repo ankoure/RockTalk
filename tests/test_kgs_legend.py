@@ -83,6 +83,15 @@ def test_dasc_pennsylvanian_byte_normalises_to_ip():
     assert normalize_unit_code("™kcw") == "IPkcw"
 
 
+def test_statewide_service_pennsylvanian_glyph_normalises_to_ip():
+    # KGS statewide_geology FeatureServer (M-118): '¨kc' (U+00A8) is the
+    # Kansas City Group, IPkc in the M-118 sheet's legend.
+    assert normalize_unit_code("¨kc") == "IPkc"
+    assert normalize_unit_code("¨a") == normalize_unit_code("IPa") == "IPa"
+    # A letter with a precomposed or combining umlaut is not the glyph.
+    assert normalize_unit_code("Qü") == "Qü"
+
+
 # --- names ----------------------------------------------------------------
 
 

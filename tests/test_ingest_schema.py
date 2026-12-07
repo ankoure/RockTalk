@@ -1670,18 +1670,27 @@ class _Rows(list):
 
 
 class _SplitConn(_RecordingConn):
-    """Answers the container's row, the NGMDB records' links, and the
-    unit_column read-back of each map's dataset row."""
+    """Answers the container's row, the NGMDB records' links, the
+    unit_column read-back of each map's dataset row, and the undescribed
+    feature codes of each record's dataset (``needs``)."""
 
-    def __init__(self, container, links):
+    def __init__(self, container, links, needs=None):
         super().__init__()
-        self.container, self.links = container, links
+        self.container, self.links, self.needs = container, links, needs or {}
 
     def execute(self, stmt, params=None):
         super().execute(stmt, params)
         rows = _Rows(self.links if "JOIN link" in str(stmt) else [self.container])
+        needs = self.needs.get((params or {}).get("id"), [])
         return type(
-            "R", (), {"mappings": lambda _s: rows, "scalar": lambda _s: "map_unit"}
+            "R",
+            (),
+            {
+                "mappings": lambda _s: rows,
+                "scalar": lambda _s: "map_unit",
+                "scalars": lambda _s: needs,
+                "rowcount": 1,
+            },
         )()
 
 
@@ -1730,6 +1739,8 @@ def test_split_container_writes_a_dataset_per_map(tmp_path):
                 "source_url": "https://ngmdb.usgs.gov/Prodesc/proddesc_99.htm",
             },
         ],
+        # NGMDB 12345's own package describes Qal but not Qc.
+        needs={"d-1": ["Qc"]},
     )
     s3 = _FakeS3()
     ing._write_split(_SplitEngine(conn), s3, "bucket", did, res, tmp_path)
@@ -1769,9 +1780,28 @@ def test_split_container_writes_a_dataset_per_map(tmp_path):
         "feature_count": 1,
         "schema_family": "ak_gems",
     }
-    units = [p for s, p in conn.calls if "INSERT INTO map_unit" in s]
-    assert {p["dataset_id"] for p in units} == {mid}
+    inserts = [(s, p) for s, p in conn.calls if "INSERT INTO map_unit" in s]
+    units = [p for _, p in inserts if p["dataset_id"] == mid]
     assert [p["name"] for p in units] == ["SURFICIAL DEPOSITS", "Floodplain alluvium"]
+    # B's record is lent B's DMU row for the code it doesn't describe (#17).
+    ((lend_sql, lent),) = [(s, p) for s, p in inserts if p["dataset_id"] != mid]
+    assert "DO NOTHING" in lend_sql
+    assert (lent["dataset_id"], lent["unit_code_norm"], lent["description"]) == (
+        "d-1",
+        "Qc",
+        "Diamicton.",
+    )
+    assert (lent["description_source"], lent["source_filereference_id"]) == (
+        "gems_dmu",
+        "fr-1",
+    )
+    locator = json.loads(lent["source_locator"])
+    assert (locator["lent_by"], locator["map"]) == (did, "product_id={B}")
+    assert locator["table"] == "description_of_map_units"
+    # Earlier loans go first, and before the records' needs are read.
+    sql = [s for s, _ in conn.calls]
+    unlend = next(i for i, s in enumerate(sql) if "'lent_by' = :id" in s)
+    assert unlend < next(i for i, s in enumerate(sql) if "feature_unit_match" in s)
     codes = [p for s, p in conn.calls if "INSERT INTO feature_unit_codes" in s]
     assert [(p["dataset_id"], p["unit_code_raw"]) for p in codes] == [(mid, "Qal")]
     # The container: its own rows cleared, other maps' rows dropped, 'split'.
@@ -1782,8 +1812,42 @@ def test_split_container_writes_a_dataset_per_map(tmp_path):
     assert mark["last_error"] == (
         "split into 2 maps by map_unit_polys.product_id (#157); 1 features with no "
         "product_id not ingested; 1 of them left to their own NGMDB records: "
-        "B Surficial (NGMDB 12345)"
+        "B Surficial (NGMDB 12345); DMU rows lent to records with undescribed "
+        "codes: B Surficial (NGMDB 12345): 1"
     )
+
+
+def test_a_reingest_keeps_lent_rows_unless_it_has_that_source():
+    conn = _RecordingConn()
+    res = type(
+        "Res",
+        (),
+        {
+            "selection": type(
+                "Sel",
+                (),
+                {
+                    "family": None,
+                    "plates": None,
+                    "polygon": type("P", (), {"fields": ["UNIT"]})(),
+                    "polygon_layer_names": [],
+                },
+            )(),
+            "origin": {"id": "fr-1"},
+            "unit_column": "UNIT",
+            "units": [],
+            "sidecars": [],
+            "features": pd.DataFrame({"source_layer": [], "attrs": []}),
+        },
+    )()
+    conn.execute = lambda stmt, params=None: (
+        conn.calls.append((str(stmt), params)),
+        type("R", (), {"scalar": lambda _s: ""})(),
+    )[1]
+    ing._write_unit_rows(conn, "ds-1", res)
+    clear = conn.calls[0][0]
+    assert "DELETE FROM map_unit" in clear
+    assert "source_locator->>'lent_by' IS NULL" in clear
 
 
 def test_map_dataset_id_is_stable():

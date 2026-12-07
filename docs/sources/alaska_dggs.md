@@ -57,7 +57,13 @@ The container row ends with status `split` (migration 020). It has no features, 
 
 **Maps that are NGMDB records of their own** are not split out. A map is left to its own record when another record's seed page links the map's publication (`product_info.citation_link`). DGGS URLs are compared by publication id, because DDS 24 cites some maps by DOI and NGMDB may link the same publication as `/pubs/id/<id>` (`dggs.publication_id`). The container's `last_error` lists these maps and their records. #157 counted 29 of them, which would leave 45 map datasets.
 
-Trade-off: MP 29 (`53077`, 0% described) is also in DDS 24, as `product_info` "Steese White Mountains" (citation 731). There, its 36 codes are all described. Under this rule the map stays with MP 29. Borrowing DDS 24's DMU rows for MP 29 would need a cross-record step, which is not built.
+**Lent DMU rows (#17).** A map left to its own record still has DMU rows in the container, written for that same publication. The split lends them to the record's dataset (`_lend_units`):
+- **Which rows:** only those for feature codes the dataset has no description of (`feature_unit_match.has_description`), matched by code or by folded code. A dataset whose own package describes everything is lent nothing.
+- **How they are stored:** as `gems_dmu` rows of the record's dataset. `source_filereference_id` is the container's file, and `source_locator` is the DMU row's own plus `lent_by` (the container's dataset id) and `map` (`product_id={GUID}`).
+- **Upkeep:** each split first deletes the rows it lent before. A re-ingest of the record's dataset keeps them, unless it now has `gems_dmu` rows of its own.
+- The container's `last_error` lists the loans (`DMU rows lent to records with undescribed codes: …`).
+
+This is for MP 29 (`53077`, 0% described until the loan, 36/36 since 2026-12-07). It is in DDS 24 as `product_info` "Steese White Mountains" (citation 731), where its 36 codes are all described; see [MP 29](#mp-29-the-plate-2-1b-box-legend-2026-11-21).
 
 **Dry run** (`ingest_features.py --local` on `dds024_ak-gems-multi-map-repository-db_06may2025.zip`, 2026-11-21):
 - Every one of the 45,454 polygons lands in its own map.
@@ -103,13 +109,15 @@ Kavik River (RI 2009-3) was re-ingested by the #87 run, with `unit` as its unit 
 - **Vector datasets with unit codes:** 54 of 57 at ≥90% described, and 1,459 of 1,523 codes described pooled (95.8%).
 - **Provenance:** every Alaska `map_unit` row (2,021) has `description_source` and `source_locator`.
 
-Below 90%:
+Below 90% on 2026-11-20, and since:
 
-| NGMDB | Map | Described | Why |
-|---|---|---|---|
-| `53077` | MP 29, Lime Peak–Mt. Prindle (36 codes) | 0% | Neither GeMS variant has a DMU table, and the FGDC has no domains. The DMU is a scanned box legend on plate 2-1B; see [MP 29](#mp-29-the-plate-2-1b-box-legend-2026-11-21) |
-| — | RI 2001-1B, Geologic map of the Chulitna region | 17/21 | Fixed in code, pending a re-ingest: 20/21 expected. See [the unit-column fix](#ri-2000-1c-and-ri-2001-1b1c-the-unit-column-2026-11-21) |
-| — | RI 2001-1C, Surficial-geologic map of the Chulitna region | 17/21 | same |
+| NGMDB | Map | 2026-11-20 | 2026-12-07 | What closed it |
+|---|---|---|---|---|
+| `53077` | MP 29, Lime Peak–Mt. Prindle (36 codes) | 0% | 36/36 | Neither GeMS variant has a DMU table, the FGDC has no domains, and the plate 2-1B legend is a scan. DDS 24's split lends it the DMU rows of its "Steese White Mountains" map (#295); see [MP 29](#mp-29-the-plate-2-1b-box-legend-2026-11-21) |
+| — | RI 2001-1B, Geologic map of the Chulitna region | 17/21 | 20/21 | [The unit-column fix](#ri-2000-1c-and-ri-2001-1b1c-the-unit-column-2026-11-21), re-ingested 2026-12-03. `Qd1` is described on no source but the scanned sheet |
+| — | RI 2001-1C, Surficial-geologic map of the Chulitna region | 17/21 | 20/21 | same |
+
+**None is below 90% since 2026-12-07.** All 103 datasets with unit codes are ≥90% described: the 57 records and DDS 24's 46 maps. Between them, 2,664 of 2,686 codes are described (99.2%). The 57 records alone have 1,503 of 1,523 (98.7%). Of the 22 codes left, 12 are lake, water, glacier, marsh and river polygons, 2 are `g`, and 8 are units: `Qal`, `Qd1` (twice), `Qgfy`, `Qwd`, `sp*`, `Tvs` and `uDl`.
 
 ## RI 2000-1C and RI 2001-1B/1C: the unit column (2026-11-21)
 
@@ -172,6 +180,15 @@ Why the existing readers get nothing:
   - on a scanned page, use a wider paper margin, because the paper between stacked boxes reads 233–243 against a page level of 255.
 - **The labels are the blocker.** They are about 10 px tall, printed dark on dark navy, brown or orange fills. Tesseract reads 7–13 of the 31 found boxes' labels within the code matcher's allowance, depending on the binarisation. Assigning codes from that would give some units another unit's text, so the changes were not kept.
 
-What would close it:
+**What closed it: DDS 24's DMU rows.** DDS 24 holds this map as "Steese White Mountains" and describes its 36 codes. Since the split leaves that map to MP 29's record, it now lends MP 29's dataset the rows; see "Lent DMU rows" above. The rows' names agree with the plate's legend (`CpCgr` Green shale, `CpCc` Chloritic graywacke).
+
+Applied on the live DB on 2026-12-07 (#295):
+1. `ingest_features.py --reingest --dataset-id cb149e84-6a4c-4517-9f58-02e7fcb0ea65` (DDS 24). Its `last_error` ends with `DMU rows lent to records with undescribed codes: Steese White Mountains (NGMDB 53077): 36`. No other record was lent any rows. Each of the 36 rows has `lent_by` and `map` (`product_id={3CA9B515-AEE3-497F-B7F4-1AF7F39361E6}`) in its `source_locator`.
+2. `harmonize_units.py run --dataset-id` for MP 29 (`c713bb88-29cb-4379-8b58-460d9f00f314`) and each of DDS 24's 46 maps, whose rows the re-ingest rewrote.
+3. `unit_coverage.py --dataset c713bb88-29cb-4379-8b58-460d9f00f314 --unmatched`: 36/36 matched and described.
+4. A re-ingest gives the rewritten rows new ids. That clears the canonical picks that pointed at them (125 groups) and drops borrows of them, so `group_units.py`, `canonical_units.py` and `borrow_descriptions.py` were rerun with `run --publisher 'Alaska Division of Geological & Geophysical Surveys'`. MP 29 joined one group. Seam matching reads only geometry, so it was not rerun.
+5. `triage_status.py rollup --publisher '%Alaska Division%'`, then the tiles were rebuilt.
+
+What would read the plate itself (no longer needed for coverage):
 - **A reader that can see the labels.** For example, the `--llm` path with the box crops as images and the 36 codes, keeping the OCR paragraphs as the stored text. The text-only `--llm` path may match some entries by name and order; its inferred codes would land in the review queue.
 - **Or a checked code → entry key for this one sheet.** `description_source` allows `manual`, but nothing loads `map_unit` rows from a curated file yet.
