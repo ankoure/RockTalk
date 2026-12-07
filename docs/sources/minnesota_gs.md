@@ -41,6 +41,11 @@ The issue's target of ≥90% of codes described on every vector dataset is **not
   - Ramsey `tlg`: the LLM found the entry ("Till beneath … sandy lake sediment"), but the full-page OCR of it is garbled. The row was dropped at 0.36 confidence.
   - Dakota `b`: the LLM gave it a sentence fragment, dropped at 0.24.
   - RHA-2 `sd-c`: the LLM found no entry.
+- **Weak older rows on the same plates:** 17 codes keep a generic-extractor row that isn't the code's legend entry.
+  - Most are sentences that mention the code, often from another plate: Stearns `do` "This deposit is the most widespread and utilized aggregate source in the county"; Rice `dtc`, named "Some Des Moines lobe ice-contact deposits".
+  - RHA-2 `tv` has `to`'s entry instead.
+  - The codes: Dakota `t2` `st`; Rice `do` `dtc`; Fillmore `psg`; Stearns `a` `t` `do` `dot` `dsc` `so` `si` `sc` `wt`; RHA-2 `tsd` `tv` `sv`.
+  - `vgs_legend` and the LLM both read the proper entries for these codes. `vgs_legend` writes only codes that no other source describes, so it leaves these rows as they are.
 - **Geologic map of Minnesota, Quaternary geology (S-1): 0/54**, down from 5. The five were fallback matches of its upper-case `QGEOCODE` values that the re-run no longer produces. They were not checked before they were replaced.
 - **No unit column:** Hennepin County (old atlas, C-4), whose label columns are empty and whose `MGSCODE` is `0` on 3,122 of 4,170 polygons; and Anoka 30x60 (M-97), which has only `MGSCODE` values outside the list.
 - **St. Louis County (78/79):** `map_label` was set by hand over `MapLabel` (79 against 69 codes; `MapLabel` is empty on 2,952 polygons).
