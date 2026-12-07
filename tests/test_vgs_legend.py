@@ -567,3 +567,288 @@ def test_write_rows_replaces_kerning_split_text_and_keeps_other_sources():
         ("Qm", "pdf_ocr", "Muck."),
     ]
     assert json.loads(inserts[0]["loc"])["extractor"] == "vgs_legend"
+
+
+# --- MGS plates (#19): shade labels, touching boxes, GIS names --------------
+
+
+def _fill(h, w, rgb):
+    import numpy as np
+
+    a = np.zeros((h, w, 3), dtype=np.uint8)
+    a[:] = rgb
+    return a
+
+
+def test_shade_label_is_read_as_ink():
+    # Stearns: the label is a darker shade of the box's fill, no black ink.
+    a = _fill(40, 80, (200, 180, 120))
+    a[12:28, 19:25] = (170, 150, 100)  # a stroke's soft edge
+    a[12:28, 20:24] = (150, 130, 80)  # and its core
+    assert V.shade_label(a)
+    b = V.binarise(a)
+    assert b[20, 22] == 0 and b[5, 5] == 255
+    # Vermont: black ink on the fill takes the usual path.
+    a[12:28, 20:24] = (20, 20, 20)
+    assert not V.shade_label(a)
+
+
+def _touching_sheet(path):
+    """A legend column of five 55 x 28 boxes; the 3rd and 4th touch with no
+    seam (blue on pink, Stearns ``m`` on ``p``)."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=1500, height=1100)
+    ys = [100, 160, 220, 248, 310]
+    fills = [
+        (1, 1, 0.5),
+        (0.6, 0.4, 0),
+        (0.3, 0.5, 0.9),
+        (0.95, 0.7, 0.8),
+        (0.4, 0.8, 0.4),
+    ]
+    for y, f in zip(ys, fills):
+        page.draw_rect(pymupdf.Rect(1050, y, 1105, y + 28), fill=f, color=None)
+    doc.save(path)
+
+
+def test_find_boxes_splits_touching_boxes(tmp_path):
+    p = tmp_path / "sheet.pdf"
+    _touching_sheet(p)
+    with pymupdf.open(p) as doc:
+        cols = V.box_columns(V.find_boxes(doc[0], 0))
+    assert len(cols) == 1 and len(cols[0]) == 5
+    assert [round(b.y0 / 10) for b in cols[0]] == [10, 16, 22, 25, 31]
+
+
+def test_box_columns_follow_a_skewed_scan():
+    # Stearns's left edge drifts about a point per box.
+    boxes = [
+        V.Box(0, (1050 + k, 100 + 40 * k, 1105 + k, 120 + 40 * k)) for k in range(10)
+    ]
+    cols = V.box_columns(boxes)
+    assert len(cols) == 1 and len(cols[0]) == 10
+
+
+def test_split_name_em_dash():
+    assert V.split_name("Outwash deposits—Sand, gravelly sand.") == (
+        "Outwash deposits",
+        "Sand, gravelly sand.",
+    )
+
+
+@pytest.mark.parametrize(
+    "gis, word, hit",
+    [
+        ("sed.", "sediment", True),  # cut short, with a full stop
+        ("cmplx", "complex", True),  # vowels dropped
+        ("till", "tillite", True),
+        ("moine", "moraine", False),  # a consonant dropped
+        ("des", "description", False),  # three letters, no stop
+        ("des", "des", True),
+    ],
+)
+def test_word_hit(gis, word, hit):
+    assert V._word_hit(gis, word) is hit
+
+
+def test_name_similarity():
+    # Ramsey: the name's extra words count against ts.
+    tms = V.name_similarity(
+        "Till w stream-mod. surface", "Till with stream-modified surface", None
+    )
+    ts = V.name_similarity(
+        "Till - Superior Lobe", "Till with stream-modified surface", None
+    )
+    assert tms > 0.9 and ts < 0.3
+    # The heading supplies the lobe.
+    assert V.name_similarity(
+        "Till - Superior Lobe", "Till", "Deposits Associated with the Superior Lobe"
+    ) == pytest.approx(1.0)
+    # Words the legend never prints count half (Rice: no "Des Moines").
+    legend = {"outwash", "collapsed", "till"}
+    assert V.name_similarity(
+        "outwash; Des Moines", "OUTWASH", None, legend
+    ) == pytest.approx(2 / 3)
+
+
+def test_gis_name_settles_a_misread_label():
+    # Rice: the stagnant-ice box reads "dic" and "dt"; it is dtc.
+    codes = CodeSet({c: None for c in ["dt", "dtc", "dlc"]})
+    names = {
+        "dt": "Des Moines till",
+        "dtc": "stagnant-ice deposits",
+        "dlc": "glacial lake sediment",
+    }
+    entries = [
+        _entry(["dic", "dt", "ae"], "STAGNANT-ICE DEPOSITS"),
+        _entry(["ge", "a", "ae"], "GLACIAL LAKE SEDIMENT"),  # shade label unread
+        _entry(["2", "t", "f"], "TILL AND MODIFIED TILL"),
+    ]
+    V.assign_codes(entries, codes, names)
+    assert [(e.code, e.how) for e in entries] == [
+        ("dtc", "gis_name"),
+        ("dlc", "gis_name"),
+        (None, ""),
+    ]
+
+
+def test_gis_names_match_round_by_round():
+    # Stearns: two "Till" boxes; once st has its labelled box, the other
+    # "Till" can only be wt.
+    codes = CodeSet({"st": None, "wt": None})
+    names = {"st": "till; Superior", "wt": "till; Winnipeg"}
+    heading = "DEPOSITS ASSOCIATED WITH THE SUPERIOR LOBE"
+    x, y = _entry(["st"], "Till"), _entry(["-", "a"], "Till")
+    x.heading = y.heading = heading
+    V.assign_codes([x, y], codes, names)
+    assert (x.code, y.code, y.how) == ("st", "wt", "gis_name")
+
+
+def test_label_of_another_code_beats_a_name():
+    codes = CodeSet({"st": None, "tsg": None})
+    names = {"st": "till; Superior", "tsg": "sandy lake sediment"}
+    e = _entry(["tsg"], "Till")
+    V.assign_codes([e], codes, names)
+    assert (e.code, e.how) == ("tsg", "box_label")
+
+
+@pytest.mark.parametrize(
+    "line, head",
+    [
+        (
+            "DEPOSITS OF WINNIPEG PROVENANCE (Fig. 1)—Northwest",
+            "DEPOSITS OF WINNIPEG PROVENANCE",
+        ),
+        ("EARLY PROTEROZOIC AND ARCHEAN ROCKS", "EARLY PROTEROZOIC AND ARCHEAN ROCKS"),
+        ("GLACIAL LAKE SEDIMENT—Silt and clay", None),  # a unit's name
+        ("STAGNANT-ICE DEPOSITS—Loam", None),
+        ("OUTWASH", None),  # one word
+        ("Till over Rainy lobe deposits", None),
+    ],
+)
+def test_caps_head(line, head):
+    assert V._caps_head(line) == head
+
+
+@pytest.mark.parametrize(
+    "text, ok",
+    [
+        ("Deposits Associated with the Superior Lobe", True),
+        ("LATE WISCONSINAN DEPOSITS", True),
+        ("Stearns County at 1:200,000", False),  # the title block
+        ("sediment in the vicinity", False),
+    ],
+)
+def test_title_case(text, ok):
+    assert V._title_case(text) is ok
+
+
+def test_build_entries_hanging_indent_and_section_heading():
+    # Stearns column 2: entries set "Name—text" with a hanging indent; an
+    # outdented capitals heading ends one and heads the next; a box edge
+    # read as "|" far right is not a heading.
+    col = [V.Box(0, (100, 100, 150, 120)), V.Box(0, (100, 170, 150, 190))]
+    lines = [
+        L("Till over Rainy lobe deposits—Chiefly loam", 160, 102, 400, 112),
+        L("textured till over dense sandy till.", 175, 114, 400, 124),
+        L("|", 600, 116, 603, 126),
+        L("Mapped along stream-cut slopes.", 175, 126, 400, 136),
+        L("DEPOSITS ASSOCIATED WITH THE SUPERIOR LOBE", 150, 140, 400, 150),
+        L("(Superior provenance; Fig. 1)—Northeast source", 160, 152, 400, 162),
+        L("Lake sand—Silty, very fine sand", 160, 172, 400, 182),
+        L("with interbeds of silt.", 175, 184, 400, 194),
+    ]
+    a, b = V.build_entries(
+        col, [["drt"], ["sl"]], lines, heading="POSTGLACIAL DEPOSITS"
+    )
+    assert a.name == "Till over Rainy lobe deposits"
+    assert a.description.endswith("stream-cut slopes.")
+    assert a.heading == "POSTGLACIAL DEPOSITS"  # from the column before
+    assert (b.name, b.heading) == (
+        "Lake sand",
+        "DEPOSITS ASSOCIATED WITH THE SUPERIOR LOBE",
+    )
+
+
+def test_pattern_variants_share_the_box():
+    # RHA-2: the thd box is half patterned; the pattern marks thd-c.
+    codes = CodeSet({c: None for c in ["thd", "thd-c", "tv"]})
+    names = {
+        "thd": "supraglacial till",
+        "thd-c": "collapsed supraglacial till",
+        "tv": "till",
+    }
+    e = _entry([], "Supraglacial till")
+    e.code, e.description = (
+        "thd",
+        "Hummocky till. Pattern indicates areas where stagnant ice caused collapse.",
+    )
+    V.pattern_variants([e], codes, names)
+    assert e.also == ["thd-c"]
+    # Without a sentence about the pattern, no variant.
+    e.also, e.description = [], "Hummocky till; collapsed in places."
+    V.pattern_variants([e], codes, names)
+    assert e.also == []
+
+
+def test_legend_fit_tells_another_plates_legend():
+    names = {"a": "alluvium", "sc": "till, sand & gravel; Superior"}
+    ours = [
+        _entry(["a"], "Alluvium"),
+        _entry([], "Complex of till and sand and gravel"),
+    ]
+    ours[0].code, ours[1].code = "a", "sc"
+    assert V.legend_fit(ours, names) > V.LEGEND_FIT
+    # Stearns's buried-till plate: labels read "a" and "se", no unit names.
+    other = [_entry(["a"]), _entry(["se"])]
+    other[0].code, other[1].code = "a", "sc"
+    assert V.legend_fit(other, names) == 0
+    assert V.legend_fit([_entry(["x"])], names) is None
+
+
+def test_build_entries_row_in_two_pieces_is_one_line():
+    # Londonderry: Tesseract reads the bold "Alluvium -" apart from the rest
+    # of its line; that is not a hanging indent.
+    col = [V.Box(0, (100, 100, 150, 130)), V.Box(0, (100, 160, 150, 190))]
+    lines = [
+        L("Alluvium -", 170, 102, 230, 112),
+        L("stream flood plains; fine sand, silt", 236, 102, 420, 114),
+        L("of river channel, bar, and bank areas.", 170, 118, 420, 130),
+        L("Outwash -", 170, 162, 225, 172),
+        L("glacial melt water deposits", 231, 162, 420, 174),
+        L("typically greater than 5 meters thick.", 170, 178, 420, 190),
+    ]
+    a, b = V.build_entries(col, [["Hal"], ["Qow"]], lines)
+    assert [ln.text for ln in a.lines] == [ln.text for ln in lines[:3]]
+    assert [ln.text for ln in b.lines] == [ln.text for ln in lines[3:]]
+
+
+def test_build_entries_first_line_right_of_the_next_is_not_cut():
+    # Brookfield: "Hld Modern Delta: ..." read without its code starts right
+    # of its second line; the entry still starts there.
+    col = [V.Box(0, (100, 100, 150, 130)), V.Box(0, (100, 160, 150, 190))]
+    lines = [
+        L(
+            "Modern Delta: Well-sorted sand and gravel deposited at the mouth of a",
+            180,
+            101,
+            500,
+            111,
+        ),
+        L("tributary stream. Includes topset and foreset beds.", 161, 113, 480, 123),
+        L("Pfb Glacial Flood Bars: Boulder and cobble gravel.", 161, 162, 480, 172),
+    ]
+    a, _ = V.build_entries(col, [["Hld"], ["Pfb"]], lines)
+    assert a.name == "Modern Delta"
+    assert a.description.startswith("Well-sorted sand")
+
+
+def test_box_columns_keep_going_past_one_narrow_box():
+    # Rutland: Qtt's box is 11% narrower than the rest of its column.
+    widths = [53.3, 53.3, 53.3, 47.5, 53.3, 56.2]
+    boxes = [
+        V.Box(0, (1332, 300 + 60 * k, 1332 + w, 329 + 60 * k))
+        for k, w in enumerate(widths)
+    ]
+    cols = V.box_columns(boxes)
+    assert len(cols) == 1 and len(cols[0]) == 6
