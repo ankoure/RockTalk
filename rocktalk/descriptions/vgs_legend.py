@@ -1,4 +1,4 @@
-"""Unit descriptions from Vermont Geological Survey map-sheet legends (#30, #6).
+"""Unit descriptions from Vermont and Minnesota GS map-sheet legends (#30, #6, #19).
 
 Every VGS surficial map sheet (2007-2022) sets its Description of Map Units
 in a column right of the map: a coloured box with the unit code, and the
