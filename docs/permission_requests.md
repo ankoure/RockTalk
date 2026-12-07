@@ -147,3 +147,83 @@ wait.
 Wisconsin GNHS (57 NGMDB records) is blocked by its robots.txt, so its
 request also asks for leave to fetch. The draft and contact are in
 `docs/sources/wgnhs.md` (#27).
+
+## Data requests (#301)
+
+These two ask where the GIS data for some maps is, not for permission.
+The background is in `docs/sources/kansas_gs.md`, "Records with no vector
+data". When an answer comes in, re-check with the commands there and tick
+the matching box in #301.
+
+| To | Contact | Draft |
+|---|---|---|
+| KGS / DASC | dasc@ku.edu, the distributor named in the M-29, M-102 and M-127 metadata. Cc KGS Cartographic Services, the metadata's point of contact: Emily Bunse (ebunse@ku.edu, 785-864-6809) and John Dunham (jdunham@ku.edu, 785-864-2148). | 3 |
+| NGMDB | David Soller, drsoller@usgs.gov, 703-648-6907 (the site's listed contact) | 4 |
+
+The KGS row in Draft 1 above has no email address. If that note hasn't
+gone out yet, these KGS contacts can take it, and its question can go in
+the same email as Draft 3.
+
+### Draft 3: KGS, GIS for the 2023 OFR quads and three county maps
+
+> **Subject:** GIS data for the 2023 preliminary surficial quadrangle maps,
+> and for M-29, M-102 and M-127
+>
+> Hello,
+>
+> I run RockTalk (https://rocktalk.gtfscast.com), a free web map and search
+> service for US geologic maps, built from the GIS data that the USGS
+> National Geologic Map Database catalogues. It includes the Kansas
+> Geological Survey's county and quadrangle maps. I have two questions
+> about where to find GIS data for some of them.
+>
+> 1. The 18 preliminary surficial geology quadrangle maps published as
+>    open-file reports in 2023 (OFR 2023-23 to 2023-40: quadrangles in
+>    Sedgwick, Sumner, Cowley, Harper and Logan counties). I found the
+>    sheet PDFs, but no GIS data. The Preliminary STATEMAP Geology feature
+>    service shows their footprints, and its geologic units layer holds
+>    the earlier quadrangles. Is the GIS data for these 18 maps published
+>    anywhere, or is it planned?
+>
+> 2. The GeMS databases for M-29 (Phillips County), M-102 (Osborne County)
+>    and M-127 (Lincoln County). The NCGMP09-GeMS download grid links each
+>    one to the NGMDB download page. That page has a Cloudflare check
+>    meant for people using a browser, and the NGMDB's robots.txt asks
+>    automated clients to stay out, so RockTalk doesn't download from it.
+>    The grid's other counties download from DASC. Could these three be
+>    put at a DASC or KGS address as well?
+>
+> RockTalk cites every map it shows: title, authors, publisher and a link
+> to your page for it.
+>
+> Thank you,
+> [Your name]
+
+### Draft 4: NGMDB, automated access to GeMS downloads
+
+> **Subject:** Automated downloads of GeMS databases hosted by the NGMDB
+>
+> Hello,
+>
+> I run RockTalk (https://rocktalk.gtfscast.com), a free web map and search
+> service for US geologic maps, built from the maps the National Geologic
+> Map Database catalogues. It finds each record's GIS data through its
+> NGMDB fact page and the publisher's site, and cites the source on every
+> map, report and export.
+>
+> For GeMS databases that the NGMDB hosts, the only download is the "GIS
+> data" button. It leads to ngm-bin/gems_download.pl, which sits behind a
+> Cloudflare Turnstile check, and robots.txt disallows /ngm-bin/. RockTalk
+> respects both, so it skips these databases. 369 of the records it
+> covers link one, and for 102 of them it is the only data. Among them are
+> Maine, Delaware, South Carolina and Kentucky survey maps, Kansas
+> Geological Survey M-29, M-102 and M-127, and several USGS data releases.
+>
+> Is there a way for an automated client to get these files? A direct
+> file URL, a bulk listing, an API, or a key issued on request would all
+> work. RockTalk keeps its request rate low and names itself in its
+> User-Agent. If there isn't one, may I download the databases by hand
+> through the fact pages and use them, citing the NGMDB?
+>
+> Thank you,
+> [Your name]
