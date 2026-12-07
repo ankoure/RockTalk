@@ -141,3 +141,9 @@ use (decision `permitted`).
 
 The rest (Alabama 2, Maryland 2, New Jersey 2, Florida 1, Virginia 1) can
 wait.
+
+### Not yet fetched
+
+Wisconsin GNHS (57 NGMDB records) is blocked by its robots.txt, so its
+request also asks for leave to fetch. The draft and contact are in
+`docs/sources/wgnhs.md` (#27).

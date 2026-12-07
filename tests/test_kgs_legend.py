@@ -484,7 +484,11 @@ def test_dasc_curated_links_load_and_resolve_as_direct_files():
     from links import add_curated_links
     from rocktalk.resolvers.direct_file import DirectFileResolver
 
-    rows = [r for r in add_curated_links.load_rows() if r["source"] == "kansas_gs.csv"]
+    rows = [
+        r
+        for r in add_curated_links.load_rows()
+        if r["source"] == "kansas_gs.csv" and "dasc.blob" in r["url"]
+    ]
     # 12 bulletins (Bulletin 61 has three counties) and Bulletin 37.
     assert len(rows) == 15
     assert len({r["ngmdb_id"] for r in rows}) == 13
@@ -494,3 +498,25 @@ def test_dasc_curated_links_load_and_resolve_as_direct_files():
             "landcover_geology_soils/historical_geology_county/shp/"
         )
         assert DirectFileResolver().matches(r["url"])
+
+
+def test_m118_curated_links_are_the_statewide_service_layers():
+    from links import add_curated_links
+    from rocktalk import arcgis_export
+    from rocktalk.resolvers.arcgis_rest import ArcGISRestResolver
+
+    rows = [
+        r
+        for r in add_curated_links.load_rows()
+        if r["source"] == "kansas_gs.csv" and "dasc.blob" not in r["url"]
+    ]
+    # M-118: the unit polygons and the DMU table, one layer URL each.
+    assert {r["ngmdb_id"] for r in rows} == {86375}
+    layers = {arcgis_export.split_service_url(r["url"]) for r in rows}
+    assert {(service.rsplit("/", 2)[1], n) for service, _, n in layers} == {
+        ("statewide_geology", 0),
+        ("statewide_geology", 4),
+    }
+    for r in rows:
+        assert ArcGISRestResolver().matches(r["url"])
+        assert arcgis_export.is_layer_url(r["url"])
