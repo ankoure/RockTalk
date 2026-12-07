@@ -181,6 +181,10 @@ A dry run (local copies, read-only, `--no-ocr`, `map_unit_best` ordered as in mi
   ```
 - [ ] `uv run python rocktalk/units/unit_coverage.py --unmatched`, then report on #26. If the offline gain carries over, expect about 1,644 of 1,861 codes (88.3%) and 39 of 53 datasets at ≥90%
 
+**Heads set apart from their text (2026-12-05).** `extract_pdf_dmu.py` now splits a head from the paragraph below it, gives a composite's first member paragraph to the unit the GIS names so (OF 529), shares one paragraph between heads stacked over it (OF 271), and doesn't take a one-sentence pointer to another report as a description (OF 481). Offline: 1,111 to 1,120 of 1,344 codes on the 32 non-GeMS datasets; see `docs/sources/montana_bmg.md`.
+
+- [x] Re-extract and harmonise the non-GeMS MBMG datasets with the loop above. Done 2026-12-05: 1,634 to 1,653 of 1,874 codes described (88.2%), 38 to 40 of 53 datasets at ≥90% (OF 271 and OF 506 added)
+
 ### Descriptions from PDFs and scans (#6)
 
 `rocktalk/descriptions/extract_pdf_dmu.py` reads the map-sheet legend or pamphlet DMU of datasets whose descriptions exist only in a PDF or a scan (archetypes B and C) and writes `map_unit` rows with `description_source` `pdf_text`, `pdf_ocr` or `llm_extracted`, and `source_locator` = `{filereference_id, page, bbox, match_method, verified}`. Codes are checked against the dataset's feature codes (B) or kept unverified (C). Rows below 0.7 confidence are written and also appended to `review/pdf_dmu_queue.csv`.
