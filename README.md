@@ -51,7 +51,7 @@ stopped and rerun.
 | 5 | Download | `ingest/download_worker.py` | Archives in S3, deduplicated by SHA-256 |
 | 6 | Catalog | `ingest/backfill_datasets.py` | One `dataset` row per record |
 | 7 | Ingest | `ingest/ingest_features.py` | GeoParquet per dataset; bbox and feature count; `map_unit` rows from description tables and sidecar files |
-| 8 | Units | `ingest/tag_unit_columns.py`; `descriptions/extract_pdf_dmu.py`, `kgs_legend.py`, `vgs_legend.py`, `csd_units.py`, `extract_fgs_ofr80.py` | Unit columns for unrecognised layouts; unit descriptions from PDFs, scans and Word documents |
+| 8 | Units | `ingest/tag_unit_columns.py`; `descriptions/extract_pdf_dmu.py`, `kgs_legend.py`, `vgs_legend.py`, `csd_units.py`, `indiana_aqsys.py`, `extract_fgs_ofr80.py` | Unit columns for unrecognised layouts; unit descriptions from PDFs, scans and Word documents |
 | 9 | Harmonise | `units/harmonize_units.py` | GeMS GeoMaterial lithology and ICS age (Ma) per unit |
 | | Unit groups | `units/group_units.py` | One publisher's occurrences of the same unit across neighboring sheets, grouped (#220): `unit_group`, `unit_group_member` |
 | | Canonical text | `units/canonical_units.py` | One canonical description per text variant of a unit group (#221): `unit_text_variant`, `map_unit_canonical` |

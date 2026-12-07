@@ -156,6 +156,21 @@ _GEOLOGY_HINT = re.compile(
 _POLYGON_HINT = re.compile(r"poly|pal$")
 
 
+# Layers whose units are aquifer systems, not geologic map units (#3): Indiana
+# DNR UNC_AQSYS / BED_AQSYS (#21), MN DNR County Atlas Part B.
+_HYDRO_LAYER = re.compile(r"aqsys|aquifer|hydrostrat")
+
+
+def unit_kind(layer_names) -> str:
+    """``map_unit.unit_kind`` for units read from these polygon layers:
+    'hydrostratigraphic' when every one is an aquifer-system layer, else
+    'geologic'."""
+    names = [normalize_name(n) for n in layer_names or ()]
+    if names and all(_HYDRO_LAYER.search(n) for n in names):
+        return "hydrostratigraphic"
+    return "geologic"
+
+
 def is_auxiliary_layer(name: str) -> bool:
     return bool(_AUX_LAYER.search(normalize_name(name)))
 
