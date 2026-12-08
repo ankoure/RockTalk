@@ -3,6 +3,8 @@
 html, body, #root { margin: 0; padding: 0; height: 100%; }
 body { font-family: system-ui, sans-serif; color: #1d232a; }
 button { font: inherit; padding: 6px 10px; margin-right: 4px; cursor: pointer; }
+/* The map's own buttons sit where MapLibre puts them. */
+.maplibregl-ctrl button, .maplibregl-popup-close-button { margin-right: 0; }
 select { padding: 4px; font: inherit; }
 a { color: #0b5cad; }
 code, .code { font-family: ui-monospace, monospace; }
@@ -79,7 +81,10 @@ button:disabled { cursor: progress; opacity: .6; }
 @media (hover: none) and (pointer: coarse) { .map:has(.maplibregl-canvas:focus-visible)::before { display: none; } }
 /* The ring sits inside the map's edge, where it can be seen. */
 .maplibregl-canvas:focus-visible { outline-offset: -3px; }
-.panel { border-left: 1px solid #ddd; overflow: auto; padding: 12px; font-size: 13px; background: #fafafa; }
+/* Positioned, so text hidden for screen readers stays inside its scroll. */
+.panel { position: relative; border-left: 1px solid #ddd; overflow: auto; padding: 12px; font-size: 13px; background: #fafafa; }
+/* What the keyboard reaches is scrolled clear of the head that stays put. */
+.panel:has(.ask-head) { scroll-padding-top: 140px; }
 .toolbar { position: absolute; top: 10px; left: 10px; z-index: 10; background: #fff; padding: 8px;
            border-radius: 6px; box-shadow: 0 1px 3px rgba(0,0,0,.2);
            display: flex; flex-direction: column; gap: 8px; width: 340px; max-width: calc(100% - 20px);
@@ -112,6 +117,8 @@ button:disabled { cursor: progress; opacity: .6; }
 .place-pop li:last-child { border-bottom: 0; }
 /* Iron Oxide marks the row Enter will go to. */
 .place-pop li.active { background: rgb(230 119 0 / .14); box-shadow: inset 0 0 0 1px #e67700; }
+/* A second cue beside the wash and its line. */
+.place-pop li.active .place-name { font-weight: 600; }
 .place-pop .place-name { min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical;
                          -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .place-pop .place-kind { flex: none; font-size: 12px; color: #555; white-space: nowrap; }
@@ -160,7 +167,8 @@ label.opt { font-size: 12px; }
 .maps-ctrl { font-size: 12px; max-width: min(320px, calc(100vw - 80px)); background: #fff; border-radius: 4px;
              box-shadow: 0 0 0 2px rgba(0,0,0,.1); }
 .maps-ctrl summary { cursor: pointer; padding: 5px 8px; font-weight: 600; white-space: nowrap; }
-.maps-ctrl .maps-hidden { font-weight: 400; color: #b35c00; }
+/* A count, not a mark: Iron Oxide is for what is picked. */
+.maps-ctrl .maps-hidden { font-weight: 400; }
 /* As tall as the map allows under the controls above it; the list scrolls,
    and the whole body does once the list is down to two rows. */
 .maps-ctrl .maps-body { padding: 0 8px 8px; width: min(300px, calc(100vw - 96px), calc(100cqw - 36px));
@@ -170,7 +178,10 @@ label.opt { font-size: 12px; }
 .maps-ctrl .maps-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .maps-ctrl .maps-head .meta { margin: 0; }
 .maps-ctrl .maps-bulk { margin-left: auto; display: flex; gap: 8px; white-space: nowrap; }
-.maps-ctrl .maps-filter { width: 100%; box-sizing: border-box; margin: 6px 0 2px; padding: 4px 6px; font: inherit; }
+.maps-ctrl .maps-filter { width: 100%; box-sizing: border-box; margin: 6px 0 2px; padding: 4px 6px; font: inherit;
+                           border: 1px solid #bbb; border-radius: 4px; background: #fff; color: inherit; }
+.maps-ctrl .maps-filter:hover { border-color: #1d232a; }
+.maps-ctrl .maps-filter::placeholder { color: #555; opacity: 1; }
 .maps-ctrl .maps-body > .maps-list { list-style: none; margin: 4px 0 0; padding: 0 2px 0 0; flex: 1 1 auto;
                                      min-height: 84px; overflow: auto; }
 /* A short map (a phone with the results open): the open list lies over the
@@ -255,18 +266,21 @@ sup.borrowed { color: #555; margin-left: 2px; }
 /* The row's button (panels.tsx): only its unit code shows. */
 .row-pick { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; cursor: pointer; }
 .ds table.units.pickable tr:hover td, .ds table.units tr.active td { background: #fff1e0; }
-/* The picked row is told from a hovered one by its weight. */
+/* The picked row is told from a hovered one by its weight and by the line
+   a picked search card has: Iron Oxide, all the way round. */
 .ds table.units tr.active .row-pick { font-weight: 600; }
+.ds table.units tr.active { outline: 1px solid #e67700; outline-offset: -1px; }
 .ds table.units th { padding: 1px 4px; text-align: left; font-size: 11px; font-weight: 600; color: #555;
                       border-bottom: 1px solid #ddd; }
 .ds table.units th.n { text-align: right; }
 /* A row's "read the description" button, in a column of its own so the unit
    codes stay in line; its arrow turns down when the row is open. */
-.ds table.units td.read, .ds table.units th.read { width: 20px; padding-inline: 0; }
-.row-read { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px;
-            margin: 0; padding: 0; border: 0; border-radius: 3px; background: none; color: #555; cursor: pointer;
-            vertical-align: top; }
-.row-read:hover { background: #eee; color: #1d232a; }
+.ds table.units td.read, .ds table.units th.read { width: 1%; padding-inline: 0 6px; white-space: nowrap; }
+.row-read { display: inline-flex; align-items: center; gap: 3px; height: 20px;
+            margin: 0; padding: 0 4px 0 2px; border: 0; border-radius: 3px; background: none; color: #0b5cad;
+            font-size: 12px; cursor: pointer; vertical-align: top; }
+.row-read svg { color: #555; }
+.row-read:hover { background: #eee; }
 .row-read[aria-expanded="true"] svg { rotate: 90deg; }
 /* The open row: the map's own words under its unit, read and not picked. */
 .ds table.units.pickable tr.row-text { cursor: auto; }
@@ -291,6 +305,8 @@ sup.borrowed { color: #555; margin-left: 2px; }
         overflow-wrap: anywhere; }
 .unit.pickable { cursor: pointer; }
 .unit.pickable:hover, .unit.active, .unit:has(:focus-visible) { border-color: #e67700; }
+/* Picked, not only pointed at: the picked row's wash, and the line doubled. */
+.unit.active { background: #fff1e0; box-shadow: inset 0 0 0 1px #e67700; }
 /* "Zoom to", on the picked record: beside a card's title, at the metadata size. */
 .unit-zoom { flex: none; font-size: 12px; font-weight: 400; white-space: nowrap; }
 /* A report card's links: "Zoom to map", then its source. */
@@ -300,6 +316,11 @@ sup.borrowed { color: #555; margin-left: 2px; }
 .unit h3 { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px;
            margin: 0 0 4px; font-size: 14px; line-height: 1.3; text-wrap: balance; }
 .unit .snippet { margin: 4px 0; line-height: 1.45; text-wrap: pretty; }
+/* The card opened to the map's whole description: set off as an opened report row is. */
+.unit .read-more { display: block; margin: 2px 0 4px; }
+.unit .unit-text { margin: 4px 0 8px; padding: 6px 8px 8px; border-radius: 4px; background: #fafafa; cursor: auto; }
+.unit-text .desc { margin: 2px 0 4px; max-width: 70ch; font-size: 13px; line-height: 1.45; text-wrap: pretty; }
+.unit-text .meta:last-child { margin-bottom: 0; }
 /* A matched word: Iron Oxide, thinned so the text keeps its contrast. */
 .unit mark { background: rgb(230 119 0 / .28); color: inherit; }
 .badge { display: inline-block; padding: 1px 6px; border-radius: 10px; font-size: 11px; margin-right: 4px; color: #fff; }
@@ -370,6 +391,10 @@ details.save-report[open] > summary { margin-bottom: 8px; }
 
 /* Above the toolbar, which otherwise covers a popup opened near the top. */
 .maplibregl-popup { z-index: 11; }
+/* The popup takes the focus when it opens: the ring goes round its card,
+   not round the card and its tip. */
+.maplibregl-popup:focus-visible { outline: none; }
+.maplibregl-popup:focus-visible .maplibregl-popup-content { outline: 2px solid #0b5cad; outline-offset: 2px; }
 .maplibregl-popup-content { padding: 10px 12px; font-size: 12px; }
 .pop { overflow: auto; }
 .pop details { border-top: 1px solid #eee; padding: 6px 0; }
@@ -377,6 +402,8 @@ details.save-report[open] > summary { margin-bottom: 8px; }
 .pop details.hit { border-left: 3px solid #e67700; padding-left: 6px; }
 .pop summary { cursor: pointer; font-weight: 600; padding-right: 14px; }
 .pop .meta { margin: 2px 0 4px; }
+/* A popup of a line or two: its first line stops short of the close button. */
+.pop > .meta:first-child { padding-right: 18px; }
 /* A closed row says which map it is: the title on one line, then the scale. */
 .pop .sum-map { display: block; margin: 1px 0 0 14px; font-weight: 400; color: #555; overflow: hidden;
                 text-overflow: ellipsis; white-space: nowrap; }
@@ -434,7 +461,11 @@ details.save-report[open] > summary { margin-bottom: 8px; }
      stays (Cognito's page links to sign-up). */
   .topbar .who.signed-in { display: none; }
   .topbar .who .signup, .topbar .who .inline-error { display: none; }
-  .explore, .explore.panel-closed { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto auto; }
+  /* The map keeps a floor (below); the panel takes 42% of the screen where
+     that leaves it, and less on a short one. */
+  .explore { grid-template-columns: 1fr; grid-template-rows: minmax(min-content, 1fr) auto minmax(96px, 42dvh); }
+  .explore.panel-closed { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }
+  .explore:not(.panel-closed) .map { min-height: clamp(120px, 28dvh, 200px); }
   .toolbar { position: static; width: auto; max-width: none; gap: 6px; padding: 6px 8px;
              border-radius: 0; box-shadow: none; border-bottom: 1px solid #ddd; }
   /* The search first, then the box; the rest folds away behind "Options". */
@@ -455,7 +486,7 @@ details.save-report[open] > summary { margin-bottom: 8px; }
   .panel-toggle .pt-text { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
   .panel-toggle svg { rotate: 90deg; }
   .panel-toggle[aria-expanded="false"] svg { rotate: -90deg; }
-  .panel { height: 42vh; height: 42dvh; box-sizing: border-box; border-left: 0; }
+  .panel { box-sizing: border-box; border-left: 0; }
   .legend { max-height: 50%; }
   /* MapLibre shows the attribution expanded across a narrow map until the
      first pan; keep the legend above it meanwhile. */
@@ -474,7 +505,7 @@ details.save-report[open] > summary { margin-bottom: 8px; }
   .report-row button { min-height: 40px; }
   .topbar .who button { min-height: 40px; }
   /* Beside the map, the panel's strip is wide enough for a finger. */
-  .panel-toggle { min-width: 32px; }
+  .panel-toggle { min-width: 40px; }
   .toolbar input[type="search"], .toolbar select, .basemap-ctrl select,
   .ask-head input[type="search"], .ask-head select { font-size: 16px; }
   .ask-head select { min-height: 40px; }
@@ -482,28 +513,63 @@ details.save-report[open] > summary { margin-bottom: 8px; }
   .toolbar input[type="search"], .ask-head input[type="search"], .maps-ctrl .maps-filter {
     min-height: 40px; box-sizing: border-box; }
   .place-pop li { min-height: 40px; align-items: center; box-sizing: border-box; }
-  label.opt input { width: 18px; height: 18px; vertical-align: middle; }
+  label.opt input { width: 18px; height: 18px; }
   .ds table.units td { padding: 8px 4px; }
   .maplibregl-popup-close-button { font-size: 22px; width: 40px; height: 40px; }
-  .pop summary { padding: 4px 36px 4px 0; }
+  .pop summary { padding-right: 36px; }
+  .pop > .meta:first-child { padding-right: 32px; }
+  /* The head that stays put is taller here. */
+  .panel:has(.ask-head) { scroll-padding-top: 190px; }
   .pop button.zoom-ds { min-height: 40px; padding: 4px 10px; font-size: 13px; }
-  .maps-ctrl summary { padding: 9px 10px; font-size: 14px; }
+  .maps-ctrl summary { padding: 12px 10px; font-size: 14px; }
   /* The map's own buttons, the legend's summary and a popup's links, at a finger's size. */
   .maplibregl-ctrl-group button { width: 40px; height: 40px; }
   /* (A short map lays the open list over those buttons: the rule by .maps-list.) */
   @container map (min-height: 521px) { .maps-ctrl .maps-body { max-height: min(520px, calc(100cqh - 256px)); } }
-  .legend summary { padding: 10px; font-size: 13px; }
-  .pop .link-button { padding-block: 6px; }
+  /* A map too short for the whole column (a phone with the results open)
+     drops the zoom buttons: two fingers zoom here. */
+  @container map (max-height: 300px) {
+    .maplibregl-ctrl-top-right .maplibregl-ctrl-group:has(.maplibregl-ctrl-zoom-in) { display: none; }
+  }
+  .legend summary { padding: 13px 10px; font-size: 13px; }
+  .basemap-ctrl select { min-height: 40px; }
+  /* A checkbox's label is its target. */
+  label.opt { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; }
+  /* Summaries that stand on their own line. */
+  .panel details > summary.meta, details.save-report > summary { padding-block: 13px; }
+  .pop summary { padding-block: 13px; }
   .maps-ctrl .maps-row { min-height: 40px; }
+  /* The label is the row's height, not its text's. */
+  .maps-ctrl .maps-row label { align-self: stretch; }
   .maps-ctrl .maps-row input { width: 18px; height: 18px; }
   .maps-ctrl .maps-only { opacity: 1; min-height: 40px; padding: 0 8px; font-size: 13px; }
   .maps-ctrl .maps-filter { font-size: 16px; }
   .maps-ctrl .maps-bulk .link-button { min-height: 40px; }
   .scope-part button { width: 32px; height: 32px; }
-  /* A link inside a sentence stays the sentence's height; a row's button has its whole row. */
-  .panel .link-button, .panel .row-pick, .scope-part button, .panel .row-read { min-height: 0; }
+  /* A link inside a sentence stays the sentence's height, in the panel, the
+     map's card and a popup; a row's button has its whole row, and a card's
+     title has its whole card. */
+  .panel .link-button, .panel .row-pick, .scope-part button, .panel button.link,
+  .toolbar .tb-help .link-button { min-height: 0; }
+  /* A link on a line of its own is a finger high. */
+  .ds-links .link-button, .scope-copy .link-button, .desc + .link-button, .copy-quote .link-button,
+  .pop details > .link-button, .toolbar .tb-place-note .link-button, .map-note .link-button,
+  .maps-ctrl .maps-elsewhere .link-button { min-height: 40px; }
+  .ds-links a, .save-row a { display: inline-flex; align-items: center; min-height: 40px; }
+  /* "Copy citation" stays after the citation, and the line it is on grows
+     to its height, so its target lies over nothing else. */
+  .meta.cite .link-button { display: inline-flex; align-items: center; min-height: 40px; }
+  /* In a table's row the line keeps its height, and the link's target
+     reaches to the row's own edges: 8px up, the rest down. */
+  .ds table.units td .zoom-to, .row-maps summary { padding-block: 8px 18px; }
+  .ds table.units td .zoom-to { margin-block: -8px -18px; }
+  /* Beside a picked card's title, which stays one line high: the target
+     reaches into the card's padding and the gap over it. */
+  .panel .unit-zoom .link-button { padding: 13px 8px; margin: -13px -8px; }
+  /* On its own line, not in a sentence: a finger's height. */
+  .panel .unit .read-more { min-height: 40px; }
   /* The row's own target: 40px, and the row no taller for it. */
-  .row-read { width: 40px; height: 40px; }
-  .ds table.units td.read, .ds table.units th.read { width: 40px; padding-block: 0; }
-  .ds table.units tr.row-text td { padding-left: 12px; }
+  .row-read { min-width: 40px; height: 40px; }
+  .ds table.units td.read { padding-block: 0; }
+  .ds table.units tr.row-text td, .ds table.units.pickable tr.row-text:hover td { padding-left: 12px; }
 }

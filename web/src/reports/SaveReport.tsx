@@ -66,7 +66,7 @@ export function SaveReport({ box, classification, note }: {
           ? `Polygons are only for boxes up to ${areaText(JOB_GEOMETRY_MAX_KM2)}; this one is ${areaText(area)}.`
           : 'Kept under Reports, to come back to or download. Polygons add each one’s attributes and outline (GeoJSON).'}
       </p>
-      {error && <p className="notice">{error}</p>}
+      {error && <p className="notice" role="alert">{error}</p>}
     </details>
   );
 }

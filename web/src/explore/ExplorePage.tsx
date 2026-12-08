@@ -73,7 +73,7 @@ type Panel =
   | { kind: 'busy'; text: string }
   /** `asked`: a box /report refused (too big, say), which a report job may take. */
   /** `retry`: asks again, where that could work. */
-  | { kind: 'error'; text: string; asked?: Asked; retry?: () => void }
+  | { kind: 'error'; text: string; asked?: Asked; retry?: () => void; signInTo?: () => string }
   /** `job`: a saved report's result, rather than /report's. */
   | { kind: 'report'; data: Report; activeRow: string | null; asked: Asked; job?: ReportJob }
   /** `fetched`: how many matches the API sent, before the classification was applied. */
@@ -179,9 +179,10 @@ export function ExplorePage() {
   const showDragArea = (box: BBox | null) => {
     if (!dragArea.current) return;
     const area = box && bboxAreaKm2(box);
-    const cap = boxCap.current;
+    // The limit is on listing a box's maps: a search in a box has none.
+    const cap = latest.current.query.trim() ? null : boxCap.current;
     dragArea.current.textContent = !area ? ''
-      : ` · ${areaText(area)}${cap && area > cap ? `, over the ${areaText(cap)} a box can list` : ''}`;
+      : ` · ${areaText(area)}${cap && area > cap ? `, too large to list here (over ${areaText(cap)})` : ''}`;
   };
   const mapRef = useRef(map);
   mapRef.current = map;
@@ -247,6 +248,10 @@ export function ExplorePage() {
     if (popupId != null && !popupSmall && window.matchMedia(SMALL_SCREEN).matches) setPanelOpen(false);
     // popupKind: a popup that grows from "loading" keeps its id.
   }, [popupId, popupKind, popupSmall]);
+  // Results have arrived: on a phone the filters fold back behind "Options",
+  // so the map keeps its room over the list.
+  const listed = panel.kind === 'units' || panel.kind === 'report';
+  useEffect(() => { if (listed) setOptsOpen(false); }, [listed]);
 
   // Each panel request cancels the one before it.
   const begin = (text: string) => {
@@ -290,9 +295,11 @@ export function ExplorePage() {
       setReportIds([]);
       setHits(new Map());
       setPanel({ kind: 'error',
-                 text: `This box is ${areaText(area)}, and the maps in a box are listed here up to ${areaText(cap)}. `
+                 text: `This box is ${areaText(area)}, too large to list here (over ${areaText(cap)}). `
                    + 'Draw a smaller box, or zoom in and use the view.',
-                 asked: signedInRef.current ? { box, classification: cls } : undefined });
+                 asked: signedInRef.current ? { box, classification: cls } : undefined,
+                 // Signed out, the way on needs an account: say so, and come back to this box.
+                 signInTo: signedInRef.current ? undefined : linkBack({ box, classification: cls }) });
       return;
     }
     if (!signedInRef.current) { askSignIn('report', again); return; }
@@ -368,7 +375,9 @@ export function ExplorePage() {
     if (q) void runSearch(q, bbox, hideMachine, classification);
     else if (bbox) void runReport(bbox, classification);
     else {
-      // Nothing to search for and no box: say so, where results would be.
+      // Nothing to search for and no box: say so, where results would be,
+      // and what was asked before goes (its scope, its highlights).
+      unask();
       setPanelOpen(true);
       setPanel({ kind: 'idle', note: 'Type a word to search unit descriptions, or draw a box to list its maps.' });
     }
@@ -392,7 +401,7 @@ export function ExplorePage() {
                Math.min(180, b.getEast()), Math.min(90, b.getNorth())]);
   };
 
-  // The view's area, while it is larger than a box can list: said beside
+  // The view's area, while it is too large to list: said beside
   // "Use view as box" before the click, not only after it.
   const [viewOver, setViewOver] = useState(false);
   useEffect(() => {
@@ -487,14 +496,26 @@ export function ExplorePage() {
     show(null);
   };
 
-  // The scope line's parts, each taken away on its own: what's left is asked again.
+  /** Nothing is asked any more, and nothing else is touched: the filters
+   *  and the place stay as they were set. */
+  const unask = () => {
+    request.current?.abort();
+    setPopup(null);
+    setReportIds([]);
+    setHits(new Map());
+    setPanel({ kind: 'idle' });
+    show(null);
+  };
+
+  // The scope line's parts, each taken away on its own: what's left is asked
+  // again, and taking away the last one takes away only that one.
   const dropQuery = () => {
     setQuery('');
-    if (ask?.box) void runReport(ask.box, classification); else clear();
+    if (ask?.box) void runReport(ask.box, classification); else unask();
   };
   const dropBox = () => {
     setBbox(null);
-    if (ask?.q) void runSearch(ask.q, null, hideMachine, classification); else clear();
+    if (ask?.q) void runSearch(ask.q, null, hideMachine, classification); else unask();
   };
   const dropClassification = () => {
     setClassification('');
@@ -683,7 +704,8 @@ export function ExplorePage() {
   const announce = panel.kind === 'busy' ? panel.text
     : panel.kind === 'report' ? `${plural(panel.data.datasets.length, 'map')} in this box.`
     : panel.kind === 'units' ? `${plural(panel.data.units.length, 'unit')} found.`
-    : panel.kind === 'signin' ? 'This needs a free account: sign in to continue.' : '';
+    : panel.kind === 'signin' ? 'This needs a free account: sign in to continue.'
+    : panel.kind === 'idle' ? panel.note ?? '' : '';
   // And what a click, or Enter at the crosshair, opened on the map.
   const pc = popup?.content;
   const popupSaid = !pc ? ''
@@ -696,6 +718,7 @@ export function ExplorePage() {
     : pc.kind === 'nothing' ? `No map has a polygon at this point.${
         classification ? ` Only ${classification} maps are shown.` : ''}${hidden.size
         ? ` ${plural(hidden.size, 'map')} ${hidden.size === 1 ? 'is' : 'are'} turned off under Maps.` : ''}`
+    : pc.kind === 'signin' ? 'This map’s units aren’t in the public map files: sign in to see them.'
     : pc.kind === 'outlines' ? `${plural(pc.items.length, 'map outline')} at this point: zoom in for the units.`
     : '';
 
@@ -735,6 +758,11 @@ export function ExplorePage() {
           <SaveReport key={askedKey(panel.asked)} box={panel.asked.box} classification={panel.asked.classification}
                       note="Or save it as a report: without polygons, reports take a box of any size. It runs in the background and is kept under Reports." />
         )}
+        {panel.signInTo && (
+          <SignInPrompt returnTo={panel.signInTo}>
+            With a free account this box can be saved as a report: without polygons, reports take a box of any size.
+          </SignInPrompt>
+        )}
       </>;
       break;
     case 'report':
@@ -750,7 +778,7 @@ export function ExplorePage() {
       break;
     case 'units':
       body = <UnitsPanel data={panel.data} active={panel.active} onFocus={(i) => void focusUnit(i)} off={mapsOff}
-                         onEverywhere={dropBox} onZoom={zoomUnit}
+                         onEverywhere={dropBox} onZoom={zoomUnit} files={unitFiles}
                          only={ask?.classification
                            ? { classification: ask.classification, fetched: panel.fetched } : undefined} />;
       break;
@@ -771,7 +799,7 @@ export function ExplorePage() {
   const asked = !!ask && !!(ask.q || ask.box);
   const helpShown = small || (inPanel && !asked);
   const searchForm = (
-    <form className="tb-row tb-search" role="search"
+    <form className="tb-row tb-search" role="search" aria-label="Unit descriptions"
           onSubmit={(e) => {
             e.preventDefault();
             if (touch) (document.activeElement as HTMLElement | null)?.blur(); // put the keyboard away
@@ -807,8 +835,9 @@ export function ExplorePage() {
       <label className="opt">
         <input type="checkbox" checked={hideMachine} onChange={(e) => {
           setHideMachine(e.target.checked);
-          if (query.trim()) void runSearch(query.trim(), bbox, e.target.checked, classification);
-        }} /> Hide OCR/LLM text
+          // As with the classification: the answered words are asked again.
+          if (ask?.q) void runSearch(ask.q, ask.box ?? null, e.target.checked, classification);
+        }} /> Hide OCR/LLM text in search results
       </label>
     </div>
   );
@@ -824,7 +853,8 @@ export function ExplorePage() {
         <div className={`toolbar${optsOpen ? ' opts-open' : ''}${small ? '' : ' no-opts'}`} role="group" aria-label="Map tools">
           <PlaceSearch files={unitFiles} datasets={datasetIndex} hidden={hidden} onGo={goPlace}
                        marked={place != null} onUnmark={() => setPlace(null)}
-                       boxPlace={place?.box && !placeIsBox ? place : null} boxCapKm2={boxCapKm2}
+                       boxPlace={place?.box && !placeIsBox ? place : null}
+                       boxCapKm2={query.trim() ? null : boxCapKm2}
                        onUseBox={(p) => { stopDrawing.current?.(); setPopup(null); if (p.box) boxChosen(p.box); }}
                        onShowMap={(id) => showMaps([id])} />
           <div className="tb-row tb-actions">
@@ -845,9 +875,13 @@ export function ExplorePage() {
               Options{small && filtersOn > 0 ? ` · ${filtersOn}` : ''}
             </button>
           </div>
-          {viewOver && boxCapKm2 && !bbox && !drawing && (
+          {/* Not while words are typed: a search in the view has no limit. */}
+          {viewOver && boxCapKm2 && !bbox && !drawing && !query.trim() && (
             <div className="tb-row tb-help tb-view-over">
-              <span>The view is larger than a box can list ({areaText(boxCapKm2)}). Zoom in to use it.</span>
+              <span>
+                The view is too large to list here (over {areaText(boxCapKm2)}).{' '}
+                {signedIn ? 'Zoom in, or use it and save it as a report.' : 'Zoom in to list its maps.'}
+              </span>
             </div>
           )}
           {!inPanel && searchForm}

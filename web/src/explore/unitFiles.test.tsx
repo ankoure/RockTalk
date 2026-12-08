@@ -107,13 +107,13 @@ describe('the popup from the tiles', () => {
     expect(t).toContain('Also on 1 neighbouring map, highlighted: Surficial Geology of the Ashland East Quadrangle, Nebraska');
     expect(t).toContain('Shroba, R.R., 2002');
     // The second map's terms keep its text behind the sign-in: a button asks the API.
-    expect(t).toContain('Show the description');
+    expect(t).toContain('Read description');
     expect(t).toContain('Source attributes');
     // What a tooltip used to carry is printed: where the fields and the text came from.
     expect(t).toContain('Read from the unit’s name and description by rules, so it may be wrong');
     expect(t).toContain('Description from the text of the map’s PDF.');
     expect(t).toContain('Copy citation');
-    expect(t).not.toContain('Show full description');          // a short description is shown whole
+    expect(t).not.toContain('Read full description');          // a short description is shown whole
     // The source's words and citation come first; RockTalk's keywords follow, behind a click.
     const at = (words: string) => t.indexOf(words);
     expect(at('Alluvial deposits adjacent')).toBeLessThan(at('Shroba, R.R., 2002'));
@@ -131,7 +131,7 @@ describe('the popup from the tiles', () => {
       <PopupBody content={{ kind: 'tile', items, datasets: DATASETS, vocab: VOCAB,
                             fetchAt: async () => { throw new Error('no API call'); } }}
                  isHit={() => false} onZoomIn={() => {}} />));
-    expect(t).toContain('Show full description');
+    expect(t).toContain('Read full description');
     expect(t).not.toContain('The last sentence.');
     expect(t).toContain('Labelled by hand from the unit’s name and description.');
   });

@@ -187,7 +187,8 @@ export function MapsPanel({ maps, datasets, hidden, setHidden, onPeek }: {
               </label>
               {scale && <Chip>{scaleText(scale)}</Chip>}
               <button type="button" className="maps-only" title="Turn off the other maps in view"
-                      aria-label={`Only ${title}`} onClick={() => only(m.id)}>only</button>
+                      aria-label={`Only this: ${title}. Turns off the other maps in view`}
+                      onClick={() => only(m.id)}>only this</button>
             </div>
           </li>;
         })}

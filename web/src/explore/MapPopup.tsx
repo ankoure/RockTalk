@@ -8,7 +8,7 @@ import { AuthError } from '../api/client';
 import type { DescriptionSource, FeatureHere, FeaturesAt } from '../api/types';
 import { attrText, citationOf, plural, scaleText, whyText } from './format';
 import {
-  BorrowedNote, Chip, Citation, DatasetMeta, Description, SourceBadge, SourceLink, SourceNote,
+  BorrowedNote, Chip, Citation, CopyQuote, DatasetMeta, Description, SourceBadge, SourceLink, SourceNote,
 } from './bits';
 import { feetText, type DatasetEntry, type TileItem, type Vocab } from './unitFiles';
 
@@ -67,23 +67,48 @@ export function MapPopup({ map, lngLat, fitKey, onClose, children }: {
   useEffect(() => {
     // Closed by its button or by us; a click elsewhere on the map is the
     // page's to handle (it may open another popup).
-    const p = new Popup({ maxWidth: 'min(380px, calc(100vw - 40px))', closeOnClick: false })
+    // MapLibre would put the focus on the first link or button it finds: the
+    // close button, the last thing in the popup, or "turn this map off".
+    // The popup itself takes it, so Tab starts at its first control and a
+    // second Enter does nothing.
+    const canvas = map.getCanvas();
+    const from = document.activeElement;
+    const p = new Popup({ maxWidth: 'min(380px, calc(100vw - 40px))', closeOnClick: false, focusAfterOpen: false })
       .setDOMContent(container).setLngLat(lngLat).addTo(map);
-    const closed = () => onCloseRef.current();
+    const el = p.getElement();
+    if (el) {
+      el.setAttribute('role', 'dialog');
+      el.setAttribute('aria-label', 'At this point on the map');
+      el.tabIndex = -1;
+      // Opened from the map, by a click or by Enter; not while typing elsewhere.
+      if (!from || from === canvas || from === document.body) el.focus({ preventScroll: true });
+    }
+    // Closed with the focus in it (its button, a link inside): the removed
+    // node would leave the keyboard nowhere, so the map has it back.
+    const toMap = () => {
+      const at = document.activeElement;
+      if (!at || at === document.body) canvas.focus({ preventScroll: true });
+    };
+    const closed = () => { toMap(); onCloseRef.current(); };
     p.on('close', closed);
     popupRef.current = p;
     // Escape closes it, from inside it or from the map, and hands the
     // keyboard back to the map. Elsewhere (the search field) Escape is theirs.
+    // "Inside it" is the popup's whole element: MapLibre puts the focus on
+    // its close button, which is beside our container, not in it.
     const esc = (e: KeyboardEvent) => {
       const at = document.activeElement;
-      if (e.key !== 'Escape' || !(container.contains(at) || at === map.getCanvas() || at === document.body)) return;
+      const inside = container.contains(at) || !!p.getElement()?.contains(at);
+      if (e.key !== 'Escape' || !(inside || at === map.getCanvas() || at === document.body)) return;
       p.remove();
       map.getCanvas().focus();
     };
     document.addEventListener('keydown', esc);
     return () => {
       document.removeEventListener('keydown', esc);
+      const inside = !!p.getElement()?.contains(document.activeElement);
       p.off('close', closed); p.remove(); popupRef.current = null;
+      if (inside) toMap();
     };
     // lngLat is set once: a click elsewhere opens a new popup (keyed by the page).
   }, [map, container]);
@@ -125,7 +150,7 @@ function OffButton({ onOff }: { onOff?: OnOff }) {
   return onOff.off
     ? <>{' · '}<span role="status">Turned off.</span>{' '}
         <button type="button" className="link-button" onClick={() => onOff.set(false)}>Turn it on</button></>
-    : <>{' · '}<button type="button" className="link-button" onClick={() => onOff.set(true)}>turn this map off</button></>;
+    : <>{' · '}<button type="button" className="link-button" onClick={() => onOff.set(true)}>Turn this map off</button></>;
 }
 
 /** Under a unit's name in a closed row: which map it is on, since several
@@ -165,6 +190,9 @@ function FeatureSection({ f, open, hit, onOff }: {
       {desc && <Description text={desc} />}
       {desc && <SourceNote source={u?.description_source} />}
       {desc && <BorrowedNote from={u?.description_from} />}
+      {desc && <CopyQuote code={f.unit_code} name={name} description={desc} source={u?.description_source}
+                          borrowed={u?.description_from?.label}
+                          citation={citationOf(u?.description_from?.dataset ?? d)} />}
       <Citation text={citationOf(d)} />
       {others.length > 0 && (
         <div className="meta also">
@@ -226,6 +254,8 @@ function TileSection({ item, open, hit, datasets, vocab, fetchAt, signIn, onOff 
   if (clast) facts.push(['Largest clasts', clast]);
   const others = (u?.group?.datasets ?? []).filter((id) => id !== item.datasetId);
   const from = u?.description_from;
+  // The words are cited to the map they are from.
+  const quoteCitation = from ? datasets[from.dataset_id]?.citation : d?.citation;
   return (
     <details className={hit ? 'hit' : undefined} open={open}>
       <summary>
@@ -257,12 +287,16 @@ function TileSection({ item, open, hit, datasets, vocab, fetchAt, signIn, onOff 
             {signIn && <>{' '}<SignInLink signIn={signIn}>Sign in to read it</SignInLink>.</>}
           </div>
         : <button type="button" className="link-button" onClick={load} disabled={at.status === 'loading'}>
-            {at.status === 'loading' ? 'Loading the description…' : 'Show the description'}
+            {at.status === 'loading' ? 'Loading the description…' : 'Read description'}
           </button>)}
       {from && desc && (
         <div className="meta borrowed">
           {from.label}{datasets[from.dataset_id]?.website_url && <> · <SourceLink url={datasets[from.dataset_id].website_url} /></>}
         </div>
+      )}
+      {desc && quoteCitation && (
+        <CopyQuote code={item.unitCode} name={name} description={desc} source={u?.description_source}
+                   borrowed={from?.label} citation={quoteCitation} />
       )}
       {d?.citation && <Citation text={d.citation} />}
       {others.length > 0 && (
@@ -356,7 +390,7 @@ export function PopupBody({ content, isHit, onZoomIn, hidden, onOff, classificat
             {plural(o.feature_count || 0, 'polygon')}, shown when you zoom in
             <OffButton onOff={off(o.dataset_id)} />
           </div>
-          <button type="button" className="zoom-ds" onClick={() => onZoomIn(o.minzoom)}>Zoom in to this map’s units</button>
+          <button type="button" className="secondary zoom-ds" onClick={() => onZoomIn(o.minzoom)}>Zoom in to this map’s units</button>
         </details>
       ))}</>;
     case 'tile': {

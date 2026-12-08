@@ -37,7 +37,8 @@ export function PlaceSearch({ files, datasets, hidden, onGo, onShowMap, marked =
    *  quadrangle, a map or a state. Going there only moved the view. */
   boxPlace?: Place | null;
   onUseBox?(place: Place): void;
-  /** The largest box whose maps are listed, where the API says. */
+  /** The largest box whose maps are listed, where the API says and no
+   *  words are typed (a search in a box has no limit). */
   boxCapKm2?: number | null;
 }) {
   const [text, setText] = useState('');
@@ -46,6 +47,8 @@ export function PlaceSearch({ files, datasets, hidden, onGo, onShowMap, marked =
   const [names, setNames] = useState<Names>({ status: 'idle' });
   // The map last gone to, while it is turned off: the field offers to turn it on.
   const [wentTo, setWentTo] = useState<string | null>(null);
+  // Said to a screen reader once the map has moved: the list has closed by then.
+  const [said, setSaid] = useState('');
   const listId = useId();
   const field = useRef<HTMLDivElement>(null);
 
@@ -86,7 +89,9 @@ export function PlaceSearch({ files, datasets, hidden, onGo, onShowMap, marked =
   const picked = Math.min(active, places.length - 1);
 
   const go = (p: Place | undefined) => {
-    if (!p) return;
+    // "Go" with nothing matched: the list opens again, where the reason is.
+    if (!p) { setOpen(true); return; }
+    setSaid(`The map moved to ${p.name}.`);
     setText(p.kind === 'point' || !p.state || p.kind === 'state' ? p.name : `${p.name}, ${p.state}`);
     setOpen(false);
     setWentTo(p.kind === 'map' && p.datasetId ? p.datasetId : null);
@@ -114,7 +119,7 @@ export function PlaceSearch({ files, datasets, hidden, onGo, onShowMap, marked =
                placeholder="Go to a town, quadrangle or map" value={text}
                onFocus={() => { load(); setOpen(true); }}
                onChange={(e) => {
-                 setText(e.target.value); setActive(0); setOpen(true); load();
+                 setText(e.target.value); setActive(0); setOpen(true); load(); setSaid('');
                  if (!e.target.value && marked) onUnmark?.();
                }}
                onKeyDown={(e) => {
@@ -156,7 +161,7 @@ export function PlaceSearch({ files, datasets, hidden, onGo, onShowMap, marked =
       </div>
       <button type="submit" className="secondary">Go</button>
       <span className="visually-hidden" role="status">
-        {!open || !typed ? '' : places.length
+        {!open ? said : !typed ? '' : places.length
           ? `${places.length} ${places.length === 1 ? 'place' : 'places'}${more ? ', and more' : ''}. Arrow keys choose, Enter goes.`
           : message}
       </span>
@@ -173,7 +178,7 @@ export function PlaceSearch({ files, datasets, hidden, onGo, onShowMap, marked =
       <div className="tb-row tb-help tb-place-note">
         <span>
           {tooLarge
-            ? `${extentName(boxPlace)} is ${areaText(placeArea)}, larger than the ${areaText(boxCapKm2!)} a box can list here`
+            ? `${extentName(boxPlace)} is ${areaText(placeArea)}, too large to list here (over ${areaText(boxCapKm2!)})`
             : extentName(boxPlace)}{' · '}
           <button type="button" className="link-button" onClick={() => onUseBox(boxPlace)}>
             {tooLarge ? 'Use it anyway' : 'Use it as the box'}
