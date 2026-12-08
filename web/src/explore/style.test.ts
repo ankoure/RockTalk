@@ -76,16 +76,18 @@ describe('keepOverlays', () => {
       version: 8 as const,
       sources: { basemap: { type: 'raster' as const, tiles: ['x'] },
                  'geo-src': { type: 'vector' as const, url: 'pmtiles://t' },
-                 'bbox-src': { type: 'geojson' as const, data: { type: 'FeatureCollection' as const, features: [] } } },
+                 'bbox-src': { type: 'geojson' as const, data: { type: 'FeatureCollection' as const, features: [] } },
+                 'place-src': { type: 'geojson' as const, data: { type: 'FeatureCollection' as const, features: [] } } },
       layers: [{ id: 'basemap', type: 'raster' as const, source: 'basemap' },
                { id: 'geology-fill', type: 'fill' as const, source: 'geo-src', 'source-layer': 'geology' },
-               { id: 'bbox-layer', type: 'line' as const, source: 'bbox-src' }],
+               { id: 'bbox-layer', type: 'line' as const, source: 'bbox-src' },
+               { id: 'place-point', type: 'circle' as const, source: 'place-src' }],
     };
     const next = { version: 8 as const, sources: { other: { type: 'raster' as const, tiles: ['y'] } },
                    layers: [{ id: 'other', type: 'raster' as const, source: 'other' }] };
     const out = keepOverlays(prev, next);
-    expect(Object.keys(out.sources)).toEqual(['other', 'geo-src', 'bbox-src']);
-    expect(out.layers.map((l) => l.id)).toEqual(['other', 'geology-fill', 'bbox-layer']);
+    expect(Object.keys(out.sources)).toEqual(['other', 'geo-src', 'bbox-src', 'place-src']);
+    expect(out.layers.map((l) => l.id)).toEqual(['other', 'geology-fill', 'bbox-layer', 'place-point']);
     expect(keepOverlays(undefined, next)).toBe(next);
   });
 });

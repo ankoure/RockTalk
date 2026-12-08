@@ -4,7 +4,7 @@
 import 'maplibre-gl/dist/maplibre-gl.css';
 
 import {
-  GeolocateControl, Map as MapLibreMap, addProtocol, setWorkerUrl, type GeoJSONSource,
+  GeolocateControl, Map as MapLibreMap, NavigationControl, ScaleControl, addProtocol, setWorkerUrl, type GeoJSONSource,
   type IControl, type MapMouseEvent,
 } from 'maplibre-gl';
 // MapLibre finds its worker next to its own module at run time, which a
@@ -17,8 +17,8 @@ import { AuthError, apiFetch, apiUrl } from '../api/client';
 import type { BBox } from '../api/types';
 import type { Session } from '../auth/session';
 import { parseMapView } from './links';
-import { AuthedSource, TileCookies, releaseTilesPath, statusOf } from './tiles';
-import { BASEMAPS, BOX_LAYER, BOX_SRC, L, addGeologyLayers, keepOverlays } from './style';
+import { AuthedSource, TileCookies, releaseInfo, statusOf } from './tiles';
+import { BASEMAPS, BOX_CASING, BOX_LAYER, BOX_SRC, PLACE_LAYERS, PLACE_SRC, L, addGeologyLayers, keepOverlays } from './style';
 
 setWorkerUrl(workerUrl);
 const protocol = new Protocol();
@@ -67,6 +67,25 @@ class BasemapControl implements IControl {
   }
 }
 
+/** Marks the place gone to (or nothing): the outline of one with an
+ *  extent, a dot at one that is a point. */
+export function showPlace(map: MapLibreMap, place: { box?: BBox; lat?: number; lon?: number } | null) {
+  const src = map.getSource(PLACE_SRC) as GeoJSONSource | undefined;
+  if (!src) return;
+  const b = place?.box;
+  src.setData({
+    type: 'FeatureCollection',
+    features: b ? [{
+      type: 'Feature', properties: {},
+      geometry: { type: 'LineString', coordinates: [
+        [b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]], [b[0], b[1]],
+      ] },
+    }] : place?.lat != null && place.lon != null ? [{
+      type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [place.lon, place.lat] },
+    }] : [],
+  });
+}
+
 /** Shows `box` as the dashed outline (or nothing). */
 export function showBox(map: MapLibreMap, box: BBox | null) {
   const src = map.getSource(BOX_SRC) as GeoJSONSource | undefined;
@@ -100,6 +119,9 @@ export function useGeologyMap(container: RefObject<HTMLDivElement | null>, sessi
   // their last paint, but anything set mid-switch is re-applied.
   const [styleVersion, setStyleVersion] = useState(0);
   const [tiles, setTiles] = useState<TilesState>({ status: 'loading' });
+  // The largest box a report takes, in km²: null until the release says, and
+  // where it gives none.
+  const [boxCapKm2, setBoxCapKm2] = useState<number | null>(null);
   const basemapRef = useRef(basemap);
   // The view in the link the page opened with. Kept here because removing a
   // map takes it out of the URL (as React's development mode does, making
@@ -128,9 +150,26 @@ export function useGeologyMap(container: RefObject<HTMLDivElement | null>, sessi
       // "Where am I": in the field, the polygon under your feet.
       m.addControl(new GeolocateControl({ positionOptions: { enableHighAccuracy: true },
                                           trackUserLocation: true }), 'top-right');
+      // Zoom buttons, for those without a wheel or a pinch, and a scale bar:
+      // a 1:24,000 map read at a county's width is read wrongly.
+      m.addControl(new NavigationControl({ showCompass: false }), 'top-right');
+      m.addControl(new ScaleControl({ unit: 'imperial' }), 'bottom-right');
       m.addSource(BOX_SRC, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      // The box that was asked about: Ink, dashed, over white. Not red, which reads as an error.
+      m.addLayer({ id: BOX_CASING, type: 'line', source: BOX_SRC,
+                   paint: { 'line-color': '#fff', 'line-width': 4, 'line-opacity': 0.85 } });
       m.addLayer({ id: BOX_LAYER, type: 'line', source: BOX_SRC,
-                   paint: { 'line-color': '#d33', 'line-width': 2, 'line-dasharray': [2, 2] } });
+                   paint: { 'line-color': '#1d232a', 'line-width': 2, 'line-dasharray': [2, 2] } });
+      // Where "Go to a place" went. Solid and thin, so it isn't taken for
+      // the dashed box that was asked about; a dot for a point.
+      m.addSource(PLACE_SRC, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      m.addLayer({ id: PLACE_LAYERS.casing, type: 'line', source: PLACE_SRC, filter: ['==', '$type', 'LineString'],
+                   paint: { 'line-color': '#fff', 'line-width': 3, 'line-opacity': 0.7 } });
+      m.addLayer({ id: PLACE_LAYERS.line, type: 'line', source: PLACE_SRC, filter: ['==', '$type', 'LineString'],
+                   paint: { 'line-color': '#1d232a', 'line-width': 1, 'line-opacity': 0.8 } });
+      m.addLayer({ id: PLACE_LAYERS.point, type: 'circle', source: PLACE_SRC, filter: ['==', '$type', 'Point'],
+                   paint: { 'circle-radius': 5, 'circle-color': '#1d232a', 'circle-stroke-color': '#fff',
+                            'circle-stroke-width': 2 } });
       if (!cancelled) setMapReady(true);
     });
     m.on('style.load', () => { if (!cancelled) setStyleVersion((v) => v + 1); });
@@ -157,8 +196,9 @@ export function useGeologyMap(container: RefObject<HTMLDivElement | null>, sessi
     (async () => {
       let tilesUrl: string;
       try {
-        tilesUrl = window.location.origin
-          + await releaseTilesPath(() => apiFetch(session, apiUrl('/api/release')));
+        const release = await releaseInfo(() => apiFetch(session, apiUrl('/api/release')));
+        tilesUrl = window.location.origin + release.tilesPath;
+        if (!cancelled) setBoxCapKm2(release.boxCapKm2);
       } catch (err) {
         if (cancelled) return;
         setTiles({ status: 'error',
@@ -225,5 +265,5 @@ export function useGeologyMap(container: RefObject<HTMLDivElement | null>, sessi
     map.setStyle(BASEMAPS[basemap].style, { transformStyle: keepOverlays });
   }, [map, basemap]);
 
-  return { map, mapReady, layersReady, styleVersion, tiles };
+  return { map, mapReady, layersReady, styleVersion, tiles, boxCapKm2 };
 }

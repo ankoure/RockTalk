@@ -25,11 +25,26 @@ export const TILES_PATH = '/tiles/features.pmtiles';
  *  `tiles_url` (#192). An API older than that field has only TILES_PATH.
  *  Throws ApiError if the API refuses. */
 export async function releaseTilesPath(fetchRelease: () => Promise<Response>): Promise<string> {
+  return (await releaseInfo(fetchRelease)).tilesPath;
+}
+
+export interface ReleaseInfo {
+  tilesPath: string;
+  /** The largest box /api/report lists the maps of, in km² (the release's
+   *  `report_max_area_km2`). Null where there is no cap, or the API is older
+   *  than the field: the API's own refusal is then the only word on it. */
+  boxCapKm2: number | null;
+}
+
+/** What GET /api/release says the map needs: where its tiles are, and how
+ *  large a box it may ask for. Throws ApiError if the API refuses. */
+export async function releaseInfo(fetchRelease: () => Promise<Response>): Promise<ReleaseInfo> {
   const r = await fetchRelease();
-  if (r.status === 404) return TILES_PATH; // an API without /api/release
+  if (r.status === 404) return { tilesPath: TILES_PATH, boxCapKm2: null }; // an API without /api/release
   if (!r.ok) throw new ApiError(r.status, await errorText(r));
-  const rel = await r.json() as { tiles_url?: string | null };
-  return rel.tiles_url || TILES_PATH;
+  const rel = await r.json() as { tiles_url?: string | null; report_max_area_km2?: number | null };
+  const cap = rel.report_max_area_km2;
+  return { tilesPath: rel.tiles_url || TILES_PATH, boxCapKm2: typeof cap === 'number' && cap > 0 ? cap : null };
 }
 
 /** The HTTP status in pmtiles' FetchSource error ("Bad response code: 403"). */

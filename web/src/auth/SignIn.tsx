@@ -43,20 +43,30 @@ export function useSignIn() {
 
 /** What a feature needs an account for, and the two ways to get one.
  *  `returnTo` is asked for on the click, so it has the map's latest view. */
-export function SignInPrompt({ children, returnTo = here, className = '' }: {
+export function SignInPrompt({ children, returnTo = here, className = '', returning = false }: {
   children: ReactNode; returnTo?: () => string; className?: string;
+  /** The reader has an account (a sign-in that ended, a report of theirs):
+   *  "Sign in" leads. */
+  returning?: boolean;
 }) {
   const { go, going, error } = useSignIn();
+  const signUp = (
+    <button type="button" className={returning ? 'secondary' : 'primary'} disabled={going}
+            onClick={() => go('signUp', returnTo())}>
+      Create a free account
+    </button>
+  );
+  const signIn = (
+    <button type="button" className={returning ? 'primary' : 'secondary'} disabled={going}
+            onClick={() => go('signIn', returnTo())}>
+      Sign in
+    </button>
+  );
   return (
     <section className={`signin-prompt ${className}`.trim()} aria-label="Sign in">
       <div className="signin-text">{children}</div>
       <div className="save-row">
-        <button type="button" className="primary" disabled={going} onClick={() => go('signUp', returnTo())}>
-          Create a free account
-        </button>
-        <button type="button" className="secondary" disabled={going} onClick={() => go('signIn', returnTo())}>
-          Sign in
-        </button>
+        {returning ? <>{signIn}{signUp}</> : <>{signUp}{signIn}</>}
       </div>
       {error && <p className="notice" role="alert">{error}</p>}
     </section>

@@ -97,7 +97,7 @@ describe('the popup from the tiles', () => {
     const t = text(html);
     expect(t).toContain('2 maps here');
     expect(t).toContain('Qal Flood-plain and stream-channel alluvium');
-    expect(t).toContain('1:100,000 · 2002 · mixed');
+    expect(t).toContain('mixed · source');
     expect(t).toContain('Illinoian to Holocene');
     expect(t).toContain('Alluvial sediment');                  // the GeoMaterial name from vocab.json
     expect(t).toContain('Genesis Alluvium');
@@ -109,5 +109,53 @@ describe('the popup from the tiles', () => {
     // The second map's terms keep its text behind the sign-in: a button asks the API.
     expect(t).toContain('Show the description');
     expect(t).toContain('Source attributes');
+    // What a tooltip used to carry is printed: where the fields and the text came from.
+    expect(t).toContain('Read from the unit’s name and description by rules, so it may be wrong');
+    expect(t).toContain('Description from the text of the map’s PDF.');
+    expect(t).toContain('Copy citation');
+    expect(t).not.toContain('Show full description');          // a short description is shown whole
+    // The source's words and citation come first; RockTalk's keywords follow, behind a click.
+    const at = (words: string) => t.indexOf(words);
+    expect(at('Alluvial deposits adjacent')).toBeLessThan(at('Shroba, R.R., 2002'));
+    expect(at('Shroba, R.R., 2002')).toBeLessThan(at('Keywords (derived)'));
+    expect(html).toMatch(/<details class="sub-box unit-facts"><summary>/);   // closed
+    // A row's summary names its map, for when it's closed.
+    expect(t).toContain('Alluvium Surficial Geology of the Ashland East Quadrangle, Nebraska');
+  });
+
+  it('opens on the start of a long description, with the rest behind a button', () => {
+    const long = `${'Sand and gravel. '.repeat(50)}The last sentence.`;
+    const items = [{ datasetId: OMAHA, unitCode: 'Qal', dataset: DATASETS[OMAHA],
+                     unit: { ...UNITS[OMAHA].Qal, description: long }, props: { fields_source: 'hand', genesis: 'Alluvium' } }];
+    const t = text(renderToStaticMarkup(
+      <PopupBody content={{ kind: 'tile', items, datasets: DATASETS, vocab: VOCAB,
+                            fetchAt: async () => { throw new Error('no API call'); } }}
+                 isHit={() => false} onZoomIn={() => {}} />));
+    expect(t).toContain('Show full description');
+    expect(t).not.toContain('The last sentence.');
+    expect(t).toContain('Labelled by hand from the unit’s name and description.');
+  });
+
+  it('says what an outline is and what a click found, in the map’s terms', () => {
+    const body = (content: Parameters<typeof PopupBody>[0]['content']) =>
+      text(renderToStaticMarkup(<PopupBody content={content} isHit={() => false} onZoomIn={() => {}} />));
+    const outline = body({ kind: 'outlines', items: [{ dataset_id: OMAHA, title: 'A map', map_scale: '24000',
+                                                       feature_count: 12, minzoom: 10 }] });
+    expect(outline).toContain('12 polygons, shown when you zoom in');
+    expect(outline).toContain('Zoom in to this map’s units');
+    expect(body({ kind: 'error', message: 'the server could not be reached' }))
+      .toContain('Couldn’t look up this point: the server could not be reached. Click the map to try again.');
+    expect(body({ kind: 'tile', items: [], datasets: {}, vocab: null, fetchAt: async () => null }))
+      .toContain('No map has a polygon at this point.');
+    // A click on bare map is answered too, with the maps that are turned off.
+    expect(body({ kind: 'nothing' }).trim()).toBe('No map has a polygon at this point.');
+    expect(text(renderToStaticMarkup(
+      <PopupBody content={{ kind: 'nothing' }} isHit={() => false} onZoomIn={() => {}}
+                 hidden={new Set(['a', 'b'])} onOff={() => {}} />)))
+      .toContain('No map has a polygon at this point. 2 maps are turned off under Maps.');
+    // And with the filter that may be why.
+    expect(text(renderToStaticMarkup(
+      <PopupBody content={{ kind: 'nothing' }} isHit={() => false} onZoomIn={() => {}} classification="surficial" />)))
+      .toContain('No map has a polygon at this point. Only surficial maps are shown.');
   });
 });
