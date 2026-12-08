@@ -369,6 +369,7 @@ def test_data_release_pass_through_unchanged():
         "map_units": 70210,
         "features": 3080000,
         "tiles_url": "/tiles/20261122-153000/features.pmtiles",
+        "report_max_area_km2": 250000.0,
     }
     assert _roundtrip(DataRelease, payload) == payload
     # Before any release is published: the pipeline's own tiles.
