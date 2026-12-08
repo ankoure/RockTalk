@@ -38,14 +38,18 @@ export function SaveReport({ box, classification, note }: {
   // Explore asks before showing a box's report; this is a sign-in that ended since.
   if (!signedIn) {
     return (
-      <SignInPrompt className="save-report" returnTo={() => exploreLink({ box, classification })}>
+      <SignInPrompt className="save-report" returning returnTo={() => exploreLink({ box, classification })}>
         Sign in again to save this box as a report.
       </SignInPrompt>
     );
   }
 
+  // One line above a box's results, opened to save: the results come first.
+  // With a `note` it is the way on from a box that couldn't be listed, and
+  // starts open.
   return (
-    <section className="save-report" aria-label="Save as a report">
+    <details className="save-report" open={!!note || sending || !!error || undefined}>
+      <summary>Save as a report</summary>
       {note && <p className="meta">{note}</p>}
       <div className="save-row">
         <button type="button" className="primary" disabled={sending} onClick={() => save()}>
@@ -62,8 +66,8 @@ export function SaveReport({ box, classification, note }: {
           ? `Polygons are only for boxes up to ${areaText(JOB_GEOMETRY_MAX_KM2)}; this one is ${areaText(area)}.`
           : 'Kept under Reports, to come back to or download. Polygons add each one’s attributes and outline (GeoJSON).'}
       </p>
-      {error && <p className="notice">{error}</p>}
-    </section>
+      {error && <p className="notice" role="alert">{error}</p>}
+    </details>
   );
 }
 

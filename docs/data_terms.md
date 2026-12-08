@@ -352,3 +352,17 @@ pre-annotator each value's suggestion came from (`from_suggestion`), so
 those rows can be left out of a public release if needed.
 
 This isn't legal advice.
+
+## Place names (places.json)
+
+The names the map's "Go to a place" field matches (`build_places.py`,
+`docs/tile_schema.md`) are not geologic data, and come from two federal
+sources, both public domain:
+
+- **U.S. Census Bureau, Gazetteer Files (2024)**: incorporated places,
+  census-designated places and counties, each with a name, a land area and an
+  internal point.
+- **U.S. Geological Survey, The National Map, Map Indices**: the 7.5-minute
+  quadrangle cells, each with its name and primary state.
+
+Both are named in the file's `sources`.

@@ -370,6 +370,8 @@ def dataset_entry(d: Mapping, denominator: int | None, text_public: bool) -> dic
         out["source_map_scale"] = d["map_scale"]
     if denominator:
         out["scale_denominator"] = denominator
+    if d.get("bbox"):  # west, south, east, north: "Go to a place" zooms to it
+        out["extent"] = [round(float(v), 4) for v in d["bbox"]]
     return out | dataset_properties(d, denominator) | {"text_public": text_public}
 
 

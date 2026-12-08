@@ -117,6 +117,7 @@ for r in (rel, LIVE):
     main.app.dependency_overrides[main.current_release] = lambda r=r: r
     got = client.get("/api/release")   # no credentials: the map reads it signed out
     out[str(r.id)] = got.json()["tiles_url"] if got.status_code == 200 else got.status_code
+    out["cap"] = got.json().get("report_max_area_km2")
 main.app.dependency_overrides.clear()
 r = client.get("/tiles/20261122-153000/features.pmtiles", headers={"Range": "bytes=0-3"})
 out["range"] = [r.status_code, r.content.decode(), r.headers.get("x-data-release"),
@@ -143,6 +144,8 @@ def test_release_points_the_map_at_its_tiles(tmp_path):
     got = json.loads(r.stdout.strip().splitlines()[-1])
     assert got["20261122-153000"] == "/tiles/20261122-153000/features.pmtiles"
     assert got["None"] == "/tiles/features.pmtiles"
+    # The box /report takes without polygons: the map says so before asking.
+    assert got["cap"] == 250000.0
     status, body, release, cache = got["range"]
     assert (status, body, release) == (206, "PMTi", "20261122-153000")
     assert cache.startswith("public")

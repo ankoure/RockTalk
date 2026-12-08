@@ -151,11 +151,34 @@ Mentions average 0.65 values per unit that disagree with the publisher's GeoMate
   "source_map_scale": "1:100,000", "scale_denominator": 100000, "map_scale": "1:100K",
   "quadname": "Ashland East, Nebraska", "website_url": "https://ngmdb.usgs.gov/…",
   "citation": "Authors, 2002, Title: Publisher, Series, scale 1:100,000.",
+  "extent": [-96.5, 41.0, -95.75, 41.5],
   "text_public": true}}}
 ```
 
+- `extent` is the map's bounding box (west, south, east, north): "Go to a place" zooms to it when a map's title is chosen.
+
 - `quadname` is read from the title: it names a quadrangle in 1,058 of 1,518 titles.
 - `text_public` says whether the map's units file carries descriptions.
+
+## places.json
+
+The names the map's "Go to a place" field matches in the browser, so nothing typed is sent anywhere. `build_places.py` writes it, and `build_tiles.py --places` puts it beside the tiles. It changes only when a source does, so it is built now and then, not with each tile build.
+
+```json
+{"built_at": "…", "schema_version": 1, "sources": ["…"],
+ "state_codes": ["AK", "AL", "…"],
+ "states":   [["Vermont", 49, -73.375, 42.75, -71.5, 45.125]],
+ "counties": [["Addison County", 49, 44.031, -73.141, 8]],
+ "towns":    [["Montpelier", 49, 44.266, -72.572, 12]],
+ "quads":    [["Montpelier", 49, 44.313, -72.563]]}
+```
+
+- The second value of each row is an index into `state_codes`.
+- A state has its extent (west, south, east, north); a county and a town have a point (latitude, longitude) and the zoom that shows them, from their land area; a quadrangle has its cell's centre.
+- Towns are the Census Bureau's incorporated places and census-designated places, without their legal description ("Abbeville city" is "Abbeville"); where two in a state share a name, the larger is kept.
+- Quadrangles are the USGS 7.5-minute cells, Alaska's included.
+- About 100,000 names: 3.5 MB, 0.9 MB gzipped. The app fetches it when the field is first used.
+- A build without `--places` has no file. The field then knows map titles (from `datasets.json`) and coordinates, and says so.
 
 ## Terms: what stays out
 
