@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // "Go to a place": coordinates as typed, and names matched in the browser.
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -5,6 +6,9 @@ import { describe, expect, it } from 'vitest';
 import { Gazetteer, parseCoordinates, searchPlaces, type PlacesFile } from './places';
 import { PlaceSearch } from './PlaceSearch';
 import type { DatasetEntry } from './unitFiles';
+
+/** The words of rendered markup, read by a parser and not by a pattern. */
+const textOf = (html: string) => new DOMParser().parseFromString(html, 'text/html').body.textContent ?? '';
 
 const FILE: PlacesFile = {
   state_codes: ['CO', 'NE', 'OR', 'VT', 'WI'],
@@ -110,9 +114,9 @@ describe('the field', () => {
   });
 
   it('offers a place with an extent as the box, and a point nothing', () => {
-    const field = (boxPlace: Parameters<typeof PlaceSearch>[0]['boxPlace']) => renderToStaticMarkup(
+    const field = (boxPlace: Parameters<typeof PlaceSearch>[0]['boxPlace']) => textOf(renderToStaticMarkup(
       <PlaceSearch files={null} datasets={DATASETS} hidden={new Set()} onGo={() => {}} onShowMap={() => {}}
-                   boxPlace={boxPlace} onUseBox={() => {}} />).replace(/<!-- -->/g, '').replace(/<[^>]+>/g, '');
+                   boxPlace={boxPlace} onUseBox={() => {}} />));
     const box: [number, number, number, number] = [-96.375, 41, -96.25, 41.125];
     expect(field({ kind: 'quad', name: 'Ashland East', state: 'NE', box }))
       .toContain('Ashland East quadrangle · Use it as the box');
@@ -123,10 +127,10 @@ describe('the field', () => {
   });
 
   it('says a place is too large to list before it is used', () => {
-    const field = (cap: number | null) => renderToStaticMarkup(
+    const field = (cap: number | null) => textOf(renderToStaticMarkup(
       <PlaceSearch files={null} datasets={DATASETS} hidden={new Set()} onGo={() => {}} onShowMap={() => {}}
                    boxPlace={{ kind: 'state', name: 'Texas', state: 'TX', box: [-106.7, 25.8, -93.5, 36.5] }}
-                   onUseBox={() => {}} boxCapKm2={cap} />).replace(/<!-- -->/g, '').replace(/<[^>]+>/g, '');
+                   onUseBox={() => {}} boxCapKm2={cap} />));
     expect(field(250_000)).toMatch(/Texas is [\d,.]+ (million )?km², too large to list here \(over 250,000 km²\) · Use it anyway/);
     expect(field(null)).toContain('Texas · Use it as the box');
     expect(field(5_000_000)).toContain('Texas · Use it as the box');
