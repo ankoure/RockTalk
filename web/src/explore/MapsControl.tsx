@@ -11,6 +11,7 @@ import type { IControl, Map as MapLibreMap } from 'maplibre-gl';
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import { Chip } from './bits';
 import { plural, scaleText } from './format';
 import { mapsInView, sortMaps, type MapInView } from './inView';
 import { peekMap } from './style';
@@ -175,7 +176,7 @@ export function MapsPanel({ maps, datasets, hidden, setHidden, onPeek }: {
           return <li key={m.id} className={off ? 'off' : undefined}
                      onMouseEnter={() => onPeek(m.id)} onFocus={() => onPeek(m.id)}>
             {i === firstOutline && (
-              <div className="maps-sub" title="Below each one's minzoom, only its outline is drawn">
+              <div className="maps-sub">
                 Outlines only: drawn as you zoom in
               </div>
             )}
@@ -184,9 +185,10 @@ export function MapsPanel({ maps, datasets, hidden, setHidden, onPeek }: {
                 <input type="checkbox" checked={!off} onChange={() => toggle(m.id)} />
                 <span className="maps-title">{title}</span>
               </label>
-              {scale && <span className="chip">{scaleText(scale)}</span>}
+              {scale && <Chip>{scaleText(scale)}</Chip>}
               <button type="button" className="maps-only" title="Turn off the other maps in view"
-                      aria-label={`Only ${title}`} onClick={() => only(m.id)}>only</button>
+                      aria-label={`Only this: ${title}. Turns off the other maps in view`}
+                      onClick={() => only(m.id)}>only this</button>
             </div>
           </li>;
         })}

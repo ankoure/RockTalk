@@ -1,0 +1,486 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-08T04:21:19+00:00",
+  "title": "Design System: RockTalk",
+  "extensions": {
+    "colorMeta": {
+      "iron-oxide": {
+        "role": "primary",
+        "displayName": "Iron Oxide",
+        "canonical": "#e67700",
+        "tonalRamp": [
+          "oklch(15% 0.077 55)",
+          "oklch(27% 0.105 55)",
+          "oklch(38% 0.130 55)",
+          "oklch(50% 0.158 55)",
+          "oklch(62% 0.153 55)",
+          "oklch(74% 0.125 55)",
+          "oklch(85% 0.100 55)",
+          "oklch(95% 0.077 55)"
+        ]
+      },
+      "iron-oxide-deep": {
+        "role": "primary",
+        "displayName": "Iron Oxide Deep",
+        "canonical": "#a34f00",
+        "tonalRamp": [
+          "oklch(15% 0.061 53)",
+          "oklch(27% 0.082 53)",
+          "oklch(38% 0.102 53)",
+          "oklch(50% 0.124 53)",
+          "oklch(62% 0.121 53)",
+          "oklch(74% 0.099 53)",
+          "oklch(85% 0.079 53)",
+          "oklch(95% 0.061 53)"
+        ]
+      },
+      "ink": {
+        "role": "secondary",
+        "displayName": "Ink",
+        "canonical": "#1d232a",
+        "tonalRamp": [
+          "oklch(15% 0.007 252)",
+          "oklch(27% 0.010 252)",
+          "oklch(38% 0.012 252)",
+          "oklch(50% 0.015 252)",
+          "oklch(62% 0.014 252)",
+          "oklch(74% 0.012 252)",
+          "oklch(85% 0.009 252)",
+          "oklch(95% 0.007 252)"
+        ]
+      },
+      "link-blue": {
+        "role": "secondary",
+        "displayName": "Link Blue",
+        "canonical": "#0b5cad",
+        "tonalRamp": [
+          "oklch(15% 0.067 254)",
+          "oklch(27% 0.091 254)",
+          "oklch(38% 0.113 254)",
+          "oklch(50% 0.137 254)",
+          "oklch(62% 0.133 254)",
+          "oklch(74% 0.109 254)",
+          "oklch(85% 0.087 254)",
+          "oklch(95% 0.067 254)"
+        ]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.000 90)",
+          "oklch(27% 0.000 90)",
+          "oklch(38% 0.000 90)",
+          "oklch(50% 0.000 90)",
+          "oklch(62% 0.000 90)",
+          "oklch(74% 0.000 90)",
+          "oklch(85% 0.000 90)",
+          "oklch(95% 0.000 90)"
+        ]
+      },
+      "reading-grey": {
+        "role": "neutral",
+        "displayName": "Reading Grey",
+        "canonical": "#fafafa",
+        "tonalRamp": [
+          "oklch(15% 0.000 90)",
+          "oklch(27% 0.000 90)",
+          "oklch(38% 0.000 90)",
+          "oklch(50% 0.000 90)",
+          "oklch(62% 0.000 90)",
+          "oklch(74% 0.000 90)",
+          "oklch(85% 0.000 90)",
+          "oklch(95% 0.000 90)"
+        ]
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "#dddddd",
+        "tonalRamp": [
+          "oklch(15% 0.000 90)",
+          "oklch(27% 0.000 90)",
+          "oklch(38% 0.000 90)",
+          "oklch(50% 0.000 90)",
+          "oklch(62% 0.000 90)",
+          "oklch(74% 0.000 90)",
+          "oklch(85% 0.000 90)",
+          "oklch(95% 0.000 90)"
+        ]
+      },
+      "secondary-text": {
+        "role": "neutral",
+        "displayName": "Secondary Text",
+        "canonical": "#555555",
+        "tonalRamp": [
+          "oklch(15% 0.000 90)",
+          "oklch(27% 0.000 90)",
+          "oklch(38% 0.000 90)",
+          "oklch(50% 0.000 90)",
+          "oklch(62% 0.000 90)",
+          "oklch(74% 0.000 90)",
+          "oklch(85% 0.000 90)",
+          "oklch(95% 0.000 90)"
+        ]
+      },
+      "control-border": {
+        "role": "neutral",
+        "displayName": "Control Border",
+        "canonical": "#bbbbbb",
+        "tonalRamp": [
+          "oklch(15% 0.000 90)",
+          "oklch(27% 0.000 90)",
+          "oklch(38% 0.000 90)",
+          "oklch(50% 0.000 90)",
+          "oklch(62% 0.000 90)",
+          "oklch(74% 0.000 90)",
+          "oklch(85% 0.000 90)",
+          "oklch(95% 0.000 90)"
+        ]
+      },
+      "notice-wash": {
+        "role": "neutral",
+        "displayName": "Notice Wash",
+        "canonical": "#fff4e5",
+        "tonalRamp": [
+          "oklch(15% 0.010 76)",
+          "oklch(27% 0.014 76)",
+          "oklch(38% 0.018 76)",
+          "oklch(50% 0.022 76)",
+          "oklch(62% 0.021 76)",
+          "oklch(74% 0.017 76)",
+          "oklch(85% 0.014 76)",
+          "oklch(95% 0.010 76)"
+        ]
+      },
+      "notice-border": {
+        "role": "neutral",
+        "displayName": "Notice Border",
+        "canonical": "#f3c58a",
+        "tonalRamp": [
+          "oklch(15% 0.042 73)",
+          "oklch(27% 0.057 73)",
+          "oklch(38% 0.071 73)",
+          "oklch(50% 0.086 73)",
+          "oklch(62% 0.083 73)",
+          "oklch(74% 0.068 73)",
+          "oklch(85% 0.054 73)",
+          "oklch(95% 0.042 73)"
+        ]
+      },
+      "selected-wash": {
+        "role": "neutral",
+        "displayName": "Selected Wash",
+        "canonical": "#fff1e0",
+        "tonalRamp": [
+          "oklch(15% 0.012 73)",
+          "oklch(27% 0.017 73)",
+          "oklch(38% 0.021 73)",
+          "oklch(50% 0.025 73)",
+          "oklch(62% 0.025 73)",
+          "oklch(74% 0.020 73)",
+          "oklch(85% 0.016 73)",
+          "oklch(95% 0.012 73)"
+        ]
+      },
+      "chip-wash": {
+        "role": "neutral",
+        "displayName": "Chip Wash",
+        "canonical": "#eeeeff",
+        "tonalRamp": [
+          "oklch(15% 0.010 286)",
+          "oklch(27% 0.014 286)",
+          "oklch(38% 0.017 286)",
+          "oklch(50% 0.021 286)",
+          "oklch(62% 0.021 286)",
+          "oklch(74% 0.017 286)",
+          "oklch(85% 0.013 286)",
+          "oklch(95% 0.010 286)"
+        ]
+      },
+      "trusted-green": {
+        "role": "tertiary",
+        "displayName": "Trusted Green",
+        "canonical": "#257a37",
+        "tonalRamp": [
+          "oklch(15% 0.059 147)",
+          "oklch(27% 0.080 147)",
+          "oklch(38% 0.100 147)",
+          "oklch(50% 0.121 147)",
+          "oklch(62% 0.117 147)",
+          "oklch(74% 0.096 147)",
+          "oklch(85% 0.077 147)",
+          "oklch(95% 0.059 147)"
+        ]
+      },
+      "machine-red": {
+        "role": "tertiary",
+        "displayName": "Machine Red",
+        "canonical": "#c92a2a",
+        "tonalRamp": [
+          "oklch(15% 0.089 27)",
+          "oklch(27% 0.121 27)",
+          "oklch(38% 0.150 27)",
+          "oklch(50% 0.182 27)",
+          "oklch(62% 0.176 27)",
+          "oklch(74% 0.144 27)",
+          "oklch(85% 0.115 27)",
+          "oklch(95% 0.089 27)"
+        ]
+      },
+      "running-blue": {
+        "role": "tertiary",
+        "displayName": "Running Blue",
+        "canonical": "#1c5bb8",
+        "tonalRamp": [
+          "oklch(15% 0.073 259)",
+          "oklch(27% 0.099 259)",
+          "oklch(38% 0.123 259)",
+          "oklch(50% 0.149 259)",
+          "oklch(62% 0.145 259)",
+          "oklch(74% 0.119 259)",
+          "oklch(85% 0.095 259)",
+          "oklch(95% 0.073 259)"
+        ]
+      },
+      "map-outline-slate": {
+        "role": "tertiary",
+        "displayName": "Outline Slate",
+        "canonical": "#4a5a6b",
+        "tonalRamp": [
+          "oklch(15% 0.016 250)",
+          "oklch(27% 0.021 250)",
+          "oklch(38% 0.026 250)",
+          "oklch(50% 0.032 250)",
+          "oklch(62% 0.031 250)",
+          "oklch(74% 0.025 250)",
+          "oklch(85% 0.020 250)",
+          "oklch(95% 0.016 250)"
+        ]
+      },
+      "map-report-blue": {
+        "role": "tertiary",
+        "displayName": "Report Blue",
+        "canonical": "#0066cc",
+        "tonalRamp": [
+          "oklch(15% 0.080 256)",
+          "oklch(27% 0.109 256)",
+          "oklch(38% 0.136 256)",
+          "oklch(50% 0.165 256)",
+          "oklch(62% 0.160 256)",
+          "oklch(74% 0.131 256)",
+          "oklch(85% 0.105 256)",
+          "oklch(95% 0.080 256)"
+        ]
+      },
+      "map-peek-blue": {
+        "role": "tertiary",
+        "displayName": "Peek Blue",
+        "canonical": "#1c7ed6",
+        "tonalRamp": [
+          "oklch(15% 0.072 251)",
+          "oklch(27% 0.098 251)",
+          "oklch(38% 0.122 251)",
+          "oklch(50% 0.148 251)",
+          "oklch(62% 0.144 251)",
+          "oklch(74% 0.118 251)",
+          "oklch(85% 0.094 251)",
+          "oklch(95% 0.072 251)"
+        ]
+      },
+      "map-plain": {
+        "role": "tertiary",
+        "displayName": "Plain",
+        "canonical": "#7d97b5",
+        "tonalRamp": [
+          "oklch(15% 0.024 252)",
+          "oklch(27% 0.033 252)",
+          "oklch(38% 0.041 252)",
+          "oklch(50% 0.050 252)",
+          "oklch(62% 0.048 252)",
+          "oklch(74% 0.040 252)",
+          "oklch(85% 0.032 252)",
+          "oklch(95% 0.024 252)"
+        ]
+      },
+      "map-no-data": {
+        "role": "neutral",
+        "displayName": "No Data",
+        "canonical": "#c4c9cf",
+        "tonalRamp": [
+          "oklch(15% 0.005 253)",
+          "oklch(27% 0.006 253)",
+          "oklch(38% 0.008 253)",
+          "oklch(50% 0.009 253)",
+          "oklch(62% 0.009 253)",
+          "oklch(74% 0.007 253)",
+          "oklch(85% 0.006 253)",
+          "oklch(95% 0.005 253)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "The landing page's name, and nothing else."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "A page's title."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "The heading of a record: a map's or unit's name."
+      },
+      "lede": {
+        "displayName": "Lede",
+        "purpose": "The landing page's one paragraph."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "The results panel and report results."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Status pills, chips, badges and the legend."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Unit codes and attribute keys."
+      }
+    },
+    "shadows": [
+      {
+        "name": "map-control",
+        "value": "0 1px 3px rgba(0,0,0,.2)",
+        "purpose": "The toolbar and the legend, floating over the map."
+      },
+      {
+        "name": "map-control-ring",
+        "value": "0 0 0 2px rgba(0,0,0,.1)",
+        "purpose": "The Maps control, matching MapLibre's own controls."
+      }
+    ],
+    "motion": [
+      {
+        "name": "status-pulse",
+        "value": "1.2s ease-in-out infinite",
+        "purpose": "The dot of a running report; off under reduced motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "phone",
+        "value": "700px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one main action in a group: Ink, not orange.",
+      "html": "<button class=\"ds-btn-primary\">Explore the map</button>",
+      "css": ".ds-btn-primary { font-family: system-ui, sans-serif; font-size: 16px; background: #1d232a; color: #fff; border: 1px solid #1d232a; border-radius: 6px; padding: 10px 16px; cursor: pointer; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Outlined, beside a primary button; the border turns Ink on hover.",
+      "html": "<button class=\"ds-btn-secondary\">Sign in</button>",
+      "css": ".ds-btn-secondary { font-family: system-ui, sans-serif; font-size: 16px; background: #fff; color: #1d232a; border: 1px solid #bbb; border-radius: 6px; padding: 10px 16px; cursor: pointer; } .ds-btn-secondary:hover { border-color: #1d232a; }"
+    },
+    {
+      "name": "Top Bar",
+      "kind": "nav",
+      "refersTo": "topbar",
+      "description": "The 44px header; the current page has a 2px Iron Oxide underline.",
+      "html": "<header class=\"ds-topbar\"><a class=\"ds-brand\" href=\"#\">RockTalk</a><nav><a class=\"ds-nav ds-active\" href=\"#\">Explore</a><a class=\"ds-nav\" href=\"#\">Reports</a><a class=\"ds-nav\" href=\"#\">Account</a></nav></header>",
+      "css": ".ds-topbar { font-family: system-ui, sans-serif; display: flex; align-items: center; gap: 16px; padding: 0 12px; height: 44px; border-bottom: 1px solid #ddd; background: #fff; color: #1d232a; } .ds-topbar nav { display: flex; gap: 12px; } .ds-brand { font-weight: 700; color: inherit; text-decoration: none; } .ds-nav { color: #444; text-decoration: none; padding: 4px 2px; border-bottom: 2px solid transparent; } .ds-nav.ds-active { color: #111; border-bottom-color: #e67700; }"
+    },
+    {
+      "name": "Map Record",
+      "kind": "card",
+      "refersTo": "record-card",
+      "description": "A map in a box's report: title, source, then its units with counts.",
+      "html": "<div class=\"ds-record\"><h3>Bedrock geologic map of the example quadrangle</h3><div class=\"ds-meta\"><span class=\"ds-chip\">bedrock</span>State Geological Survey, 1:24,000</div><table><tr><td><span class=\"ds-code\">Qal</span> Alluvium</td><td class=\"ds-n\">128</td></tr><tr><td><span class=\"ds-code\">Dg</span> Granite</td><td class=\"ds-n\">42</td></tr></table></div>",
+      "css": ".ds-record { font-family: system-ui, sans-serif; font-size: 13px; color: #1d232a; border: 1px solid #ddd; border-radius: 4px; padding: 8px; background: #fff; max-width: 380px; } .ds-record:hover { border-color: #e67700; } .ds-record h3 { margin: 0 0 4px; font-size: 14px; } .ds-meta { color: #555; font-size: 12px; margin-bottom: 4px; } .ds-chip { display: inline-block; padding: 1px 6px; border-radius: 10px; background: #eef; font-size: 11px; margin-right: 4px; } .ds-record table { border-collapse: collapse; width: 100%; font-size: 12px; } .ds-record td { padding: 1px 4px; border-bottom: 1px solid #f3f3f3; } .ds-n { text-align: right; color: #666; } .ds-code { font-family: ui-monospace, monospace; background: #f1f1f1; padding: 0 4px; border-radius: 3px; }"
+    },
+    {
+      "name": "Provenance Badges",
+      "kind": "chip",
+      "refersTo": "badge-trusted",
+      "description": "How far a description can be trusted: from the source, derived, or machine-read.",
+      "html": "<span class=\"ds-badge ds-trusted\">trusted</span><span class=\"ds-badge ds-derived\">derived</span><span class=\"ds-badge ds-machine\">machine</span>",
+      "css": ".ds-badge { font-family: system-ui, sans-serif; display: inline-block; padding: 1px 6px; border-radius: 10px; font-size: 11px; margin-right: 4px; color: #fff; } .ds-trusted { background: #257a37; } .ds-derived { background: #e67700; color: #1d232a; } .ds-machine { background: #c92a2a; }"
+    },
+    {
+      "name": "Report Status",
+      "kind": "chip",
+      "description": "A report job's state, as a tinted pill with a dot.",
+      "html": "<span class=\"ds-status ds-queued\">Queued</span> <span class=\"ds-status ds-running\">Running</span> <span class=\"ds-status ds-done\">Done</span> <span class=\"ds-status ds-failed\">Failed</span>",
+      "css": ".ds-status { font-family: system-ui, sans-serif; display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; } .ds-status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; } .ds-queued { background: #f1f3f5; color: #495057; } .ds-running { background: #e7f0ff; color: #1c5bb8; } .ds-done { background: #e6f4ea; color: #257a37; } .ds-failed { background: #fdecec; color: #c92a2a; }"
+    },
+    {
+      "name": "Notice",
+      "kind": "custom",
+      "refersTo": "notice",
+      "description": "A message, warning or 'nothing found here' explanation.",
+      "html": "<p class=\"ds-notice\">Sign in to see your reports.</p>",
+      "css": ".ds-notice { font-family: system-ui, sans-serif; font-size: 14px; color: #1d232a; background: #fff4e5; border: 1px solid #f3c58a; border-radius: 4px; padding: 8px 10px; margin: 0; }"
+    },
+    {
+      "name": "Sign-in Prompt",
+      "kind": "custom",
+      "description": "Where the map needs an account: says what for, with a 3px Iron Oxide edge.",
+      "html": "<div class=\"ds-signin\"><p>A free account lets you draw a box for a report of the maps in it.</p><button class=\"ds-signin-primary\">Create a free account</button> <button class=\"ds-signin-secondary\">Sign in</button></div>",
+      "css": ".ds-signin { font-family: system-ui, sans-serif; font-size: 13px; border: 1px solid #ddd; border-left: 3px solid #e67700; border-radius: 4px; background: #fff; padding: 10px; max-width: 380px; } .ds-signin p { margin: 0 0 8px; line-height: 1.45; color: #333; } .ds-signin button { font: inherit; padding: 6px 12px; border-radius: 4px; cursor: pointer; } .ds-signin-primary { background: #1d232a; color: #fff; border: 1px solid #1d232a; } .ds-signin-secondary { background: #fff; color: #1d232a; border: 1px solid #bbb; } .ds-signin-secondary:hover { border-color: #1d232a; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Reading Room",
+    "overview": "RockTalk looks like a survey library's map room. The published maps are the documents; the interface is the room they are read in. Surfaces are white and near-white, divided by hairlines, and nothing in the furniture competes with a sheet laid out on the table. All the saturated colour on screen belongs to the geology.\n\nThe mood is quiet and scholarly. Quiet, because the chrome is neutral and one accent does all the pointing. Scholarly, because source names, citations and provenance badges are set as content in their own right: every record says which map it came from and how far its text can be trusted, in the same place each time.\n\nResults are catalogue cards. A map, a unit or a saved report is a small bordered record with a fixed order: title, source, then facts. That regularity is what lets a geologist scan a list of twenty maps and compare them.",
+    "keyCharacteristics": [
+      "Neutral room, coloured documents: the map and its legend carry the colour.",
+      "One accent, Iron Oxide, meaning \"this is what you selected or matched\".",
+      "Catalogue-card records: bordered, white, title then source then facts.",
+      "Provenance is visible: source citations and trust badges sit on the record.",
+      "System fonts and plain controls; no display typeface, no illustration."
+    ],
+    "rules": [
+      {
+        "name": "The Coloured Documents Rule",
+        "body": "Saturated colour belongs to the geology. The room around it stays paper, grey and ink.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Marker Rule",
+        "body": "Iron Oxide always means selected, matched or current. It is never a background for large areas and never the primary button.",
+        "section": "colors"
+      },
+      {
+        "name": "The Two Weights Rule",
+        "body": "Regular for content, bold (600 to 700) for a record's title and a status. No italics except a borrowed description, which is italic to show it came from a neighbouring map.",
+        "section": "typography"
+      }
+    ],
+    "dos": [
+      "Do keep the chrome to Paper, Reading Grey, Hairline and Ink, so the map's colours are the only saturated thing on screen.",
+      "Do use Iron Oxide (#e67700) for selected, matched and current, and for nothing else.",
+      "Do build results as records: 1px Hairline, 4px corners, 8px padding, title then source then facts.",
+      "Do name the source on every record and keep provenance badges and citations where they are now.",
+      "Do make the primary action Ink, with at most one primary button in a group.",
+      "Do keep the lithology and age colours exactly as `style.ts` defines them; the age colours are the ICS chart's."
+    ],
+    "donts": [
+      "Don't use lithology or age colours in the chrome, or tint the chrome to match the map.",
+      "Don't fill large areas with Iron Oxide or use it for the primary button.",
+      "Don't add a display typeface, illustration or decorative imagery.",
+      "Don't give two different meanings to a provenance colour: green is trusted, orange is derived, red is machine-read.",
+      "Don't hide the citation or source name behind a hover or a click."
+    ]
+  }
+}

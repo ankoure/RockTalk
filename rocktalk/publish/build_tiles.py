@@ -876,6 +876,13 @@ def main(argv: list[str] | None = None) -> int:
         "--duckdb-memory", default="2GB", help="memory limit per dataset read"
     )
     ap.add_argument(
+        "--places",
+        type=Path,
+        help="a places.json from build_places.py, to put beside the tiles: "
+        'without it the "Go to a place" field knows only map titles '
+        "and coordinates",
+    )
+    ap.add_argument(
         "--schema",
         help="read this data release's tables (release_<id>) instead "
         "of the pipeline's; publish_release.py passes it",
@@ -972,6 +979,10 @@ def main(argv: list[str] | None = None) -> int:
         | ({"schema": args.schema} if args.schema else {})
     )
     write_datasets(files, [r.dataset for r in ok], texts, built_at)
+    if args.places:
+        shutil.copyfile(args.places, files / "places.json")
+    else:
+        log.warning("no --places: this build has no places.json (build_places.py)")
     for r in results:  # a failed dataset's units file, if it wrote one
         if r.error:
             (files / UNITS_DIR / f"{r.dataset.id}.json").unlink(missing_ok=True)
@@ -1044,7 +1055,7 @@ def main(argv: list[str] | None = None) -> int:
         keys = upload_files(s3, bucket, files, args.tiles_key, 4 * max(1, args.jobs))
         log.info("uploaded %d static files beside it", len(keys))
         cdn_failed = not refresh_cdn(session, args.tiles_key)
-        for k in ("datasets.json", "vocab.json", f"{UNITS_DIR}/*"):
+        for k in ("datasets.json", "vocab.json", "places.json", f"{UNITS_DIR}/*"):
             cdn_failed = (
                 not refresh_cdn(session, files_key(args.tiles_key, k)) or cdn_failed
             )

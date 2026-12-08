@@ -14,6 +14,8 @@ export interface ExploreAsk {
   /** The classification filter: '' or missing for any. */
   classification?: string;
   q?: string;
+  /** A search that leaves out descriptions read by OCR or an LLM. */
+  noMachine?: boolean;
   /** A saved report's id. */
   report?: string;
 }
@@ -27,6 +29,7 @@ export function exploreLink(ask: ExploreAsk, hash: string = window.location.hash
   if (ask.q) parts.push(`q=${encodeURIComponent(ask.q)}`);
   if (ask.box) parts.push(`box=${ask.box.map(coord).join(',')}`);
   if (ask.classification) parts.push(`classification=${encodeURIComponent(ask.classification)}`);
+  if (ask.q && ask.noMachine) parts.push('machine=hide');
   return `/explore${parts.length ? `?${parts.join('&')}` : ''}${hash}`;
 }
 

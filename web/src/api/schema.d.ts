@@ -381,6 +381,12 @@ export interface components {
              * @example /tiles/20261122-153000/features.pmtiles
              */
             tiles_url: string;
+            /**
+             * Report Max Area Km2
+             * @description The largest box `/report` summarises without polygons, in km² (the area of the lon/lat box on a sphere); a larger one is a 400. Null when there is no cap. A map reads it to say a box is too large before asking for it.
+             * @example 250000
+             */
+            report_max_area_km2?: number | null;
         };
         /**
          * DatasetInfo

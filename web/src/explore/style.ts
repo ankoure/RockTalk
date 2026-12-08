@@ -136,6 +136,12 @@ export function legendRows(scheme: ColourScheme): [colour: string, name: string]
 export const GEO_SRC = 'geo-src';
 export const BOX_SRC = 'bbox-src';
 export const BOX_LAYER = 'bbox-layer';
+/** The place last gone to ("Go to a place"): a point's marker, or the
+ *  outline of a quadrangle, a state or a map. */
+export const PLACE_SRC = 'place-src';
+export const PLACE_LAYERS = { casing: 'place-casing', line: 'place-line', point: 'place-point' } as const;
+/** A white line under the box's, so it shows on dark imagery too. */
+export const BOX_CASING = 'bbox-casing';
 export const L = {
   outlineFill: 'datasets-fill', outlineLine: 'datasets-line',
   fill: 'geology-fill', line: 'geology-line',
@@ -217,7 +223,7 @@ export function addGeologyLayers(map: MapLibreMap, tilesUrl: string) {
     type: 'vector', url: `pmtiles://${tilesUrl}`,
     attribution: 'Geology: USGS NGMDB and state geological surveys',
   });
-  const before = map.getLayer(BOX_LAYER) ? BOX_LAYER : undefined;
+  const before = map.getLayer(BOX_CASING) ? BOX_CASING : map.getLayer(BOX_LAYER) ? BOX_LAYER : undefined;
   map.addLayer({ id: L.outlineFill, type: 'fill', source: GEO_SRC, 'source-layer': 'datasets',
                  paint: { 'fill-color': '#4a5a6b', 'fill-opacity': 0.06 } }, before);
   map.addLayer({ id: L.outlineLine, type: 'line', source: GEO_SRC, 'source-layer': 'datasets',
@@ -248,7 +254,7 @@ export function addGeologyLayers(map: MapLibreMap, tilesUrl: string) {
 export function keepOverlays(prev: StyleSpecification | undefined,
                              next: StyleSpecification): StyleSpecification {
   if (!prev) return next;
-  const ours = new Set([GEO_SRC, BOX_SRC]);
+  const ours = new Set<string>([GEO_SRC, BOX_SRC, PLACE_SRC]);
   const sources = { ...next.sources };
   for (const id of ours) if (prev.sources[id]) sources[id] = prev.sources[id];
   return {
