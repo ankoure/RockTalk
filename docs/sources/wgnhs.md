@@ -20,6 +20,16 @@ The data host's rule has no leading slash, so Python's `urllib.robotparser` read
 
 There's no other official copy to use instead. WGNHS's own ArcGIS Online account (`owner:wgnhs`) holds 6 items, and none of them are these publications' datasets. The Wisconsin geology layers on ArcGIS Online are third-party clips.
 
+## Downloading by hand
+
+The other route is a person downloading each record's files through the catalog pages. `docs/hand_downloads.md` describes it. The folders for the blocked records are made with:
+
+```
+uv run python links/hand_download_folders.py wgnhs --publisher '%Wisconsin Geological%'
+```
+
+That gave 53 folders under `downloads/wgnhs/` on 2026-12-08. Nothing has been downloaded into them. `ingest/load_hand_downloads.py wgnhs` loads what is there; 17 of these records also link an NGMDB GeMS database, so it needs `--page-url` to know which site a file came from. The request below is still unsent, so whether to download before WGNHS answers is undecided.
+
 ## What the data looks like
 
 This comes from one probe of IC 66, Juneau Co. (`49369`, package `000316`), made during triage before the robots.txt rules were noticed. It hasn't been repeated.
