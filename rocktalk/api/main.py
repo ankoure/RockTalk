@@ -1512,6 +1512,7 @@ def data_release(rel: Release = Depends(current_release)):
         "map_units": rel.stats.get("map_units"),
         "features": rel.stats.get("features"),
         "tiles_url": "/" + (rel.tiles_key or TILES_KEY),
+        "report_max_area_km2": REPORT_SUMMARY_MAX_AREA_KM2 or None,
     }
 
 
