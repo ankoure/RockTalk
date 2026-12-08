@@ -46,20 +46,50 @@ export function SourceNote({ source }: { source: DescriptionSource | null | unde
   return note ? <div className="meta">Description from {note}.</div> : null;
 }
 
+/** What "Copy with citation" copies. */
+export interface Quote {
+  code?: string | null;
+  name?: string | null;
+  description: string;
+  source?: string | null;
+  /** "Description from Open-File Report 22-15D, a neighboring map". */
+  borrowed?: string | null;
+  /** Of the map the words are from. */
+  citation: string;
+}
+
+/** A description as it goes into someone's document: the unit, the map's
+ *  words, where they are another map's or a machine's reading, and the
+ *  citation. Plain text. */
+export function quoteText({ code, name, description, source, borrowed, citation }: Quote): string {
+  const head = [code, name].map((v) => (v ?? '').trim()).filter(Boolean).join(' ');
+  const machine = source && MACHINE_SOURCES.has(source as DescriptionSource)
+    ? `Description from ${SOURCE_NOTE[source as DescriptionSource]}.` : '';
+  const dot = (v: string) => (/[.!?]$/.test(v) ? v : `${v}.`);
+  const notes = [borrowed ? dot(borrowed.trim()) : '', machine].filter(Boolean).join('\n');
+  return [[head, description.trim()].filter(Boolean).join('\n'), notes, citation.trim()].filter(Boolean).join('\n\n');
+}
+
+/** Under an open description: its words and its citation in one copy. */
+export function CopyQuote(q: Quote) {
+  return <div className="meta copy-quote"><CopyButton text={() => quoteText(q)}>Copy with citation</CopyButton></div>;
+}
+
 // A description opens on this much of a long text; the rest is one click away.
 const MAX_DESC = 600;
 
 /** A unit's description in the source's words: all of it, the long ones
- *  behind "Show full description". */
-export function Description({ text }: { text: string }) {
+ *  behind "Read full description". `whole`: all of it at once, where it was
+ *  opened to be read and the page scrolls (the panel). */
+export function Description({ text, whole = false }: { text: string; whole?: boolean }) {
   const [full, setFull] = useState(false);
-  const long = text.length > MAX_DESC;
+  const long = !whole && text.length > MAX_DESC;
   return <>
     <div className={`desc${full ? ' full' : ''}`}>{long && !full ? `${text.slice(0, MAX_DESC)}…` : text}</div>
     {long && (
       <button type="button" className="link-button" aria-expanded={full}
               onClick={(e) => { e.stopPropagation(); setFull(!full); }}>
-        {full ? 'Show less' : 'Show full description'}
+        {full ? 'Show less' : 'Read full description'}
       </button>
     )}
   </>;
@@ -81,7 +111,7 @@ export function CopyButton({ text, children, className = 'link-button' }: {
   };
   return <>
     <button type="button" className={className} onClick={copy}>{children}</button>
-    <span role="status">{state === 'copied' ? ' Copied.' : state === 'failed' ? ' Couldn’t copy.' : ''}</span>
+    <span role="status">{state === 'copied' ? ' Copied.' : state === 'failed' ? ' Couldn’t copy: select the text and copy it by hand.' : ''}</span>
   </>;
 }
 

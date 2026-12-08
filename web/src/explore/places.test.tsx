@@ -122,12 +122,12 @@ describe('the field', () => {
     expect(field(null)).not.toContain('as the box');
   });
 
-  it('says a place is larger than a box can list before it is used', () => {
+  it('says a place is too large to list before it is used', () => {
     const field = (cap: number | null) => renderToStaticMarkup(
       <PlaceSearch files={null} datasets={DATASETS} hidden={new Set()} onGo={() => {}} onShowMap={() => {}}
                    boxPlace={{ kind: 'state', name: 'Texas', state: 'TX', box: [-106.7, 25.8, -93.5, 36.5] }}
                    onUseBox={() => {}} boxCapKm2={cap} />).replace(/<!-- -->/g, '').replace(/<[^>]+>/g, '');
-    expect(field(250_000)).toMatch(/Texas is [\d,.]+ (million )?km², larger than the 250,000 km² a box can list here · Use it anyway/);
+    expect(field(250_000)).toMatch(/Texas is [\d,.]+ (million )?km², too large to list here \(over 250,000 km²\) · Use it anyway/);
     expect(field(null)).toContain('Texas · Use it as the box');
     expect(field(5_000_000)).toContain('Texas · Use it as the box');
   });

@@ -254,9 +254,12 @@ rest of the viewport (`100dvh`).
   and grid rows.
 - **Report lists** use a subgrid so status, date and action line up down the
   page.
-- **At 700px and below** the panel moves under the map at 42dvh behind a
-  full-width toggle, the toolbar becomes a static strip above the map with its
-  filters folded behind "Options", and report rows wrap.
+- **At 700px and below** the panel moves under the map behind a full-width
+  toggle, the toolbar becomes a static strip above the map with its filters
+  folded behind "Options", and report rows wrap. The panel takes 42dvh where
+  the map keeps its floor (28dvh, between 120 and 200px) and gives way, down
+  to 96px, where it wouldn't. "Options" folds itself when results arrive. On
+  touch, a map 300px tall or less drops the zoom buttons: two fingers zoom.
 - **The toolbar and the Maps list measure the map, not the window** (container
   queries on the map's column). Where the map is 520px wide or less, as beside
   the panel in a window under about 940px, the toolbar becomes the same strip
@@ -271,7 +274,7 @@ rest of the viewport (`100dvh`).
   after a stray tap.
 - **The panel folds away at every width.** On a phone its toggle is a bar
   under the map with its words and an arrow; beside the map it is an 18px
-  strip (32px on touch) between map and panel with the arrow alone, its words
+  strip (40px on touch) between map and panel with the arrow alone, its words
   kept for screen readers and a tooltip.
 - **The legend opens by the map's own size**, not the window's: open from
   560 by 440px, closed below, and it stays as it was left once opened or
@@ -280,6 +283,17 @@ rest of the viewport (`100dvh`).
   height and fields to 16px text. Two exceptions: the remove button in a
   scope pill is 32px, so the pill stays one line, and a link inside a sentence
   keeps the sentence's height.
+  That exception holds in the panel, the map's card and a popup alike. A
+  link or a summary on a line of its own (a card's "Zoom to map" and source,
+  "Copy link", "Read full description", "Copy with citation", "N more", a
+  popup's sections, the Legend and Maps headings) is 40px high, and a
+  checkbox's label is too, as is the one action on a note's line ("Use it as
+  the box", "Reload the page"). A link that must stay in its line keeps the
+  line's height and reaches 40px by a target that extends past it, placed so
+  it lies over no other target: a picked row's "Zoom to" and "N maps" reach
+  to their row's edges, and a picked card's "Zoom to" into the card's padding.
+  "Copy citation" stays after the citation and its line grows to 40px. A
+  search card's title is not padded: the whole card is its target.
 
 ## Elevation & Depth
 
@@ -388,7 +402,7 @@ the panel with the cursor in the field there. A narrow map beside
 the panel gets the same strip without "Options", which would hide only
 "Colour by". On phones the card becomes a
 strip above the map and keeps all of the asking: search first, then the
-example line, "Classification", "Hide OCR/LLM text" and "Colour by" behind
+example line, "Classification", "Hide OCR/LLM text in search results" and "Colour by" behind
 "Options", and the second button reads "Use view" so the row fits a 360px
 screen.
 
@@ -399,10 +413,16 @@ by a Hairline, and stays put while the answer scrolls: the search field with
 its "Search" button; then where the words are asked, "in this box (1,240 km²)"
 as a Chip Wash pill with a remove button or the plain words "on every map",
 with "Copy link" at the right (before anything is asked this row is the 12px
-line of example syntax); then "Classification" and "Hide OCR/LLM text". The
+line of example syntax); then "Classification" and "Hide OCR/LLM text in search results". The
 fields themselves say what was asked, so no sentence repeats them. The count
 line under the head names the words that were answered, which keeps the answer
 labelled while the field is being edited.
+
+A filter's label says what it acts on: the OCR/LLM one names search results,
+because a box's report and a popup show every description with its source.
+Changing either filter asks the answered words again, not whatever is being
+typed. Searching with an empty field and no box says what to do and takes the
+last answer away with its highlights.
 
 ### Scope line
 On a phone, where the asking is above the map and the panel below it, one line
@@ -426,8 +446,10 @@ Going to a place only moves the view. Where the place has an extent (a
 quadrangle, a map, a state), a line under the place field names it and offers
 "Use it as the box", in the 12px help style with a text link. Using it runs
 what a drawn box would; the place's outline then gives way to the box's line,
-and the offer returns if the box is removed. Towns, counties and coordinates
-have no extent and get no line. A place larger than a box can list says so on
+and the offer returns if the box is removed: removing the box, or the words,
+takes away only that, and the filters and the place stay as they were set
+("Clear all" is the one control that clears everything). Towns, counties and coordinates
+have no extent and get no line. A place too large to list says so on
 the same line, with both areas, and its link reads "Use it anyway".
 
 ### The box's size
@@ -441,12 +463,24 @@ under the two buttons says so and says to zoom in; the narrow toolbar strip
 leaves it out, and the click's message covers it there. A limit is said before
 the action that would hit it, wherever the page already knows it.
 
+The limit has one wording wherever it is said (the draw hint, the view line,
+a place's line, the refusal): "too large to list here (over 250,000 km²)". It
+is a limit on listing a box's maps, so it is not said while search words are
+typed, when the box would only narrow a search. The refusal always has a way
+on: signed in, "Save as a report" opens under it; signed out, a sign-in prompt
+says a report takes a box of any size and comes back to the same box.
+
 ### Picking and zooming
 One rule in every list: picking a record (a report row, a search result)
 highlights it and leaves the map where it is. The picked record alone carries
 a "Zoom to" text link, which goes to its polygons; each map's card has "Zoom
 to map" beside its source link. A map's title is plain text. No list needs a
 sentence of instructions for this.
+A picked report row is told from a hovered one by an Iron Oxide line round
+it and by its code in 600 weight. A picked search card is told from a hovered
+or focused one, which share a 1px Iron Oxide border, by the picked row's wash
+and a line twice as heavy. A click that
+ends a drag across a record's text selects the words and picks nothing.
 
 ### The head of a box's report
 Results come first. Above them the save form is one closed line, "Save as a
@@ -456,21 +490,48 @@ weight ("4 maps, 1,208 polygons in this box") with the compact "Copy all N
 citations" button at its right, and the first map.
 
 ### Report rows that open
-In a box's report, a unit's row has a small arrow button in a first column of
-its own. It opens a row beneath, on Reading Grey, with the map's own description
-in the popup's description style (13px at 1.45, the first 600 characters, then
-"Show full description"), its age and lithology chips, where the text came
+In a box's report, a unit's row has a button in a first column of its own: a
+small arrow and the word "Read", which becomes "Hide" while the row is open.
+The column is headed "Description", so head and cell together say what a
+search card's "Read description" says. It opens a row beneath, on Reading Grey, with the map's own description
+in the popup's description style (13px at 1.45) and whole: it was opened to be
+read and the panel scrolls, so the 600-character opening is the popup's alone.
+With it, its age and lithology chips, where the text came
 from, and any "borrowed from" line. Reading and highlighting are separate: the
 arrow never picks the row. A unit on several maps opens to each map's text
 under that map's title in 600 weight. The text is read from the public unit
 files; a row whose map keeps its text out of them says so and points to the
 map. Rows are closed by default, always.
 
+One wording opens a description everywhere: "Read description" and "Hide
+description" on a search card, "Read" and "Hide" under the report's
+"Description" column, "Read description" in a popup where the text is fetched
+on request. A popup's long description shows its first 600 characters, so its
+link is "Read full description" and "Show less": nothing there is hidden.
+
+### Reading in full, and taking it away
+A description is read in full wherever its unit is listed. A search result's
+card shows the matched snippet, and under it a "Read description" text link
+that opens the map's whole description in the card, on Reading Grey as an
+opened report row is; "Hide description" closes it. A unit on several maps
+opens to each map's own text under its title. Reading never picks the card,
+and neither does a click in the opened text. While a card is open its own
+"Description from…" line gives way to the opened text's, so where the words
+came from is said once.
+
+Wherever a full description is open (popup, report row, search card) a
+"Copy with citation" text link copies plain text for a document: the unit's
+code and name, the description, then the citation after a blank line. Words
+borrowed from a neighbouring map are cited to that map and say so; words read
+by OCR or extracted by a language model carry that line too. Provenance
+travels with the text. Where the map the words are from has no citation in
+hand, the link is not offered. "Copy citation" stays for the citation alone.
+
 ### Map popup
 The record for a clicked polygon. Each map under the point is a collapsible
 row with a bold summary; the matched one has a 3px Iron Oxide left edge. Below
 it, in this order: the map's title and details, the description (the first
-600 characters, the rest behind "Show full description"; the popup scrolls,
+600 characters, the rest behind "Read full description"; the popup scrolls,
 not the description), and the citation in the metadata style (12px Secondary
 Text) with a "Copy citation" button. After the source's words, closed by
 default: "Keywords (derived)", a two-column table of RockTalk's reading of the
@@ -483,11 +544,25 @@ surficial maps are shown." when a classification is on and by how many
 maps are turned off under Maps when any are. A click on bare map while a
 popup is open only closes it.
 
+The popup is a named dialog that takes the focus when it opens from the map,
+so Tab starts at its first control and no control is under a second Enter.
+However it closes (its button, Escape, a link inside it), the focus goes back
+to the map.
+
 ### Legend and Maps control
 Both are collapsible panels over the map with a 600-weight summary. The legend
 is open by default except on phones, and lists 14 by 10px swatches with a faint outline. The Maps control lists the
 maps in view as checkbox rows with two-line titles; a map turned off is grey
-and struck through, and an "only" button appears on a row's hover or focus.
+and struck through, and an "only this" button appears on a row's hover or
+focus (always on touch); it turns off the other maps in view.
+
+### What a list leaves out
+A list says what it left out and why. A search stops at 100 matches: the
+count reads "100+" and the line says how to narrow it. With a classification
+on, the line says the kept units are those among the first 100 and that later
+matches weren't looked at. Where no listed unit has polygons, the line says
+nothing is highlighted, and no text sends the reader to click a polygon that
+isn't there.
 
 ## Do's and Don'ts
 

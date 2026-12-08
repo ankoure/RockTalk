@@ -70,8 +70,8 @@ describe('unit groups in the panels (#222)', () => {
     const body = (onOff?: (id: string) => void) => text(renderToStaticMarkup(
       <PopupBody content={{ kind: 'features', data: featuresAt }} isHit={() => false} onZoomIn={() => {}}
                  onOff={onOff} />));
-    expect(body(() => {})).toContain('turn this map off');
-    expect(body()).not.toContain('turn this map off');
+    expect(body(() => {})).toContain('Turn this map off');
+    expect(body()).not.toContain('Turn this map off');
   });
 });
 
@@ -121,6 +121,25 @@ describe('the panels by keyboard', () => {
     expect(text(renderToStaticMarkup(
       <UnitsPanel data={{ ...units, units: [] }} active={null} onFocus={() => {}} only={only} />)))
       .toContain('None of the first 100 matches is on a surficial map.');
+  });
+
+  it('says what the classification left unread when the search stopped at its limit', () => {
+    const at = (fetched: number, list = units.units) => text(renderToStaticMarkup(
+      <UnitsPanel data={{ ...units, units: list, limit: 100 }} active={null} onFocus={() => {}}
+                  only={{ classification: 'surficial', fetched }} />));
+    expect(at(100)).toContain('The search stops at 100, so later matches weren’t looked at: add a word or draw a box');
+    expect(at(100)).toMatch(/^\s*\d+\+ units match/);
+    expect(at(100, [])).toContain('later matches weren’t looked at');
+    expect(at(40)).not.toContain('later matches');
+  });
+
+  it('doesn’t tell the reader to click where no unit has polygons', () => {
+    const none = units.units.filter((u) => u.unit_code === 'Qa');   // no polygons carry its code
+    expect(none).toHaveLength(1);
+    const t = text(renderToStaticMarkup(
+      <UnitsPanel data={{ ...units, units: none }} active={null} onFocus={() => {}} />));
+    expect(t).toContain('None has polygons on the map, so nothing is highlighted.');
+    expect(t).not.toContain('Click one');
   });
 
   it('offers "Zoom to" only on the picked record, and "Zoom to map" on each map', () => {

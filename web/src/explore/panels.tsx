@@ -20,10 +20,19 @@ const UNITS_SHOWN = 12;
  *  holds each row's "read the description" button. */
 const unitsHead = (readable: boolean) => (
   <thead><tr>
-    {readable && <th scope="col" className="read"><span className="visually-hidden">Description</span></th>}
+    {readable && <th scope="col" className="read">Description</th>}
     <th scope="col">Unit</th><th scope="col">Name</th><th scope="col" className="n">Polygons</th>
   </tr></thead>
 );
+
+/** A click that ended a drag across the record's text: the reader was
+ *  selecting words to copy, not picking the record. (A key press has no
+ *  drag: `detail` is 0.) */
+const selectedText = (e: { detail: number; currentTarget: Element }) => {
+  if (e.detail === 0) return false;
+  const sel = window.getSelection();
+  return !!sel && !sel.isCollapsed && sel.toString().trim() !== '' && sel.containsNode(e.currentTarget, true);
+};
 
 /** Opens a row to its map's description, without picking the row. */
 function ReadButton({ open, controls, what, onToggle }: {
@@ -31,11 +40,13 @@ function ReadButton({ open, controls, what, onToggle }: {
 }) {
   return (
     <button type="button" className="row-read" aria-expanded={open} aria-controls={controls}
-            aria-label={`Description of ${what}`}
+            aria-label={`${open ? 'Hide' : 'Read'} description of ${what}`}
             onClick={(e) => { e.stopPropagation(); onToggle(); }}>
       <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true">
         <path d="M3 1.5 7 5 3 8.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
       </svg>
+      {/* Under the column's heading, "Description": the same words as a card's "Read description". */}
+      {open ? 'Hide' : 'Read'}
     </button>
   );
 }
@@ -134,7 +145,7 @@ function UnitRows({ d, units, offset, active, onRow, onZoomRow, mapsOf, files }:
     const textId = `${id}-${j + offset}`;
     return <Fragment key={key}>
       <tr className={active === key ? 'active' : undefined}
-          onClick={onRow && (() => onRow(d, u, key))}>
+          onClick={onRow && ((e) => { if (!selectedText(e)) onRow(d, u, key); })}>
         {files && <td className="read">{readable && (
           <ReadButton open={isOpen(key)} controls={textId} what={`${u.unit_code} ${u.name || ''}`.trim()}
                       onToggle={() => toggle(key)} />
@@ -158,7 +169,7 @@ function UnitRows({ d, units, offset, active, onRow, onZoomRow, mapsOf, files }:
       </tr>
       {files && readable && isOpen(key) && (
         <tr className="row-text"><td colSpan={4} id={textId}>
-          <UnitText files={files} datasetId={d.id} codes={[u.unit_code]} />
+          <UnitText files={files} datasetId={d.id} codes={[u.unit_code]} citation={citationOf(d)} />
         </td></tr>
       )}
     </Fragment>;
@@ -179,7 +190,7 @@ function GroupRows({ groups, active, onGroup, onZoomGroup, files }: {
     const textId = `${id}-${g.group_id}`;
     return <Fragment key={key}>
       <tr className={active === key ? 'active' : undefined}
-          onClick={onGroup && (() => onGroup(g, key))}>
+          onClick={onGroup && ((e) => { if (!selectedText(e)) onGroup(g, key); })}>
         {files && <td className="read">
           <ReadButton open={isOpen(key)} controls={textId} what={`${g.unit_code_norm} ${g.name || ''}`.trim()}
                       onToggle={() => toggle(key)} />
@@ -320,10 +331,17 @@ export function ReportPanel({ data, activeRow = null, onZoom, onRow, onGroup, on
   </>;
 }
 
-function UnitCard({ u, active, onClick, onZoom, off }: {
+function UnitCard({ u, active, onClick, onZoom, off, files }: {
   u: Unit; active: boolean; onClick(): void; onZoom?(): Promise<boolean>; off?: MapsOff;
+  /** The maps' files: the card can open to the full description. */
+  files?: UnitFiles | null;
 }) {
   const d = u.dataset;
+  const [reading, setReading] = useState(false);
+  const readId = useId();
+  const codesOf = (m: { feature_codes?: string[] | null; unit_code?: string | null; unit_code_norm?: string | null }) =>
+    [...(m.feature_codes ?? []), m.unit_code, m.unit_code_norm].filter((c): c is string => !!c);
+  const members = u.group && u.group.members.length > 1 ? u.group.members : null;
   const others = u.group ? u.group.members.slice(1) : [];
   const polygons = unitFeatureCount(u);
   const targets = unitTargets(u);
@@ -333,7 +351,7 @@ function UnitCard({ u, active, onClick, onZoom, off }: {
   return (
     // A unit with no polygons has nothing to show on the map: its card is read, not picked.
     <div className={`unit${active ? ' active' : ''}${hasFeatures ? ' pickable' : ''}`}
-         onClick={hasFeatures ? onClick : undefined}>
+         onClick={hasFeatures ? (e) => { if (!selectedText(e)) onClick(); } : undefined}>
       {/* The title is the button, for the keyboard (the card holds a link too,
           which a button can't); its click reaches the card's handler. */}
       <h3>
@@ -355,8 +373,29 @@ function UnitCard({ u, active, onClick, onZoom, off }: {
       </div>
       {/* The API escapes the description and adds only <mark> (search.py, snippet_html). */}
       {u.snippet_html && <div className="snippet" dangerouslySetInnerHTML={{ __html: u.snippet_html }} />}
-      <SourceNote source={u.description_source} />
+      {/* While the card is open the text below says where it is from. */}
+      {!reading && <SourceNote source={u.description_source} />}
       <BorrowedNote from={u.description_from} />
+      {/* The snippet says why it matched; the whole of the map's words is one click away. */}
+      {files && <>
+        <button type="button" className="link-button read-more" aria-expanded={reading} aria-controls={readId}
+                onClick={(e) => { e.stopPropagation(); setReading(!reading); }}>
+          {reading ? 'Hide description' : 'Read description'}
+        </button>
+        {reading && (
+          // Reading and selecting its text doesn't pick the card.
+          <div className="unit-text" id={readId} onClick={(e) => e.stopPropagation()}>
+            {members
+              ? members.map((m) => (
+                <div className="row-map-text" key={m.dataset.id}>
+                  <div className="row-map-title">{m.dataset.title || '(untitled)'}</div>
+                  <UnitText files={files} datasetId={m.dataset.id} codes={codesOf(m)} citation={citationOf(m.dataset)} />
+                </div>))
+              : <UnitText files={files} datasetId={d.id} codes={codesOf(u)} citation={citationOf(d)} chips={false}
+                          onMap={hasFeatures} />}
+          </div>
+        )}
+      </>}
       <Citation text={citationOf(d)} />
       <div className="meta"><DatasetMeta d={d} cited /></div>
       {off && offIds.length > 0 && (
@@ -377,7 +416,7 @@ function UnitCard({ u, active, onClick, onZoom, off }: {
       {u.group && u.group.text_variants > 1 && (
         <div className="meta also">
           Its maps describe it in {u.group.text_variants} different texts; this is the one that
-          matched. Click the unit on another map for that map&rsquo;s own.
+          matched.{files ? ' “Read description” has each map’s own.' : ' Click the unit on another map for that map’s own.'}
         </div>
       )}
     </div>
@@ -386,7 +425,8 @@ function UnitCard({ u, active, onClick, onZoom, off }: {
 
 /** `only`: the classification the page kept of the `fetched` matches the
  *  API sent (its search has no such filter). */
-export function UnitsPanel({ data, active, onFocus, onZoom, only, off, onEverywhere }: {
+export function UnitsPanel({ data, active, onFocus, onZoom, only, off, onEverywhere, files }: {
+  files?: UnitFiles | null;
   data: UnitSearchResults; active: number | null; onFocus(i: number): void; off?: MapsOff;
   /** Goes to a unit's polygons: the picked card's "Zoom to". */
   onZoom?(i: number): Promise<boolean>;
@@ -406,24 +446,31 @@ export function UnitsPanel({ data, active, onFocus, onZoom, only, off, onEverywh
             </>
           : ''}.
         {only && ` None of the first ${only.fetched} matches is on a ${only.classification} map.`}
+        {only && only.fetched === data.limit
+          && ` The search stops at ${data.limit}, so later matches weren’t looked at: add a word${data.bbox ? '' : ' or draw a box'} to reach them.`}
       </div>
     );
   }
   const shown = units.filter((u) => unitTargets(u).length > 0).length;
+  // The API stopped at its limit: there may be matches it didn't send.
+  const stopped = (only?.fetched ?? units.length) === data.limit;
+  const narrow = `add a word${data.bbox ? '' : ' or draw a box'}`;
   return <>
     <div className="meta spaced-below">
-      {units.length}{units.length === data.limit ? '+' : ''} units match “{data.q}”{where}.{' '}
-      {active == null
+      {units.length}{stopped ? '+' : ''} units match “{data.q}”{where}.{' '}
+      {!shown
+        ? 'None has polygons on the map, so nothing is highlighted.'
+        : active == null
         ? `The ${shown} with polygons are highlighted. Click one to highlight it alone.`
         : `Only ${units[active].unit_code || units[active].unit_code_norm || 'the chosen unit'} is highlighted. `
           + `Click it again to highlight all ${shown} with polygons.`}
       {only && ` These are the ${only.classification} maps’ among the first ${only.fetched} matches.`}
-      {!only && units.length === data.limit
-        && ` These are the first ${data.limit}: add a word${data.bbox ? '' : ' or draw a box'} to narrow them.`}
+      {only && stopped && ` The search stops at ${data.limit}, so later matches weren’t looked at: ${narrow} to reach them.`}
+      {!only && stopped && ` These are the first ${data.limit}: ${narrow} to narrow them.`}
     </div>
     {units.map((u, i) => (
       <UnitCard key={u.id} u={u} active={active === i} onClick={() => onFocus(i)} off={off}
-                onZoom={onZoom && (() => onZoom(i))} />
+                onZoom={onZoom && (() => onZoom(i))} files={files} />
     ))}
   </>;
 }

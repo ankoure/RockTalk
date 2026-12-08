@@ -5,9 +5,10 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Report } from '../api/types';
+import type { Report, UnitSearchResults } from '../api/types';
+import { quoteText } from './bits';
 import fixture from './fixtures/unit_groups.json';
-import { ReportPanel } from './panels';
+import { ReportPanel, UnitsPanel } from './panels';
 import { filesBase, UnitFiles } from './unitFiles';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -39,7 +40,7 @@ afterEach(() => { act(() => root.unmount()); el.remove(); });
 
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 const readButtons = () => [...el.querySelectorAll<HTMLButtonElement>('button.row-read')];
-const named = (name: string) => readButtons().filter((b) => b.getAttribute('aria-label') === name);
+const named = (name: string) => readButtons().filter((b) => b.getAttribute('aria-label')?.endsWith(name));
 
 describe('descriptions in a box’s report', () => {
   it('lists the rows as before without the files', () => {
@@ -63,7 +64,7 @@ describe('descriptions in a box’s report', () => {
     expect(table.querySelectorAll('button.row-read')).toHaveLength(first.units.filter((u) => u.unit_id).length);
 
     const button = table.querySelector<HTMLButtonElement>('button.row-read')!;
-    expect(button.getAttribute('aria-label')).toBe('Description of Qel Loess');
+    expect(button.getAttribute('aria-label')).toBe('Read description of Qel Loess');
     expect(button.getAttribute('aria-expanded')).toBe('false');
     act(() => button.click());
     await settle();
@@ -71,8 +72,9 @@ describe('descriptions in a box’s report', () => {
     expect(button.getAttribute('aria-expanded')).toBe('true');
     const open = document.getElementById(button.getAttribute('aria-controls')!)!;
     expect(open.textContent).toContain('Holocene');
-    expect(open.textContent).toContain(`${LONG.slice(0, 600)}…`);
-    expect(open.textContent).toContain('Show full description');
+    // Opened to be read: all of it, with no second click.
+    expect(open.textContent).toContain(LONG);
+    expect(open.textContent).not.toContain('Read full description');
     expect(open.textContent).toContain('Description from the text of the map’s PDF.');
     expect(open.textContent).toContain('Description from OF-22-18D, a neighboring map');
 
@@ -134,6 +136,49 @@ describe('descriptions in a box’s report', () => {
       expect(row.textContent).toContain(m.title!);
       expect(row.textContent).toContain(`Text of sheet ${i}.`);
     });
-    expect(named('Description of Qel Loess').length).toBeGreaterThan(1);
+    expect(named('description of Qel Loess').length).toBeGreaterThan(1);
+  });
+});
+
+describe('reading a search result in full', () => {
+  const units = fixture.units as UnitSearchResults;
+  const hit = units.units[0];
+
+  it('opens the card to each map’s own words, with one copy for words and citation', async () => {
+    const served: Record<string, unknown> = { 'datasets.json': { datasets: Object.fromEntries(
+      hit.group!.members.map((m) => [m.dataset.id, { title: m.dataset.title, text_public: true }])) } };
+    for (const m of hit.group!.members) {
+      served[`units/${m.dataset.id}.json`] = { units: { Qel: {
+        name: 'Loess', description: `Silt, as ${m.dataset.title} has it.`, description_source: 'pdf_ocr' } } };
+    }
+    const { files } = filesOf(served);
+    const onFocus = vi.fn();
+    act(() => root.render(<UnitsPanel data={units} active={null} onFocus={onFocus} files={files} />));
+    const read = [...el.querySelectorAll<HTMLButtonElement>('button.read-more')][0];
+    expect(read.textContent).toBe('Read description');
+    act(() => read.click());
+    await settle();
+    expect(onFocus).not.toHaveBeenCalled();           // reading is not picking
+    expect(read.getAttribute('aria-expanded')).toBe('true');
+    const open = document.getElementById(read.getAttribute('aria-controls')!)!;
+    for (const m of hit.group!.members) expect(open.textContent).toContain(`Silt, as ${m.dataset.title} has it.`);
+    expect(open.textContent!.match(/Copy with citation/g)).toHaveLength(hit.group!.members.length);
+    act(() => (open.querySelector('.desc') as HTMLElement).click());
+    expect(onFocus).not.toHaveBeenCalled();           // nor is a click in the text
+  });
+
+  it('has no link without the maps’ files', () => {
+    act(() => root.render(<UnitsPanel data={units} active={null} onFocus={() => {}} />));
+    expect(el.querySelector('button.read-more')).toBeNull();
+  });
+
+  it('copies the unit, the words, where they are from, and the citation', () => {
+    expect(quoteText({ code: 'Qel', name: 'Loess', description: ' Wind-blown silt. ', source: 'gems_dmu',
+                       citation: 'Shroba, 2002, A map.' }))
+      .toBe('Qel Loess\nWind-blown silt.\n\nShroba, 2002, A map.');
+    expect(quoteText({ code: 'Qel', name: null, description: 'Silt.', source: 'pdf_ocr',
+                       borrowed: 'Description from OF-22-18D, a neighboring map', citation: 'A citation.' }))
+      .toBe('Qel\nSilt.\n\nDescription from OF-22-18D, a neighboring map.\n'
+        + 'Description from OCR of a scanned sheet, so words may be misread.\n\nA citation.');
   });
 });
