@@ -54,8 +54,11 @@ export function startBoxDraw(map: MapLibreMap, h: DrawHandlers): () => void {
     if (e.pointerId === pointer) { pointer = null; h.onReset(); }
   };
   const key = (e: KeyboardEvent) => { if (e.key === 'Escape') stop(); };
+  // A drag the browser took over, or whose capture was lost (another window,
+  // a system gesture), is given up; the next drag draws. After a normal
+  // pointerup the pointer is already forgotten, so these do nothing then.
   const listeners = [['pointerdown', down], ['pointermove', move], ['pointerup', up],
-                     ['pointercancel', cancel]] as const;
+                     ['pointercancel', cancel], ['lostpointercapture', cancel]] as const;
 
   let done = false;
   function finish() {
@@ -64,8 +67,11 @@ export function startBoxDraw(map: MapLibreMap, h: DrawHandlers): () => void {
     for (const [type, fn] of listeners) surface.removeEventListener(type, fn);
     document.removeEventListener('keydown', key);
     mapEl.classList.remove('drawing');
-    map.getCanvas().style.cursor = '';
-    map.dragPan.enable();
+    // The page may be leaving, and the map already removed.
+    try {
+      map.getCanvas().style.cursor = '';
+      map.dragPan.enable();
+    } catch { /* nothing left to restore */ }
     h.onEnd();
   }
   function stop() {

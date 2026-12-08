@@ -42,3 +42,19 @@ describe('format', () => {
     expect(yearOf(null)).toBe('');
   });
 });
+
+describe('citationOf', () => {
+  it('gives a map\'s reference as the API does (api/catalog.py)', async () => {
+    const { citationOf } = await import('./format');
+    expect(citationOf({ title: 'Surficial Geology of the Arlington Quadrangle, Nebraska', authors: 'Mason, J.A.',
+                        map_scale: '1:24,000' }))
+      .toBe('Mason, J.A., Surficial Geology of the Arlington Quadrangle, Nebraska: scale 1:24,000.');
+    expect(citationOf({ title: 'Surficial geologic map of the greater Omaha area.', authors: 'Shroba, R.R.',
+                        publication_date: '2002-05', publisher: 'U.S. Geological Survey',
+                        series: 'Miscellaneous Field Studies Map 2391', map_scale: '100000' }))
+      .toBe('Shroba, R.R., 2002, Surficial geologic map of the greater Omaha area: U.S. Geological Survey, '
+        + 'Miscellaneous Field Studies Map 2391, scale 1:100,000.');
+    expect(citationOf({})).toBe('Untitled map.');
+    expect(citationOf({ title: 'Untitled sheet' })).toBe('Untitled sheet.');
+  });
+});

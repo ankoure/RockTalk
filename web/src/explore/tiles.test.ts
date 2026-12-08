@@ -2,7 +2,7 @@ import type { FetchSource, RangeResponse } from 'pmtiles';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ApiError, type Credentials } from '../api/client';
-import { AuthedSource, TILES_PATH, TileCookies, releaseTilesPath, statusOf } from './tiles';
+import { AuthedSource, TILES_PATH, TileCookies, releaseInfo, releaseTilesPath, statusOf } from './tiles';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -190,6 +190,15 @@ describe('releaseTilesPath', () => {
   it('is the one archive when the API has no tiles_url or no /api/release', async () => {
     expect(await releaseTilesPath(async () => json({ id: null }))).toBe(TILES_PATH);
     expect(await releaseTilesPath(async () => json({ detail: 'Not Found' }, 404))).toBe(TILES_PATH);
+  });
+
+  it('gives the largest box a report takes, where the API says', async () => {
+    const info = await releaseInfo(async () => json({ tiles_url: '/tiles/r/features.pmtiles', report_max_area_km2: 250000 }));
+    expect(info).toEqual({ tilesPath: '/tiles/r/features.pmtiles', boxCapKm2: 250000 });
+    // No cap, an older API, no /api/release: the API's refusal is the only word.
+    expect((await releaseInfo(async () => json({ report_max_area_km2: null }))).boxCapKm2).toBeNull();
+    expect((await releaseInfo(async () => json({ id: 'r' }))).boxCapKm2).toBeNull();
+    expect((await releaseInfo(async () => json({}, 404))).boxCapKm2).toBeNull();
   });
 
   it('throws when the API refuses', async () => {

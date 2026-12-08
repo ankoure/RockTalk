@@ -10,6 +10,8 @@
 // may read tiles/* but not list it): the popup asks /features/at instead.
 
 /** A map, in datasets.json. */
+import type { PlacesFile } from './places';
+
 export interface DatasetEntry {
   title?: string;
   authors?: string;
@@ -27,6 +29,8 @@ export interface DatasetEntry {
   quadname?: string;
   website_url?: string;
   citation?: string;
+  /** Its bounding box: west, south, east, north. */
+  extent?: [number, number, number, number];
   /** Whether its units file has descriptions; where not, its terms keep
    *  them behind the sign-in (#182). */
   text_public: boolean;
@@ -91,6 +95,12 @@ export class UnitFiles {
   async units(datasetId: string): Promise<Record<string, UnitEntry>> {
     const f = await this.get<{ units: Record<string, UnitEntry> }>(`units/${encodeURIComponent(datasetId)}.json`);
     return f ? f.units : {};
+  }
+
+  /** The place names "Go to a place" matches (places.ts), or null for an
+   *  archive built without them. */
+  places(): Promise<PlacesFile | null> {
+    return this.get<PlacesFile>('places.json');
   }
 
   vocab(): Promise<Vocab | null> {

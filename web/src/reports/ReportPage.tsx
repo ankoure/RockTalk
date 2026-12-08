@@ -4,10 +4,12 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 
-import { AuthError, isIgnorable } from '../api/client';
+import { AuthError, apiFetch, apiUrl, isIgnorable } from '../api/client';
 import type { Report, ReportJob } from '../api/types';
 import { useSession } from '../auth/AuthProvider';
 import { ReportPanel } from '../explore/panels';
+import { releaseTilesPath } from '../explore/tiles';
+import { UnitFiles } from '../explore/unitFiles';
 import { getResult, submitReport } from './api';
 import { DownloadButton, JobProgress, StatusChip } from './bits';
 import {
@@ -45,6 +47,17 @@ function ReportView({ id }: { id: string }) {
     return () => ac.abort();
   }, [session, id, viewable]);
 
+  // The maps' unit files, beside the current release's tiles: a unit's row
+  // opens to its description from them. Without them the rows only list.
+  const [files, setFiles] = useState<UnitFiles | null>(null);
+  useEffect(() => {
+    let gone = false;
+    releaseTilesPath(() => apiFetch(session, apiUrl('/api/release'))).then(
+      (path) => { if (!gone) setFiles(new UnitFiles(window.location.origin + path)); },
+      () => undefined);
+    return () => { gone = true; };
+  }, [session]);
+
   if (missing) {
     return (
       <div className="page page-wide">
@@ -81,7 +94,7 @@ function ReportView({ id }: { id: string }) {
           )}
           {result.status === 'loading' && <p className="empty">Loading the result…</p>}
           {result.status === 'error' && <p className="notice">Could not load the result: {result.message}</p>}
-          {result.status === 'ok' && <div className="report-result"><ReportPanel data={result.data} /></div>}
+          {result.status === 'ok' && <div className="report-result"><ReportPanel data={result.data} files={files} saved /></div>}
         </>}
       </>}
     </div>

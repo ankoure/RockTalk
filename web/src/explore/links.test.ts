@@ -15,6 +15,9 @@ describe('exploreLink', () => {
 
   it('is plain Explore with nothing asked', () => {
     expect(exploreLink({}, '')).toBe('/explore');
+    // A search that left out OCR/LLM text says so, to show its reader the same results.
+    expect(exploreLink({ q: 'loess', noMachine: true }, '')).toBe('/explore?q=loess&machine=hide');
+    expect(exploreLink({ box: [-73, 44, -72, 45], noMachine: true }, '')).toBe('/explore?box=-73,44,-72,45');
     expect(exploreLink({ report: 'a/b' }, '')).toBe('/explore?report=a%2Fb');
   });
 });
