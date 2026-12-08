@@ -259,6 +259,7 @@ def test_dataset_entry():
         "website_url": d["source_url"],
         "citation": "Mason, J.A., Surficial Geology of the Arlington Quadrangle, Nebraska: "
         "scale 1:24,000.",
+        "extent": [0.0, 0.0, 1.0, 1.0],
         "text_public": False,
     }
     assert T.dataset_entry({"title": "Untitled sheet"}, None, True) == {
