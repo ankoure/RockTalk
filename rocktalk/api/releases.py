@@ -116,7 +116,8 @@ def tiles_key_for(release_id: str) -> str:
 
 
 # The static files beside a tile archive (build_tiles.py, docs/tile_schema.md).
-STATIC_FILES = ("datasets.json", "vocab.json")
+# places.json (build_places.py) is there when the build was given one.
+STATIC_FILES = ("datasets.json", "vocab.json", "places.json")
 UNITS_DIR = "units"
 
 
