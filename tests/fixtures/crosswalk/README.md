@@ -26,5 +26,6 @@ canonical `map_unit` columns.
 | `vt_surficial_Weathersfield_Contacts_Polygon.csv` | vt_surficial | polygon attributes | **extracted**: VGS VG2017-5 `Weathersfield_Surficial.zip` / `Contacts_Polygon.shp`, 3 units |
 | `usgs_qga_geopoly.csv` | usgs_qga | polygon attributes | **extracted**: USGS I-1420 (NK-16) Chicago sheet, `chicagoAV.zip` / `geopoly.dbf`, the first 5 distinct non-water units plus a repeat of `tl` (`f` has no label) |
 | `fgs_Stratigraphic_Geology.csv` | fgs | polygon attributes | **extracted**: FGS_PUBLIC/MapServer/6 (Map Series 146 statewide geology, #25), 5 of its 37 units, geometry dropped |
+| `wa_surface_24k_dmu.csv` | wa_surface | unit table | **extracted**: Washington GS `ger_portal_surface_geology_24k.zip` / `WGS_Surface_Geology_24k.gdb` / `SURFACE_24K_DMU`: `Qa` and `Qp` of GM 61 (McMurray) and `Qa` of MS 2017-03 on its three quads; GLOBALID dropped |
 
 Replace the hand-written files with real extracts when the sample archives are downloaded.

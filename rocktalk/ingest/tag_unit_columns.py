@@ -87,7 +87,7 @@ CROSSWALK_COLUMNS = frozenset(
     c.lower()
     for f in detect_schema.FAMILIES
     for c in (f.unit_column, f.columns.get("unit_code"))
-    if isinstance(c, str)
+    if isinstance(c, str) and not set(c) & set("*?[")  # a glob names no column
 )
 
 MAP_UNIT_TIER, CODE_TIER, UNIT_TIER, NAME_TIER = range(4)
@@ -143,7 +143,10 @@ COLUMN_TIERS: tuple[tuple[str, ...], ...] = (
         "unit_abbrev",  # USGS Alaska quadrangles
         "mapunitlabel",  # USGS GeMS-like park geodatabases
         "geounit",  # USGS surficial deposits of the eastern US
-        "ulabel",  # GSA Mojave e00 coverages
+        "ulabel",  # GSA Mojave e00 coverages, which also spell it ...
+        "ulabels",
+        "unitlabel",
+        "unitlabels",
         "qgeocode",  # MGS statewide Quaternary map (MGSCODE is a number)
     ),
     # Generic columns that hold codes in most layers but not all. Michigan
@@ -152,6 +155,7 @@ COLUMN_TIERS: tuple[tuple[str, ...], ...] = (
         "unit",
         "units",
         "label",
+        "label_1",  # GSA DMCH019 (northern Lava Mountains) GeologicUnits
         "maplabel",
         "map_label",  # MGS county atlases (their 'Formation' holds names)
         "cadtext",  # Colorado GS (CAD annotation text)

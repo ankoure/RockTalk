@@ -66,6 +66,66 @@ def test_inventory_counts_e00_polygons_from_cnt():
     assert g.kind == "e00" and pal.feature_count == 7  # CNT has 8: universe included
 
 
+def _section_end(lines, start):
+    return next(
+        i for i in range(start, len(lines)) if lines[i].split()[:2] == ["-1", "0"]
+    )
+
+
+def _without_pal(tmp_path, name="rocks.e00", universe_row=False):
+    """The fixture with its PAL section cut out, as GSA's fhrocks.e00 ships:
+    arcs, one label per polygon, and a .PAT with one row per label."""
+    lines = E00.read_text().splitlines(keepends=True)
+    start = next(i for i, ln in enumerate(lines) if ln.startswith("PAL  "))
+    lines = lines[:start] + lines[_section_end(lines, start) + 1 :]
+    if not universe_row:
+        head = next(i for i, ln in enumerate(lines) if ".PAT " in ln)
+        items = int(lines[head].split()[2])
+        assert lines[head].rstrip().endswith(" 8")
+        lines[head] = lines[head].rstrip()[:-1] + "7\n"
+        first = head + 1 + items  # the universe polygon's record: 4 lines
+        assert lines[first].lstrip().startswith("-4.005")
+        del lines[first : first + 4]
+    out = tmp_path / name
+    out.write_text("".join(lines))
+    return out
+
+
+def test_e00_without_a_pal_section_still_offers_its_polygons(tmp_path):
+    e00 = _without_pal(tmp_path)
+    assert "PAL" not in {str(n) for n, _ in pyogrio.list_layers(e00)}
+    [g] = ds.inventory(e00)
+    pal = next(lyr for lyr in g.layers if lyr.layer == "PAL")
+    full = next(lyr for lyr in ds.inventory(E00)[0].layers if lyr.layer == "PAL")
+    assert pal.is_polygon and pal.feature_count == 7
+    assert set(pal.fields) == set(full.fields) - {"ArcIds"}
+    assert ds.select([g]).polygon is pal
+
+    gdf, crs = ing.read_layer(pal, tmp_path)
+    ours = e00_polygons.read_pal(E00)
+    assert crs.to_epsg() == 26710 and len(gdf) == 7
+    assert gdf.drop(columns="geometry").equals(ours.drop(columns="geometry"))
+    assert gdf.area.to_numpy() == pytest.approx(gdf["AREA"].to_numpy(), rel=1e-6)
+
+
+def test_pal_less_e00_with_a_universe_row_is_left_alone(tmp_path, caplog):
+    """AVCE00 would give each label the row before its own."""
+    e00 = _without_pal(tmp_path, universe_row=True)
+    [g] = ds.inventory(e00)
+    assert not any(lyr.is_polygon for lyr in g.layers)
+    assert "universe polygon" in caplog.text
+
+
+def test_point_coverage_gets_no_pal(tmp_path):
+    """Labels with a .PAT row each, but no arc between two polygons."""
+    lines = _without_pal(tmp_path).read_text().splitlines(keepends=True)
+    start = next(i for i, ln in enumerate(lines) if ln.startswith("ARC  "))
+    e00 = tmp_path / "points.e00"
+    e00.write_text("".join(lines[: start + 1] + lines[_section_end(lines, start) :]))
+    [g] = ds.inventory(e00)
+    assert not any(lyr.is_polygon for lyr in g.layers)
+
+
 def _arcs(*rows):
     """rows of (coords, LPOLY_, RPOLY_)."""
     return gpd.GeoDataFrame(

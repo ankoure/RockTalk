@@ -39,8 +39,88 @@
 
 The resolver uses the shared session (our UA), so these 19 records are recorded as `blocked` (HTTP 403). Changing that means changing our User-Agent, or asking UIowa Libraries to allow it. That's a project decision, so it isn't made here. The API shape was checked once by hand (fixture `tests/fixtures/esploro/iro_asset_9984438814902771.json`). The asset has one 34 MB map PDF; whether other assets carry GIS files is unknown.
 
+## Ingest fixes, 2026-12-09
+
+Ten of this issue's datasets had `failed`. Nine now read, and were re-ingested on 2026-12-09 with the commands at the end of this section.
+
+| Record | Was | Now |
+|---|---|---|
+| `99989` Kramer Hills (GSA) | missing CRS | 168 polygons, NAD27 UTM 11, unit column `MAPUNIT` |
+| `99991` Fremont Peak (GSA) | missing CRS | 222 polygons, NAD83 UTM 11. Codes are in `NOTES` |
+| `99992` Hinkley Hills (GSA) | missing CRS | 345 polygons, NAD83 UTM 11. Codes are in `NOTES` |
+| `99994` Shadow Mountains (GSA) | missing CRS | 1,018 polygons, NAD83 UTM 11, `UNITLABELS` |
+| `99996` Mitchel Range and Waterman Hills (GSA) | missing CRS | 166 polygons, NAD83 UTM 11, `ULABELS` |
+| `99997` east Sierran thrust system (GSA) | missing CRS | **still fails**: datum not settled (below) |
+| `100003` Wilson Cliffs (GSA) | missing CRS | 358 polygons, `UNITLABEL`. Already read on current code: `bdhyd.e00` in the same archive has a PRJ section (NAD83 UTM 11) |
+| `100008` southern Slate Range (GSA) | personal geodatabase | 3,494 polygons, `unit_label` |
+| `100011` northern Lava Mountains (GSA) | personal geodatabase | 3,962 polygons, `ShowLabel` (the column its PDF descriptions match; `Label_1` is the other candidate) |
+| `94901` WA surface geology 1:500,000 | no `MapUnit` column | 16,807 polygons, 54 of 54 codes described |
+
+### GSA ARC/INFO exports with no projection
+
+The six Mojave maps were exported by one lab (`/GILBERT/MAP2/...` in every header) with no PRJ section. Their coordinates are UTM zone 11 metres. The datum is not the same for all of them, so each was checked on its own. The CRS and the evidence are rows of `rocktalk/ingest/manual_crs.csv`, keyed by the rock coverage's sha256.
+
+- **Whole-quad topo coverages** (Hinkley Hills, Shadow Mountains, Mitchel Range and Waterman Hills). The archives carry the contours of whole 7.5-minute quads. Read as NAD83, their north and south edges fall on the 7.5-minute parallels and their east and west edges 3.0 arc-seconds west of the meridians. That is where the corners of a NAD27 quad sit in NAD83 there (the shift is -3.13", -0.02"). Read as NAD27 the parallels are 197 m off. Wilson Cliffs, whose archive does state NAD83, shows the same pattern.
+- **Contours shared with a neighbour** (Kramer Hills, 1992). Its topo pieces are partial quads, but the Shadow Mountains archive has the same two quads whole. Kramer's contours fit them best when moved 80 m west and 200 m north, which is the NAD27 to NAD83 shift. So Kramer Hills is **NAD27**, the only one.
+- **Overlay on a USGS map** (Fremont Peak, which has no topo). Its bedrock outline against the USGS Cuddeback Lake 30x60 surficial map (NAD83): the overlap peaks at zero offset (IoU 0.852) and is 0.736 at the NAD27 position.
+- **Not settled: `99997`.** The east Sierran map is a regional compilation. The same overlay against the USGS Darwin Hills sheet and the GSA Coso Range map is flat (0.634 against 0.634, 0.797 against 0.799), so it does not tell the two datums apart, and the map stays `failed` with "missing CRS". The two choices are 197 m apart. The printed map's graticule would settle it.
+
+Two more things kept these from reading:
+
+- `fhrocks.e00` (Hinkley Hills) has arcs, one label per polygon and a polygon attribute table, but no PAL section, so GDAL lists no polygon layer and the scale bar was picked as the map. The inventory now offers such an export's polygons (`detect_schema._add_unbuilt_pal`); they are rebuilt from arcs and labels as every `.e00` is. An export whose table starts with the universe polygon is left alone, because GDAL would then give each label the row before its own.
+- `scalebar.e00` ("Polygon coverage containing the scalebar") is now a reference layer, like a legend or a correlation chart.
+
+`99991` and `99992` keep their unit codes in `NOTES`. `tag_unit_columns.py` doesn't treat `NOTES` as a candidate (elsewhere it is free text), so the column has to come from the documented-codes rule. Hinkley Hills got it that way (16 of its 17 codes have `map_unit` rows from its PDF). Fremont Peak did not, with only 4 PDF rows, and has no unit column until it goes through `--review`.
+
+### GSA personal geodatabases
+
+The machine that runs the ingest has system GDAL with the PGeo driver, so the old message ("needs GDAL with the PGeo driver") was not the cause.
+
+- `DMCH020_data.mdb`: one layer (`LavaRoads`) repeats an OBJECTID, GeoPackage refuses it as the key, and `ogr2ogr` then writes no layer at all. The conversion is retried with `-unsetFid`.
+- `DMCH019_data.mdb`: `ogr2ogr` segfaults part-way through its 118 layers. It is now converted one layer per run, and the layers that fail are named in a warning (5 here, all points and lines: `StructurePoints`, `NoteStations`, `PlaceNames`, `RoadsBoundaries`, `CrossSectionLines`).
+
+### Washington statewide databases
+
+The issue asked for the statewide 24k database to be clipped per quad by footprint. No clipping is needed: every polygon and every unit row already names its source map.
+
+| Record | Database | Before | Now |
+|---|---|---|---|
+| `102466` | 1:24,000 | one dataset, 0 of 2,473 codes described | 375 maps, 6,581 of 7,075 (map, code) pairs described (93%); 300 maps at 90% or more |
+| `113248` | 1:25,000 to 1:99,000 | as above | 37 maps, 898 of 941 (95%); 29 at 90% or more |
+| `94899` | 1:100,000 | one dataset, 0 described | 2 maps (the statewide compilation and Port Townsend), 1,855 of 1,856 |
+| `94901` | 1:500,000 | failed | one dataset, 54 of 54 |
+
+- **`wa_surface` family** (24k, 25-99k, 100k): `SURFACE_<scale>_MAP_UNIT` polygons, `SURFACE_<scale>_DMU` unit table, `SURFACE_<scale>_DATA_SOURCES` for the maps. A code means something else on the next map (`Qa` has 176 rows in the 24k table, with 119 different descriptions), so the container is split into one dataset per map, the way DDS 24 is (#157). A map is a publication number and, at 1:24,000, a quad: one publication covers several quads and describes a unit quad by quad. The map's title, year and scale are read from the reference in the data-sources layer.
+- The polygons and the unit table don't always spell a publication alike (`MS-2017-03` / `MS 2017-03`, `OF67_265` / `OF67-265`), so spaces, hyphens and underscores are read alike. A few still differ and stay undescribed (`OF-82-192` / `OFR 82-192`, `B-1679`).
+- Most of the undescribed codes are `wtr` (water, 284 maps), `unlabeled` and `unmapped`, which have no unit row.
+- **Bald Hill (`115770`) and Harts Lake (`115771`)**: their own zips hold PDFs only. Their polygons are maps `MS 2023 03 | BALD HILL` (718 polygons, 31 of 31 codes described) and `MS 2023 04 | HARTS LAKE` (333, 15 of 15) of the 24k database. They are ingested there, under record `102466`. The two records' own datasets stay `skipped`: a split map is only handed to another record when that record has the GIS data, and these don't.
+- **1:500,000** (and 1:250,000) are plain GeMS with snake-case field names (`Map_Unit`, `Full_Name`, `Hierarchy_Key`). GeMS column names now match with or without underscores.
+
+### Applied
+
+From `rocktalk/`, on a machine with system GDAL (`ogr2ogr`, `ogrinfo`, the PGeo driver):
+
+```
+# GSA: 99989 99991 99992 99994 99996 100003 100008 100011
+uv run python ingest/ingest_features.py --reingest --dataset-id \
+    5bb117c3-01f1-4b5b-9d18-1a3c36d72046 e3ebd461-4008-405a-87f5-c27670a40cf5 \
+    a58ca49f-c8e5-4900-a5ba-4f25de90e324 c8be2efe-8c03-4a7a-bcca-ab847e6c4bcd \
+    8b98c3a0-133f-4106-8419-47a2edd8cf37 b040baf4-bc0d-4dde-8f7c-820947fe3925 \
+    b7c223a4-df1b-4b59-a14b-042f4f50f786 ddd2a72d-1efd-487f-a1c1-9ffd6fb9df5e
+# Washington: 94901 (500k), 94899 (100k), 113248 (25-99k), 102466 (24k)
+uv run python ingest/ingest_features.py --reingest --dataset-id \
+    20a6ebb0-25e0-49c8-9923-1ed22a223328 3543923b-8cb5-4c6e-a988-1993a1f51db6 \
+    09ff0932-b917-45b9-825f-a92c1f012168 3fccc86e-204e-42bd-b365-91a7d413fc04
+uv run python ingest/tag_unit_columns.py --dataset <each GSA id>
+uv run python units/harmonize_units.py run
+```
+
+The Washington line replaces three ingested datasets with 414 map datasets and takes their `feature_unit_codes` with them. The tagger was limited to the eight GSA datasets; a corpus-wide run would also tag two Wisconsin datasets. Kramer Hills, Shadow Mountains and Wilson Cliffs have polygons and a unit column but no descriptions yet (no PDF rows).
+
 ## Not done here
 
-- Clipping the WA statewide 24k database per quad by footprint (#4)
-- Geometry ingest of the new archives: PA geodatabases, IN-GWS geodatabases and shapefiles, GSA `.e00` (#4)
-- Descriptions from the GSA `GISDescription.txt`, WA pamphlets, and ND/Iowa map PDFs (#5/#6)
+- The datum of the GSA east Sierran map (`99997`)
+- Descriptions for the GSA maps beyond what their PDFs already gave (#5/#6). `GISDescription.txt` only lists the files in the archive; it describes no units
+- New Jersey descriptions (23 of 58 codes) and the Incapsula-blocked `dep.nj.gov` records
+- The 7 `unreachable` New York records (a retry state) and the Pennsylvania `needs_catalog_match` record (`97111`)
+- ND and Iowa map PDFs: downloaded, mostly not ingested, because they have no GIS data (#6)
