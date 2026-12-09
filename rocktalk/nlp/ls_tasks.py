@@ -4,7 +4,7 @@ One task per distinct description. Copies (same text after lowercasing and
 collapsing whitespace) become one task, with every ``map_unit`` id that shares
 it in ``unit_ids``. OGDC-8 attribute templates are left out, since rules parse
 them. A task is shown with one pre-annotator's suggestions, as a prediction
-named by its ``model_version``: ``rules-v1`` (:mod:`nlp.rules`),
+named by its ``model_version``: ``rules-v2`` (:mod:`nlp.rules`),
 ``sibling-transfer`` (:mod:`nlp.transfer`) or ``baseline-<version>`` (the
 model in the loop, #239). The labeller accepts, fixes or deletes them.
 
@@ -69,7 +69,7 @@ from nlp import rules as R
 from nlp import terms as T
 from nlp import transfer
 
-MODEL_VERSION = "rules-v1"
+MODEL_VERSION = R.VERSION
 SOURCE_ORDER = (
     "gems_dmu",
     "lookup_table",
@@ -693,7 +693,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--nonpublic-in-order", action="store_true")
     p = sub.add_parser(
         "pending",
-        help="a tier's texts not imported yet, with rules-v1 suggestions "
+        help=f"a tier's texts not imported yet, with {MODEL_VERSION} suggestions "
         "(for the model in the loop to score)",
     )
     p.add_argument("--plan", type=Path, required=True)

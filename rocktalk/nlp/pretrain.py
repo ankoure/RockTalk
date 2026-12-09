@@ -332,12 +332,14 @@ def cmd_docbin(args) -> int:
     import spacy
     from spacy.tokens import DocBin
 
+    from nlp import rules as R
+
     nlp = spacy.blank("en")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     sizes = sorted(int(x) for x in args.train_sizes.split(","))
     stats = {
-        "source": "rules-v1",
+        "source": R.VERSION,
         "corpus": str(args.corpus),
         "seed": args.seed,
         "files": {},

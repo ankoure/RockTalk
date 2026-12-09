@@ -27,8 +27,8 @@ first). Numbers are from the live database on 2026-12-03 (plan rebuilt for #259)
 | Tier | Texts | Suggestions | What |
 |---|---:|---|---|
 | `gold` | 150 | none | Labelled blind; scores everything else (#235). Spread by source, length and publisher. `--gold-units` draws #12's sample in first |
-| `core` | 2,000 | `rules-v1` | One text per cluster, a proportional sample by source, length, region and publisher, in random order. If labelling stops inside it, what's done is still a fair sample |
-| `queue` | 40,663 | `rules-v1`, then `baseline-<version>` | The other clusters' representatives, in batches of about 2,000 (see below) |
+| `core` | 2,000 | `rules-v2` | One text per cluster, a proportional sample by source, length, region and publisher, in random order. If labelling stops inside it, what's done is still a fair sample |
+| `queue` | 40,663 | `rules-v2`, then `baseline-<version>` | The other clusters' representatives, in batches of about 2,000 (see below) |
 | `sibling` | 3,244 | `sibling-transfer` | The other texts of each cluster, last |
 
 A cluster's **representative** is the text the most map units use, then the
@@ -97,8 +97,17 @@ So after importing a batch, set *Settings → Annotation → Prelabeling* to the
 version that `batch` printed. `PATCH /api/projects/<id>` with
 `{"model_version": "..."}` does the same.
 
-- **`rules-v1`** (`nlp/rules.py`, #246): regex spans, the GeoMaterial from
+- **`rules-v2`** (`nlp/rules.py`, #246): regex spans, the GeoMaterial from
   `source` values or rule answers ≥ 0.7, and the "fields swapped" flag.
+  The name is `rules.VERSION`. It was `rules-v1` until 2026-12-09; v2 adds
+  hyphenated and plural environment keywords ("shallow-marine",
+  "melt-water", "glacial-lake") and thicknesses written "12-m-thick" or
+  in words ("several meters thick"), and the keywords `nlp/mine_keywords.py`
+  found in text the rules left unmarked (rock names such as "monzogranite"
+  and "wackestone", "welded", "terrace deposits", "erupted", "renewed
+  movement"). A worded thickness has no value, so an accepted one shows up
+  under `thickness_no_number`.
+  Tasks imported earlier keep their `rules-v1` prediction.
 - **`sibling-transfer`** (`nlp/transfer.py`): the labelled text of the cluster
   most like the sibling (`difflib` ratio) is aligned with it character by
   character.
@@ -142,7 +151,7 @@ labeller, and they all show as Data Manager columns.
 | `length`, `length_bucket`, `region` | For strata and pace (`region` is coarse, from the dataset's bbox centre) |
 | `hint` | `THICKNESS` / `HAZARD` if the rules found them |
 | `source_geomaterial`, `source_genesis` | The GeMS GeoMaterial and the UGS `Genesis`, for the checks |
-| `geomaterial_prefill`, `flags_prefill` | What `rules-v1` pre-fills |
+| `geomaterial_prefill`, `flags_prefill` | What the rules pre-fill |
 | `model_uncertainty` | From the model in the loop |
 | `transfer_from`, `transfer_similarity` | Sibling transfer only |
 

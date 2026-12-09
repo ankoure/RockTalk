@@ -294,7 +294,7 @@ def test_row_promotes_the_filters():
 
 def test_rules_backend_writes_records():
     ex = X.RulesBaseline("abcdef0123")
-    assert ex.version == "rules-v1-abcdef0"
+    assert ex.version == "rules-v2-abcdef0"
     [rec] = ex.extract([X.UnitInput(QTDL)])
     assert rec["geomaterial"] == TERM
 

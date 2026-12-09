@@ -419,7 +419,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument(
         "--doc-from",
-        default="rules-v1",
+        default=R.VERSION,
         help="model_version whose GeoMaterial and flags to copy ('' for none)",
     )
     p.add_argument("--limit", type=int, default=None)
