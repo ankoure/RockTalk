@@ -46,6 +46,7 @@ uv run python links/hand_download_folders.py misc --ngmdb-id 64 4107
 |---|---|---|---|
 | `ngmdb_gems` | 66 | PDF-only datasets (`skipped`, only documents downloaded) that have a `gems_download.pl` file row | The "GIS data" button on each NGMDB fact page |
 | `wgnhs` | 53 | Every WGNHS record with status `blocked` | The record's WGNHS catalog page (`links` column) |
+| `publisher_sites` | 48 | `blocked` records at ten other publishers: New Hampshire GS 20, Iowa GS 9, Delaware GS 5, seven more with 1 to 3 each | The publisher's own site. For New Hampshire the index names each record's map and summary PDF (`direct_pdf`, `companion_pdf`, `direct_pdf_note`) |
 
 `ngmdb_gems` was made before the script existed, from a dataset query, not
 from `record_triage`: its records have a downloaded PDF, so their triage
@@ -167,4 +168,82 @@ Only Hedges was loaded, so the polygons are in the corpus once. Its dataset
 therefore covers all three quadrangles, and the other two stay PDF-only
 until a database can be clipped to one record's map.
 
-`wgnhs`: nothing downloaded.
+**`wgnhs`, 2026-12-08:** all 53 folders filled, 126 files (58 zips, 68
+PDFs). 18 NGMDB GeMS zips went into their blocked rows and 102 catalog files
+became `hand_download` rows; 6 were already loaded through a twin record
+(below). 49 datasets were re-ingested: 47 ingested (55,190 polygons;
+2,335 of 2,636 units described) and 2 have no map-unit polygons: the
+Bayfield County water-table map (106524) and the Driftless Area map
+(118048). Castle Rock and Long Hollow (113928) and Fennimore and Mount Hope
+(115660) ingested with no units. The rollup cleared all 53 `blocked`
+statuses.
+
+NGMDB lists some WGNHS publications twice, once as the report (Information
+Circular or Bulletin) and once as its County Map Series map. Both records
+get the same database. For four pairs only the map record was ingested:
+
+| County | Report record, left `skipped` | Map record, ingested |
+|---|---|---|
+| Juneau | 49369 (IC 66) | 49370 (CMS 15) |
+| Dane | 49423 (B095) | 49424 (CMS 20) |
+| Lincoln | 49428 (B093) | 49429 (CMS 19) |
+| Vilas | 49441 (IC 50) | 49442 (CMS 5) |
+
+Two more pairs were seen only after the ingest, because their two folders
+held different files (an NGMDB GeMS zip in the report's, the WGNHS dataset
+zip in the map's). Both records of each had ingested, with the same extent
+and polygon count. Here the report record is the one kept, because its
+GeMS database has the fuller unit list: Langlade 172 units (162 described)
+against the WGNHS zip's 118 (108), Forest 19 (16) against 11 (8).
+
+| County | Report record, ingested (GeMS) | Map record, taken out | Polygons |
+|---|---|---|---|
+| Langlade | 49375 (IC 52) | 49427 (CMS 7) | 1,542 |
+| Forest | 49425 (IC 61) | 49426 (CMS 13) | 2,689 |
+
+The map records were taken out the same day with the ingester's
+`_mark_skipped`, which drops the features key, the ingester's `map_unit`
+rows and `feature_unit_codes`; `last_error` names the twin. Their files
+stay loaded, so `--reingest` brings a record back.
+
+That leaves 45 WGNHS datasets `ingested`, 50,959 polygons.
+
+**`publisher_sites`, New Hampshire only, 2026-12-09:** 19 of the 20 folders
+filled, 35 files, all PDFs: 14 maps and 11 summary sheets, some saved in two
+folders. The loader was run with `--ngmdb-id` for the 20 New Hampshire
+records; the other 28 records of the set are not loaded. It made 26
+`hand_download` rows and skipped 9 files as already loaded. Nothing was
+ingested: there is no GIS in these files.
+
+Every one of these records links the same page,
+`https://www.des.nh.gov/land/geology`, and a file row belongs to a page, not
+a record. So a PDF saved in two records' folders is stored once, and 25 of
+the 26 rows hang off that one page. The other row is the Tamworth north half
+under the north-half Tamworth record
+(110802), whose link is the PDF itself.
+
+Two things follow from the shared page:
+
+- **Counts are per page.** After the rollup all 27 New Hampshire records
+  read `downloaded`, each with all 25 files, whichever folder the files were
+  in. That includes the seven records that had no folder (115990, 115992,
+  115993, 115994, 115995, 115996, 115998); they were `downloaded` already
+  through a second link. `record_triage` cannot say which PDF is which
+  record's map. The folders and the index's `direct_pdf` column can.
+- **Silver Lake (119770) has no map.** The index notes that the NHGS map
+  index lists the quadrangle as "No Map Available". Its folder is empty, but
+  the rollup marked it `downloaded` with the rest, so it has a `no_files`
+  row in `triage_manual.csv`.
+
+Ten folders hold the map that replaced the record's own: the superseded
+and half-quadrangle records, marked "successor map only" in
+`direct_pdf_note`. An eleventh, Tuftonboro (114251), is marked uncertain.
+Berlin, Mount Tripyramid, Mount Osceola, Tuftonboro and
+Ossipee are each in two records' folders. Tamworth (112060) has both halves,
+because the index could not tell which half the record is.
+
+The rollup cleared 20 `blocked` statuses, leaving 30 across all publishers.
+
+Before ingesting a set, check for records with the same title and scale.
+Across all publishers, 17 groups of `ingested` datasets share an extent and
+a polygon count (2026-12-08).

@@ -191,8 +191,10 @@ def _is_blocked_row(row) -> bool:
     )
 
 
-def _target_page(pages, page_url):
-    """The destination page new rows hang off."""
+def _target_page(pages, page_url, taken=()):
+    """The destination page new rows hang off. A page whose blocked rows all
+    got their file (``taken``) is no longer a candidate: an NGMDB GeMS page
+    hands out one database, so what is left came from the other site."""
     if page_url:
         for p in pages:
             if p["url"] == page_url:
@@ -207,7 +209,7 @@ def _target_page(pages, page_url):
         p
         for p in pages
         if p["resolve_status"] not in (None, "resolved")
-        or any(_is_blocked_row(r) for r in p["rows"])
+        or any(_is_blocked_row(r) and r["id"] not in taken for r in p["rows"])
     ]
     if len(blocked) == 1:
         return blocked[0]
@@ -276,7 +278,7 @@ def plan_record(files: list[HandFile], pages: list[dict], page_url: str | None =
     # The rest came from one page: the one named, or the record's one blocked
     # page. A record can have two (17 WGNHS records also link an NGMDB GeMS
     # database), and then only the user knows which site the files are from.
-    page = _target_page(pages, page_url)
+    page = _target_page(pages, page_url, taken)
 
     # 2. That page's one blocked row and one new data file: the row's download.
     blocked = [r for r in page["rows"] if _is_blocked_row(r) and r["id"] not in taken]
