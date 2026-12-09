@@ -27,7 +27,15 @@ from pathlib import Path
 import pandas as pd
 import pyogrio
 
-from ingest.detect_schema import CANONICAL_COLUMNS, Family, Layer
+from ingest.detect_schema import (
+    CANONICAL_COLUMNS,
+    Family,
+    Layer,
+    map_id,
+    scope_columns,
+    snake_columns,
+    snake_key,
+)
 from units.unit_codes import fold_unit_code, normalize_unit_code
 
 
@@ -108,7 +116,9 @@ def _resolve(cols: dict[str, str], src: str) -> list[str]:
         return [cols[key]]
     if any(ch in key for ch in "*?["):
         return [orig for low, orig in cols.items() if fnmatchcase(low, key)]
-    return []
+    # The same name in snake case (Washington GS: Map_Unit, Full_Name).
+    snake = snake_columns(cols.values())
+    return [snake[k]] if (k := snake_key(src)) in snake else []
 
 
 def map_rows(
@@ -120,8 +130,9 @@ def map_rows(
     """Map a source table onto canonical map_unit columns via the crosswalk.
 
     ``columns`` defaults to the family's unit-table crosswalk. With
-    ``scope`` (``Family.map_scope``), each row also gets ``map_id``: its
-    value in that column (None when the table has no such column).
+    ``scope`` (``Family.map_scope``), each row also gets ``map_id``: the id
+    of its map (:func:`detect_schema.map_id`; None when the table has no
+    column for it).
     """
     columns = family.columns if columns is None else columns
     cols = _column_lookup(df)
@@ -138,7 +149,7 @@ def map_rows(
         ]
         for canon, src in columns.items()
     }
-    scope_col = cols.get(scope.lower()) if scope else None
+    scope_cols = scope_columns(family, df.columns) if scope else ()
 
     rows = []
     for rec in df.to_dict(orient="records"):
@@ -156,7 +167,7 @@ def map_rows(
         out["unit_code_norm"] = normalize_unit_code(out["unit_code_raw"])
         out["unit_code_fold"] = fold_unit_code(out["unit_code_norm"])
         if scope:
-            out["map_id"] = _clean(rec.get(scope_col)) if scope_col else None
+            out["map_id"] = map_id(family, [_clean(rec.get(c)) for c in scope_cols])
         rows.append(out)
     return rows
 

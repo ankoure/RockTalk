@@ -390,6 +390,184 @@ def test_ak_gems_multi_map_container_is_split_per_map(tmp_path):
         assert ing.local_coverage(m)["description_rate"] == 1.0
 
 
+def _wa_surface_gdb(path: Path) -> Path:
+    """Washington GS's statewide 1:24,000 database in small: one polygon
+    layer and one unit table for every map, each row naming its publication
+    and quad. GM 61 and MS 2017-03 both have a Qa; MS 2017-03 covers two
+    quads and is spelled 'MS-2017-03' on the polygons."""
+    dmu = pd.DataFrame(
+        {
+            "DMU_24K_MAP_UNIT": ["Qa", "Qp", "Qa", "Qa"],
+            "DMU_24K_NAME": [
+                "Alluvium of Pilchuck Creek",
+                "Peat",
+                "Alluvium",
+                "Alluvium",
+            ],
+            "DMU_24K_FULL_NAME": [None, None, None, None],
+            "DMU_24K_AGE": ["Quaternary"] * 4,
+            "DMU_24K_DESCRIPTION": [
+                "Sand, silt and gravel.",
+                "Peat and muck.",
+                "Gravel of the Tieton River.",
+                "Gravel along Wildcat Creek.",
+            ],
+            "DMU_24K_GEOMATERIAL": ["Alluvial sediment", None, None, None],
+            "DMU_24K_GEOMATERIAL_CONF": ["High", None, None, None],
+            "DMU_24K_PUB_NUMBER": ["GM 61", "GM 61", "MS 2017-03", "MS 2017-03"],
+            "DMU_24K_QUAD_NAME": [
+                "McMurray",
+                "McMurray",
+                "Tieton Basin",
+                "Rimrock Lake",
+            ],
+            "DMU_24K_QUAD_UNIT": ["GM 61 | Qa", "GM 61 | Qp", "x", "x"],
+        }
+    )
+    _gdb(
+        path,
+        {
+            "SURFACE_24K_MAP_UNIT": _polys(
+                5,
+                MAP_UNIT_24K=["Qa", "Qp", "Qa", "Qa", "wtr"],
+                MAP_UNIT_24K_LABEL=["Qa", "Qp", "Qa", "Qa", "wtr"],
+                MAP_UNIT_24K_PUB_NUMBER=[
+                    "GM 61",
+                    "GM 61",
+                    "MS-2017-03",
+                    "MS-2017-03",
+                    "MS-2017-03",
+                ],
+                MAP_UNIT_24K_QUAD_NAME=[
+                    "McMurray",
+                    "McMurray",
+                    "Tieton Basin",
+                    "Rimrock Lake",
+                    "Rimrock Lake",
+                ],
+            ),
+            "SURFACE_24K_DMU": dmu,
+            "SURFACE_24K_DATA_SOURCES": _polys(
+                2,
+                DATA_SOURCES_24K_PUB_NUMBER=["GM 61", "MS 2017-03"],
+                DATA_SOURCE_24K_QUAD=["McMurray", "Rimrock Lake"],
+                DATA_SOURCES_24K_CITATION=[
+                    "Dragovich, J. D.; DeOme, A. J., 2006, Geologic map of the McMurray "
+                    "7.5-minute quadrangle, Skagit and Snohomish Counties, Washington, "
+                    "with a discussion of the evidence for Holocene activity: Washington "
+                    "Division of Geology and Earth Resources Geologic Map GM-61, 1 sheet, "
+                    "scale 1:24,000, with 18 p. text.",
+                    None,
+                ],
+                DATA_SOURCE_24K_LINK=["https://www.dnr.wa.gov/x.zip", None],
+            ),
+            # A line layer, so the group is not read as one layer per unit.
+            "SURFACE_24K_CONTACTS": pd.DataFrame({"CONTACT_24K_TYPE": ["contact"]}),
+        },
+    )
+    return path
+
+
+def test_wa_surface_database_is_split_per_publication_and_quad(tmp_path):
+    res = ing.ingest_local([_wa_surface_gdb(tmp_path / "WGS_Surface_Geology_24k.gdb")])
+    sel = res.selection
+    assert sel.family.name == "wa_surface"
+    assert (sel.polygon.name, sel.unit_table.name, sel.map_table.name) == (
+        "SURFACE_24K_MAP_UNIT",
+        "SURFACE_24K_DMU",
+        "SURFACE_24K_DATA_SOURCES",
+    )
+    assert res.note == "split into 3 maps by SURFACE_24K_MAP_UNIT.map (#157)"
+
+    mcmurray, rimrock, tieton = res.maps
+    assert [m.map_info.map_id for m in res.maps] == [
+        "GM 61 | MCMURRAY",
+        "MS 2017 03 | RIMROCK LAKE",
+        "MS 2017 03 | TIETON BASIN",
+    ]
+    info = mcmurray.map_info
+    assert info.source_layer == "map=GM 61 | MCMURRAY"
+    assert info.title == (
+        "Geologic map of the McMurray 7.5-minute quadrangle, Skagit and Snohomish "
+        "Counties, Washington, with a discussion of the evidence for Holocene activity"
+    )
+    assert (info.publication_date, info.map_scale, info.citation) == (
+        "2006",
+        "1:24,000",
+        None,  # never left to the map's own NGMDB record
+    )
+    assert rimrock.map_info.title is None  # its data source has no reference
+    assert tieton.map_info.title is None  # no data source row at all
+
+    # Qa is a different unit on each map, and on each quad of MS 2017-03.
+    assert [len(m.features) for m in res.maps] == [2, 2, 1]
+    assert [
+        [(u["unit_code_norm"], u["description"]) for u in m.units] for m in res.maps
+    ] == [
+        [("Qa", "Sand, silt and gravel."), ("Qp", "Peat and muck.")],
+        [("Qa", "Gravel along Wildcat Creek.")],
+        [("Qa", "Gravel of the Tieton River.")],
+    ]
+    qa = mcmurray.units[0]
+    assert (
+        qa["name"],
+        qa["age_text"],
+        qa["geomaterial"],
+        qa["geomaterial_confidence"],
+    ) == (
+        "Alluvium of Pilchuck Creek",
+        "Quaternary",
+        "Alluvial sediment",
+        "High",
+    )
+    assert qa["source_locator"]["map"] == "GM 61 | MCMURRAY"
+    assert {m.unit_column for m in res.maps} == {"MAP_UNIT_24K"}
+    assert ing.local_coverage(mcmurray)["description_rate"] == 1.0
+    assert ing.local_coverage(rimrock)["unmatched_codes"] == ["wtr"]
+
+
+@pytest.mark.parametrize(
+    "reference, expected",
+    [
+        (
+            "Pease, M. H.; Hoover, Linn, 1957, Geology of the Doty-Minot Peak area, "
+            "Washington: U.S. Geological Survey Oil and Gas Investigations Map OM-188, "
+            "scale 1:62,500.",
+            {
+                "title": "Geology of the Doty-Minot Peak area, Washington",
+                "publication_date": "1957",
+                "map_scale": "1:62,500",
+            },
+        ),
+        (  # a colon inside the title: cut at the last one, before the series
+            "Smith, A. B., 1999a, Glacial geology: the Puget lobe: Washington "
+            "Division of Geology and Earth Resources Open File Report 99-1, 12 p.",
+            {"title": "Glacial geology: the Puget lobe", "publication_date": "1999"},
+        ),
+        ("Unpublished mapping by the survey", {}),
+        (None, {}),
+    ],
+)
+def test_reference_parts(reference, expected):
+    assert ing.reference_parts(reference) == expected
+
+
+def test_map_id_reads_one_publication_number_spelled_three_ways():
+    fam = ds.FAMILY_BY_NAME["wa_surface"]
+    ids = {
+        ds.map_id(fam, [pub, "Raymond"]) for pub in ("OF67_265", "OF67-265", "of67 265")
+    }
+    assert ids == {"OF67 265 | RAYMOND"}
+    assert ds.map_id(fam, [None, " "]) is None
+    assert ds.scope_columns(
+        fam, ["DATA_SOURCES_INT_PUB_NUMBER", "DATA_SOURCE_INT_MAP"]
+    ) == ("DATA_SOURCES_INT_PUB_NUMBER",)
+    # One column, as before: the value itself, upper-cased.
+    ak = ds.FAMILY_BY_NAME["ak_gems"]
+    assert ds.scope_columns(ak, ["Map_Unit", "Product_ID"]) == ("Product_ID",)
+    assert ds.map_id(ak, [" {5830e828-aa} "]) == "{5830E828-AA}"
+
+
 def test_budgeted_split_maps_get_their_file_reference_back(tmp_path):
     # The child process sees list indices, not FileReference rows; each
     # map's result must get its row back like the container's does.
@@ -712,6 +890,9 @@ def test_fallback_picks_one_hinted_polygon_layer(tmp_path):
         ("alq_corr_PAL", True),
         ("ccq_corr", True),
         ("Correlation_Polys", True),
+        # the sheet's scale bar as a polygon coverage (GSA scalebar.e00)
+        ("scalebar_PAL", True),
+        ("Scale_Bar", True),
         ("map_legend", True),
         ("Explanation_poly", True),
         ("Corridor_Geology", False),
@@ -1450,6 +1631,78 @@ def test_pgeo_copies_with_one_name_convert_to_separate_files(tmp_path, monkeypat
     assert pyogrio.list_layers(geology.path)[:, 0].tolist() == ["geology"]
 
 
+def test_pgeo_conversion_is_retried_without_feature_ids(tmp_path, monkeypatch, caplog):
+    """GSA DMCH020_data.mdb: one layer's OBJECTID repeats, GeoPackage refuses
+    it as the key, and ogr2ogr leaves a file with no layers at all."""
+    import subprocess
+
+    import geopandas as gpd
+    from shapely.geometry import box
+
+    (tmp_path / "DMCH020_data.mdb").write_bytes(b"\x00" * 64)
+    calls = []
+
+    def fake_ogr2ogr(args, **kwargs):
+        calls.append(args)
+        out = Path(args[-2])
+        assert not out.exists()  # the failed try's file is not appended to
+        if "-unsetFid" not in args:
+            out.write_bytes(b"")
+            err = (
+                "Warning 1: Feature id 0 not preserved\n"
+                "ERROR 1: failed to execute insert : UNIQUE constraint failed: LavaRoads.OBJECTID\n"
+                "ERROR 1: Unable to write feature 0 from layer LavaRoads.\n"
+            )
+            return subprocess.CompletedProcess(args, 1, "", err)
+        gpd.GeoDataFrame(
+            {"unit_label": ["Qa"]}, geometry=[box(0, 0, 1, 1)], crs="EPSG:26911"
+        ).to_file(out, layer="geologicunits", driver="GPKG")
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(pyogrio, "list_drivers", lambda: {})
+    monkeypatch.setattr("shutil.which", lambda _: "/usr/bin/ogr2ogr")
+    monkeypatch.setattr(subprocess, "run", fake_ogr2ogr)
+    [g] = ds.inventory(tmp_path, tmp_path / "work")
+
+    assert len(calls) == 2 and [lyr.name for lyr in g.layers] == ["geologicunits"]
+    assert "UNIQUE constraint failed: LavaRoads.OBJECTID" in caplog.text
+    assert "Unable to write feature" not in caplog.text  # the cause, not its echoes
+
+
+def test_pgeo_is_converted_layer_by_layer_when_ogr2ogr_crashes(
+    tmp_path, monkeypatch, caplog
+):
+    """GSA DMCH019_data.mdb: ogr2ogr segfaults part-way through the file, but
+    converts its GeologicUnits layer when asked for that layer alone."""
+    import subprocess
+
+    import geopandas as gpd
+    from shapely.geometry import box
+
+    (tmp_path / "DMCH019_data.mdb").write_bytes(b"\x00" * 64)
+
+    def fake_run(args, **kwargs):
+        if args[0].endswith("ogrinfo"):
+            listing = "1: GeologicUnits (Multi Polygon)\n2: XunitsB (3D Multi Polygon)\n3: notes\n"
+            return subprocess.CompletedProcess(args, 0, listing, "")
+        if args[-1].endswith(".mdb") or args[-1] == "XunitsB":
+            return subprocess.CompletedProcess(args, -11, "", "")  # SIGSEGV
+        out, layer = Path(args[-3]), args[-1]
+        assert ("-update" in args) == out.exists()
+        gpd.GeoDataFrame(
+            {"Label_1": ["Qa"]}, geometry=[box(0, 0, 1, 1)], crs="EPSG:26911"
+        ).to_file(out, layer=layer, driver="GPKG")
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(pyogrio, "list_drivers", lambda: {})
+    monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    [g] = ds.inventory(tmp_path, tmp_path / "work")
+
+    assert [lyr.name for lyr in g.layers] == ["GeologicUnits", "notes"]
+    assert "failed on 1 of 3 layers (XunitsB)" in caplog.text
+
+
 def test_standalone_pgeo_file_is_inventoried(tmp_path, monkeypatch):
     """A .mdb downloaded on its own (OF 2009-1149 RoanokeRapidsNC.mdb) is the
     root itself, not a file inside an expanded archive."""
@@ -1898,6 +2151,40 @@ def test_csv_banner_line_above_header(tmp_path):
 def test_map_rows_requires_unit_code_column():
     with pytest.raises(ValueError, match="MapUnit"):
         read_dmu.map_rows(pd.DataFrame({"Name": ["x"]}), ds.FAMILY_BY_NAME["gems"])
+
+
+def test_gems_columns_in_snake_case():
+    """Washington GS statewide geodatabases (WGS_Surface_Geology_500k.gdb):
+    GeMS tables whose fields are Map_Unit, Full_Name, Hierarchy_Key, ..."""
+    df = pd.DataFrame(
+        {
+            "Map_Unit": ["pCmv", "Qa"],
+            "Name": ["Precambrian metavolcanic rocks", "Alluvium"],
+            "Full_Name": ["Precambrian metavolcanic rocks", "Quaternary alluvium"],
+            "Age": ["Precambrian", "Quaternary"],
+            "Description": ["Greenstone and amphibolite.", "Sand and gravel."],
+            "Hierarchy_Key": ["45", "01"],
+            "Paragraph_Style": ["DMUUnit1", "DMUUnit1"],
+            "GeoMaterial": ["Metamorphic rock", "Alluvial sediment"],
+            "GeoMaterial_Confidence": ["Medium", "High"],
+        }
+    )
+    fam = ds.FAMILY_BY_NAME["gems_partial"]
+    rows = read_dmu.map_rows(df, fam)
+    assert [r["unit_code_norm"] for r in rows] == ["pCmv", "Qa"]
+    assert rows[1]["full_name"] == "Quaternary alluvium"
+    assert rows[0]["hierarchy_key"] == "45" and rows[0]["paragraph_style"] == "DMUUnit1"
+    assert rows[0]["geomaterial_confidence"] == "Medium"
+    assert fam.unit_column_in(["Shape_Area", "Map_Unit", "Label"]) == "Map_Unit"
+
+
+def test_exact_column_name_beats_its_snake_case_twin():
+    fam = ds.FAMILY_BY_NAME["gems"]
+    assert fam.unit_column_in(["Map_Unit", "MapUnit"]) == "MapUnit"
+    df = pd.DataFrame({"MapUnit": ["Qa"], "Map_Unit": ["x"], "Name": ["Alluvium"]})
+    assert read_dmu.map_rows(df, fam)[0]["unit_code_raw"] == "Qa"
+    # Two fields with one snake-case key name no column: neither is guessed.
+    assert fam.unit_column_in(["Map_Unit", "MAP__UNIT"]) is None
 
 
 # ---------------------------------------------------------------------------
