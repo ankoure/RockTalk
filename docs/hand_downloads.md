@@ -211,7 +211,8 @@ That leaves 45 WGNHS datasets `ingested`, 50,959 polygons.
 **`publisher_sites`, New Hampshire only, 2026-12-09:** 19 of the 20 folders
 filled, 35 files, all PDFs: 14 maps and 11 summary sheets, some saved in two
 folders. The loader was run with `--ngmdb-id` for the 20 New Hampshire
-records; the other 28 records of the set are not loaded. It made 26
+records; the other 28 records of the set were loaded the same day
+(below). It made 26
 `hand_download` rows and skipped 9 files as already loaded. Nothing was
 ingested: there is no GIS in these files.
 
@@ -243,6 +244,93 @@ Ossipee are each in two records' folders. Tamworth (112060) has both halves,
 because the index could not tell which half the record is.
 
 The rollup cleared 20 `blocked` statuses, leaving 30 across all publishers.
+
+**`publisher_sites`, the other publishers, 2026-12-09:** the loader was run
+on the whole set. It made 45 `hand_download` rows and skipped the 35 New
+Hampshire files as already loaded. Four of the 48 folders are empty: CGS
+113341, New Jersey 46687, USGS 64 and Silver Lake (above).
+
+| Publisher | Records | Files |
+|---|---|---|
+| Iowa GS | 9 | 10 PDFs |
+| Delaware GS | 5 | 12: four `.7z`, one zip, a `.7z` of TIFFs and six PDFs |
+| Geological Society of America | 3 | 3 zips |
+| Kentucky GS | 3 | 11: geodatabase zips up to 2.6 GB, metadata and readmes. One `Resources.zip` is in two folders and stored once |
+| New Jersey GS | 2 | 6 zips |
+| Illinois SGS | 2 | 2 PDFs |
+| Maine GS | 1 | 1 PDF |
+
+The 13 datasets with data files were re-ingested, and all 13 ingested:
+51,820 polygons.
+
+| Publisher | Datasets | Polygons | Unit column | Codes described |
+|---|---|---|---|---|
+| Kentucky GS (111090, 111981, 115448) | 3 | 17,884 | `MapUnit` (GeMS) | 165 of 165 |
+| Delaware GS (51912, 107196, 114811, 118757, 119840) | 5 | 5,545 | `geo_unit_s` / `GEO_UNIT_S`; Kenton `Symbol` | 0 of 76 |
+| Geological Society of America (118190, 118191, 118192) | 3 | 7,978 | `NewLabel` | 0 of 236 |
+| New Jersey GS (82726, 112562) | 2 | 20,413 | `GEOABB`; the 1:24,000 map `LOCALUNIT` | 0 of 108 |
+
+- **Kentucky** needed nothing more: each zip holds one GeMS database per
+  quadrangle, read as plates of one map, with its `DescriptionOfMapUnits`.
+- **Unit columns.** The tagger's auto pass set two: Kenton `Symbol` and the
+  New Jersey statewide map `GEOABB`. The other eight were set by hand, then
+  `unit_coverage.py --refresh` was run on all 13.
+  - Delaware: the symbol column beside `geo_unit_n` (name) and `geo_unit_a`
+    (age).
+  - GSA: `NewLabel`, not `UNITLABEL`. Both hold codes. `NewLabel` writes
+    Neogene units with `N` (`Nmv`, where `UNITLABEL` has `Tvd`), so it is
+    taken as the published labelling; no PDF was at hand to confirm it. The
+    two differ on 1,618 of Slate Range Crossing's 2,100 polygons.
+  - New Jersey 1:24,000: `LOCALUNIT` (43 codes) over `STATEUNIT` (20).
+- **Descriptions.** The Delaware, GSA and New Jersey files carry none. The
+  New Jersey 1:24,000 map's `LOCALNAME` column holds a short text per unit
+  ("Berkshire Valley deposits, sand, pebble gravel, ..."), which nothing
+  reads yet. The GSA zips came without the article or its plates.
+- **Harmonize and groups**, same day: `harmonize_units.py run` (rules
+  only) on each dataset, then `group_units.py run`, `canonical_units.py
+  run` and `borrow_descriptions.py run` for the four publishers. All 179
+  Kentucky units have a GeoMaterial and an age. Kentucky had 75 groups (see below);
+  Delaware has 34, each with a canonical row. GSA and New Jersey have none, and
+  nothing was borrowed: their new datasets have codes but no `map_unit`
+  rows.
+- **Kentucky's compilations overlapped its quadrangle records.** All 75
+  Kentucky groups paired a unit in one of the three compilations loaded
+  here with the same unit in a 7.5-minute quadrangle record ingested on
+  2026-12-08, so those seven quadrangles' polygons were in the corpus
+  twice. One side of each was taken out the same day with the ingester's
+  `_mark_skipped`, as for the WGNHS twins; `last_error` names what stays.
+  The files stay loaded, so `--reingest` brings a record back.
+
+  | Taken out | Polygons | Kept |
+  |---|---|---|
+  | 111981, the StateMap 2020-2021 compilation | 4,109 | Its four quadrangle records, which cover all of it: Cecilia (111982), Sonora (111983), Constantine (111984), Howe Valley (111985) |
+  | Summit (115444) and Millerstown (115445) | 3,720 | 115448, the 2021-2022 compilation: 8,586 polygons, most in no other record |
+  | Lebanon Junction (111088) | 2,041 | 111090, the I-65 corridor compilation: 5,189 polygons, most in no other record |
+
+  That leaves six Kentucky datasets `ingested`, 17,940 polygons, with every
+  unit code described. `group_units.py` and `canonical_units.py` were rerun
+  for Kentucky: no groups remain, since none of the six share a unit across
+  a sheet edge by the grouping rules.
+- **Not run yet** for these datasets: seam matching, the tiles and a
+  release.
+
+**Triage after the load.** The rollup cleared 23 automatic `blocked`
+statuses. Eleven hand-entered ones were removed too, from
+`triage_manual.csv` and from `record_status`, since the rollup never
+overwrites a manual row:
+
+- nine USGS records (4107, 111596, 116182, 117109, 118645, 118876, 118893,
+  118894, 118895), whose NGMDB GeMS zips in `ngmdb_gems_blocked` were
+  already loaded and ingested;
+- the two Illinois records (119098, 119099), now with their IDEALS PDFs.
+
+Three records are still `blocked`, each with an empty folder:
+
+| Record | Why |
+|---|---|
+| CGS 113341 | 403 from the Mineral Land Classification page |
+| New Jersey 46687 | Incapsula bot protection |
+| USGS 64 (I-1125) | Its only GIS is the GeMS database record 116182 already has; its manual row stays |
 
 Before ingesting a set, check for records with the same title and scale.
 Across all publishers, 17 groups of `ingested` datasets share an extent and
