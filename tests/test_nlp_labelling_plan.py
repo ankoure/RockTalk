@@ -352,9 +352,9 @@ def test_batches_go_gold_core_queue_sibling_with_relabels():
         exported += fake_export(tasks, len(exported) + 1)
     assert seen == [
         ("gold", None, 0),
-        ("core", "rules-v1", 0),
-        ("queue", "rules-v1", 2),
-        ("queue", "rules-v1", 2),
+        ("core", "rules-v2", 0),
+        ("queue", "rules-v2", 2),
+        ("queue", "rules-v2", 2),
     ]
     gold = [t for t in exported if t["data"]["tier"] == "gold"]
     assert all("predictions" not in t for t in gold)
