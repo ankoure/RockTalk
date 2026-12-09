@@ -1058,6 +1058,7 @@ def search_units(
             groups=tables.groups,
             no_description=tables.no_description,
             records=tables.records,
+            search_table=tables.search_table,
         )
         rows = conn.execute(text(sql), params).mappings().all()
         groups = load_groups(
