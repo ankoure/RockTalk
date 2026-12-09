@@ -359,7 +359,7 @@ def cmd_report(args) -> dict:
                    count(*) FILTER (WHERE geomaterial_method = 'source') AS n_passthrough,
                    count(*) FILTER (WHERE geomaterial_method = 'manual') AS n_manual
               FROM map_unit
-             WHERE unit_code_norm IS NOT NULL AND schema_family IN ('gems', 'gems_partial', 'ak_gems')
+             WHERE unit_code_norm IS NOT NULL AND schema_family IN ('gems', 'gems_partial', 'ak_gems', 'wa_surface')
                AND geomaterial IS NOT NULL
         """)
             )
@@ -372,7 +372,7 @@ def cmd_report(args) -> dict:
                 text("""
             SELECT geomaterial, count(*) AS n
               FROM map_unit
-             WHERE schema_family IN ('gems', 'gems_partial', 'ak_gems') AND geomaterial IS NOT NULL
+             WHERE schema_family IN ('gems', 'gems_partial', 'ak_gems', 'wa_surface') AND geomaterial IS NOT NULL
                AND coalesce(geomaterial_method, '') <> 'source'
              GROUP BY 1 ORDER BY 2 DESC LIMIT 25
         """)

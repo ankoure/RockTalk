@@ -68,6 +68,7 @@ import argparse
 import csv
 import dataclasses
 import hashlib
+from fnmatch import fnmatchcase
 import html
 import json
 import logging
@@ -111,7 +112,7 @@ import s3_cache
 from ingest import sidecars
 from units import unit_codes
 from ingest.backfill_datasets import classify
-from ingest.detect_schema import Layer, Selection, UnsupportedFormat
+from ingest.detect_schema import Family, Layer, Selection, UnsupportedFormat
 from rocktalk.arcgis_export import split_service_url
 from rocktalk.fgdc_crs import (
     find_metadata_crs,
@@ -1542,10 +1543,11 @@ def _scale(v) -> str | None:
     return f"1:{int(n):,}" if n >= 1 else None
 
 
-def _feature_map_ids(attrs, column: str) -> list[str | None]:
-    """Each feature's map id: its ``column`` value (matched
-    case-insensitively, as in feature_unit_codes) in the parquet's JSON."""
-    want = column.lower()
+def _feature_map_ids(attrs, family: Family) -> list[str | None]:
+    """Each feature's map id (:func:`detect_schema.map_id`), from its map
+    scope column(s) in the parquet's JSON, matched case-insensitively as in
+    feature_unit_codes."""
+    columns: dict[tuple, tuple] = {}
     out = []
     for a in attrs:
         if isinstance(a, str):
@@ -1553,12 +1555,42 @@ def _feature_map_ids(attrs, column: str) -> list[str | None]:
                 a = json.loads(a)
             except ValueError:
                 a = None
-        key = (
-            next((k for k in a if k.lower() == want), None)
-            if isinstance(a, dict)
-            else None
-        )
-        out.append(_map_key(a[key]) if key is not None else None)
+        if not isinstance(a, dict):
+            out.append(None)
+            continue
+        keys = tuple(a)
+        cols = columns.get(keys)
+        if cols is None:
+            cols = columns[keys] = detect_schema.scope_columns(family, keys)
+        out.append(detect_schema.map_id(family, [a[c] for c in cols]))
+    return out
+
+
+# 'Dragovich, J. D.; DeOme, A. J., 2006, Geologic map of the McMurray
+# 7.5-minute quadrangle, ...: Washington Division of Geology and Earth
+# Resources Geologic Map GM-61, 1 sheet, scale 1:24,000, with 18 p. text.'
+# The title runs from the year to the last colon before the series.
+_REFERENCE = re.compile(
+    r"^.+?,\s*(?P<year>1[6-9]\d\d|20\d\d)[a-z]?,\s*(?P<title>.+?)\s*$", re.DOTALL
+)
+_REFERENCE_SCALE = re.compile(r"\bscale\s+(1\s*:\s*[\d,]*\d)")
+
+
+def reference_parts(reference: str | None) -> dict:
+    """'title', 'publication_date' and 'map_scale' as far as a bibliographic
+    reference ('Authors, year, Title: Series, scale 1:24,000.') states them."""
+    out = {}
+    if not reference:
+        return out
+    if m := _REFERENCE_SCALE.search(reference):
+        out["map_scale"] = re.sub(r"\s+", "", m.group(1))
+    m = _REFERENCE.match(reference.strip())
+    if m:
+        out["publication_date"] = m["year"]
+        title = m["title"]
+        # Cut at the series: the last ': ' (a title can hold one of its own).
+        head, sep, _ = title.rpartition(": ")
+        out["title"] = (head if sep else title).rstrip(" .")
     return out
 
 
@@ -1575,26 +1607,31 @@ def read_map_table(sel: Selection) -> dict[str, MapInfo]:
         log.warning("cannot read %s: %s", sel.map_table.label(), e)
         return out
     cols = {str(c).lower(): c for c in df.columns}
-    scope = cols.get(fam.map_scope.lower())
-    if scope is None:
+    scope = detect_schema.scope_columns(fam, df.columns)
+    if not scope:
         log.warning("%s has no %s column", sel.map_table.label(), fam.map_scope)
         return out
 
     def get(rec, canon):
-        col = cols.get(fam.map_columns.get(canon, "").lower())
+        want = fam.map_columns.get(canon, "").lower()
+        col = cols.get(want) or next(
+            (c for low, c in cols.items() if want and fnmatchcase(low, want)), None
+        )
         return rec.get(col) if col is not None else None
 
     for rec in df.to_dict(orient="records"):
-        key = _map_key(rec.get(scope))
+        key = detect_schema.map_id(fam, [rec.get(c) for c in scope])
         if key is None or key in out:
             continue
+        ref = reference_parts(_text(get(rec, "reference")))
         out[key] = MapInfo(
             scope=fam.map_scope,
             map_id=key,
-            title=_text(get(rec, "title")),
+            title=_text(get(rec, "title")) or ref.get("title"),
             label=_text(get(rec, "label")),
-            publication_date=_year(get(rec, "publication_date")),
-            map_scale=_scale(get(rec, "map_scale")),
+            publication_date=_year(get(rec, "publication_date"))
+            or ref.get("publication_date"),
+            map_scale=_scale(get(rec, "map_scale")) or ref.get("map_scale"),
             citation=_text(get(rec, "citation")),
         )
     return out
@@ -1628,7 +1665,7 @@ def split_maps(
         sidecars=[],
     )
     ids = pd.Series(
-        _feature_map_ids(features["attrs"], scope), index=features.index, dtype=object
+        _feature_map_ids(features["attrs"], fam), index=features.index, dtype=object
     )
     if ids.isna().all():
         n = len({_map_key(u.get("map_id")) for u in units} - {None})

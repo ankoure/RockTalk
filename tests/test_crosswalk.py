@@ -43,6 +43,7 @@ def test_every_family_has_a_crosswalk_and_fixture():
         "scgs_general",
         "cgs_geo_poly",
         "ak_gems",
+        "wa_surface",
     }
     for fam in ds.FAMILIES:
         cols = fam.columns or fam.attribute_columns
@@ -104,6 +105,23 @@ def test_ak_gems_rooftop_ridge_dmu_fixture():
     assert ks["geomaterial"] == "Clastic sedimentary rock"
     assert ks["geomaterial_confidence"] == "high"
     assert len(ks["description"]) > 1000
+
+
+def test_wa_surface_24k_dmu_fixture():
+    """Washington GS statewide 1:24,000 unit table: every column carries the
+    scale, and a row's map is its publication number and quad."""
+    fam = ds.FAMILY_BY_NAME["wa_surface"]
+    rows = read_dmu.map_rows(_csv("wa_surface_24k_dmu.csv"), fam, scope=fam.map_scope)
+    assert [(r["map_id"], r["unit_code_norm"]) for r in rows] == [
+        ("GM 61 | MCMURRAY", "Qa"),
+        ("GM 61 | MCMURRAY", "Qp"),
+        ("MS 2017 03 | RIMROCK LAKE", "Qa"),
+        ("MS 2017 03 | TIETON BASIN", "Qa"),
+        ("MS 2017 03 | WEDDLE CANYON", "Qa"),
+    ]
+    qa = rows[0]
+    assert (qa["name"], qa["age_text"]) == ("Alluvium of Pilchuck Creek", "Quaternary")
+    assert len(qa["description"]) > 254
 
 
 def test_ncgmp09_azgs_dgm21_fixture():
