@@ -62,6 +62,13 @@ def test_read_length_keeps_what_was_written():
     assert REC.read_length("2 m plus").cue == "min"
     assert REC.read_length("about 2 m plus").cue == "approx"  # the cue before wins
     assert REC.read_length("6 in. thick").unit == "in"
+    # the compounds rules-v2 marks
+    assert REC.parse_thickness("30-foot-thick") == REC.Thickness(9.144, 9.144, "exact")
+    assert REC.parse_thickness("400- to 600-m-thick") == REC.Thickness(
+        400.0, 600.0, "range"
+    )
+    assert REC.parse_thickness("2-4-m-thick") == REC.Thickness(2.0, 4.0, "range")
+    assert REC.parse_thickness("several meters thick") is None
 
 
 @pytest.mark.parametrize(

@@ -156,10 +156,169 @@ def test_numeric_age_method():
         ("No more than 5 m thick.", ["No more than 5 m thick"]),
         ("In excess of 300 m thick.", ["In excess of 300 m thick"]),
         ("Some 30 m thick.", ["Some 30 m thick"]),
+        # rules-v2: a compound ("12-m-thick") ...
+        ("Capped by a 30-foot-thick sandy limestone.", ["30-foot-thick"]),
+        ("Forms a 400- to 600-m-thick section.", ["400- to 600-m-thick"]),
+        ("A 2-4-m-thick (6.6 to 13.2 ft) basalt.", ["2-4-m-thick (6.6 to 13.2 ft)"]),
+        ("Contains 10-cm-thick sandstone beds.", []),
+        ("Dunes are 10-ft-high ridges; thickness unknown.", []),
+        # ... and a word for the number.
+        ("Generally several meters thick.", ["several meters thick"]),
+        ("Up to a few tens of feet thick.", ["Up to a few tens of feet thick"]),
+        ("Lava is tens of meters thick.", ["tens of meters thick"]),
+        (
+            "Deposits are one to three feet in thickness.",
+            ["one to three feet in thickness"],
+        ),
+        ("Beds are several meters thick.", []),
+        ("Beds are a few inches to a few feet thick.", []),
+        ("Contains a 2- to 10-ft thick bed of sandstone.", []),
+        ("Several meters above the stream.", []),
     ],
 )
 def test_thickness(text, expected):
     assert texts(text, "THICKNESS") == expected
+
+
+@pytest.mark.parametrize(
+    "text, span, environment",
+    [
+        ("Deposited in a shallow-marine environment.", "shallow-marine", "marine"),
+        ("Deep-marine shale.", "Deep-marine", "marine"),
+        ("Shallow marine sandstone.", "marine", "marine"),
+        ("Non-marine sandstone.", "Non-marine", "nonmarine"),
+        ("Sand deposited by melt-water streams.", "melt-water", "glacial: outwash"),
+        ("Gravel laid down by meltwaters.", "meltwaters", "glacial: outwash"),
+        ("Valley-train sand and gravel.", "Valley-train", "glacial: outwash"),
+        ("Silt of the near-shore zone.", "near-shore", "marginal marine"),
+        ("A veneer of glacial-lake clay.", "glacial-lake", "glacial: glaciolacustrine"),
+        (
+            "Silt deposited in ice-walled lakes.",
+            "ice-walled lakes",
+            "glacial: glaciolacustrine",
+        ),
+        ("Pro-glacial lake clay.", "Pro-glacial lake", "glacial: glaciolacustrine"),
+    ],
+)
+def test_hyphenated_and_plural_environments(text, span, environment):
+    """rules-v2: the keyword forms rules-v1 let through unmarked."""
+    (s,) = spans(text, "DEPOSITION")
+    assert s.text == span and s.choices["environment"] == [environment]
+
+
+@pytest.mark.parametrize(
+    "text, span, environment",
+    [
+        ("Stream-terrace deposits of sand.", "Stream-terrace deposits", "fluvial"),
+        ("Gravel in terrace deposits.", "terrace deposits", "fluvial"),
+        ("Sand of braided streams.", "braided streams", "fluvial"),
+        ("Silt of natural levees.", "natural levees", "fluvial"),
+        ("Marine terrace deposits of sand.", "Marine terrace deposits", "marine"),
+        ("Kame terrace deposits.", "Kame terrace", "glacial: ice-contact"),
+        ("Gravel of debris fans.", "debris fans", "alluvial fan"),
+        ("Deposited by debris floods.", "debris floods", "debris flow"),
+        ("Sand deposited by wind.", "deposited by wind", "eolian"),
+        ("Sand in blowouts.", "blowouts", "eolian"),
+        ("Lake-bottom silt and clay.", "Lake-bottom", "lacustrine"),
+        ("Sand in tunnel valleys.", "tunnel valleys", "glacial: ice-contact"),
+        ("Diamicton deposited by glaciers.", "glaciers", "glacial"),
+        ("Rock-glacier rubble.", "Rock-glacier", "colluvial"),
+        ("Moved by soil creep.", "soil creep", "colluvial"),
+        ("A large gravity slide.", "gravity slide", "mass wasting"),
+        ("Debris-avalanche blocks.", "Debris-avalanche", "mass wasting"),
+        ("Grussy sand over granite.", "Grussy", "residual"),
+        ("Topset beds of sand.", "Topset", "deltaic"),
+        ("Sand in spits and bars.", "spits", "shoreline"),
+        ("Subtidal dolomite.", "Subtidal", "tidal"),
+        ("Brackish-water clay.", "Brackish-water", "marginal marine"),
+        ("Outer-shelf mudstone.", "Outer-shelf", "marine"),
+        ("Basalt erupted from a fissure.", "erupted", "volcanic"),
+        ("Basaltic lavas.", "lavas", "volcanic"),
+        ("Fill of road embankments.", "road embankments", "anthropogenic"),
+        ("Piles of waste rock.", "waste rock", "anthropogenic"),
+    ],
+)
+def test_mined_environment_keywords(text, span, environment):
+    """rules-v2: keywords nlp/mine_keywords.py found unmarked in the corpus."""
+    (s,) = spans(text, "DEPOSITION")
+    assert s.text == span and s.choices["environment"] == [environment]
+
+
+def test_mined_keywords_keep_their_limits():
+    assert texts("Along steep stream embankments.", "DEPOSITION") == []
+    assert texts("Glacier Peak tephra.", "DEPOSITION") == ["tephra"]
+    assert texts("Rocks of greenschist facies.", "LITHOLOGY") == []
+    assert texts("Granulite-facies rocks.", "LITHOLOGY") == []
+    assert texts("Renewed movement on the fault.", "HAZARD") == []
+
+
+def test_mined_rock_names_consolidation_and_hazards():
+    assert texts("Quartz diorite and monzogranite.", "LITHOLOGY") == [
+        "Quartz diorite",
+        "monzogranite",
+    ]
+    assert texts("Lapilli tuff, wackestone and metagraywacke.", "LITHOLOGY") == [
+        "Lapilli tuff",
+        "wackestone",
+        "metagraywacke",
+    ]
+    assert texts("Densely welded to nonwelded tuff.", "CONSOLIDATION") == [
+        "Densely welded",
+        "nonwelded",
+    ]
+    assert texts("Stiff, compact, non-cohesive silt.", "CONSOLIDATION") == [
+        "Stiff",
+        "compact",
+        "non-cohesive",
+    ]
+    for text, span, kind in [
+        ("Capable of renewed movement.", "renewed movement", "landslide"),
+        ("Soils may be expansive.", "expansive", "swelling"),
+        ("Clay shrinks and swells.", "shrinks and swells", "swelling"),
+        ("Hydrocompactive silt.", "Hydrocompactive", "collapse"),
+        ("Thaw unstable where ice rich.", "Thaw unstable", "subsidence"),
+        ("Lateral bank erosion is common.", "Lateral bank erosion", "other"),
+        (
+            "Prone to periodic stream and sheet flooding.",
+            "Prone to periodic stream and sheet flooding",
+            "flooding",
+        ),
+    ]:
+        (s,) = spans(text, "HAZARD")
+        assert s.text == span and s.choices["hazard_type"] == [kind], text
+
+
+def test_the_version_names_every_rule_prediction():
+    assert R.VERSION == ls_tasks.MODEL_VERSION == "rules-v2"
+    assert (
+        ls_tasks.make_task(
+            [
+                {
+                    "id": "1",
+                    "unit_code_raw": "Qa",
+                    "name": "Alluvium",
+                    "age_text": None,
+                    "description": "Sand, several meters thick.",
+                    "description_source": "gems_dmu",
+                    "geomaterial_std": None,
+                    "geomaterial_method": None,
+                    "geomaterial_score": None,
+                    "schema_family": "gems",
+                    "geomaterial_raw": None,
+                    "publisher": "X",
+                    "title": "T",
+                    "source_url": None,
+                    "terms_class": "public_domain",
+                    "public": True,
+                    "bbox_minx": None,
+                    "bbox_miny": None,
+                    "bbox_maxx": None,
+                    "bbox_maxy": None,
+                }
+            ]
+        )["predictions"][0]["model_version"]
+        == "rules-v2"
+    )
 
 
 def test_a_thickness_span_reads_as_its_cue_says():

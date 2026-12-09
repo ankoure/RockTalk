@@ -184,7 +184,7 @@ _UNIT = R.LEN_UNIT + "(?![a-z])"
 # A number starts at its first digit: "10,5 m" is not read as 5 m.
 _LENGTH = re.compile(
     rf"(?<!\d)(?<!\d[.,])(?P<a>{_NUM})\s*(?P<ua>{_UNIT})?"
-    rf"(?:\s*(?:-|to|and|or)\s*(?P<b>{_NUM}))?\s*(?P<u>{_UNIT})",
+    rf"(?:\s*(?:-\s*to|-|to|and|or)\s*(?P<b>{_NUM}))?{R.LEN_GAP}(?P<u>{_UNIT})",
     re.I,
 )
 # A cue just before the length, the first that matches: "no more than"
@@ -612,10 +612,10 @@ def record_from_ls(text: str, result: list[dict]) -> dict:
 
 def record_from_rules(text: str) -> dict:
     """The rule pre-annotator's suggestions (nlp.rules) as a record: the
-    floor baseline, ``rules-v1`` (#239)."""
+    floor baseline, ``rules.VERSION`` (#239)."""
     from nlp.labelstudio import prediction
 
-    return record_from_ls(text, prediction(R.suggest(text), "rules-v1")["result"])
+    return record_from_ls(text, prediction(R.suggest(text), R.VERSION)["result"])
 
 
 def score_of(summary: Summary, record: dict) -> float | None:

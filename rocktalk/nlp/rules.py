@@ -44,6 +44,14 @@ from functools import lru_cache
 
 from harmonize import age as A
 
+# The pre-annotator's name: a prediction's ``model_version`` in Label Studio.
+# Bump it when the spans the rules suggest change, so acceptance rates are
+# counted per version. v2: hyphenated and plural environment keywords
+# ("shallow-marine", "melt-water", "glacial-lake"), thicknesses written
+# "12-m-thick" or in words ("several meters thick"), and the keywords
+# nlp/mine_keywords.py found in the descriptions the rules left unmarked.
+VERSION = "rules-v2"
+
 LABELS = (
     "AGE",
     "THICKNESS",
@@ -94,22 +102,39 @@ ENVIRONMENTS: tuple[tuple[str, str], ...] = (
         "fluvial",
         r"fluvial|fluviatile|alluvium|alluvial|stream[- ](?:channel|deposits?|alluvium"
         r"|gravels?|sediments?)|channel deposits|deposited by (?:streams?|rivers?)"
-        r"|river (?:deposits|alluvium|gravels?)|flood[- ]?plains?|overbank|point[- ]bars?",
+        r"|river (?:deposits|alluvium|gravels?)|flood[- ]?plains?|over-?bank|point[- ]bars?"
+        r"|(?:stream|river)[- ]terraces?(?: (?:deposits?|alluvium|gravels?))?"
+        # a kame, lake or marine terrace is another environment's
+        r"|(?<!kame )(?<!lake )(?<!marine )(?<!cut )terrace[- ](?:deposits?|alluvium"
+        r"|gravels?|sediments?)|braided[- ](?:streams?|rivers?|channels?)"
+        r"|(?:stream|river)[- ]channels?|oxbows?(?: lakes?)?|natural levees?|backswamps?"
+        r"|meander[- ](?:scrolls?|belts?)",
     ),
     (
         "alluvial fan",
         r"alluvial[- ]fans?|fan (?:deposits|alluvium|gravels?|sediments?)"
-        r"|fan[- ]deltas?|piedmont(?:[- ]slope)? (?:alluvium|deposits)|bajadas?",
+        r"|fan[- ]deltas?|piedmont(?:[- ]slope)? (?:alluvium|deposits)|bajadas?"
+        r"|debris[- ]fans?|fan[- ]heads?|sheet[- ]?floods?"
+        r"|pediment(?:-mantle)? (?:deposits?|gravels?|alluvium)",
     ),
-    ("debris flow", r"debris[- ]flows?|mud[- ]?flows?|hyperconcentrated[- ]flows?"),
+    (
+        "debris flow",
+        r"debris[- ]flows?|mud[- ]?flows?|hyperconcentrated(?:[- ]flows?)?"
+        r"|debris[- ](?:floods?|torrents?)",
+    ),
     (
         "lacustrine",
         r"lacustrine|lake (?:deposits|sediments?|beds|clays?|silts?|marls?)"
+        r"|lake[- ]bottom|lake[- ]terraces?(?: deposits?)?|lacustral|ponded water"
         r"|deposited in (?:an? )?(?:\w+ )?lakes?|pluvial lakes?|Lake (?:Bonneville|Lahontan"
         r"|Missoula|Agassiz|Chicago|Algonquin|Iroquois|Maumee|Whittlesey|Provo)",
     ),
     ("playa", r"playas?|dry lakes?"),
-    ("paludal", r"paludal|marsh(?:es|y)?|swamps?|bogs?|peat ?lands?|wetlands?"),
+    (
+        "paludal",
+        r"paludal|palustrine|marsh(?:es|y)?|salt-?marsh(?:es)?|freshwater-marsh(?:es)?"
+        r"|swamps?|swampy|bogs?|peat ?lands?|wetlands?|sphagnum",
+    ),
     (
         "spring",
         r"springs? deposits?|spring[- ]mounds?|tufa|travertine|ground[- ]?water discharge"
@@ -118,60 +143,100 @@ ENVIRONMENTS: tuple[tuple[str, str], ...] = (
     (
         "eolian",
         r"eolian|aeolian|wind[- ]?(?:blown|deposited|laid|transported|worked)|loess\w*"
-        r"|dunes?|sand sheets?|cover sand",
+        r"|dunes?|sand sheets?|cover sand|blowouts?|interdun(?:e|al)s?|lunettes?|eolium"
+        r"|(?:deposited|reworked|transported|winnowed|carried) by (?:the )?wind",
     ),
     ("glacial: till", r"till|ground moraine|lodgement|lodgment|ablation till"),
     (
         "glacial: ice-contact",
         r"ice[- ]contact|kame (?:terraces?|deltas?|moraines?|plains?|fields?)|kames?|eskers?|moraines?|drumlins?|ice[- ]marginal"
-        r"|ice[- ]stagnation",
+        r"|ice[- ]stagnation|stagnant[- ]ice|ice[- ]margins?|ice-(?:walled|channel"
+        r"|disintegration)|tunnel[- ]valleys?|interlobate|knob-and-kettle|drumlinized",
     ),
-    ("glacial: outwash", r"glacio-?fluvial|outwash|meltwater|valley trains?"),
+    (
+        "glacial: outwash",
+        r"glacio-?fluvial|outwash|inwash|melt-?waters?|valley[- ]trains?",
+    ),
     (
         "glacial: glaciolacustrine",
-        r"glacio-?lacustrine|glacial lakes?|proglacial lakes?|varved",
+        r"glacio-?lacustrine|glacial[- ]lakes?|pro-?glacial lakes?|ice-dammed lakes?"
+        r"|ice-walled[- ]lakes?|varved",
     ),
     ("glacial: glaciomarine", r"glacio-?marine"),
-    ("glacial", r"glacial(?! lakes?)|glacially|glacier[- ]deposited|drift"),
+    (
+        "glacial",
+        r"glacial(?![- ]lakes?)|glacially|glacier[- ]deposited|drift"
+        r"|glaciers|subglacial|supraglacial|englacial",
+    ),
     (
         "colluvial",
-        r"colluvi(?:al|um)|slope[- ]?wash|sheet[- ]?wash|hillslope deposits?|talus|scree",
+        r"colluvi(?:al|um)|slope[- ]?wash|sheet[- ]?wash|talus|scree"
+        r"|hill-?slope (?:deposits?|sediments?|processes)|(?:soil|slope|frost)[- ]creep"
+        r"|rock[- ]glaciers?|pro-?talus(?: ramparts?)?",
     ),
     (
         "mass wasting",
         r"landslides?|land[- ]slides?|slumps?|earth[- ]?flows?|rock[- ]?(?:falls?|slides?"
-        r"|avalanches?)|mass[- ]?(?:wasting|movement)|solifluction",
+        r"|avalanches?)|mass[- ]?(?:wasting|movement)|solifluction|gelifluction"
+        r"|debris[- ]avalanches?|snow avalanches?|topples?|gravity[- ]slides?"
+        r"|toreva(?: blocks?)?|(?:rotational|translational)"
+        r"(?: (?:and|or|to) (?:rotational|translational))?"
+        r" (?:slides?|slumps?|landslides?|movement)",
     ),
     (
         "residual",
         r"residuum|residual (?:soils?|deposits?|material|clay)|saprolit\w*"
-        r"|weathered in place|grus",
+        r"|weathered in (?:place|situ)|weathering in place|in[- ]situ weathering"
+        r"|gruss?y?|grusy|regolith|decomposed (?:granit\w+|bedrock|rocks?)",
     ),
-    ("deltaic", r"deltaic"),
+    ("deltaic", r"deltaic|prodelta|paleodelta|topsets?|bottomsets?"),
     ("estuarine", r"estuar\w+"),
     (
         "shoreline",
-        r"beach(?:es)?|shorelines?|shoreface|littoral|strand ?lines?|barrier (?:islands?"
-        r"|beach(?:es)?|bars?)|lagoon(?:al|s)?|wave[- ]cut",
+        r"beach(?:es)?|shorelines?|shoreface|littoral|strand ?lines?|barrier[- ](?:islands?"
+        r"|beach(?:es)?|bars?)|lagoon(?:al|s)?|wave[- ]cut|spits?|tombolos?|back-?barrier"
+        r"|backshore|foreshore|back-beach|shore-?zone|washover",
     ),
-    ("tidal", r"tidal(?:[- ]flats?)?|intertidal"),
-    ("marginal marine", r"marginal[- ]marine|paralic|nearshore"),
-    ("marine", r"marine|offshore|turbidit\w*|continental shelf"),
+    (
+        "tidal",
+        r"tidal(?:[- ]flats?)?|tidally|intertidal|supratidal|subtidal|peritidal|sabkhas?",
+    ),
+    ("marginal marine", r"marginal[- ]marine|paralic|near-?shore|brackish(?:-water)?"),
+    # A keyword doesn't start after a hyphen ("non-marine" isn't marine), so
+    # the hyphenated compounds that are marine are listed.
+    (
+        "marine",
+        r"(?:(?:shallow|deep)(?:er)?|open|normal|restricted|basinal|coastal)-marine"
+        r"|marine(?:[- ]terraces?(?: deposits?)?)?|off-?shore|turbidit\w*|continental shelf"
+        r"|(?:(?:inner|middle|outer|open)[- ])?shelf(?:al)?|submarine|seaway|open[- ]ocean"
+        r"|(?:hemi)?pelagic|bathyal|abyssal|neritic",
+    ),
     ("nonmarine", r"non-?marine|terrestrial|continental(?! shelf)|subaerial"),
     (
         "volcanic",
         r"lava flows?|volcanic vents?|pyroclastic|ash[- ]?(?:falls?|flows?)|tephra|lahars?"
-        r"|cinder cones?|eruptive",
+        r"|cinder cones?|eruptive|erupted|eruptions?|lavas?|vents?|laharic|spatter"
+        r"|phreatomagmatic|hydromagmatic|hydrovolcanic|(?:base|pyroclastic)[- ]surges?"
+        r"|surge deposits?",
     ),
     (
         "anthropogenic",
         r"artificial fill|made land|(?:hu)?man-?made|anthropogenic|mine (?:tailings"
         r"|dumps?|waste|spoil)|tailings|dredged? (?:spoil|fill)|landfills?"
-        r"|engineered fill|disturbed (?:ground|land)",
+        r"|engineered fill|disturbed (?:ground|land|areas?)|spoil piles?|embankment fill"
+        r"|(?:road|railroad|railway|highway|canal|dam)[- ]?embankments?"
+        r"|(?:quarry|dredge)[- ]spoils?|waste rock|refuse|earthen dams?"
+        r"|(?:road|railroad|railway|highway)[- ]?(?:fills?|beds|grades?)"
+        r"|(?:artificial|flood-control) levees?"
+        r"|human[- ](?:activit(?:y|ies)|induced|derived|deposited|modified)",
     ),
 )
 # Case-sensitive extras (a capitalised "Delta" is usually a place name).
-_ENV_CASED: tuple[tuple[str, str], ...] = (("deltaic", r"deltas?"),)
+# So is "Glacier" (Glacier Peak); the plural isn't.
+_ENV_CASED: tuple[tuple[str, str], ...] = (
+    ("deltaic", r"deltas?"),
+    ("glacial", r"glacier"),
+)
 
 
 @dataclass
@@ -451,9 +516,13 @@ def cue_pattern(*cues: str) -> str:
     )
 
 
+# Between a number and its unit: nothing, spaces, or the hyphen of a compound
+# ("12-m-thick"). Between the numbers of a range: "1 to 2", "1-2", "1- to 2".
+LEN_GAP = r"(?:\s*|-)"
+LEN_TO = r"(?:-\s*to|-|–|—|to|and)"
 _LEN_NUM = r"\d+(?:[.,]\d+)?"
 _LEN = (
-    rf"{_LEN_NUM}(?:\s*{LEN_UNIT})?(?:\s*(?:-|–|—|to|and)\s*{_LEN_NUM})?\s*{LEN_UNIT}"
+    rf"{_LEN_NUM}(?:\s*{LEN_UNIT})?(?:\s*{LEN_TO}\s*{_LEN_NUM})?{LEN_GAP}{LEN_UNIT}"
     r"(?![a-z])"
 )
 # Words a thickness span starts with: the cues, and the lead-in of a range.
@@ -461,13 +530,27 @@ _QUAL = rf"(?:{cue_pattern()}|from|between|ranges?(?:\s+from)?|ranging(?:\s+from
 _MAX_CUE = re.compile(rf"(?<!\w)(?:{cue_pattern('max')})(?![a-z])", re.I)
 _THICK_RE = re.compile(
     rf"(?<![\w.]){_QUAL}?(?:\s*{_QUAL})*\s*{_LEN}"
-    rf"(?:\s*\(\s*(?:{_QUAL}\s*)*{_LEN}\s*\))?(?:\s+thick\b)?",
+    rf"(?:\s*\(\s*(?:{_QUAL}\s*)*{_LEN}\s*\))?"
+    rf"(?:\s+thick\b|-thick\b(?:\s*\(\s*(?:{_QUAL}\s*)*{_LEN}\s*\))?)?",
+    re.I,
+)
+# A thickness with a word for its number: "several meters thick", "a few
+# tens of feet thick". It has no value to read, so it must say "thick".
+_NUM_WORD = (
+    r"(?:(?:a\s+)?few|several|many|one|two|three|four|five|six|seven|eight|nine|ten"
+    r"|(?:(?:(?:a\s+)?few|several|many)\s+)?(?:tens|hundreds|thousands)\s+of"
+    r"|(?:(?:a\s+)?few|several)\s+(?:hundred|thousand))"
+)
+_THICK_WORDS_RE = re.compile(
+    rf"(?<![\w.-])(?:{_QUAL}\s+)*(?:{_NUM_WORD}\s+{LEN_UNIT}\s+(?:to|or)\s+)?"
+    rf"{_NUM_WORD}(?:\s+(?:to|or)\s+{_NUM_WORD})?\s+{LEN_UNIT}"
+    r"(?:\s+thick\b|\s+in\s+thickness\b)",
     re.I,
 )
 _THICK_CUE_BEFORE = re.compile(r"\bthick(?:ness(?:es)?|ens|ening)?\b", re.I)
 _THICK_CUE_AFTER = re.compile(r"^\s*(?:thick\b|in thickness|of thickness)", re.I)
 _NOT_THICK_AFTER = re.compile(
-    r"^\s*(?:above|below|high|higher|wide|width|long|length|in diameter"
+    r"^[\s-]*(?:above|below|high|higher|wide|width|long|length|in diameter"
     r"|diameter|across|deep|in depth|depth|in elevation|elevation|of relief"
     r"|relief|offset|displacement|apart|per\b|/)",
     re.I,
@@ -483,12 +566,25 @@ _BED_BEFORE = re.compile(
     r"|crystals?|grains?|nodules?|concretions?)\b[^()]{0,20}$",
     re.I,
 )
+# "10-cm-thick sandstone beds", "a 2- to 10-ft thick bed": after a compound,
+# the bed comes last.
+_COMPOUND = re.compile(rf"-(?:{LEN_UNIT}(?![a-z])|thick\b)", re.I)
+_BED_AFTER = re.compile(
+    r"^\s*(?:\([^()]*\)\s*)?(?:[\w-]+,?\s+){0,3}(?:beds?|layers?|laminae|laminations?"
+    r"|lenses|lens|interbeds|stringers|flows?|blocks?|bands?|seams?|partings?"
+    r"|intervals?|sets?|dikes?|sills?|veins?|zones?|horizons?)\b",
+    re.I,
+)
 
 
 def _thickness_spans(text: str) -> list[Span]:
-    spans = []
-    for m in _THICK_RE.finditer(text):
+    spans: list[Span] = []
+    found = [(m, False) for m in _THICK_RE.finditer(text)]
+    found += [(m, True) for m in _THICK_WORDS_RE.finditer(text)]
+    for m, worded in found:
         s, e = m.start(), m.end()
+        if any(s < x.end and x.start < e for x in spans):
+            continue
         ss, _ = _sentence(text, s, e)
         before = text[max(ss, s - 60) : s]
         after = text[e : e + 30]
@@ -504,6 +600,8 @@ def _thickness_spans(text: str) -> list[Span]:
             continue
         total = re.search(r"\btotal\b|\baggregate\b", before, re.I)
         if _BED_BEFORE.search(before[-25:]) and not total:
+            continue
+        if _COMPOUND.search(body) and not total and _BED_AFTER.search(text[e : e + 60]):
             continue
         ctx = (before[-40:] + body).lower()
         kind = (
@@ -525,10 +623,11 @@ def _thickness_spans(text: str) -> list[Span]:
                 text,
                 s,
                 e,
-                "thickness",
+                "thickness-words" if worded else "thickness",
                 thickness_kind=[kind] if kind else [],
             )
         )
+    spans.sort(key=lambda x: x.start)
     return spans
 
 
@@ -617,6 +716,28 @@ _ROCK = (
     r"|slates?|quartzites?|marbles?|amphibolites?|serpentinites?|greenstones?|hornfels"
     r"|migmatites?|travertine|tufa|volcanic rocks?|sedimentary rocks?|metasedimentary rocks?"
     r"|metavolcanic rocks?|plutonic rocks?|intrusive rocks?"
+    # sedimentary
+    r"|(?:quartz[- ]?|lith|sublith)?arenites?|arkoses?|subarkoses?|gr[ae]ywackes?|wackes?"
+    r"|wackestones?|packstones?|grainstones?|boundstones?|rudstones?|floatstones?"
+    r"|micrites?|calcarenites?|marlstones?|chalks?|coquinas?|diatomites?|porcell?anites?"
+    r"|phosphorites?|ironstones?|mudrocks?|clayshales?|gritstones?|tillites?|bentonites?"
+    r"|anthracite"
+    # volcanic
+    r"|rhyodacites?|trachyandesites?|trachydacites?|trachybasalts?|basanites?"
+    r"|shoshonites?|phonolites?|hawaiites?|mugearites?|picrites?|tholeiites?|felsites?"
+    r"|vitrophyres?|perlite|hyaloclastites?|lapilli[- ]tuffs?|lapillistones?|lapilli"
+    r"|volcanics"
+    # plutonic
+    r"|(?:monzo|syeno|leuco|plagio)granites?|granitoids?|alaskites?|adamellites?"
+    r"|trondhjemites?|leucotonalites?|(?:quartz )?monzodiorites?|microdiorites?"
+    r"|quartz (?:diorites?|latites?|syenites?)|gabbronorites?|norites?|troctolites?"
+    r"|anorthosites?|(?:clino|ortho)?pyroxenites?|hornblendites?|peridotites?|dunites?"
+    r"|harzburgites?|wehrlites?|lherzolites?|carbonatites?|lamprophyres?"
+    # metamorphic
+    r"|(?:ortho|para)gneiss(?:es)?|(?:ultra|proto)?mylonites?|cataclasites?|tectonites?"
+    r"|phyllonites?|granulites?(?![- ]facies)|eclogites?(?![- ]facies)|granofels|skarns?"
+    r"|orthoquartzites?|siltites?|pelites?|psammites?|taconite"
+    r"|meta-?[a-z]{3,}(?:ite|stone|gabbro|basalt|chert|tuff|wacke|conglomerate)s?"
 )
 _LITH_NOUN = rf"(?:{_ROCK}|{_SEDIMENT})"
 _GRAIN = r"(?:very\s+)?(?:fine|medium|coarse)(?:-|\s)?"
@@ -773,8 +894,10 @@ def _lithology_spans(text: str, first_sentence_end: int) -> list[Span]:
 
 _CONSOL_RE = re.compile(
     r"(?<![\w-])(?:(?:very|weakly|poorly|moderately|well|strongly|slightly|partly|partially|semi"
-    r"|non|un|firmly|highly|locally)[- ]?)?(?:consolidated|indurated|cemented|lithified)(?![\w-])"
+    r"|non|un|firmly|highly|locally|densely|incipiently)[- ]?)?(?:consolidated|indurated|cemented"
+    r"|lithified|welded|compact(?:ed)?)(?![\w-])"
     r"|(?<![\w-])[a-z]+-cemented(?![\w-])|\bsemiconsolidated\b|\bunconsolidated\b|\bfriable\b"
+    r"|(?<![\w-])(?:non-?)?cohesive(?![\w-])|\bcohesionless\b|\bcrumbly\b|\bstiff\b|\bfirm\b"
     r"|\buncemented\b|\bloose\b(?!\s+(?:blocks?|boulders?|rocks?))",
     re.I,
 )
@@ -783,32 +906,45 @@ HAZARD_PATTERNS: tuple[tuple[str, str], ...] = (
     (
         "flooding",
         r"(?:periodic|seasonal|occasional|frequent|annual|subject to|susceptible to|prone to"
-        r"|potential for)\s+(?:\w+\s+){0,2}flood(?:ing|s|ed)?|flood[- ](?:prone|hazards?"
-        r"|potential)|flash floods?|inundat\w+",
+        r"|potential for)\s+(?:[\w-]+,?\s+){0,4}flood(?:ing|s|ed)?|flood[- ](?:prone|hazards?"
+        r"|potential)|flash flood(?:s|ing)?|inundat\w+",
     ),
     (
         "collapse",
-        r"collapsible (?:soils?|deposits?|sediments?|materials?)|hydro-?compaction"
+        r"collapsible (?:soils?|deposits?|sediments?|materials?)|collapsible"
+        r"|hydro-?compact(?:ion|ive)"
         r"|hydro-?consolidation|(?:susceptible|prone|subject) to collapse"
         r"|collapse (?:potential|hazards?)",
     ),
     (
         "swelling",
         r"expansive (?:soils?|clays?|materials?)|shrink[- ]swell|swelling (?:clays?|soils?"
-        r"|potential)|(?:high|moderate|low) swell(?:ing)? potential",
+        r"|potential)|(?:high|moderate|low) swell(?:ing)? potential|expansive"
+        r"|swelling-soil(?: hazards?)?|shrinks? (?:and|or) swells?|shrink[- ]and[- ]swell"
+        r"|(?:swells?|expands?) when wet(?:ted)?",
     ),
     (
         "landslide",
         r"(?:susceptible|prone|subject|vulnerable) to (?:\w+\s+){0,2}(?:landslid\w*|sliding"
-        r"|slope failures?|mass movement|slumping|debris flows?)|slope instability"
-        r"|unstable slopes?|landslide (?:hazards?|potential|susceptibility)",
+        r"|slope failures?|mass movement|slumping|debris flows?|(?:renewed |continued "
+        r"|future )?movement|reactivation|failure)|slope instability"
+        r"|unstable slopes?|landslide (?:hazards?|potential|susceptibility)|landslide-prone"
+        # not "renewed movement on the fault"
+        r"|(?:future|continued|renewed) movement(?!\s+(?:on|along|of)\b)"
+        r"|slope[- ]stability (?:problems?|hazards?|concerns?)"
+        r"|(?:potentially|inherently|highly) unstable|debris[- ]flow hazards?",
     ),
     ("liquefaction", r"liquef(?:action|iable|y)"),
-    ("subsidence", r"subsidence|sinkholes?|settlement"),
+    (
+        "subsidence",
+        r"subsidence|sinkholes?|settlement|thaw[- ](?:unstable|settlement)"
+        r"|karst (?:hazards?|collapse)",
+    ),
     (
         "other",
         r"(?:susceptible|prone|subject|vulnerable) to (?:\w+\s+){0,2}(?:erosion|piping"
-        r"|gullying|rockfalls?)|radon",
+        r"|gullying|rockfalls?)|radon|rock-?fall hazards?|frost[- ]heav(?:e|ing)"
+        r"|(?:lateral )?bank erosion|bank failure|(?:ground|earthquake|seismic) shaking",
     ),
 )
 
