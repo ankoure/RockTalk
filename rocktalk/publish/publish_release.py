@@ -16,7 +16,9 @@ release instead (rocktalk/api/releases.py), which this script makes:
    members (``member_count`` recounted), and the ``map_unit_canonical``
    view as a table (``copy_unit_groups``). So do the map units' records
    (#236): ``map_unit_extraction`` for the released units, and the
-   ``model_run`` rows those name (``copy_extractions``).
+   ``model_run`` rows those name (``copy_extractions``). ``unit_search`` is
+   built from the release's own units and groups: the rows and columns
+   GET /units searches (``build_unit_search``, #201).
 2. **Parquets.** Each dataset's parquet is copied within S3 to
    ``features/published/dataset_id=<id>/<etag>.parquet``, a key nothing
    overwrites, and the release's ``dataset.s3_feature_key`` points there. A
@@ -101,6 +103,7 @@ from api.releases import (
     schema_for,
     tiles_key_for,
 )
+from api.search import SEARCH_TABLE, unit_search_table_sql
 from api.tiles import CACHE_CONTROL
 
 
@@ -320,6 +323,19 @@ def copy_extractions(conn: Connection, src: str, dst: str) -> dict[str, int]:
     return counts
 
 
+def build_unit_search(conn: Connection, dst: str) -> dict[str, int]:
+    """Build the release's search table from its own ``map_unit`` and, if it
+    has them, its unit groups (``search.unit_search_table_sql``, #201). Run
+    it after ``copy_unit_groups``, on the snapshot's connection."""
+    groups = table_exists(conn, f"{dst}.unit_group_member")
+    rows = 0
+    for statement in unit_search_table_sql(dst, groups):
+        result = conn.execute(text(statement))
+        if statement.startswith("INSERT"):
+            rows = result.rowcount
+    return {SEARCH_TABLE: rows}
+
+
 def snapshot_tables(engine: Engine, dst: str) -> Snapshot:
     """Create schema ``dst`` with copies of the tables the API reads, all
     from one snapshot of the database."""
@@ -365,6 +381,7 @@ def snapshot_tables(engine: Engine, dst: str) -> Snapshot:
             )
             counts.update(copy_unit_groups(conn, src, dst))
             counts.update(copy_extractions(conn, src, dst))
+            counts.update(build_unit_search(conn, dst))
             for sig in COPIED_FUNCTIONS:
                 ddl = conn.execute(
                     text("SELECT pg_get_functiondef(CAST(:f AS regprocedure))"),
@@ -888,6 +905,7 @@ def publish(engine: Engine, s3, bucket: str, args) -> int:
             "datasets": snap.counts["dataset"],
             "map_units": snap.counts["map_unit"],
             "map_unit_best": snap.counts["map_unit_best"],
+            "unit_search": snap.counts.get(SEARCH_TABLE),
             "feature_unit_codes": snap.counts["feature_unit_codes"],
             "borrowed_descriptions": snap.counts["unit_description_borrow"],
             "unit_groups": snap.counts.get("unit_group"),

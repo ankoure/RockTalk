@@ -230,7 +230,7 @@ runbook and findings for each publisher that needed special handling.
 | `ingest_features.py --local archive.zip` | Dry-runs the ingester on a local archive: schema family, chosen layer, unit rows, bbox. No database or S3 |
 | `triage_status.py probe <url>` | Classifies one URL the way the resolver chain would, without the database |
 | `simulate_dispatch.py [--urls FILE]` | Counts links per resolver without running any of them |
-| `bench_unit_search.py` | Times the `/units` search query against the database in `CONNECTION_STRING` |
+| `bench_unit_search.py` | Times the `/units` search query on the current data release, in the database in `CONNECTION_STRING` |
 | `fgdc_edom_report.py` | Reports how many FGDC metadata files enumerate their unit codes |
 
 ### LLM-assisted steps

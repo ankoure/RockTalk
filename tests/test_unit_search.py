@@ -28,6 +28,7 @@ from api.search import (
     build_snippets_sql,
     build_tsquery_sql,
     build_units_sql,
+    unit_search_table_sql,
     code_units,
     group_code_units,
     units_of_code,
@@ -304,6 +305,104 @@ def test_units_sql_with_groups_but_not_collapsed():
     assert "DISTINCT ON" not in s and "gm.group_id AS group_id" in s
     assert "LEFT JOIN unit_group_member gm" in s
     assert set(re.findall(r"(?<!:):(\w+)", sql)) <= set(params)
+
+
+@pytest.mark.parametrize(
+    "groups, collapse", [(True, True), (True, False), (False, True)]
+)
+def test_units_sql_finds_its_hits_in_the_search_table(groups, collapse):
+    """A release's unit_search (#201) holds only the rows the better-row
+    check keeps, with their groups, so the search makes neither join."""
+    sql, params = build_units_sql(
+        UnitSearch(q="loess", collapse=collapse, fuzzy=True, geomaterial="silt"),
+        TSQ,
+        groups=groups,
+        no_description=True,
+        search_table=True,
+    )
+    s = _norm(sql)
+    assert "FROM unit_search mu JOIN dataset d ON d.id = mu.dataset_id" in s
+    assert "NOT EXISTS" not in s and "unit_group_member" not in s
+    assert "mu.group_id AS group_id" in s
+    assert "d.status = 'ingested'" in s
+    assert "(mu.description_tsv @@ tq.q OR mu.name % :q)" in s
+    assert ("DISTINCT ON" in s) == (groups and collapse)
+    # The hits' own columns, and the headline's text, come from map_unit,
+    # for the rows returned only.
+    found, limit, units, headline = (
+        sql.index("FROM unit_search mu"),
+        sql.index("LIMIT :limit"),
+        sql.index("JOIN map_unit mu ON mu.id ="),
+        sql.index("ts_headline"),
+    )
+    assert found < limit < units < headline
+    assert s.count("FROM map_unit") == 0 and s.count("JOIN map_unit mu") == 1
+    assert set(re.findall(r"(?<!:):(\w+)", sql)) <= set(params)
+
+
+def test_units_sql_record_filters_join_the_search_table():
+    sql, _ = build_units_sql(
+        UnitSearch(q="loess", max_thickness_m=3.0),
+        TSQ,
+        groups=True,
+        records=True,
+        search_table=True,
+    )
+    s = _norm(sql)
+    assert (
+        "FROM unit_search mu JOIN dataset d ON d.id = mu.dataset_id"
+        " JOIN map_unit_extraction x ON x.map_unit_id = mu.id"
+    ) in s
+
+
+def test_unit_search_table_sql():
+    """What publish_release.py runs to build a release's search table."""
+    ddl = [_norm(x) for x in unit_search_table_sql("release_x", groups=True)]
+    create, storage, insert = ddl[:3]
+    assert create.startswith("CREATE TABLE release_x.unit_search AS SELECT mu.id,")
+    assert create.endswith("WITH NO DATA")
+    # In the row before any row is written, as migration 031 has it.
+    assert storage == (
+        "ALTER TABLE release_x.unit_search"
+        " ALTER COLUMN description_tsv SET STORAGE MAIN"
+    )
+    assert insert.startswith("INSERT INTO release_x.unit_search SELECT mu.id,")
+    for s in (create, insert):
+        # The rows the search's own check keeps, from the release's tables.
+        assert (
+            "FROM release_x.map_unit mu LEFT JOIN release_x.unit_group_member gm" in s
+        )
+        assert "gm.group_id AS group_id" in s
+        assert "mu.unit_code_norm IS NOT NULL" in s
+        assert (
+            "NOT EXISTS ( SELECT 1 FROM release_x.map_unit b"
+            " WHERE b.dataset_id = mu.dataset_id"
+            " AND b.unit_code_norm = mu.unit_code_norm"
+            " AND (coalesce(octet_length(b.description), 0) = 0,"
+        ) in s
+    indexes = ddl[3:]
+    assert "CREATE UNIQUE INDEX ON release_x.unit_search (id)" in indexes
+    assert "CREATE INDEX ON release_x.unit_search (dataset_id)" in indexes
+    assert (
+        "CREATE INDEX ON release_x.unit_search USING gin (description_tsv)" in indexes
+    )
+    assert (
+        "CREATE INDEX ON release_x.unit_search USING gin (name gin_trgm_ops)" in indexes
+    )
+    # Every column the search filters or ranks on while `mu` is this table.
+    for col in (
+        "name",
+        "geomaterial",
+        "geomaterial_std",
+        "description_source",
+        "extraction_confidence",
+        "description_tsv",
+        "unit_code_norm",
+    ):
+        assert f"mu.{col}" in create
+
+    plain = _norm(unit_search_table_sql("release_x", groups=False)[0])
+    assert "unit_group_member" not in plain and "NULL::integer AS group_id" in plain
 
 
 def test_snippets_sql_uses_the_same_query():

@@ -19,6 +19,11 @@ tsquery as a value:
   4. rank + LIMIT in an inner query, so ``ts_headline`` (which re-parses the
      description) only runs on the rows returned.
 
+A release published since #201 holds ``unit_search``: the best rows' search
+columns alone, with each row's group (``unit_search_table_sql``). The search
+then reads that table for steps 1 and 2, and ``map_unit`` only for the rows
+it returns.
+
 Where the data has the units' records (#236), the query also returns each
 hit's (``map_unit_extraction.summary``, via ``unit_record``), and the record
 filters (``max_thickness_m``, ``environments``, ``hazards``) join it.
@@ -206,6 +211,78 @@ class UnitSearch:
         )
 
 
+def better_row_sql(no_description: bool = False) -> str:
+    """Whether row ``b`` ranks above row ``mu`` of the same (dataset, unit)
+    in ``map_unit_best``'s order (migration 018): described first, then the
+    more trusted source. ``no_description`` reads migration 031's stored
+    column instead of the text's length."""
+    if no_description:
+        return """(b.no_description, map_unit_source_rank(b.description_source))
+                     < (mu.no_description, map_unit_source_rank(mu.description_source))"""
+    # octet_length() reads the stored length without detoasting the text.
+    return """(coalesce(octet_length(b.description), 0) = 0,
+                        map_unit_source_rank(b.description_source))
+                     < (coalesce(octet_length(mu.description), 0) = 0,
+                        map_unit_source_rank(mu.description_source))"""
+
+
+# The release's search table (#201), which publish_release.py builds.
+SEARCH_TABLE = "unit_search"
+
+
+def unit_search_table_sql(schema: str, groups: bool) -> list[str]:
+    """The statements that build ``schema``'s search table from its
+    ``map_unit`` (and ``unit_group_member``, where ``groups``). ``schema``
+    is a release's, already quoted if it needs to be.
+
+    A broad term matches a quarter of the units, and ranking them needs
+    each match's tsvector. In ``map_unit`` that read 7,800 of the table's
+    12,500 pages for 'sand', on a database whose shared buffers hold 3,400,
+    because each row also carries its description and thirty other columns.
+    This table has the rows the search could return (no better row of the
+    same unit, the check ``build_units_sql`` otherwise makes per query),
+    the columns it filters and ranks on, and each row's group, so the search
+    reads half the pages and joins neither ``map_unit`` nor
+    ``unit_group_member`` to find its hits. A release never changes, so
+    nothing has to keep the table current.
+
+    ``description_tsv`` is stored MAIN, in the row, as migration 031 has it
+    in ``map_unit``: out of line, each match would cost a random read.
+    """
+    t = f"{schema}.{SEARCH_TABLE}"
+    group_id = "gm.group_id" if groups else "NULL::integer"
+    group_join = (
+        f"""
+          LEFT JOIN {schema}.unit_group_member gm
+                 ON gm.dataset_id = mu.dataset_id AND gm.unit_code_norm = mu.unit_code_norm"""
+        if groups
+        else ""
+    )
+    select = f"""
+        SELECT mu.id, mu.dataset_id, mu.unit_code_norm, {group_id} AS group_id,
+               mu.name, mu.geomaterial, mu.geomaterial_std, mu.description_source,
+               mu.extraction_confidence, mu.description_tsv
+          FROM {schema}.map_unit mu{group_join}
+         WHERE mu.unit_code_norm IS NOT NULL
+           AND NOT EXISTS (
+                SELECT 1 FROM {schema}.map_unit b
+                 WHERE b.dataset_id = mu.dataset_id
+                   AND b.unit_code_norm = mu.unit_code_norm
+                   AND {better_row_sql()})"""
+    return [
+        f"CREATE TABLE {t} AS {select}\n          WITH NO DATA",
+        f"ALTER TABLE {t} ALTER COLUMN description_tsv SET STORAGE MAIN",
+        # In (dataset, unit) order, so a bbox search's matches share pages.
+        f"INSERT INTO {t} {select}\n         ORDER BY mu.dataset_id, mu.unit_code_norm",
+        f"CREATE UNIQUE INDEX ON {t} (id)",
+        # For a bbox's datasets: without it a broad term in a small box
+        # reads every match of the term.
+        f"CREATE INDEX ON {t} (dataset_id)",
+        f"CREATE INDEX ON {t} USING gin (description_tsv)",
+        f"CREATE INDEX ON {t} USING gin (name gin_trgm_ops)",
+    ]
+
+
 def _tsquery_sql(s: UnitSearch, params: dict) -> str:
     """The query's tsquery, widened with synonyms unless they're off."""
     tsquery = "websearch_to_tsquery('english', :q)"
@@ -242,6 +319,7 @@ def build_units_sql(
     groups: bool = False,
     no_description: bool = False,
     records: bool = False,
+    search_table: bool = False,
 ) -> tuple[str, dict]:
     """SQL + bind params for GET /units. ``tsquery`` is the search's
     tsquery as ``build_tsquery_sql`` gave it.
@@ -261,27 +339,26 @@ def build_units_sql(
     ``records`` says the data has the units' records (``map_unit_extraction``
     and ``model_run``, #236): each hit then carries its record's summary,
     and the record filters apply. Without them a record filter matches
-    nothing, since no unit has a record."""
+    nothing, since no unit has a record.
+
+    ``search_table`` says the data has ``unit_search``
+    (``unit_search_table_sql``), which holds only the rows the better-row
+    check would keep, with their groups. The hits are then found there, and
+    ``no_description`` no longer matters."""
     params: dict = {"tsq": tsquery, "limit": s.limit, "offset": s.offset}
-    if no_description:
-        better = """(b.no_description, map_unit_source_rank(b.description_source))
-                     < (mu.no_description, map_unit_source_rank(mu.description_source))"""
+    if search_table:
+        # `mu` is the search table while the hits are found.
+        where = ["d.status = 'ingested'"]
     else:
-        # octet_length() reads the stored length without detoasting the text.
-        better = """(coalesce(octet_length(b.description), 0) = 0,
-                        map_unit_source_rank(b.description_source))
-                     < (coalesce(octet_length(mu.description), 0) = 0,
-                        map_unit_source_rank(mu.description_source))"""
-    where = [
-        "mu.unit_code_norm IS NOT NULL",
-        "d.status = 'ingested'",
-        # map_unit_best's order (migration 018): described first, then source.
-        f"""NOT EXISTS (
+        where = [
+            "mu.unit_code_norm IS NOT NULL",
+            "d.status = 'ingested'",
+            f"""NOT EXISTS (
                 SELECT 1 FROM map_unit b
                  WHERE b.dataset_id = mu.dataset_id
                    AND b.unit_code_norm = mu.unit_code_norm
-                   AND {better})""",
-    ]
+                   AND {better_row_sql(no_description)})""",
+        ]
 
     if s.fuzzy:
         params["q"] = s.q
@@ -346,16 +423,23 @@ def build_units_sql(
            mu.description, mu.description_source, mu.extraction_confidence,
            (coalesce(octet_length(mu.description), 0) > 0
             AND coalesce(mu.paragraph_style, '') NOT ILIKE 'heading%') AS described"""
+    source = SEARCH_TABLE if search_table else "map_unit"
+    group_col, group_join = "NULL::integer", ""
+    if search_table:
+        group_col = "mu.group_id"
+    elif groups:
+        group_col = "gm.group_id"
+        group_join = """
+      LEFT JOIN unit_group_member gm
+             ON gm.dataset_id = mu.dataset_id AND gm.unit_code_norm = mu.unit_code_norm"""
     if groups and s.collapse:
         # A group's best-ranked member stands for it. An ungrouped unit is
         # its own group: NULL group_ids are equal to DISTINCT ON, so the
         # second key keeps them apart.
         hits = f"""matches AS (
-    SELECT mu.id, mu.dataset_id, mu.unit_code_norm, gm.group_id, {score} AS rank
-      FROM map_unit mu
-      JOIN dataset d ON d.id = mu.dataset_id{record_join}
-      LEFT JOIN unit_group_member gm
-             ON gm.dataset_id = mu.dataset_id AND gm.unit_code_norm = mu.unit_code_norm
+    SELECT mu.id, mu.dataset_id, mu.unit_code_norm, {group_col} AS group_id, {score} AS rank
+      FROM {source} mu
+      JOIN dataset d ON d.id = mu.dataset_id{record_join}{group_join}
      CROSS JOIN tq
      WHERE {conditions}
 ),
@@ -371,13 +455,22 @@ hits AS (
              LIMIT :limit OFFSET :offset) b
       JOIN map_unit mu ON mu.id = b.id
 )"""
+    elif search_table:
+        hits = f"""top AS (
+    SELECT mu.id, {score} AS rank, {group_col} AS group_id
+      FROM {source} mu
+      JOIN dataset d ON d.id = mu.dataset_id{record_join}
+     CROSS JOIN tq
+     WHERE {conditions}
+     ORDER BY rank DESC, mu.dataset_id, mu.unit_code_norm
+     LIMIT :limit OFFSET :offset
+),
+hits AS (
+    SELECT {unit_cols}, t.rank, t.group_id
+      FROM top t
+      JOIN map_unit mu ON mu.id = t.id
+)"""
     else:
-        group_col, group_join = "NULL::integer", ""
-        if groups:
-            group_col = "gm.group_id"
-            group_join = """
-      LEFT JOIN unit_group_member gm
-             ON gm.dataset_id = mu.dataset_id AND gm.unit_code_norm = mu.unit_code_norm"""
         hits = f"""hits AS (
     SELECT {unit_cols},
            {score} AS rank, {group_col} AS group_id
