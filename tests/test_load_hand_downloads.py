@@ -215,3 +215,18 @@ def test_gems_id_in_the_file_name_picks_the_row_and_catches_a_wrong_folder():
     pages = [_page("gems", url, [_row("r", url, last_error=GEMS_REASON)])]
     with pytest.raises(PlanError, match="wrong folder"):
         plan_record([_file("ARGS_DGM-AR-00151_GeMS.1653.zip")], pages)
+
+
+def test_files_left_after_the_gems_zip_go_to_the_other_blocked_page():
+    wgnhs = "https://wgnhs.wisc.edu/catalog/publication/000311"
+    gems_url = "https://ngmdb.usgs.gov/ngm-bin/gems_download.pl?id=3527&pid=49425"
+    pages = [
+        _page("gems", gems_url, [_row("r-gems", gems_url, last_error=GEMS_REASON)]),
+        _page("cat", wgnhs, resolve_status="blocked"),
+    ]
+    actions = plan_record(
+        [_file("WIGNHS_61_GeMS.3527.zip", "1"), _file("IC61.pdf", "2")], pages
+    )
+    by_name = {a.file.name: a for a in actions}
+    assert by_name["WIGNHS_61_GeMS.3527.zip"].row_id == "r-gems"
+    assert (by_name["IC61.pdf"].kind, by_name["IC61.pdf"].page_id) == ("insert", "cat")
