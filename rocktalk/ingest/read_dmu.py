@@ -32,7 +32,7 @@ from units.unit_codes import fold_unit_code, normalize_unit_code
 
 
 # Placeholder values GeMS tools and ArcGIS exports use for "no value".
-_NULLS = {"", "<null>", "null", "none", "nan", "-"}
+_NULLS = {"", "<null>", "null", "none", "nan", "-", "n/a"}
 
 
 # "Name: text", "Name; text", "Name. Text", "NAME - TEXT": a label followed
