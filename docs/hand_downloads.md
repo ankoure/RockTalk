@@ -266,7 +266,7 @@ The 13 datasets with data files were re-ingested, and all 13 ingested:
 | Publisher | Datasets | Polygons | Unit column | Codes described |
 |---|---|---|---|---|
 | Kentucky GS (111090, 111981, 115448) | 3 | 17,884 | `MapUnit` (GeMS) | 165 of 165 |
-| Delaware GS (51912, 107196, 114811, 118757, 119840) | 5 | 5,545 | `geo_unit_s` / `GEO_UNIT_S`; Kenton `Symbol` | 0 of 76 |
+| Delaware GS (51912, 107196, 114811, 118757, 119840) | 5 | 5,545 | `geo_unit_s` / `GEO_UNIT_S`; Kenton `Symbol` | 27 of 76, from the map PDFs (below) |
 | Geological Society of America (118190, 118191, 118192) | 3 | 7,978 | `NewLabel` | 0 of 236 |
 | New Jersey GS (82726, 112562) | 2 | 20,413 | `GEOABB`; the 1:24,000 map `LOCALUNIT` | 0 of 108 |
 
@@ -282,10 +282,26 @@ The 13 datasets with data files were re-ingested, and all 13 ingested:
     taken as the published labelling; no PDF was at hand to confirm it. The
     two differ on 1,618 of Slate Range Crossing's 2,100 polygons.
   - New Jersey 1:24,000: `LOCALUNIT` (43 codes) over `STATEUNIT` (20).
-- **Descriptions.** The Delaware, GSA and New Jersey files carry none. The
-  New Jersey 1:24,000 map's `LOCALNAME` column holds a short text per unit
-  ("Berkshire Valley deposits, sand, pebble gravel, ..."), which nothing
-  reads yet. The GSA zips came without the article or its plates.
+- **Descriptions.** The Delaware, GSA and New Jersey GIS files carry none.
+  - The New Jersey 1:24,000 map's `LOCALNAME` column holds a short text per
+    unit ("Berkshire Valley deposits, sand, pebble gravel, ..."), which
+    nothing reads yet.
+  - The GSA zips came without the article or its plates.
+  - Delaware's map PDFs were read with `extract_pdf_dmu.py` (run with
+    `uv run --group ocr`), along with the 12 PDF-only records:
+
+    | Records | Result |
+    |---|---|
+    | Delaware: Kenton (119840) | 7 of 7 codes described, by OCR |
+    | Delaware: Coastal Plain (118757) | 10 of 16 |
+    | Delaware: Millington, Clayton and Smyrna (107196) | 10 of 14 |
+    | Delaware: Elkton (114811), Piedmont (51912) | `no_units`: 0 of 16 and 0 of 23. Not looked into yet |
+    | Iowa GS, 9 PDF-only records | 129 units, 125 described |
+    | Illinois SGS: Jackson Park (119098), Lake Calumet (119099) | 41 units, 37 described |
+    | Maine GS: Farmington Falls (116384) | 16 units, all described |
+
+    The Iowa, Illinois and Maine records have no GIS, so their datasets
+    stay `skipped` and their units are found by search only.
 - **Harmonize and groups**, same day: `harmonize_units.py run` (rules
   only) on each dataset, then `group_units.py run`, `canonical_units.py
   run` and `borrow_descriptions.py run` for the four publishers. All 179
@@ -293,6 +309,9 @@ The 13 datasets with data files were re-ingested, and all 13 ingested:
   Delaware has 34, each with a canonical row. GSA and New Jersey have none, and
   nothing was borrowed: their new datasets have codes but no `map_unit`
   rows.
+  After the PDF rows landed, harmonize was rerun on the 15 datasets that got
+  them, and the group upkeep for Delaware, Iowa GS, Illinois SGS and Maine
+  GS. Nothing was borrowed for Delaware's undescribed codes.
 - **Kentucky's compilations overlapped its quadrangle records.** All 75
   Kentucky groups paired a unit in one of the three compilations loaded
   here with the same unit in a 7.5-minute quadrangle record ingested on
