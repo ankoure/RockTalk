@@ -640,6 +640,33 @@ def test_usgs_qga_fixture_names_from_legend_labels():
     assert all(u["description"] is None for u in units)
 
 
+@pytest.mark.parametrize("label", ["MAPUNITS", "MAPUNIT", "MAP_UNIT"])
+def test_usgs_qga_legend_label_column_spellings(label):
+    # Louisville and Hatteras spell it MAPUNIT, Lake of the Woods MAP_UNIT.
+    df = _csv("usgs_qga_geopoly.csv").rename(columns={"MAP_UNITS": label})
+    units = read_dmu.units_from_attributes(
+        df, ds.FAMILY_BY_NAME["usgs_qga"], "geo_net_polygon"
+    )
+    assert {u["unit_code_norm"]: u["name"] for u in units}["tl"] == "Loamy till"
+
+
+def test_usgs_qga_regina_label_in_unit_and_na_is_empty():
+    # I-1420 NM-13: REG_P1.PAL has GEOCODE, SUBUNIT, NAME, UNIT, AGE, with
+    # 'n/a' for no value (water polygons are 'int water' / 'n/a').
+    df = pd.DataFrame(
+        {
+            "GEOCODE": ["tlx", "tlx", "int water"],
+            "UNIT": ["LOAMY TILL", "LOAMY TILL", "n/a"],
+            "AGE": ["LATE WISCONSIN", "LATE WISCONSIN", "n/a"],
+        }
+    )
+    units = read_dmu.units_from_attributes(df, ds.FAMILY_BY_NAME["usgs_qga"], "PAL")
+    by = {u["unit_code_raw"]: u for u in units}
+    assert by["tlx"]["name"] == "LOAMY TILL"
+    assert by["tlx"]["age_text"] == "LATE WISCONSIN"
+    assert by["int water"]["name"] is None and by["int water"]["age_text"] is None
+
+
 @pytest.mark.parametrize(
     "layer, family",
     [
@@ -649,6 +676,7 @@ def test_usgs_qga_fixture_names_from_legend_labels():
         ("geopolys", "usgs_qga"),
         ("geonetpoly", "usgs_qga"),
         ("geo_netp", "usgs_qga"),
+        ("geo_net_polygon", "usgs_qga"),  # NJ-16, NI-18, NM-15, ...
     ],
 )
 def test_usgs_qga_layer_names(tmp_path, layer, family):
