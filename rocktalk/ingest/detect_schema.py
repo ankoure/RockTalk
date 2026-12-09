@@ -40,6 +40,7 @@ import math
 import re
 import warnings
 from dataclasses import dataclass, field, replace
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 import pyogrio
@@ -96,9 +97,10 @@ _B, _E = r"(?:^|_|\d)", r"(?:_|\d|$)"
 # Reference layers shipped next to a geologic map that are never its map
 # units: PLS and MGRS grids, well/borehole data (MN County Well Index,
 # Quaternary data index), cross sections, hyperlink hotspots, annotation and
-# labels, and the sheet's correlation chart, legend or explanation drawn in map
-# coordinates (OF 97-97's alq_corr.e00, "Correlation table for the units",
-# with the map's PTYPE codes on its boxes).
+# labels, and the sheet's correlation chart, legend, explanation or scale bar
+# drawn in map coordinates (OF 97-97's alq_corr.e00, "Correlation table for
+# the units", with the map's PTYPE codes on its boxes; the GSA Mojave maps'
+# scalebar.e00, "Polygon coverage containing the scalebar").
 # Matched against layer names and container (gdb, e00, ...) names.
 _REFERENCE = re.compile(
     rf"{_B}(?:"
@@ -106,7 +108,7 @@ _REFERENCE = re.compile(
     r"|cwi|qdi|wwpt"
     r"|xs(?=[_\d])|xsec\w*|xsln|x_sec|lixpy\w*|cross_?sections?"  # not 'Xs' (a unit symbol)
     r"|links?|anno\w*|labels?|index\w*|footprints?"
-    r"|corr|correlation|legends?|explan\w*"
+    r"|corr|correlation|legends?|explan\w*|scale_?bars?"
     rf"){_E}"
 )
 
@@ -231,6 +233,74 @@ _GEMS_DMU_COLUMNS = {
 }
 
 
+def snake_key(name: str) -> str:
+    """A column name with case and underscores dropped: 'MapUnit' and
+    'Map_Unit' are the same column. Washington GS's statewide geodatabases
+    follow GeMS but name every field in snake case (Map_Unit, Full_Name,
+    Hierarchy_Key, GeoMaterial_Confidence), with the GeMS name as its alias."""
+    return str(name).replace("_", "").lower()
+
+
+def snake_columns(fields) -> dict[str, str]:
+    """``snake_key`` -> the actual name, for the keys only one field has."""
+    seen: dict[str, list[str]] = {}
+    for f in fields:
+        seen.setdefault(snake_key(f), []).append(str(f))
+    return {k: v[0] for k, v in seen.items() if len(v) == 1}
+
+
+_NO_VALUE = {"", "<null>", "null", "none", "nan"}
+
+
+def _scope_text(v) -> str | None:
+    if v is None or (isinstance(v, float) and math.isnan(v)):
+        return None
+    s = str(v).strip()
+    return None if s.lower() in _NO_VALUE else s
+
+
+def scope_columns(family: "Family", names) -> tuple[str, ...]:
+    """The columns among ``names`` that hold a row's map id for a family
+    with a ``map_scope``: the scope column itself, or one column per part of
+    ``map_scope_columns`` (a part no column matches is left out)."""
+    by_lower = {str(n).lower(): str(n) for n in names}
+    if not family.map_scope_columns:
+        col = by_lower.get((family.map_scope or "").lower())
+        return (col,) if col else ()
+    out = []
+    for globs in family.map_scope_columns:
+        hit = next(
+            (
+                orig
+                for g in globs
+                for low, orig in by_lower.items()
+                if fnmatchcase(low, g.lower())
+            ),
+            None,
+        )
+        if hit:
+            out.append(hit)
+    return tuple(out)
+
+
+def map_id(family: "Family", values) -> str | None:
+    """A map's id from the values of its :func:`scope_columns`, as matched
+    across a container's tables; None when every value is blank.
+
+    One column: trimmed and upper-cased (Esri GUIDs, '{5830E828-...}').
+    Several: also with spaces, hyphens and underscores read alike and the
+    parts joined with ' | ', because Washington GS writes one publication
+    number as 'MS-2017-03' on its polygons and 'MS 2017-03' in its unit
+    table ('OF67_265' / 'OF67-265', 'MF 2016' / 'MF-2016').
+    """
+    texts = [_scope_text(v) for v in values]
+    if not any(texts):
+        return None
+    if not family.map_scope_columns:
+        return texts[0].upper() if texts[0] else None
+    return " | ".join(re.sub(r"[\s_-]+", " ", t or "").upper() for t in texts)
+
+
 @dataclass(frozen=True)
 class Family:
     """One schema family's detection signature and crosswalk."""
@@ -279,10 +349,19 @@ class Family:
     # map units join on (dataset, code) alone, so the ingester splits such a
     # container into one dataset per map (#157).
     map_scope: str | None = None
+    # When the map is not named by one column called ``map_scope`` in every
+    # table: the parts of the map id, each a tuple of fnmatch globs for that
+    # part's column in the polygons, the unit table and the map table
+    # (Washington GS: publication number and quad, MAP_UNIT_24K_PUB_NUMBER /
+    # DMU_24K_PUB_NUMBER / DATA_SOURCES_24K_PUB_NUMBER). ``map_scope`` is then
+    # only the name the map id goes by ('map'). See :func:`map_id`.
+    map_scope_columns: tuple[tuple[str, ...], ...] = ()
     # The container's table of its maps, one row per ``map_scope`` value
     # (AK GeMS ``product_info``), and its crosswalk onto each map's dataset
-    # row: 'title', 'label', 'publication_date', 'map_scale' and 'citation'
-    # (the URL of the map's own publication).
+    # row: 'title', 'label', 'publication_date', 'map_scale', 'citation'
+    # (the URL of the map's own publication) and 'reference' (the map's
+    # bibliographic reference, which gives the title, year and scale the
+    # table has no column for). Source names may be fnmatch globs.
     map_table: re.Pattern | None = None
     map_columns: dict = field(default_factory=dict)
 
@@ -294,11 +373,23 @@ class Family:
     def unit_column_in(self, fields) -> str | None:
         """The actual name of the unit column among ``fields``, or None."""
         by_lower = {str(f).lower(): str(f) for f in fields}
-        return next(
+        exact = next(
             (by_lower[c.lower()] for c in self.unit_columns if c.lower() in by_lower),
             None,
         )
+        if exact is not None:
+            return exact
+        # Washington GS writes the GeMS names in snake case (Map_Unit).
+        snake = snake_columns(fields)
+        return next(
+            (snake[k] for c in self.unit_columns if (k := snake_key(c)) in snake),
+            None,
+        )
 
+
+_WA_MUP = re.compile(r"^(?P<prefix>surface_(?:24k|int|100k)_)map_unit$")
+_WA_DMU = re.compile(r"^(?P<prefix>surface_(?:24k|int|100k)_)dmu$")
+_WA_SOURCES = re.compile(r"^(?P<prefix>surface_(?:24k|int|100k)_)data_sources$")
 
 _MUP = named("mapunitpolys")
 _DMU = named("descriptionofmapunits")
@@ -411,6 +502,59 @@ FAMILIES: tuple[Family, ...] = (
             "map_scale": "map_scale_denominator",
             "citation": "citation_link",
         },
+    ),
+    # Washington GS statewide surface geology (WGS_Surface_Geology_24k.gdb,
+    # WGS_25K_99K_SURFACE_WAGEMS.gdb, WGS_100K_SURFACE_GEOLOGY.gdb): the
+    # survey's own GeMS-like layout, one polygon layer and one unit table for
+    # every published map at that scale. Each row names its source map: a
+    # publication number, and at 1:24,000 a quadrangle too, since one
+    # publication covers several quads and describes a unit quad by quad. A
+    # code means something else on the next map (Qa has 176 rows in the 24k
+    # table), so the container is split into one dataset per map
+    # (``map_scope``). The 1:100,000 database is one statewide compilation
+    # plus the Port Townsend sheet. The 1:500,000 and 1:250,000 databases are
+    # plain GeMS in snake case (see snake_key) and never reach this family.
+    Family(
+        name="wa_surface",
+        requires=(_WA_MUP, _WA_DMU),
+        polygon=_WA_MUP,
+        unit_table=_WA_DMU,
+        description_source="gems_dmu",
+        columns={
+            "unit_code": "DMU_*_MAP_UNIT",
+            "name": ("DMU_24K_NAME", "DMU_INT_NAME", "DMU_100K_NAME"),
+            "full_name": (
+                "DMU_24K_FULL_NAME",
+                "DMU_INT_FULL_NAME",
+                "DMU_100K_FULL_NAME",
+            ),
+            "age_text": ("DMU_24K_AGE", "DMU_INT_AGE", "DMU_100K_AGE"),
+            "description": (
+                "DMU_24K_DESCRIPTION",
+                "DMU_INT_DESCRIPTION",
+                "DMU_100K_DESCRIPTION",
+            ),
+            "geomaterial": (
+                "DMU_24K_GEOMATERIAL",
+                "DMU_INT_GEOMATERIAL",
+                "DMU_100K_GEOMATERIAL",
+            ),
+            "geomaterial_confidence": (
+                "DMU_24K_GEOMATERIAL_CONF",
+                "DMU_INT_GEOMATERIAL_CONF",
+                "DMU_100K_GEOMATERIAL_CONF",
+            ),
+        },
+        unit_column=("MAP_UNIT_24K", "MAP_UNIT_INT", "MAP_UNIT_100K"),
+        map_scope="map",
+        map_scope_columns=(
+            ("*_pub_number",),
+            ("*_quad_name", "data_source_*_quad"),
+        ),
+        map_table=_WA_SOURCES,
+        # No 'citation': a map's own NGMDB record links a zip of PDFs with no
+        # GIS data, so the map is not left to that record (see own_records).
+        map_columns={"reference": "DATA_SOURCE*_CITATION"},
     ),
     # NPS Geologic Resources Inventory: <park>glg polygons + <park>unit table.
     Family(
@@ -952,6 +1096,8 @@ def _multi_layer_group(kind: str, path: Path) -> Group:
         )
     if arcinfo:
         _count_arcinfo_polygons(layers)
+    if kind == "e00":
+        _add_unbuilt_pal(path, layers)
     return Group(kind=kind, path=path, layers=layers, unreadable=unreadable)
 
 
@@ -983,6 +1129,76 @@ def _count_arcinfo_polygons(layers: list[Layer]) -> None:
         and cnt.feature_count > 0
     ):
         pal.feature_count = cnt.feature_count - 1
+
+
+# What AVCE00 puts on every LAB feature; the rest is the label's PAT row.
+_LAB_KEYS = {"valueid", "polyid"}
+
+
+def _add_unbuilt_pal(path: Path, layers: list[Layer]) -> None:
+    """Give an .e00 a PAL layer when it holds a polygon coverage exported
+    without one.
+
+    The PAL section is optional in an export. GSA's Hinkley Hills map ships
+    fhrocks.e00 with the arcs (and their left / right polygon numbers), one
+    label per polygon and the polygon attribute table, but no PAL, so GDAL
+    lists no polygon layer and the map's only "polygons" were its scale
+    bar's. e00_polygons rebuilds the polygons from ARC and LAB, which is how
+    every .e00 PAL layer is read anyway (:func:`ingest_features.read_layer`),
+    so the layer added here reads like any other.
+
+    A point coverage also has labels with a .PAT row each. What tells the
+    two apart is arcs that separate two different polygons.
+
+    Without a PAL section AVCE00 gives the n-th label the n-th .PAT row. That
+    is right for fhrocks.e00, whose table has one row per label, and one row
+    off for a table that starts with the universe polygon (the only row with
+    a negative AREA). Such an export is left alone.
+    """
+    by_name = {lyr.layer: lyr for lyr in layers}
+    arc, lab = by_name.get("ARC"), by_name.get("LAB")
+    if "PAL" in by_name or arc is None or lab is None:
+        return
+    items = tuple(f for f in lab.fields if f.lower() not in _LAB_KEYS)
+    if not items or not {"LPOLY_", "RPOLY_"} <= set(arc.fields):
+        return
+    try:
+        sides = pyogrio.read_dataframe(
+            path, layer="ARC", columns=["LPOLY_", "RPOLY_"], read_geometry=False
+        )
+        pat = pyogrio.read_dataframe(
+            path, layer="LAB", columns=[items[0]], read_geometry=False
+        )
+    except Exception as e:
+        log.debug("cannot read the arcs or labels of %s: %s", path.name, e)
+        return
+    left, right = sides["LPOLY_"], sides["RPOLY_"]
+    labels = len(pat)
+    if not labels or not ((left != right) & ((left > 1) | (right > 1))).any():
+        return
+    if items[0].upper() == "AREA" and (pat[items[0]] < 0).any():
+        log.warning(
+            "%s has no PAL section and its .PAT starts with the universe polygon; "
+            "its labels would get the wrong rows, so its polygons are not read",
+            path.name,
+        )
+        return
+    log.info(
+        "%s has no PAL section; its %d labelled polygons are rebuilt from its arcs",
+        path.name,
+        labels,
+    )
+    layers.append(
+        Layer(
+            path=path,
+            layer="PAL",
+            name="PAL",
+            geom_type="Polygon",
+            fields=items,
+            feature_count=labels,
+            crs=arc.crs,
+        )
+    )
 
 
 def _settle_mixed_geometry(path: Path, geom_type):
@@ -1230,6 +1446,15 @@ def inventory(root: Path, workdir: Path | None = None) -> list[Group]:
     return groups
 
 
+def _first_error(res) -> str:
+    """The first ERROR line of a GDAL run's stderr: the cause. The lines
+    after it are what failed because of it. A crash prints none."""
+    lines = [ln for ln in res.stderr.splitlines() if ln.startswith("ERROR")]
+    return (
+        lines[0][:500] if lines else f"exit status {res.returncode}, no error printed"
+    )
+
+
 def _open_pgeo(mdb: Path, workdir: Path) -> Group | None:
     import shutil
     import subprocess
@@ -1250,19 +1475,78 @@ def _open_pgeo(mdb: Path, workdir: Path) -> Group | None:
         mdb.stem + "_pgeo.gpkg"
     )
     # Argument list, no shell: archive member names are untrusted.
-    res = subprocess.run(
-        [ogr2ogr, "-f", "GPKG", str(out), str(mdb)],
-        capture_output=True,
-        text=True,
-        timeout=600,
-    )
-    if res.returncode != 0 or not out.exists():
-        log.warning(
-            "ogr2ogr PGeo conversion failed for %s: %s", mdb.name, res.stderr[-500:]
+    # A layer whose OBJECTID repeats (GSA DMCH020_data.mdb's LavaRoads) can't
+    # keep it as the GeoPackage key, and ogr2ogr then drops every layer, not
+    # just that one. The second try lets GeoPackage number the features and
+    # keeps OBJECTID as an ordinary column.
+    for extra in ((), ("-unsetFid",)):
+        out.unlink(missing_ok=True)
+        res = subprocess.run(
+            [ogr2ogr, "-f", "GPKG", *extra, str(out), str(mdb)],
+            capture_output=True,
+            text=True,
+            timeout=600,
         )
-        return None
+        if res.returncode == 0 and out.exists():
+            break
+        log.warning(
+            "ogr2ogr PGeo conversion failed for %s%s: %s",
+            mdb.name,
+            f" ({' '.join(extra)})" if extra else "",
+            _first_error(res),
+        )
+    else:
+        # ogr2ogr can also crash on one layer (a segfault in GSA
+        # DMCH019_data.mdb, 118 layers), taking the rest with it.
+        if not _convert_pgeo_layers(ogr2ogr, mdb, out):
+            return None
     g = _multi_layer_group("pgeo", out)
     return g
+
+
+_OGRINFO_LAYER = re.compile(r"^\d+: (?P<name>.+?)(?: \([^()]*\))?$")
+
+
+def _convert_pgeo_layers(ogr2ogr: str, mdb: Path, out: Path) -> bool:
+    """Convert ``mdb`` to GeoPackage ``out`` one layer per ogr2ogr run, so a
+    layer that fails is the only one lost. True when any layer was written."""
+    import shutil
+    import subprocess
+
+    ogrinfo = shutil.which("ogrinfo")
+    if not ogrinfo:
+        return False
+    listing = subprocess.run(
+        [ogrinfo, "-q", str(mdb)], capture_output=True, text=True, timeout=600
+    )
+    names = [
+        m["name"] for m in map(_OGRINFO_LAYER.match, listing.stdout.splitlines()) if m
+    ]
+    out.unlink(missing_ok=True)
+    lost = []
+    for name in names:
+        update = ("-update",) if out.exists() else ()
+        try:
+            res = subprocess.run(
+                [ogr2ogr, "-f", "GPKG", "-unsetFid", *update, str(out), str(mdb), name],
+                capture_output=True,
+                text=True,
+                timeout=600,
+            )
+            failed = res.returncode != 0
+        except subprocess.TimeoutExpired:
+            failed = True
+        if failed:
+            lost.append(name)
+    if lost:
+        log.warning(
+            "%s: converted layer by layer; ogr2ogr failed on %d of %d layers (%s)",
+            mdb.name,
+            len(lost),
+            len(names),
+            ", ".join(lost[:10]) + (", ..." if len(lost) > 10 else ""),
+        )
+    return out.exists() and len(lost) < len(names)
 
 
 # ---------------------------------------------------------------------------
