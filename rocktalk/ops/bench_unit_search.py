@@ -7,6 +7,12 @@ process. Each search runs ``--runs`` times; the first is often slower while
 the pages it needs are read into cache. Everything runs in a read-only
 transaction.
 
+It times the data the API serves: the current data release's tables (#192),
+or the pipeline's when no release is current. ``--pipeline`` times the
+pipeline's tables regardless. Those are written all day and have no search
+table (``search.unit_search_table_sql``), so the same search reads about
+twice the pages there; #11's target is about what the API answers from.
+
 ``read`` is the pages the fastest run found outside Postgres's shared
 buffers, and ``io`` the time it waited for them, summed over parallel
 workers (with track_io_timing on, as it is on Crunchy Bridge). On a small plan most of a broad search's time
@@ -17,7 +23,8 @@ table says little about the live one: compare pages read instead.
     uv run python rocktalk/ops/bench_unit_search.py --runs 5 --max-p95-ms 500
 
 It runs the query the API would: where the data has unit groups (#222),
-each group is one hit (``--no-collapse`` times the plain search instead).
+each group is one hit (``--no-collapse`` times the plain search instead),
+and where it has the search table, the hits are found there.
 
 Exits 1 when the p95 over all runs is above ``--max-p95-ms``. Broad terms
 (sand, gravel, clay) are the slow ones: their cost grows with the number of
@@ -43,6 +50,7 @@ if __package__ in (
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import connect
+from api.releases import CURRENT_SQL, SEARCH_PATH_SQL, TABLE_EXISTS_SQL
 from api.search import UnitSearch, build_tsquery_sql, build_units_sql
 from api.unit_groups import group_tables
 
@@ -92,25 +100,51 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="don't collapse unit groups to one hit, as /units?collapse=false",
     )
+    ap.add_argument(
+        "--pipeline",
+        action="store_true",
+        help="time the pipeline's tables, not the current data release's",
+    )
     args = ap.parse_args(argv)
 
     engine = connect.engine()
     times: list[float] = []
     with engine.connect() as conn:
         conn.execute(text("SET TRANSACTION READ ONLY"))
+        release = None
+        if not args.pipeline and conn.execute(text(TABLE_EXISTS_SQL)).scalar():
+            release = conn.execute(text(CURRENT_SQL)).mappings().first()
+        if release is not None:
+            # As the API's _db does, for this transaction.
+            if (
+                conn.execute(
+                    text(SEARCH_PATH_SQL),
+                    {"schema": release["schema_name"], "is_local": True},
+                ).first()
+                is None
+            ):
+                print(f"release {release['id']}: its schema is gone", file=sys.stderr)
+                return 1
         tables = group_tables(conn)
         groups = tables.groups
         print(
+            f"data: {'release ' + release['id'] if release is not None else 'the pipeline tables'}; "
             f"unit groups: {'yes' if groups else 'none'}"
             + (f", collapsed: {'no' if args.no_collapse else 'yes'}" if groups else "")
-            + f"; no_description (migration 031): {'yes' if tables.no_description else 'no'}\n"
+            + f"; no_description (migration 031): {'yes' if tables.no_description else 'no'}"
+            + f"; search table: {'yes' if tables.search_table else 'no'}\n"
         )
         for search in SEARCHES:
             s = UnitSearch(**search, collapse=not args.no_collapse)
             tsq_sql, tsq_params = build_tsquery_sql(s)
             tsquery = conn.execute(text(tsq_sql), tsq_params).one().tsquery
             sql, params = build_units_sql(
-                s, tsquery, groups=groups, no_description=tables.no_description
+                s,
+                tsquery,
+                groups=groups,
+                no_description=tables.no_description,
+                records=tables.records,
+                search_table=tables.search_table,
             )
             runs = []
             for _ in range(args.runs):

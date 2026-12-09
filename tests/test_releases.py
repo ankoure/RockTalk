@@ -218,6 +218,33 @@ def test_function_ddl():
         pr.function_ddl(src, "public", "release_20261122_153000")
 
 
+class _SqlLog:
+    """A connection that records SQL and answers to_regclass with ``tables``."""
+
+    def __init__(self, tables):
+        self.tables, self.sql = set(tables), []
+
+    def execute(self, stmt, params=None):
+        self.sql.append(str(stmt))
+        value = (params or {}).get("t", "").split(".")[-1] in self.tables
+        return type("R", (), {"scalar": lambda self: value, "rowcount": 7})()
+
+
+def test_release_builds_its_search_table():
+    """unit_search (#201), from the release's own units and groups."""
+    conn = _SqlLog(["unit_group_member"])
+    assert pr.build_unit_search(conn, "release_x") == {"unit_search": 7}
+    sql = "\n".join(conn.sql)
+    assert "CREATE TABLE release_x.unit_search AS" in sql
+    assert "LEFT JOIN release_x.unit_group_member gm" in sql
+    assert "USING gin (description_tsv)" in sql
+    # A pipeline without groups: every row ungrouped.
+    conn = _SqlLog([])
+    pr.build_unit_search(conn, "release_x")
+    sql = "\n".join(conn.sql)
+    assert "unit_group_member gm" not in sql and "NULL::integer AS group_id" in sql
+
+
 def _obj(etag, minutes=0, size=10):
     return pr.S3Object(f'"{etag}"', T0 + timedelta(minutes=minutes), size)
 
