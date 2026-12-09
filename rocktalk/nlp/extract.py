@@ -157,7 +157,7 @@ class RulesBaseline:
     artifact_uri = None
 
     def __init__(self, git_sha: str | None = None):
-        self.version = f"rules-v1-{(git_sha or git_commit() or 'unknown')[:7]}"
+        self.version = f"{REC.R.VERSION}-{(git_sha or git_commit() or 'unknown')[:7]}"
 
     def extract(self, inputs: list[UnitInput]) -> list[dict | None]:
         return [REC.record_from_rules(i.text) for i in inputs]
