@@ -190,6 +190,65 @@ GEOAGE_GLYPHS: dict[str, str] = {
 }
 
 
+# USGS sheets and pamphlets of the 1990s and 2000s set age symbols in
+# Universal-PiVariant (Oasis Valley SIM 2957, Yucca Mountain I-2755, OF
+# 99-130). The PDFs embed a subset, and each subset numbers its glyphs anew:
+# the Cambrian symbol is '\x02' on the SIM 2957 sheet, 'e' in its pamphlet
+# and '\x01' on I-2755, while 'a' is the Proterozoic symbol on OF 99-130.
+# So there is no table. With feature codes to check against, a glyph is read
+# as the age prefix that turns the letters after it into GIS codes
+# (:func:`learn_pi_glyphs`), and kept under ``PI_KEY + glyph`` in the glyph
+# map. A glyph that isn't learned is left as it is.
+PI_FONT_RE = re.compile(r"universal-?pi|pivariant", re.I)
+PI_KEY = "pi:"
+# Age prefixes GIS codes are typed with where the sheet prints a symbol.
+PI_PREFIXES = ("C", "TR", "Tr", "IP", "PP", "P", "pC", "PC", "Pz", "Mz", "Cz", "Z")
+_PI_TAIL_RE = re.compile(r"[A-Za-z][A-Za-z0-9]*")
+
+
+def _is_age_glyph_font(font: str) -> bool:
+    return bool(GEOAGE_FONT_RE.search(font) or PI_FONT_RE.search(font))
+
+
+def learn_pi_glyphs(doc: pymupdf.Document, codes: "CodeSet | None") -> dict[str, str]:
+    """``{PI_KEY + glyph: prefix}`` for the Universal-Pi age glyphs of
+    ``doc``, read off the feature codes.
+
+    Each glyph is followed by the rest of a unit label ('\x02' + 'bbl').
+    A prefix is taken when it makes GIS codes of at least two different
+    labels, or of the only one the glyph has, and of more labels than any
+    other prefix does. Without feature codes nothing is learned."""
+    if codes is None:
+        return {}
+    tails: dict[str, set[str]] = defaultdict(set)
+    for page in doc:
+        if not any(PI_FONT_RE.search(f[3] or "") for f in page.get_fonts()):
+            continue
+        for block in page.get_text("dict").get("blocks", ()):
+            for line in block.get("lines", ()):
+                spans = line["spans"]
+                for i, sp in enumerate(spans[:-1]):
+                    g = sp["text"].strip()
+                    if len(g) != 1 or not PI_FONT_RE.search(sp["font"]):
+                        continue
+                    m = _PI_TAIL_RE.match(spans[i + 1]["text"])
+                    if m and not PI_FONT_RE.search(spans[i + 1]["font"]):
+                        tails[g].add(m[0])
+    out: dict[str, str] = {}
+    for g, seen in tails.items():
+        hits = sorted(
+            (
+                (sum(normalize_code(p + t) in codes.by_norm for t in seen), p)
+                for p in PI_PREFIXES
+            ),
+            reverse=True,
+        )
+        (best, prefix), (second, _) = hits[0], hits[1]
+        if best > second and (best >= 2 or (best == 1 and len(seen) == 1)):
+            out[PI_KEY + g] = prefix
+    return out
+
+
 def _geoage_char(ch: str) -> str:
     """Undo the Private Use Area offset symbol fonts are often extracted at
     (U+E05F / U+F05F for the keyboard "_"; NBMG M184, OF 2023-03)."""
@@ -784,6 +843,8 @@ def _span_text(span, glyph_map: dict[str, str]) -> str:
     t = span["text"]
     if GEOAGE_FONT_RE.search(span["font"]):
         t = "".join(glyph_map.get(ch, ch) for ch in map(_geoage_char, t))
+    elif PI_FONT_RE.search(span["font"]):
+        t = "".join(glyph_map.get(PI_KEY + ch, ch) for ch in t)
     elif AGES_FONT_RE.search(span["font"]):
         # Maryland GS's AGES font: GeoAge's map plus '\' for Cambrian.
         t = "".join(glyph_map.get(ch, AGES_FONT_MAP.get(ch, ch)) for ch in t)
@@ -816,7 +877,7 @@ def _is_bold(span) -> bool:
 def _styled(spans) -> list:
     """Spans that carry the line's weight: a GeoAge glyph is part of a code,
     whatever its weight ("\x1f" + "**pc Pole Canyon Limestone**", NBMG)."""
-    return [s for s in spans if not GEOAGE_FONT_RE.search(s["font"])] or spans
+    return [s for s in spans if not _is_age_glyph_font(s["font"])] or spans
 
 
 def _bold_prefix(spans, glyph_map: dict[str, str]) -> str:
@@ -826,7 +887,7 @@ def _bold_prefix(spans, glyph_map: dict[str, str]) -> str:
     out = pending = ""
     for s in spans:
         t = _span_text(s, glyph_map)
-        if t.strip() and GEOAGE_FONT_RE.search(s["font"]):
+        if t.strip() and _is_age_glyph_font(s["font"]):
             pending += t
             continue
         if t.strip() and not _is_bold(s):
@@ -1186,18 +1247,22 @@ def _below(a: Anchor, r: Row) -> bool:
 
 
 def _baseline_anchor(
-    r: Row, anchors: list[Anchor], taken: set[int] = frozenset()
+    r: Row,
+    anchors: list[Anchor],
+    taken: set[int] = frozenset(),
+    max_gap: float = 6,
 ) -> Anchor | None:
     """Code label left of the row on the same baseline (pamphlet DMU), or a
     legend box label centred on the row: Vermont GS sheets set a bold box
     label a few points below the head line, beside 'Alluvium.' Labels in
-    ``taken`` already opened an entry and are skipped."""
+    ``taken`` already opened an entry and are skipped. ``max_gap`` is the
+    widest gap from the label to the row, in font sizes."""
     for a in anchors:
         if id(a) in taken:
             continue
         s = max(a.size, r.size)
         if a.page != r.page or not (
-            a.bbox[2] <= r.x0 + 1 and r.x0 - a.bbox[2] <= 6 * s
+            a.bbox[2] <= r.x0 + 1 and r.x0 - a.bbox[2] <= max_gap * s
         ):
             continue
         if abs(a.bbox[3] - r.y1) < 0.3 * s and abs(a.bbox[1] - r.y0) < 0.5 * s:
@@ -1914,6 +1979,16 @@ def segment(
         beside = prefixed.get(id(r)) or (
             None if mid_entry else _baseline_anchor(r, anchors, opened)
         )
+        # A pamphlet sets its codes at one tab stop and indents members'
+        # heads, so a short code, or a member's, is farther from its head
+        # than 6 sizes ('DSd' 54 pt but 'Ou' 59 pt from heads at 144 pt,
+        # USGS I-2755). A code alone on a head row's baseline is that
+        # head's: without it the entry above, opened by its own code, would
+        # take every unit below it on the page.
+        if beside is None and not mid_entry and _is_head_row(r):
+            beside = _baseline_anchor(
+                r, [a for a in anchors if a.standalone], opened, max_gap=LEFT_GAP
+            )
         if mid_entry and current.after_anchor is not None:
             # A second box beside a coded paragraph: a sub-unit's, or the
             # parent's own when the first names a sub-unit (_parent_anchor).
@@ -2467,7 +2542,8 @@ def extract_units(
     whose text is an image be OCR'd (region only; whole-page OCR is
     :func:`extract_file`'s job).
     """
-    gmap = {**GEOAGE_GLYPHS, **(glyph_map or {})}
+    glyph_map = {**learn_pi_glyphs(doc, codes), **(glyph_map or {})}
+    gmap = {**GEOAGE_GLYPHS, **glyph_map}
     rows = drop_running_lines(read_rows(doc, gmap), [p.rect.height for p in doc])
     segmented, anchors, headings = segment(rows, codes)
     entries = _gate_to_dmu(segmented, rows, doc.page_count, required=codes is None)
@@ -3892,7 +3968,7 @@ def extract_outline_units(
     unit table gives it: entries that disagree are marked down to the
     review queue, and decide between entries that share a code.
     """
-    gmap = {**GEOAGE_GLYPHS, **(glyph_map or {})}
+    gmap = {**GEOAGE_GLYPHS, **learn_pi_glyphs(doc, codes), **(glyph_map or {})}
     rows = read_rows(doc, gmap)
     units = outline_units(doc, rows)
     if len(units) < MIN_OUTLINE_UNITS:

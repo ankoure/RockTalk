@@ -221,6 +221,42 @@ Resolution changes:
 - **Archives named in a readme.** When nothing listed is GIS, bare archive names (`.zip`, `.tar.gz`, `.e00`, `.mdb`, ...) in up to 3 readmes are tried next to the readme with a HEAD, 6 probes at most.
 - **Directory links of file types.** SIM 3443 has no Index Page link. Its GIS is under the API's "Database" link, `sim/3443/database`, a directory listing. A link of any kept type to a series directory is now scraped like an index page, as a "Document" link already was.
 
+## Description round (2026-12-09)
+
+State of the live DB before this round: 224 datasets ingested, 218 with unit codes, 150 at least 90% joined and **126 at least 90% described (58%)**. Nothing in this round has been applied live yet; the steps are at the end of this section.
+
+Why the other 92 are under 90%, from a dry run of the PDF step over 76 of them (`extract_pdf_dmu.py --dataset-id … --dry-run --no-ocr`):
+
+- **The PDF step never ran on their unit column.** The #114 tagger gave many datasets a unit column after the 2026-11-19 run, and `--needs-descriptions` leaves out any dataset that already has PDF rows. Run again, the extractor reads them: MF-2359 Clifton 19 of 19, MF-2347 Denver 41 of 41, MF-2388 Pueblo 55 of 55, I-2789 184 of 186, OF 2013-1007 36 of 36. On the extractor's own count, 24 of the 76 reach 90% this way. The count leaves out composite labels (`Qay/Qam`) that the coverage metric joins through their parts, so the real number is somewhat higher.
+- **Nine I-1420 sheets missed the `usgs_qga` family** (fixed, below).
+- **Age symbols in Universal-PiVariant** (fixed, below).
+- **Water and other non-units.** `w`, `wl`, `water`, `H2O`, `Lake`, `River`, `Open_water`, `gravelpit`, `Sinkhole`, `Unmapped` are codes on the polygons with no description anywhere. On a small map one of them is enough to miss 90% (8 of 9 codes). The metric (#7) counts them; that is left as it is here.
+- **Scans.** 6 of the 76 have only scanned sheets (`needs_ocr`): OF 99-174 Yellowstone, I-856-H Denver, SIM 2817-B Ikpikpuk River, OF 98-480 Castle Mountain, I-1420 NJ-17 and OF 2014-1065. They need the OCR pass.
+
+Changes:
+
+- **`usgs_qga`.** The family now takes a layer named `geo_net_polygon`, and reads the legend label from `MAPUNIT`, `MAP_UNIT` or `UNIT` as well as `MAPUNITS` / `MAP_UNITS`. Louisville (NJ-16), Hatteras (NI-18), Blue Ridge (NJ-17), Dakotas (NL-14), Wichita (NJ-14), Lake of the Woods (NM-15), Lake Nipigon (NM-16) and Regina (NM-13) were ingested without it, five of them with the label as their unit column. `n/a` now reads as no value (Regina's water polygons). Local check of Louisville: 80 `GEOCODE` codes, all joined, and its `textonly.pdf` describes 69 of them (it was 1 of 57 labels).
+- **Universal-PiVariant.** USGS sheets and pamphlets of the 1990s and 2000s set age symbols in this font, and each PDF's subset numbers its glyphs anew: the Cambrian symbol is `\x02` on the SIM 2957 sheet, `e` in its pamphlet and `\x01` on I-2755; `a` is the Proterozoic symbol on OF 99-130. With feature codes to check against, `learn_pi_glyphs` reads a glyph as the age prefix that makes GIS codes of the labels after it (two different labels, or the only one, and more than any other prefix). Dry run: SIM 2957 Oasis Valley 89 → 104 of 108, MF-2381-A Death Valley 83 → 97 of 111.
+- **Margin codes at one tab stop.** A pamphlet sets its codes at 72 pt and its heads at 144 pt, so `DSd` ends 6 font sizes from its head and `Ou` a little more. Past 6 sizes the code was not taken as the head's, and the entry above (opened by its own code) took every unit below it on the page. A code alone on a head row's baseline, up to 10 sizes away, is now that head's. I-2755 Yucca Mountain: 51 → 58 of 63; the 5 left are composites. One unit is lost by it: `Qvra2` on SIM 3317, a head with no text of its own that used to share `Qvra1`'s.
+
+Still open after this round:
+
+- **Winnipeg (NM-14)** keeps `GEOCODE` as its unit column, where every polygon says "map unit"; its codes are in `NAME`.
+- **Two-layer databases.** OF 02-437 Frederick and OF 01-227 Washington DC have a `BEDROCK` and a `SURFICIAL` coverage. The dataset takes `SURFICIAL`; the pamphlet read for it describes the bedrock.
+- **No description source found:** DS 551 (no PDF), DS 424 (raster legend), OF 2015-1175 Joshua Tree (174 codes, a one-page data table), SIM 3036 Noatak (the unit column holds unit names).
+
+To apply live (USGS only):
+
+```
+# the 8 I-1420 sheets, by dataset id, then every USGS dataset under 90% described
+uv run python rocktalk/ingest/ingest_features.py --reingest --dataset-id <ids>
+uv run python rocktalk/descriptions/extract_pdf_dmu.py --dataset-id <under-90% ids> --no-ocr
+uv run --group ocr python rocktalk/descriptions/extract_pdf_dmu.py --dataset-id <needs_ocr ids>
+uv run python rocktalk/units/harmonize_units.py run --dataset-id <ids>
+```
+
+`--needs-descriptions` skips datasets that already have PDF rows, so the ids are passed with `--dataset-id`.
+
 ## Runbook (USGS only; other sources' queues are left alone)
 
 Run from the repo root, with `.env` set:
