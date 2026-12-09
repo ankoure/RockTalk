@@ -664,7 +664,7 @@ A release is three things, all made by `rocktalk/publish/publish_release.py`:
 
 | Part | Where | What |
 |---|---|---|
-| Tables | schema `release_<id>` | Copies of the tables the API reads, from one REPEATABLE READ snapshot: the ingested `dataset` rows, their `map_unit` and `feature_unit_codes` rows, `map_unit_best` as a table, and the `map_unit_source_rank` function, with the same indexes. Unit groups when the pipeline has them (#220, #221): `unit_group_member` for the released datasets, the `unit_group`s left with two or more members (`member_count` recounted), and `map_unit_canonical` as a table. Model records when the pipeline has them (#236): `map_unit_extraction` for the released units and the `model_run` rows they cite. Also `parquet_manifest`, which lists the release's parquets |
+| Tables | schema `release_<id>` | Copies of the tables the API reads, from one REPEATABLE READ snapshot: the ingested `dataset` rows, their `map_unit` and `feature_unit_codes` rows, `map_unit_best` as a table, and the `map_unit_source_rank` function, with the same indexes. Unit groups when the pipeline has them (#220, #221): `unit_group_member` for the released datasets, the `unit_group`s left with two or more members (`member_count` recounted), and `map_unit_canonical` as a table. Model records when the pipeline has them (#236): `map_unit_extraction` for the released units and the `model_run` rows they cite. `unit_search`, built from the release's own units and groups: the rows and columns `/units` searches (#201). Also `parquet_manifest`, which lists the release's parquets |
 | Parquets | `features/published/dataset_id=<id>/<etag>.parquet` | A copy of each dataset's parquet, made inside S3, so there's no egress. The key is the source's ETag, so a later re-ingest gets a new key and never overwrites a release's copy. A parquet an earlier release already copied is shared, not copied again. The release's `dataset.s3_feature_key` points at its copies |
 | Tiles | `tiles/<id>/features.pmtiles` | Built from the release's own tables and parquets |
 
@@ -751,7 +751,7 @@ Each kept release costs the following:
 
 | What | Cost |
 |---|---|
-| Postgres | About 250 MB, against the Crunchy Bridge plan's disk. Measured 2026-11-22: the ingested datasets' 68k map units are 91 MB plus 53 MB of indexes, `map_unit_best` as a table 74 MB, and `feature_unit_codes` 13 MB. The whole database was 309 MB |
+| Postgres | About 250 MB, against the Crunchy Bridge plan's disk. Measured 2026-11-22: the ingested datasets' 68k map units are 91 MB plus 53 MB of indexes, `map_unit_best` as a table 74 MB, and `feature_unit_codes` 13 MB. The whole database was 309 MB. On 2026-12-09 a release of 82,635 units was 298 MB, and `unit_search` adds about 65 MB to the ones published after it (46 MB plus 18 MB of indexes on a local copy) |
 | Tiles in S3 | About 1.2 GB, $0.03 a month |
 | Parquets | Only those that changed since the release before it |
 
@@ -1455,13 +1455,16 @@ one yet, because the web app has no job flow to send big boxes to (#191).
 `/units`'s query on its own, in Postgres, is what #11's acceptance (p95 under
 500 ms on the full corpus) is about. `uv run python
 rocktalk/ops/bench_unit_search.py` times it on a fixed set of searches with
-EXPLAIN ANALYZE and exits 1 above that. It also prints the pages each search
-read from outside shared buffers, and how long it waited for them. On
+EXPLAIN ANALYZE and exits 1 above that. It times the current data release's
+tables, as the API reads them (`--pipeline` for the pipeline's). It also
+prints the pages each search read from outside shared buffers, and how long
+it waited for them. On
 2026-11-19, with 28k units in 1,169 ingested datasets and another heavy
 query running, p95 was 264 ms and the slowest search (`sand`, 6,000
 matches) 381 ms. Broad terms grow with the corpus, so re-run it after big
 loads. For what it found at 72k units, see [`/units` on broad
-terms](#units-on-broad-terms-2026-11-24-201).
+terms](#units-on-broad-terms-2026-11-24-201), and at 83k, [the search
+table](#units-on-broad-terms-the-search-table-2026-12-09-201).
 
 ### Interactive endpoints and memory, 2026-11-22 (#193)
 
@@ -1569,7 +1572,11 @@ of 3 runs; p50 and p95 are over all 69 runs:
 The two "before" runs differ by a factor of two, most likely in how much of
 the table the OS cache held at the time.
 
-Migration 031 isn't on the live database yet. On a local copy of the live
+Migration 031 went onto the live database on 2026-12-03, followed by
+`VACUUM (ANALYZE) map_unit`. The same benchmark that day gave p50 420 ms and
+p95 1,503 ms before it, and p50 80 ms and p95 561 ms after: `sand` 427 ms,
+and `sand` with `fuzzy` 646 ms, the only search whose fastest run was over
+500 ms. Before that, on a local copy of the live
 tables, with the same 27 MB of shared buffers, it cut `sand`'s random reads
 from about 6,000 (3,800 for the check, about 2,300 for TOAST) to about 120.
 Its remaining 8,300 pages are one bitmap heap scan, in physical order. The
@@ -1577,6 +1584,63 @@ local machine's cache holds the whole table, so its times show only the
 CPU: `sand` took 162 ms before and 120 ms after. A comparison of 32
 searches returned the same rows, ranks, groups and snippets before and
 after, from the old code and the new.
+
+### `/units` on broad terms, the search table, 2026-12-09 (#201)
+
+Six days after migration 031 the benchmark failed again: p95 1,070 ms. Two
+things were behind that.
+
+- **It timed the wrong tables.** The benchmark read the pipeline's
+  `map_unit`, which the API stopped reading when data releases came (#192).
+  The pipeline's table is written all day: 15,304 pages against the
+  release's 12,469, and its better-row index cost 270 ms to read where
+  the release's freshly built one cost 6. On the release the API was
+  serving, the same run gave p95 643 ms. The benchmark now times the
+  current release.
+- **The corpus grew.** The release had 82,635 units. `sand` matched 20,072
+  rows and read 7,800 of `map_unit`'s 12,469 pages, because ranking needs
+  each match's tsvector, and each row carries its description and thirty
+  other columns beside it. Shared buffers hold 3,400 pages, so nearly all
+  of those are read again on every search: 320 ms of `sand`'s 560.
+
+A release now holds `unit_search` (`search.unit_search_table_sql`, built by
+`publish_release.py`): one row for each row the search could return, which
+is one whose unit has no better row, with the columns the search filters
+and ranks on, and the row's group. `/units` finds its hits there and reads
+`map_unit` only for the rows it returns. It no longer checks each match for
+a better row, or joins `unit_group_member`. The API checks for the table
+(`unit_groups.group_tables`), so it serves a release without one, and the
+pipeline's tables, the old way.
+
+`bench_unit_search.py` on the live database, 2026-12-09, 69 runs each:
+
+| | p50 | p95 | max | `sand` | `sand` with `fuzzy` | `sand`, pages read |
+|---|---|---|---|---|---|---|
+| The pipeline's tables | 246 ms | 1,070 ms | 1,669 ms | 988 ms | 1,636 ms | 10,985 |
+| Release 20261209-164703, no search table | 177 ms | 643 ms | 940 ms | 563 ms | 844 ms | 8,919 |
+| The same release, `unit_search` as a temporary table | 34 ms | 213 ms | 355 ms | 125 ms | 300 ms | about 4,000 |
+
+The last row is a trial, not a published release: the table was built in
+the benchmark's own session from the release's rows, and the old query
+rewritten to read it. All 23 searches returned the same rows either way. A
+temporary table isn't in shared buffers and had just been written, so its
+pages came from the OS cache and the times flatter it. The pages are the
+firmer number: about half. Run the benchmark again after the next publish
+for the real figures.
+
+On a local copy of the pipeline's tables (2026-12-09), `publish_release.py`'s
+table step took 10 s with `unit_search` in it: 54,342 rows, the same count
+as `map_unit_best`, in 5,842 pages against `map_unit`'s 12,465.
+With 27 MB of shared buffers, `sand` read 4,477 pages where it had read
+8,867, and `sand or gravel` 4,658 where it had read 13,641. 35 searches,
+the benchmark's and 12 more over `collapse=false`, the source, confidence
+and lithology filters, and deeper pages, returned the same rows, ranks,
+groups and snippets from the old query and the new. The record filters
+matched nothing either way, because the copy has no records.
+
+What's left for a broad term is the tsvectors themselves, 17 MB for
+`sand`'s matches. If the corpus doubles again, the next step is more
+shared buffers (a bigger database plan), not another table.
 
 ### Report worker
 

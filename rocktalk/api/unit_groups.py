@@ -38,10 +38,11 @@ from .search import locate_unit_features
 
 
 # Each table counts only if it resolves to the schema map_unit resolves to:
-# the release's own, or the pipeline's when it's read directly. The last two
-# columns aren't about groups: whether that map_unit has migration 031's
-# no_description, which the search reads (search.build_units_sql), and
-# whether the data has the units' records (#236, migration 033).
+# the release's own, or the pipeline's when it's read directly. The last
+# three columns aren't about groups: whether that map_unit has migration
+# 031's no_description, which the search reads (search.build_units_sql),
+# whether the data has the units' records (#236, migration 033), and whether
+# it has the search table a release is published with (#201).
 GROUP_TABLES_SQL = """
 SELECT coalesce(g.relnamespace = mu.relnamespace AND m.relnamespace = mu.relnamespace, FALSE)
            AS groups,
@@ -53,13 +54,15 @@ SELECT coalesce(g.relnamespace = mu.relnamespace AND m.relnamespace = mu.relname
                 WHERE a.attrelid = mu.oid AND a.attname = 'no_description' AND NOT a.attisdropped)
            AS no_description,
        coalesce(x.relnamespace = mu.relnamespace AND r.relnamespace = mu.relnamespace, FALSE)
-           AS records
+           AS records,
+       coalesce(s.relnamespace = mu.relnamespace, FALSE) AS search_table
   FROM pg_class mu
   LEFT JOIN pg_class g ON g.oid = to_regclass('unit_group')
   LEFT JOIN pg_class m ON m.oid = to_regclass('unit_group_member')
   LEFT JOIN pg_class c ON c.oid = to_regclass('map_unit_canonical')
   LEFT JOIN pg_class x ON x.oid = to_regclass('map_unit_extraction')
   LEFT JOIN pg_class r ON r.oid = to_regclass('model_run')
+  LEFT JOIN pg_class s ON s.oid = to_regclass('unit_search')
  WHERE mu.oid = to_regclass('map_unit')
 """
 
@@ -122,6 +125,7 @@ class GroupTables:
     numbers_differ: bool = False  # ... with its numbers_differ column
     no_description: bool = False  # map_unit.no_description (migration 031, #201)
     records: bool = False  # map_unit_extraction and model_run (migration 033, #236)
+    search_table: bool = False  # unit_search (search.unit_search_table_sql, #201)
 
 
 NO_GROUPS = GroupTables()
@@ -138,6 +142,7 @@ def group_tables(conn) -> GroupTables:
         numbers_differ=canonical and bool(row[2]),
         no_description=bool(row[3]),
         records=bool(row[4]),
+        search_table=bool(row[5]),
     )
 
 
