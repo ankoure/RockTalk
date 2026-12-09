@@ -612,19 +612,21 @@ FAMILIES: tuple[Family, ...] = (
         label_max_len=60,
     ),
     # USGS Quaternary Geologic Atlas of the United States (I-1420), 4° x 6°
-    # sheets (#14): geopoly / geo_netpoly / geo_net_poly (or the geo_net
-    # coverage's PAL) with GEOCODE and the legend label in MAPUNITS or
-    # MAP_UNITS ("Loamy till", "CAROLINA BAY--Shallow, oval ..."). The label
-    # is the unit's name; the description is in the sheet's text-only PDF.
+    # sheets (#14): geopoly / geo_netpoly / geo_net_poly / geo_net_polygon
+    # (or the geo_net coverage's PAL) with GEOCODE and the legend label in
+    # MAPUNITS, MAP_UNITS, MAPUNIT or MAP_UNIT ("Loamy till", "CAROLINA
+    # BAY--Shallow, oval ..."). The label is the unit's name; the description
+    # is in the sheet's text-only PDF.
     Family(
         name="usgs_qga",
-        requires=(named(r"geo_?(?:net_?)?(?:polys?|p)|pal"),),
-        polygon=named(r"geo_?(?:net_?)?(?:polys?|p)|pal"),
+        requires=(named(r"geo_?(?:net_?)?(?:polygons?|polys?|p)|pal"),),
+        polygon=named(r"geo_?(?:net_?)?(?:polygons?|polys?|p)|pal"),
         polygon_columns=("GEOCODE",),
         unit_column="GEOCODE",
         attribute_columns={
             "unit_code": "GEOCODE",
-            "name": "MAP*UNITS",
+            # Regina (NM-13, the REG_P1 coverage) calls the label UNIT.
+            "name": ("MAP*UNIT*", "UNIT"),
             "age_text": "AGE",
         },
     ),
