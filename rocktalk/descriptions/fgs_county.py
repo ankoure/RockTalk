@@ -90,10 +90,12 @@ import connect
 from textlines import join_lines
 import s3_cache
 from descriptions.extract_pdf_dmu import (
+    append_run_log,
     DEFAULT_REVIEW_CSV,
     MIN_WORDS_PER_PAGE,
     PDF_SOURCES,
     UnitRow,
+    emit_json,
     normalize_code,
     upsert_map_unit,
     write_review_queue,
@@ -1276,15 +1278,7 @@ def run(
             rep.get("with_description"),
             ", ".join(rep.get("codes", [])),
         )
-        if run_log is not None:
-            run_log.parent.mkdir(parents=True, exist_ok=True)
-            with run_log.open("a") as fh:
-                fh.write(
-                    json.dumps(
-                        {k: v for k, v in rep.items() if k != "rows"}, default=str
-                    )
-                    + "\n"
-                )
+        append_run_log(run_log, rep)
         reports.append(rep)
     return reports
 
@@ -1350,11 +1344,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     else:
         ap.error("give a path, --dataset-id or --all")
-    text_ = json.dumps(payload, indent=2, default=str)
-    if args.out:
-        Path(args.out).write_text(text_)
-    else:
-        print(text_)
+    emit_json(payload, args.out)
     return 0
 
 

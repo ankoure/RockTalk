@@ -82,19 +82,46 @@ return 0
 
 ## Steps
 
-- [ ] `indiana_aqsys.py`: `with s3_cache.exit_on_cap(): sys.exit(main())`.
-- [ ] `extract_pdf_dmu.py`: `emit_json` and `append_run_log`.
-- [ ] kgs_legend, vgs_legend, fgs_county, indiana_aqsys, extract_fgs_ofr80: the tail of `main` calls `emit_json`.
-- [ ] fgs_county and vgs_legend `run`: `append_run_log(run_log, rep)`.
-- [ ] csd_units: its local mode can call `emit_json(...)`; `--report` stays.
+- [x] `indiana_aqsys.py`: `with s3_cache.exit_on_cap(): sys.exit(main())`.
+- [x] `extract_pdf_dmu.py`: `emit_json` and `append_run_log`.
+- [x] kgs_legend, vgs_legend, fgs_county, indiana_aqsys, extract_fgs_ofr80: the tail of `main` calls `emit_json`.
+- [x] fgs_county and vgs_legend `run`: `append_run_log(run_log, rep)`.
+- [x] csd_units: its local mode calls `emit_json(...)`; `--report` stays.
+
+### What changed from the design
+
+- **A seventh output tail.** `extract_pdf_dmu.py`'s own `main` ended like ofr80's: with `--out` it wrote the file and printed the report. The review's table missed it. Both now call `emit_json(payload, args.out)` and, with `--out`, `emit_json(report)`.
+- **ofr80's database mode** (`print(json.dumps(run_db(...), indent=2, default=str))`) calls `emit_json` too.
+- **The decisions above, as taken:**
+  - `indiana_aqsys` runs inside `exit_on_cap`.
+  - `indiana_aqsys` moves to `indent=2` and keeps its `"rows"` key: `test_indiana_aqsys.py` reads it, and a rename would change what the local mode prints for no gain.
+  - ofr80 still prints the report with `--out`.
+  - `extract_pdf_dmu`'s run log calls `append_run_log(run_log, res, drop=())` after setting `at`, still only when it isn't a dry run. fgs_county's and vgs_legend's logs get no timestamp: that would change a log's format, and nothing reads theirs for one.
+
+### What behaves differently
+
+- `indiana_aqsys` stops with the cap's message when the egress cap is reached; it used to end in a traceback.
+- `indiana_aqsys` prints its result with an indent of 2, not 1.
+- ofr80's and `extract_pdf_dmu`'s local modes, and csd_units', now serialise with `default=str`. Their payloads had nothing that needed it.
+- `extract_pdf_dmu --all` makes the run log's folder when it writes the first line, not before the loop. A run with nothing to do no longer makes it.
+
+### Size
+
+The seven modules lose 65 lines and gain 50, the two helpers included. The summary's 40 assumed the helpers were free.
 
 ## Tests
 
 Each extractor has a test file. Whether any of them runs `main()` wasn't checked; the `run()` functions are patched in `test_extract_pdf_dmu.py`.
 
-New, beside `write_map_units`' tests: `emit_json` to a file and to stdout (`capsys`), with a `Path` and a UUID in the payload; `append_run_log` twice to a path whose folder doesn't exist, checking two lines and no `rows`.
+Only `test_indiana_aqsys.py` ran a `main()` (its local mode, to stdout).
+
+New, beside `write_map_units`' tests in `test_extract_pdf_dmu_cgs.py`: `emit_json` to stdout and to a file (`capsys`), with a `Path` and a UUID in the payload, and with `indent=1`; `append_run_log` twice to a path whose folder doesn't exist, checking two lines and no `rows`; `drop=()` and a `drop` of two keys; nothing written without a run log.
+
+New in `test_indiana_aqsys.py`: `main` with `--out` writes the file and prints nothing; run as a script, an `EgressCapExceeded` ends the run as `SystemExit` with the cap's message.
+
+The other extractors' `main()`s are still not run by a test. The full suite passes: 4004 tests, 3999 before.
 
 ## Done when
 
-- `grep -rn 'exit_on_cap' rocktalk/descriptions` finds every module with a `__main__` that reads S3.
-- `grep -rn 'run_log.open' rocktalk/descriptions` finds only `append_run_log` (and `extract_pdf_dmu`'s own, if it stays).
+- `grep -rn 'exit_on_cap' rocktalk/descriptions` finds every module with a `__main__` that reads S3: all seven. ✓
+- `grep -rn 'run_log.open' rocktalk/descriptions` finds only `append_run_log`. ✓

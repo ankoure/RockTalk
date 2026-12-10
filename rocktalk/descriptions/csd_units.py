@@ -85,6 +85,7 @@ import connect  # noqa: E402
 import s3_cache  # noqa: E402
 from textlines import join_lines  # noqa: E402
 from descriptions.extract_pdf_dmu import (  # noqa: E402
+    emit_json,
     ocr_to_pdf,
     upsert_map_unit,
     write_review_queue,
@@ -1668,9 +1669,7 @@ def main(argv: list[str] | None = None) -> int:
             CodeIndex(c.strip() for c in args.codes.split(",")) if args.codes else None
         )
         units, rep = extract_file(Path(args.path), codes, allow_ocr=args.ocr)
-        print(
-            json.dumps({"report": rep, "units": [asdict(u) for u in units]}, indent=2)
-        )
+        emit_json({"report": rep, "units": [asdict(u) for u in units]})
         return 0
     if not (args.all or args.dataset_id):
         ap.error("give a path, --all or --dataset-id")

@@ -62,7 +62,6 @@ Run:
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 import re
 import sys
@@ -82,6 +81,7 @@ import s3_cache
 from descriptions.extract_pdf_dmu import (
     DEFAULT_REVIEW_CSV,
     UnitRow,
+    emit_json,
     upsert_map_unit,
     write_review_queue,
 )
@@ -639,13 +639,10 @@ def main(argv: list[str] | None = None) -> int:
         result = run(args.dataset_id, dry_run=args.dry_run, review_csv=args.review_csv)
     else:
         ap.error("give a PDF path, --dataset-id or --all")
-    out = json.dumps(result, indent=1, default=str)
-    if args.out:
-        Path(args.out).write_text(out)
-    else:
-        print(out)
+    emit_json(result, args.out)
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    with s3_cache.exit_on_cap():
+        sys.exit(main())

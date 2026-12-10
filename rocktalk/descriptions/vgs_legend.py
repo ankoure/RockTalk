@@ -67,7 +67,6 @@ Usage::
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 import os
 import re
@@ -97,7 +96,9 @@ from descriptions.extract_pdf_dmu import (
     UnitRow,
     _codes_from_dataset,
     _sibling_refs,
+    append_run_log,
     archive_refs,
+    emit_json,
     normalize_code,
     rank_sibling_docs,
     upsert_map_unit,
@@ -2031,15 +2032,7 @@ def run(
             else f"; written {rep.get('written', 0)}, "
             f"replaced {rep.get('replaced_kerning_split', 0)}",
         )
-        if run_log is not None:
-            run_log.parent.mkdir(parents=True, exist_ok=True)
-            with run_log.open("a") as fh:
-                fh.write(
-                    json.dumps(
-                        {k: v for k, v in rep.items() if k != "rows"}, default=str
-                    )
-                    + "\n"
-                )
+        append_run_log(run_log, rep)
         reports.append(rep)
     return reports
 
@@ -2114,11 +2107,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     else:
         ap.error("give a path, --dataset-id or --all")
-    text = json.dumps(payload, indent=2, default=str)
-    if args.out:
-        Path(args.out).write_text(text)
-    else:
-        print(text)
+    emit_json(payload, args.out)
     return 0
 
 
