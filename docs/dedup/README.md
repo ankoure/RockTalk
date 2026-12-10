@@ -11,7 +11,7 @@ Three reviews of duplicated and near-duplicated code. Each file below covers one
 |---|---|---|---|
 | First, December 2026 | `6afcd19` | 1–8 | all implemented |
 | Second, December 2026 | `1bee7a4` | 9–22 | see [the second review](#second-review-clusters-922) |
-| Third, December 2026 | `cf6f372` | 23–26 | 23–25 implemented, 26 proposed; see [the third review](#third-review-clusters-2326) |
+| Third, December 2026 | `cf6f372` | 23–26 | all implemented; see [the third review](#third-review-clusters-2326) |
 
 Line numbers are as of each review's commit and will drift, so each one comes with the name of its function.
 
@@ -112,11 +112,11 @@ Done after clusters 9–22 landed. Most of what it turned up had been decided by
 | 23 | [Joining wrapped lines across a hyphen](23_line_joins.md) | 10 loops, 2 opposite rules | S–M | One stated rule for a hyphen at a line break | implemented: 7 of 10 loops; each extractor kept its rule |
 | 24 | [Extractors' JSON result and run log](24_extractor_output.md) | 6 output tails, 3 run logs; 1 extractor outside the egress cap | S | `indiana_aqsys` gets `exit_on_cap` | implemented; a 7th output tail found in `extract_pdf_dmu` |
 | 25 | [Hand-edited CSVs in `links/`](25_links_csv.md) | Helper exists; 2 readers don't use it | XS | A file saved by Excel loads | implemented |
-| 26 | [Web: loading when the page opens](26_web_loads.md) | 4 effects with their own cancel and state | S–M | `AccountPage` gets the sign-out rule | proposed |
+| 26 | [Web: loading when the page opens](26_web_loads.md) | 4 effects with their own cancel and state | S–M | `AccountPage` gets the sign-out rule | implemented; `UnitText` too, `ReportsPage` stays |
 
 ### Order
 
-25 and 24 are done. 23 is done; it kept each extractor's rule, so the question about stored text is still open. The four are independent; 23 and 24 both edit the extractors in `rocktalk/descriptions/`, in different functions.
+All four are done. 23 kept each extractor's rule, so the question about stored text is still open. The four are independent; 23 and 24 both edit the extractors in `rocktalk/descriptions/`, in different functions.
 
 ### Fix in passing
 
