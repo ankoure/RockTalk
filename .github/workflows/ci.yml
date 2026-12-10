@@ -1,0 +1,80 @@
+# The pull request checks, behind one job to require: `gate`.
+#
+# lint.yml, test.yml and web-check.yml each matter only to part of the repo.
+# A workflow skipped by a `paths:` filter never reports, so requiring it would
+# leave a PR that doesn't touch its paths waiting for ever. This workflow runs
+# on every PR instead, works out which of the three the PR needs, calls those,
+# and `gate` reports on all of them. In the ruleset that protects main,
+# require the status check `gate`, and nothing else.
+#
+# The path lists below are the same as the `push: paths:` of lint.yml,
+# test.yml and web.yml: change them together.
+name: ci
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      lint: ${{ steps.filter.outputs.lint }}
+      test: ${{ steps.filter.outputs.test }}
+      web: ${{ steps.filter.outputs.web }}
+    steps:
+      # The PR's merge commit and its parents: HEAD^1 is the base branch.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: filter
+        run: |
+          set -euo pipefail
+          FILES=$(git diff --name-only HEAD^1 HEAD)
+          echo "$FILES"
+          touched() {
+            if grep -qE "$1" <<<"$FILES"; then echo true; else echo false; fi
+          }
+          # A change to this file runs everything.
+          {
+            echo "lint=$(touched '\.py$|^pyproject\.toml$|^\.github/workflows/(lint|ci)\.yml$')"
+            echo "test=$(touched '^(rocktalk|tests)/|^(pyproject\.toml|uv\.lock|\.python-version)$|^\.github/workflows/(test|ci)\.yml$')"
+            echo "web=$(touched '^web/|^docs/openapi\.json$|^\.github/workflows/(web|web-check|ci)\.yml$')"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  lint:
+    needs: changes
+    if: needs.changes.outputs.lint == 'true'
+    uses: ./.github/workflows/lint.yml
+
+  test:
+    needs: changes
+    if: needs.changes.outputs.test == 'true'
+    uses: ./.github/workflows/test.yml
+
+  web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    uses: ./.github/workflows/web-check.yml
+
+  # Passes when `changes` succeeded and each check either passed or wasn't
+  # needed. `always()` makes it report even when one of them failed: a skipped
+  # required check counts as passing, so it must not be skipped itself.
+  gate:
+    needs: [changes, lint, test, web]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$RESULTS"
+          jq -e '.changes.result == "success"
+                 and all(.[]; .result == "success" or .result == "skipped")' <<<"$RESULTS" >/dev/null
