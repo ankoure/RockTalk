@@ -720,6 +720,7 @@ Options:
 
 - `--no-switch` publishes without serving.
 - `--tiles-from current` reuses the current release's archive instead of building one. That's for a release whose units changed but not their colours, because the colours come from each unit's harmonised lithology.
+- `--places FILE` puts a `places.json` from `build_places.py` beside the release's tiles, for the map's "Go to a place" field. A build passes it to `build_tiles.py --places`; with `--tiles-from` it replaces the copied one. Without it a built release has no `places.json`. The batch runner gets only the checkout's tracked files, so build the file in the same job there.
 - `--allow-failures` publishes tiles without the datasets `build_tiles.py` couldn't read.
 
 **When the pipeline is busy.** A dataset re-ingested or retagged while
