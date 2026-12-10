@@ -5,14 +5,8 @@
 name: test
 
 on:
-  pull_request:
-    paths:
-      - rocktalk/**
-      - tests/**
-      - pyproject.toml
-      - uv.lock
-      - .python-version
-      - .github/workflows/test.yml
+  # Pull requests: ci.yml calls this when the PR touches the paths below.
+  workflow_call:
   push:
     branches: [main]
     paths:
