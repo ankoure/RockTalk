@@ -223,7 +223,7 @@ Resolution changes:
 
 ## Description round (2026-12-09)
 
-State of the live DB before this round: 224 datasets ingested, 218 with unit codes, 150 at least 90% joined and **126 at least 90% described (58%)**. Nothing in this round has been applied live yet; the steps are at the end of this section.
+State of the live DB before this round: 224 datasets ingested, 218 with unit codes, 150 at least 90% joined and **126 at least 90% described (58%)**. The round was applied live on 2026-12-09; the results are at the end of this section.
 
 Why the other 92 are under 90%, from a dry run of the PDF step over 76 of them (`extract_pdf_dmu.py --dataset-id … --dry-run --no-ocr`):
 
@@ -245,7 +245,22 @@ Still open after this round:
 - **Two-layer databases.** OF 02-437 Frederick and OF 01-227 Washington DC have a `BEDROCK` and a `SURFICIAL` coverage. The dataset takes `SURFICIAL`; the pamphlet read for it describes the bedrock.
 - **No description source found:** DS 551 (no PDF), DS 424 (raster legend), OF 2015-1175 Joshua Tree (174 codes, a one-page data table), SIM 3036 Noatak (the unit column holds unit names).
 
-To apply live (USGS only):
+Applied live on 2026-12-09, to the 92 USGS datasets under 90% described (the steps below, without the OCR one):
+
+| | Before | After |
+|---|---|---|
+| Datasets with ≥ 90% of codes joined | 150 | 181 (83%) |
+| Datasets with ≥ 90% of codes described | 126 (58%) | **154 (71%)** |
+| Unit codes joined to a map_unit | 8,734 / 11,450 | 10,179 / 11,533 |
+| Unit codes with a description | 6,943 (61%) | 8,826 (77%) |
+
+- The 8 I-1420 sheets were re-ingested as `usgs_qga`, with `GEOCODE` as their unit column.
+- The PDF step read 80 of the 92 datasets and wrote 2,845 rows (246 older PDF rows replaced); 142 low-confidence rows went to `review/pdf_dmu_queue_usgs_2026-12-09.csv` in the main checkout. 7 need OCR, 4 gave no units and DS 551 has no document.
+- 28 datasets moved over 90%. Of the 64 still under, 32 are between 80% and 90%; most of those are short by water or other non-unit codes, or by composites.
+- Three datasets lost one or two described codes (OF 2013-1007 27 → 26 of 36, I-1420 NK-16 42 → 41 of 47, NK-15 36 → 34 of 46). OF 2013-1007 had two `pdf_ocr` rows, which a `--no-ocr` re-run replaces; the other two were not looked into.
+- `harmonize_units.py run` (rules only) ran on all 92; its review rows are in `review/harmonize_queue_usgs_2026-12-09.csv`.
+
+The steps (USGS only):
 
 ```
 # the 8 I-1420 sheets, by dataset id, then every USGS dataset under 90% described
