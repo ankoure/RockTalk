@@ -1,0 +1,37 @@
+# Checks the web app (web/, #191): its API types match the committed spec,
+# it typechecks, its tests pass and it builds. Called by ci.yml on pull
+# requests and by web.yml before it deploys. It is a file of its own because
+# web.yml's deploy job asks for an OIDC token, which a pull request's
+# workflow has no business being granted.
+name: web-check
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      # src/api/schema.d.ts is generated from docs/openapi.json: `npm run api-types`.
+      - run: npm run api-types:check
+      - run: npm run typecheck
+      - run: npm test
+      # A production build needs login settings (vite.config.ts); any will do
+      # to check that it builds.
+      - run: npm run build
+        env:
+          VITE_AUTH_AUTHORITY: https://issuer.example
+          VITE_AUTH_CLIENT_ID: ci
