@@ -29,12 +29,14 @@ export function useAction<A extends unknown[]>(fn: (...args: A) => Promise<void>
   return { run, busy, error };
 }
 
-/** State kept in localStorage under `key`; a stored value `valid` rejects is ignored. */
-export function useStoredState<T extends string>(key: string, initial: T,
-                                                 valid: (v: string) => boolean): [T, (v: T) => void] {
+/** State kept in localStorage under `key`, or for the tab alone in
+ *  sessionStorage; a stored value `valid` rejects is ignored. */
+export function useStoredState<T extends string>(key: string, initial: T, valid: (v: string) => boolean,
+                                                 where: 'local' | 'session' = 'local'): [T, (v: T) => void] {
+  const storage = () => (where === 'session' ? window.sessionStorage : window.localStorage);
   const [value, setValue] = useState<T>(() => {
     try {
-      const saved = window.localStorage.getItem(key);
+      const saved = storage().getItem(key);
       if (saved != null && valid(saved)) return saved as T;
     } catch {
       // storage refused
@@ -43,8 +45,8 @@ export function useStoredState<T extends string>(key: string, initial: T,
   });
   const set = useCallback((v: T) => {
     setValue(v);
-    try { window.localStorage.setItem(key, v); } catch { /* not kept */ }
-  }, [key]);
+    try { storage().setItem(key, v); } catch { /* not kept */ }
+  }, [key, where]);
   return [value, set];
 }
 

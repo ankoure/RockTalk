@@ -164,6 +164,8 @@ export interface StyleView {
   group?: number | null;
   /** Maps turned off in the Maps control (MapsControl.tsx). */
   hidden?: readonly string[];
+  /** The only maps drawn, where the control's series filter is on (series.ts). */
+  only?: readonly string[] | null;
 }
 
 export function hitFilter(hits: Hits, group: number | null = null): FilterSpecification {
@@ -173,11 +175,16 @@ export function hitFilter(hits: Hits, group: number | null = null): FilterSpecif
   return parts.length ? ['any', ...parts] : ['boolean', false];
 }
 
-/** Leaves out the maps in `hidden`. A match, not an `in`: it looks a
- *  polygon's map up rather than reading the whole list. */
-export function shownFilter(hidden: readonly string[] = []): FilterSpecification {
-  const ids = [...new Set(hidden)];
-  return ids.length ? ['match', ['get', 'dataset_id'], ids, false, true] : ['boolean', true];
+/** Leaves out the maps in `hidden`, and all but those in `only` where it is
+ *  given. A match, not an `in`: it looks a polygon's map up rather than
+ *  reading the whole list. */
+export function shownFilter(hidden: readonly string[] = [], only?: readonly string[] | null): FilterSpecification {
+  const off = new Set(hidden);
+  if (only) {
+    const ids = [...new Set(only)].filter((id) => !off.has(id));
+    return ids.length ? ['match', ['get', 'dataset_id'], ids, true, false] : ['boolean', false];
+  }
+  return off.size ? ['match', ['get', 'dataset_id'], [...off], false, true] : ['boolean', true];
 }
 
 export function withClass(classification: string, f: FilterSpecification): FilterSpecification {
@@ -194,14 +201,14 @@ export function applyStyle(map: MapLibreMap, view: StyleView) {
   else if (view.reportIds.length) opacity = ['case', report, opacity, 0.15];
   map.setPaintProperty(L.fill, 'fill-color', fillColour(view.scheme));
   map.setPaintProperty(L.fill, 'fill-opacity', opacity);
-  const shown = shownFilter(view.hidden);
+  const shown = shownFilter(view.hidden, view.only);
   const all = withClass(view.classification, shown);
   for (const id of [L.fill, L.line, L.outlineFill, L.outlineLine]) map.setFilter(id, all);
   const hitDatasets: Expr = ['in', ['get', 'dataset_id'], ['literal', [...view.hits.keys()]]];
   map.setPaintProperty(L.outlineLine, 'line-color',
     ['case', hitDatasets, '#e67700', report, '#0066cc', '#4a5a6b']);
   map.setPaintProperty(L.outlineLine, 'line-width', ['case', ['any', hitDatasets, report], 2.2, 1.1]);
-  const hit = view.hidden?.length ? ['all', shown, hitFilter(view.hits, group)] as FilterSpecification
+  const hit = view.hidden?.length || view.only ? ['all', shown, hitFilter(view.hits, group)] as FilterSpecification
                                   : hitFilter(view.hits, group);
   map.setFilter(L.hitFill, withClass(view.classification, hit));
   map.setFilter(L.hitLine, withClass(view.classification, hit));
