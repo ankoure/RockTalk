@@ -20,7 +20,6 @@ Run from rocktalk/:
 """
 
 import argparse
-import csv
 import re
 import sys
 from pathlib import Path
@@ -34,6 +33,7 @@ if __package__ in (
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import connect
+from csvio import write_rows
 
 DOWNLOADS = Path(__file__).resolve().parents[2] / "downloads"
 FACT_PAGE = "https://ngmdb.usgs.gov/Prodesc/proddesc_%s.htm"
@@ -104,10 +104,7 @@ def main():
                 "folder": str(folder.relative_to(DOWNLOADS.parent)),
             }
         )
-    with open(root / "index.csv", "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(out[0]))
-        w.writeheader()
-        w.writerows(out)
+    write_rows(root / "index.csv", out)
     print(f"{len(out)} folders under {root.relative_to(DOWNLOADS.parent)}/")
 
 

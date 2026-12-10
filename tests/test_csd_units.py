@@ -661,3 +661,36 @@ def test_head_row_complete():
 )
 def test_label_text(out, code):
     assert C._label_text(out) == code
+
+
+# --- line breaks at a hyphen (textlines.join_lines, keep_hyphen=True) -------
+
+
+def _paragraphs(*rows):
+    head = C.Head(code="Qal", rest="", resolved=None, method="exact", strong_sep=False)
+    return C.Entry(
+        head, [C.Row(text=t, new_para=new) for t, new in rows]
+    ).text_paragraphs()
+
+
+def test_paragraphs_keep_a_line_end_hyphen():
+    assert _paragraphs(
+        ("Silt and fine sand on loess-", True),
+        ("covered terraces,\t5-", False),
+        ("  ", False),  # an empty row is no line
+        ("m thick.", False),
+        ("Alluvium -", True),
+        ("sand  and gravel of the Platte-", False),
+        ("Loup valley", False),
+    ) == [
+        "Silt and fine sand on loess-covered terraces, 5-m thick.",
+        # a dash is not a hyphen; an upper-case continuation is not joined
+        "Alluvium - sand and gravel of the Platte- Loup valley",
+    ]
+
+
+def test_a_hyphen_does_not_join_across_a_paragraph_break():
+    assert _paragraphs(("coarse-", True), ("grained sand", True)) == [
+        "coarse-",
+        "grained sand",
+    ]
