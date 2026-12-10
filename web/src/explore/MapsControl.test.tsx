@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { MapInView } from './inView';
 import { MapsPanel } from './MapsControl';
+import { NO_FILTER, filteredIds, publisherFacets, type SeriesFilter } from './series';
 import type { DatasetEntry } from './unitFiles';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -123,6 +124,85 @@ describe('MapsPanel', () => {
       el.querySelector('.maps-list')!.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
     });
     expect(peeked).toEqual(['quad', null]);
+  });
+
+  describe('the series filter', () => {
+    const SERIES: Record<string, DatasetEntry> = {
+      state: { title: 'Geologic map of Nebraska', publisher: 'CSD', series: 'Geologic Maps and Charts',
+               scale_denominator: 1000000, text_public: true },
+      quad: { title: 'Ashland East quadrangle', publisher: 'USGS', series: 'Scientific Investigations Map SIM-1',
+              scale_denominator: 24000, text_public: true },
+      atlas: { title: 'County atlas', publisher: 'USGS', series: 'Open-File Report OF-2',
+               scale_denominator: 12000, text_public: true },
+    };
+    const facets = publisherFacets(SERIES);
+    let filter: SeriesFilter;
+    const renderFiltered = (maps: MapInView[] | null = MAPS) => {
+      act(() => root.render(
+        <MapsPanel maps={maps} datasets={SERIES} hidden={hidden} onPeek={() => {}}
+                   setHidden={(next) => { hidden = next; renderFiltered(maps); }}
+                   facets={facets} filter={filter} only={filteredIds(SERIES, filter)}
+                   setFilter={(next) => { filter = next; renderFiltered(maps); }} />));
+    };
+    const selects = () => [...el.querySelectorAll('.maps-series select')] as HTMLSelectElement[];
+    const choose = (select: HTMLSelectElement, value: string) => act(() => {
+      select.value = value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    beforeEach(() => { filter = NO_FILTER; });
+
+    it('offers every publisher, then the series of the one chosen', () => {
+      renderFiltered();
+      expect(selects()).toHaveLength(2);
+      expect([...selects()[1].options].map((o) => o.textContent)).toEqual(['any', 'CSD (1)', 'USGS (2)']);
+      choose(selects()[1], 'USGS');
+      expect(filter).toEqual({ publisher: 'USGS', series: '', scale: '' });
+      expect([...selects()[2].options].map((o) => o.textContent))
+        .toEqual(['any (2)', 'Open-File Report (1)', 'Scientific Investigations Map (1)']);
+      choose(selects()[2], 'scientific investigations map');
+      expect(filter).toEqual({ publisher: 'USGS', series: 'scientific investigations map', scale: '' });
+      // Another publisher has other series.
+      choose(selects()[1], 'CSD');
+      expect(filter).toEqual({ publisher: 'CSD', series: '', scale: '' });
+    });
+
+    it('narrows by scale, alone or within a publisher', () => {
+      renderFiltered();
+      expect([...selects()[0].options].map((o) => o.textContent)).toEqual(
+        ['any', '1:25K and larger (2)', '1:25K to 1:63K (0)', '1:63K to 1:250K (0)', 'Smaller than 1:250K (1)']);
+      choose(selects()[0], 'small');
+      expect(filter).toEqual({ publisher: '', series: '', scale: 'small' });
+      expect(rows().map((r) => r.title)).toEqual(['Geologic map of Nebraska']);
+      // The scale stays as the publisher changes, and counts that publisher's maps.
+      choose(selects()[1], 'USGS');
+      expect(filter).toEqual({ publisher: 'USGS', series: '', scale: 'small' });
+      expect(selects()[0].options[4].textContent).toBe('Smaller than 1:250K (0)');
+      expect(el.textContent).toContain('No map in view passes the filter.');
+    });
+
+    it('lists only the maps it leaves, and says how many it leaves out', () => {
+      filter = { publisher: 'USGS', series: '', scale: '' };
+      renderFiltered();
+      expect(rows().map((r) => r.title)).toEqual(['Ashland East quadrangle', 'County atlas']);
+      expect(el.textContent).toContain('2 maps in view');
+      expect(el.querySelector('.maps-others')?.textContent).toContain('1 other map in view isn’t drawn');
+      // "Only this" and "Hide all" act on the maps listed.
+      click(button('Hide all'));
+      expect([...hidden].sort()).toEqual(['atlas', 'quad']);
+      click(button('Take it off'));
+      expect(filter).toEqual(NO_FILTER);
+      expect(rows()).toHaveLength(3);
+      expect(el.querySelector('.maps-others')).toBeNull();
+    });
+
+    it('stays in reach where it leaves no map in view', () => {
+      filter = { publisher: 'USGS', series: 'open file report', scale: '' };
+      renderFiltered([MAPS[0]]);
+      expect(el.textContent).toContain('No map in view passes the filter.');
+      expect(selects()).toHaveLength(3);
+      click(button('Take it off'));
+      expect(rows()).toHaveLength(1);
+    });
   });
 
   it('says when the view is being read, or holds no map', () => {

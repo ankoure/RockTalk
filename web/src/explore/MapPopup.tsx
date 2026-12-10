@@ -345,8 +345,10 @@ function SignInLink({ signIn, children }: { signIn(): void; children: ReactNode 
   return <button type="button" className="link-button" onClick={signIn}>{children}</button>;
 }
 
-export function PopupBody({ content, isHit, onZoomIn, hidden, onOff, classification }: {
+export function PopupBody({ content, isHit, onZoomIn, hidden, onOff, classification, seriesFilter }: {
   content: PopupContent;
+  /** The Maps control's series filter, by name, when it is on. */
+  seriesFilter?: string;
   /** The classification filter, when one narrows what the map draws. */
   classification?: string;
   isHit(datasetId: string, code: string | null): boolean;
@@ -378,6 +380,7 @@ export function PopupBody({ content, isHit, onZoomIn, hidden, onOff, classificat
         <div className="meta">
           No map has a polygon at this point.
           {classification ? ` Only ${classification} maps are shown.` : ''}
+          {seriesFilter ? ` The Maps filter is on: ${seriesFilter}.` : ''}
           {hidden?.size ? ` ${plural(hidden.size, 'map')} ${hidden.size === 1 ? 'is' : 'are'} turned off under Maps.` : ''}
         </div>
       );
