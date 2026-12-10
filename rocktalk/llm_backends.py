@@ -1,7 +1,7 @@
-"""Claude as a JSON function: ``(system, user, schema) -> dict | None``.
+"""An LLM as a JSON function: ``(system, user, schema) -> dict | None``.
 
-Two backends with that contract, used by ``harmonize/llm.py`` (#12) and
-``descriptions/pdf_dmu_llm.py`` (#6):
+Three backends with that contract, used by ``harmonize/llm.py`` (#12),
+``descriptions/pdf_dmu_llm.py`` (#6) and ``nlp/llm_extract.py``:
 
 * :class:`ApiBackend` calls the Messages API with structured outputs.
   Needs Anthropic API credentials (``ANTHROPIC_API_KEY`` or an
@@ -9,8 +9,10 @@ Two backends with that contract, used by ``harmonize/llm.py`` (#12) and
 * :class:`ClaudeCodeBackend` runs headless Claude Code (``claude -p``), so it
   uses Claude Code's login, e.g. a Pro or Max subscription, and counts
   against that plan's usage limits instead.
+* :class:`OllamaBackend` calls a local Ollama server (an open-weights model
+  on this machine): no per-call cost, slower, weaker.
 
-Both share one failure policy. Configuration problems (a bad request, a
+All share one failure policy. Configuration problems (a bad request, a
 login or permission error, an unknown model) raise, because every later
 call would fail the same way. Transient ones (rate limits, server errors,
 timeouts, refusals, output cut off at ``max_tokens``, output that isn't a
@@ -20,7 +22,8 @@ a row: a usage limit or a broken login fails every later call too.
 
 Each backend keeps ``calls``, ``failures`` and ``usd``, an approximate cost:
 from the response's token usage on the API, and the per-run cost Claude
-Code reports (what the same calls would cost on the API) for ``claude -p``.
+Code reports (what the same calls would cost on the API) for ``claude -p``;
+always 0 for Ollama, which keeps ``seconds`` instead.
 """
 
 from __future__ import annotations
@@ -31,6 +34,9 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
+import urllib.error
+import urllib.request
 import weakref
 
 log = logging.getLogger(__name__)
@@ -266,4 +272,107 @@ class ClaudeCodeBackend:
             self._fail(f"{out.get('subtype')}: {str(out.get('result'))[:300]}", label)
             return None
         self._consecutive = 0
+        return payload
+
+
+def _post_json(url: str, body: dict, timeout: float) -> tuple[int, dict]:
+    """POST ``body`` as JSON; (HTTP status, decoded JSON body)."""
+    req = urllib.request.Request(
+        url, json.dumps(body).encode("utf-8"), {"Content-Type": "application/json"}
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, json.load(r)
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.load(e)
+        except (json.JSONDecodeError, ValueError):
+            return e.code, {"error": str(e)}
+
+
+class OllamaBackend:
+    """Same contract through a local Ollama server (``/api/chat``).
+
+    The schema goes in ``format``, which Ollama turns into a grammar, so the
+    reply is JSON in that shape. Thinking is off and temperature 0: the same
+    input gives the same record. The system prompt comes first and is the
+    same on every call, so the server reuses its cached prefix.
+
+    A server that isn't running or a model that isn't pulled raises; a
+    timeout or a reply that isn't a JSON object is a failure. Calls one at a
+    time: sending several at once was slower on an M-series Mac.
+    """
+
+    def __init__(
+        self,
+        model: str,
+        host: str | None = None,
+        *,
+        num_ctx: int = 8192,
+        timeout: float = 600,
+        post=_post_json,
+    ):
+        self.model = model
+        self.url = (
+            host or os.getenv("OLLAMA_HOST") or "http://localhost:11434"
+        ).rstrip("/")
+        if "://" not in self.url:  # OLLAMA_HOST may be host:port
+            self.url = "http://" + self.url
+        self.num_ctx = num_ctx
+        self.timeout = timeout
+        self._post = post
+        self.calls = 0
+        self.failures = 0
+        self.usd = 0.0
+        self.seconds = 0.0
+
+    def _fail(self, why: str, label) -> None:
+        self.failures += 1
+        log.warning("Ollama call failed%s: %s", _for(label), why)
+
+    def __call__(
+        self, system: str, user: str, schema: dict, *, label=None
+    ) -> dict | None:
+        self.calls += 1
+        body = {
+            "model": self.model,
+            "stream": False,
+            "think": False,
+            "format": schema,
+            "options": {"temperature": 0, "num_ctx": self.num_ctx},
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+        }
+        t = time.monotonic()
+        try:
+            status, out = self._post(self.url + "/api/chat", body, self.timeout)
+        except TimeoutError:  # reading the reply
+            self._fail(f"timed out after {self.timeout}s", label)
+            return None
+        except urllib.error.URLError as e:
+            if isinstance(e.reason, TimeoutError):  # connecting
+                self._fail(f"timed out after {self.timeout}s", label)
+                return None
+            raise RuntimeError(
+                f"Ollama at {self.url} is not reachable ({e.reason}); is it running?"
+            ) from e
+        finally:
+            self.seconds += time.monotonic() - t
+        if status == 404:
+            raise RuntimeError(
+                f"Ollama: {out.get('error') or 'not found'} (ollama pull {self.model})"
+            )
+        if status != 200:
+            self._fail(f"HTTP {status}: {str(out.get('error'))[:300]}", label)
+            return None
+        text = (out.get("message") or {}).get("content")
+        try:
+            payload = json.loads(text) if text else None
+        except json.JSONDecodeError:
+            payload = None
+        if not isinstance(payload, dict):
+            self._fail(f"not a JSON object: {str(text)[:200]}", label)
+            return None
         return payload

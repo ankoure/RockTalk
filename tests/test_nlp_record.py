@@ -49,6 +49,8 @@ DAKOTA = (
         (".5 m", 0.5, 0.5, "exact"),
         ("1 inch", 0.025, 0.025, "exact"),
         ("thunder 5 m", 5.0, 5.0, "exact"),  # "under" inside a word is no cue
+        ("0 to about 180 meters (0–600 ft)", 0.0, 180.0, "range"),
+        ("10 to approximately 20 ft", 3.048, 6.096, "range"),
     ],
 )
 def test_parse_thickness(quote, lo, hi, qualifier):

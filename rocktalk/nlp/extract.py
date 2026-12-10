@@ -50,6 +50,9 @@ answers while the rules stay under the cut.
 * ``rules``: the rule pre-annotator (nlp/rules.py) as a record, the floor
   baseline (``rules-v1``, #239). For tests and trial runs: write it to a
   scratch database, not the live one.
+* ``llm[:<claude model> | claude-code/<claude model> | ollama/<tag>]``: an
+  LLM reads each input (nlp/llm_extract.py): through the Messages API, the
+  Claude Code login, or a local Ollama server.
 
 The trained models' own backends join ``BACKENDS`` with #239.
 
@@ -198,7 +201,14 @@ class RecordsFile:
 BACKENDS: dict[str, Callable[[str], Extractor]] = {
     "rules": lambda arg: RulesBaseline(),
     "records": lambda arg: RecordsFile(Path(arg), os.getenv("BUCKET_NAME")),
+    "llm": lambda arg: _llm(arg),
 }
+
+
+def _llm(arg: str) -> Extractor:
+    from nlp.llm_extract import from_spec  # imports the Anthropic SDK
+
+    return from_spec(arg)
 
 
 def load_backend(spec: str) -> Extractor:
@@ -595,6 +605,13 @@ def run(
         )
         for k in ("dropped_by_field", "geomaterial", "age"):
             stats[k] = dict(sorted(stats[k].items()))
+        be = getattr(ex, "backend", None)  # an LLM's calls, failures and cost
+        if be is not None:
+            stats["backend"] = {
+                k: round(v, 4) if isinstance(v, float) else v
+                for k in ("calls", "failures", "usd", "seconds")
+                if (v := getattr(be, k, None)) is not None
+            }
         if run_id is not None:
             with conn.begin():
                 conn.execute(
@@ -724,7 +741,12 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("run", help="read the units in scope and write their records")
     scope_flags(p)
-    p.add_argument("--backend", required=True, help="records:<dir> or rules")
+    p.add_argument(
+        "--backend",
+        required=True,
+        help="records:<dir>, rules, or llm[:<claude model> | "
+        "claude-code/<claude model> | ollama/<tag>]",
+    )
     p.add_argument(
         "--redo", action="store_true", help="also inputs this version has read"
     )

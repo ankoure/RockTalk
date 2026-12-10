@@ -80,3 +80,80 @@ def test_api_backend_create_and_cached_system():
 
 def test_unknown_model_is_priced_as_the_dearest():
     assert B.price("claude-next") == max(B.PRICES.values())
+
+
+# ---------------------------------------------------------------------------
+# OllamaBackend: a fake POST, no server
+# ---------------------------------------------------------------------------
+
+
+def _post(*replies):
+    """Fake llm_backends._post_json: each reply is (status, body) or an
+    exception to raise."""
+    replies, seen = list(replies), []
+
+    def post(url, body, timeout):
+        seen.append((url, body))
+        r = replies.pop(0)
+        if isinstance(r, BaseException):
+            raise r
+        return r
+
+    post.seen = seen
+    return post
+
+
+def _chat(content):
+    return 200, {"message": {"role": "assistant", "content": content}}
+
+
+def test_ollama_request_and_reply(monkeypatch):
+    monkeypatch.delenv("OLLAMA_HOST", raising=False)
+    post = _post(_chat('{"x": 1}'))
+    be = B.OllamaBackend("qwen3:30b-a3b", post=post)
+    assert be("sys", "user", {"type": "object"}, label="Qal") == {"x": 1}
+    url, body = post.seen[0]
+    assert url == "http://localhost:11434/api/chat"
+    assert body["model"] == "qwen3:30b-a3b"
+    assert (body["stream"], body["think"]) == (False, False)
+    assert body["format"] == {"type": "object"}
+    assert body["options"]["temperature"] == 0
+    assert [m["role"] for m in body["messages"]] == ["system", "user"]
+    assert (be.calls, be.failures, be.usd) == (1, 0, 0.0)
+    assert be.seconds >= 0
+
+
+def test_ollama_host_from_env(monkeypatch):
+    monkeypatch.setenv("OLLAMA_HOST", "10.0.0.5:11434")
+    assert B.OllamaBackend("m", post=_post()).url == "http://10.0.0.5:11434"
+
+
+def test_ollama_transient_failures_skip_the_item():
+    be = B.OllamaBackend(
+        "m",
+        host="http://h",
+        post=_post(
+            (500, {"error": "out of memory"}),
+            _chat("not json"),
+            _chat('["a list"]'),
+            TimeoutError(),
+            B.urllib.error.URLError(TimeoutError("timed out")),
+        ),
+    )
+    assert [be("s", "u", {}) for _ in range(5)] == [None] * 5
+    assert (be.calls, be.failures) == (5, 5)
+
+
+def test_ollama_configuration_errors_raise():
+    be = B.OllamaBackend(
+        "nope", host="http://h", post=_post((404, {"error": "model 'nope' not found"}))
+    )
+    with pytest.raises(RuntimeError, match="ollama pull nope"):
+        be("s", "u", {})
+    down = B.OllamaBackend(
+        "m",
+        host="http://h",
+        post=_post(B.urllib.error.URLError(ConnectionRefusedError(61, "refused"))),
+    )
+    with pytest.raises(RuntimeError, match="not reachable"):
+        down("s", "u", {})
