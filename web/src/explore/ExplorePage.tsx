@@ -14,7 +14,8 @@
 // `classification`) runs a box's report and `?q=` a search.
 //
 // Maps can be turned off (MapsControl.tsx): from the list of the maps in
-// view, or from a polygon's popup.
+// view, or from a polygon's popup. The same control narrows the map to one
+// publisher's maps, one of its series, or one band of map scales (series.ts).
 
 import type { LngLat, MapGeoJSONFeature, MapMouseEvent } from 'maplibre-gl';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -41,6 +42,7 @@ import type { Place } from './places';
 import { MapPopup, PopupBody, type FetchAt, type OutlineProps, type PopupContent } from './MapPopup';
 import { MapsControl } from './MapsControl';
 import { IdlePanel, ReportPanel, UnitsPanel } from './panels';
+import { NO_FILTER, filterLabel, filteredIds, publisherFacets, validFilter, type SeriesFilter } from './series';
 import {
   BASEMAPS, COLOUR_SCHEMES, DEFAULT_BASEMAP, L, applyStyle, legendRows, type ColourScheme, type Hits,
 } from './style';
@@ -207,6 +209,23 @@ export function ExplorePage() {
     return () => { gone = true; };
   }, [unitFiles]);
 
+  // The series filter: which maps are drawn at all. For this tab, like the
+  // maps turned off, and applied once datasets.json says which maps it means.
+  const [filterPublisher, setFilterPublisher] = useStoredState<string>('rocktalk.mapPublisher', '', () => true, 'session');
+  const [filterSeries, setFilterSeries] = useStoredState<string>('rocktalk.mapSeries', '', () => true, 'session');
+  const facets = useMemo(() => (datasetIndex ? publisherFacets(datasetIndex) : []), [datasetIndex]);
+  const [filterScale, setFilterScale] = useStoredState<string>('rocktalk.mapScale', '', () => true, 'session');
+  const seriesFilter = useMemo(
+    () => validFilter(facets, { publisher: filterPublisher, series: filterSeries, scale: filterScale }),
+    [facets, filterPublisher, filterSeries, filterScale]);
+  const only = useMemo(() => (datasetIndex ? filteredIds(datasetIndex, seriesFilter) : null),
+                       [datasetIndex, seriesFilter]);
+  const onlyIds = useMemo(() => (only ? [...only] : null), [only]);
+  const seriesLabel = filterLabel(facets, seriesFilter);
+  const setSeriesFilter = (f: SeriesFilter) => {
+    setFilterPublisher(f.publisher); setFilterSeries(f.series); setFilterScale(f.scale);
+  };
+
   const stopDrawing = useRef<(() => void) | null>(null);
   const drawingNow = useRef(false);
   const request = useRef<AbortController | null>(null);
@@ -222,9 +241,9 @@ export function ExplorePage() {
   useEffect(() => {
     if (map && layersReady) {
       applyStyle(map, { scheme, classification, reportIds, hits: shownHits, group: popupGroup,
-                        hidden: hiddenIds });
+                        hidden: hiddenIds, only: onlyIds });
     }
-  }, [map, layersReady, styleVersion, scheme, classification, reportIds, shownHits, popupGroup, hiddenIds]);
+  }, [map, layersReady, styleVersion, scheme, classification, reportIds, shownHits, popupGroup, hiddenIds, onlyIds]);
 
   // The dashed outline follows the box (except mid-drag).
   useEffect(() => {
@@ -716,7 +735,8 @@ export function ExplorePage() {
     : pc.kind === 'features' ? (pc.data.features.length
         ? `${plural(pc.data.features.length, 'polygon')} at this point.` : 'No map has a polygon at this point.')
     : pc.kind === 'nothing' ? `No map has a polygon at this point.${
-        classification ? ` Only ${classification} maps are shown.` : ''}${hidden.size
+        classification ? ` Only ${classification} maps are shown.` : ''}${
+        seriesLabel ? ` The Maps filter is on: ${seriesLabel}.` : ''}${hidden.size
         ? ` ${plural(hidden.size, 'map')} ${hidden.size === 1 ? 'is' : 'are'} turned off under Maps.` : ''}`
     : pc.kind === 'signin' ? 'This map’s units aren’t in the public map files: sign in to see them.'
     : pc.kind === 'outlines' ? `${plural(pc.items.length, 'map outline')} at this point: zoom in for the units.`
@@ -856,7 +876,8 @@ export function ExplorePage() {
                        boxPlace={place?.box && !placeIsBox ? place : null}
                        boxCapKm2={query.trim() ? null : boxCapKm2}
                        onUseBox={(p) => { stopDrawing.current?.(); setPopup(null); if (p.box) boxChosen(p.box); }}
-                       onShowMap={(id) => showMaps([id])} />
+                       onShowMap={(id) => showMaps([id])}
+                       only={only} onUnfilter={() => setSeriesFilter(NO_FILTER)} />
           <div className="tb-row tb-actions">
             {/* Neither can do anything until the map has loaded. */}
             <button type="button" className={drawing ? 'secondary active' : 'primary'} onClick={toggleDraw}
@@ -903,6 +924,12 @@ export function ExplorePage() {
                 {classification} maps only
               </ScopePart>
             )}
+            {/* Set under Maps, top right: said here too, since it empties most of the map. */}
+            {seriesLabel && (
+              <ScopePart what="the Maps filter" onRemove={() => setSeriesFilter(NO_FILTER)}>
+                Only {seriesLabel}
+              </ScopePart>
+            )}
           </div>
         </div>
         {legend.length > 0 && (
@@ -936,14 +963,15 @@ export function ExplorePage() {
         )}
         <div className="map" ref={container} />
         <MapsControl map={map} ready={layersReady} classification={classification} datasets={datasetIndex}
-                     hidden={hidden} setHidden={setHidden} />
+                     hidden={hidden} setHidden={setHidden}
+                     facets={facets} filter={seriesFilter} setFilter={setSeriesFilter} only={only} />
         {map && popup && (
           <MapPopup key={popup.id} map={map} lngLat={popup.lngLat} fitKey={popup.content}
                     onClose={() => setPopup(null)}>
             <PopupBody content={popup.content} isHit={isHit} onZoomIn={(z) => {
               map.easeTo({ center: popup.lngLat, zoom: Math.max(map.getZoom(), z) });
               setPopup(null);
-            }} hidden={hidden} classification={classification} onOff={(id, off) => {
+            }} hidden={hidden} classification={classification} seriesFilter={seriesLabel} onOff={(id, off) => {
               // The popup stays: "Turn it on" is there if this was a slip.
               if (off) setHidden(new Set([...hidden, id])); else showMaps([id]);
             }} />

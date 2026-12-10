@@ -3,6 +3,10 @@
 // atlas on a state map), it lets you look at the one underneath. The list
 // follows the view, and is read only while it's open (inView.ts).
 //
+// Above the list, a filter on the whole archive: one band of map scales, one
+// publisher's maps, or one of its series (series.ts). It says which maps are drawn, wherever the
+// view goes, and the list keeps to it.
+//
 // Hidden maps are the page's (ExplorePage.tsx) and kept for the tab
 // (useSessionSet). A hidden map is gone from the map: not drawn, not
 // clickable, not highlighted. A box's report still lists it.
@@ -14,6 +18,7 @@ import { createPortal } from 'react-dom';
 import { Chip } from './bits';
 import { plural, scaleText } from './format';
 import { mapsInView, sortMaps, type MapInView } from './inView';
+import { NO_FILTER, SCALE_BANDS, scaleCounts, type PublisherFacet, type SeriesFilter } from './series';
 import { peekMap } from './style';
 import type { DatasetEntry } from './unitFiles';
 
@@ -60,7 +65,7 @@ export function useMapsInView(map: MapLibreMap | null, enabled: boolean,
   return maps;
 }
 
-export function MapsControl({ map, ready, classification, datasets, hidden, setHidden }: {
+export function MapsControl({ map, ready, classification, datasets, hidden, setHidden, ...series }: {
   map: MapLibreMap | null;
   /** The geology layers exist. */
   ready: boolean;
@@ -68,7 +73,7 @@ export function MapsControl({ map, ready, classification, datasets, hidden, setH
   datasets: Record<string, DatasetEntry> | null;
   hidden: ReadonlySet<string>;
   setHidden(next: ReadonlySet<string>): void;
-}) {
+} & SeriesProps) {
   const [el, setEl] = useState<HTMLElement | null>(null);
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -91,30 +96,99 @@ export function MapsControl({ map, ready, classification, datasets, hidden, setH
       if (!now && map) peekMap(map, null);
     }}>
       <summary title="The maps in view: turn any of them off">
-        Maps{hidden.size > 0 && <span className="maps-hidden"> · {hidden.size.toLocaleString()} off</span>}
+        Maps{series.only && <span className="maps-hidden"> · filtered</span>}
+        {hidden.size > 0 && <span className="maps-hidden"> · {hidden.size.toLocaleString()} off</span>}
       </summary>
-      <MapsPanel maps={maps} datasets={datasets} hidden={hidden} setHidden={setHidden}
+      <MapsPanel maps={maps} datasets={datasets} hidden={hidden} setHidden={setHidden} {...series}
                  onPeek={(id) => map && peekMap(map, id)} />
     </details>,
     el);
 }
 
+/** The series filter (series.ts): the page's, like the hidden maps. */
+interface SeriesProps {
+  /** The archive's publishers and their series. None: no filter is offered. */
+  facets?: PublisherFacet[];
+  filter?: SeriesFilter;
+  setFilter?(next: SeriesFilter): void;
+  /** The maps the filter leaves, or null where it is off. */
+  only?: ReadonlySet<string> | null;
+}
+
+/** The filter's fields. The scale comes first, where it stays; a series is
+ *  one publisher's, so it is chosen after it. */
+function SeriesPicker({ facets, datasets, filter, setFilter }: {
+  facets: PublisherFacet[]; datasets: Record<string, DatasetEntry>; filter: SeriesFilter;
+  setFilter(next: SeriesFilter): void;
+}) {
+  const publisher = facets.find((p) => p.name === filter.publisher);
+  // Of the publisher and series chosen: the scale narrows those.
+  const perBand = useMemo(() => scaleCounts(datasets, filter), [datasets, filter.publisher, filter.series]);
+  return (
+    <div className="maps-series">
+      <label>
+        <span>Scale</span>
+        <select value={filter.scale} onChange={(e) => setFilter({ ...filter, scale: e.target.value })}>
+          <option value="">any</option>
+          {SCALE_BANDS.map((b) => (
+            <option key={b.id} value={b.id}>{b.label} ({(perBand[b.id] ?? 0).toLocaleString()})</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        <span>Publisher</span>
+        <select value={publisher ? filter.publisher : ''}
+                onChange={(e) => setFilter({ ...filter, publisher: e.target.value, series: '' })}>
+          <option value="">any</option>
+          {facets.map((p) => <option key={p.name} value={p.name}>{p.name} ({p.count.toLocaleString()})</option>)}
+        </select>
+      </label>
+      {publisher && (
+        <label>
+          <span>Series</span>
+          <select value={filter.series} onChange={(e) => setFilter({ ...filter, series: e.target.value })}>
+            <option value="">any ({publisher.count.toLocaleString()})</option>
+            {publisher.series.map((x) => (
+              <option key={x.key} value={x.key}>{x.name} ({x.count.toLocaleString()})</option>
+            ))}
+          </select>
+        </label>
+      )}
+    </div>
+  );
+}
+
 /** The list, once it's open. */
-export function MapsPanel({ maps, datasets, hidden, setHidden, onPeek }: {
+export function MapsPanel({ maps: inView, datasets, hidden, setHidden, onPeek, facets = [], filter = NO_FILTER,
+                            setFilter, only = null }: {
   /** Null while the view is read. */
   maps: MapInView[] | null;
   datasets: Record<string, DatasetEntry> | null;
   hidden: ReadonlySet<string>;
   setHidden(next: ReadonlySet<string>): void;
   onPeek(id: string | null): void;
-}) {
+} & SeriesProps) {
   const [text, setText] = useState('');
   const titleOf = (m: MapInView) => datasets?.[m.id]?.title || m.title || '(untitled)';
+  // The list is of the maps the filter leaves: the rest aren't drawn.
+  const maps = useMemo(() => (inView && only ? inView.filter((m) => only.has(m.id)) : inView), [inView, only]);
   const sorted = useMemo(() => (maps ? sortMaps(maps, titleOf) : []), [maps, datasets]);
-  if (!maps) return <div className="maps-body meta">Reading the view…</div>;
+  const picker = setFilter && datasets && facets.length > 0
+    && <SeriesPicker facets={facets} datasets={datasets} filter={filter} setFilter={setFilter} />;
+  if (!maps || !inView) return <div className="maps-body">{picker}<div className="meta">Reading the view…</div></div>;
+  const others = inView.length - maps.length;
+  const othersRow = others > 0 && (
+    <div className="meta maps-others">
+      {plural(others, 'other map')} in view {others === 1 ? 'isn’t' : 'aren’t'} drawn: the filter leaves{' '}
+      {others === 1 ? 'it' : 'them'} out.{' '}
+      <button type="button" className="link-button" onClick={() => setFilter?.(NO_FILTER)}>Take it off</button>
+    </div>
+  );
   if (!maps.length) {
     return <div className="maps-body">
-      <div className="meta">No maps in view.</div>
+      {picker}
+      <div className="meta">{others ? 'No map in view passes the filter.' : 'No maps in view.'}</div>
+      {othersRow}
       {hidden.size > 0 && <ElsewhereRow n={hidden.size} onShow={() => setHidden(new Set())} />}
     </div>;
   }
@@ -126,8 +200,8 @@ export function MapsPanel({ maps, datasets, hidden, setHidden, onPeek }: {
   };
   const listed = words.length ? sorted.filter((m) => words.every((w) => haystack(m).includes(w))) : sorted;
   const rows = listed.slice(0, MAX_ROWS);
-  const inView = new Set(maps.map((m) => m.id));
-  const elsewhere = [...hidden].filter((id) => !inView.has(id));
+  const listable = new Set(maps.map((m) => m.id));
+  const elsewhere = [...hidden].filter((id) => !listable.has(id));
   const offListed = listed.filter((m) => hidden.has(m.id)).length;
   const firstOutline = rows.findIndex((m) => !m.drawn);
 
@@ -136,8 +210,8 @@ export function MapsPanel({ maps, datasets, hidden, setHidden, onPeek }: {
     if (!next.delete(id)) next.add(id);
     setHidden(next);
   };
-  const only = (id: string) => {
-    const next = new Set([...hidden, ...inView]);
+  const onlyThis = (id: string) => {
+    const next = new Set([...hidden, ...listable]);
     next.delete(id);
     setHidden(next);
   };
@@ -149,6 +223,8 @@ export function MapsPanel({ maps, datasets, hidden, setHidden, onPeek }: {
 
   return (
     <div className="maps-body">
+      {picker}
+      {othersRow}
       <div className="maps-head">
         <span className="meta">
           {words.length ? `${listed.length.toLocaleString()} of ` : ''}{plural(maps.length, 'map')} in view
@@ -188,7 +264,7 @@ export function MapsPanel({ maps, datasets, hidden, setHidden, onPeek }: {
               {scale && <Chip>{scaleText(scale)}</Chip>}
               <button type="button" className="maps-only" title="Turn off the other maps in view"
                       aria-label={`Only this: ${title}. Turns off the other maps in view`}
-                      onClick={() => only(m.id)}>only this</button>
+                      onClick={() => onlyThis(m.id)}>only this</button>
             </div>
           </li>;
         })}

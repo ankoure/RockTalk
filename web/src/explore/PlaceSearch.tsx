@@ -21,12 +21,15 @@ const extentName = (p: Place) =>
   p.kind === 'quad' ? `${p.name} quadrangle` : p.kind === 'map' ? 'This map’s extent' : p.name;
 
 export function PlaceSearch({ files, datasets, hidden, onGo, onShowMap, marked = false, onUnmark,
-                              boxPlace = null, onUseBox, boxCapKm2 = null }: {
+                              boxPlace = null, onUseBox, boxCapKm2 = null, only = null, onUnfilter }: {
   files: UnitFiles | null;
   /** Every map (datasets.json), for their titles. */
   datasets: Record<string, DatasetEntry> | null;
   /** Maps turned off under Maps. */
   hidden: ReadonlySet<string>;
+  /** The maps its series filter leaves, where it is on, and the way to take it off. */
+  only?: ReadonlySet<string> | null;
+  onUnfilter?(): void;
   onGo(place: Place): void;
   onShowMap(datasetId: string): void;
   /** A place is marked on the map. Emptying the field takes the mark away,
@@ -171,6 +174,14 @@ export function PlaceSearch({ files, datasets, hidden, onGo, onShowMap, marked =
         <span>
           This map is turned off, so it isn’t drawn.{' '}
           <button type="button" className="link-button" onClick={() => onShowMap(wentTo)}>Turn it on</button>
+        </span>
+      </div>
+    )}
+    {wentTo && !hidden.has(wentTo) && only && !only.has(wentTo) && (
+      <div className="tb-row tb-help tb-place-note" role="status">
+        <span>
+          This map isn’t drawn: the Maps filter leaves it out.{' '}
+          <button type="button" className="link-button" onClick={onUnfilter}>Take the filter off</button>
         </span>
       </div>
     )}
