@@ -26,7 +26,9 @@ export function ReportsPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const shown = useRef(PAGE);
 
-  /** The first `shown` reports again: statuses change, new ones arrive. */
+  /** The first `shown` reports again: statuses change, new ones arrive.
+   *  Not `useLoad`: this runs on a timer too, and an error then keeps the
+   *  list already shown. */
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
       const r = await listReports(session, { limit: shown.current }, signal);

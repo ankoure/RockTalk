@@ -852,3 +852,39 @@ def test_box_columns_keep_going_past_one_narrow_box():
     ]
     cols = V.box_columns(boxes)
     assert len(cols) == 1 and len(cols[0]) == 6
+
+
+# --- line breaks at a hyphen (textlines.join_lines, keep_hyphen=False) ------
+
+
+@pytest.mark.parametrize(
+    "lines, want",
+    [
+        (
+            ["Well-sorted sand of gla-", "cial outwash"],
+            "Well-sorted sand of glacial outwash",
+        ),
+        (
+            ["Coarse-", "grained deposits"],
+            "Coarsegrained deposits",
+        ),  # this legend's rule
+        # Londonderry: the dash after the bold name stays
+        (
+            ["Alluvium -", "stream flood plains; fine sand, silt"],
+            "Alluvium - stream flood plains; fine sand, silt",
+        ),
+        (["typically 5-", "meter thick"], "typically 5-meter thick"),
+        (
+            ["Lake Hitchcock-", "Lake Upham deposits"],
+            "Lake Hitchcock- Lake Upham deposits",
+        ),
+        (
+            ["lce-contact deposits of strat-", "ified sand"],
+            "Ice-contact deposits of stratified sand",
+        ),
+    ],
+)
+def test_join_at_a_line_end_hyphen(lines, want):
+    assert (
+        V._join([L(t, 0, 10 * i, 100, 10 * i + 8) for i, t in enumerate(lines)]) == want
+    )

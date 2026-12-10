@@ -1267,3 +1267,37 @@ def test_overlay_labels_are_described_by_their_base_unit(tmp_path):
     }
     cov = ing.local_coverage(res)
     assert cov["codes_in_features"] == 6 and cov["codes_with_description"] == 6
+
+
+# --- line breaks at a hyphen (textlines.join_lines, keep_hyphen=True) -------
+
+
+def test_parse_pdf_units_joins_a_line_end_hyphen():
+    P = sidecars.PdfLine
+    lines = [
+        P("[Ch]", False, 1),
+        P("Harpers Formation", True, 1),
+        P("Gneiss of quartz-microcline-", False, 1),
+        P("plagioclase, in 5-", False, 1),
+        P("foot layers -", False, 1),
+        P("locally  mylonitic. Loudoun-", False, 1),
+        P("Weverton contact sharp.", False, 1),
+    ]
+    assert sidecars.parse_pdf_units(lines, {"Ch"})["Ch"].description == (
+        "Gneiss of quartz-microcline-plagioclase, in 5-foot layers - "
+        "locally  mylonitic. Loudoun- Weverton contact sharp."  # inner spacing kept
+    )
+
+
+@pytest.mark.parametrize(
+    "words, want",
+    [
+        (["fine-", "grained", "sand"], "fine-grained sand"),
+        (["sand", "-", "silt"], "sand - silt"),
+        (["Qal", "1-", "m", "thick"], "Qal 1-m thick"),
+        (["Tertiary-", "Quaternary"], "Tertiary- Quaternary"),
+        ([], ""),
+    ],
+)
+def test_cell_text_joins_a_line_end_hyphen(words, want):
+    assert sidecars._cell_text([(None, w, i) for i, w in enumerate(words)]) == want
