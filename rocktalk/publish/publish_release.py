@@ -58,11 +58,17 @@ Run ``prune`` from a workstation: the runner's role can't delete objects.
 ``current`` takes the current release's, for a release whose map units
 changed but not its tile styling. Use it with care: the tiles' colours
 come from the units' harmonised lithology.
+``--places FILE`` puts a places.json from ``build_places.py`` beside the
+tiles, for the map's "Go to a place" field: a build passes it to
+``build_tiles.py --places``, and with ``--tiles-from`` it replaces the
+copied archive's. Without it a built release has none, and a copied one
+keeps its source's.
 """
 
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 import logging
 import shutil
@@ -724,6 +730,8 @@ def object_size(s3, bucket: str, key: str) -> int | None:
 
 # ------------------------------------------------------------------- tiles
 
+PLACES_FILE = "places.json"
+
 
 def build_tiles(schema: str, tiles_key: str, workdir: Path, args) -> None:
     """build_tiles.py on the release's tables, uploaded to ``tiles_key``."""
@@ -744,6 +752,8 @@ def build_tiles(schema: str, tiles_key: str, workdir: Path, args) -> None:
         cmd += ["--jobs", str(args.jobs)]
     if args.allow_failures:
         cmd.append("--allow-failures")
+    if args.places:
+        cmd += ["--places", str(args.places)]
     log.info("building tiles: %s", " ".join(cmd))
     code = subprocess.run(cmd).returncode
     # build_tiles exits 1 when a dataset couldn't be read, even if
@@ -796,6 +806,34 @@ def copy_tiles(s3, bucket: str, source_key: str, tiles_key: str) -> None:
     log.info("copied %d static files beside the archive", len(names))
 
 
+def put_places(s3, bucket: str, places: Path, tiles_key: str) -> str:
+    """``--places`` beside a copied archive, as build_tiles.py uploads the
+    static files: gzipped JSON. Returns its key."""
+    key = files_key(tiles_key, PLACES_FILE)
+    s3.put_object(
+        Bucket=bucket,
+        Key=key,
+        Body=gzip.compress(places.read_bytes(), mtime=0),
+        ContentType="application/json",
+        ContentEncoding="gzip",
+        CacheControl=CACHE_CONTROL,
+    )
+    log.info("uploaded %s as s3://%s/%s", places, bucket, key)
+    return key
+
+
+def check_places(places: Path | None) -> None:
+    """SystemExit before anything is made if ``--places`` isn't a JSON file."""
+    if places is None:
+        return
+    try:
+        json.loads(places.read_bytes())
+    except OSError as e:
+        raise SystemExit(f"--places: can't read {places}: {e.strerror}") from e
+    except ValueError as e:
+        raise SystemExit(f"--places: {places} isn't JSON: {e}") from e
+
+
 # -------------------------------------------------------------- the commands
 
 
@@ -830,6 +868,7 @@ def publish(engine: Engine, s3, bucket: str, args) -> int:
     dst = schema_for(rid)
     tiles_key = tiles_key_for(rid)
     t0 = time.monotonic()
+    check_places(args.places)
     with engine.begin() as conn:
         preflight(conn)
         tiles_from = args.tiles_from
@@ -886,6 +925,8 @@ def publish(engine: Engine, s3, bucket: str, args) -> int:
 
         if tiles_from:
             copy_tiles(s3, bucket, tiles_from, tiles_key)
+            if args.places:
+                put_places(s3, bucket, args.places, tiles_key)
         else:
             build_tiles(dst, tiles_key, workdir, args)
         tiles_bytes = object_size(s3, bucket, tiles_key)
@@ -1168,6 +1209,12 @@ def main(argv: list[str] | None = None) -> int:
         "--allow-failures",
         action="store_true",
         help="publish tiles without the datasets build_tiles.py couldn't read",
+    )
+    p.add_argument(
+        "--places",
+        type=Path,
+        help="a places.json from build_places.py to put beside the tiles "
+        "(build_tiles.py --places); with --tiles-from it replaces the copied one",
     )
     p.add_argument("--jobs", type=int, help="build_tiles.py --jobs")
     p.add_argument("--copy-workers", type=int, default=COPY_WORKERS)

@@ -478,3 +478,50 @@ def test_copy_tiles_brings_the_static_files(caplog):
     old = _CopyS3({"tiles/a/features.pmtiles"})  # built before the static files
     pr.copy_tiles(old, "b", "tiles/a/features.pmtiles", "tiles/b/features.pmtiles")
     assert len(old.copies) == 1 and "older than them" in caplog.text
+
+
+def test_build_tiles_passes_places(monkeypatch, tmp_path):
+    import argparse
+
+    cmds = []
+
+    class Done:
+        returncode = 0
+
+    monkeypatch.setattr(pr.subprocess, "run", lambda cmd: cmds.append(cmd) or Done())
+    args = argparse.Namespace(jobs=None, allow_failures=False, places=None)
+    pr.build_tiles("release_x", "tiles/x/features.pmtiles", tmp_path, args)
+    args.places = tmp_path / "places.json"
+    pr.build_tiles("release_x", "tiles/x/features.pmtiles", tmp_path, args)
+    assert "--places" not in cmds[0]
+    assert cmds[1][-2:] == ["--places", str(tmp_path / "places.json")]
+
+
+def test_put_places_sits_beside_the_archive(tmp_path):
+    import gzip
+
+    puts = []
+
+    class S3:
+        def put_object(self, **kw):
+            puts.append(kw)
+
+    places = tmp_path / "p.json"
+    places.write_text('{"states": []}')
+    key = pr.put_places(S3(), "b", places, "tiles/x/features.pmtiles")
+    assert key == "tiles/x/places.json" == puts[0]["Key"]
+    assert gzip.decompress(puts[0]["Body"]) == b'{"states": []}'
+    assert puts[0]["ContentEncoding"] == "gzip"
+    assert puts[0]["ContentType"] == "application/json"
+
+
+def test_check_places(tmp_path):
+    pr.check_places(None)
+    good = tmp_path / "places.json"
+    good.write_text("{}")
+    pr.check_places(good)
+    with pytest.raises(SystemExit, match="can't read"):
+        pr.check_places(tmp_path / "missing.json")
+    good.write_text("not json")
+    with pytest.raises(SystemExit, match="isn't JSON"):
+        pr.check_places(good)
