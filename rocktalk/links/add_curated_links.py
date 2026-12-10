@@ -49,7 +49,10 @@ FIELDS = ("ngmdb_id", "url", "anchor_text", "evidence")
 def load_rows(directory: Path = CURATED_DIR):
     """Yield validated row dicts from every CSV in `directory`."""
     for path in sorted(directory.glob("*.csv")):
-        with path.open(newline="") as f:
+        # Not csvio.read_rows: the header is checked exactly, and a file with
+        # a header and no rows has no first row to check. utf-8-sig, as there:
+        # a spreadsheet's byte-order mark is not part of the first column's name.
+        with path.open(newline="", encoding="utf-8-sig") as f:
             reader = csv.DictReader(f)
             if tuple(reader.fieldnames or ()) != FIELDS:
                 raise ValueError(f"{path.name}: header must be {','.join(FIELDS)}")

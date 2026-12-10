@@ -57,14 +57,32 @@ rows = read_rows(args.csv)
 
 ## Steps
 
-- [ ] `triage_status.cmd_load_manual` → `csvio.read_rows`.
-- [ ] `add_curated_links.load_rows` → `read_rows`, or `encoding="utf-8-sig"` (first decision).
-- [ ] `hand_download_folders` → `csvio.write_rows`.
+- [x] `triage_status.cmd_load_manual` → `csvio.read_rows`.
+- [x] `add_curated_links.load_rows` → `encoding="utf-8-sig"` (first decision).
+- [x] `hand_download_folders` → `csvio.write_rows`.
+
+### The decisions, as taken
+
+- **`add_curated_links` keeps its `csv.DictReader`**, opened as `utf-8-sig`, with a comment saying why it isn't `read_rows`. The header check stays exact, a file with a header and no rows is still nothing to do, and an error still names its line.
+- **`hand_download_folders` calls `write_rows(root / "index.csv", out)`** with no `columns`. Its rows are built by one dict literal, so every key of every row is the first row's keys.
+
+### What behaves differently
+
+- A manual triage CSV or a curated-links CSV that starts with a byte-order mark loads. The first raised `KeyError: 'ngmdb_id'`; the second was refused with "header must be".
+- Both are now read as UTF-8 whatever the platform's default encoding is, and `index.csv` is written as UTF-8. On Linux, where the default is UTF-8, those two are no change.
 
 ## Tests
 
-`test_csvio.py` covers the byte-order mark. The existing tests touch `add_curated_links.load_rows`; add a case there with a file that starts with `﻿`. `triage_status.cmd_load_manual` has no test.
+`test_csvio.py` covers the byte-order mark. The existing tests call `add_curated_links.load_rows` on the real folder only.
+
+New, `tests/test_links_csv.py` (8 tests):
+
+- `add_curated_links.load_rows` on a folder of its own: the same rows with and without the mark; a wrong header and an empty file are refused, mark or not; a header and no rows gives nothing; a bad URL is reported with its line number.
+- `triage_status.cmd_load_manual`, which had no test, with a stand-in for the engine: the rows upserted with and without the mark, a record not in `ngmdb_item` skipped, an unknown status refused.
+- `hand_download_folders.main`, which had no test, with a stand-in for the engine: `index.csv`'s header, a non-ASCII publisher and title read back as UTF-8, and the record's folder made.
+
+Four of the eight fail on the code as it was: the ones with the mark. The full suite passes: 4012 tests, 4004 before.
 
 ## Done when
 
-`grep -rn 'csv.DictReader\|csv.DictWriter' rocktalk/links` finds nothing, or only the `add_curated_links` reader with `utf-8-sig`.
+`grep -rn 'csv.DictReader\|csv.DictWriter' rocktalk/links` finds only the `add_curated_links` reader with `utf-8-sig`. ✓
