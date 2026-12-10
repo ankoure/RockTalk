@@ -181,10 +181,12 @@ _M_PER = {
 }
 _NUM = r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+"
 _UNIT = R.LEN_UNIT + "(?![a-z])"
-# A number starts at its first digit: "10,5 m" is not read as 5 m.
+# A number starts at its first digit: "10,5 m" is not read as 5 m. The
+# second number of a range may carry its own "about" ("0 to about 180 m").
 _LENGTH = re.compile(
     rf"(?<!\d)(?<!\d[.,])(?P<a>{_NUM})\s*(?P<ua>{_UNIT})?"
-    rf"(?:\s*(?:-\s*to|-|to|and|or)\s*(?P<b>{_NUM}))?{R.LEN_GAP}(?P<u>{_UNIT})",
+    rf"(?:\s*(?:-\s*to|-|to|and|or)\s*(?:(?:{R.cue_pattern('approx')})\s*)?"
+    rf"(?P<b>{_NUM}))?{R.LEN_GAP}(?P<u>{_UNIT})",
     re.I,
 )
 # A cue just before the length, the first that matches: "no more than"
