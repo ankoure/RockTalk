@@ -375,3 +375,34 @@ def test_note_word_is_not_a_code():
     # RI 123 plate 1: 'Use: As a professional courtesy ...'
     assert dmu._code_is_word("Use")
     assert not dmu._code_is_word("Qh")
+
+
+# --- line breaks at a hyphen (textlines.join_lines, keep_hyphen=False) ------
+
+
+@pytest.mark.parametrize(
+    "lines, want",
+    [
+        (["sandy, fossil-", "iferous limestone"], "sandy, fossiliferous limestone"),
+        (["poorly-", "indurated sands"], "poorlyindurated sands"),  # this legend's rule
+        (
+            ["Undifferentiated -", "sands and clays"],
+            "Undifferentiated - sands and clays",
+        ),
+        (["within 5-", "foot beds"], "within 5-foot beds"),
+        # a capital before the hyphen joins like any letter
+        (["SAND-", "stone"], "SANDstone"),
+        (["Plio-", "Pleistocene shell beds"], "Plio- Pleistocene shell beds"),
+        (["", "  quartz   sand ", " "], "quartz sand"),
+    ],
+)
+def test_join_at_a_line_end_hyphen(lines, want):
+    assert fc._join(lines) == want
+
+
+def test_join_carries_on_from_text_already_joined():
+    # parse adds a line at a time to the entry's text
+    text = fc._join(["Cypresshead Fm.", "quartz sands, fossil-"])
+    assert fc._join([text, "iferous in part"]) == (
+        "Cypresshead Fm. quartz sands, fossiliferous in part"
+    )

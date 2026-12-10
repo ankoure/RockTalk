@@ -88,6 +88,7 @@ if __package__ in (
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import connect
+from textlines import join_lines
 import s3_cache
 from descriptions.extract_pdf_dmu import (
     AGE_RE,
@@ -1134,17 +1135,11 @@ class Entry:
 
 
 def _join(lines: list[Line]) -> str:
-    """Paragraph text with end-of-line hyphenation undone (and Tesseract's
-    usual ``lce`` for ``Ice``)."""
-    text = ""
-    for ln in lines:
-        t = ln.text.strip()
-        if text.endswith("-") and t[:1].islower():
-            text = text[:-1] + t
-        else:
-            text = f"{text} {t}" if text else t
-    text = re.sub(r"\blce\b", "Ice", text)
-    return re.sub(r"\s+", " ", text).strip()
+    """Paragraph text with end-of-line hyphenation undone (the legend's
+    columns are narrow, so a hyphen at a line end is nearly always a broken
+    word), and Tesseract's usual ``lce`` for ``Ice``."""
+    text = join_lines((ln.text for ln in lines), keep_hyphen=False)
+    return re.sub(r"\blce\b", "Ice", text)
 
 
 # "Name: text", "Name. Text", and MGS's "Name—Text" (OCR: "—", "–", "--").

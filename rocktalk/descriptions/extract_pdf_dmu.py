@@ -622,7 +622,9 @@ def _clean(t: str) -> str:
 
 def _join_lines(lines) -> str:
     """Rows joined into one text. Spacing inside a row is kept: two spaces
-    after a code ("edp  Parabolic dunes") are a cue for _CODE_THEN_NAME_RE."""
+    after a code ("edp  Parabolic dunes") are a cue for _CODE_THEN_NAME_RE.
+    Not ``textlines.join_lines``, for the "/" rule below: no other caller
+    has it."""
     out = ""
     for t in lines:
         t = t.strip()

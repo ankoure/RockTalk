@@ -529,3 +529,28 @@ def test_m118_curated_links_are_the_statewide_service_layers():
     for r in rows:
         assert ArcGISRestResolver().matches(r["url"])
         assert arcgis_export.is_layer_url(r["url"])
+
+
+# --- line breaks at a hyphen (textlines.join_lines, keep_hyphen=False) ------
+
+
+@pytest.mark.parametrize(
+    "lines, want",
+    [
+        # a broken word, the usual case in a narrow legend column
+        (["Gray, fossil-", "iferous limestone"], "Gray, fossiliferous limestone"),
+        # a compound loses its hyphen too: this legend's rule, on purpose
+        (["Thin, fine-", "grained sandstone"], "Thin, finegrained sandstone"),
+        # a dash between name and text is not a hyphen
+        (["Alluvium -", "stream flood plains"], "Alluvium - stream flood plains"),
+        # a number and a hyphen is never a broken word
+        (["Beds in 5-", "foot sets"], "Beds in 5-foot sets"),
+        (["Shale of (?)-", "aged strata"], "Shale of (?)- aged strata"),
+        (["Kiowa-", "Dakota contact"], "Kiowa- Dakota contact"),
+        (["  silt  and ", "", " clay "], "silt and clay"),
+    ],
+)
+def test_join_at_a_line_end_hyphen(lines, want):
+    assert (
+        K._join([L(t, 0, 10 * i, 100, 10 * i + 8) for i, t in enumerate(lines)]) == want
+    )

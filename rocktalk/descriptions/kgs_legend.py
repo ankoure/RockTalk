@@ -66,6 +66,7 @@ if __package__ in (
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import connect
+from textlines import join_lines
 import s3_cache
 from descriptions.extract_pdf_dmu import (
     AGE_RE as _DMU_AGE_RE,
@@ -610,15 +611,10 @@ _SEP_RE = re.compile(r"\s*(?:—|–|⎯|―|--)\s*|\s+-\s+|:\s+")
 
 
 def _join(lines: list[Line]) -> str:
-    """Paragraph text with end-of-line hyphenation undone."""
-    text = ""
-    for ln in lines:
-        t = ln.text.strip()
-        if text.endswith("-") and t[:1].islower():
-            text = text[:-1] + t
-        else:
-            text = f"{text} {t}" if text else t
-    return re.sub(r"\s+", " ", text).strip()
+    """Paragraph text with end-of-line hyphenation undone: the legend's
+    columns are narrow, so a hyphen at a line end is nearly always a broken
+    word ("fossil-" / "iferous")."""
+    return join_lines((ln.text for ln in lines), keep_hyphen=False)
 
 
 def _union(lines: list[Line]) -> tuple[float, float, float, float]:

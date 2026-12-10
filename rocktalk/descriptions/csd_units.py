@@ -83,6 +83,7 @@ if __package__ in (
 
 import connect  # noqa: E402
 import s3_cache  # noqa: E402
+from textlines import join_lines  # noqa: E402
 from descriptions.extract_pdf_dmu import (  # noqa: E402
     ocr_to_pdf,
     upsert_map_unit,
@@ -950,18 +951,13 @@ class Entry:
     def text_paragraphs(self) -> list[str]:
         paras: list[list[str]] = []
         for r in self.rows:
-            t = r.text.replace("\t", " ").strip()
-            if not t:
+            if not r.text.strip():
                 continue
             if r.new_para or not paras:
-                paras.append([t])
-            else:
-                last = paras[-1][-1]
-                if last.endswith("-") and not last.endswith(" -") and t[:1].islower():
-                    paras[-1][-1] = last + t  # keep the hyphen: "loess-\ncovered"
-                else:
-                    paras[-1].append(t)
-        return [re.sub(r"\s+", " ", " ".join(p)).strip() for p in paras]
+                paras.append([])
+            paras[-1].append(r.text)
+        # keep the hyphen: "loess-\ncovered"
+        return [join_lines(p, keep_hyphen=True) for p in paras]
 
 
 def _is_noise(row: Row, codes: CodeIndex | None) -> bool:

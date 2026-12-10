@@ -150,7 +150,9 @@ def _clean_age(age: str) -> str:
 
 
 def _append(text: str, line: str) -> str:
-    """Join a continuation line; 'Mollusk-' + 'bearing' -> 'Mollusk-bearing'."""
+    """Join a continuation line; 'Mollusk-' + 'bearing' -> 'Mollusk-bearing'.
+    Not ``textlines.join_lines``: the report breaks 'Georgia-' / 'Florida' and
+    'Tertiary-' / 'Quaternary', and that rule needs a lower-case start."""
     if not text:
         return line
     if re.search(r"[A-Za-z]-$", text):

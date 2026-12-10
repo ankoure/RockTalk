@@ -44,6 +44,7 @@ from llm_backends import (
     ClaudeCodeBackend as ClaudeCodeBackend,
     price,
 )
+from textlines import join_lines
 
 DEFAULT_EFFORT = "medium"
 MAX_CONFIDENCE = 0.9  # an LLM row never outranks a clean rule match
@@ -199,16 +200,7 @@ def _squash(s: str) -> str:
 
 
 def _join(rows) -> str:
-    out = ""
-    for r in rows:
-        t = r.text.strip()
-        if not out:
-            out = t
-        elif out.endswith("-") and t[:1].islower():
-            out += t
-        else:
-            out += " " + t
-    return re.sub(r"\s+", " ", out).strip()
+    return join_lines((r.text for r in rows), keep_hyphen=True)
 
 
 def _find_squashed(text: str, needle: str) -> int:
