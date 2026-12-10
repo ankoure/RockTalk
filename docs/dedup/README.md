@@ -1,6 +1,6 @@
 # Consolidating duplicated code
 
-Two reviews of duplicated and near-duplicated code. Each file below covers one cluster:
+Three reviews of duplicated and near-duplicated code. Each file below covers one cluster:
 
 - every copy and what differs between them;
 - a proposed shared helper and where it goes;
@@ -11,6 +11,7 @@ Two reviews of duplicated and near-duplicated code. Each file below covers one c
 |---|---|---|---|
 | First, December 2026 | `6afcd19` | 1–8 | all implemented |
 | Second, December 2026 | `1bee7a4` | 9–22 | see [the second review](#second-review-clusters-922) |
+| Third, December 2026 | `cf6f372` | 23–26 | proposed; see [the third review](#third-review-clusters-2326) |
 
 Line numbers are as of each review's commit and will drift, so each one comes with the name of its function.
 
@@ -102,8 +103,62 @@ Clusters 16 and 20 have two copies each. They are here because each tracks one o
 - **The engine and session set-up still written by hand** (`simulate_dispatch.py`, `report_outputs.py`, `cost_report.py`, the API). Cluster 2 decided each of these; nothing has changed.
 - **Everything the first review rejected** was looked at again. None has gained a third real copy.
 
+## Third review: clusters 23–26
+
+Done after clusters 9–22 landed. Most of what it turned up had been decided by the first two reviews; those are listed under "raised again" below, so the next review doesn't raise them a third time. Four clusters are new. One (25) is a helper that exists and isn't used everywhere.
+
+| # | Cluster | What we found | Effort | Main payoff | State |
+|---|---|---|---|---|---|
+| 23 | [Joining wrapped lines across a hyphen](23_line_joins.md) | 10 loops, 2 opposite rules | S–M | One stated rule for a hyphen at a line break | proposed |
+| 24 | [Extractors' JSON result and run log](24_extractor_output.md) | 6 output tails, 3 run logs; 1 extractor outside the egress cap | S | `indiana_aqsys` gets `exit_on_cap` | proposed |
+| 25 | [Hand-edited CSVs in `links/`](25_links_csv.md) | Helper exists; 2 readers don't use it | XS | A file saved by Excel loads | proposed |
+| 26 | [Web: loading when the page opens](26_web_loads.md) | 4 effects with their own cancel and state | S–M | `AccountPage` gets the sign-out rule | proposed |
+
+### Order
+
+25 first: it is a few lines and uses a helper that exists. Then the `exit_on_cap` line of 24, which stands alone. 23 needs a decision about stored text before any code. The four are independent; 23 and 24 both edit the extractors in `rocktalk/descriptions/`, in different functions.
+
+### Fix in passing
+
+Too small for a file of their own. Each has two copies.
+
+- **`ingest/download_worker.py`**: the publisher and URL-regex scope (`CAST(:publisher AS TEXT) IS NULL OR EXISTS (...)`, about eight lines of SQL) is written in the claim query (`:237`) and in the deferred-files query (`:565`). A module constant keeps the two in step.
+- **`tests/`**: `_duck()` in `test_api_features.py:32` and `test_report_outputs.py:30`; `_square()` in `test_api_features.py:42`, `test_report_jobs.py:115` and `test_tiles.py:266`. They can move to `conftest.py`.
+- **`web/src/explore/ExplorePage.tsx`**: `askSignIn` (`:268`) and the "box too large" branch of `runReport` (`:292`) both abort the request and reset the same five pieces of state.
+- **`ingest/tag_unit_columns.py:668`** and **`publish/build_tiles.py:902`** call `create_engine(connection)` on a value from `connect.require_env`; `connect.engine()` does both.
+
+### Raised again, and still rejected
+
+The third review proposed each of these before reading the earlier decisions. Nothing about them has changed.
+
+- **The "run as a script" shim**, now in 43 scripts (35 at the first review). Still a packaging decision.
+- **The `x0`/`y0`/`x1`/`y1` properties** on `Row` and the three `Line`s. Rejected twice.
+- **A shared `main()` or parser for the extractors**, and **`_row_json`** (now in kgs, vgs, fgs_county and indiana_aqsys). [Cluster 24](24_extractor_output.md) takes only the part after the modes.
+- **The `links/match_*` scaffolds**, including a `link_seed()` wrapper around `upsert_page` + `upsert_link`. The pair is two calls in five places.
+- **The `units/*` subcommand layout and dispatch tail**, and shared scope flags (`--publisher` is exact in some, `ILIKE` in seam_match, repeatable only in group_units).
+- **`percentile`** and **`result_key` / `status_key`** in `ops/`.
+- **The engine and session set-up written by hand**: `simulate_dispatch`, `report_outputs`, `cost_report`, `report_jobs`, `batch_run`'s preflight, the API's three ternaries, and the module-level `load_dotenv()` calls. [Cluster 2](02_env_connections.md) decided each.
+- **`csv.DictWriter` in `units/`**: `harmonize_units.write_review`, seam_match's `Writer`, and the stdout writers. [Cluster 14](14_review_csv.md) left them alone on purpose.
+- **A shared "delete my rows" for the `map_unit` writers.** [Cluster 5](05_map_unit_writers.md) keeps each DELETE policy in its own function; fgs_county's also takes untagged rows.
+- **A `get_ok()` for `session().get(...)` + `raise_for_status()`** in about 25 resolver sites. [Cluster 1](01_resolver_http_session.md) chose not to add an abstraction over the session; it would save one line a site, and the sites that branch on 404 or 403 first couldn't use it.
+- **The NGMDB fact-page URL built in SQL.**
+
+### Considered and rejected (third review)
+
+- **The catalog resolvers' `match_record`, `parse_catalog` and `is_catalog_url`** (gsa_alabama, mn_dnr_cga, indiana_dnr, mgs, scgs, ogs, cgs). What they share went to `match_seeds` and `FetchedCatalogResolver` in [cluster 12](12_catalog_match_loop.md); the rest is each site's rules.
+- **`needs_ocr`** in `csd_units.py` and `extract_pdf_dmu.py`. Different tests on purpose: a word count for the whole file; the share of pages with few words.
+- **`stratified_sample`** in `harmonize/evaluate.py` and `borrow_descriptions.py`. Different strata and quotas; both call `sampling.allocate` and `draw`.
+- **`s3_client`** in `api/reports.py` and `connect.py`. The API's signs with SigV4 for presigned URLs.
+- **The AWS region default**, `os.getenv("AWS_REGION") or "us-east-1"`, in six places; two also read `AWS_DEFAULT_REGION`. One short expression, split across the API's images and `ops/`.
+- **`detect_schema.FAMILIES`** and the Arrow schemas in `api/outputs.py`. They are tables already; rows that look alike are data.
+- **The table copies in `publish/publish_release.py`.** Each has its own `LIKE` options and `WHERE`; a helper would take the SQL as arguments.
+- **`terraform/`**: the CloudWatch alarms, the three ingress rules, the budget notifications. Each block has its own description and thresholds; `for_each` over a map would be harder to read.
+- **`ReportsPage`'s list load and `useReportJob`** (see [cluster 26](26_web_loads.md)): the first keeps a list on error and polls; the second is a hook already.
+
 ## How the review was done
 
 **First review.** We searched for repeated shapes in `rocktalk/` and `web/src`: environment and engine set-up, HTTP calls, SQL upserts, subprocess calls, CSV writers, samplers and normalisers. For every candidate we read each copy and listed what differs. The sampling differences in cluster 7 were checked by running both implementations on the same input.
 
 **Second review.** Two scans over `rocktalk/`: functions with the same name in more than one file, and functions whose bodies are the same once names and literals are blanked; then a seven-line sliding window over every file for repeated blocks. Each hit was read in full, with its callers. `web/src` and `tests/` were searched by hand for repeated fetch, error and fake-response code. No tests were run for the review.
+
+**Third review.** The same two scans (same-named functions; a six-line sliding window over lines with literals blanked) over `rocktalk/`, `web/src`, `terraform/` and `tests/`, then a read of each family of parallel scripts: the `descriptions/` extractors, the `units/` commands, the `links/` scripts and the resolvers. It was done without reading this folder first, which is why so much of it repeats earlier decisions. The insides of `extract_pdf_dmu.py` and the tests were only scanned. No tests were run.
