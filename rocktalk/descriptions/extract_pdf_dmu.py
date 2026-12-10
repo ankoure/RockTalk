@@ -127,6 +127,7 @@ import tempfile
 import uuid
 from bisect import bisect_left
 from collections import Counter, defaultdict
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -7195,6 +7196,32 @@ def _logged(path: Path, *, llm: bool = False) -> set[str]:
     }
 
 
+def emit_json(payload, out: str | Path | None = None, *, indent: int = 2) -> None:
+    """``payload`` as JSON: to ``out`` if given, else to stdout. The end of
+    an extractor's ``main``."""
+    text = json.dumps(payload, indent=indent, default=str)
+    if out:
+        Path(out).write_text(text)
+    else:
+        print(text)
+
+
+def append_run_log(
+    run_log: Path | None, report: dict, *, drop: Sequence[str] = ("rows",)
+) -> None:
+    """One JSON line for a dataset's report, appended to ``run_log`` (making
+    its folder). Nothing without a ``run_log``. ``drop`` names the keys left
+    out: a dry run's rows are for the report, not the log."""
+    if run_log is None:
+        return
+    run_log.parent.mkdir(parents=True, exist_ok=True)
+    with run_log.open("a") as fh:
+        fh.write(
+            json.dumps({k: v for k, v in report.items() if k not in drop}, default=str)
+            + "\n"
+        )
+
+
 def _require_ocr() -> None:
     if shutil.which("ocrmypdf") is None:
         raise SystemExit(
@@ -7236,8 +7263,6 @@ def run_all(
         ids = ids[:limit]
     log.info("%d datasets to process%s", len(ids), " (dry run)" if dry_run else "")
     totals = defaultdict(int)
-    if not dry_run:
-        run_log.parent.mkdir(parents=True, exist_ok=True)
     for n, did in enumerate(ids, 1):
         if skip_pdf_described and has_extracted_rows(conn_info[0], did):
             log.info(
@@ -7277,8 +7302,7 @@ def run_all(
         )
         if not dry_run:
             res["at"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
-            with run_log.open("a") as fh:
-                fh.write(json.dumps(res, default=str) + "\n")
+            append_run_log(run_log, res, drop=())
     out = {"datasets": len(ids), **totals}
     if llm is not None:
         out.update(
@@ -7611,14 +7635,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     queued = write_review_queue(rows, args.review_csv, context={"file": args.path})
     report["queued_for_review"] = queued
-    payload = json.dumps(
-        {"report": report, "units": [asdict(r) for r in rows]}, indent=2
-    )
+    emit_json({"report": report, "units": [asdict(r) for r in rows]}, args.out)
     if args.out:
-        Path(args.out).write_text(payload)
-        print(json.dumps(report, indent=2))
-    else:
-        print(payload)
+        emit_json(report)  # the units are in the file; the report is still shown
     return 0
 
 

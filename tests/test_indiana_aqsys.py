@@ -375,3 +375,35 @@ def test_write_map_units_stores_unit_kind():
         )
         insert = next(p for sql, p in conn.calls if "INSERT INTO map_unit" in sql)
         assert insert["unit_kind"] == kind
+
+
+def test_main_writes_the_result_to_out(text_pdf, tmp_path, capsys):
+    out = tmp_path / "result.json"
+    args = [
+        str(text_pdf),
+        "--names",
+        "Till Veneer; Bluffton Complex",
+        "--out",
+        str(out),
+    ]
+    assert A.main(args) == 0
+    assert capsys.readouterr().out == ""
+    assert set(json.loads(out.read_text())) == {"report", "rows"}
+
+
+@pytest.mark.filterwarnings("ignore:.*found in sys.modules:RuntimeWarning")
+def test_run_as_a_script_stops_at_the_egress_cap(monkeypatch, capsys):
+    # __main__ runs main() inside s3_cache.exit_on_cap(): the cap's message
+    # ends the run, not a traceback.
+    import runpy
+
+    import s3_cache
+
+    def over(*a, **kw):
+        raise s3_cache.EgressCapExceeded("egress cap reached")
+
+    monkeypatch.setattr(A.connect, "engine_s3_bucket", over)
+    monkeypatch.setattr("sys.argv", ["indiana_aqsys.py", "--all", "--dry-run"])
+    with pytest.raises(SystemExit) as e:
+        runpy.run_module("descriptions.indiana_aqsys", run_name="__main__")
+    assert e.value.code == "egress cap reached"

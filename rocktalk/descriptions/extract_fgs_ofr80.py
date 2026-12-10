@@ -45,7 +45,6 @@ from __future__ import annotations
 
 import argparse
 import itertools
-import json
 import logging
 import re
 import sys
@@ -67,6 +66,7 @@ from descriptions.extract_pdf_dmu import (
     UnitRow,
     _name_tokens,
     codes_from_gis,
+    emit_json,
     write_map_units,
 )
 from units.unit_codes import normalize_unit_code
@@ -424,20 +424,15 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     if not args.path:
-        print(json.dumps(run_db(args.dataset_id, args.dry_run), indent=2, default=str))
+        emit_json(run_db(args.dataset_id, args.dry_run))
         return 0
     if not args.gis:
         ap.error("a local PDF needs --gis")
     layer = codes_from_gis(args.gis, args.layer, args.code_col, args.name_col).raw
     rows, report = extract_file(Path(args.path), layer)
-    payload = json.dumps(
-        {"report": report, "units": [asdict(r) for r in rows]}, indent=2
-    )
+    emit_json({"report": report, "units": [asdict(r) for r in rows]}, args.out)
     if args.out:
-        Path(args.out).write_text(payload)
-        print(json.dumps(report, indent=2))
-    else:
-        print(payload)
+        emit_json(report)  # the units are in the file; the report is still shown
     return 0
 
 

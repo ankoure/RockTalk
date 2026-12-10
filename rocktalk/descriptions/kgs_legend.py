@@ -48,7 +48,6 @@ from __future__ import annotations
 
 import argparse
 import difflib
-import json
 import logging
 import re
 import statistics
@@ -75,6 +74,7 @@ from descriptions.extract_pdf_dmu import (
     UnitRow,
     _codes_from_dataset,
     _is_bold,
+    emit_json,
     write_map_units,
     write_review_queue,
 )
@@ -1461,11 +1461,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     else:
         ap.error("give a path, --dataset-id or --all")
-    text = json.dumps(payload, indent=2, default=str)
-    if args.out:
-        Path(args.out).write_text(text)
-    else:
-        print(text)
+    emit_json(payload, args.out)
     return 0
 
 
