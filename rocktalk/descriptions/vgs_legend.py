@@ -67,7 +67,6 @@ Usage::
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 import os
 import re
@@ -88,6 +87,7 @@ if __package__ in (
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import connect
+from textlines import join_lines
 import s3_cache
 from descriptions.extract_pdf_dmu import (
     AGE_RE,
@@ -96,7 +96,9 @@ from descriptions.extract_pdf_dmu import (
     UnitRow,
     _codes_from_dataset,
     _sibling_refs,
+    append_run_log,
     archive_refs,
+    emit_json,
     normalize_code,
     rank_sibling_docs,
     upsert_map_unit,
@@ -1134,17 +1136,11 @@ class Entry:
 
 
 def _join(lines: list[Line]) -> str:
-    """Paragraph text with end-of-line hyphenation undone (and Tesseract's
-    usual ``lce`` for ``Ice``)."""
-    text = ""
-    for ln in lines:
-        t = ln.text.strip()
-        if text.endswith("-") and t[:1].islower():
-            text = text[:-1] + t
-        else:
-            text = f"{text} {t}" if text else t
-    text = re.sub(r"\blce\b", "Ice", text)
-    return re.sub(r"\s+", " ", text).strip()
+    """Paragraph text with end-of-line hyphenation undone (the legend's
+    columns are narrow, so a hyphen at a line end is nearly always a broken
+    word), and Tesseract's usual ``lce`` for ``Ice``."""
+    text = join_lines((ln.text for ln in lines), keep_hyphen=False)
+    return re.sub(r"\blce\b", "Ice", text)
 
 
 # "Name: text", "Name. Text", and MGS's "Name—Text" (OCR: "—", "–", "--").
@@ -2036,15 +2032,7 @@ def run(
             else f"; written {rep.get('written', 0)}, "
             f"replaced {rep.get('replaced_kerning_split', 0)}",
         )
-        if run_log is not None:
-            run_log.parent.mkdir(parents=True, exist_ok=True)
-            with run_log.open("a") as fh:
-                fh.write(
-                    json.dumps(
-                        {k: v for k, v in rep.items() if k != "rows"}, default=str
-                    )
-                    + "\n"
-                )
+        append_run_log(run_log, rep)
         reports.append(rep)
     return reports
 
@@ -2119,11 +2107,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     else:
         ap.error("give a path, --dataset-id or --all")
-    text = json.dumps(payload, indent=2, default=str)
-    if args.out:
-        Path(args.out).write_text(text)
-    else:
-        print(text)
+    emit_json(payload, args.out)
     return 0
 
 

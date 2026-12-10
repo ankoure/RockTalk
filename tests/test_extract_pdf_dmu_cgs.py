@@ -347,3 +347,51 @@ def test_write_map_units_adds_without_replacing():
     assert n == 1 and not any("DELETE FROM map_unit" in s for s in conn.sql)
     loc = json.loads(conn.params[-1]["loc"])
     assert (loc["member"], conn.params[-1]["norm"]) == ("Unit Descriptions.pdf", "Kir")
+
+
+# --- the end of an extractor's main: the JSON result and the run log --------
+
+
+def test_emit_json_to_stdout_or_a_file(tmp_path, capsys):
+    import uuid
+    from pathlib import Path
+
+    did = uuid.uuid4()
+    payload = {"report": {"dataset_id": did, "file": Path("a/b.pdf")}, "units": []}
+    want = {"report": {"dataset_id": str(did), "file": "a/b.pdf"}, "units": []}
+
+    X.emit_json(payload)
+    printed = capsys.readouterr().out
+    assert json.loads(printed) == want
+    assert printed.startswith('{\n  "report"')  # indent 2
+
+    out = tmp_path / "result.json"
+    X.emit_json(payload, str(out))
+    assert json.loads(out.read_text()) == want
+    assert out.read_text() + "\n" == printed
+    assert capsys.readouterr().out == ""  # the file, not stdout
+
+    X.emit_json({"a": [1]}, indent=1)
+    assert capsys.readouterr().out == '{\n "a": [\n  1\n ]\n}\n'
+
+
+def test_append_run_log_adds_a_line_and_makes_the_folder(tmp_path):
+    from pathlib import Path
+
+    log = tmp_path / "logs" / "2026" / "run.jsonl"
+    X.append_run_log(log, {"dataset_id": "a", "units": 2, "rows": [{"code": "Qal"}]})
+    X.append_run_log(log, {"dataset_id": "b", "file": Path("x.pdf"), "rows": []})
+    assert [json.loads(line) for line in log.read_text().splitlines()] == [
+        {"dataset_id": "a", "units": 2},  # a dry run's rows stay out of the log
+        {"dataset_id": "b", "file": "x.pdf"},
+    ]
+    assert log.read_text().endswith("\n")
+
+
+def test_append_run_log_drop_and_no_log(tmp_path):
+    log = tmp_path / "run.jsonl"
+    X.append_run_log(log, {"rows": [1], "at": "now"}, drop=())
+    X.append_run_log(log, {"rows": [1], "at": "now"}, drop=("rows", "at"))
+    assert log.read_text() == '{"rows": [1], "at": "now"}\n{}\n'
+    X.append_run_log(None, {"units": 1})  # no --run-log: nothing happens
+    assert list(tmp_path.iterdir()) == [log]

@@ -3,19 +3,15 @@
 // asks nothing of the API. A map's file is fetched once, when the first of
 // its rows is opened.
 
-import { useEffect, useState } from 'react';
-
 import type { DescriptionSource } from '../api/types';
+import { useLoad } from '../hooks';
 import { Chip, CopyQuote, Description, SourceNote } from './bits';
 import { whyText } from './format';
 import type { DatasetEntry, UnitEntry, UnitFiles } from './unitFiles';
 
-type Text =
-  | { status: 'loading' }
-  | { status: 'failed'; why: string }
-  | { status: 'ready'; unit: UnitEntry | null; code: string | null; dataset: DatasetEntry | null;
-      /** The map a borrowed description is from. */
-      from: DatasetEntry | null; noFiles: boolean };
+type Text = { unit: UnitEntry | null; code: string | null; dataset: DatasetEntry | null;
+              /** The map a borrowed description is from. */
+              from: DatasetEntry | null; noFiles: boolean };
 
 const ON_THE_MAP = 'Click one of the unit’s polygons on the map to read it.';
 const NOT_ON_THE_MAP = 'This unit has no polygons on the map to read it from.';
@@ -28,32 +24,27 @@ const NOT_ON_THE_MAP = 'This unit has no polygons on the map to read it from.';
 export function UnitText({ files, datasetId, codes, citation, chips: withChips = true, onMap = true }: {
   files: UnitFiles; datasetId: string; codes: string[]; citation?: string; chips?: boolean; onMap?: boolean;
 }) {
-  const [text, setText] = useState<Text>({ status: 'loading' });
-  const [tries, setTries] = useState(0);
   const codeKey = codes.join('\n');
-  useEffect(() => {
-    let gone = false;
-    setText({ status: 'loading' });
-    Promise.all([files.datasets(), files.units(datasetId)]).then(([all, units]) => {
-      if (gone) return;
-      const code = codeKey.split('\n').find((c) => units[c]);
-      const unit = code != null ? units[code] : null;
-      setText({ status: 'ready', unit, code: code ?? null, dataset: all?.[datasetId] ?? null,
-                from: unit?.description_from ? all?.[unit.description_from.dataset_id] ?? null : null,
-                noFiles: !all });
-    }, (e) => { if (!gone) setText({ status: 'failed', why: whyText(e) }); });
-    return () => { gone = true; };
-  }, [files, datasetId, codeKey, tries]);
+  // The unit files are fetched once and kept, so there is no request to
+  // cancel: the signal isn't used. The error is reworded for the sentence below.
+  const loaded = useLoad<Text>(() => Promise.all([files.datasets(), files.units(datasetId)]).then(([all, units]) => {
+    const code = codeKey.split('\n').find((c) => units[c]);
+    const unit = code != null ? units[code] : null;
+    return { unit, code: code ?? null, dataset: all?.[datasetId] ?? null,
+             from: unit?.description_from ? all?.[unit.description_from.dataset_id] ?? null : null,
+             noFiles: !all };
+  }, (e) => { throw new Error(whyText(e)); }), [files, datasetId, codeKey]);
 
-  if (text.status === 'loading') return <div className="meta" role="status">Loading the description…</div>;
-  if (text.status === 'failed') {
+  if (loaded.status === 'error') {
     return (
       <div className="meta" role="alert">
-        Couldn’t load this map’s descriptions: {text.why}.{' '}
-        <button type="button" className="link-button" onClick={() => setTries(tries + 1)}>Try again</button>
+        Couldn’t load this map’s descriptions: {loaded.message}.{' '}
+        <button type="button" className="link-button" onClick={loaded.reload}>Try again</button>
       </div>
     );
   }
+  if (loaded.status !== 'ok') return <div className="meta" role="status">Loading the description…</div>;
+  const text = loaded.data;
   const { unit: u, dataset: d, noFiles } = text;
   const lithology = u?.geomaterial || u?.lithology_text;
   const chips = withChips && (u?.age_text || lithology) && (

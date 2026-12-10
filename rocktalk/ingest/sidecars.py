@@ -48,6 +48,7 @@ import pandas as pd
 
 from ingest import detect_schema
 from ingest import read_dmu
+from textlines import join_lines
 from units.unit_codes import (
     fold_unit_code,
     font_glyph_map,
@@ -763,15 +764,9 @@ def parse_pdf_units(lines: list[PdfLine], codes: set[str]) -> dict[str, PdfUnit]
     def flush():
         if cur is None:
             return
-        desc = ""
-        for t in cur["desc"]:
-            # A line that ends in a hyphen breaks a compound word
-            # ('quartz-microcline-' / 'plagioclase'): join, keep the hyphen.
-            desc = (
-                desc + t
-                if desc.endswith("-") and t[:1].islower()
-                else (desc + " " + t if desc else t)
-            )
+        # A line that ends in a hyphen breaks a compound word
+        # ('quartz-microcline-' / 'plagioclase'): join, keep the hyphen.
+        desc = join_lines(cur["desc"], keep_hyphen=True, collapse=False)
         for code in cur["codes"]:
             prev = found.get(code)
             if desc and (prev is None or len(desc) > len(prev.description)):
@@ -931,15 +926,7 @@ MIN_TABLE_RULES = 4
 def _cell_text(words: list) -> str:
     """Words in reading order; a line-end hyphen joins the next word
     ('fine-' / 'grained' -> 'fine-grained')."""
-    text = ""
-    for w in words:
-        t = w[1]
-        text = (
-            text + t
-            if text.endswith("-") and t[:1].islower()
-            else (text + " " + t if text else t)
-        )
-    return text
+    return join_lines((w[1] for w in words), keep_hyphen=True, collapse=False)
 
 
 def pdf_tables(path: Path) -> list[tuple[str, pd.DataFrame]]:

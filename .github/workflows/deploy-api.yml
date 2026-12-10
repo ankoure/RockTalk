@@ -5,7 +5,8 @@
 #   gh workflow run deploy-api.yml
 #
 # Needs the repo variable AWS_DEPLOY_ROLE_ARN (terraform output deploy_role_arn).
-# The role trusts only workflows on main. The worker job runs only once the
+# The role trusts only workflows on main, and both jobs skip on any other
+# branch, so a run started by hand from one does nothing. The worker job runs only once the
 # repo variable REPORT_WORKER_FUNCTION is set (terraform output
 # report_worker_function).
 name: deploy-api
@@ -40,6 +41,7 @@ env:
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -137,7 +139,7 @@ jobs:
           [[ "$STATUS" == "Success" ]] || { echo "Deploy failed: $STATUS"; exit 1; }
 
   worker:
-    if: vars.REPORT_WORKER_FUNCTION != ''
+    if: github.ref == 'refs/heads/main' && vars.REPORT_WORKER_FUNCTION != ''
     runs-on: ubuntu-latest
     permissions:
       id-token: write

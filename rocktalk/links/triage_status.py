@@ -24,7 +24,6 @@ Acceptance query:
 """
 
 import argparse
-import csv
 import logging
 import sys
 from collections import defaultdict
@@ -40,6 +39,7 @@ if __package__ in (
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import connect
+from csvio import read_rows
 from rocktalk.resolvers.generic_html import GenericHtmlResolver
 from rocktalk.resolvers.http import robots_allowed, session
 from rocktalk.triage import (
@@ -217,8 +217,7 @@ def cmd_rollup(args):
 
 def cmd_load_manual(args):
     path = Path(args.csv)
-    with path.open(newline="") as f:
-        rows = list(csv.DictReader(f))
+    rows = read_rows(path)
     bad = [r for r in rows if r["status"] not in STATUSES]
     if bad:
         raise SystemExit(

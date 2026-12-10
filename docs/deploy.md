@@ -533,9 +533,9 @@ API's own 404s and 403s into `index.html`.
   left in the browser's storage.
 
 **Deploying.**
-- `.github/workflows/web.yml` checks the app on every pull request that
-  touches it. On a push to `main` it then runs `web/deploy.sh` with the
-  deploy role.
+- `.github/workflows/ci.yml` checks the app (`web-check.yml`) on every pull
+  request that touches it. On a push to `main`, `web.yml` checks it again
+  and then runs `web/deploy.sh` with the deploy role.
 - `web/deploy.sh` reads `/rocktalk-api/web-settings` from Parameter Store.
   Terraform writes it: the bucket's name, and the `VITE_AUTH_*` login
   settings the build bakes in.
@@ -720,6 +720,7 @@ Options:
 
 - `--no-switch` publishes without serving.
 - `--tiles-from current` reuses the current release's archive instead of building one. That's for a release whose units changed but not their colours, because the colours come from each unit's harmonised lithology.
+- `--places FILE` puts a `places.json` from `build_places.py` beside the release's tiles, for the map's "Go to a place" field. A build passes it to `build_tiles.py --places`; with `--tiles-from` it replaces the copied one. Without it a built release has no `places.json`. The batch runner gets only the checkout's tracked files, so build the file in the same job there.
 - `--allow-failures` publishes tiles without the datasets `build_tiles.py` couldn't read.
 
 **When the pipeline is busy.** A dataset re-ingested or retagged while
