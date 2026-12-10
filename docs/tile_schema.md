@@ -162,7 +162,7 @@ Mentions average 0.65 values per unit that disagree with the publisher's GeoMate
 
 ## places.json
 
-The names the map's "Go to a place" field matches in the browser, so nothing typed is sent anywhere. `build_places.py` writes it, and `build_tiles.py --places` puts it beside the tiles. It changes only when a source does, so it is built now and then, not with each tile build.
+The names the map's "Go to a place" field matches in the browser, so nothing typed is sent anywhere. `build_places.py` writes it, and `build_tiles.py --places` puts it beside the tiles (`publish_release.py publish --places` for a release's). It changes only when a source does, so it is built now and then, not with each tile build.
 
 ```json
 {"built_at": "…", "schema_version": 1, "sources": ["…"],
