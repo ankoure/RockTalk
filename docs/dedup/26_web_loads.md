@@ -83,16 +83,42 @@ const result = useLoad((signal) => getResult(session, id, signal), [session, id]
 
 ## Steps
 
-- [ ] `hooks.ts`: `useLoad`, with tests in `hooks.test.tsx` beside `useAction`'s.
-- [ ] `AccountPage` and `ReportView` use it.
-- [ ] `UnitText`, if the last decision allows.
-- [ ] A comment in `ReportsPage` on why its load is its own.
+- [x] `hooks.ts`: `useLoad`, with tests in `hooks.test.tsx` beside `useAction`'s.
+- [x] `AccountPage` and `ReportView` use it.
+- [x] `UnitText` uses it.
+- [x] A comment in `ReportsPage` on why its load is its own.
+
+### What changed from the design
+
+- **`Loaded` has a fourth state, `idle`**, for a skipped load. `ReportView` renders nothing for its old `none`, and "Loading the result…" for `loading`; a report too big to show is done and never loads, so `loading` while skipped would have left that line on the page for good.
+- **`UnitText` is in, with no formatter option.** Its load rewords its own failure, `(e) => { throw new Error(whyText(e)); }`, and the hook shows that message. Its states are the hook's now (`ok` / `error`, not `ready` / `failed`); nothing outside the component read them. "Try again" calls `reload`, in place of the `tries` counter.
+- **`load` is the one of the latest render**, as in `useAction`: it is not in the deps, so a caller doesn't have to memoise it. Only `deps`, `skip` and `reload` start it again.
+- **A `load` that throws before its first await** is an error like any other, not an exception out of the effect.
+- **`AccountPage` calls `apiJson`** where it called `apiFetch` and read the error text itself; the message shown is the same one.
+- **The decisions above, as taken:**
+  - `AccountPage` no longer shows an `AuthError`'s message.
+  - `ReportsPage` is untouched but for the comment; no "keep the last good data" option.
+
+### What behaves differently
+
+- **Account page:** when the session has ended, no "Could not load your account: …" under the sign-in page. The request to `/api/me` is cancelled when the page is left; before, it finished unheard.
+- **Report page:** a report that can't be shown is `idle`, which renders as `none` did. If a result had loaded and the report then stopped being viewable, the result would now go; a done report doesn't change, so this doesn't happen.
+- **`UnitText`:** nothing a reader sees.
+
+### Size
+
+The four components lose 72 lines and gain 31; the hook and its type are 40. So one line fewer, not the 40 of the summary. The payoff is the other one: a new page gets cancellation and the sign-out rule without writing them.
 
 ## Tests
 
-`hooks.test.tsx` tests `useAction`. Add for `useLoad`: ok; error; an `AuthError` and an `AbortError` set no error; a change of deps aborts the first signal and its late answer is dropped; `skip`; `reload`. `reportText.test.tsx` and `unitFiles.test.tsx` cover the pages' rendering.
+`npm run typecheck`, `npm test` and `npm run build` pass (181 tests; 168 before). `reportText.test.tsx` and `unitFiles.test.tsx` cover the pages' rendering and pass unchanged.
+
+- `hooks.test.tsx`, `useLoad` (9 tests): it loads on mount, with a signal, and not again for the same deps; the error's message; a load that throws before it waits; an `AuthError` and an `AbortError` set no error; a change of deps aborts the first signal, and its late answer or late error is dropped; `loading` again while new deps load; `skip` is `idle` and asks for nothing, before and after a load; `reload` runs the load of the latest render; nothing set once the component is gone.
+- `pages/AccountPage.test.tsx` (new, 4 tests, with a stand-in session and `fetch`): the account shown; the token's email and the reason when `/api/me` fails; no error text when it answers 401; the request cancelled when the page is left. Three of the four fail on the page as it was.
+
+`ReportView` and `UnitText` have no component test of their own for the load.
 
 ## Done when
 
-- `AccountPage` and `ReportView` have no `useEffect` that calls the API.
-- Signing out on the account page shows the sign-in page and no error text.
+- `AccountPage` has no `useEffect`. `ReportView` has one left, for the unit files' path (`/api/release`): it keeps no loading or error state, so it isn't this pattern. ✓
+- A session that ends on the account page leaves no error text (`AccountPage.test.tsx`). ✓

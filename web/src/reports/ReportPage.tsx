@@ -4,12 +4,13 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 
-import { AuthError, apiFetch, apiUrl, isIgnorable } from '../api/client';
-import type { Report, ReportJob } from '../api/types';
+import { AuthError, apiFetch, apiUrl } from '../api/client';
+import type { ReportJob } from '../api/types';
 import { useSession } from '../auth/AuthProvider';
 import { ReportPanel } from '../explore/panels';
 import { releaseTilesPath } from '../explore/tiles';
 import { UnitFiles } from '../explore/unitFiles';
+import { useLoad } from '../hooks';
 import { getResult, submitReport } from './api';
 import { DownloadButton, JobProgress, StatusChip } from './bits';
 import {
@@ -22,30 +23,12 @@ export function ReportPage() {
   return <ReportView key={id} id={id} />;
 }
 
-type ResultState =
-  | { status: 'none' }
-  | { status: 'loading' }
-  | { status: 'error'; message: string }
-  | { status: 'ok'; data: Report };
-
 function ReportView({ id }: { id: string }) {
   const session = useSession();
   const { job, error, missing } = useReportJob(session, id);
-  const [result, setResult] = useState<ResultState>({ status: 'none' });
   const viewable = job?.status === 'done' && (job.result_bytes ?? 0) <= VIEW_MAX_BYTES;
-
-  useEffect(() => {
-    if (!viewable) return;
-    const ac = new AbortController();
-    setResult({ status: 'loading' });
-    getResult(session, id, ac.signal)
-      .then((data) => setResult({ status: 'ok', data }))
-      .catch((e) => {
-        if (isIgnorable(e)) return;
-        setResult({ status: 'error', message: (e as Error).message });
-      });
-    return () => ac.abort();
-  }, [session, id, viewable]);
+  // Asked for once the report is done and small enough to show; idle until then.
+  const result = useLoad((signal) => getResult(session, id, signal), [session, id], { skip: !viewable });
 
   // The maps' unit files, beside the current release's tiles: a unit's row
   // opens to its description from them. Without them the rows only list.

@@ -3,36 +3,19 @@
 // the login token (GET /api/me, #188). Usage limits and keys for your own
 // scripts come with #189.
 
-import { useEffect, useState } from 'react';
-
-import { apiFetch, apiUrl, errorText } from '../api/client';
+import { apiJson, apiUrl } from '../api/client';
 import type { Me } from '../api/types';
 import { useSession, useSessionState } from '../auth/AuthProvider';
 import { SPONSORS_URL } from '../config';
-
-type MeState = { status: 'loading' } | { status: 'ok'; me: Me } | { status: 'error'; message: string };
+import { useLoad } from '../hooks';
 
 export function AccountPage() {
   const session = useSession();
   const { email } = useSessionState();
-  const [me, setMe] = useState<MeState>({ status: 'loading' });
+  // A session that has ended shows the sign-in page, not an error here.
+  const me = useLoad((signal) => apiJson<Me>(session, apiUrl('/api/me'), { signal }), [session]);
 
-  useEffect(() => {
-    let live = true;
-    (async () => {
-      try {
-        const r = await apiFetch(session, apiUrl('/api/me'));
-        const next: MeState = r.ok ? { status: 'ok', me: await r.json() as Me }
-          : { status: 'error', message: await errorText(r) };
-        if (live) setMe(next);
-      } catch (e) {
-        if (live) setMe({ status: 'error', message: (e as Error).message });
-      }
-    })();
-    return () => { live = false; };
-  }, [session]);
-
-  const account = me.status === 'ok' ? me.me : null;
+  const account = me.status === 'ok' ? me.data : null;
   return (
     <div className="page">
       <h1>Account</h1>

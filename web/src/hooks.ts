@@ -29,6 +29,46 @@ export function useAction<A extends unknown[]>(fn: (...args: A) => Promise<void>
   return { run, busy, error };
 }
 
+/** What `useLoad` has: `idle` while it is skipped. */
+export type Loaded<T> =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'ok'; data: T }
+  | { status: 'error'; message: string };
+
+/** Runs `load` when the component mounts and when `deps` change, and gives
+ *  its state. The signal aborts when the deps change again or the component
+ *  goes; an answer that comes after that is dropped, whether or not `load`
+ *  heeds the signal. A cancelled request and a sign-out set no error (the app
+ *  is already showing the sign-in page). With `skip` nothing runs and the
+ *  state is `idle`. `reload` runs the `load` of the latest render again. */
+export function useLoad<T>(load: (signal: AbortSignal) => Promise<T>, deps: readonly unknown[],
+                           opts: { skip?: boolean } = {}): Loaded<T> & { reload: () => void } {
+  const skip = opts.skip ?? false;
+  const [state, setState] = useState<Loaded<T>>({ status: skip ? 'idle' : 'loading' });
+  const [tries, setTries] = useState(0);
+  const latest = useRef(load);
+  latest.current = load;
+  useEffect(() => {
+    if (skip) {
+      setState((s) => (s.status === 'idle' ? s : { status: 'idle' }));
+      return;
+    }
+    const ac = new AbortController();
+    setState((s) => (s.status === 'loading' ? s : { status: 'loading' }));
+    // In a promise, so a `load` that throws before its first await is an error too.
+    new Promise<T>((resolve) => resolve(latest.current(ac.signal))).then(
+      (data) => { if (!ac.signal.aborted) setState({ status: 'ok', data }); },
+      (e) => {
+        if (ac.signal.aborted || isIgnorable(e)) return;
+        setState({ status: 'error', message: (e as Error)?.message ?? String(e) });
+      });
+    return () => ac.abort();
+  }, [...deps, skip, tries]);
+  const reload = useCallback(() => setTries((n) => n + 1), []);
+  return { ...state, reload };
+}
+
 /** State kept in localStorage under `key`, or for the tab alone in
  *  sessionStorage; a stored value `valid` rejects is ignored. */
 export function useStoredState<T extends string>(key: string, initial: T, valid: (v: string) => boolean,
