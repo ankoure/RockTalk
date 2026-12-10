@@ -87,6 +87,7 @@ if __package__ in (
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import connect
+from textlines import join_lines
 import s3_cache
 from descriptions.extract_pdf_dmu import (
     DEFAULT_REVIEW_CSV,
@@ -626,17 +627,10 @@ class Entry:
 
 
 def _join(texts: list[str]) -> str:
-    """Lines joined into running text; 'fossil-' + 'iferous' -> 'fossiliferous'."""
-    out = ""
-    for t in texts:
-        t = t.strip()
-        if not t:
-            continue
-        if re.search(r"[a-z]-$", out) and re.match(r"^[a-z]", t):
-            out = out[:-1] + t
-        else:
-            out = f"{out} {t}" if out else t
-    return re.sub(r"\s+", " ", out).strip()
+    """Lines joined into running text; 'fossil-' + 'iferous' -> 'fossiliferous'.
+    The legend's columns are narrow, so a hyphen at a line end is nearly
+    always a broken word."""
+    return join_lines(texts, keep_hyphen=False)
 
 
 # A formation's name cut short and run into its text: 'Cypresshead Fm.

@@ -147,7 +147,9 @@ def _lines(doc) -> list[dict]:
 
 
 def _join(a: str, b: str) -> str:
-    """Two lines of one paragraph: "near-" + "surface" keeps its hyphen."""
+    """Two lines of one paragraph: "near-" + "surface" keeps its hyphen.
+    Not ``textlines.join_lines``, which needs a lower-case start: a text
+    layer also breaks a compound before a capital ("Wisconsin-" / "Age")."""
     return a + b if re.search(r"\w-$", a) else f"{a} {b}"
 
 

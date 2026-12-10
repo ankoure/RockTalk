@@ -14,6 +14,7 @@ import csv
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pymupdf
 import pytest
@@ -4290,3 +4291,22 @@ def test_lead_name_keeps_an_abbreviated_place_name():
     name, desc = X._lead_name("St. Mary's terrace. Sand and gravel")
     assert name != "St"
     assert "St. Mary's" in (name or desc)
+
+
+# --- line breaks at a hyphen (textlines.join_lines, keep_hyphen=True) -------
+
+
+@pytest.mark.parametrize(
+    "lines, want",
+    [
+        (["exposed at low-", "water stage"], "exposed at low-water stage"),
+        # a broken word keeps its hyphen: this extractor's rule
+        (["fossil-", "iferous limestone"], "fossil-iferous limestone"),
+        (["Alluvium -", "stream deposits"], "Alluvium - stream deposits"),
+        (["beds 3-", "m-thick"], "beds 3-m-thick"),
+        (["Tertiary-", "Quaternary gravel"], "Tertiary- Quaternary gravel"),
+        (["Qal   Alluvium ", " of  sand"], "Qal Alluvium of sand"),
+    ],
+)
+def test_llm_join_at_a_line_end_hyphen(lines, want):
+    assert L._join([SimpleNamespace(text=t) for t in lines]) == want
