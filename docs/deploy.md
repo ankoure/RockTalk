@@ -533,9 +533,9 @@ API's own 404s and 403s into `index.html`.
   left in the browser's storage.
 
 **Deploying.**
-- `.github/workflows/web.yml` checks the app on every pull request that
-  touches it. On a push to `main` it then runs `web/deploy.sh` with the
-  deploy role.
+- `.github/workflows/ci.yml` checks the app (`web-check.yml`) on every pull
+  request that touches it. On a push to `main`, `web.yml` checks it again
+  and then runs `web/deploy.sh` with the deploy role.
 - `web/deploy.sh` reads `/rocktalk-api/web-settings` from Parameter Store.
   Terraform writes it: the bucket's name, and the `VITE_AUTH_*` login
   settings the build bakes in.
