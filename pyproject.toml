@@ -41,6 +41,9 @@ dependencies = [
     "anthropic>=2.9.0",
     # Word 97-2003 .doc units files (Nebraska CSD, csd_units.py)
     "olefile>=0.47",
+    # The MCP server at /api/mcp (rocktalk/api/mcp_server.py). httpx2, which
+    # its tools call the API through, comes with it.
+    "mcp>=2.3.0",
 ]
 
 [dependency-groups]
@@ -75,6 +78,8 @@ api = [
     "cryptography",
     # Login tokens: verifies the identity provider's JWTs (rocktalk/api/auth.py, #188)
     "pyjwt[crypto]>=2.10",
+    # The MCP server at /api/mcp (rocktalk/api/mcp_server.py)
+    "mcp>=2.3.0",
 ]
 
 # OCR for scanned map sheets and pamphlets (extract_pdf_dmu.py, #6):
