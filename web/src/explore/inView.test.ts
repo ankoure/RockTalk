@@ -102,4 +102,13 @@ describe('shownFilter', () => {
     expect(shownFilter([])).toEqual(['boolean', true]);
     expect(shownFilter(['a', 'b', 'a'])).toEqual(['match', ['get', 'dataset_id'], ['a', 'b'], false, true]);
   });
+
+  it('keeps to the series filter’s maps, less the hidden ones', () => {
+    expect(shownFilter([], ['a', 'b'])).toEqual(['match', ['get', 'dataset_id'], ['a', 'b'], true, false]);
+    expect(shownFilter(['b', 'z'], ['a', 'b'])).toEqual(['match', ['get', 'dataset_id'], ['a'], true, false]);
+    // A match needs a label: nothing left is nothing drawn.
+    expect(shownFilter(['a'], ['a'])).toEqual(['boolean', false]);
+    expect(shownFilter([], [])).toEqual(['boolean', false]);
+    expect(shownFilter(['a'], null)).toEqual(['match', ['get', 'dataset_id'], ['a'], false, true]);
+  });
 });

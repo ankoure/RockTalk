@@ -134,6 +134,7 @@ button:disabled { cursor: progress; opacity: .6; }
 .toolbar .tb-view select { color: #1d232a; }
 /* What narrows the map's drawing, at the row's end. */
 .toolbar .tb-view .scope-part { margin-left: auto; font-size: 13px; color: #1d232a; }
+.toolbar .tb-view .scope-part + .scope-part { margin-left: 0; }
 .toolbar .opts-toggle { display: none; }
 .toolbar.no-opts .opts-toggle { display: none; }
 label.opt { font-size: 12px; }
@@ -175,6 +176,15 @@ label.opt { font-size: 12px; }
                         box-sizing: content-box; display: flex; flex-direction: column;
                         max-height: min(520px, calc(100cqh - 210px)); overflow: auto; }
 .maps-ctrl .maps-body > * { flex: none; }
+/* The series filter, over the list it narrows: a label beside each field. */
+.maps-ctrl .maps-series { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 6px; align-items: center;
+                          margin: 0 0 8px; padding-bottom: 8px; border-bottom: 1px solid #ddd; }
+.maps-ctrl .maps-series label { display: contents; }
+.maps-ctrl .maps-series span { color: #555; }
+.maps-ctrl .maps-series select { width: 100%; min-width: 0; margin: 0; padding: 3px 4px; font: inherit; color: #1d232a;
+                                 border: 1px solid #bbb; border-radius: 4px; background: #fff; }
+.maps-ctrl .maps-series select:hover { border-color: #1d232a; }
+.maps-ctrl .maps-body > .maps-others { margin: 0 0 8px; }
 .maps-ctrl .maps-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .maps-ctrl .maps-head .meta { margin: 0; }
 .maps-ctrl .maps-bulk { margin-left: auto; display: flex; gap: 8px; white-space: nowrap; }
