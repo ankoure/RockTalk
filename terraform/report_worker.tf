@@ -276,6 +276,11 @@ resource "aws_lambda_function" "worker" {
   timeout                        = var.report_worker_timeout_s
   reserved_concurrent_executions = var.report_worker_concurrency
 
+  # /tmp: DuckDB's spill, and a job's files (#187), one at a time.
+  ephemeral_storage {
+    size = var.report_worker_tmp_mb
+  }
+
   vpc_config {
     subnet_ids         = [for s in aws_subnet.worker : s.id]
     security_group_ids = [aws_security_group.worker.id]

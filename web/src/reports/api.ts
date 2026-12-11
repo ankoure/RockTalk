@@ -45,3 +45,15 @@ export async function downloadReport(creds: Credentials, id: string,
   if (!job.download_url) throw new Error(`The report is ${job.status}, so there's nothing to download yet.`);
   go(job.download_url);
 }
+
+/** A fresh link to one of a done report's files (#187), by name. S3 sends
+ *  the summary page to be shown, the others as attachments. */
+export async function fileLink(creds: Credentials, id: string, name: string,
+                               origin?: string): Promise<string> {
+  const job = await getReport(creds, id, undefined, origin);
+  const file = job.files?.find((f) => f.name === name);
+  if (file) return file.download_url;
+  throw new Error(job.status === 'done'
+    ? `The report has no ${name}.`
+    : `The report is ${job.status}, so there's nothing to download yet.`);
+}

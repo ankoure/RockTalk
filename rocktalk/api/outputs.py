@@ -1,8 +1,10 @@
 """Report outputs (#187): the polygons in a box as GeoPackage, GeoJSON or a
 zipped shapefile, and a formatted summary of the map units there.
 
-``build_outputs`` is what a report job runs (#185). It writes the requested
-formats (``FORMATS``) into a directory, and the job uploads that directory:
+``build_outputs`` is what a report job runs when its ``formats`` ask for
+files (report_job.run_job, on the Lambda worker). It writes them into a
+directory, handing each to ``on_file`` as it's done, and the job uploads
+them next to its JSON result:
 
 1. Postgres: the ingested datasets whose extent overlaps the box (as for
    ``/report``).
@@ -51,9 +53,12 @@ EPSG:4326 coordinates as latitude, longitude, and GDAL refuses to write an
 SRS. ``build_outputs`` turns it on for the connection it's given.
 
 Like features.py, this module does no env, DB or S3 setup of its own.
-Callers pass a SQLAlchemy engine, a DuckDB connection with spatial loaded
-(and S3 credentials, for ``s3://`` parquets), and a function that turns an
-``s3_feature_key`` into a URL.
+Callers pass a SQLAlchemy engine (or anything whose ``connect()`` opens a
+connection: the worker's opens one into the job's data release), a DuckDB
+connection with spatial loaded (and S3 credentials, for ``s3://``
+parquets), and a function that turns an ``s3_feature_key`` into a URL. It
+needs nothing the worker's image lacks: the lookup tables go into DuckDB as
+JSON, not through pyarrow.
 """
 
 from __future__ import annotations
@@ -69,9 +74,8 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
-import pyarrow as pa
 from sqlalchemy import text
 
 from .catalog import (
@@ -96,10 +100,11 @@ from .features import (
     union_all,
     unit_code_sql,
 )
+from .models import OutputFormat
 from .search import units_of_code
 from .unit_groups import canonical_descriptions, group_tables, lookup_groups
 
-FORMATS = ("gpkg", "geojson", "shp", "summary")
+FORMATS: tuple[str, ...] = get_args(OutputFormat)  # gpkg, geojson, shp, summary
 DEFAULT_FORMATS = ("gpkg", "summary")
 LAYER = "geology"
 
@@ -160,41 +165,38 @@ class MapUnit:
     record: dict | None = None
 
 
-MAP_SCHEMA = pa.schema(
-    [
-        ("url", pa.string()),
-        ("dataset_id", pa.string()),
-        ("title", pa.string()),
-        ("authors", pa.string()),
-        ("publisher", pa.string()),
-        ("series", pa.string()),
-        ("publication_date", pa.string()),
-        ("map_scale", pa.string()),
-        ("classification", pa.string()),
-        ("source_url", pa.string()),
-        ("exportable", pa.bool_()),
-    ]
+# The lookup tables' columns and DuckDB types (load_lookups).
+REPORT_MAP_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("url", "VARCHAR"),
+    ("dataset_id", "VARCHAR"),
+    ("title", "VARCHAR"),
+    ("authors", "VARCHAR"),
+    ("publisher", "VARCHAR"),
+    ("series", "VARCHAR"),
+    ("publication_date", "VARCHAR"),
+    ("map_scale", "VARCHAR"),
+    ("classification", "VARCHAR"),
+    ("source_url", "VARCHAR"),
+    ("exportable", "BOOLEAN"),
 )
-UNIT_SCHEMA = pa.schema(
-    [
-        ("url", pa.string()),
-        ("unit_code", pa.string()),
-        ("unit_id", pa.string()),
-        ("unit_code_norm", pa.string()),
-        ("name", pa.string()),
-        ("full_name", pa.string()),
-        ("age", pa.string()),
-        ("age_min_ma", pa.float64()),
-        ("age_max_ma", pa.float64()),
-        ("lithology", pa.string()),
-        ("geomaterial", pa.string()),
-        ("geomaterial_key", pa.string()),
-        ("description", pa.string()),
-        ("description_source", pa.string()),
-        ("description_from", pa.string()),
-        ("group_id", pa.int32()),
-        ("canonical_description", pa.string()),
-    ]
+REPORT_UNIT_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("url", "VARCHAR"),
+    ("unit_code", "VARCHAR"),
+    ("unit_id", "VARCHAR"),
+    ("unit_code_norm", "VARCHAR"),
+    ("name", "VARCHAR"),
+    ("full_name", "VARCHAR"),
+    ("age", "VARCHAR"),
+    ("age_min_ma", "DOUBLE"),
+    ("age_max_ma", "DOUBLE"),
+    ("lithology", "VARCHAR"),
+    ("geomaterial", "VARCHAR"),
+    ("geomaterial_key", "VARCHAR"),
+    ("description", "VARCHAR"),
+    ("description_source", "VARCHAR"),
+    ("description_from", "VARCHAR"),
+    ("group_id", "INTEGER"),
+    ("canonical_description", "VARCHAR"),
 )
 
 
@@ -285,24 +287,45 @@ def box_area_km2(con, box: Box) -> float:
     ).fetchone()[0]
 
 
+def _temp_table(con, name: str, columns: Sequence[tuple[str, str]], rows: list[dict]):
+    """A temp table of ``rows``, passed to DuckDB as one JSON parameter and
+    typed by ``columns``."""
+    con.execute(
+        f"CREATE OR REPLACE TEMP TABLE {name} ("
+        + ", ".join(f"{c} {t}" for c, t in columns)
+        + ")"
+    )
+    structure = json.dumps([dict(columns)])
+    con.execute(
+        f"INSERT INTO {name} BY NAME "
+        f"SELECT unnest(from_json(?, {_lit(structure)}), recursive := true)",
+        [json.dumps(rows, ensure_ascii=False)],
+    )
+
+
 def load_lookups(con, maps: Iterable[SourceMap], units: Iterable[MapUnit]) -> None:
     """``report_map`` and ``report_unit``: what the exports join each
     polygon to."""
     map_rows = [
         {
             "dataset_id": m.id,
-            **{k: getattr(m, k) for k in MAP_SCHEMA.names if k != "dataset_id"},
+            **{k: getattr(m, k) for k, _ in REPORT_MAP_COLUMNS if k != "dataset_id"},
         }
         for m in maps
     ]
-    unit_rows = [{k: getattr(u, k) for k in UNIT_SCHEMA.names} for u in units]
-    for name, rows, schema in (
-        ("report_map", map_rows, MAP_SCHEMA),
-        ("report_unit", unit_rows, UNIT_SCHEMA),
-    ):
-        con.register(f"{name}_src", pa.Table.from_pylist(rows, schema=schema))
-        con.execute(f"CREATE OR REPLACE TEMP TABLE {name} AS SELECT * FROM {name}_src")
-        con.unregister(f"{name}_src")
+    unit_rows = [{k: getattr(u, k) for k, _ in REPORT_UNIT_COLUMNS} for u in units]
+    _temp_table(con, "report_map", REPORT_MAP_COLUMNS, map_rows)
+    _temp_table(con, "report_unit", REPORT_UNIT_COLUMNS, unit_rows)
+
+
+TEMP_TABLES = ("report_feature", "report_map", "report_unit")
+
+
+def drop_temp_tables(con) -> None:
+    """Free what build_outputs kept on the connection: a warm worker runs
+    its next job on the same one."""
+    for name in TEMP_TABLES:
+        con.execute(f"DROP TABLE IF EXISTS {name}")
 
 
 # ----------------------------------------------------------- exports
@@ -1354,18 +1377,51 @@ def build_outputs(
     classification: str | None = None,
     cache: CoveringCache | None = None,
     generated_at: datetime | None = None,
+    on_file: Callable[[OutputFile, Path], None] | None = None,
 ) -> Outputs:
     """Write the report's ``formats`` for ``box`` into ``out_dir``.
 
-    ``engine`` is a SQLAlchemy engine on the catalog. ``con`` is a DuckDB
-    connection that this call may use alone: it keeps temp tables on it.
-    ``feature_url`` turns an ``s3_feature_key`` into what ``read_parquet``
-    reads."""
+    ``engine`` is a SQLAlchemy engine on the catalog, or anything whose
+    ``connect()`` opens a connection. ``con`` is a DuckDB connection that
+    this call may use alone: it keeps temp tables on it while it runs, and
+    drops them before it returns. ``feature_url`` turns an
+    ``s3_feature_key`` into what ``read_parquet`` reads. ``on_file(file,
+    path)`` is called as each file is written; it may move or delete the
+    file, so the directory never needs to hold more than one export."""
     wanted = parse_formats(formats)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     con.execute("SET geometry_always_xy = true")
+    try:
+        return _build_outputs(
+            engine,
+            con,
+            box,
+            out,
+            wanted,
+            feature_url=feature_url,
+            classification=classification,
+            cache=cache,
+            generated_at=generated_at,
+            on_file=on_file,
+        )
+    finally:
+        drop_temp_tables(con)
 
+
+def _build_outputs(
+    engine,
+    con,
+    box: Box,
+    out: Path,
+    wanted: tuple[str, ...],
+    *,
+    feature_url: Callable[[str], str],
+    classification: str | None,
+    cache: CoveringCache | None,
+    generated_at: datetime | None,
+    on_file: Callable[[OutputFile, Path], None] | None,
+) -> Outputs:
     with engine.connect() as conn:
         maps = lookup_maps(conn, box, feature_url, classification)
     with engine.connect() as conn:  # its own connection: see exportable_ids
@@ -1377,16 +1433,24 @@ def build_outputs(
         units = lookup_units(conn, maps, [(url, code) for url, code, _, _ in stats])
     load_lookups(con, maps, units)
 
-    names: list[tuple[str, str]] = []
+    files: list[OutputFile] = []
+
+    def done(fmt: str, name: str) -> None:
+        path = out / name
+        f = OutputFile(fmt, name, CONTENT_TYPES[path.suffix], path.stat().st_size)
+        files.append(f)
+        if on_file is not None:
+            on_file(f, path)
+
     if "gpkg" in wanted:
         write_gpkg(con, out / f"{LAYER}.gpkg")
-        names.append(("gpkg", f"{LAYER}.gpkg"))
+        done("gpkg", f"{LAYER}.gpkg")
     if "geojson" in wanted:
         write_geojson(con, out / f"{LAYER}.geojson")
-        names.append(("geojson", f"{LAYER}.geojson"))
+        done("geojson", f"{LAYER}.geojson")
     if "shp" in wanted:
         write_shapefile_zip(con, out / f"{LAYER}_shp.zip")
-        names.append(("shp", f"{LAYER}_shp.zip"))
+        done("shp", f"{LAYER}_shp.zip")
     summary = None
     if "summary" in wanted:
         summary = summarize(
@@ -1404,18 +1468,13 @@ def build_outputs(
             m["dataset_id"]: map_svg(con, m, url_of[m["dataset_id"]], frame)
             for m in summary["maps"]
         }
+        (out / "summary.html").write_text(render_summary_html(summary, svgs))
+        done("summary", "summary.html")
         (out / "summary.json").write_text(
             json.dumps(summary, indent=1, ensure_ascii=False)
         )
-        (out / "summary.html").write_text(render_summary_html(summary, svgs))
-        names += [("summary", "summary.html"), ("summary", "summary.json")]
+        done("summary", "summary.json")
 
-    files = [
-        OutputFile(
-            fmt, name, CONTENT_TYPES[Path(name).suffix], (out / name).stat().st_size
-        )
-        for fmt, name in names
-    ]
     with_polygons = {url for url, _, _, _ in stats}
     return Outputs(
         files=files,

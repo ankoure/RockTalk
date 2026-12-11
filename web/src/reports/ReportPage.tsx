@@ -12,9 +12,10 @@ import { releaseTilesPath } from '../explore/tiles';
 import { UnitFiles } from '../explore/unitFiles';
 import { useLoad } from '../hooks';
 import { getResult, submitReport } from './api';
-import { DownloadButton, JobProgress, StatusChip } from './bits';
+import { DownloadButton, FileButtons, JobProgress, StatusChip } from './bits';
 import {
-  VIEW_MAX_BYTES, areaText, bboxAreaKm2, boxOf, boxText, bytesText, durationText, isActive, whenText,
+  VIEW_MAX_BYTES, areaText, bboxAreaKm2, boxOf, boxText, bytesText, durationText, filesText, isActive,
+  whenText,
 } from './format';
 import { useReportJob } from './useReportJob';
 
@@ -66,9 +67,11 @@ function ReportView({ id }: { id: string }) {
         {job.status === 'failed' && <Failed job={job} />}
         {job.status === 'done' && <>
           <div className="actions">
-            <DownloadButton id={job.id} className="primary" />
+            <FileButtons job={job} primary />
+            <DownloadButton id={job.id} className={job.files?.length ? undefined : 'primary'} />
             {viewable && <Link className="button" to={`/explore?report=${job.id}`}>View on the map</Link>}
           </div>
+          <Withheld job={job} />
           {!viewable && (
             <p className="meta">
               This report is {bytesText(job.result_bytes ?? 0)} compressed, too big to show here.
@@ -96,6 +99,10 @@ function Facts({ job }: { job: ReportJob }) {
       <dt>Contents</dt>
       <dd>{p.geometry ? 'Units and counts, and every polygon with its attributes and outline'
         : 'Units and how many polygons each has in the box'}</dd>
+      {!!p.formats?.length && <>
+        <dt>Files</dt>
+        <dd>{filesText(p.formats)}</dd>
+      </>}
       <dt>Data</dt>
       <dd>{job.release ? <>release <code>{job.release}</code></> : 'the latest data (no release yet)'}</dd>
       <dt>Submitted</dt>
@@ -105,6 +112,20 @@ function Facts({ job }: { job: ReportJob }) {
         {job.run_seconds != null && <span className="meta"> · ran {durationText(job.run_seconds)}</span>}
       </dd>
     </dl>
+  );
+}
+
+/** The maps the polygon files leave out (#182), when there are any. */
+function Withheld({ job }: { job: ReportJob }) {
+  const n = job.withheld_datasets?.length ?? 0;
+  const polygons = job.files?.some((f) => f.format !== 'summary');
+  if (!n || !polygons) return null;
+  return (
+    <p className="meta">
+      {n === 1 ? 'One map' : `${n} maps`} in the box {n === 1 ? 'isn’t' : 'aren’t'} in the polygon
+      files: {n === 1 ? 'its publisher hasn’t' : 'their publishers haven’t'} allowed RockTalk to share
+      the data. The summary page covers every map and links to each publisher’s own downloads.
+    </p>
   );
 }
 

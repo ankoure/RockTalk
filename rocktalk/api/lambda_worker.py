@@ -13,7 +13,9 @@ subnets of the default VPC. They route to Crunchy Bridge over the VPC peering
   ``DUCKDB_EXTENSION_DIRECTORY``. Autoinstall is off, so a missing one fails
   at once instead of waiting on extensions.duckdb.org.
 - Lambda's filesystem is read-only except /tmp, so DuckDB's home and spill
-  directories go there.
+  directories go there, and so do a job's files (``formats``, #187:
+  outputs.build_outputs). Each file is uploaded and deleted as soon as it's
+  written, so /tmp holds one at a time (report_job.make_files).
 - S3 credentials are the function's role. Lambda puts them in the
   environment, where configure_s3's credential_chain finds them.
 
@@ -63,6 +65,7 @@ from .bbox_report import (
     db_units,
 )
 from .catalog import catalog
+from .outputs import build_outputs
 from .releases import SEARCH_PATH_SQL, schema_for
 from .report_job import Job, JobTimeout, caps_from_env, run_job
 from .report_store import ReportStore
@@ -79,6 +82,22 @@ TIMEOUT_MARGIN_S = 20
 # metric filter in terraform/monitoring.tf counts these lines and an alarm
 # emails about them (#194), so keep the phrase exactly as it is.
 FAILED_LOG = "report job failed"
+
+OUT_OF_TIME = (
+    "the report ran out of time: stopped before Lambda's time limit. Try a smaller box."
+)
+
+
+@dataclass(frozen=True)
+class _ReleaseDb:
+    """What outputs.build_outputs opens its connections with: an engine
+    whose connections read one data release, as State.db opens them."""
+
+    state: State
+    release: str | None
+
+    def connect(self):
+        return self.state.db(self.release)
 
 
 @dataclass
@@ -106,10 +125,7 @@ class State:
         try:
             return self.duck.execute(sql, params).fetchall()
         except duckdb.InterruptException:
-            raise JobTimeout(
-                "the report ran out of time: stopped before Lambda's "
-                "time limit. Try a smaller box."
-            ) from None
+            raise JobTimeout(OUT_OF_TIME) from None
 
     def query_files(self, files: list[FeatureFile], build) -> list[tuple]:
         return query_feature_files(files, build, self.query, self.covering)
@@ -152,6 +168,26 @@ class State:
             release=release,
             stats=stats,
         )
+
+    def outputs(self, params: ReportParams, release: str | None, out_dir, on_file):
+        """The job's files (report_job.MakeOutputs), on the same DuckDB
+        connection, so the timer's interrupt stops them too."""
+        import duckdb
+
+        try:
+            return build_outputs(
+                _ReleaseDb(self, release),
+                self.duck,
+                params.box,
+                out_dir,
+                feature_url=self.feature_url,
+                formats=params.formats,
+                classification=params.classification,
+                cache=self.covering,
+                on_file=on_file,
+            )
+        except duckdb.InterruptException:
+            raise JobTimeout(OUT_OF_TIME) from None
 
 
 def duckdb_config() -> dict:
@@ -277,6 +313,7 @@ def run_one(
         status = run_job(
             body,
             build=state.build,
+            outputs=state.outputs,
             s3=state.s3,
             bucket=state.bucket,
             caps=caps_from_env(),
@@ -318,6 +355,7 @@ def run_one(
                     "status",
                     "seconds",
                     "result_bytes",
+                    "outputs",
                     "error",
                     "metrics",
                     "attempt",

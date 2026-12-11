@@ -204,8 +204,12 @@ export interface paths {
          *     data release being served now. Use it for boxes `/report` won't
          *     answer inline, or to keep the result.
          *
+         *     With `formats`, the job also makes the polygons in the box as a
+         *     GeoPackage, GeoJSON or shapefile, and a summary page of their units.
+         *
          *     Poll `GET /reports/{id}` (the `Location` header) until `status` is
-         *     `done` or `failed`; a done report has a `download_url`. Submitting a
+         *     `done` or `failed`; a done report has a `download_url`, and one in
+         *     `files` for each format asked for. Submitting a
          *     report you already have queued or running returns that job, and an
          *     identical one already done is reused instead of run again; both
          *     answer 200.
@@ -227,8 +231,8 @@ export interface paths {
         /**
          * A report job's status
          * @description Its status, timings and any error, and once it's done, a presigned
-         *     link to download the result. The link expires within minutes; ask
-         *     again for a new one.
+         *     link to download the result, and one for each of its `files`. The
+         *     links expire within minutes; ask again for new ones.
          */
         get: operations["get_report"];
         put?: never;
@@ -956,6 +960,32 @@ export interface components {
             geometry: components["schemas"]["Geometry"] | null;
         };
         /**
+         * ReportFile
+         * @description One file a done report job made (`formats`).
+         */
+        ReportFile: {
+            /**
+             * Format
+             * @description The format it was asked for as
+             * @enum {string}
+             */
+            format: "gpkg" | "geojson" | "shp" | "summary";
+            /**
+             * Name
+             * @description `geology.gpkg`, `geology.geojson`, `geology_shp.zip`, `summary.html` or `summary.json`
+             */
+            name: string;
+            /** Content Type */
+            content_type: string;
+            /** Bytes */
+            bytes: number;
+            /**
+             * Download Url
+             * @description A presigned link to the file, as for `download_url`. `summary.html` opens in the browser; the others download.
+             */
+            download_url: string;
+        };
+        /**
          * ReportGroupMap
          * @description A group's unit on one map in the bbox.
          */
@@ -1050,6 +1080,16 @@ export interface components {
             download_url: string | null;
             /** Download Expires At */
             download_expires_at: string | null;
+            /**
+             * Files
+             * @description Only when `done`: the files `params.formats` asked for, each with a presigned link that expires with `download_url`
+             */
+            files?: components["schemas"]["ReportFile"][];
+            /**
+             * Withheld Datasets
+             * @description Only when `done` with polygon files: the datasets with polygons in the box that those files leave out, because their publishers haven't allowed RockTalk to redistribute the data. The summary still covers them.
+             */
+            withheld_datasets?: string[];
         };
         /** ReportJobList */
         ReportJobList: {
@@ -1099,6 +1139,11 @@ export interface components {
              * @default false
              */
             geometry: boolean;
+            /**
+             * Formats
+             * @description Files to make besides the JSON result, each downloaded from `files` once the report is done: `gpkg` (the polygons in the box, cut to it, with their units and source maps, as a GeoPackage), `geojson` and `shp` (the same as GeoJSON or a zipped shapefile), and `summary` (a page of the units in the box with their descriptions and a map image, `summary.html`, and its data, `summary.json`). The polygon files leave out maps whose publishers haven't allowed redistribution (`withheld_datasets`). Any format puts the box under the same area cap as `geometry`.
+             */
+            formats?: ("gpkg" | "geojson" | "shp" | "summary")[];
         };
         /**
          * ReportUnit

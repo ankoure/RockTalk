@@ -1055,13 +1055,17 @@ How a job runs:
    being served, and sends the job to the report queue (`REPORT_QUEUE_URL`).
 2. The [report worker](#report-worker) on Lambda runs it on that release,
    whatever is current by then. It writes the JSON, gzipped, to
-   `s3://$BUCKET_NAME/reports/<id>/result.json.gz`.
+   `s3://$BUCKET_NAME/reports/<id>/result.json.gz`. A job with `formats`
+   (#187) also writes the polygons in the box as `geology.gpkg`,
+   `geology.geojson` or `geology_shp.zip`, and the summary page
+   (`summary.html`, `summary.json`), beside it (`docs/report_outputs.md`).
 3. The worker marks the row running, then done or failed, with files read,
-   features counted and peak memory. A job SQS will retry goes back to
-   `queued`, with the error.
+   features counted and peak memory, and the files it made (`outputs`,
+   migration 034). A job SQS will retry goes back to `queued`, with the
+   error.
 4. `GET /api/reports/{id}` reads the row, and signs a download link once
-   it's done. `GET /api/reports/{id}/result` sends the same file through the
-   API, for the web app.
+   it's done, and one for each file (`files`). `GET /api/reports/{id}/result`
+   sends the JSON through the API, for the web app.
 
 - **Identical reports:** resubmitting a report you have queued or running
   returns that job. A done report, from anyone, is reused: the new row points
@@ -1077,13 +1081,22 @@ How a job runs:
   answers 503, so submitting again tries again. Without `REPORT_QUEUE_URL`
   (development), `POST` answers 503 and writes nothing.
 - **Area caps** are the worker's (`REPORT_JOB_MAX_AREA_KM2`, 10,000 km² with
-  geometry; `REPORT_JOB_SUMMARY_MAX_AREA_KM2`, none without). The API checks
-  them too, so a box over them is a 400, not a failed job.
+  geometry or any `formats`; `REPORT_JOB_SUMMARY_MAX_AREA_KM2`, none
+  without). The API checks them too, so a box over them is a 400, not a
+  failed job.
+- **Files** (`formats`: `gpkg`, `geojson`, `shp`, `summary`) are part of a
+  report's parameters, so a reused report has the same files and its row
+  points at the original's. The polygon files leave out maps whose publishers
+  haven't allowed redistribution (#182); `withheld_datasets` lists them. Each
+  file's link is signed like the result's, as an attachment named
+  `rocktalk-report-<id>-<name>`, except `summary.html`, which a browser shows.
+  The web app links to them; the API doesn't relay them.
 - **Results are kept.** There is no lifecycle rule on `reports/` (the bucket
   had none on 2026-11-22). A report is something its owner downloads again,
   and a summary is a few KB gzipped. Results with geometry are bigger: the
-  914 km² Boston box is 71 MB of JSON. Revisit with quotas (#189) and exports
-  (#187). The bucket isn't in Terraform, and `aws s3api
+  914 km² Boston box is 71 MB of JSON. So are files: every format of a
+  183 km² Boston box comes to about 10 MB. Revisit with quotas (#189). The
+  bucket isn't in Terraform, and `aws s3api
   put-bucket-lifecycle-configuration` replaces a bucket's whole lifecycle
   configuration, so add any rule there with care.
 - **Download links** are presigned with the instance role and last
@@ -1100,7 +1113,9 @@ How a job runs:
 - **Permissions:** the instance role reads `reports/*` (`ReportResults` in
   `terraform/iam.tf`), to sign the links, and sends to the queue
   (`QueueReportJobs`). `rocktalk_api`, which the API and the worker both use,
-  inserts and updates `report` (migration 024).
+  inserts and updates `report` (migration 024). Migration 034 adds its
+  `outputs` column; apply it before deploying code that reads it, since the
+  API selects every column of `report`.
 - **`/report` itself** still answers inline, up to its area caps.
   `rocktalk/ops/bench_report.py` times it against the number of candidate
   parquets (numbers under [Measured](#measured)), for when it should send
@@ -1351,7 +1366,7 @@ How it's put together (`terraform/report_worker.tf`, `Dockerfile.worker`,
 - **S3:** the function's role reads `features/*` and reads and writes `reports/*`, nothing else. Its credentials are the ones Lambda puts in the environment, which `configure_s3`'s `credential_chain` picks up; each status records which provider was used.
 - **Queue:** batch size 1. A job that fails twice goes to `rocktalk-report-jobs-dlq` (`report_worker_max_attempts`), and the retry comes after the visibility timeout, the function's timeout plus 60 s. Bad parameters aren't retried, and neither is a job that runs out of time: the worker stops DuckDB 20 s before Lambda's limit and marks the job failed. Delivery is at least once, so a job can run twice; the second run writes the same result over the first.
 - **Concurrency:** reserved concurrency and the queue's maximum concurrency are both `report_worker_concurrency` (2). That caps cost and Postgres connections, and keeps SQS from being throttled: a throttled receive counts toward the dead-letter queue. So don't invoke the function directly while jobs are running.
-- **Settings:** 4 GB of memory (`report_worker_memory_mb`), of which DuckDB gets 70%. The timeout is 15 minutes (`report_worker_timeout_s`). Jobs have their own area caps: none for summaries, and 10,000 km² with geometry (`REPORT_JOB_SUMMARY_MAX_AREA_KM2`, `REPORT_JOB_MAX_AREA_KM2`). Set these, or `DUCKDB_THREADS`, through `extra_report_worker_env`.
+- **Settings:** 4 GB of memory (`report_worker_memory_mb`), of which DuckDB gets 70%. The timeout is 15 minutes (`report_worker_timeout_s`). 2 GB of `/tmp` (`report_worker_tmp_mb`), for DuckDB's spill and a job's files (#187), which are uploaded and deleted one at a time. Jobs have their own area caps: none for summaries, and 10,000 km² with geometry or files (`REPORT_JOB_SUMMARY_MAX_AREA_KM2`, `REPORT_JOB_MAX_AREA_KM2`). Set these, or `DUCKDB_THREADS`, through `extra_report_worker_env`.
 - **Logs:** `/aws/lambda/rocktalk-report-worker`, kept 30 days. Each job logs one `job {...}` line with its status, seconds and metrics, and a job that ends failed also logs a `report job failed: <id>: <error>` line, which an alarm counts (see [Report job alarms](#report-job-alarms)). Lambda's `REPORT` lines have the billed duration, the peak memory and, on a cold start, the init duration.
 
 ### First-time setup

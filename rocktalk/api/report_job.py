@@ -4,10 +4,12 @@ A job is a JSON object, the body of a message on the report queue:
 
     {"id": "<uuid>", "kind": "report",
      "params": {"minx": -71.2, "miny": 42.2, "maxx": -70.9, "maxy": 42.4,
-                "classification": null, "geometry": false},
+                "classification": null, "geometry": false,
+                "formats": ["gpkg", "summary"]},
      "release": "20261122-153000"}
 
-``params`` are GET /report's. ``release`` is the data release to read (#192),
+``params`` are GET /report's, plus the files to make (``formats``, #187;
+optional). ``release`` is the data release to read (#192),
 the one the API was serving when the job was submitted; null or missing reads
 the pipeline's tables, as the API does before any release is published.
 ``run_job`` builds the same report /report does (``bbox_report.build_report``,
@@ -15,6 +17,10 @@ through the ``build`` it's given) and writes under
 ``s3://$BUCKET_NAME/reports/<id>/``:
 
 - ``result.json.gz``: the document GET /report would return, gzipped;
+- with ``formats``, the files outputs.build_outputs makes (through the
+  ``outputs`` it's given): ``geology.gpkg``, ``geology.geojson``,
+  ``geology_shp.zip``, ``summary.html`` and ``summary.json``. The status's
+  ``outputs`` lists them, with the maps the polygon files leave out;
 - ``status.json``: ``running``, then ``done`` or ``failed``, with timings,
   the error, what the report read and which worker ran it.
 
@@ -42,11 +48,13 @@ import gzip
 import json
 import os
 import resource
+import tempfile
 import time
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from .models import Report
@@ -66,6 +74,11 @@ def status_key(job_id: str) -> str:
     return f"{PREFIX}/{job_id}/status.json"
 
 
+def file_key(job_id: str, name: str) -> str:
+    """Where one of a job's files (``formats``) goes."""
+    return f"{PREFIX}/{job_id}/{name}"
+
+
 class JobTimeout(Exception):
     """The worker stopped the job before its runner's time limit (Lambda's
     15 minutes) would have killed it without a word."""
@@ -79,6 +92,19 @@ class Caps:
 
     max_area_km2: float = 10_000  # with geometry: the result is GeoJSON
     summary_max_area_km2: float = 0  # counts only
+
+
+def check_job_area(params: ReportParams, caps: Caps) -> None:
+    """ReportError for a box over the cap that applies to this job: the
+    geometry cap when it reads every polygon (``params.polygons``)."""
+    check_area(
+        params.box,
+        params.polygons,
+        max_area_km2=caps.max_area_km2,
+        summary_max_area_km2=caps.summary_max_area_km2,
+        what="a report job",
+        hint=" with geometry=true" if params.geometry else " with files (formats)",
+    )
 
 
 def caps_from_env() -> Caps:
@@ -170,12 +196,62 @@ class _Status:
         return self.doc
 
 
+# Makes a job's files: outputs.build_outputs with the worker's engine and
+# DuckDB, reading the release. Called as (params, release, out_dir, on_file)
+# and returns outputs.Outputs; on_file(OutputFile, path) as each is written.
+MakeOutputs = Callable[
+    [ReportParams, str | None, Path, Callable[[Any, Path], None]], Any
+]
+
+
+def make_files(
+    job: Job,
+    outputs: MakeOutputs,
+    s3: Any,
+    bucket: str,
+    clock: Callable[[], float] = time.time,
+) -> dict:
+    """Make the job's files in a temporary directory and upload each to
+    ``reports/<id>/`` as soon as it's written, then delete it: Lambda's /tmp
+    holds one at a time. Returns the status's ``outputs``: each file's
+    format, name, key, type and size, and the datasets the polygon files
+    leave out (#182)."""
+    started = clock()
+    files: list[dict] = []
+
+    def upload(f: Any, path: Path) -> None:
+        key = file_key(job.id, f.name)
+        s3.upload_file(
+            str(path), bucket, key, ExtraArgs={"ContentType": f.content_type}
+        )
+        path.unlink()
+        files.append(
+            {
+                "format": f.format,
+                "name": f.name,
+                "key": key,
+                "content_type": f.content_type,
+                "bytes": f.bytes,
+            }
+        )
+
+    with tempfile.TemporaryDirectory(prefix="report-") as tmp:
+        made = outputs(job.params, job.release, Path(tmp), upload)
+    return {
+        "files": files,
+        "withheld": list(made.withheld),
+        "features": made.features,
+        "seconds": round(clock() - started, 3),
+    }
+
+
 def run_job(
     body: Any,
     *,
     build: Callable[[ReportParams, ReportStats, str | None], dict],
     s3: Any,
     bucket: str,
+    outputs: MakeOutputs | None = None,
     caps: Caps = Caps(),
     attempt: int = 1,
     max_attempts: int = 1,
@@ -186,7 +262,9 @@ def run_job(
 
     ``build(params, stats, release)`` makes the report dict
     (bbox_report.build_report with the worker's engine and DuckDB, reading
-    ``release``); ``s3`` is a boto3 S3 client. ``attempt``
+    ``release``); ``outputs`` makes the files its ``formats`` ask for
+    (``MakeOutputs``); a job with formats fails without one. ``s3`` is a
+    boto3 S3 client. ``attempt``
     counts from 1; on the last of ``max_attempts`` an unexpected error is
     recorded as ``failed`` before it is raised."""
     job_id = Job.job_id(body)
@@ -207,6 +285,7 @@ def run_job(
             "seconds": None,
             "result_key": None,
             "result_bytes": None,
+            "outputs": None,
             "error": None,
             "metrics": None,
             "worker": dict(worker or {}),
@@ -233,17 +312,14 @@ def run_job(
     try:
         job = Job.parse(body)
         status.doc["params"] = job.params.to_json()
-        check_area(
-            job.params.box,
-            job.params.geometry,
-            max_area_km2=caps.max_area_km2,
-            summary_max_area_km2=caps.summary_max_area_km2,
-            what="a report job",
-        )
+        check_job_area(job.params, caps)
+        if job.params.formats and outputs is None:
+            raise ReportError("this worker can't make files (formats)")
     except ReportError as e:
         return finish("failed", error=str(e))
 
     status.write()
+    made = None
     try:
         doc = build(job.params, stats, job.release)
         data = encode_result(doc)
@@ -255,6 +331,8 @@ def run_job(
             ContentType="application/json",
             ContentEncoding="gzip",
         )
+        if job.params.formats:
+            made = make_files(job, outputs, s3, bucket, clock)
     except (ReportError, JobTimeout) as e:
         return finish("failed", error=str(e), metrics=metrics())
     except Exception as e:
@@ -268,4 +346,10 @@ def run_job(
                 metrics=metrics(),
             )
         raise
-    return finish("done", result_key=key, result_bytes=len(data), metrics=metrics())
+    return finish(
+        "done",
+        result_key=key,
+        result_bytes=len(data),
+        outputs=made,
+        metrics=metrics(),
+    )
