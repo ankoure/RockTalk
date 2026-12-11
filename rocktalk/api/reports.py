@@ -4,7 +4,8 @@
                              202 and the new job; or 200 and an existing one, when
                              an identical report is queued, running or done
     GET  /api/reports/{id}   its status, timings and any error; when done, a
-                             presigned link to the result in S3
+                             presigned link to the result in S3, and one to
+                             each file its ``formats`` asked for (#187)
     GET  /api/reports/{id}/result
                              a done report's result, read from S3 by the API:
                              for the web app, which can't fetch the presigned
@@ -18,11 +19,15 @@ How a job runs:
 2. The Lambda worker (lambda_worker.py, #186) runs it with
    report_job.run_job on that release: the same report GET /report would
    answer, by bbox_report.build_report. It writes the JSON, gzipped, to
-   ``s3://$BUCKET_NAME/reports/<id>/result.json.gz`` and updates the row.
+   ``s3://$BUCKET_NAME/reports/<id>/result.json.gz``. With ``formats`` it
+   also writes the polygon exports and summary page (outputs.py) beside
+   it, and lists them in the row's ``outputs``. Then it updates the row.
 3. GET /reports/{id} reads the row, and signs a short-lived link to the
    result once it's done. The link saves the file as
    rocktalk-report-<id>.json (download_name). GET /reports/{id}/result
-   relays the same gzipped bytes through the API.
+   relays the same gzipped bytes through the API. Each file gets a link of
+   its own (``files``); those aren't relayed, as the web app only links to
+   them.
 
 SQS retries a job that failed unexpectedly (REPORT_JOB_MAX_ATTEMPTS), then
 dead-letters it. Results are kept: a report is something its owner comes
@@ -49,9 +54,9 @@ from fastapi import Path as PathParam
 from fastapi.responses import StreamingResponse
 
 from .auth import Principal, require_principal
-from .bbox_report import ReportError, ReportParams, check_area
+from .bbox_report import ReportError, ReportParams
 from .models import Error, Report, ReportJob, ReportJobList, ReportRequest
-from .report_job import KIND_REPORT, Caps
+from .report_job import KIND_REPORT, Caps, check_job_area
 from .report_store import Owner, utcnow
 
 
@@ -84,15 +89,19 @@ class S3Results:
         self.url_expires_s = url_expires_s
         self.clock = clock
 
-    def url(self, key: str, filename: str | None = None) -> tuple[str, datetime]:
+    def url(
+        self, key: str, filename: str | None = None, *, inline: bool = False
+    ) -> tuple[str, datetime]:
         """A presigned GET for the key, and when it expires. Signed with the
         instance role's temporary credentials, so it can lapse sooner if
         those do. With a ``filename``, S3 answers it as an attachment of that
-        name, so a browser saves the file instead of showing the JSON."""
+        name, so a browser saves the file instead of showing the JSON; with
+        ``inline`` too, the browser shows it (the summary page)."""
         expires = self.clock() + timedelta(seconds=self.url_expires_s)
         params = {"Bucket": self.bucket, "Key": key}
         if filename:
-            params["ResponseContentDisposition"] = f'attachment; filename="{filename}"'
+            kind = "inline" if inline else "attachment"
+            params["ResponseContentDisposition"] = f'{kind}; filename="{filename}"'
         url = self.client.generate_presigned_url(
             "get_object", Params=params, ExpiresIn=self.url_expires_s
         )
@@ -128,20 +137,16 @@ def job_message(row: dict) -> dict:
 # ------------------------------------------------------------------- the API
 
 
-def check_request(p: ReportRequest, caps: Caps) -> None:
-    """400 for a box the worker would refuse (report_job.Caps), before it is
-    queued."""
+def check_request(p: ReportRequest, caps: Caps) -> dict:
+    """The parameters as the job carries them (``ReportParams.to_json``:
+    formats in a fixed order, and left out when there are none), or 400 for
+    a box the worker would refuse (report_job.Caps), before it is queued."""
     try:
         params = ReportParams.from_json(p.model_dump())
-        check_area(
-            params.box,
-            params.geometry,
-            max_area_km2=caps.max_area_km2,
-            summary_max_area_km2=caps.summary_max_area_km2,
-            what="a report job",
-        )
+        check_job_area(params, caps)
     except ReportError as e:
         raise HTTPException(400, str(e)) from None
+    return params.to_json()
 
 
 def download_name(report_id: str) -> str:
@@ -150,16 +155,47 @@ def download_name(report_id: str) -> str:
     return f"rocktalk-report-{report_id}.json"
 
 
+def file_download_name(report_id: str, name: str) -> str:
+    """What one of a report's files is saved as: rocktalk-report-<id>-geology.gpkg."""
+    return f"rocktalk-report-{report_id}-{name}"
+
+
+def files_view(row: dict, results: S3Results) -> list[dict]:
+    """A done report's files (``outputs``), each with a fresh link. The
+    summary page opens in the browser; the rest download."""
+    out = []
+    for f in (row.get("outputs") or {}).get("files") or []:
+        url, _ = results.url(
+            f["key"],
+            file_download_name(row["id"], f["name"]),
+            inline=f["name"].endswith(".html"),
+        )
+        out.append(
+            {
+                "format": f["format"],
+                "name": f["name"],
+                "content_type": f["content_type"],
+                "bytes": f["bytes"],
+                "download_url": url,
+            }
+        )
+    return out
+
+
 def job_view(row: dict, results: S3Results) -> dict:
-    """A report row as ReportJob: timings, and a fresh link when done."""
+    """A report row as ReportJob: timings, and fresh links when done."""
     created, started, finished = (
         row["created_at"],
         row["started_at"],
         row["finished_at"],
     )
     url = expires = None
+    files: list[dict] = []
+    withheld: list[str] = []
     if row["status"] == "done" and row["result_key"]:
         url, expires = results.url(row["result_key"], download_name(row["id"]))
+        files = files_view(row, results)
+        withheld = (row.get("outputs") or {}).get("withheld") or []
     return {
         "id": row["id"],
         "kind": row["kind"],
@@ -182,6 +218,8 @@ def job_view(row: dict, results: S3Results) -> dict:
         "result_bytes": row["result_bytes"],
         "download_url": url,
         "download_expires_at": expires,
+        "files": files,
+        "withheld_datasets": withheld,
     }
 
 
@@ -234,8 +272,12 @@ def make_router(current_release: Callable) -> APIRouter:
         data release being served now. Use it for boxes `/report` won't
         answer inline, or to keep the result.
 
+        With `formats`, the job also makes the polygons in the box as a
+        GeoPackage, GeoJSON or shapefile, and a summary page of their units.
+
         Poll `GET /reports/{id}` (the `Location` header) until `status` is
-        `done` or `failed`; a done report has a `download_url`. Submitting a
+        `done` or `failed`; a done report has a `download_url`, and one in
+        `files` for each format asked for. Submitting a
         report you already have queued or running returns that job, and an
         identical one already done is reused instead of run again; both
         answer 200."""
@@ -244,9 +286,9 @@ def make_router(current_release: Callable) -> APIRouter:
             raise HTTPException(
                 503, "report jobs aren't set up on this server (REPORT_QUEUE_URL)"
             )
-        check_request(body, state.report_caps)
+        params = check_request(body, state.report_caps)
         row, created = state.reports.submit(
-            owner_of(principal), KIND_REPORT, body.model_dump(), rel.id
+            owner_of(principal), KIND_REPORT, params, rel.id
         )
         if created:
             try:
@@ -295,8 +337,8 @@ def make_router(current_release: Callable) -> APIRouter:
         principal: Principal = Depends(require_principal),
     ):
         """Its status, timings and any error, and once it's done, a presigned
-        link to download the result. The link expires within minutes; ask
-        again for a new one."""
+        link to download the result, and one for each of its `files`. The
+        links expire within minutes; ask again for new ones."""
         return job_view(
             owned_row(request, report_id, principal), request.app.state.report_results
         )

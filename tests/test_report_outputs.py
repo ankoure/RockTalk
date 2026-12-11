@@ -341,6 +341,73 @@ def test_build_outputs_lists_its_files(built):
         assert (out / f.name).stat().st_size == f.bytes > 0
 
 
+def test_each_file_is_handed_on_as_it_is_written(tmp_path, parquets, fake_db):
+    """The report worker uploads each file and deletes it before the next is
+    written (report_job.make_files), so Lambda's /tmp holds one at a time."""
+    con = _duck()
+    seen = []
+
+    def on_file(f, path):
+        assert path.stat().st_size == f.bytes > 0
+        assert [p.name for p in path.parent.iterdir()] == [f.name]  # alone
+        seen.append(f.name)
+        path.unlink()
+
+    result = _build(con, tmp_path, parquets, on_file=on_file)
+    assert (
+        seen
+        == [f.name for f in result.files]
+        == [
+            "geology.gpkg",
+            "geology.geojson",
+            "geology_shp.zip",
+            "summary.html",
+            "summary.json",
+        ]
+    )
+
+
+def test_temp_tables_are_dropped(tmp_path, parquets, fake_db):
+    """A warm worker runs its next job on the same connection: the polygons
+    of this one shouldn't stay in its memory."""
+    con = _duck()
+    _build(con, tmp_path, parquets, formats=["gpkg"])
+    left = con.execute(
+        "SELECT table_name FROM duckdb_tables() WHERE temporary"
+    ).fetchall()
+    assert left == []
+
+
+def test_imports_only_what_the_worker_image_has():
+    """The report worker's image installs pyproject's `worker` group only:
+    no pyarrow, pandas or geopandas."""
+    import ast
+
+    tree = ast.parse(Path(outputs.__file__).read_text())
+    imported = {
+        (n.module if isinstance(n, ast.ImportFrom) else a.name).split(".")[0]
+        for n in ast.walk(tree)
+        if isinstance(n, (ast.Import, ast.ImportFrom)) and not getattr(n, "level", 0)
+        for a in n.names
+    }
+    assert imported <= {
+        "__future__",
+        "html",
+        "json",
+        "math",
+        "re",
+        "tempfile",
+        "zipfile",
+        "collections",
+        "dataclasses",
+        "datetime",
+        "pathlib",
+        "typing",
+        "sqlalchemy",
+    }, imported
+    assert outputs.FORMATS == ("gpkg", "geojson", "shp", "summary")
+
+
 def test_geopackage_has_unit_and_map_attributes(built):
     con, _, out = built
     rows = con.execute(f"""

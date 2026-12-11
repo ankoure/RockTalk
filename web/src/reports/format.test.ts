@@ -1,9 +1,41 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  areaText, bboxAreaKm2, boxOf, boxText, bytesText, centreText, durationText, isActive, pollDelay,
-  whenText,
+  FILE_CHOICES, areaText, bboxAreaKm2, boxOf, boxText, bytesText, centreText, durationText, fileLabel,
+  filesInOrder, filesText, isActive, pollDelay, whenText,
 } from './format';
+
+describe('files', () => {
+  it('offers every format the API makes', () => {
+    // rocktalk/api/models.py OutputFormat
+    expect(FILE_CHOICES.map((c) => c.format).sort()).toEqual(['geojson', 'gpkg', 'shp', 'summary']);
+  });
+
+  it('names them', () => {
+    expect(fileLabel({ format: 'summary', name: 'summary.html' })).toBe('Summary page');
+    expect(fileLabel({ format: 'summary', name: 'summary.json' })).toBe('Summary data');
+    expect(fileLabel({ format: 'shp', name: 'geology_shp.zip' })).toBe('Shapefile');
+  });
+
+  it('offers the summary page first and its data last', () => {
+    const api = [ // the API's order: gpkg, geojson, shp, summary
+      { format: 'gpkg', name: 'geology.gpkg' }, { format: 'geojson', name: 'geology.geojson' },
+      { format: 'shp', name: 'geology_shp.zip' }, { format: 'summary', name: 'summary.html' },
+      { format: 'summary', name: 'summary.json' },
+    ] as const;
+    expect(filesInOrder(api).map((f) => f.name)).toEqual([
+      'summary.html', 'geology.gpkg', 'geology_shp.zip', 'geology.geojson', 'summary.json',
+    ]);
+  });
+
+  it("lists a report's in the form's order", () => {
+    expect(filesText(['gpkg', 'summary'])).toBe('Summary page and GeoPackage');
+    expect(filesText(['geojson', 'gpkg', 'shp', 'summary']))
+      .toBe('Summary page, GeoPackage, Shapefile and GeoJSON');
+    expect(filesText(['shp'])).toBe('Shapefile');
+    expect(filesText(undefined)).toBe('');
+  });
+});
 
 describe('bboxAreaKm2', () => {
   it("matches the API's bbox_area_km2", () => {

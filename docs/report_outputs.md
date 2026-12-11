@@ -1,7 +1,10 @@
 # Report outputs: polygon exports and a summary page (#187)
 
-A report on a box can produce these files besides today's `/report` JSON.
-`rocktalk/api/outputs.py` writes them, and its docstring has the details.
+A report job can make these files besides its JSON result: ask for them in
+`POST /api/reports`'s `formats`, and download them from `GET
+/api/reports/{id}`'s `files` once it's done (see [Report jobs](#report-jobs)
+below). `rocktalk/api/outputs.py` writes them, and its docstring has the
+details.
 
 | Format | File | What it holds |
 |---|---|---|
@@ -82,9 +85,49 @@ once: its maps, and its area and polygons summed over them
 (`summary.json`'s `unit_groups`). Where those maps overlap, the overlap
 counts under each.
 
-There is no PDF. A browser prints the page to one; a server-side PDF would
-need a renderer such as WeasyPrint, along with its system libraries in the
-image. #181 decides whether that's needed.
+There is no PDF. A browser prints the page to one (one source map per page);
+a server-side PDF would need a renderer such as WeasyPrint, with its system
+libraries in the worker's image. #181 closed without asking for one.
+
+## Report jobs
+
+```sh
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"minx": -71.2, "miny": 42.3, "maxx": -71.0, "maxy": 42.4, "formats": ["summary", "gpkg"]}' \
+  https://rocktalk.andrewkoure.com/api/reports
+curl -s -H "Authorization: Bearer $TOKEN" https://rocktalk.andrewkoure.com/api/reports/<id>
+# when done: "files": [{"format": "gpkg", "name": "geology.gpkg", "bytes": ..., "download_url": ...}, ...]
+```
+
+1. `POST /api/reports` validates `formats` and stores them in the report's
+   parameters, in `FORMATS` order and each once, so the same files asked for
+   in another order are the same report. Any format puts the box under the
+   geometry cap (`REPORT_JOB_MAX_AREA_KM2`, 10,000 km²): the summary cuts and
+   measures every polygon too. A report without `formats` has the parameters
+   and the queue message it had before files existed.
+2. The Lambda worker (`report_job.run_job`) builds the JSON result as
+   before, then calls `build_outputs` on the same DuckDB connection and the
+   job's data release. Each file is uploaded to
+   `s3://$BUCKET_NAME/reports/<id>/<name>` and deleted as soon as it's
+   written, so `/tmp` (`report_worker_tmp_mb`) holds one at a time. The
+   timer that stops a job before Lambda's limit stops the files' queries
+   too.
+3. The status and the `report` row's `outputs` (migration 034) list each
+   file's format, name, key, type and size, and the maps the polygon files
+   leave out (`withheld`).
+4. `GET /api/reports/{id}` signs a link to each file (`files`), and lists
+   the withheld maps (`withheld_datasets`). Links save as
+   `rocktalk-report-<id>-<name>`; `summary.html` opens in the browser.
+
+The web app's *Save report* (Explore) offers the four formats, with the
+summary page and GeoPackage ticked, and the report's page has a button for
+each file. It no longer asks for `geometry=true`: the GeoPackage and GeoJSON
+replace the polygons in the JSON.
+
+`build_outputs` needs nothing beyond the worker image's packages: the lookup
+tables go into DuckDB as one JSON parameter (`from_json`), not through
+pyarrow. It drops its temp tables when it's done, since a warm worker runs
+its next job on the same connection.
 
 ## Running it
 
@@ -99,29 +142,15 @@ From a workstation, the parquet row groups in the box come out of S3 as
 egress. So the script refuses boxes over 2,500 km² unless you pass
 `--max-area-km2`.
 
-## For the report worker (#185)
+Calling `build_outputs` from elsewhere:
 
-```python
-from rocktalk.api.outputs import build_outputs
+- The DuckDB connection must belong to the caller alone, since the outputs
+  are built in temp tables on it. `build_outputs` turns on
+  `geometry_always_xy` for it, which none of the API's other queries depend
+  on.
 
-result = build_outputs(engine, duck_cursor, box, out_dir,
-                       feature_url=lambda key: f"s3://{BUCKET}/{key}",
-                       formats=params.get("formats"),
-                       classification=params.get("classification"))
-for f in result.files:   # f.name, f.content_type, f.bytes
-    s3.upload_file(out_dir / f.name, BUCKET, f"reports/{report_id}/{f.name}",
-                   ExtraArgs={"ContentType": f.content_type})
-# result.features and result.datasets_read go into the report's metrics.
-```
-
-- The DuckDB connection must belong to the job alone, since the outputs are
-  built in temp tables on it. A cursor of the API's shared connection works.
-  `build_outputs` turns on `geometry_always_xy` for it, which none of the
-  API's other queries depend on.
-- `parse_formats` (which `build_outputs` also runs) raises `ValueError` on a
-  format it doesn't know. Call it at submit time, so a bad format is a 400.
-- Once `GET /reports/{id}` serves these files, `/report?geometry=true` can
-  go: the GeoPackage replaces it. Until then it stays.
+`/report?geometry=true`, and `geometry` on report jobs, stay for API clients
+that use them. The web app doesn't ask for them any more.
 
 ## Measured
 
@@ -133,6 +162,15 @@ home connection:
 | 7 km², Boston | 41 | all | 4.4 s | | gpkg 213 KB, html 77 KB |
 | 183 km², Boston | 1,109 | all | 6.6 s | 600 MB | gpkg 3.2 MB, GeoJSON 4.0 MB, shp zip 1.0 MB, html 643 KB |
 | 841 km², Boston | 9,444 | gpkg + summary | 10.2 s | 816 MB | gpkg 27 MB, html 2.8 MB |
+
+On 2026-12-11, a whole job through the worker's own code (`run_job` with
+`lambda_worker.State`, release 20261209-164703), the same way, writing to a
+local directory instead of the bucket:
+
+| Box | Polygons | Formats | JSON result | Files | Job | Peak RSS | Sizes |
+|---|---|---|---|---|---|---|---|
+| 183 km², Boston | 1,109 | all | 3.7 s | 2.1 s | 5.8 s | 691 MB | gpkg 3.5 MB, GeoJSON 4.3 MB, shp zip 1.0 MB, html 645 KB, json 39 KB |
+| 93 km², Phoenix | 8 | all | 2.4 s | | 3.5 s | 477 MB | |
 
 The 841 km² box takes in a 1:24,000 Massachusetts polygon with 965,000
 vertices. Cutting it with `ST_MakeValid` first took 13 s and 1.7 GB more, so

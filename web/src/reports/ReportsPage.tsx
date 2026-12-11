@@ -9,7 +9,7 @@ import type { ReportJob } from '../api/types';
 import { useSession } from '../auth/AuthProvider';
 import { listReports } from './api';
 import { DownloadButton, StatusChip } from './bits';
-import { areaText, bboxAreaKm2, boxOf, centreText, isActive, whenText } from './format';
+import { areaText, bboxAreaKm2, boxOf, centreText, filesText, isActive, whenText } from './format';
 
 const PAGE = 50;
 /** How often the list is asked for again while a report is still running. */
@@ -75,8 +75,9 @@ export function ReportsPage() {
         <Link className="button primary" to="/explore?draw=1">New report</Link>
       </div>
       <p className="meta">
-        A report lists the maps in a box, with their units and how many polygons each has there, or
-        every polygon if you ask for them. Reports run in the background and are kept here.
+        A report lists the maps in a box, with their units and how many polygons each has there. It
+        can come with a summary page to read or print, and the polygons as a GeoPackage, shapefile or
+        GeoJSON. Reports run in the background and are kept here.
       </p>
       {list.status === 'loading' && <p className="empty">Loading…</p>}
       {list.status === 'error' && <p className="notice">Could not load your reports: {list.message}</p>}
@@ -113,6 +114,7 @@ function ReportRow({ job, now }: { job: ReportJob; now: Date }) {
         <span className="meta">
           {areaText(bboxAreaKm2(box))} · {p.classification ? `${p.classification} maps` : 'all maps'}
           {p.geometry && ' · with polygons'}
+          {!!p.formats?.length && ` · ${filesText(p.formats)}`}
         </span>
       </Link>
       <span className="when meta" title={new Date(job.created_at).toLocaleString()}>

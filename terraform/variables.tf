@@ -246,6 +246,16 @@ variable "report_worker_memory_mb" {
   }
 }
 
+variable "report_worker_tmp_mb" {
+  type        = number
+  default     = 2048
+  description = "The report worker's /tmp (ephemeral storage). It holds DuckDB's spill and a job's files (#187), each uploaded and deleted before the next is written: the largest, a GeoJSON or GeoPackage of a 10,000 km² box of 1:24,000 maps, can run to a few hundred MB. Beyond Lambda's free 512 MB it costs about $0.00000003 per GB-second."
+  validation {
+    condition     = var.report_worker_tmp_mb >= 512 && var.report_worker_tmp_mb <= 10240
+    error_message = "Between 512 and 10240 MB."
+  }
+}
+
 variable "report_worker_timeout_s" {
   type        = number
   default     = 900
