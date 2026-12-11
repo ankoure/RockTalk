@@ -3045,11 +3045,25 @@ def _is_dmu_heading(text: str) -> bool:
     return bool(DMU_HEADING_RE.match(t)) and not _TOC_LEADER_RE.search(t)
 
 
-def _has_dmu_heading(doc: pymupdf.Document) -> bool:
-    """Whether a line of the document's text opens a DMU or explanation."""
-    return any(
-        _is_dmu_heading(line) for page in doc for line in page.get_text().splitlines()
-    )
+def dmu_heading(doc: pymupdf.Document) -> str | None:
+    """The document's DMU heading line: the first "Description of map units"
+    one, else the first explanation or correlation heading; None if none."""
+    found = None
+    for page in doc:
+        for line in page.get_text().splitlines():
+            if _is_dmu_heading(line):
+                if _heading_rank(line) == 2:
+                    return line.strip()
+                found = found or line.strip()
+    return found
+
+
+def _heading_rank(heading: str | None) -> int:
+    """2 for a "Description of map units" heading, 1 for an explanation or
+    correlation heading (a GIS attribute explanation has one too), 0 for none."""
+    if not heading:
+        return 0
+    return 2 if heading.strip().upper().startswith("DESCRIPTION") else 1
 
 
 def _llm_line_ids(rows: list[Row], npages: int) -> list[int] | None:
@@ -6125,6 +6139,11 @@ def _text_layer_first(path: Path) -> bool:
 
 
 OCR_TIMEOUT = 1800  # seconds; a 100-megapixel map scan takes about a minute
+# Tesseract's limit per page, under OCR_TIMEOUT. ocrmypdf's default (180 s)
+# skips a dense scanned plate without a word: UGS M-243DM's 120-megapixel
+# Plate 2 (its whole DMU) came back with no text layer.
+TESSERACT_TIMEOUT = 1200
+_OCR_SKIPPED_RE = re.compile(r"took too long to OCR - skipping")
 
 
 def ocr_to_pdf(path: Path, workdir: Path, timeout: float = OCR_TIMEOUT) -> Path:
@@ -6132,7 +6151,9 @@ def ocr_to_pdf(path: Path, workdir: Path, timeout: float = OCR_TIMEOUT) -> Path:
 
     ocrmypdf comes from the ``ocr`` dependency group (``uv run --group ocr``)
     and needs the ``tesseract`` binary; Ghostscript is not needed (it
-    rasterises with pypdfium and writes plain PDF, not PDF/A)."""
+    rasterises with pypdfium and writes plain PDF, not PDF/A). A page
+    Tesseract still gives up on is logged: it is in the output with no
+    text."""
     exe = shutil.which("ocrmypdf")
     if exe is None:
         raise RuntimeError(
@@ -6149,12 +6170,17 @@ def ocr_to_pdf(path: Path, workdir: Path, timeout: float = OCR_TIMEOUT) -> Path:
         "pdf",
         "--max-image-mpixels",
         "1000",
+        "--tesseract-timeout",
+        str(min(TESSERACT_TIMEOUT, int(timeout))),
     ]
     if path.suffix.lower() in IMAGE_EXTS:
         cmd += ["--image-dpi", "300"]
     cmd += [str(path), str(out)]
     log.info("OCR: %s", " ".join(cmd))
-    subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=timeout)
+    p = subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=timeout)
+    skipped = len(_OCR_SKIPPED_RE.findall(p.stderr or ""))
+    if skipped:
+        log.warning("OCR of %s: Tesseract timed out on %d page(s)", path, skipped)
     return out
 
 
@@ -6171,9 +6197,9 @@ def extract_file(
     """Extract DMU rows from a PDF or image file. With ``ocr_dir``, the OCR
     output is kept there and reused by a later call on the same file.
 
-    ``report["dmu_heading"]``: whether the text read (the text layer, or the
-    OCR output when it was read) has a DMU or explanation heading; see
-    :func:`_llm_document`."""
+    ``report["dmu_heading"]``: the DMU or explanation heading of the text
+    read (the text layer, or the OCR output when it was read), or None; see
+    :func:`dmu_heading` and :func:`_llm_document`."""
     path = Path(path)
     if path.suffix.lower() not in IMAGE_EXTS:
         # A bookmarked DMU needs no layout inference, and no OCR: GRI map
@@ -6187,7 +6213,7 @@ def extract_file(
             report["description_source"] = "pdf_text"
             return rows, report
     rows, report, source = [], {}, "pdf_text"
-    headed = False
+    headed = None
     if _text_layer_first(path):
         with pymupdf.open(path) as doc:
             rows, report = extract_units(
@@ -6198,7 +6224,7 @@ def extract_file(
                 llm=llm,
                 allow_ocr=allow_ocr,
             )
-            headed = _has_dmu_heading(doc)
+            headed = dmu_heading(doc)
     if not rows and allow_ocr and needs_ocr(path):
         source = "pdf_ocr"
         with tempfile.TemporaryDirectory(prefix="dmu_") as tmp:
@@ -6214,7 +6240,7 @@ def extract_file(
                     llm=llm,
                     allow_ocr=allow_ocr,
                 )
-                headed = _has_dmu_heading(doc)
+                headed = dmu_heading(doc)
     elif not report:
         with pymupdf.open(path) as doc:  # no text layer and no OCR
             rows, report = extract_units(
@@ -6850,25 +6876,31 @@ def _llm_document(best: tuple, read: list[tuple], llm, codes) -> tuple:
     """The document the LLM reads, of ``read`` (score, ref, member, local,
     rows, report): the one the rules read best, unless the rules leave it to
     the LLM and its text has no DMU heading while another document's does.
-    Then the best-scoring of those (the first on a tie): UGS M-243DM's sheet
-    is a map face with a text layer and a scanned Plate 2 the text pass never
-    OCRs, and the GIS zip's copy of Plate 2, OCR'd, holds the DMU. The
-    other documents still fill the codes it leaves undescribed."""
+    Then a "Description of map units" heading beats an explanation heading
+    (the GIS zip's "Explanation of attributes"), and the higher rules score,
+    the first on a tie: UGS M-243DM's sheet is a map face with a text layer
+    and a scanned Plate 2 the text pass never OCRs, and the GIS zip's copy
+    of Plate 2, OCR'd, holds the DMU. The other documents still fill the
+    codes it leaves undescribed."""
     _, _, _, _, rows, report = best
     if report.get("method") == "outline" or report.get("dmu_heading"):
         return best
     if not llm.rules_short(report, codes, len(rows)):
         return best
-    pick = best
-    for doc in read:
-        if doc[5].get("dmu_heading") and (pick is best or doc[0] > pick[0]):
-            pick = doc
-    if pick is not best:
-        log.info(
-            "LLM reads %s%s: it has a DMU heading, the best-read document not",
-            pick[1]["id"],
-            f" ({pick[2]})" if pick[2] else "",
-        )
+
+    def key(doc: tuple) -> tuple:
+        return _heading_rank(doc[5].get("dmu_heading")), doc[0]
+
+    headed = [doc for doc in read if doc[5].get("dmu_heading")]
+    if not headed:
+        return best
+    pick = max(headed, key=key)  # max() keeps the first of equal keys
+    log.info(
+        "LLM reads %s%s: it has a DMU heading (%r), the best-read document not",
+        pick[1]["id"],
+        f" ({pick[2]})" if pick[2] else "",
+        pick[5]["dmu_heading"][:60],
+    )
     return pick
 
 

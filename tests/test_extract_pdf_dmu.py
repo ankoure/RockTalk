@@ -1498,8 +1498,18 @@ def test_llm_line_ids_skip_the_contents_page():
             page.insert_text((72, 72 + 14 * i), text, fontsize=10)
     rows = X.read_rows(doc, {})
     assert {rows[i].page for i in X._llm_line_ids(rows, doc.page_count)} == {2, 3, 4}
-    assert X._has_dmu_heading(doc)
-    assert not X._has_dmu_heading(pymupdf.open())
+    # The heading itself, not the contents line naming it.
+    assert X.dmu_heading(doc) == "DESCRIPTION OF MAP UNITS"
+    assert X.dmu_heading(pymupdf.open()) is None
+
+
+def test_dmu_heading_prefers_a_description_of_map_units():
+    doc = pymupdf.open()
+    for text in ["EXPLANATION", "Correlation of Map Units", "DESCRIPTION OF MAP UNITS"]:
+        doc.new_page().insert_text((72, 72), text, fontsize=10)
+    assert X.dmu_heading(doc) == "DESCRIPTION OF MAP UNITS"
+    del doc[2]
+    assert X.dmu_heading(doc) == "EXPLANATION"
 
 
 class _ShortRules:
@@ -1512,32 +1522,34 @@ class _ShortRules:
         return self.short
 
 
-def _read(score, name, headed, method=None):
-    report = {"dmu_heading": headed, "coverage": 0.0}
-    if method:
-        report["method"] = method
+DMU = "DESCRIPTION OF MAP UNITS"
+
+
+def _read(score, name, heading=None):
+    report = {"dmu_heading": heading, "coverage": 0.0}
     return (score, {"id": name}, None, None, [], report)
 
 
 def test_llm_document_prefers_a_dmu_heading():
     # UGS M-243DM: the sheet's map face scores a label; the OCR'd Plate 2 in
-    # the GIS zip scores nothing but holds the DMU.
-    face, plate1, plate2 = (
-        _read([1, 1], "face", False),
-        _read([1, 1], "plate1", False),
-        _read([0, 0], "plate2", True),
-    )
-    read = [face, plate1, plate2]
+    # the GIS zip scores nothing but holds the DMU, and the zip's attribute
+    # explanation comes first with a heading of its own.
+    face, plate1 = _read([1, 1], "face"), _read([1, 1], "plate1")
+    attrs = _read([0, 0], "attrs", "Explanation of GIS attributes")
+    plate2 = _read([0, 0], "plate2", DMU)
+    read = [face, attrs, plate1, plate2]
     assert X._llm_document(face, read, _ShortRules(), None) is plate2
     # Read well enough, or headed itself: the best document stays.
     assert X._llm_document(face, read, _ShortRules(short=False), None) is face
-    headed = _read([1, 1], "headed", True)
+    headed = _read([1, 1], "headed", "EXPLANATION")
     assert X._llm_document(headed, [headed, plate2], _ShortRules(), None) is headed
     # No document has a heading.
     assert X._llm_document(face, [face, plate1], _ShortRules(), None) is face
-    # Of several headed documents, the best-scoring one; the first on a tie.
-    other = _read([0, 0], "other", True)
-    better = _read([0, 1], "better", True)
+    # An explanation heading when that is all there is.
+    assert X._llm_document(face, [face, attrs], _ShortRules(), None) is attrs
+    # Of equal headings, the best-scoring document; the first on a tie.
+    other = _read([0, 0], "other", DMU)
+    better = _read([0, 1], "better", DMU)
     assert X._llm_document(face, [face, plate2, other], _ShortRules(), None) is plate2
     assert X._llm_document(face, [face, plate2, better], _ShortRules(), None) is better
 
