@@ -1079,7 +1079,7 @@
           "reports"
         ],
         "summary": "Submit a report job",
-        "description": "Queue what `GET /report` would answer for these parameters, on the\ndata release being served now. Use it for boxes `/report` won't\nanswer inline, or to keep the result.\n\nPoll `GET /reports/{id}` (the `Location` header) until `status` is\n`done` or `failed`; a done report has a `download_url`. Submitting a\nreport you already have queued or running returns that job, and an\nidentical one already done is reused instead of run again; both\nanswer 200.",
+        "description": "Queue what `GET /report` would answer for these parameters, on the\ndata release being served now. Use it for boxes `/report` won't\nanswer inline, or to keep the result.\n\nWith `formats`, the job also makes the polygons in the box as a\nGeoPackage, GeoJSON or shapefile, and a summary page of their units.\n\nPoll `GET /reports/{id}` (the `Location` header) until `status` is\n`done` or `failed`; a done report has a `download_url`, and one in\n`files` for each format asked for. Submitting a\nreport you already have queued or running returns that job, and an\nidentical one already done is reused instead of run again; both\nanswer 200.",
         "operationId": "submit_report",
         "security": [
           {
@@ -1252,7 +1252,7 @@
           "reports"
         ],
         "summary": "A report job's status",
-        "description": "Its status, timings and any error, and once it's done, a presigned\nlink to download the result. The link expires within minutes; ask\nagain for a new one.",
+        "description": "Its status, timings and any error, and once it's done, a presigned\nlink to download the result, and one for each of its `files`. The\nlinks expire within minutes; ask again for new ones.",
         "operationId": "get_report",
         "security": [
           {
@@ -3009,6 +3009,49 @@
         ],
         "title": "ReportFeature"
       },
+      "ReportFile": {
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "gpkg",
+              "geojson",
+              "shp",
+              "summary"
+            ],
+            "title": "Format",
+            "description": "The format it was asked for as"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "`geology.gpkg`, `geology.geojson`, `geology_shp.zip`, `summary.html` or `summary.json`"
+          },
+          "content_type": {
+            "type": "string",
+            "title": "Content Type"
+          },
+          "bytes": {
+            "type": "integer",
+            "title": "Bytes"
+          },
+          "download_url": {
+            "type": "string",
+            "title": "Download Url",
+            "description": "A presigned link to the file, as for `download_url`. `summary.html` opens in the browser; the others download."
+          }
+        },
+        "type": "object",
+        "required": [
+          "format",
+          "name",
+          "content_type",
+          "bytes",
+          "download_url"
+        ],
+        "title": "ReportFile",
+        "description": "One file a done report job made (`formats`)."
+      },
       "ReportGroupMap": {
         "properties": {
           "dataset_id": {
@@ -3212,6 +3255,22 @@
               }
             ],
             "title": "Download Expires At"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/ReportFile"
+            },
+            "type": "array",
+            "title": "Files",
+            "description": "Only when `done`: the files `params.formats` asked for, each with a presigned link that expires with `download_url`"
+          },
+          "withheld_datasets": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Withheld Datasets",
+            "description": "Only when `done` with polygon files: the datasets with polygons in the box that those files leave out, because their publishers haven't allowed RockTalk to redistribute the data. The summary still covers them."
           }
         },
         "type": "object",
@@ -3315,6 +3374,20 @@
             "title": "Geometry",
             "description": "Also return every feature in the box with its GeoJSON geometry. An area cap applies (10,000 km² by default).",
             "default": false
+          },
+          "formats": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "gpkg",
+                "geojson",
+                "shp",
+                "summary"
+              ]
+            },
+            "type": "array",
+            "title": "Formats",
+            "description": "Files to make besides the JSON result, each downloaded from `files` once the report is done: `gpkg` (the polygons in the box, cut to it, with their units and source maps, as a GeoPackage), `geojson` and `shp` (the same as GeoJSON or a zipped shapefile), and `summary` (a page of the units in the box with their descriptions and a map image, `summary.html`, and its data, `summary.json`). The polygon files leave out maps whose publishers haven't allowed redistribution (`withheld_datasets`). Any format puts the box under the same area cap as `geometry`."
           }
         },
         "additionalProperties": false,

@@ -28,10 +28,13 @@ from api.bbox_report import (
     validate_bbox,
 )
 from api.unit_groups import Group, Member, UnitGroups
+from api.outputs import Outputs, OutputFile
 from api.report_job import (
     Caps,
     JobTimeout,
+    check_job_area,
     encode_result,
+    file_key,
     result_key,
     run_job,
     status_key,
@@ -82,11 +85,47 @@ def test_params_defaults():
         ),
         ({"minx": 1, "miny": 0, "maxx": 0, "maxy": 1}, "invalid bbox"),
         ({"minx": 0, "miny": -91, "maxx": 1, "maxy": 1}, "invalid bbox"),
+        (
+            {"minx": 0, "miny": 0, "maxx": 1, "maxy": 1, "formats": ["pdf"]},
+            "formats must be a list of gpkg, geojson, shp, summary",
+        ),
+        (
+            {"minx": 0, "miny": 0, "maxx": 1, "maxy": 1, "formats": "gpkg"},
+            "formats must be a list",
+        ),
     ],
 )
 def test_params_rejected(params, message):
     with pytest.raises(ReportError, match=message):
         ReportParams.from_json(params)
+
+
+def test_params_formats_are_ordered_once_and_left_out_when_none():
+    """#187: formats come out in one order, each once, so identical reports
+    hash alike; with none, the parameters are what they were before files
+    existed (an older worker still runs them, and old reports are reused)."""
+    box = {"minx": 0, "miny": 0, "maxx": 1, "maxy": 1}
+    p = ReportParams.from_json({**box, "formats": ["summary", "gpkg", "summary"]})
+    assert p.formats == ("gpkg", "summary") and p.polygons and not p.geometry
+    assert p.to_json()["formats"] == ["gpkg", "summary"]
+    assert ReportParams.from_json(p.to_json()) == p
+    plain = ReportParams.from_json({**box, "formats": []})
+    assert plain.formats == () and not plain.polygons
+    assert "formats" not in plain.to_json()
+
+
+def test_files_put_a_job_under_the_geometry_cap():
+    box = {"minx": -73.5, "miny": 41.2, "maxx": -69.9, "maxy": 42.9}  # 56,000 km²
+    check_job_area(ReportParams.from_json(box), Caps())
+    with pytest.raises(
+        ReportError, match=r"a report job with files \(formats\) accepts up to 10,000"
+    ):
+        check_job_area(ReportParams.from_json({**box, "formats": ["summary"]}), Caps())
+    with pytest.raises(ReportError, match=r"with geometry=true accepts"):
+        check_job_area(
+            ReportParams.from_json({**box, "geometry": True, "formats": ["gpkg"]}),
+            Caps(),
+        )
 
 
 def test_validate_bbox():
@@ -440,6 +479,10 @@ class FakeS3:
         if Key.endswith("status.json"):
             self.history.append((Key, json.loads(Body)))
 
+    def upload_file(self, Filename, Bucket, Key, ExtraArgs=None):
+        with open(Filename, "rb") as f:
+            self.objects[Key] = {"Body": f.read(), **(ExtraArgs or {})}
+
     def status(self, job_id):
         return json.loads(self.objects[status_key(job_id)]["Body"])
 
@@ -653,6 +696,135 @@ def test_result_is_what_report_endpoint_sends():
     assert gzip.decompress(encode_result(doc)) == sent
 
 
+# ------------------------------------------------------ files (#187)
+
+FILE_NAMES = {
+    "gpkg": [("geology.gpkg", "application/geopackage+sqlite3")],
+    "geojson": [("geology.geojson", "application/geo+json")],
+    "shp": [("geology_shp.zip", "application/zip")],
+    "summary": [
+        ("summary.html", "text/html; charset=utf-8"),
+        ("summary.json", "application/json"),
+    ],
+}
+
+
+def _outputs(seen=None, error=None, withheld=("d9",)):
+    """A MakeOutputs that writes each file the params ask for, as
+    outputs.build_outputs names them, and hands it to on_file."""
+
+    def outputs(params, release, out_dir, on_file):
+        if seen is not None:
+            seen.append((params.formats, release, out_dir))
+        if error:
+            raise error
+        files = []
+        for fmt in params.formats:
+            for name, ctype in FILE_NAMES[fmt]:
+                path = out_dir / name
+                path.write_bytes(f"{fmt}:{name}".encode())
+                f = OutputFile(fmt, name, ctype, path.stat().st_size)
+                files.append(f)
+                on_file(f, path)
+                # The job deletes each file once it's uploaded.
+                assert not path.exists()
+        return Outputs(files, datasets_read=3, features=11, withheld=list(withheld))
+
+    return outputs
+
+
+FILES_PARAMS = {
+    "minx": -111.95,
+    "miny": 33.40,
+    "maxx": -111.85,
+    "maxy": 33.49,
+    "formats": ["summary", "gpkg"],
+}
+
+
+def test_job_with_files_uploads_each_beside_the_result():
+    s3, seen = FakeS3(), []
+    job = _job(FILES_PARAMS, release="20261122-153000")
+    st = run_job(job, build=_build(), outputs=_outputs(seen), s3=s3, bucket="b")
+    assert st["status"] == "done", st["error"]
+    ((formats, release, out_dir),) = seen
+    assert formats == ("gpkg", "summary") and release == "20261122-153000"
+    assert not out_dir.exists()  # the temporary directory is gone
+    assert st["params"]["formats"] == ["gpkg", "summary"]
+    out = st["outputs"]
+    assert [f["name"] for f in out["files"]] == [
+        "geology.gpkg",
+        "summary.html",
+        "summary.json",
+    ]
+    gpkg = out["files"][0]
+    assert gpkg == {
+        "format": "gpkg",
+        "name": "geology.gpkg",
+        "key": file_key(job["id"], "geology.gpkg"),
+        "content_type": "application/geopackage+sqlite3",
+        "bytes": len(b"gpkg:geology.gpkg"),
+    }
+    assert gpkg["key"] == f"reports/{job['id']}/geology.gpkg"
+    for f in out["files"]:
+        obj = s3.objects[f["key"]]
+        assert (
+            obj["ContentType"] == f["content_type"] and len(obj["Body"]) == f["bytes"]
+        )
+    assert out["withheld"] == ["d9"] and out["features"] == 11
+    assert out["seconds"] >= 0
+    assert result_key(job["id"]) in s3.objects  # the JSON result as before
+
+
+def test_job_without_files_makes_none():
+    s3, seen = FakeS3(), []
+    st = run_job(_job(), build=_build(), outputs=_outputs(seen), s3=s3, bucket="b")
+    assert st["status"] == "done" and st["outputs"] is None and seen == []
+
+
+def test_job_with_files_needs_a_worker_that_makes_them():
+    s3 = FakeS3()
+    st = run_job(_job(FILES_PARAMS), build=_build(), s3=s3, bucket="b")
+    assert st["status"] == "failed" and "can't make files" in st["error"]
+
+
+def test_files_over_the_geometry_cap_are_refused():
+    s3 = FakeS3()
+    job = _job({"minx": -125, "miny": 25, "maxx": -66, "maxy": 49, "formats": ["gpkg"]})
+    st = run_job(job, build=_build(), outputs=_outputs(), s3=s3, bucket="b")
+    assert st["status"] == "failed" and "with files (formats)" in st["error"]
+
+
+def test_files_out_of_time_is_final():
+    s3 = FakeS3()
+    st = run_job(
+        _job(FILES_PARAMS),
+        build=_build(),
+        outputs=_outputs(error=JobTimeout("ran out of time")),
+        s3=s3,
+        bucket="b",
+        attempt=1,
+        max_attempts=2,
+    )
+    assert st["status"] == "failed" and st["error"] == "ran out of time"
+
+
+def test_files_error_is_retried():
+    s3, job = FakeS3(), _job(FILES_PARAMS)
+    with pytest.raises(OSError):
+        run_job(
+            job,
+            build=_build(),
+            outputs=_outputs(error=OSError("No space left on device")),
+            s3=s3,
+            bucket="b",
+            attempt=1,
+            max_attempts=2,
+        )
+    st = s3.status(job["id"])
+    assert st["status"] == "queued" and "No space left" in st["error"]
+
+
 # --------------------------------------------------------- Lambda handler
 
 
@@ -695,6 +867,7 @@ def worker(monkeypatch, store):
         setup_steps={"imports": 0.5, "spatial": 1.0},
     )
     state.build = _build()
+    state.outputs = _outputs()
     monkeypatch.setattr(lambda_worker, "_state", None)
     monkeypatch.setattr(lambda_worker, "connect", lambda: state)
     return s3
@@ -805,6 +978,47 @@ def test_handler_keeps_the_report_row(worker, store):
         and row["peak_rss_bytes"] > 0
     )
     assert row["started_at"] is not None and row["finished_at"] is not None
+
+
+def test_handler_records_the_files_on_the_row(worker, store):
+    """#187: the row lists the files, for GET /reports/{id} to sign links to."""
+    params = {**FILES_PARAMS, "classification": None, "geometry": False}
+    job = _submitted(store, params)
+    assert lambda_worker.handler(_sqs(job), FakeContext()) == {"batchItemFailures": []}
+    row = _report_row(store, job)
+    assert row["status"] == "done"
+    assert [f["key"] for f in row["outputs"]["files"]] == [
+        f"reports/{job['id']}/geology.gpkg",
+        f"reports/{job['id']}/summary.html",
+        f"reports/{job['id']}/summary.json",
+    ]
+    assert row["outputs"]["withheld"] == ["d9"]
+    assert _report_row(store, _submitted(store))["outputs"] is None  # none asked for
+
+
+def test_worker_files_out_of_time(tmp_path):
+    """The timer's interrupt stops the files' queries too: the job fails as
+    out of time, instead of being retried."""
+    import duckdb
+
+    class Interrupted:
+        def execute(self, *a):
+            raise duckdb.InterruptException("INTERRUPT Error: Interrupted!")
+
+    state = lambda_worker.State(
+        engine=None,
+        duck=Interrupted(),
+        s3=None,
+        bucket="b",
+        features_base_url=None,
+        s3_provider=None,
+        setup_seconds=0,
+        covering=CoveringCache(),
+        store=None,
+    )
+    params = ReportParams.from_json(FILES_PARAMS)
+    with pytest.raises(JobTimeout, match="ran out of time"):
+        state.outputs(params, None, tmp_path, lambda f, p: None)
 
 
 def test_handler_marks_a_retry_then_a_failure(worker, store):
@@ -929,6 +1143,10 @@ def test_worker_reads_the_release_schema():
     assert "set_config('search_path'" in sql
     assert params == {"schema": "release_20261122_153000", "is_local": True}
     assert engine.conns[1].sql == []
+    # The files (#187) open theirs the same way.
+    with lambda_worker._ReleaseDb(state, "20261122-153000").connect():
+        pass
+    assert engine.conns[2].sql[0][1]["schema"] == "release_20261122_153000"
     with pytest.raises(ReportError, match="no longer exists"):
         with lambda_worker.State(
             engine=FakeEngine(found=False),

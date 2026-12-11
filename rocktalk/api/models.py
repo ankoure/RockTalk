@@ -20,6 +20,11 @@ from pydantic import BaseModel, ConfigDict, Field, RootModel
 
 Classification = Literal["surficial", "bedrock", "mixed", "other"]
 
+# What a report job can write besides its JSON (#187, outputs.FORMATS, in
+# this order): the polygons as GeoPackage, GeoJSON or a zipped shapefile, and
+# the summary page with its data.
+OutputFormat = Literal["gpkg", "geojson", "shp", "summary"]
+
 # search.DESCRIPTION_SOURCES, in the same order (tests check they agree).
 DescriptionSource = Literal[
     "gems_dmu",
@@ -438,6 +443,33 @@ class ReportRequest(BaseModel):
         description="Also return every feature in the box with its GeoJSON geometry. "
         "An area cap applies (10,000 km² by default).",
     )
+    formats: list[OutputFormat] = Field(
+        default_factory=list,
+        description="Files to make besides the JSON result, each downloaded from "
+        "`files` once the report is done: `gpkg` (the polygons in the box, cut to it, "
+        "with their units and source maps, as a GeoPackage), `geojson` and `shp` (the "
+        "same as GeoJSON or a zipped shapefile), and `summary` (a page of the units in "
+        "the box with their descriptions and a map image, `summary.html`, and its data, "
+        "`summary.json`). The polygon files leave out maps whose publishers haven't "
+        "allowed redistribution (`withheld_datasets`). Any format puts the box under "
+        "the same area cap as `geometry`.",
+    )
+
+
+class ReportFile(BaseModel):
+    """One file a done report job made (`formats`)."""
+
+    format: OutputFormat = Field(description="The format it was asked for as")
+    name: str = Field(
+        description="`geology.gpkg`, `geology.geojson`, `geology_shp.zip`, "
+        "`summary.html` or `summary.json`"
+    )
+    content_type: str
+    bytes: int
+    download_url: str = Field(
+        description="A presigned link to the file, as for `download_url`. "
+        "`summary.html` opens in the browser; the others download."
+    )
 
 
 class ReportJob(BaseModel):
@@ -472,6 +504,17 @@ class ReportJob(BaseModel):
         "`GET /reports/{id}/result` serves the same through the API."
     )
     download_expires_at: datetime | None
+    files: list[ReportFile] = Field(
+        default_factory=list,
+        description="Only when `done`: the files `params.formats` asked for, each with "
+        "a presigned link that expires with `download_url`",
+    )
+    withheld_datasets: list[str] = Field(
+        default_factory=list,
+        description="Only when `done` with polygon files: the datasets with polygons in "
+        "the box that those files leave out, because their publishers haven't allowed "
+        "RockTalk to redistribute the data. The summary still covers them.",
+    )
 
 
 class ReportJobList(BaseModel):

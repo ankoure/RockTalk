@@ -3,8 +3,9 @@
 The API writes a row when a report is submitted (POST /reports,
 rocktalk/api/reports.py) and reads it back for GET /reports. The Lambda
 worker (lambda_worker.py, #186) updates it as it runs the job: running, then
-done or failed (``mark_*``). Migration 024 creates the table; keep
-``report_table`` in step with it. The tests build it from here on SQLite.
+done or failed (``mark_*``). Migration 024 creates the table and 034 adds
+``outputs``; keep ``report_table`` in step with them. The tests build it
+from here on SQLite.
 
 Owner: the user, when the request has one (a login token, or an API key that
 belongs to a user); otherwise the API key (``Owner.of``). ``owner_id`` is
@@ -19,7 +20,9 @@ Identical reports: kind, parameters and data release hash to params_hash.
   nothing runs.
 Only originals (reused_from null) are reused, so a copy can't extend its
 original's window. A failed report is never reused: submitting it again
-runs it again.
+runs it again. The files a report's ``formats`` asked for (#187) are part of
+its parameters, so a reused report has the same ones: the copy points at
+them too (``outputs``).
 
 A job the worker never finished (killed every time it tried, so its message
 went to the dead-letter queue) stays queued or running. Reading it after
@@ -72,8 +75,8 @@ _ACTIVE_SQL = "status IN ('queued', 'running')"
 
 metadata = MetaData()
 
-# Migration 024 (rocktalk/migrations/024_report.sql) creates this table; keep
-# the two in step.
+# Migration 024 (rocktalk/migrations/024_report.sql) creates this table, and
+# 034_report_outputs.sql adds `outputs`; keep them in step.
 report_table = Table(
     "report",
     metadata,
@@ -96,6 +99,15 @@ report_table = Table(
     Column("attempts", SmallInteger, nullable=False, default=0),
     Column("result_key", Text),
     Column("result_bytes", BigInteger),
+    # The files params.formats asked for (#187, migration 034): report_job's
+    # status "outputs", {files: [{format, name, key, content_type, bytes}],
+    # withheld: [dataset ids], ...}. Null without formats.
+    Column(
+        "outputs",
+        JSON(none_as_null=True).with_variant(
+            postgresql.JSONB(none_as_null=True), "postgresql"
+        ),
+    ),
     Column("reused_from", Uuid(as_uuid=False)),
     Column("error", Text),
     Column("files_read", Integer),
@@ -264,6 +276,7 @@ class ReportStore:
                         finished_at=now,
                         result_key=src["result_key"],
                         result_bytes=src["result_bytes"],
+                        outputs=src["outputs"],
                         reused_from=src["id"],
                     )
                     .returning(*t.c)
@@ -383,6 +396,7 @@ class ReportStore:
         result_key: str,
         result_bytes: int,
         metrics: Mapping[str, Any] | None = None,
+        outputs: Mapping[str, Any] | None = None,
     ) -> bool:
         return self._set(
             report_id,
@@ -390,6 +404,7 @@ class ReportStore:
             finished_at=self.clock(),
             result_key=result_key,
             result_bytes=result_bytes,
+            outputs=outputs,
             error=None,
             **metrics_columns(metrics),
         )
@@ -413,6 +428,7 @@ class ReportStore:
                 status["result_key"],
                 status["result_bytes"],
                 status.get("metrics"),
+                status.get("outputs"),
             )
         return self.mark_failed(
             status["id"], status.get("error") or "failed", status.get("metrics")

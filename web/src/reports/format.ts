@@ -1,10 +1,46 @@
 // How reports are described on the page: their box, size, status and timings.
 
-import type { BBox, ReportRequest, ReportStatus } from '../api/types';
+import type { BBox, OutputFormat, ReportFile, ReportRequest, ReportStatus } from '../api/types';
 
-/** report_job.Caps' default cap for a job with polygons (REPORT_JOB_MAX_AREA_KM2).
- *  The API checks it too, and its answer wins. Jobs without polygons have no cap. */
+/** report_job.Caps' default cap for a job with polygons or files
+ *  (REPORT_JOB_MAX_AREA_KM2). The API checks it too, and its answer wins.
+ *  Jobs with neither have no cap. */
 export const JOB_GEOMETRY_MAX_KM2 = 10_000;
+
+/** The files a report can make besides its JSON (#187, rocktalk/api/outputs.py),
+ *  in the order the form offers them. */
+export const FILE_CHOICES: readonly { format: OutputFormat; label: string; note: string }[] = [
+  { format: 'summary', label: 'Summary page',
+    note: 'each map’s units in the box, largest first, with descriptions and a map image' },
+  { format: 'gpkg', label: 'GeoPackage', note: 'every polygon in the box with its unit and map, for GIS' },
+  { format: 'shp', label: 'Shapefile', note: 'the same, zipped; long descriptions are cut short' },
+  { format: 'geojson', label: 'GeoJSON', note: 'the same as GeoJSON' },
+];
+
+/** What the form asks for unless changed: the page to read, and the polygons. */
+export const DEFAULT_FILES: readonly OutputFormat[] = ['summary', 'gpkg'];
+
+/** A file's name on the page. */
+export function fileLabel(f: Pick<ReportFile, 'format' | 'name'>): string {
+  if (f.name === 'summary.html') return 'Summary page';
+  if (f.name === 'summary.json') return 'Summary data';
+  return FILE_CHOICES.find((c) => c.format === f.format)?.label ?? f.name;
+}
+
+/** A report's files in the order they're offered: the summary page, the
+ *  polygons in the form's order, then the summary's data. */
+export function filesInOrder<F extends Pick<ReportFile, 'format' | 'name'>>(files: readonly F[]): F[] {
+  const rank = (f: F) => (f.name === 'summary.html' ? -1 : f.name === 'summary.json'
+    ? FILE_CHOICES.length : FILE_CHOICES.findIndex((c) => c.format === f.format));
+  return [...files].sort((a, b) => rank(a) - rank(b));
+}
+
+/** "Summary page and GeoPackage": the files a report asked for, in the form's order. */
+export function filesText(formats: readonly OutputFormat[] | undefined): string {
+  const labels = FILE_CHOICES.filter((c) => formats?.includes(c.format)).map((c) => c.label);
+  if (labels.length < 2) return labels.join('');
+  return `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
+}
 
 /** Gzipped results bigger than this aren't loaded into the page to show; they
  *  are downloaded. A summary is a few KB; polygons can run to tens of MB. */
