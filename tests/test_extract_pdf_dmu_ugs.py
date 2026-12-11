@@ -836,3 +836,44 @@ def test_a_citation_under_a_head_does_not_take_a_formation(tmp_path):
     assert got["Tw"].description.startswith("Variegated mudstone")
     assert got["Tw"].match_method == "name"
     assert got["Tc"].description.startswith("Dark-reddish-brown")
+
+
+COPPERTON = X.CodeSet(
+    {
+        "Qldb": "Deltaic deposits related to the Bonneville (transgressive) phase",
+        "Qlgbp": "Lacustrine gravel and sand of the Bonneville lake cycle, undivided",
+        "Qlgb": "Lacustrine gravel and sand",
+    }
+)
+
+
+def _label(raw):
+    return X.Anchor(1, raw, X.normalize_code(raw), (40, 100, 60, 110), 9, True)
+
+
+def test_a_shared_box_takes_the_entry_run_on_under_its_name():
+    """Two entries read as one paragraph beside two boxes (UGS Copperton
+    M-219DM): the second box's unit is named at a sentence start."""
+    desc = (
+        "(upper Pleistocene) – Pebble and cobble gravel; commonly associated"
+        " with gravel barrier beaches (Qlgb); about 40 feet (12 m) thick."
+        " Lacustrine gravel and sand of the Bonneville lake cycle, undivided"
+        " (upper Pleistocene) – Pebble to cobble gravel and pebbly sand."
+    )
+    box = _label("Qlgbp")
+    rest, runin = X._runin_entries(desc, [box], COPPERTON)
+    assert rest.endswith("about 40 feet (12 m) thick.")
+    code, name, text = runin[id(box)]
+    assert code == "Qlgbp"
+    assert name.startswith("Lacustrine gravel and sand of the Bonneville")
+    assert text == "(upper Pleistocene) – Pebble to cobble gravel and pebbly sand."
+
+
+def test_a_shared_box_named_mid_sentence_still_shares():
+    # Only a name opening a sentence heads an entry of its own.
+    desc = (
+        "Gravel interbedded with lacustrine gravel and sand of the Bonneville"
+        " lake cycle, undivided (Qlgbp), at the range front."
+    )
+    box = _label("Qlgbp")
+    assert X._runin_entries(desc, [box], COPPERTON) == (desc, {})

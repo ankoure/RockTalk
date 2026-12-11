@@ -2857,6 +2857,7 @@ def extract_units(
             if own is not a:  # the head's box is a sub-unit's: it shares the text
                 boxes = [b for b in boxes if b is not own] + [a]
             cands.append((own.raw, how, 0.9))
+        desc, runin = _runin_entries(desc, boxes, codes)
         found: list[UnitRow] = []
         for raw, how, conf in cands:
             found = unit_rows(raw, how, conf, e, name, desc)
@@ -2873,6 +2874,12 @@ def extract_units(
                 add(extra)
         # A shared box is weaker evidence: below the review threshold in C.
         for a in boxes:
+            if id(a) in runin:
+                norm, head, text = runin[id(a)]
+                for extra in unit_rows(a.raw, "runin", 0.85, e, head, text):
+                    if extra.unit_code_norm == norm:
+                        add(extra)
+                continue
             for extra in unit_rows(a.raw, "shared", 0.8, e, name, desc):
                 add(extra)
 
@@ -3399,6 +3406,51 @@ def _shared_row(r: UnitRow) -> bool:
     """A row that only shares the description of the entry its box sits
     beside: a sub-unit's own definition beats it."""
     return r.match_method.startswith("shared/")
+
+
+def _runin_entries(
+    desc: str, boxes: list[Anchor], codes: CodeSet | None
+) -> tuple[str, dict[int, tuple[str, str, str]]]:
+    """Entries run on into the one a box is shared with.
+
+    When two legend boxes sit beside one paragraph because the layout read
+    two entries as one, the second entry is still there, headed by its
+    unit's name: "... about 40 feet (12 m) thick. Lacustrine gravel and
+    sand of the Bonneville lake cycle, undivided (upper Pleistocene) –
+    Moderately to well-sorted ..." beside the Qldb and Qlgbp boxes (UGS
+    Copperton M-219DM). A box whose unit's GIS name opens a sentence of the
+    text and runs into an age or a dash gets the text from there to the
+    next such head; the entry keeps what comes before the first. Returns
+    the entry's text and, by box, (code, name, text)."""
+    if codes is None or not boxes:
+        return desc, {}
+    heads = []
+    for a in boxes:
+        own = codes.resolve(normalize_code(a.raw), None)[0]
+        for norm in [own] if own else [c for c, _, _ in codes.expand(a.raw)]:
+            gis = codes.name(norm)
+            if not gis or len(gis.split()) < 2:
+                continue
+            pat = r"\s+".join(map(re.escape, gis.split())) + r"(?=\s*(?:\(|[-–—]))"
+            for m in re.finditer(pat, desc, re.I):
+                if re.search(r"[.;]\s*$", desc[: m.start()]):
+                    heads.append((m.start(), m.end(), id(a), norm))
+                    break
+            else:
+                continue
+            break
+    if not heads:
+        return desc, {}
+    heads.sort()
+    out = {}
+    for i, (start, end, aid, norm) in enumerate(heads):
+        stop = heads[i + 1][0] if i + 1 < len(heads) else len(desc)
+        text = _clean(desc[end:stop])
+        if len(text.split()) >= 3:
+            out[aid] = (norm, _clean(desc[start:end]), text)
+    if not out:
+        return desc, {}
+    return _clean(desc[: heads[0][0]]), out
 
 
 def _subunit_code(raw: str, codes: CodeSet) -> str | None:
