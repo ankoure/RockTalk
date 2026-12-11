@@ -412,8 +412,10 @@ class LlmExtractor:
         return self.backend.usd
 
     def wanted(self, report: dict, codes, n_rule_rows: int, n_words: int) -> bool:
-        if n_words < 30:
-            return False
+        return n_words >= 30 and self.rules_short(report, codes, n_rule_rows)
+
+    def rules_short(self, report: dict, codes, n_rule_rows: int) -> bool:
+        """Whether the rules left a document for the LLM ("always": any)."""
         if self.mode == "always":
             return True
         if codes is not None:
