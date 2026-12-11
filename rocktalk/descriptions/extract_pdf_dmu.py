@@ -2436,7 +2436,11 @@ class CodeSet:
         "Winsor Member" under "Carmel Formation", "Straight Cliffs Formation,
         lower part" for "Lower unit" (UGS Kanab 30x60). Rank words don't
         count, and of several the fullest one wins when it holds the others
-        ("Lower member" alone is the Chinle's)."""
+        ("Lower member" alone is the Chinle's). Most of the entry's own words
+        must be in the GIS name or the parent's: a citation under a head
+        ("Doelling, H.H., 1972, Central Utah coal fields, Wasatch Plateau")
+        is not "Wasatch Formation" (UGS Price 30x60), while "Upper red member
+        and Timpoweap Member" still has the Moenkopi's upper red member."""
         have = _name_tokens(entry_name)
         if not have:
             return None
@@ -2462,7 +2466,12 @@ class CodeSet:
         hits: dict[str, frozenset[str]] = {}
         for norm, raw in self.by_norm.items():
             want = _name_tokens(self.raw.get(raw)) - _RANK_WORDS
-            if want and want <= own | parent and want & own - parent:
+            if (
+                want
+                and want <= own | parent
+                and want & own - parent
+                and 2 * len(own - want - parent) <= len(own)
+            ):
                 hits[norm] = frozenset(want)
         if not hits:
             return None
@@ -3030,12 +3039,28 @@ def extract_units(
 MAX_PAGES_WITHOUT_DMU_HEADING = 40
 
 
+def _is_dmu_heading(text: str) -> bool:
+    """A DMU or explanation heading, not a contents line naming it."""
+    t = text.strip()
+    return bool(DMU_HEADING_RE.match(t)) and not _TOC_LEADER_RE.search(t)
+
+
+def _has_dmu_heading(doc: pymupdf.Document) -> bool:
+    """Whether a line of the document's text opens a DMU or explanation."""
+    return any(
+        _is_dmu_heading(line) for page in doc for line in page.get_text().splitlines()
+    )
+
+
 def _llm_line_ids(rows: list[Row], npages: int) -> list[int] | None:
     """Lines to send: the DMU pages of a pamphlet, or every page. None when a
-    long document has no DMU heading (likely a report, not worth the tokens)."""
+    long document has no DMU heading (likely a report, not worth the tokens).
+    A contents line ("DESCRIPTION OF MAP UNITS.....5") is not the heading:
+    it and the "REFERENCES....." line under it would send the contents page
+    alone (UGS M-275DM)."""
     if npages <= 1:
         return list(range(len(rows)))
-    start = next((r for r in rows if DMU_HEADING_RE.match(r.text.strip())), None)
+    start = next((r for r in rows if _is_dmu_heading(r.text)), None)
     if start is None:
         return (
             list(range(len(rows))) if npages <= MAX_PAGES_WITHOUT_DMU_HEADING else None
@@ -6144,7 +6169,11 @@ def extract_file(
     reference: dict[str, tuple[str | None, str | None]] | None = None,
 ) -> tuple[list[UnitRow], dict]:
     """Extract DMU rows from a PDF or image file. With ``ocr_dir``, the OCR
-    output is kept there and reused by a later call on the same file."""
+    output is kept there and reused by a later call on the same file.
+
+    ``report["dmu_heading"]``: whether the text read (the text layer, or the
+    OCR output when it was read) has a DMU or explanation heading; see
+    :func:`_llm_document`."""
     path = Path(path)
     if path.suffix.lower() not in IMAGE_EXTS:
         # A bookmarked DMU needs no layout inference, and no OCR: GRI map
@@ -6158,6 +6187,7 @@ def extract_file(
             report["description_source"] = "pdf_text"
             return rows, report
     rows, report, source = [], {}, "pdf_text"
+    headed = False
     if _text_layer_first(path):
         with pymupdf.open(path) as doc:
             rows, report = extract_units(
@@ -6168,6 +6198,7 @@ def extract_file(
                 llm=llm,
                 allow_ocr=allow_ocr,
             )
+            headed = _has_dmu_heading(doc)
     if not rows and allow_ocr and needs_ocr(path):
         source = "pdf_ocr"
         with tempfile.TemporaryDirectory(prefix="dmu_") as tmp:
@@ -6183,6 +6214,7 @@ def extract_file(
                     llm=llm,
                     allow_ocr=allow_ocr,
                 )
+                headed = _has_dmu_heading(doc)
     elif not report:
         with pymupdf.open(path) as doc:  # no text layer and no OCR
             rows, report = extract_units(
@@ -6194,6 +6226,7 @@ def extract_file(
                 allow_ocr=allow_ocr,
             )
     report["description_source"] = source
+    report["dmu_heading"] = headed
     return rows, report
 
 
@@ -6813,6 +6846,32 @@ def fill_from_documents(
     return rows, extras
 
 
+def _llm_document(best: tuple, read: list[tuple], llm, codes) -> tuple:
+    """The document the LLM reads, of ``read`` (score, ref, member, local,
+    rows, report): the one the rules read best, unless the rules leave it to
+    the LLM and its text has no DMU heading while another document's does.
+    Then the best-scoring of those (the first on a tie): UGS M-243DM's sheet
+    is a map face with a text layer and a scanned Plate 2 the text pass never
+    OCRs, and the GIS zip's copy of Plate 2, OCR'd, holds the DMU. The
+    other documents still fill the codes it leaves undescribed."""
+    _, _, _, _, rows, report = best
+    if report.get("method") == "outline" or report.get("dmu_heading"):
+        return best
+    if not llm.rules_short(report, codes, len(rows)):
+        return best
+    pick = best
+    for doc in read:
+        if doc[5].get("dmu_heading") and (pick is best or doc[0] > pick[0]):
+            pick = doc
+    if pick is not best:
+        log.info(
+            "LLM reads %s%s: it has a DMU heading, the best-read document not",
+            pick[1]["id"],
+            f" ({pick[2]})" if pick[2] else "",
+        )
+    return pick
+
+
 def run_dataset(
     dataset_id: str,
     *,
@@ -6873,6 +6932,7 @@ def run_dataset(
 
         tried, best, ocr_skipped = [], None, False
         found: list[tuple] = []  # (score, ref, member, rows) of every document read
+        read: list[tuple] = []  # (score, ref, member, local, rows, report) of each
         for ref, local, member in candidates():
             label = {
                 "filereference_id": str(ref["id"]),
@@ -6910,8 +6970,9 @@ def run_dataset(
                 {**label, "score": score, "source": report["description_source"]}
             )
             found.append((score, ref, member, rows))
+            read.append((score, ref, member, local, rows, report))
             if best is None or score > best[0]:
-                best = (score, ref, member, local, rows, report)
+                best = read[-1]
             if (
                 report.get("method") == "outline"
                 and (report.get("coverage") or 0) >= 0.9
@@ -6925,6 +6986,8 @@ def run_dataset(
                 "reason": "no readable sibling",
                 "tried": tried,
             }
+        if llm is not None:
+            best = _llm_document(best, read, llm, codes)
         _, ref, member, local, rows, report = best
         if llm is not None and report.get("method") != "outline":
             rows, report = extract_file(

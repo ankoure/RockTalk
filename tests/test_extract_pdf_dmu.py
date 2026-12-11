@@ -1482,6 +1482,66 @@ def test_llm_line_ids_are_the_dmu_pages(tmp_path):
     assert X._llm_line_ids(rows[:1], X.MAX_PAGES_WITHOUT_DMU_HEADING + 1) is None
 
 
+def test_llm_line_ids_skip_the_contents_page():
+    # UGS M-275DM: the contents names both headings on one page; the LLM got
+    # that page alone.
+    doc = pymupdf.open()
+    for lines in [
+        ["CONTENTS", "DESCRIPTION OF MAP UNITS......5", "REFERENCES........15"],
+        ["Introduction text"],
+        ["DESCRIPTION OF MAP UNITS", "Qal Alluvium"],
+        ["Tg Green River Formation"],
+        ["REFERENCES"],
+    ]:
+        page = doc.new_page()
+        for i, text in enumerate(lines):
+            page.insert_text((72, 72 + 14 * i), text, fontsize=10)
+    rows = X.read_rows(doc, {})
+    assert {rows[i].page for i in X._llm_line_ids(rows, doc.page_count)} == {2, 3, 4}
+    assert X._has_dmu_heading(doc)
+    assert not X._has_dmu_heading(pymupdf.open())
+
+
+class _ShortRules:
+    """An LlmExtractor stand-in: the rules leave every document to it."""
+
+    def __init__(self, short=True):
+        self.short = short
+
+    def rules_short(self, report, codes, n_rule_rows):
+        return self.short
+
+
+def _read(score, name, headed, method=None):
+    report = {"dmu_heading": headed, "coverage": 0.0}
+    if method:
+        report["method"] = method
+    return (score, {"id": name}, None, None, [], report)
+
+
+def test_llm_document_prefers_a_dmu_heading():
+    # UGS M-243DM: the sheet's map face scores a label; the OCR'd Plate 2 in
+    # the GIS zip scores nothing but holds the DMU.
+    face, plate1, plate2 = (
+        _read([1, 1], "face", False),
+        _read([1, 1], "plate1", False),
+        _read([0, 0], "plate2", True),
+    )
+    read = [face, plate1, plate2]
+    assert X._llm_document(face, read, _ShortRules(), None) is plate2
+    # Read well enough, or headed itself: the best document stays.
+    assert X._llm_document(face, read, _ShortRules(short=False), None) is face
+    headed = _read([1, 1], "headed", True)
+    assert X._llm_document(headed, [headed, plate2], _ShortRules(), None) is headed
+    # No document has a heading.
+    assert X._llm_document(face, [face, plate1], _ShortRules(), None) is face
+    # Of several headed documents, the best-scoring one; the first on a tie.
+    other = _read([0, 0], "other", True)
+    better = _read([0, 1], "better", True)
+    assert X._llm_document(face, [face, plate2, other], _ShortRules(), None) is plate2
+    assert X._llm_document(face, [face, plate2, better], _ShortRules(), None) is better
+
+
 def test_run_log_retries(tmp_path):
     log = tmp_path / "runs.jsonl"
     recs = [

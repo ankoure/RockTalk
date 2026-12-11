@@ -778,3 +778,61 @@ def test_members_pair_under_their_formation_head(tmp_path):
     assert got["TRmu"].description.startswith("Dark-brown")
     assert got["Kdcm"].name == "Dakota and Cedar Mountain Formations, undivided"
     assert "Yellowish-brown" in got["Kdcm"].description
+
+
+def test_by_name_under_a_parent_needs_most_of_the_name():
+    # A citation under a head: most of its words aren't the GIS name's.
+    cited = "Doelling, H.H., 1972, Navajo Sandstone of central Utah coal fields"
+    assert KANAB.by_name(cited, set(), "Selected references") is None
+    # A head naming two members still pairs the one the GIS maps.
+    two = "Upper red member and Timpoweap Member"
+    assert KANAB.by_name(two, set(), "Moenkopi Formation") == "TRmu"
+
+
+PRICE = X.CodeSet({"Tw": "Wasatch Formation", "Tc": "Colton Formation"})
+
+
+def _price_sheet(page):
+    """A Wasatch entry, then a citation indented under a references head that
+    names the Wasatch Plateau (UGS Price 30'x60', M-198DM)."""
+    y = 60
+    page.insert_text((72, y), "TERTIARY ROCKS", fontsize=10, fontname="hebo")
+    y += 18
+    _bold_head(
+        page,
+        72,
+        y,
+        "Wasatch Formation (Eocene to Paleocene?)",
+        " - Variegated mudstone",
+    )
+    for i in range(2):
+        y += 12
+        page.insert_text((83, y), BODY[i * 60 : i * 60 + 60], fontsize=10)
+    y += 18
+    _bold_head(
+        page, 72, y, "Colton Formation (Eocene)", " - Dark-reddish-brown mudstone"
+    )
+    y += 12
+    page.insert_text((83, y), BODY[:60], fontsize=10)
+    y += 18
+    page.insert_text((72, y), "Selected references", fontsize=10, fontname="hebo")
+    y += 18
+    _bold_head(
+        page,
+        81,
+        y,
+        "Doelling, H.H., 1972, Central Utah coal fields, Wasatch Plateau",
+        " - Utah Geological and Mineral Survey Monograph 3",
+    )
+    y += 12
+    page.insert_text((90, y), BODY[:60], fontsize=10)
+
+
+def test_a_citation_under_a_head_does_not_take_a_formation(tmp_path):
+    rows, _ = X.extract_file(
+        _sheet(tmp_path, _price_sheet, 612, 792), PRICE, allow_ocr=False
+    )
+    got = {r.unit_code_norm: r for r in rows}
+    assert got["Tw"].description.startswith("Variegated mudstone")
+    assert got["Tw"].match_method == "name"
+    assert got["Tc"].description.startswith("Dark-reddish-brown")
