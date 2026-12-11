@@ -383,15 +383,13 @@ _WORD_CODE = re.compile(r"[A-Z][a-z]{6,}")
 _NOT_CODES = frozenset({"water", "mined"})
 
 
-def code_prior(code: str | None) -> AgeResult | None:
-    """Age prior from the leading symbols of a unit code ('QTg', 'Kgr').
-
-    The symbol run must be followed by a lowercase letter, digit, '?' or the
-    end of the code, so 'QTg' -> Tertiary-Quaternary but 'QUAT' and 'af'
-    give nothing.
-    """
+def code_symbols(code: str | None) -> tuple[list[Interval], str]:
+    """The intervals of a unit code's leading age symbols, and what follows
+    them: 'QTg' -> ([Quaternary, Tertiary], 'g'). Empty for a word, an
+    interval name, more than three symbols, or a run followed by anything
+    but a lowercase letter, digit, '?', '_', '-' or a prime ('QUAT', 'af')."""
     if not code:
-        return None
+        return [], ""
     s = code.strip()
     if (
         any(ch.isspace() for ch in s)
@@ -399,7 +397,7 @@ def code_prior(code: str | None) -> AgeResult | None:
         or s.lower() in _NOT_CODES
         or lookup(s) is not None
     ):
-        return None  # a word or an interval name, not a unit code
+        return [], s  # a word or an interval name, not a unit code
     found: list[Interval] = []
     i = 0
     while i < len(s):
@@ -411,9 +409,23 @@ def code_prior(code: str | None) -> AgeResult | None:
         else:
             break
     if not found or len(found) > 3:
-        return None
+        return [], s
     if i < len(s) and not (s[i].islower() or s[i].isdigit() or s[i] in "?_-'"):
+        return [], s
+    return found, s[i:]
+
+
+def code_prior(code: str | None) -> AgeResult | None:
+    """Age prior from the leading symbols of a unit code ('QTg', 'Kgr').
+
+    The symbol run must be followed by a lowercase letter, digit, '?' or the
+    end of the code, so 'QTg' -> Tertiary-Quaternary but 'QUAT' and 'af'
+    give nothing.
+    """
+    found, _ = code_symbols(code)
+    if not found:
         return None
+    s = code.strip()
     oldest = max(found, key=lambda t: t.max_ma)
     youngest = min(found, key=lambda t: t.min_ma)
     strong = len(found) > 1 or found[0].name in _STRONG_PRIORS
