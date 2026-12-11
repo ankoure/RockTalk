@@ -199,6 +199,20 @@ A dry run (local copies, read-only, `--no-ocr`, `map_unit_best` ordered as in mi
 
 - [x] Re-extract and harmonise the non-GeMS MBMG datasets with the loop above. Done 2026-12-05: 1,634 to 1,653 of 1,874 codes described (88.2%), 38 to 40 of 53 datasets at ≥90% (OF 271 and OF 506 added)
 
+**Ages under the wrong heading (2026-12-11).** `extract_pdf_dmu.py` drops a heading's age that the unit's name or printed code contradicts, and reads a head's own age past closing notes ("(Qf of Kellogg and Williams, 2000)*"). See `docs/sources/montana_bmg.md`.
+
+- [x] Re-extract the 32 non-GeMS datasets and Lower Seymour Lake (`7825276e`, the one GeMS sheet whose rows are the PDF's) with the loop above, then `harmonize_units.py run --redo --dataset-id <id>` for each. Done 2026-12-11: 105 `age_text` values changed, nothing else
+- [x] After any MBMG re-extract, rerun the publisher's unit-group upkeep: the rewrite gives PDF rows new ids, which clears canonical rows and drops borrows. The 12-05 run skipped this.
+  ```sh
+  P="Montana Bureau of Mines and Geology"
+  uv run python rocktalk/units/group_units.py run --publisher "$P"
+  uv run python rocktalk/units/canonical_units.py run --publisher "$P"
+  uv run python rocktalk/units/borrow_descriptions.py run --publisher "$P"
+  ```
+  Done 2026-12-11: 115 NULL canonical rows refilled, borrowed codes 5 to 20 (1,673 of 1,874 with borrows)
+- [ ] Rebuild and upload the tiles, so the map shows the corrected ages and the 15 new borrowed descriptions
+- [ ] Other publishers pick up the age rule on their next re-extract. A replay over every stored PDF row says 2,626 of 20,350 would change (USGS, AZGS, CGS, UGS and SDGS the most)
+
 ### Descriptions from PDFs and scans (#6)
 
 `rocktalk/descriptions/extract_pdf_dmu.py` reads the map-sheet legend or pamphlet DMU of datasets whose descriptions exist only in a PDF or a scan (archetypes B and C) and writes `map_unit` rows with `description_source` `pdf_text`, `pdf_ocr` or `llm_extracted`, and `source_locator` = `{filereference_id, page, bbox, match_method, verified}`. Codes are checked against the dataset's feature codes (B) or kept unverified (C). Rows below 0.7 confidence are written and also appended to `review/pdf_dmu_queue.csv`.
