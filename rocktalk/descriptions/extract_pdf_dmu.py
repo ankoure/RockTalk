@@ -142,6 +142,13 @@ if __package__ in (
 import connect
 import s3_cache
 from descriptions.ocr import tesseract
+from harmonize.age import (
+    CONF_CODE_PRIOR_STRONG,
+    AgeResult,
+    code_prior,
+    code_symbols,
+    parse_age,
+)
 from units.unit_codes import (
     AAA_GEOLOGY_FONT_MAP,
     AAA_GEOLOGY_FONT_RE,
@@ -653,6 +660,92 @@ def age_from_name(name: str | None) -> str | None:
     """The age in a head's closing parenthetical, if it names one."""
     m = _AGE_PAREN_RE.search(name or "")
     return _clean(m[1]) if m and AGE_RE.search(m[1]) else None
+
+
+# A closing parenthetical and any footnote marks after it.
+_LAST_PAREN_RE = re.compile(r"\s*\(([^()]*)\)[\s*†‡]*$")
+
+
+def _own_age(name: str | None) -> str | None:
+    """The age a head prints for its unit, past notes that close the head:
+    "Alluvial fan deposits (Holocene and upper Pleistocene) (Qf of Kellogg
+    and Williams, 2000)*" (MBMG 529) is Holocene and upper Pleistocene."""
+    s = name or ""
+    for _ in range(3):
+        m = _LAST_PAREN_RE.search(s)
+        if m is None:
+            return None
+        if AGE_RE.search(m[1]):
+            return _clean(m[1])
+        s = s[: m.start()]
+    return None
+
+
+def _code_age(raw: str | None) -> AgeResult | None:
+    """The age a printed code's leading symbols give, where they are a
+    reliable guide: one symbol that agrees with the age field on 95%+ of
+    units (Q, T, K, J, TR, ...; see harmonize.age.code_prior), or a run of
+    adjacent periods, youngest first ('QTg', 'MDs', 'PIPm'). Not a run out
+    of order or with a gap (NPS 'PNm' is Pennsylvanian, not Permian and
+    Neogene; CGS 'PMgt' is Pliocene-Miocene), and not symbols alone
+    (Vermont's surficial 'T' and 'KT' are till and kame terrace). A code
+    printed with an age glyph ('^s', 'Єs') gives nothing: publishers set
+    the glyph for different periods."""
+    if not raw:
+        return None
+    syms, rest = code_symbols(raw)
+    if not syms or not rest:
+        return None
+    if any(abs(young.max_ma - old.min_ma) > 0.01 for young, old in zip(syms, syms[1:])):
+        return None
+    prior = code_prior(raw)
+    if prior is None or prior.confidence < CONF_CODE_PRIOR_STRONG:
+        return None
+    return prior
+
+
+def _heading_age_contradicted(age: str, name: str | None, raw: str | None) -> bool:
+    """True when an age a unit took from the heading it sits under can't be
+    its own. The nearest age heading above is not always the unit's section:
+    MBMG 537 sets its bedrock after "Oligocene: Arikareean; ...", and MBMG
+    Melstone has "Belle Fourche Formation" (Kbf) under "Fort Union Formation
+    (Paleocene)". It is contradicted by:
+
+    * the unit's name naming another period or epoch ("Mississippian
+      sedimentary rock" under "Proterozoic"), unless the printed code
+      disagrees with the name too ("Conglomerate with Cretaceous clasts",
+      Tcg, keeps its "Tertiary"). Only interval names count: "where no
+      till is present" is not an age;
+    * the printed code's leading symbols, where they are reliable
+      (:func:`_code_age`): Qaf under "TERTIARY".
+    """
+    heading = parse_age(age)
+    if heading is None:
+        return False
+    prior = _code_age(raw)
+    named = parse_age(name) if name and AGE_RE.search(name) else None
+    if (
+        named is not None
+        and not heading.overlaps(named.max_ma, named.min_ma)
+        and (prior is None or named.overlaps(prior.max_ma, prior.min_ma))
+    ):
+        return True
+    return prior is not None and not heading.overlaps(prior.max_ma, prior.min_ma)
+
+
+def _settle_ages(rows: list["UnitRow"]) -> list["UnitRow"]:
+    """Each row's age: the one its head prints, else the heading's unless the
+    unit's name or code contradicts it (then none, and the harmoniser reads
+    the name or the code)."""
+    for r in rows:
+        own = _own_age(r.name)
+        if own is not None:
+            r.age_text = own
+        elif r.age_text and _heading_age_contradicted(
+            r.age_text, r.name, r.unit_code_raw
+        ):
+            r.age_text = None
+    return rows
 
 
 # Punctuation or a separator closing a bold name: "Kame.", "Alluvium:",
@@ -6156,7 +6249,7 @@ def extract_file(
         if outline is not None and outline[0]:
             rows, report = outline
             report["description_source"] = "pdf_text"
-            return rows, report
+            return _settle_ages(rows), report
     rows, report, source = [], {}, "pdf_text"
     if _text_layer_first(path):
         with pymupdf.open(path) as doc:
@@ -6194,7 +6287,7 @@ def extract_file(
                 allow_ocr=allow_ocr,
             )
     report["description_source"] = source
-    return rows, report
+    return _settle_ages(rows), report
 
 
 # --------------------------------------------------------------------------
