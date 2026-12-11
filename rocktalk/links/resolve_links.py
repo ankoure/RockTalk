@@ -39,8 +39,9 @@ triage_status.py rolls these up into one status per NGMDB record.
 Re-runnable: inserting a duplicate URL is a no-op thanks to the unique
 index on filereference.url (the page is still linked to the existing
 row through page_filereference), catalog pages with catalog_match
-rows are not picked up again, and other pages that produced no files
-are retried with --recheck.
+rows are not picked up again (unless a seed linking one has no
+catalog_match row yet: a link added later), and other pages that
+produced no files are retried with --recheck.
 
 After a resolver learns to find more (UsgsPubsResolver following
 downloads directories, #14), `--rerun-resolver NAME` runs NAME's pages
@@ -407,6 +408,11 @@ def iter_unresolved_pages(
     and pages without files that have a resolve_status, are returned too
     (`rerun_only`); wanted_for_rerun() narrows the latter to the URLs the
     resolver claims.
+
+    A catalog page (one with catalog_match rows) comes back only when a
+    seed links it that has no catalog_match row yet: a curated link added
+    after the page was resolved (Colorado GS OF-14-14 to the OF-96-01 page,
+    #20). Resolving it again upserts every seed's match.
     """
     result = conn.execute(
         text("""
@@ -418,26 +424,39 @@ def iter_unresolved_pages(
                            SELECT 1 FROM page_filereference pf
                              JOIN filereference f ON f.id = pf.filereference_id
                             WHERE pf.page_id = p.id AND f.resolver = CAST(:rerun AS TEXT)
-                       ) AS has_rerun_files
+                       ) AS has_rerun_files,
+                       EXISTS (
+                           SELECT 1 FROM catalog_match cm WHERE cm.destination_page_id = p.id
+                       ) AS is_catalog,
+                       EXISTS (
+                           SELECT 1 FROM link l JOIN page s ON s.id = l.source_page_id
+                            WHERE l.destination_page_id = p.id AND s.is_seed
+                              AND NOT EXISTS (
+                                  SELECT 1 FROM catalog_match cm
+                                   WHERE cm.destination_page_id = p.id
+                                     AND cm.seed_page_id = l.source_page_id)
+                       ) AS unmatched_seed
                   FROM page p
                  WHERE (CAST(:after_id AS UUID) IS NULL OR p.id > CAST(:after_id AS UUID))
                    AND (CAST(:url_regex AS TEXT) IS NULL OR p.url ~* CAST(:url_regex AS TEXT))
                    AND EXISTS (SELECT 1 FROM link l WHERE l.destination_page_id = p.id)
-                   AND NOT EXISTS (
-                       SELECT 1 FROM catalog_match cm WHERE cm.destination_page_id = p.id
-                   )
             )
             SELECT c.id, c.url,
                    (SELECT count(DISTINCT l.source_page_id) FROM link l
                      WHERE l.destination_page_id = c.id) AS n_records,
                    c.resolved_url,
-                   NOT (NOT c.has_files
-                        AND (CAST(:recheck AS BOOLEAN) OR c.resolve_status IS NULL)) AS rerun_only,
+                   NOT (c.is_catalog
+                        OR (NOT c.has_files
+                            AND (CAST(:recheck AS BOOLEAN) OR c.resolve_status IS NULL)))
+                       AS rerun_only,
                    c.has_rerun_files
               FROM cand c
-             WHERE (NOT c.has_files AND (CAST(:recheck AS BOOLEAN) OR c.resolve_status IS NULL))
-                OR c.has_rerun_files
-                OR (CAST(:rerun AS TEXT) IS NOT NULL AND NOT c.has_files)
+             WHERE (c.is_catalog AND c.unmatched_seed)
+                OR (NOT c.is_catalog
+                    AND ((NOT c.has_files
+                          AND (CAST(:recheck AS BOOLEAN) OR c.resolve_status IS NULL))
+                         OR c.has_rerun_files
+                         OR (CAST(:rerun AS TEXT) IS NOT NULL AND NOT c.has_files)))
              ORDER BY c.id
              LIMIT :batch_size
         """),

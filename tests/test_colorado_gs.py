@@ -303,6 +303,47 @@ def test_place_match_covers_ngmdb_series_typo():
     assert (m.status, m.method) == ("matched", "place")
 
 
+def test_2014_update_matches_the_report_it_takes_its_dmu_from():
+    # Curated: OF-14-11 Rules Hill is a digital update of OF-97-01, whose
+    # booklet holds the descriptions its plate leaves out (#20). The series
+    # differ; the quadrangle is the same.
+    pub = Publication(
+        f"{BASE}/geologic-map-rules-hill-quadrangle-la-plata-colorado-2/",
+        "OF-97-01 Geologic Map of the Rules Hill Quadrangle, La Plata County, Colorado",
+        [(f"{UPLOADS}/woocommerce_uploads/OF-97-01.pdf", "pdf")],
+    )
+    m = match_seed(
+        seed(
+            "s101354",
+            "Open-File Report OF-14-11",
+            "Geologic Map of the Rules Hill quadrangle, La Plata County, Colorado",
+        ),
+        pub,
+    )
+    assert (m.status, m.method, m.catalog_key) == (
+        "matched",
+        "place",
+        "geologic-map-rules-hill-quadrangle-la-plata-colorado-2",
+    )
+
+
+def test_curated_dmu_links_name_their_report():
+    from links import add_curated_links
+
+    rows = {
+        r["ngmdb_id"]: r
+        for r in add_curated_links.load_rows(names=["colorado_gs.csv"])
+        if r["ngmdb_id"] in (101352, 101353, 101354)
+    }
+    for ngmdb_id, series, slug in [
+        (101352, "OF-96-01", "cattle-creek-quadrangle-garfield-colorado-2"),
+        (101353, "OF-96-02", "center-mountain-quadrangle-garfield-colorado-3"),
+        (101354, "OF-97-01", "rules-hill-quadrangle-la-plata-colorado-2"),
+    ]:
+        assert rows[ngmdb_id]["url"] == f"{BASE}/geologic-map-{slug}/"
+        assert rows[ngmdb_id]["anchor_text"] == f"Description of map units ({series})"
+
+
 def test_nothing_to_compare_keeps_the_link():
     m = match_seed(seed("s1", None, "Some map"), RULES_HILL_PUB)
     assert (m.status, m.method) == ("matched", "link")
