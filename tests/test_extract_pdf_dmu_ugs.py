@@ -877,3 +877,143 @@ def test_a_shared_box_named_mid_sentence_still_shares():
     )
     box = _label("Qlgbp")
     assert X._runin_entries(desc, [box], COPPERTON) == (desc, {})
+
+
+COPPERTON_MINE = X.CodeSet(
+    {
+        "Qal": "Undifferentiated alluvial deposits",
+        "Tvb": "Latite breccia with interbedded tuff, sand, and gravel",
+        "Tvlb": "Latite breccia",
+        "Tvlp": "Latite",
+        "Tvhl": "Hornblende latite porphyryl",
+        "Tva": "Andesite",
+        "Tc": "Conglomerate",
+        "Pfp": "Freeman Peak Formation",
+        "Pcp": "Curry Peak Formation",
+        "IPbmc": "Clipper member of Bingham Mine Formation",
+    }
+)
+
+
+def test_a_names_only_list_is_no_description():
+    """A names-only legend with its codes taken off as labels, read as
+    Qal's text (UGS Copperton M-219DM)."""
+    listed = (
+        "Undifferentiated sills and dikes Latite breccia with interbedded"
+        " tuff, sand, and gravel Latite breccia Latite Hornblende latite"
+        " porphyry Andesite Conglomerate Freeman Peak Formation Curry Peak"
+        " Formation Bingham Mine Formation, Clipper member"
+    )
+    assert X._names_list(listed, COPPERTON_MINE)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # A sentence that names units is text.
+        "Latite breccia, andesite, and conglomerate; overlies the Freeman"
+        " Peak and Curry Peak Formations.",
+        # Unpunctuated prose with a few names in it.
+        "Gray latite breccia and andesite flows with lenses of conglomerate"
+        " deposited on an eroded surface of the Curry Peak Formation",
+    ],
+)
+def test_text_naming_units_is_still_a_description(text):
+    assert not X._names_list(text, COPPERTON_MINE)
+
+
+SLC = X.CodeSet(
+    {
+        "Tw": "Wasatch Formation",
+        "Qtg": "Terrace gravels",
+        "Qtg1": "Terrace gravels 1",
+        "Qtg2": "Terrace gravels 2",
+        "Qtg4": "Terrace gravels 4",
+        "Yb": "Big Cottonwood Formation",
+        "Ybq": "Quartzite of Big Cottonwood Formation",
+        "Ybs": "Shale and siltstone of Big Cottonwood Formation",
+        "Ybx": "Unmentioned of Big Cottonwood Formation",
+    }
+)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Park City East quadrangle, Summit and Wasatch Counties, Utah",
+        "Geologic map of the Wasatch Front",
+        "Stratigraphy of the Wasatch hinterland, northeastern Utah",
+    ],
+)
+def test_a_reference_title_names_no_unit(name):
+    """A reference split at its colon reads as a head (UGS M-190DM)."""
+    assert SLC.by_name(name, set()) is None
+
+
+def test_a_name_with_a_quadrangle_in_brackets_still_pairs():
+    assert SLC.by_name("Wasatch Formation (from Park City quadrangle)", set()) == "Tw"
+
+
+def test_a_citation_is_no_description():
+    assert X._CITATION_RE.match(
+        "U.S. Geological Survey Geologic Quadrangle Map GQ-852, scale 1:24,000."
+    )
+    assert X._CITATION_RE.match(
+        "North Dakota Geological Survey Miscellaneous Series 52"
+    )
+    assert not X._CITATION_RE.match(
+        "Gray sandstone; mapped by the U.S. Geological Survey in 1970."
+    )
+
+
+def _row(code, desc, conf=0.9):
+    return X.UnitRow(code, code, None, None, desc, 1, [0, 0, 1, 1], conf, "name", True)
+
+
+def test_children_named_in_their_parents_text_take_it():
+    """UGS M-190DM: numbered terrace levels and lettered lithologies."""
+    terraces = (
+        "Pebble and cobble gravel. In valleys that have more than one terrace"
+        " level, terraces are numbered Qtg1, Qtg2, Qtg3, and Otg4 from lowest"
+        " to highest"
+    )
+    cottonwood = (
+        "White, green, and gray quartzite (q) interbedded with shale and"
+        " siltstone (s) that are grayish red"
+    )
+    report = {}
+    rows = X._with_named_children(
+        [_row("Qtg", terraces), _row("Yb", cottonwood), _row("Qtg2", "Own text.")],
+        report,
+        SLC,
+    )
+    got = {r.unit_code_norm: r for r in rows}
+    assert got["Qtg1"].description == terraces
+    assert got["Qtg1"].extraction_confidence < 0.7
+    assert got["Qtg2"].description == "Own text."  # its own entry stands
+    assert "Qtg4" not in got  # OCR read it as "Otg4": not named
+    assert got["Ybq"].description == cottonwood
+    assert got["Ybs"].description == cottonwood
+    assert "Ybx" not in got
+    assert report["named_children"] == ["Qtg1", "Ybq", "Ybs"]
+
+
+def test_a_named_child_gives_way_to_its_own_entry_elsewhere():
+    """A child with only its parent's text doesn't block the child's own
+    entry in another document."""
+    child = _row("Qtg1", "Gravel; terraces are numbered Qtg1, Qtg2.", conf=0.47)
+    child.match_method = "name/named_child"
+    plate = [_row("Qtg", "Gravel; terraces are numbered Qtg1, Qtg2."), child]
+    report = {"expected": 3, "matched": 2, "missing": ["Qtg2"], "coverage": 0.667}
+    booklet = [
+        _row("Qtg1", "Lowest terrace: sandy pebble gravel."),
+        _row("Qtg2", "Second terrace: cobble gravel."),
+        _row("Qtg", "Terrace gravels, undivided."),
+    ]
+    rows, extras = X.fill_from_documents(plate, report, [({"id": "b"}, None, booklet)])
+    assert [r.unit_code_norm for r in rows] == ["Qtg"]
+    got = {r.unit_code_norm: r.description for r in extras[0][2]}
+    assert got == {
+        "Qtg1": "Lowest terrace: sandy pebble gravel.",
+        "Qtg2": "Second terrace: cobble gravel.",
+    }
