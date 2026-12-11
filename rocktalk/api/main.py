@@ -57,6 +57,10 @@ GET /me -> who the request's login token or API key belongs to.
 GET /release -> the data release being served (#192), and where its tiles are.
     Public, like the tiles: the map reads it before anyone signs in.
 
+POST /api/mcp -> the Model Context Protocol server (rocktalk/api/mcp_server.py):
+    the data as tools for an MCP client. Same credentials as the data
+    endpoints.
+
 GET /healthz -> liveness: the process is up (Docker's health check uses it)
 GET /readyz -> readiness: Postgres and S3 answer, 503 if not (rocktalk/api/ready.py);
     Route 53's health check watches it and emails on failure (#194)
@@ -91,7 +95,7 @@ endpoint (tests/test_openapi.py fails until you do).
 Postgres and DuckDB are set up when the app starts (lifespan), not at import,
 so the app and its spec load without a database or credentials.
 
-Deployment settings (env, see docs/deploy.md): AUTH_ISSUER, AUTH_AUDIENCE,
+Deployment settings (env, see docs/deploy.md): AUTH_ISSUER, AUTH_AUDIENCE, SITE_URL,
 REPORT_QUEUE_URL, REPORT_REUSE_HOURS, REPORT_URL_EXPIRES_S, REPORT_JOB_GIVE_UP_S,
 REPORT_JOB_MAX_AREA_KM2, REPORT_JOB_SUMMARY_MAX_AREA_KM2,
 DUCKDB_MEMORY_LIMIT, REPORT_MAX_AREA_KM2, REPORT_SUMMARY_MAX_AREA_KM2,
@@ -145,6 +149,7 @@ from rocktalk.api.auth import (
     require_principal,
     unprotected_routes,
 )
+from rocktalk.api.mcp_server import mount as mount_mcp
 from rocktalk.api.catalog import (
     borrowed_descriptions,
     catalog,
@@ -294,6 +299,10 @@ AUTH_ISSUER = (os.getenv("AUTH_ISSUER") or "").strip() or None
 AUTH_AUDIENCE = [
     a.strip() for a in (os.getenv("AUTH_AUDIENCE") or "").split(",") if a.strip()
 ]
+# The origin people reach the site at, such as https://rocktalk.example.org
+# (not SITE_ADDRESS, the box's own name behind the CDN). With it and
+# AUTH_ISSUER, an MCP client can find out where to log in (mcp_server.py).
+SITE_URL = (os.getenv("SITE_URL") or "").strip().rstrip("/") or None
 # Signs the cookies for /tiles/* when CloudFront serves the tiles and they
 # need a login (rocktalk/api/tile_cookies.py, #184). None: they don't.
 tile_signer = signer_from_env()
@@ -369,7 +378,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         else None
     )
     try:
-        yield
+        # The MCP server's requests run in this task group (mcp_server.py).
+        async with mcp.session_manager.run():
+            yield
     finally:
         duck.close()
         engine.dispose()
@@ -1560,6 +1571,14 @@ def _redirect_to_prefix(request: Request) -> RedirectResponse:
 
 for _path in sorted(OLD_DOCS_PATHS):
     app.get(_path, include_in_schema=False)(_redirect_to_prefix)
+
+
+# The MCP server (rocktalk/api/mcp_server.py): the API's data as tools for an
+# MCP client, with the same credentials as the `api` router. It checks them
+# itself, since it isn't a FastAPI route, which is also why the check below
+# doesn't see it. After every router, so its tools can call any endpoint.
+MCP_PATH = f"{API_PREFIX}/mcp"
+mcp = mount_mcp(app, MCP_PATH, API_PREFIX, site_url=SITE_URL, issuer=AUTH_ISSUER)
 
 
 if _open := unprotected_routes(app.routes, PUBLIC_PATHS):
