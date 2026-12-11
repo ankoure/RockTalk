@@ -6813,6 +6813,63 @@ def fill_from_documents(
     return rows, extras
 
 
+# llm_runner_up: a dataset under this share of its codes described after the
+# LLM read its best document has the LLM read the runner-up as well.
+LLM_RUNNER_UP_BELOW = 0.9
+
+
+def llm_runner_up(best: tuple, found: list[tuple], read) -> tuple[tuple, list[tuple]]:
+    """The LLM reads the best document by the rules' score. When the dataset
+    is still under ``LLM_RUNNER_UP_BELOW`` described after that, it also
+    reads the runner-up: the next document by that score that is a DMU
+    itself (``FILL_MIN_ROWS`` described units), one request more. The better
+    of the two by ``_score`` after the LLM is the best document; the other's
+    rows, its LLM rows too, are left for ``fill_from_documents``.
+
+    Colorado GS OF-14-10 (#20): the plate is a list of unit names with a few
+    descriptions (7 by the rules) that sends the reader to OF-96-02 (6 by
+    the rules, from an old OCR layer). Read by the LLM, the plate gives 14
+    of the 20 units and OF-96-02 gives 18.
+
+    ``best`` is ``(ref, member, local, rows, report)`` after the LLM pass;
+    ``found`` is ``(score, ref, member, rows, local)`` per document read;
+    ``read(local)`` is ``extract_file`` with the LLM. Returns ``best`` and
+    ``found``, updated.
+    """
+    ref, member, local, rows, report = best
+    expected = report.get("expected")
+    if not expected or _score(report, rows)[0] >= LLM_RUNNER_UP_BELOW * expected:
+        return best, found
+    rest = sorted(
+        (
+            f
+            for f in found
+            if (f[1], f[2]) != (ref, member) and f[0][0] >= FILL_MIN_ROWS
+        ),
+        key=lambda f: f[0],
+        reverse=True,
+    )
+    if not rest:
+        return best, found
+    _, rref, rmember, _, rlocal = rest[0]
+    rrows, rreport = read(rlocal)
+    bscore, rscore = _score(report, rows), _score(rreport, rrows)
+    read_again = {  # refs are dicts: keyed by identity (one per file)
+        (id(ref), member): (bscore, ref, member, rows, local),
+        (id(rref), rmember): (rscore, rref, rmember, rrows, rlocal),
+    }
+    found = [read_again.get((id(f[1]), f[2]), f) for f in found]
+    other = (rref, rmember, rscore)
+    if rscore > bscore:
+        best, other = (rref, rmember, rlocal, rrows, rreport), (ref, member, bscore)
+    best[4]["llm_runner_up"] = {
+        "filereference_id": str(other[0]["id"]),
+        **({"member": other[1]} if other[1] else {}),
+        "score": list(other[2]),
+    }
+    return best, found
+
+
 def run_dataset(
     dataset_id: str,
     *,
@@ -6829,7 +6886,9 @@ def run_dataset(
 
     The rules run on every candidate (up to ``max_docs`` siblings, preferred
     names first, then the zips' PDFs); the LLM, if any, runs only on the
-    best of them, so a dataset with five plates costs one request, not five.
+    best of them, so a dataset with five plates costs one request, not five
+    (two when the best leaves the dataset under 90% described and another
+    document is a DMU too: ``llm_runner_up``).
     A bookmarked DMU (GRI outline) covering the map ends the search. With
     feature codes to check against, codes the best document leaves
     undescribed are then filled from the others (``fill_from_documents``).
@@ -6872,7 +6931,8 @@ def run_dataset(
                     yield ref, path, member
 
         tried, best, ocr_skipped = [], None, False
-        found: list[tuple] = []  # (score, ref, member, rows) of every document read
+        # (score, ref, member, rows, local path) of every document read
+        found: list[tuple] = []
         for ref, local, member in candidates():
             label = {
                 "filereference_id": str(ref["id"]),
@@ -6909,7 +6969,7 @@ def run_dataset(
             tried.append(
                 {**label, "score": score, "source": report["description_source"]}
             )
-            found.append((score, ref, member, rows))
+            found.append((score, ref, member, rows, local))
             if best is None or score > best[0]:
                 best = (score, ref, member, local, rows, report)
             if (
@@ -6927,15 +6987,23 @@ def run_dataset(
             }
         _, ref, member, local, rows, report = best
         if llm is not None and report.get("method") != "outline":
-            rows, report = extract_file(
-                local,
-                codes,
-                glyph_map=pdf_map or None,
-                allow_ocr=allow_ocr,
-                llm=llm,
-                ocr_dir=local.parent,
-                reference=reference,
-            )
+
+            def read_with_llm(path: Path):
+                return extract_file(
+                    path,
+                    codes,
+                    glyph_map=pdf_map or None,
+                    allow_ocr=allow_ocr,
+                    llm=llm,
+                    ocr_dir=path.parent,
+                    reference=reference,
+                )
+
+            rows, report = read_with_llm(local)
+            if codes is not None:
+                (ref, member, local, rows, report), found = llm_runner_up(
+                    (ref, member, local, rows, report), found, read_with_llm
+                )
         if (
             codes is None
             and 0 < len(rows) < MIN_BOXES
@@ -6960,7 +7028,7 @@ def run_dataset(
                 reverse=True,
             )
             rows, extras = fill_from_documents(
-                rows, report, [(r, m, rs) for _, r, m, rs in others]
+                rows, report, [(r, m, rs) for _, r, m, rs, _ in others]
             )
         written = queued = pruned = 0
         if not dry_run:
