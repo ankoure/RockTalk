@@ -1017,3 +1017,22 @@ def test_a_named_child_gives_way_to_its_own_entry_elsewhere():
         "Qtg1": "Lowest terrace: sandy pebble gravel.",
         "Qtg2": "Second terrace: cobble gravel.",
     }
+
+
+def test_members_inherit_a_parent_the_llm_described():
+    """M-190DM's Tkb is described only by the LLM pass, which runs after
+    the rules' member inheritance: its blocks inherit afterwards."""
+    codes = X.CodeSet({"Tkb": "Lahar", "Tkb(n)": "Nugget blocks", "Tkb(ag)": "Gartra"})
+    lahar = _row(
+        "Tkb",
+        "Light-gray lahar. Large exotic blocks mapped separately: (n) - Nugget"
+        " Sandstone, (ag) - Gartra Member",
+    )
+    lahar.description_source = "llm_extracted"
+    report = {"expected": 3, "matched": 1, "missing": ["Tkb(ag)", "Tkb(n)"]}
+    rows = X._with_named_children([lahar], report, codes)
+    got = {r.unit_code_norm: r for r in rows}
+    assert got["Tkb(n)"].description == lahar.description
+    assert got["Tkb(ag)"].description_source == "llm_extracted"
+    assert (report["matched"], report["missing"]) == (3, [])
+    assert "named_children" not in report

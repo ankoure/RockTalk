@@ -5707,8 +5707,13 @@ def _with_named_children(
     under Terrace gravels, Qtg) and lettered lithologies ("quartzite (q)
     interbedded with shale and siltstone (s)" under Big Cottonwood
     Formation, Yb, for Ybq and Ybs), both UGS M-190DM. The child takes the
-    parent's whole text, below the review threshold. ``report``'s counts
-    are brought up to date."""
+    parent's whole text, below the review threshold. Parenthesised members
+    inherit again first (:func:`_inherit_members`): the LLM pass can
+    describe their parent ("Large exotic blocks mapped separately: (n) -
+    Nugget Sandstone, ..." in M-190DM's Tkb, for Tkb(n)). ``report``'s
+    counts are brought up to date."""
+    before = {r.unit_code_norm for r in rows if r.description}
+    rows = _inherit_members(rows, codes)
     best: dict[str, UnitRow] = {}
     for r in rows:
         c = r.unit_code_norm
@@ -5747,8 +5752,8 @@ def _with_named_children(
                     p.description_source,
                 )
             )
-    if add:
-        rows = rows + add
+    rows = rows + add
+    if {r.unit_code_norm for r in rows if r.description} != before:
         found = {r.unit_code_norm for r in rows if r.unit_code_norm}
         expected = set(codes.by_norm)
         report["units"] = len(rows)
@@ -5758,6 +5763,7 @@ def _with_named_children(
             round(report["matched"] / len(expected), 3) if expected else None
         )
         report["missing"] = sorted(expected - found)
+    if add:
         report["named_children"] = [a.unit_code_norm for a in add]
     return rows
 
