@@ -48,7 +48,7 @@ from .features import (
     build_report_counts_sql,
     build_report_features_sql,
 )
-from .models import Classification
+from .models import Classification, OutputFormat
 from .search import bbox_area_km2, is_valid_bbox, units_of_code
 from .unit_groups import Key, UnitGroups, lookup_groups
 
@@ -66,6 +66,7 @@ UnitLookup = Callable[[list[str]], tuple]
 GroupLookup = Callable[[set[Key]], UnitGroups]
 
 CLASSIFICATIONS = get_args(Classification)
+OUTPUT_FORMATS = get_args(OutputFormat)
 
 
 class ReportError(ValueError):
@@ -75,7 +76,8 @@ class ReportError(ValueError):
 
 @dataclass(frozen=True)
 class ReportParams:
-    """GET /report's parameters, as a report job carries them."""
+    """GET /report's parameters, as a report job carries them, plus the
+    files a job makes besides its JSON (``formats``, #187: outputs.py)."""
 
     minx: float
     miny: float
@@ -83,10 +85,18 @@ class ReportParams:
     maxy: float
     classification: str | None = None
     geometry: bool = False
+    formats: tuple[str, ...] = ()  # in OUTPUT_FORMATS order, each once
 
     @property
     def box(self) -> Box:
         return (self.minx, self.miny, self.maxx, self.maxy)
+
+    @property
+    def polygons(self) -> bool:
+        """Whether the job reads every polygon in the box, which puts it
+        under the geometry cap: the GeoJSON in the result, or any file
+        (the summary cuts and measures the polygons too)."""
+        return self.geometry or bool(self.formats)
 
     @classmethod
     def from_json(cls, d: Any) -> ReportParams:
@@ -111,12 +121,26 @@ class ReportParams:
         geometry = d.get("geometry", False)
         if not isinstance(geometry, bool):
             raise ReportError("geometry must be true or false")
-        p = cls(**edges, classification=classification, geometry=geometry)
+        formats = d.get("formats") or []
+        if not isinstance(formats, list) or not all(
+            f in OUTPUT_FORMATS for f in formats
+        ):
+            raise ReportError(f"formats must be a list of {', '.join(OUTPUT_FORMATS)}")
+        p = cls(
+            **edges,
+            classification=classification,
+            geometry=geometry,
+            formats=tuple(f for f in OUTPUT_FORMATS if f in formats),
+        )
         validate_bbox(*p.box)
         return p
 
     def to_json(self) -> dict:
-        return {
+        """As POST /reports stores and queues them. ``formats`` only when
+        there are any, so a report without files keeps the parameters (and
+        the params_hash) it had before they existed, and a worker from
+        before them can still run it."""
+        d = {
             "minx": self.minx,
             "miny": self.miny,
             "maxx": self.maxx,
@@ -124,6 +148,9 @@ class ReportParams:
             "classification": self.classification,
             "geometry": self.geometry,
         }
+        if self.formats:
+            d["formats"] = list(self.formats)
+        return d
 
 
 def validate_bbox(minx: float, miny: float, maxx: float, maxy: float) -> None:
@@ -138,13 +165,15 @@ def check_area(
     max_area_km2: float,
     summary_max_area_km2: float,
     what: str = "/report",
+    hint: str = " with geometry=true",
 ) -> None:
     """ReportError if the box is over the cap that applies: ``max_area_km2``
-    with geometry, ``summary_max_area_km2`` without. A cap of 0 is none."""
+    with geometry, ``summary_max_area_km2`` without. A cap of 0 is none.
+    ``hint`` names what put the box under the geometry cap, in the error."""
     area = bbox_area_km2(*box)
     cap = max_area_km2 if geometry else summary_max_area_km2
     if cap > 0 and area > cap:
-        hint = " with geometry=true" if geometry else ""
+        hint = hint if geometry else ""
         raise ReportError(
             f"bbox covers {area:,.0f} km²; {what}{hint} accepts up to "
             f"{cap:,.0f} km². Draw a smaller box."

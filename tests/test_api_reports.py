@@ -4,8 +4,8 @@
 The store runs on SQLite here, from report_store.report_table. Set
 ROCKTALK_TEST_PG_URL to a scratch Postgres (a superuser on a throwaway
 database, e.g. the postgis/postgis Docker image) to run the same tests on
-Postgres, against migrations 016, 022 and 024, in a schema of their own that
-is dropped afterwards.
+Postgres, against migrations 016, 022, 024 and 034, in a schema of their own
+that is dropped afterwards.
 
 main.py can't be imported here, so the HTTP tests wire the router into a
 small app the way main.py does, with require_principal and current_release
@@ -85,7 +85,12 @@ def engine(request, tmp_path):
         c.execute(text(f"CREATE SCHEMA {schema}"))
     e = create_engine(url, connect_args={"options": f"-csearch_path={schema},public"})
     with e.begin() as c:
-        for m in ("016_api_key.sql", "022_app_user.sql", "024_report.sql"):
+        for m in (
+            "016_api_key.sql",
+            "022_app_user.sql",
+            "024_report.sql",
+            "034_report_outputs.sql",
+        ):
             c.exec_driver_sql((MIGRATIONS / m).read_text())
         c.execute(
             text(
@@ -209,6 +214,42 @@ def test_a_release_is_reused_at_any_age(store, clock):
     clock.advance(days=30)
     copy, created = store.submit(B, "report", BOX, REL)
     assert not created and copy["reused_from"] == src["id"]
+
+
+FILES = {
+    "files": [
+        {
+            "format": "gpkg",
+            "name": "geology.gpkg",
+            "key": "reports/x/geology.gpkg",
+            "content_type": "application/geopackage+sqlite3",
+            "bytes": 2048,
+        }
+    ],
+    "withheld": ["d9"],
+    "features": 11,
+    "seconds": 1.5,
+}
+
+
+def test_a_reused_report_has_the_originals_files(store):
+    """#187: files are part of the parameters, so a copy points at the
+    original's."""
+    params = {**BOX, "formats": ["gpkg"]}
+    row, _ = store.submit(A, "report", params, REL)
+    store.mark_running(row["id"], 1)
+    store.mark_done(row["id"], "reports/x/result.json.gz", 123, None, FILES)
+    assert store.get(row["id"], KEY_A)["outputs"] == FILES
+    copy, created = store.submit(B, "report", params, REL)
+    assert not created and copy["reused_from"] == row["id"]
+    assert copy["outputs"] == FILES
+    # The same box without files is another report.
+    _, created = store.submit(B, "report", BOX, REL)
+    assert created
+
+
+def test_a_report_without_files_has_no_outputs(store):
+    assert _done(store, A, release=REL)["outputs"] is None
 
 
 def test_another_release_runs_again(store):
@@ -470,12 +511,98 @@ def test_post_before_any_release_reads_the_pipelines_tables(client, sqs):
         ({**BODY, "minx": -200}, 422),
         ({**BODY, "colour": "red"}, 422),
         ({"minx": -125, "miny": 25, "maxx": -66, "maxy": 49, "geometry": True}, 400),
+        ({**BODY, "formats": ["pdf"]}, 422),
+        ({"minx": -125, "miny": 25, "maxx": -66, "maxy": 49, "formats": ["gpkg"]}, 400),
     ],
 )
 def test_post_rejects_bad_parameters(client, sqs, body, status):
     r = client.post("/api/reports", json=body, headers=KA)
     assert r.status_code == status, r.text
     assert sqs.sent == []
+
+
+def test_post_with_files_queues_them_in_order(client, sqs):
+    """#187: formats reach the worker ordered and once each; without any,
+    the message is what it was before files existed."""
+    body = {**BODY, "formats": ["summary", "gpkg", "summary"]}
+    r = client.post("/api/reports", json=body, headers=KA)
+    assert r.status_code == 202, r.text
+    job = r.json()
+    assert job["params"]["formats"] == ["gpkg", "summary"]
+    assert json.loads(sqs.sent[0][1])["params"] == {
+        **BOX,
+        "formats": ["gpkg", "summary"],
+    }
+    # The same files asked for in another order: the same report.
+    again = client.post(
+        "/api/reports", json={**BODY, "formats": ["gpkg", "summary"]}, headers=KA
+    )
+    assert again.status_code == 200 and again.json()["id"] == job["id"]
+    # No files: another report, with the old message.
+    plain = client.post("/api/reports", json=BODY, headers=KA)
+    assert plain.status_code == 202 and plain.json()["params"]["formats"] == []
+    assert "formats" not in json.loads(sqs.sent[1][1])["params"]
+
+
+def test_files_over_the_geometry_cap_say_so(client):
+    body = {"minx": -125, "miny": 25, "maxx": -66, "maxy": 49, "formats": ["summary"]}
+    r = client.post("/api/reports", json=body, headers=KA)
+    assert r.status_code == 400 and "with files (formats)" in r.json()["detail"]
+
+
+def test_done_report_links_each_file(client, store):
+    job = client.post(
+        "/api/reports", json={**BODY, "formats": ["gpkg", "summary"]}, headers=KA
+    ).json()
+    assert client.get(f"/api/reports/{job['id']}", headers=KA).json()["files"] == []
+    store.mark_running(job["id"], 1)
+    outputs = {
+        "files": [
+            {
+                "format": fmt,
+                "name": name,
+                "key": f"reports/{job['id']}/{name}",
+                "content_type": ctype,
+                "bytes": n,
+            }
+            for fmt, name, ctype, n in (
+                ("gpkg", "geology.gpkg", "application/geopackage+sqlite3", 4096),
+                ("summary", "summary.html", "text/html; charset=utf-8", 900),
+                ("summary", "summary.json", "application/json", 300),
+            )
+        ],
+        "withheld": ["d9"],
+        "features": 11,
+        "seconds": 2.0,
+    }
+    store.mark_done(
+        job["id"], f"reports/{job['id']}/result.json.gz", 321, None, outputs
+    )
+    got = client.get(f"/api/reports/{job['id']}", headers=KA).json()
+    assert [(f["format"], f["name"], f["bytes"]) for f in got["files"]] == [
+        ("gpkg", "geology.gpkg", 4096),
+        ("summary", "summary.html", 900),
+        ("summary", "summary.json", 300),
+    ]
+    assert got["files"][0]["download_url"] == (
+        f"https://s3.example/reports/{job['id']}/geology.gpkg?sig=x"
+    )
+    assert got["files"][0]["content_type"] == "application/geopackage+sqlite3"
+    assert "key" not in got["files"][0]
+    assert got["withheld_datasets"] == ["d9"]
+    signed = {
+        p["Key"]: p["ResponseContentDisposition"]
+        for _, p, _ in client.app.state.report_results.client.signed
+    }
+    prefix = f"rocktalk-report-{job['id']}"
+    assert signed[f"reports/{job['id']}/geology.gpkg"] == (
+        f'attachment; filename="{prefix}-geology.gpkg"'
+    )
+    assert signed[f"reports/{job['id']}/summary.html"] == (
+        f'inline; filename="{prefix}-summary.html"'
+    )
+    listed = client.get("/api/reports", headers=KA).json()["reports"]
+    assert len(listed[0]["files"]) == 3
 
 
 def test_post_accepts_a_continent_sized_summary(client):

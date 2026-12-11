@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiError, type Credentials } from '../api/client';
-import { downloadReport, getResult, listReports, submitReport } from './api';
+import { downloadReport, fileLink, getResult, listReports, submitReport } from './api';
 
 const ORIGIN = 'https://rocktalk.example';
 const ID = '3f2a9c1d-0000-4000-8000-000000000001';
@@ -81,5 +81,27 @@ describe('downloadReport', () => {
     const go = vi.fn();
     await expect(downloadReport(creds, ID, go, ORIGIN)).rejects.toThrow(/running/);
     expect(go).not.toHaveBeenCalled();
+  });
+});
+
+describe('fileLink', () => {
+  const file = (name: string, url: string) => ({
+    format: name.startsWith('summary') ? 'summary' : 'gpkg', name, content_type: 'x', bytes: 10,
+    download_url: url,
+  });
+
+  it("asks for a fresh link to the file by name", async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json(job({
+      status: 'done', download_url: 'https://s3/json',
+      files: [file('geology.gpkg', 'https://s3/gpkg'), file('summary.html', 'https://s3/html')],
+    }))));
+    expect(await fileLink(creds, ID, 'summary.html', ORIGIN)).toBe('https://s3/html');
+  });
+
+  it("says why there's no link", async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json(job({ status: 'running' }))));
+    await expect(fileLink(creds, ID, 'geology.gpkg', ORIGIN)).rejects.toThrow(/running/);
+    vi.stubGlobal('fetch', vi.fn(async () => json(job({ status: 'done', files: [] }))));
+    await expect(fileLink(creds, ID, 'geology.gpkg', ORIGIN)).rejects.toThrow(/no geology.gpkg/);
   });
 });
