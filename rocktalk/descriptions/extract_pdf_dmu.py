@@ -736,13 +736,15 @@ def _heading_age_contradicted(age: str, name: str | None, raw: str | None) -> bo
 def _settle_ages(rows: list["UnitRow"]) -> list["UnitRow"]:
     """Each row's age: the one its head prints, else the heading's unless the
     unit's name or code contradicts it (then none, and the harmoniser reads
-    the name or the code)."""
+    the name or the code). A row matched by name has no printed code; its
+    feature code stands in, as it does in map_unit.unit_code_raw (MBMG Belt
+    "Swift Formation", Jsw, under "Precambrian")."""
     for r in rows:
         own = _own_age(r.name)
         if own is not None:
             r.age_text = own
         elif r.age_text and _heading_age_contradicted(
-            r.age_text, r.name, r.unit_code_raw
+            r.age_text, r.name, r.unit_code_raw or r.unit_code_norm
         ):
             r.age_text = None
     return rows

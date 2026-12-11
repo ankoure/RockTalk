@@ -4403,10 +4403,25 @@ def test_settle_ages():
             row("Qal", "Alluvium", None),
         ]
     )
+    # Matched by name: no printed code, so the feature code is checked.
+    by_name = X.UnitRow(
+        None,
+        "Jsw",
+        "Swift Formation",
+        "Precambrian",
+        "Text.",
+        1,
+        [0, 0, 1, 1],
+        0.7,
+        "name",
+        True,
+    )
+    rows += X._settle_ages([by_name])
     assert [r.age_text for r in rows] == [
         "Holocene",
         None,
         "Fort Union Formation (Paleocene)",
+        None,
         None,
     ]
 
