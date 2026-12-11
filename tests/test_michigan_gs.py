@@ -173,8 +173,10 @@ def test_basename_keeps_url_name_with_extension():
 def test_curated_links_are_valid_and_resolvable():
     rows = list(add_curated_links.load_rows())
     assert rows, "no curated rows found"
-    urls = [r["url"] for r in rows]
-    assert len(urls) == len(set(urls)), "duplicate curated URL"
+    # A page may be linked from two records (Colorado GS OF-96-01's page from
+    # its own record and from OF-14-14, whose DMU it holds), not twice from one.
+    links = [(r["ngmdb_id"], r["url"]) for r in rows]
+    assert len(links) == len(set(links)), "duplicate curated link"
     for row in rows:
         # Every curated Michigan link is an ArcGIS item the new resolver
         # handles, or a WMU esrs PDF or GIS zip (a direct file).
