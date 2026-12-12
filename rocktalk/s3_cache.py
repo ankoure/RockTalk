@@ -27,6 +27,14 @@ dataset that shared an archive downloaded it again, and on 2026-11-18/19
   ROCKTALK_S3_DAILY_GB in one UTC day, a download raises EgressCapExceeded
   instead. Cache hits cost nothing.
 
+- The raw downloads can come through CloudFront instead (cdn.py), where the
+  bytes are not S3 egress: free within CloudFront's 1 TB a month. With the
+  ROCKTALK_CDN_* settings in place, a content-addressed key is read from the
+  site's distribution with a signed URL, recorded in the ledger apart from
+  the S3 egress and not counted against the daily cap. If CloudFront doesn't
+  answer with the object, or the month's reads through it reach
+  ROCKTALK_CDN_MONTHLY_GB, the read goes to S3 as before.
+
 EgressCapExceeded derives from BaseException, not Exception, on purpose: the
 scripts' ``except Exception`` handlers would otherwise record the cap as a
 failed or skipped dataset and carry on with the next one.
@@ -38,6 +46,11 @@ Settings, read from the environment on every call:
   ROCKTALK_S3_MIN_FREE_GB  also evict while the disk has less free (default 20)
   ROCKTALK_S3_DAILY_GB     egress cap per UTC day, all worktrees together (default 25)
   ROCKTALK_ALLOW_EGRESS    "1" lets a command go past the cap; the ledger records it
+  ROCKTALK_CDN_URL, ROCKTALK_CDN_KEY_PAIR_ID, ROCKTALK_CDN_SIGNING_KEY
+                           read raw downloads through CloudFront (cdn.py);
+                           ops/pull_env.py writes them
+  ROCKTALK_CDN_MONTHLY_GB  the most to read through CloudFront in one UTC month,
+                           all worktrees together (default 500)
   ROCKTALK_IN_AWS          "1" where S3 reads are free (an instance in us-east-1):
                            no ledger and no cap; the cache still applies
 
@@ -74,6 +87,7 @@ from pathlib import Path, PurePosixPath
 
 from botocore.exceptions import BotoCoreError, ClientError
 
+import cdn
 import connect
 import remote_zip
 
@@ -84,6 +98,9 @@ DEFAULT_ROOT = "~/.cache/rocktalk-s3"
 DEFAULT_CACHE_GB = 40.0
 DEFAULT_MIN_FREE_GB = 20.0
 DEFAULT_DAILY_GB = 25.0
+# Half of CloudFront's always-free 1 TB a month, which the site's visitors
+# share (docs/deploy.md, "Costs").
+DEFAULT_CDN_MONTHLY_GB = 500.0
 CHUNK = 8 * 1024 * 1024
 RESUMES = 3  # a broken stream is resumed with a Range request this often
 # Keys that name their content (download_worker.py): <prefix>/<page id>/<sha256>/<name>.
@@ -147,6 +164,10 @@ def in_aws() -> bool:
 
 def daily_cap_bytes() -> int:
     return int(_env_float("ROCKTALK_S3_DAILY_GB", DEFAULT_DAILY_GB) * GB)
+
+
+def cdn_monthly_cap_bytes() -> int:
+    return int(_env_float("ROCKTALK_CDN_MONTHLY_GB", DEFAULT_CDN_MONTHLY_GB) * GB)
 
 
 def cache_cap_bytes() -> int:
@@ -262,6 +283,21 @@ CREATE TABLE IF NOT EXISTS egress (
     override INTEGER NOT NULL DEFAULT 0    -- went past the cap with ROCKTALK_ALLOW_EGRESS
 );
 CREATE INDEX IF NOT EXISTS egress_day ON egress (day, state);
+-- Bytes read through CloudFront (cdn.py): not S3 egress, so not in the table
+-- the daily cap sums.
+CREATE TABLE IF NOT EXISTS cdn_read (
+    id       INTEGER PRIMARY KEY,
+    day      TEXT NOT NULL,                -- UTC date
+    ts       REAL NOT NULL,
+    bytes    INTEGER NOT NULL,
+    bucket   TEXT,
+    key      TEXT,
+    kind     TEXT,
+    worktree TEXT,
+    script   TEXT,
+    pid      INTEGER
+);
+CREATE INDEX IF NOT EXISTS cdn_read_day ON cdn_read (day);
 """
 _warned_dotenv = False
 _ledgers_ready: set[str] = set()
@@ -441,6 +477,43 @@ def _record_hit(nbytes: int, *, bucket: str, key: str) -> None:
         con.close()
 
 
+def _record_cdn(nbytes: int, *, bucket: str, key: str, kind: str | None = None) -> None:
+    """Record bytes read through CloudFront. Never charged to the S3 cap."""
+    if nbytes <= 0:
+        return
+    con = _ledger()
+    try:
+        con.execute(
+            "INSERT INTO cdn_read (day, ts, bytes, bucket, key, kind, worktree, script, pid)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                _today(),
+                time.time(),
+                int(nbytes),
+                bucket,
+                key,
+                kind or _kind(key),
+                _worktree(),
+                _script(),
+                os.getpid(),
+            ),
+        )
+    finally:
+        con.close()
+
+
+def cdn_used_this_month() -> int:
+    """Bytes read through CloudFront so far this (UTC) month."""
+    con = _ledger()
+    try:
+        return con.execute(
+            "SELECT COALESCE(SUM(bytes), 0) FROM cdn_read WHERE day >= ?",
+            (_today()[:8] + "01",),
+        ).fetchone()[0]
+    finally:
+        con.close()
+
+
 def used_today() -> int:
     """Bytes charged to today's (UTC) egress so far."""
     con = _ledger()
@@ -464,8 +537,38 @@ def _status(e: ClientError) -> int:
     return int(e.response.get("ResponseMetadata", {}).get("HTTPStatusCode") or 0)
 
 
+def _cdn_reader(bucket: str, key: str) -> cdn.CdnReader | None:
+    """The CloudFront reader for this key, or None when it is read from S3:
+    in AWS (S3 reads are free there, and closer), a key that isn't a raw
+    download, another bucket than the distribution's, no ROCKTALK_CDN_*
+    settings, or the month's reads through CloudFront at their cap."""
+    if in_aws() or not is_immutable(key):
+        return None
+    if os.environ.get("BUCKET_NAME", "").strip() not in ("", bucket):
+        return None
+    reader = cdn.reader_from_env()
+    if reader is None:
+        return None
+    cap = cdn_monthly_cap_bytes()
+    if cdn_used_this_month() >= cap:
+        cdn.warn_once(
+            f"this month's reads through CloudFront reached {human(cap)} "
+            "(ROCKTALK_CDN_MONTHLY_GB); reading from S3"
+        )
+        return None
+    return reader
+
+
 def _get(s3, bucket: str, key: str, **kw) -> dict | None:
-    """get_object; None for 304 Not Modified (with IfNoneMatch)."""
+    """get_object; None for 304 Not Modified (with IfNoneMatch). A raw
+    download comes through CloudFront when it can (:func:`_cdn_reader`), its
+    response marked ``Via: "cdn"``, and from S3 when CloudFront fails."""
+    reader = _cdn_reader(bucket, key) if "IfNoneMatch" not in kw else None
+    if reader is not None:
+        try:
+            return reader.get_object(Bucket=bucket, Key=key, **kw)
+        except cdn.CdnError as e:
+            log.warning("not read through CloudFront, reading from S3: %s", e)
     try:
         return s3.get_object(Bucket=bucket, Key=key, **kw)
     except ClientError as e:
@@ -481,15 +584,20 @@ def _stream(
 ) -> tuple[int, str | None, str]:
     """Write a get_object response's body to ``part``, charged to the ledger
     first, resuming a broken stream with Range requests. Returns (size, etag,
-    sha256 hex)."""
+    sha256 hex).
+
+    Bytes that come through CloudFront are recorded, not charged. A stream
+    that CloudFront breaks and S3 resumes is charged for what S3 sends."""
     size = int(resp["ContentLength"])
     etag = resp.get("ETag")
-    try:
-        row = reserve(size, bucket=bucket, key=key)
-    except EgressCapExceeded:
-        resp["Body"].close()
-        raise
-    h, got = hashlib.sha256(), 0
+    row, charged_from = None, 0  # the S3 reservation, and where S3 took over
+    if resp.get("Via") != "cdn":
+        try:
+            row = reserve(size, bucket=bucket, key=key)
+        except EgressCapExceeded:
+            resp["Body"].close()
+            raise
+    h, got, from_cdn = hashlib.sha256(), 0, 0
     try:
         with open(part, "wb") as f:
             body = resp["Body"]
@@ -499,6 +607,8 @@ def _stream(
                         f.write(chunk)
                         h.update(chunk)
                         got += len(chunk)
+                        if row is None:
+                            from_cdn += len(chunk)
                     break
                 except (BotoCoreError, ConnectionError, TimeoutError) as e:
                     if attempt == RESUMES or got >= size:
@@ -514,9 +624,18 @@ def _stream(
                     kw = {"Range": f"bytes={got}-"}
                     if etag:
                         kw["IfMatch"] = etag
-                    body = _get(s3, bucket, key, **kw)["Body"]
+                    again = _get(s3, bucket, key, **kw)
+                    if row is None and again.get("Via") != "cdn":
+                        try:
+                            row = reserve(size - got, bucket=bucket, key=key)
+                        except EgressCapExceeded:
+                            again["Body"].close()
+                            raise
+                        charged_from = got
+                    body = again["Body"]
     finally:
-        settle(row, got)
+        settle(row, got - charged_from)
+        _record_cdn(from_cdn, bucket=bucket, key=key)
     if got != size:
         raise CorruptDownload(f"s3://{bucket}/{key}: got {got} bytes, expected {size}")
     m = IMMUTABLE_RE.match(key)
@@ -771,11 +890,30 @@ class S3RangeFile(remote_zip.RangeFile):
 
     def _fetch(self, start: int, end: int) -> bytes:
         self.requests += 1
-        charge(end - start, bucket=self.bucket, key=self.key, kind="range")
-        data = self.s3.get_object(
-            Bucket=self.bucket, Key=self.key, Range=f"bytes={start}-{end - 1}"
-        )["Body"].read()
+        rng = f"bytes={start}-{end - 1}"
+        data = self._fetch_cdn(rng)
+        if data is None:
+            charge(end - start, bucket=self.bucket, key=self.key, kind="range")
+            data = self.s3.get_object(Bucket=self.bucket, Key=self.key, Range=rng)[
+                "Body"
+            ].read()
         self.bytes_fetched += len(data)
+        return data
+
+    def _fetch_cdn(self, rng: str) -> bytes | None:
+        """The range through CloudFront, recorded and not charged; None when
+        it has to come from S3."""
+        reader = _cdn_reader(self.bucket, self.key)
+        if reader is None:
+            return None
+        try:
+            data = reader.get_object(Bucket=self.bucket, Key=self.key, Range=rng)[
+                "Body"
+            ].read()
+        except (cdn.CdnError, ConnectionError) as e:
+            log.warning("not read through CloudFront, reading from S3: %s", e)
+            return None
+        _record_cdn(len(data), bucket=self.bucket, key=self.key, kind="range")
         return data
 
 
@@ -1168,6 +1306,12 @@ def stats_report(days: int) -> str:
               FROM egress WHERE day >= ? GROUP BY day ORDER BY day""",
             (since,),
         ).fetchall()
+        cdn_days = dict(
+            con.execute(
+                "SELECT day, SUM(bytes) FROM cdn_read WHERE day >= ? GROUP BY day",
+                (since,),
+            ).fetchall()
+        )
         today = con.execute(
             """
             SELECT worktree, script, SUM(bytes), COUNT(*), SUM(override)
@@ -1182,8 +1326,12 @@ def stats_report(days: int) -> str:
         f"S3 egress charged by this machine's scripts (ledger {root / 'ledger.sqlite'}); "
         f"cap {cap / GB:g} GB per UTC day:"
     ]
-    if not per_day:
+    if not per_day and not cdn_days:
         lines.append("  nothing recorded yet")
+    seen = {row[0] for row in per_day}
+    per_day = sorted(
+        per_day + [(day, 0, 0, 0, 0, 0) for day in cdn_days if day not in seen]
+    )
     for day, pulled, saved, hits, misses, overrides in per_day:
         note = (
             f"  {overrides} past the cap with ROCKTALK_ALLOW_EGRESS"
@@ -1192,8 +1340,21 @@ def stats_report(days: int) -> str:
         )
         lines.append(
             f"  {day}  {pulled / GB:8.2f} GB pulled in {misses:5d} downloads   "
-            f"{saved / GB:8.2f} GB served from the cache ({hits} hits){note}"
+            f"{saved / GB:8.2f} GB served from the cache ({hits} hits)"
+            + (
+                f"   {cdn_days[day] / GB:8.2f} GB through CloudFront"
+                if day in cdn_days
+                else ""
+            )
+            + note
         )
+    if cdn.reader_from_env() is not None or cdn_days:
+        lines += [
+            "",
+            f"Through CloudFront this month (not S3 egress): "
+            f"{cdn_used_this_month() / GB:.2f} GB of {cdn_monthly_cap_bytes() / GB:g} GB "
+            "(ROCKTALK_CDN_MONTHLY_GB)",
+        ]
     if today:
         lines += ["", "Today, by worktree and script:"]
         for worktree, script, nbytes, n, overrides in today:

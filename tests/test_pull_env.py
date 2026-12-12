@@ -161,3 +161,24 @@ def test_hook_links_new_worktrees(tmp_path, monkeypatch):
     with pytest.raises(SystemExit):
         pull_env.install_hook(repo)
     assert hook.read_text() == "#!/bin/sh\necho theirs\n"
+
+
+def test_fetch_takes_the_cdn_settings_and_its_key_once_terraform_has_them():
+    pem = "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n"
+    ssm = FakeSSM(
+        {
+            "/rocktalk-batch/settings": RUNNER_SETTINGS
+            + "\nROCKTALK_CDN_URL=https://maps.example\nROCKTALK_CDN_KEY_PAIR_ID=K123",
+            "/rocktalk-batch/connection-string": CONN,
+            "/rocktalk-batch/archives-signing-key": pem,
+        }
+    )
+    values = pull_env.fetch(ssm)
+    assert values["ROCKTALK_CDN_URL"] == "https://maps.example"
+    assert values["ROCKTALK_CDN_KEY_PAIR_ID"] == "K123"
+    import base64
+
+    assert base64.b64decode(values["ROCKTALK_CDN_SIGNING_KEY"]).decode() == pem.strip()
+    assert ("/rocktalk-batch/archives-signing-key", True) in ssm.calls
+    # Without the key pair in the settings, the key is never asked for.
+    assert "ROCKTALK_CDN_SIGNING_KEY" not in pull_env.fetch(_ssm())

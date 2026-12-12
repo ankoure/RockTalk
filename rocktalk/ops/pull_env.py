@@ -14,6 +14,11 @@ it. Every worktree then reads the same file, and a rotated password is one
     uv run python rocktalk/ops/pull_env.py link   # link this checkout only; no AWS call
     uv run python rocktalk/ops/pull_env.py hook   # new worktrees link themselves
 
+- Once Terraform has made them (terraform/archives_cdn.tf), the settings
+  that read raw downloads through CloudFront come too (rocktalk/cdn.py):
+  ROCKTALK_CDN_URL and ROCKTALK_CDN_KEY_PAIR_ID from the settings, and
+  ROCKTALK_CDN_SIGNING_KEY, the base64 of the SecureString
+  /rocktalk-batch/archives-signing-key.
 - Lines of the shared file that ``pull`` doesn't manage (CRAWLER_CONTACT_EMAIL,
   ...) are kept, so add local settings there.
 - The runner's own settings (ROCKTALK_IN_AWS, ROCKTALK_S3_CACHE, TMPDIR) never
@@ -26,6 +31,7 @@ it. Every worktree then reads the same file, and a rotated password is one
 from __future__ import annotations
 
 import argparse
+import base64
 import os
 import re
 import subprocess
@@ -33,7 +39,13 @@ import sys
 from pathlib import Path
 
 PARAM_PREFIX = "/rocktalk-batch"  # terraform/batch_runner.tf
-FROM_SETTINGS = ("BUCKET_NAME", "AWS_REGION", "TILES_DISTRIBUTION_ID")
+FROM_SETTINGS = (
+    "BUCKET_NAME",
+    "AWS_REGION",
+    "TILES_DISTRIBUTION_ID",
+    "ROCKTALK_CDN_URL",
+    "ROCKTALK_CDN_KEY_PAIR_ID",
+)
 HOOK_MARKER = "# rocktalk/ops/pull_env.py hook"
 HOOK_SCRIPT = f"""#!/bin/sh
 {HOOK_MARKER}: a worktree without a .env gets a symlink to the shared
@@ -61,7 +73,8 @@ def parse_env(text: str) -> dict[str, str]:
 
 
 def fetch(ssm, prefix: str = PARAM_PREFIX) -> dict[str, str]:
-    """CONNECTION_STRING and the FROM_SETTINGS keys, from Parameter Store."""
+    """CONNECTION_STRING, the FROM_SETTINGS keys and, with a CDN key pair in
+    the settings, its signing key, from Parameter Store."""
 
     def get(name, decrypt):
         return ssm.get_parameter(Name=f"{prefix}/{name}", WithDecryption=decrypt)[
@@ -71,6 +84,10 @@ def fetch(ssm, prefix: str = PARAM_PREFIX) -> dict[str, str]:
     settings = parse_env(get("settings", False))
     values = {k: settings[k] for k in FROM_SETTINGS if settings.get(k)}
     values["CONNECTION_STRING"] = get("connection-string", True).strip()
+    if values.get("ROCKTALK_CDN_KEY_PAIR_ID"):
+        # A PEM spans lines; .env takes one.
+        pem = get("archives-signing-key", True).strip()
+        values["ROCKTALK_CDN_SIGNING_KEY"] = base64.b64encode(pem.encode()).decode()
     for k, v in values.items():
         if not v or "\n" in v:
             raise SystemExit(f"{prefix}: {k} is empty or spans lines; not written")
