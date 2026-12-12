@@ -2488,3 +2488,184 @@ def test_lone_unopenable_file_ref_still_fails(tmp_path):
     bad = _unopenable_gpkg(tmp_path / "CasaGrande.gpkg")
     with pytest.raises(pyogrio.errors.DataSourceError):
         ing.ingest_local([bad])
+
+
+# ---------------------------------------------------------------------------
+# A package's surficial and bedrock maps: the companion dataset
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "name, expected",
+    [
+        ("surficial_geology", "surficial"),
+        ("sgpg_cat_polygon", "surficial"),
+        ("Linnton_Surficial_Polygons_region", "surficial"),
+        ("Bedrock Geology", "bedrock"),
+        ("bgpg", "bedrock"),
+        ("Linnton_Bedrock_Polygons_region", "bedrock"),
+        ("OF_22_13D_Delta_Bedrock", "bedrock"),
+        ("Depth_to_Bedrock_polygons", None),  # a derived map
+        ("bedrock_topography", None),
+        ("bdrk_10ft_srf", None),  # the bedrock surface, not its geology
+        ("terrace_bdrk", None),
+        ("BED_AQSYS", None),  # a record of its own
+        ("surficial_and_bedrock_geology", None),  # both
+        ("geology_polys", None),
+        ("MapUnitPolys", None),
+    ],
+)
+def test_name_theme(name, expected):
+    assert ds.name_theme(name) == expected
+
+
+def test_bedrock_layer_beside_the_surficial_one_is_its_companion():
+    g = _group(
+        "loose",
+        "c28_cd",
+        _layer("surficial_geology", "Polygon", 700),
+        _layer("Bedrock Geology", "Polygon", 900),
+        _layer("Depth_to_Bedrock_polygons", "Polygon", 4000),
+        _layer("bedrock_wells", "Point", 5000),
+        _layer("thck_qs2", "LineString", 5000),
+    )
+    sel = ds.select([g])
+    assert (sel.polygon.name, sel.theme) == ("surficial_geology", "surficial")
+    (other,) = sel.companions
+    assert (other.polygon.name, other.theme) == ("Bedrock Geology", "bedrock")
+    assert other.group is g and other.family is None and other.companions == ()
+
+
+def test_e00_and_gdb_companions():
+    # Rice County Atlas: bgpg.e00 next to sgpge.e00, neither with a CRS.
+    pls = _group("e00", "pls.e00", _layer("PAL", "Polygon", 516))
+    bg = _group("e00", "bgpg.e00", _layer("PAL", "Polygon", 60))
+    sg = _group("e00", "sgpge.e00", _layer("PAL", "Polygon", 40))
+    sel = ds.select([pls, bg, sg])
+    assert sel.group is sg and [c.group for c in sel.companions] == [bg]
+    # Cass County Atlas: the gdb says which map its layers are. The bedrock
+    # one has more polygons, so it is the record's dataset.
+    s = _group("gdb", "spatial/Surficial_geology.gdb", _layer("geo_poly", n=300))
+    b = _group("gdb", "spatial/Bedrock_geology.gdb", _layer("geo_poly", n=900))
+    topo = _group("gdb", "spatial/Bedrock_topography.gdb", _layer("geo_poly", n=50))
+    sel = ds.select([topo, s, b])
+    assert sel.group is b and sel.theme == "bedrock"
+    assert [(c.group, c.theme) for c in sel.companions] == [(s, "surficial")]
+
+
+def test_no_companion_without_a_named_map_of_the_other_theme():
+    g = _group(
+        "gdb",
+        "atlas.gdb",
+        _layer("Depth_to_Bedrock_polygons", n=4000),
+        _layer("geology_polys", n=900),
+        _layer("sgpg_polygon", n=300),
+    )
+    sel = ds.select([g])
+    assert sel.polygon.name == "sgpg_polygon" and sel.companions == ()
+    # A second surficial layer is not one either.
+    g.layers.append(_layer("quaternary_units", n=20))
+    assert ds.select([g]).companions == ()
+    # Nor is a bedrock layer for a map that is not named surficial.
+    g.layers[2:] = [_layer("bedrock_geology", n=10)]
+    sel = ds.select([g])
+    assert sel.polygon.name == "geology_polys" and sel.companions == ()
+
+
+def _atlas_zip(tmp_path):
+    spatial = tmp_path / "c28_cd" / "spatial"
+    spatial.mkdir(parents=True)
+    pyogrio.write_dataframe(
+        _polys(5, QUNIT=list("abcde")), spatial / "surficial_geology.shp"
+    )
+    pyogrio.write_dataframe(
+        _polys(8, BUNIT=list("abcdefgh")), spatial / "Bedrock Geology.shp"
+    )
+    return _zip_dir(tmp_path / "c28_cd", tmp_path / "c28_cd.zip")
+
+
+@pytest.mark.parametrize("timeout", [None, 120])
+def test_county_atlas_bedrock_map_is_read_as_a_companion(tmp_path, timeout):
+    # In process, and back from the time-budgeted child: the two maps share
+    # a group, whose origin is restored once.
+    res = ing.ingest_local([_atlas_zip(tmp_path)], timeout=timeout)
+    assert res.theme == "surficial" and len(res.features) == 5
+    assert set(res.features["source_layer"]) == {"surficial_geology"}
+    (other,) = res.companions
+    assert (other.theme, other.source_layer) == ("bedrock", "theme=bedrock")
+    assert set(other.features["source_layer"]) == {"Bedrock Geology"}
+    assert len(other.features) == 8 and other.companions is None
+    assert other.origin == res.origin and isinstance(res.origin, str)
+    assert other.selection.group.origin == res.origin
+    assert ing.local_companion(other)["polygon_layer"] == "Bedrock Geology.shp"
+
+
+def test_an_unreadable_companion_does_not_sink_the_map(tmp_path, caplog, monkeypatch):
+    read_layer = ing.read_layer
+
+    def read(layer, *args, **kwargs):
+        if layer.name == "Bedrock Geology":
+            raise ing.MissingCRS("Bedrock Geology.shp has no CRS")
+        return read_layer(layer, *args, **kwargs)
+
+    monkeypatch.setattr(ing, "read_layer", read)
+    with caplog.at_level(logging.WARNING, logger="ingest.ingest_features"):
+        res = ing.ingest_local([_atlas_zip(tmp_path)])
+    assert len(res.features) == 5 and res.companions == []
+    assert any("bedrock map" in r.getMessage() for r in caplog.records)
+
+
+def test_companion_gets_a_dataset_row_of_its_own(tmp_path):
+    other = _result_for("Bedrock Geology", [{"BUNIT": "Op"}] * 2, ("BUNIT",))
+    other.theme = "bedrock"
+    did = "6b0bd3c2-52bd-4a8a-9a4d-6a3c5d0f7e11"
+    cid = ing.companion_dataset_id(did, other)
+    assert cid == ing.companion_dataset_id(did, other) != did
+    conn = _SplitConn(
+        container={
+            "source_page_id": "page-1",
+            "source_url": "https://ngmdb.usgs.gov/Prodesc/proddesc_1.htm",
+            "title": "Geologic atlas of Renville County, Minnesota [Part A]",
+            "authors": "Setterholm, D.R.",
+            "publisher": "Minnesota Geological Survey",
+            "series": "County Atlas C-28",
+            "publication_date": "2013",
+            "map_scale": "1:100,000",
+        },
+        links=[],
+    )
+    ing._write_companions(conn, did, [(cid, other, "features/k.parquet")])
+    (upsert,) = [p for s, p in conn.calls if "INSERT INTO dataset" in s]
+    assert {
+        k: upsert[k]
+        for k in (
+            "id",
+            "source_page_id",
+            "source_layer",
+            "title",
+            "classification",
+            "publisher",
+            "map_scale",
+            "s3_feature_key",
+            "feature_count",
+            "schema_family",
+        )
+    } == {
+        "id": cid,
+        "source_page_id": "page-1",
+        "source_layer": "theme=bedrock",
+        "title": "Geologic atlas of Renville County, Minnesota [Part A] (bedrock geology)",
+        "classification": "bedrock",
+        "publisher": "Minnesota Geological Survey",
+        "map_scale": "1:100,000",
+        "s3_feature_key": "features/k.parquet",
+        "feature_count": 2,
+        "schema_family": None,
+    }
+    # Its unit rows are its own, not the record's.
+    deletes = [p for s, p in conn.calls if "DELETE FROM map_unit" in s]
+    assert [p["did"] for p in deletes] == [cid]
+
+    nothing = _RecordingConn()
+    ing._write_companions(nothing, did, [])
+    assert nothing.calls == []

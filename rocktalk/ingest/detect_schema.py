@@ -138,7 +138,8 @@ _DERIVED = re.compile(
 
 # Name hints for picking the map-unit layer when no family is detected,
 # best first. Surficial geology outranks bedrock: a County Atlas Part A ships
-# both, a dataset row holds one layer, and this corpus is surficial-first.
+# both, and the surficial map is the record's own dataset row. The bedrock
+# map is then read as its companion (see :func:`name_theme`, select()).
 # MGS abbreviations: sg/bg = surficial/bedrock geology, pg/py/nt = polygons,
 # often with a quadrangle code between them (sgknrpg = Knife River).
 # Aquifer-system maps (Indiana DNR UNC_AQSYS / BED_AQSYS, MN Part B) count
@@ -156,6 +157,29 @@ _GEOLOGY_HINT = re.compile(
     r"|(?:^|_)bg[a-z]{0,4}(?:pg|nt|py|_?poly)|(?:^|_)bg(?:_|$)"
 )
 _POLYGON_HINT = re.compile(r"poly|pal$")
+
+# A name that says bedrock geology, as _SURFICIAL_HINT says surficial. Not
+# 'bdrk' (MGS bdrk_10ft_srf, terrace_bdrk: bedrock surfaces and outcrops) and
+# not Indiana DNR's BED_AQSYS: a county's bedrock aquifer systems are an
+# NGMDB record of their own.
+_BEDROCK_HINT = re.compile(
+    r"bedrock|(?:^|_)bg[a-z]{0,4}(?:pg|nt|py|_?poly)|(?:^|_)bg(?:_|$)"
+)
+
+THEMES = ("surficial", "bedrock")
+
+
+def name_theme(name: str) -> str | None:
+    """'surficial' or 'bedrock' when a layer or container name says which
+    geologic map it holds; None when it says neither or both, or names a
+    derived map (depth to bedrock, bedrock topography)."""
+    if _DERIVED.search(_tokens(name)):
+        return None
+    n = normalize_name(name)
+    s, b = bool(_SURFICIAL_HINT.search(n)), bool(_BEDROCK_HINT.search(n))
+    if s == b:
+        return None
+    return "surficial" if s else "bedrock"
 
 
 # Layers whose units are aquifer systems, not geologic map units (#3): Indiana
@@ -932,6 +956,12 @@ class Selection:
     plates: tuple[Selection, ...] = ()
     # The family's table of the container's maps (``Family.map_table``).
     map_table: Layer | None = None
+    # 'surficial' or 'bedrock' when the layer's or container's name says
+    # which map this is (see :func:`name_theme`); None otherwise.
+    theme: str | None = None
+    # The package's map of the other theme over the same area (see
+    # select()): a selection of its own, ingested as a dataset of its own.
+    companions: tuple[Selection, ...] = ()
 
     @property
     def all_plates(self) -> tuple[Selection, ...]:
@@ -1640,12 +1670,12 @@ def _is_reference_container(group: Group) -> bool:
     return group.kind != "loose" and bool(_REFERENCE.search(_tokens(group.path.stem)))
 
 
-def _fallback_polygon(group: Group) -> tuple[int, Layer] | None:
-    """Best map-unit polygon layer of a group with no detected family, with
-    its name hint. Point and line layers never qualify: a group without a
-    polygon layer has no map-unit layer."""
+def _fallback_polygons(group: Group) -> list[tuple[int, Layer]]:
+    """The map-unit polygon candidates of a group with no detected family,
+    each with its name hint. Point and line layers never qualify: a group
+    without a polygon layer has no map-unit layer."""
     if _is_reference_container(group):
-        return None
+        return []
     cands = []
     for lyr in group.layers:
         name = _hint_name(group, lyr)
@@ -1658,7 +1688,53 @@ def _fallback_polygon(group: Group) -> tuple[int, Layer] | None:
         ):
             continue
         cands.append((name_hint(name), lyr))
-    return max(cands, key=lambda c: (c[0], c[1].feature_count), default=None)
+    return cands
+
+
+def _fallback_polygon(group: Group) -> tuple[int, Layer] | None:
+    """Best map-unit polygon layer of a group with no detected family, with
+    its name hint."""
+    return max(
+        _fallback_polygons(group),
+        key=lambda c: (c[0], c[1].feature_count),
+        default=None,
+    )
+
+
+def _container_theme(group: Group) -> str | None:
+    """The theme the group's container or its folder is named for (CGS
+    OF-22-13D: OF_22_13D_Delta_Bedrock.gdb), when they name just one."""
+    found = {name_theme(n) for n in (group.path.stem, group.path.parent.name) if n} - {
+        None
+    }
+    return found.pop() if len(found) == 1 else None
+
+
+def _layer_theme(group: Group, layer: Layer) -> str | None:
+    """The theme of a layer of a group with no family: its own name's, else
+    its container's. A loose group's container is the archive itself."""
+    if _DERIVED.search(_tokens(_hint_name(group, layer))):
+        return None
+    theme = name_theme(_hint_name(group, layer))
+    if theme is None and group.kind != "loose":
+        theme = _container_theme(group)
+    return theme
+
+
+def _themed_polygons(group: Group) -> dict[str, tuple[int, Layer]]:
+    """The best geology layer of each theme in a group with no family, with
+    its name hint. Only layers named as geology (hint 2 or more) count."""
+    out: dict[str, tuple[int, Layer]] = {}
+    for hint, lyr in _fallback_polygons(group):
+        theme = _layer_theme(group, lyr)
+        if theme is None or hint < 2:
+            continue
+        if theme not in out or (hint, lyr.feature_count) > (
+            out[theme][0],
+            out[theme][1].feature_count,
+        ):
+            out[theme] = (hint, lyr)
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -2082,10 +2158,11 @@ def with_export_unit_table(sel: Selection, groups: list[Group]) -> Selection:
 def _surficial_container(group: Group) -> int:
     """1 if the group's container (or its folder) is named as surficial
     geology. A 30' x 60' compilation can ship one GeMS gdb per map, over the
-    same area (CGS OF-22-13D: *_Delta_Bedrock.gdb, *_Delta_Surficial.gdb);
-    a dataset row holds one, and this corpus is surficial-first, as the name
-    hints are. Without this the polygon count decided, so Montrose's bedrock
-    map beat its surficial one while Delta's went the other way."""
+    same area (CGS OF-22-13D: *_Delta_Bedrock.gdb, *_Delta_Surficial.gdb).
+    The surficial one is the record's own dataset, as with the name hints,
+    and the bedrock one its companion. Without this the polygon count
+    decided, so Montrose's bedrock map beat its surficial one while Delta's
+    went the other way."""
     return int(
         any(
             _SURFICIAL_HINT.search(_tokens(n))
@@ -2093,6 +2170,68 @@ def _surficial_container(group: Group) -> int:
             if n
         )
     )
+
+
+def _same_area(a: Selection, b: Selection) -> bool:
+    """Whether two selections map the same area: a plate of one overlaps a
+    plate of the other by more than :data:`MAX_PLATE_OVERLAP` (EPSG:4326).
+    When an extent is unknown (an .e00 with no CRS), they must be layers of
+    one group or containers in one folder (MGS sgpg.e00 beside bgpg.e00)."""
+    ea = [_polygon_extent(p) for p in a.all_plates]
+    eb = [_polygon_extent(p) for p in b.all_plates]
+    if None not in ea and None not in eb:
+        return any(bbox_overlap(x, y) > MAX_PLATE_OVERLAP for x in ea for y in eb)
+    return a.group is b.group or a.group.path.parent == b.group.path.parent
+
+
+_OTHER_THEME = {"surficial": "bedrock", "bedrock": "surficial"}
+
+
+def _companion(
+    best: Selection, others: list[tuple[tuple, Selection]]
+) -> Selection | None:
+    """The package's map of the other theme, when ``best`` is named for one.
+
+    A County Atlas Part A ships its surficial and its bedrock geology
+    (sgpg.shp beside bgpg.shp, Surficial_geology.gdb beside
+    Bedrock_geology.gdb), and so do DOGAMI's Linnton quadrangle and CGS's
+    30' x 60' compilations. Both names must say so: a second geology layer
+    that is not named for the other theme may be a copy, a revision or a
+    draft of the first. The companion is the best of the ``others`` (sort
+    key, selection) named for the other theme that covers ``best``'s area
+    (:func:`_same_area`), with its own plates.
+    """
+    want = _OTHER_THEME.get(best.theme)
+    if want is None or best.unit_layers:
+        return None
+    pool = [
+        s
+        for _, s in sorted(
+            (c for c in others if c[1].theme == want),
+            key=lambda c: c[0],
+            reverse=True,
+        )
+        if s.polygon is not best.polygon
+        and not (s.family and any(s.group is p.group for p in best.all_plates))
+    ]
+    for i, s in enumerate(pool):
+        where = f"{s.group.path.name}:{s.polygon.label()}"
+        if not _same_area(best, s):
+            log.info(
+                "passed over the %s map %s: not the area of %s",
+                want,
+                where,
+                best.polygon_label(),
+            )
+            continue
+        plates = _plates(s, pool[:i] + pool[i + 1 :])
+        log.info(
+            "%s is the %s map of the package; reading it as a dataset of its own",
+            where,
+            want,
+        )
+        return replace(s, plates=plates) if plates else s
+    return None
 
 
 def select(groups: list[Group], with_contacts: bool = False) -> Selection | None:
@@ -2121,9 +2260,17 @@ def select(groups: list[Group], with_contacts: bool = False) -> Selection | None
     it, rather than on top of it, are more plates of the same map
     (:func:`_plates`). They are listed, best first, in the selection's
     ``plates``.
+
+    When the best candidate is named for surficial or bedrock geology and
+    the package also holds the map of the other theme over the same area,
+    that map is the selection's ``companions`` (:func:`_companion`): the
+    caller ingests it as a dataset of its own.
     """
     top_hint = 4  # a family's own polygon pattern beats any name hint
     candidates: list[tuple[tuple, Selection]] = []
+    # A no-family group's best layer of each theme, when it isn't the
+    # group's candidate: only ever a companion.
+    themed: list[tuple[tuple, Selection]] = []
     for g in groups:
         fam = detect_family(g)
         members: list[tuple[str, Layer]] = []
@@ -2153,6 +2300,16 @@ def select(groups: list[Group], with_contacts: bool = False) -> Selection | None
             CONTAINER_RANK.get(g.kind, 0),
             poly.feature_count,
         )
+        if fam:
+            theme = _container_theme(g)
+        elif members:
+            theme = None
+        else:
+            theme = _layer_theme(g, poly)
+            for t, (h, lyr) in _themed_polygons(g).items():
+                if lyr is not poly:
+                    k = (0, h, 0, CONTAINER_RANK.get(g.kind, 0), lyr.feature_count)
+                    themed.append((k, Selection(g, None, lyr, None, None, theme=t)))
         candidates.append(
             (
                 key,
@@ -2164,6 +2321,7 @@ def select(groups: list[Group], with_contacts: bool = False) -> Selection | None
                     table,
                     unit_layers=tuple(members),
                     map_table=maps,
+                    theme=theme,
                 ),
             )
         )
@@ -2197,7 +2355,12 @@ def select(groups: list[Group], with_contacts: bool = False) -> Selection | None
                 copy.feature_count,
             )
             candidates.append(
-                (key, Selection(g, fam, copy, _contacts(g, with_contacts), None))
+                (
+                    key,
+                    Selection(
+                        g, fam, copy, _contacts(g, with_contacts), None, theme=s.theme
+                    ),
+                )
             )
 
     if not candidates:
@@ -2206,4 +2369,7 @@ def select(groups: list[Group], with_contacts: bool = False) -> Selection | None
     candidates.sort(key=lambda c: c[0], reverse=True)
     best = candidates[0][1]
     plates = _plates(best, [s for _, s in candidates[1:]])
-    return replace(best, plates=plates) if plates else best
+    if plates:
+        best = replace(best, plates=plates)
+    companion = _companion(best, candidates[1:] + themed)
+    return replace(best, companions=(companion,)) if companion else best
