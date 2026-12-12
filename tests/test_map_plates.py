@@ -442,3 +442,19 @@ def test_no_companion_unless_both_maps_are_named():
     a, b = (_gems(f"pub/{n}.gdb", _layer("MapUnitPolys", NORTH, n=50)) for n in "ab")
     sel = ds.select([a, b])
     assert sel.theme is None and sel.companions == ()
+
+
+def test_a_record_tagged_with_one_theme_keeps_that_map_as_its_own():
+    s = _gems("pub/quad_Surficial.gdb", _layer("MapUnitPolys", NORTH, n=50))
+    b = _gems("pub/quad_Bedrock.gdb", _layer("MapUnitPolys", NORTH, n=90))
+    sel = ds.select([s, b])
+    assert sel.group is s and [c.group for c in sel.companions] == [b]
+    for theme in (None, "surficial"):
+        assert ds.with_theme_first(sel, theme) is sel
+    swapped = ds.with_theme_first(sel, "bedrock")
+    assert swapped.group is b and swapped.theme == "bedrock"
+    (other,) = swapped.companions
+    assert other.group is s and other.theme == "surficial" and other.companions == ()
+    # A package with no map of that theme is read as it is.
+    alone = ds.select([s])
+    assert ds.with_theme_first(alone, "bedrock") is alone

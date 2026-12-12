@@ -35,6 +35,10 @@ CREATE TABLE ngmdb_item (
     publication_year INTEGER,
     map_scale VARCHAR(64),
     parent_id INTEGER,
+    -- NGMDB's geologic themes for the entry: any of bedrock, engineering,
+    -- other, structure, surficial (migrations/035_ngmdb_item_themes.sql).
+    -- Empty when not known.
+    themes TEXT[] NOT NULL DEFAULT '{}',
     created_at TIMESTAMP NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
