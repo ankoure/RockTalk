@@ -152,6 +152,10 @@ CREATE INDEX idx_page_filereference_fr ON page_filereference(filereference_id);
 -- (#157, migrations/020_dataset_split.sql) into one row per map: same
 -- source_page_id, source_layer '<map_scope>=<map id>' ('product_id={...}'),
 -- while the container's own row gets status 'split' and no features.
+-- A package with both a surficial and a bedrock map of one area keeps the
+-- seed row for the layer the ingester selects, and the other map gets a row
+-- with source_layer 'theme=bedrock' (or 'theme=surficial'); both are
+-- 'ingested' and classified by their layer's theme.
 -- ==========================
 CREATE TABLE Dataset (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
