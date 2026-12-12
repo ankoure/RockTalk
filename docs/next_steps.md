@@ -333,7 +333,8 @@ Answers to #101's open questions:
 
 - [x] Deployment target for the API: Docker on an EC2 instance in us-east-1, the same region as Crunchy Bridge and the bucket, behind Caddy, at rocktalk.gtfscast.com. `terraform/` creates the AWS side, and `deploy-api.yml` deploys on push to `main`. Runbook: `docs/deploy.md`
 - [x] Whether `/report` should truncate large `attrs` blobs and expose them via a per-feature detail endpoint: since #101 `/report` returns counts and unit codes unless `geometry=true`, and `/features/at` returns one point's features with their `attrs`
-- [ ] Whether to eventually split `dataset` into one-row-per-layer (deferred; current schema supports it via `source_layer` column + partial unique index). Until then a publication with both a surficial and a bedrock map (County Atlas Part A) gets its surficial layer (#87)
+- [x] Whether to split `dataset` into one-row-per-layer: a publication with both a surficial and a bedrock map of one area (County Atlas Part A) now gets a second dataset row for the map the selection passes over (`detect_schema._companion()`, `source_layer` `theme=bedrock`). Both layers must be named for their theme; other layers still share one row
+- [ ] Re-ingest the records whose packages name both maps so the companion rows are written (about 25, mostly MGS County Atlases; `--reingest --dataset-id ...`), then harmonize and rebuild tiles. Dry-run first with `--local`: MGS C-6 Dakota County's `bgpg.shp` has no CRS and needs a `manual_crs.csv` row, like its `sgpg.shp`
 
 ### Source use terms (#182)
 

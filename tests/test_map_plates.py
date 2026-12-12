@@ -390,3 +390,55 @@ def test_bbox_gap():
     assert ds.bbox_gap((0, 0, 1, 1), (0.5, 0.5, 2, 2)) == 0.0
     assert ds.bbox_gap((0, 0, 1, 1), (3, 0, 4, 1)) == 2.0
     assert ds.bbox_gap((0, 0, 1, 1), (2, 5, 3, 6)) == 4.0
+
+
+# ---------------------------------------------------------------------------
+# A package's surficial and bedrock maps (detect_schema._companion)
+# ---------------------------------------------------------------------------
+
+EAST = (X0 + 12_000, Y0, X0 + 24_000, Y0 + QUAD)
+
+
+def test_the_bedrock_maps_of_a_compilation_are_its_companion():
+    # CGS OF-22-13D / OF-22-16D: one GeMS gdb per map, two maps per area.
+    def gdb(name, bounds, n):
+        return _gems(
+            f"GIS_Data/{name}_Database/{name}.gdb", _layer("MapUnitPolys", bounds, n=n)
+        )
+
+    delta_s, delta_b = (
+        gdb("Delta_Surficial", NORTH, 400),
+        gdb("Delta_Bedrock", NORTH, 700),
+    )
+    mont_s, mont_b = (
+        gdb("Montrose_Surficial", EAST, 300),
+        gdb("Montrose_Bedrock", EAST, 999),
+    )
+    sel = ds.select([mont_b, delta_b, mont_s, delta_s])
+    assert sel.theme == "surficial"
+    assert [p.group for p in sel.all_plates] == [delta_s, mont_s]
+    (other,) = sel.companions
+    assert other.theme == "bedrock" and other.family is not None
+    assert [p.group for p in other.all_plates] == [mont_b, delta_b]
+    assert other.companions == ()
+
+
+def test_a_map_of_the_other_theme_somewhere_else_is_no_companion(caplog):
+    far = (X0, Y0 - 16 * QUAD, X0 + 12_000, Y0 - 15 * QUAD)
+    s = _gems("pub/A_Surficial.gdb", _layer("MapUnitPolys", NORTH, n=50))
+    b = _gems("pub/B_Bedrock.gdb", _layer("MapUnitPolys", far, n=90))
+    with caplog.at_level(logging.INFO, logger="ingest.detect_schema"):
+        sel = ds.select([b, s])
+    assert sel.group is s and sel.companions == ()
+    assert any("not the area of" in r.getMessage() for r in caplog.records)
+
+
+def test_no_companion_unless_both_maps_are_named():
+    # Two copies or revisions of a map are not a surficial and a bedrock one.
+    s = _gems("pub/quad_Surficial.gdb", _layer("MapUnitPolys", NORTH, n=50))
+    other = _gems("pub/quad_v2.gdb", _layer("MapUnitPolys", NORTH, n=40))
+    sel = ds.select([s, other])
+    assert sel.group is s and sel.theme == "surficial" and sel.companions == ()
+    a, b = (_gems(f"pub/{n}.gdb", _layer("MapUnitPolys", NORTH, n=50)) for n in "ab")
+    sel = ds.select([a, b])
+    assert sel.theme is None and sel.companions == ()

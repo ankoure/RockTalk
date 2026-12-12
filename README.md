@@ -69,7 +69,8 @@ archives, recognises schema families (GeMS, NCGMP09, NPS GRI and several
 publisher-specific layouts) in `ingest/detect_schema.py`, and picks the geologic
 polygon layer. A database that holds many maps with one shared unit table
 (Alaska DGGS DDS 24) is split into one dataset per map, so each map's codes
-join only its own units.
+join only its own units. A package that names both a surficial and a bedrock
+map of one area (a Minnesota County Atlas Part A) gets a dataset for each.
 
 `units/unit_coverage.py` reports the project's acceptance metric: how many of a
 dataset's feature unit codes join to a `map_unit` row, and how many of those
