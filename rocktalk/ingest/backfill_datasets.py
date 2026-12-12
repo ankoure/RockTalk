@@ -42,7 +42,14 @@ BEDROCK_RE = re.compile(
 )
 
 
-def classify(title: str | None, series: str | None) -> str:
+def classify(title: str | None, series: str | None, themes=()) -> str:
+    """A dataset's classification. An NGMDB entry tagged with one of the
+    two map themes, surficial or bedrock (``ngmdb_item.themes``; its other
+    tags don't count), is that; one tagged with both, or with neither known,
+    goes by the words of its title and series."""
+    maps = [t for t in themes or () if t in ("surficial", "bedrock")]
+    if len(maps) == 1:
+        return maps[0]
     blob = " ".join(x for x in (title, series) if x)
     if not blob:
         return "other"
@@ -83,7 +90,8 @@ SELECT
     COALESCE(md.publisher,        i.publisher)              AS publisher,
     COALESCE(md.series,           i.series)                 AS series,
     COALESCE(md.publication_date, i.publication_year::text) AS publication_date,
-    COALESCE(md.map_scale,        i.map_scale)              AS map_scale
+    COALESCE(md.map_scale,        i.map_scale)              AS map_scale,
+    i.themes                                                AS themes
 FROM page p
 LEFT JOIN parsed md ON md.page_id = p.id
 LEFT JOIN ngmdb_item i
@@ -120,7 +128,7 @@ def main():
     inserted = 0
     with engine.begin() as conn:
         for r in rows:
-            cls = classify(r["title"], r["series"])
+            cls = classify(r["title"], r["series"], r["themes"])
             result = conn.execute(
                 INSERT_SQL,
                 {

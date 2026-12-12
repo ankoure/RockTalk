@@ -14,7 +14,7 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 
 ## 2. Repopulate upstream tables
 
-- [ ] `uv run python rocktalk/links/seed_ngmdb_items.py` to fill `ngmdb_item` (the spider's seed list; ~2,386 rows)
+- [ ] `uv run python rocktalk/links/seed_ngmdb_items.py` to fill `ngmdb_item` (the spider's seed list). It asks NGMDB for each of its five geologic themes and records an entry's tags in `themes`, and seeds the entries of the two map themes, surficial and bedrock: 5,093 rows on 2026-12-12 (992 surficial, 1,408 both, 2,693 bedrock). `--themes surficial` seeds the 2,400 of the surficial theme alone, and `--dry-run` only counts. The 534 entries tagged only structure, engineering or other are left out: bedrock topography, structure contours, tsunami inundation, shaded relief (`--themes` takes those too)
 - [ ] `cd rocktalk && uv run python run_spiders.py` to refill `page`, `link`, `metadata`
 - [ ] `uv run python rocktalk/links/match_mdeq_catalog.py` to link the 4 MDEQ records that only point at the shared Open-File Reports listing (OF-320–323) to their own publication posts (#37). Run before `resolve_links.py`.
 - [ ] `uv run python rocktalk/links/match_fgs_catalog.py` to link the 69 Florida Geological Survey records (67 share a floridadep.gov login wall) to their files on `publicfiles.dep.state.fl.us` by series number, plus the MS146 ArcGIS layer (#25). Run before `resolve_links.py`.
@@ -335,6 +335,8 @@ Answers to #101's open questions:
 - [x] Whether `/report` should truncate large `attrs` blobs and expose them via a per-feature detail endpoint: since #101 `/report` returns counts and unit codes unless `geometry=true`, and `/features/at` returns one point's features with their `attrs`
 - [x] Whether to split `dataset` into one-row-per-layer: a publication with both a surficial and a bedrock map of one area (County Atlas Part A) now gets a second dataset row for the map the selection passes over (`detect_schema._companion()`, `source_layer` `theme=bedrock`). Both layers must be named for their theme; other layers still share one row
 - [ ] Re-ingest the records whose packages name both maps so the companion rows are written (about 25, mostly MGS County Atlases; `--reingest --dataset-id ...`), then harmonize and rebuild tiles. Dry-run first with `--local`: MGS C-6 Dakota County's `bgpg.shp` has no CRS and needs a `manual_crs.csv` row, like its `sgpg.shp`
+- [ ] Bedrock theme: existing DBs first need `psql "$CONNECTION_STRING" -f rocktalk/migrations/035_ngmdb_item_themes.sql` (`ngmdb_item.themes`; `ingest_features.py` reads it for every dataset, so apply it before the next ingest). Then `seed_ngmdb_items.py` adds the 2,693 bedrock-only entries (and 15 new surficial ones) and tags the 2,385 already there; the spider, `resolve_links.py`, `download_worker.py`, `backfill_datasets.py` and `ingest_features.py` pick the new rows up as they do any others. Run the downloads and the ingest on the batch runner. The new entries by publisher: USGS 657, Kentucky GS 649, Tennessee Division of Geology 324 (no resolver yet), West Virginia GES 136; 50 of their 61 publishers already have records
+- [ ] A dataset of an entry tagged with one theme gets that classification at backfill; the rows backfilled before the tags keep the title's guess. Whether to reclassify them from the tags is not decided: 1,408 of the entries seeded so far are tagged with both themes, where the title still decides
 
 ### Source use terms (#182)
 

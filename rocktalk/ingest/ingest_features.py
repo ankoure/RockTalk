@@ -36,7 +36,9 @@ selection's companion) gets a dataset row of its own: same source page,
 ``source_layer`` 'theme=bedrock' (or 'theme=surficial'), its own parquet,
 map_unit rows and feature_unit_codes. Both rows then take their
 classification from the layer's theme. A multi-map container is never read
-for a companion.
+for a companion. Which of the two is the record's own row follows NGMDB's
+tag where the entry has just one theme (``ngmdb_item.themes``): a record
+tagged bedrock keeps the bedrock map, with the surficial one as companion.
 
 Descriptions the family doesn't provide are then looked for in sidecar
 files in the same archive (sidecars.py, #5): lookup tables (UGS's
@@ -1375,12 +1377,16 @@ def ingest_sources(
     workdir: Path,
     with_contacts: bool = False,
     metadata_dirs: tuple[Path, ...] = (),
+    record_theme: str | None = None,
 ) -> IngestResult:
     """Inventory expanded roots, select layers, read features and units.
 
     ``sources`` is a list of ``(origin, expanded_root)``. ``metadata_dirs``
     hold the publication's stand-alone metadata files (FGDC .txt/.met/.xml
     listed next to the archives), searched for a CRS when a layer has none.
+    ``record_theme`` is the one theme NGMDB tags the record with, if it has
+    just one: of a package's two maps, that one is the record's own
+    (:func:`detect_schema.with_theme_first`).
     Raises NoVectorSource, UnsupportedFormat or MissingCRS.
     """
     groups = []
@@ -1426,6 +1432,7 @@ def ingest_sources(
             "(point, line and reference layers are never selected)"
         )
 
+    sel = detect_schema.with_theme_first(sel, record_theme)
     sel = detect_schema.with_export_unit_table(
         sel, [g for g in groups if _same_service(g.origin, sel.group.origin)]
     )
@@ -1809,6 +1816,7 @@ def ingest_sources_budgeted(
     with_contacts: bool = False,
     timeout: float | None = DEFAULT_TIMEOUT_S,
     metadata_dirs: tuple[Path, ...] = (),
+    record_theme: str | None = None,
 ) -> IngestResult:
     """:func:`ingest_sources` in a child process, given ``timeout`` seconds.
 
@@ -1817,7 +1825,11 @@ def ingest_sources_budgeted(
     """
     if not timeout:
         return ingest_sources(
-            sources, workdir, with_contacts=with_contacts, metadata_dirs=metadata_dirs
+            sources,
+            workdir,
+            with_contacts=with_contacts,
+            metadata_dirs=metadata_dirs,
+            record_theme=record_theme,
         )
     origins = [o for o, _ in sources]
     indexed = [
@@ -1826,7 +1838,7 @@ def ingest_sources_budgeted(
     try:
         res = run_with_timeout(
             ingest_sources,
-            (indexed, workdir, with_contacts, metadata_dirs),
+            (indexed, workdir, with_contacts, metadata_dirs, record_theme),
             timeout,
             workdir,
         )
@@ -2168,6 +2180,25 @@ ON CONFLICT (id) DO UPDATE SET
 """
 
 
+RECORD_THEMES_SQL = """
+SELECT i.themes
+  FROM dataset d
+  JOIN ngmdb_item i
+    ON d.source_url = 'https://ngmdb.usgs.gov/Prodesc/proddesc_' || i.ngmdb_id || '.htm'
+ WHERE d.id = :id
+"""
+
+
+def record_theme(conn, dataset_id) -> str | None:
+    """The one map theme NGMDB tags the dataset's record with ('surficial'
+    or 'bedrock'; its structure, engineering and other tags don't count);
+    None for a record tagged with both, with neither known, or that is not
+    an NGMDB entry."""
+    themes = conn.execute(text(RECORD_THEMES_SQL), {"id": dataset_id}).scalar()
+    maps = [t for t in themes or () if t in detect_schema.THEMES]
+    return maps[0] if len(maps) == 1 else None
+
+
 def companion_dataset_id(dataset_id, res: IngestResult) -> str:
     """The id of a companion's dataset row, derived like a map's
     (:func:`map_dataset_id`) so a re-ingest rewrites the same row."""
@@ -2441,6 +2472,8 @@ def process_one(
             )
 
         metadata_dirs = _download_metadata(s3, bucket, meta_refs, workdir / "metadata")
+        with engine.begin() as conn:
+            theme = record_theme(conn, dataset_id)
         try:
             res = ingest_sources_budgeted(
                 sources,
@@ -2448,6 +2481,7 @@ def process_one(
                 with_contacts=with_contacts,
                 timeout=timeout,
                 metadata_dirs=metadata_dirs,
+                record_theme=theme,
             )
         except NoVectorSource as e:
             with engine.begin() as conn:
@@ -2513,9 +2547,13 @@ def process_one(
 
 
 def ingest_local(
-    paths: list[Path], with_contacts: bool = False, timeout: float | None = None
+    paths: list[Path],
+    with_contacts: bool = False,
+    timeout: float | None = None,
+    record_theme: str | None = None,
 ) -> IngestResult:
-    """Dry run on local archives/files: no DB, no S3."""
+    """Dry run on local archives/files: no DB, no S3. ``record_theme`` stands
+    for the record's NGMDB theme, which a run on the queue reads itself."""
     workdir = Path(tempfile.mkdtemp(prefix="ingest_local_"))
     try:
         meta = [
@@ -2540,6 +2578,7 @@ def ingest_local(
             with_contacts=with_contacts,
             timeout=timeout,
             metadata_dirs=metadata_dirs,
+            record_theme=record_theme,
         )
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
@@ -2766,6 +2805,12 @@ def main():
         help="dry run on local archives (one publication); no DB/S3",
     )
     ap.add_argument(
+        "--record-theme",
+        choices=detect_schema.THEMES,
+        help="with --local: the one theme NGMDB tags the record with; of a "
+        "package's surficial and bedrock maps, that one is the record's own",
+    )
+    ap.add_argument(
         "--shard",
         type=_parse_shard,
         metavar="K/N",
@@ -2816,7 +2861,10 @@ def main():
     if args.local:
         _print_local(
             ingest_local(
-                args.local, with_contacts=args.with_contacts, timeout=args.timeout
+                args.local,
+                with_contacts=args.with_contacts,
+                timeout=args.timeout,
+                record_theme=args.record_theme,
             )
         )
         return
