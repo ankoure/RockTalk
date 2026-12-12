@@ -14,7 +14,7 @@ Implementation of the bbox report app is code-complete but **untested end-to-end
 
 ## 2. Repopulate upstream tables
 
-- [ ] `uv run python rocktalk/links/seed_ngmdb_items.py` to fill `ngmdb_item` (the spider's seed list). It asks NGMDB for the surficial and the bedrock theme and records each entry's tags in `themes`: 5,093 rows on 2026-12-12 (992 surficial only, 1,408 both, 2,693 bedrock only). `--themes surficial` seeds the 2,400 of the surficial theme alone, and `--dry-run` only counts
+- [ ] `uv run python rocktalk/links/seed_ngmdb_items.py` to fill `ngmdb_item` (the spider's seed list). It asks NGMDB for each of its five geologic themes and records an entry's tags in `themes`, and seeds the entries of the two map themes, surficial and bedrock: 5,093 rows on 2026-12-12 (992 surficial, 1,408 both, 2,693 bedrock). `--themes surficial` seeds the 2,400 of the surficial theme alone, and `--dry-run` only counts. The 534 entries tagged only structure, engineering or other are left out: bedrock topography, structure contours, tsunami inundation, shaded relief (`--themes` takes those too)
 - [ ] `cd rocktalk && uv run python run_spiders.py` to refill `page`, `link`, `metadata`
 - [ ] `uv run python rocktalk/links/match_mdeq_catalog.py` to link the 4 MDEQ records that only point at the shared Open-File Reports listing (OF-320–323) to their own publication posts (#37). Run before `resolve_links.py`.
 - [ ] `uv run python rocktalk/links/match_fgs_catalog.py` to link the 69 Florida Geological Survey records (67 share a floridadep.gov login wall) to their files on `publicfiles.dep.state.fl.us` by series number, plus the MS146 ArcGIS layer (#25). Run before `resolve_links.py`.

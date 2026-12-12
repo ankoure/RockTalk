@@ -4,25 +4,33 @@ The USGS spider reads its start URLs from `ngmdb_item.ngmdb_id`, so this
 must run before `run_spiders.py` on a fresh database. Replaces the old
 setup_db_entries.ipynb notebook.
 
-Query: catalog entries that have GIS data (format=gis), once for each
-geologic theme: surficial geology (geologictheme=geolgensur) and bedrock
-geology (geolgenbed). An entry can be tagged with both; its row records
-which (``ngmdb_item.themes``, migrations/035_ngmdb_item_themes.sql). The
-API returns 100 rows per page and reports the total in filter.total_count.
+Query: catalog entries that have GIS data (format=gis), once for each of
+NGMDB's five geologic themes (THEME_CODES). An entry can be tagged with
+several; its row records which (``ngmdb_item.themes``,
+migrations/035_ngmdb_item_themes.sql). The API returns 100 rows per page
+and reports the total in filter.total_count.
 The notebook also sent publisher_list=usgs, but the API ignores it
 (results include state surveys and the total is unchanged), so it is
 omitted here.
 
-Both themes are always asked for, so every row gets its full set of tags.
-``--themes`` says which entries get a row: with ``--themes surficial``, an
-entry tagged bedrock only is left out, and one tagged with both still
-records both.
+Every theme is always asked for, so every row gets its full set of tags.
+``--themes`` says which entries get a row, and defaults to the two that are
+geologic maps, surficial and bedrock. With ``--themes surficial``, an entry
+tagged bedrock only is left out, and one tagged with both still records
+both.
+
+The other three themes are recorded as tags but not seeded by default. On
+2026-12-12, 534 entries had one of them and neither map theme, and those
+are derived or hazard products, not maps of geologic units: bedrock
+topography and structure contours (structure), tsunami inundation and
+shoreline change (engineering, 226 of its 263 from Alaska DGGS),
+shaded relief, fault catalogs and basin outlines (other).
 
 Idempotent: re-running refreshes the catalog fields and tags of existing
 rows. It never deletes a row.
 
 Run:
-    uv run python rocktalk/links/seed_ngmdb_items.py                     # both themes
+    uv run python rocktalk/links/seed_ngmdb_items.py                     # surficial and bedrock
     uv run python rocktalk/links/seed_ngmdb_items.py --themes surficial  # as before #35
     uv run python rocktalk/links/seed_ngmdb_items.py --dry-run           # count, write nothing
 """
@@ -52,9 +60,17 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(mes
 log = logging.getLogger("seed_ngmdb_items")
 
 SEARCH_URL = "https://ngmdb.usgs.gov/ngm-bin/ngm_search_json.pl"
-# NGMDB's geologictheme code for each theme (the catalog search form's
-# "Geology > Bedrock" and "Geology > Surficial" options).
-THEME_CODES = {"surficial": "geolgensur", "bedrock": "geolgenbed"}
+# NGMDB's geologictheme code for each theme: the catalog search form's
+# Geology options (Bedrock, Surficial, Structural, Engineering, Other).
+THEME_CODES = {
+    "surficial": "geolgensur",
+    "bedrock": "geolgenbed",
+    "structure": "geolstruc",
+    "engineering": "geoleng",
+    "other": "geolother",
+}
+# The themes that are geologic maps: what is seeded unless --themes says so.
+MAP_THEMES = ("bedrock", "surficial")
 PAGE_SIZE = 100  # fixed by the API; `start` is a 1-based row offset
 PAGE_DELAY_S = 1.0
 _TIMEOUT = (10, 60)
@@ -143,14 +159,32 @@ def wanted(rows, themes):
     return [r for _, r in sorted(rows.items()) if set(r["themes"]) & set(themes)]
 
 
+def tag_summary(rows) -> str:
+    """How many rows have each map theme, both or neither, and how many
+    carry each of the other tags."""
+    maps, others = {}, {}
+    for r in rows:
+        key = " and ".join(t for t in r["themes"] if t in MAP_THEMES) or "neither"
+        maps[key] = maps.get(key, 0) + 1
+        for t in r["themes"]:
+            if t not in MAP_THEMES:
+                others[t] = others.get(t, 0) + 1
+    out = [f"{n} {k}" for k, n in sorted(maps.items())]
+    if others:
+        out.append(
+            "also tagged: " + ", ".join(f"{n} {t}" for t, n in sorted(others.items()))
+        )
+    return "; ".join(out)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument(
         "--themes",
         nargs="+",
         choices=sorted(THEME_CODES),
-        default=sorted(THEME_CODES),
-        help="seed entries tagged with any of these (default: both)",
+        default=list(MAP_THEMES),
+        help="seed entries tagged with any of these (default: bedrock surficial)",
     )
     ap.add_argument(
         "--dry-run",
@@ -160,14 +194,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     rows = wanted(collect(requests.Session()), args.themes)
-    by_tags = {}
-    for r in rows:
-        by_tags[", ".join(r["themes"])] = by_tags.get(", ".join(r["themes"]), 0) + 1
-    log.info(
-        "%d catalog entries: %s",
-        len(rows),
-        "; ".join(f"{n} tagged {t}" for t, n in sorted(by_tags.items())),
-    )
+    log.info("%d catalog entries: %s", len(rows), tag_summary(rows))
 
     engine = connect.engine()
     with engine.connect() as conn:

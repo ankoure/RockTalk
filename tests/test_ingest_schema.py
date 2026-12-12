@@ -2686,6 +2686,9 @@ def test_a_bedrock_record_keeps_the_bedrock_map_as_its_own(tmp_path):
         (["bedrock"], "bedrock"),
         (["surficial"], "surficial"),
         (["bedrock", "surficial"], None),
+        (["bedrock", "structure"], "bedrock"),  # only the map themes count
+        (["bedrock", "other", "surficial"], None),
+        (["engineering"], None),
         ([], None),  # seeded before the themes were recorded
         (None, None),  # not an NGMDB record
     ],
@@ -2703,6 +2706,8 @@ def test_record_theme(themes, expected):
         ("Geologic map of the Alpha quadrangle", ["bedrock"], "bedrock"),
         ("Geologic map of the Alpha quadrangle", ["surficial"], "surficial"),
         ("Surficial geology of Beta County", ["bedrock"], "bedrock"),
+        ("Geologic map of the Alpha quadrangle", ["other", "surficial"], "surficial"),
+        ("Bedrock topography of Erie County", ["structure"], "bedrock"),  # by title
         # Both, or none known: the words of the title, as before.
         ("Geologic map of the Alpha quadrangle", ["bedrock", "surficial"], "bedrock"),
         ("Surficial geology of Beta County", [], "surficial"),
