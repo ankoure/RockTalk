@@ -1,3 +1,14 @@
+"""Crawl the NGMDB fact page of every entry in ``ngmdb_item`` into page,
+link and metadata.
+
+    cd rocktalk && uv run python run_spiders.py         # every entry
+    cd rocktalk && uv run python run_spiders.py --new   # only entries never crawled
+
+``--new`` leaves the pages of entries that already have a seed page alone:
+use it after seed_ngmdb_items.py has added entries.
+"""
+
+import argparse
 import logging
 import os
 import uuid
@@ -11,6 +22,14 @@ import connect
 from rocktalk.spiders.usgs_spider import UsgsSpider
 
 load_dotenv()
+
+ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+ap.add_argument(
+    "--new",
+    action="store_true",
+    help="crawl only the entries that have no seed page yet",
+)
+args = ap.parse_args()
 
 logging.basicConfig(
     level=logging.INFO,
@@ -36,7 +55,12 @@ with engine.begin() as conn:
             INSERT INTO crawlrun (id, status, seed_metadata)
             VALUES (:id, 'running', :seed)
         """),
-        {"id": crawl_run_id, "seed": '{"scope": "USGS"}'},
+        {
+            "id": crawl_run_id,
+            "seed": '{"scope": "USGS", "new_only": true}'
+            if args.new
+            else '{"scope": "USGS"}',
+        },
     )
 log.info("CrawlRun %s started", crawl_run_id)
 
@@ -51,6 +75,7 @@ process.crawl(
     db_url=connection,
     aws_profile=aws_profile,
     bucket_name=bucket_name,
+    new_only=args.new,
 )
 process.start()  # blocks until crawl finishes
 
