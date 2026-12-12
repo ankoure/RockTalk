@@ -96,6 +96,7 @@ from rocktalk.resolvers.igs import IdahoResolver
 from rocktalk.resolvers.indiana_dnr import IndianaDnrCatalogResolver
 from rocktalk.resolvers.isgs import IsgsResolver
 from rocktalk.resolvers.kgs import KgsResolver
+from rocktalk.resolvers.kygs import KygsResolver
 from rocktalk.resolvers.lgs_index import LgsIndexResolver
 from rocktalk.resolvers.mbmg import MbmgResolver
 from rocktalk.resolvers.mdeq import MDEQResolver
@@ -158,6 +159,9 @@ RESOLVERS = [
     NbmgResolver(),
     DogamiResolver(),
     KgsResolver(),
+    # Kentucky GS: robots.txt disallows its pages and download folders, so
+    # this refuses them unless KYGS_CRAWL_PERMITTED is set.
+    KygsResolver(),
     WgnhsResolver(),
     FgsResolver(),
     # Dead www.sdgs.usd.edu links -> sddenr.net; must precede DirectFile.
