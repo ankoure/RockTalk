@@ -91,8 +91,18 @@ SHORT = {
 }
 # Three 1:24,000 quadrangles, a 1:150,000 county map from 1999 and a
 # 1:100,000 surficial compilation, for Colorado.
-PILOT = ["119794", "119796", "119795", "119313", "118810",
-         "106265", "109145", "106267", "46593", "117231"]
+PILOT = [
+    "119794",
+    "119796",
+    "119795",
+    "119313",
+    "118810",
+    "106265",
+    "109145",
+    "106267",
+    "46593",
+    "117231",
+]
 
 # `review` rows that are a new release of a map Macrostrat holds an older one
 # of. Treated as new maps, after the pilot.
@@ -114,15 +124,17 @@ PUBLISHER_LICENSE = {
 }
 # Held back although RockTalk's class allows it: the repository copy this
 # archive was downloaded from says "All rights reserved".
-HOLD = {"119031": "UA repository item says 'All rights reserved'; "
-                  "AZGS library says CC BY-SA 4.0. Ask AZGS.",
-        # Not a terms question: the archive doesn't hold one map for this record.
-        "112980": "same archive (OFR_2022_01.zip, one geodatabase) as NGMDB 112979, "
-                  "which is ingested; RockTalk holds it as two datasets",
-        "111564": "three quadrangle geodatabases in one release, merged into one "
-                  "RockTalk dataset; needs three sources",
-        "118245": "three quadrangle geodatabases in one release, merged into one "
-                  "RockTalk dataset; needs three sources"}
+HOLD = {
+    "119031": "UA repository item says 'All rights reserved'; "
+    "AZGS library says CC BY-SA 4.0. Ask AZGS.",
+    # Not a terms question: the archive doesn't hold one map for this record.
+    "112980": "same archive (OFR_2022_01.zip, one geodatabase) as NGMDB 112979, "
+    "which is ingested; RockTalk holds it as two datasets",
+    "111564": "three quadrangle geodatabases in one release, merged into one "
+    "RockTalk dataset; needs three sources",
+    "118245": "three quadrangle geodatabases in one release, merged into one "
+    "RockTalk dataset; needs three sources",
+}
 
 
 # Where the archive RockTalk's inventory names is not the map. AZGS's Calderwood
@@ -130,11 +142,13 @@ HOLD = {"119031": "UA repository item says 'All rights reserved'; "
 # 217 polygons, the quadrangle to the north, which Macrostrat already holds);
 # Calderwood Butte itself is only in the release's GeoPackage.
 SOURCE_OVERRIDE = {
-    "118810": ("ngmdb/69504b28-1026-4596-8801-8fdd0b545ce1/"
-               "e9583389d6241e9ba9a27a08055e9011b532f8eca1da175cbcc01c2bc3f395c7/"
-               "LowerAguaFriaCalderwoodButte.gpkg",
-               "e9583389d6241e9ba9a27a08055e9011b532f8eca1da175cbcc01c2bc3f395c7",
-               "6811648"),
+    "118810": (
+        "ngmdb/69504b28-1026-4596-8801-8fdd0b545ce1/"
+        "e9583389d6241e9ba9a27a08055e9011b532f8eca1da175cbcc01c2bc3f395c7/"
+        "LowerAguaFriaCalderwoodButte.gpkg",
+        "e9583389d6241e9ba9a27a08055e9011b532f8eca1da175cbcc01c2bc3f395c7",
+        "6811648",
+    ),
 }
 
 
@@ -146,11 +160,20 @@ def short_title(title: str) -> str:
     """'OF-17-03 Geologic Map of the Berthoud Quadrangle, Larimer ...' -> 'Berthoud'."""
     t = re.sub(r"^[A-Z]{2}-\d\d-\d\d[A-Z]?\s+", "", title)
     t = re.sub(r"[\u2018\u2019\u2032\u00b4]", "'", t)
-    m = re.search(r"\bof (?:the |part of the |parts of the |portions of the )?(.+?)"
-                  r"(?:,? [\d.]+['-]? ?(?:x|by|X) ?[\d.]+.*?| 7[.½]\S*.*?| 15.*?)?,? "
-                  r"(?:[Qq]uadrangles?|30x60|[Aa]rea|[Mm]ap [Aa]rea|[Rr]egion)\b", t)
-    t = m.group(1) if m else re.split(r",| \(|:", re.sub(
-        r"^.*?\b[Mm]aps? (?:and .*? )?(?:of|for) (?:the )?", "", t))[0]
+    m = re.search(
+        r"\bof (?:the |part of the |parts of the |portions of the )?(.+?)"
+        r"(?:,? [\d.]+['-]? ?(?:x|by|X) ?[\d.]+.*?| 7[.½]\S*.*?| 15.*?)?,? "
+        r"(?:[Qq]uadrangles?|30x60|[Aa]rea|[Mm]ap [Aa]rea|[Rr]egion)\b",
+        t,
+    )
+    t = (
+        m.group(1)
+        if m
+        else re.split(
+            r",| \(|:",
+            re.sub(r"^.*?\b[Mm]aps? (?:and .*? )?(?:of|for) (?:the )?", "", t),
+        )[0]
+    )
     return re.sub(r"\s*\(.*?\)", "", t).strip()
 
 
@@ -176,7 +199,9 @@ def license_text(r: dict) -> str:
 
 
 def plan_rows():
-    inv = {r["dataset_id"]: r for r in csv.DictReader((HERE / "rocktalk_gems.csv").open())}
+    inv = {
+        r["dataset_id"]: r for r in csv.DictReader((HERE / "rocktalk_gems.csv").open())
+    }
     plan, excluded = [], []
     for m in csv.DictReader((HERE / "coverage_match.csv").open()):
         if m["publisher"] not in PUBLISHERS:
@@ -189,59 +214,85 @@ def plan_rows():
         nid = r["ngmdb_id"]
         if r["terms_class"] not in OK_TERMS or nid in HOLD or not r["gdb_s3_key"]:
             lib, repo = PUBLISHER_LICENSE.get(nid, ("", ""))
-            excluded.append({
-                "ngmdb_id": nid, "title": r["title"], "year": r["year"],
-                "feature_count": r["feature_count"],
-                "terms_class": r["terms_class"], "terms_basis": r["terms_basis"],
-                "azgs_library_license": lib, "ua_repository_rights": repo,
-                "reason": HOLD.get(nid) or (
-                    "no geodatabase archive" if not r["gdb_s3_key"]
-                    else f"terms class is {r['terms_class']}"),
-            })
+            excluded.append(
+                {
+                    "ngmdb_id": nid,
+                    "title": r["title"],
+                    "year": r["year"],
+                    "feature_count": r["feature_count"],
+                    "terms_class": r["terms_class"],
+                    "terms_basis": r["terms_basis"],
+                    "azgs_library_license": lib,
+                    "ua_repository_rights": repo,
+                    "reason": HOLD.get(nid)
+                    or (
+                        "no geodatabase archive"
+                        if not r["gdb_s3_key"]
+                        else f"terms class is {r['terms_class']}"
+                    ),
+                }
+            )
             continue
         short = SHORT.get(nid) or short_title(r["title"])
         slug = fit_slug(prefix, nid, short)
         urls = [u for u in (r["publisher_urls"] or "").split(" | ") if u]
         scale_n = re.search(r"1:([\d,]+)", r["map_scale"] or "")
         scale_n = int(scale_n.group(1).replace(",", "")) if scale_n else None
-        plan.append({
-            "slug": slug, "prefix": prefix,
-            "batch": "pilot" if nid in PILOT else "rest",
-            "ngmdb_id": nid, "dataset_id": r["dataset_id"],
-            # maps.sources
-            "name": f"{short}, {state}",
-            "ref_title": r["title"],
-            "authors": r["authors"],
-            "ref_year": r["year"],
-            "ref_source": ", ".join(x for x in (r["publisher"], r["series"]) if x),
-            "url": urls[0] if urls else r["source_url"],
-            "isbn_doi": ("" if not r["doi"] else
-                         r["doi"].replace("hdl:", "https://hdl.handle.net/")
-                         if r["doi"].startswith("hdl:") else "doi:" + r["doi"]),
-            "scale": "large" if (scale_n or 0) <= 250_000 else "medium",
-            "scale_denominator": scale_n or "",
-            "license": license_text(r),
-            # RockTalk's numbers, to compare with
-            "rocktalk_polygons": r["feature_count"],
-            "rocktalk_units": r["unit_count"],
-            "rocktalk_units_described": r["units_described"],
-            "match_status": m["status"],
-            "gdb_s3_key": SOURCE_OVERRIDE.get(nid, (r["gdb_s3_key"],))[0],
-            "gdb_sha256": SOURCE_OVERRIDE.get(nid, (0, r["gdb_sha256"]))[1],
-            "gdb_bytes": SOURCE_OVERRIDE.get(nid, (0, 0, r["gdb_bytes"]))[2],
-            "gdb_path": "",
-        })
-    plan.sort(key=lambda p: (p["prefix"], p["batch"] != "pilot",
-                             PILOT.index(p["ngmdb_id"]) if p["ngmdb_id"] in PILOT else 0,
-                             p["slug"]))
+        plan.append(
+            {
+                "slug": slug,
+                "prefix": prefix,
+                "batch": "pilot" if nid in PILOT else "rest",
+                "ngmdb_id": nid,
+                "dataset_id": r["dataset_id"],
+                # maps.sources
+                "name": f"{short}, {state}",
+                "ref_title": r["title"],
+                "authors": r["authors"],
+                "ref_year": r["year"],
+                "ref_source": ", ".join(x for x in (r["publisher"], r["series"]) if x),
+                "url": urls[0] if urls else r["source_url"],
+                "isbn_doi": (
+                    ""
+                    if not r["doi"]
+                    else r["doi"].replace("hdl:", "https://hdl.handle.net/")
+                    if r["doi"].startswith("hdl:")
+                    else "doi:" + r["doi"]
+                ),
+                "scale": "large" if (scale_n or 0) <= 250_000 else "medium",
+                "scale_denominator": scale_n or "",
+                "license": license_text(r),
+                # RockTalk's numbers, to compare with
+                "rocktalk_polygons": r["feature_count"],
+                "rocktalk_units": r["unit_count"],
+                "rocktalk_units_described": r["units_described"],
+                "match_status": m["status"],
+                "gdb_s3_key": SOURCE_OVERRIDE.get(nid, (r["gdb_s3_key"],))[0],
+                "gdb_sha256": SOURCE_OVERRIDE.get(nid, (0, r["gdb_sha256"]))[1],
+                "gdb_bytes": SOURCE_OVERRIDE.get(nid, (0, 0, r["gdb_bytes"]))[2],
+                "gdb_path": "",
+            }
+        )
+    plan.sort(
+        key=lambda p: (
+            p["prefix"],
+            p["batch"] != "pilot",
+            PILOT.index(p["ngmdb_id"]) if p["ngmdb_id"] in PILOT else 0,
+            p["slug"],
+        )
+    )
     return plan, excluded
 
 
 # Releases with two GeMS geodatabases (surficial and bedrock). RockTalk's
 # dataset is the surficial one (polygon counts match); the bedrock one is not
 # in RockTalk as a dataset, so it is not ingested here.
-PREFER_GDB = {"117232": "Surficial", "117233": "Surficial", "118469": "Surficial",
-              "118943": "surficial"}
+PREFER_GDB = {
+    "117232": "Surficial",
+    "117233": "Surficial",
+    "118469": "Surficial",
+    "118943": "surficial",
+}
 
 
 def _gdbs(folder: Path) -> list[Path]:
@@ -259,10 +310,15 @@ def _gdbs(folder: Path) -> list[Path]:
 def _is_gems(gdb: Path) -> bool:
     """True if the geodatabase has both MapUnitPolys and DescriptionOfMapUnits."""
     import subprocess
-    out = subprocess.run(["ogrinfo", "-so", "-q", str(gdb)], capture_output=True,
-                         text=True).stdout
-    names = {line.split(": ", 1)[1].split(" (")[0].strip()
-             for line in out.splitlines() if ": " in line}
+
+    out = subprocess.run(
+        ["ogrinfo", "-so", "-q", str(gdb)], capture_output=True, text=True
+    ).stdout
+    names = {
+        line.split(": ", 1)[1].split(" (")[0].strip()
+        for line in out.splitlines()
+        if ": " in line
+    }
     return {"MapUnitPolys", "DescriptionOfMapUnits"} <= names
 
 
@@ -293,8 +349,10 @@ def fetch(plan, everything: bool):
                 archive.unlink()
             gdbs = _gdbs(dest)
         if len(gdbs) != 1:
-            print(f"  {p['slug']}: SKIPPED, expected one GeMS .gdb, found "
-                  f"{[g.name for g in gdbs]}")
+            print(
+                f"  {p['slug']}: SKIPPED, expected one GeMS .gdb, found "
+                f"{[g.name for g in gdbs]}"
+            )
             p["gdb_path"] = ""
             continue
         p["gdb_path"] = str(gdbs[0].relative_to(HERE))
@@ -317,8 +375,10 @@ def unpack_gdbs(archive, dest: Path) -> None:
             return
         for info in zf.infolist():
             parts = Path(info.filename).parts
-            at = next((i for i, part in enumerate(parts)
-                       if part.lower().endswith(".gdb")), None)
+            at = next(
+                (i for i, part in enumerate(parts) if part.lower().endswith(".gdb")),
+                None,
+            )
             if at is None or "__MACOSX" in parts or info.is_dir():
                 continue
             inside = parts[at:]
@@ -347,6 +407,7 @@ def main():
         p["gdb_path"] = str(g[0].relative_to(HERE)) if len(g) == 1 else ""
     if "--fetch" in sys.argv or "--fetch-all" in sys.argv:
         from dotenv import load_dotenv
+
         load_dotenv(REPO / ".env")
         fetch(plan, everything="--fetch-all" in sys.argv)
     write(HERE / "ingest_plan.csv", plan)
@@ -354,12 +415,16 @@ def main():
     for prefix in sorted({p["prefix"] for p in plan}):
         mine = [p for p in plan if p["prefix"] == prefix]
         pilot = [p for p in mine if p["batch"] == "pilot"]
-        print(f"{prefix}: {len(mine)} maps to ingest ({len(pilot)} pilot); archives "
-              f"{sum(int(p['gdb_bytes']) for p in pilot) / 1e6:.0f} MB pilot, "
-              f"{sum(int(p['gdb_bytes']) for p in mine) / 1e6:.0f} MB in all")
+        print(
+            f"{prefix}: {len(mine)} maps to ingest ({len(pilot)} pilot); archives "
+            f"{sum(int(p['gdb_bytes']) for p in pilot) / 1e6:.0f} MB pilot, "
+            f"{sum(int(p['gdb_bytes']) for p in mine) / 1e6:.0f} MB in all"
+        )
         for p in mine:
-            print(f"  {p['batch']:5} {p['slug']:42} {p['rocktalk_polygons']:>5} polygons"
-                  f"  {'fetched' if p['gdb_path'] else '-':7}  {p['license']}")
+            print(
+                f"  {p['batch']:5} {p['slug']:42} {p['rocktalk_polygons']:>5} polygons"
+                f"  {'fetched' if p['gdb_path'] else '-':7}  {p['license']}"
+            )
     print(f"{len(excluded)} left out:")
     for e in excluded:
         print(f"  {e['ngmdb_id']} {e['title'][:60]}: {e['reason']}")

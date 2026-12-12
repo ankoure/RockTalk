@@ -56,8 +56,9 @@ def connection() -> psycopg.Connection:
     """One read-only connection per server thread."""
     conn = getattr(LOCAL, "conn", None)
     if conn is None or conn.closed:
-        conn = psycopg.connect(DSN, autocommit=True,
-                               options="-c default_transaction_read_only=on")
+        conn = psycopg.connect(
+            DSN, autocommit=True, options="-c default_transaction_read_only=on"
+        )
         LOCAL.conn = conn
     return conn
 
@@ -74,7 +75,9 @@ def query(sql: str, params: tuple = (), rows: bool = True):
 
 
 class Handler(BaseHTTPRequestHandler):
-    def send(self, body: bytes, content_type: str, status: int = 200, cache: str = "no-cache"):
+    def send(
+        self, body: bytes, content_type: str, status: int = 200, cache: str = "no-cache"
+    ):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
@@ -89,7 +92,9 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         try:
             if url.path == "/":
-                self.send((HERE / "viewer.html").read_bytes(), "text/html; charset=utf-8")
+                self.send(
+                    (HERE / "viewer.html").read_bytes(), "text/html; charset=utf-8"
+                )
             elif url.path == "/sources":
                 self.send_json(query(SOURCES))
             elif url.path == "/legend":
@@ -97,10 +102,16 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(query(LEGEND, (source_id,)))
             elif m := TILE.match(url.path):
                 source_id, z, x, y = map(int, m.groups())
-                (tile,), = query("SELECT tile_layers.map(%s, %s, %s, %s::json)",
-                                 (x, y, z, json.dumps({"source_id": source_id})), rows=False)
-                self.send(bytes(tile or b""), "application/vnd.mapbox-vector-tile",
-                          cache="max-age=60")
+                ((tile,),) = query(
+                    "SELECT tile_layers.map(%s, %s, %s, %s::json)",
+                    (x, y, z, json.dumps({"source_id": source_id})),
+                    rows=False,
+                )
+                self.send(
+                    bytes(tile or b""),
+                    "application/vnd.mapbox-vector-tile",
+                    cache="max-age=60",
+                )
             else:
                 self.send_json({"error": "not found"}, 404)
         except (KeyError, ValueError):
@@ -125,9 +136,14 @@ def main():
     try:
         server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     except OSError as e:
-        raise SystemExit(f"Port {args.port} is in use ({e.strerror}). The viewer may already be "
-                         f"running at http://127.0.0.1:{args.port}/; otherwise pass --port.")
-    print(f"{len(maps)} maps  ->  http://127.0.0.1:{args.port}/   (Ctrl-C to stop)", flush=True)
+        raise SystemExit(
+            f"Port {args.port} is in use ({e.strerror}). The viewer may already be "
+            f"running at http://127.0.0.1:{args.port}/; otherwise pass --port."
+        )
+    print(
+        f"{len(maps)} maps  ->  http://127.0.0.1:{args.port}/   (Ctrl-C to stop)",
+        flush=True,
+    )
     try:
         server.serve_forever()
     except KeyboardInterrupt:
