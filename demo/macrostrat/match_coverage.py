@@ -42,7 +42,12 @@ ID_PATTERNS = [
     ("ngmdb", re.compile(r"proddesc_(\d+)", re.I)),
     ("azgs", re.compile(r"\b(A[A-Z]{3}-\d{10,}-\d+)\b")),
     ("usgspubs", re.compile(r"pubs\.(?:er\.)?usgs\.gov/publication/([a-z0-9]+)", re.I)),
-    ("usgspubs", re.compile(r"pubs\.usgs\.gov/((?:sim|imap|of|mf|gq|pp|sir|ds|bul)/[\w/.-]+)", re.I)),
+    (
+        "usgspubs",
+        re.compile(
+            r"pubs\.usgs\.gov/((?:sim|imap|of|mf|gq|pp|sir|ds|bul)/[\w/.-]+)", re.I
+        ),
+    ),
 ]
 
 
@@ -79,14 +84,30 @@ PUBLISHER_HINTS = {
 
 
 def publisher_agrees(publisher: str, src: dict) -> bool:
-    blob = " ".join(str(src.get(k) or "") for k in
-                    ("ref_source", "url", "isbn_doi", "slug", "name")).lower()
+    blob = " ".join(
+        str(src.get(k) or "") for k in ("ref_source", "url", "isbn_doi", "slug", "name")
+    ).lower()
     hints = PUBLISHER_HINTS.get(publisher)
     if hints is None:  # the publisher's distinctive words
-        words = [w for w in re.findall(r"[a-z]{4,}", publisher.lower())
-                 if w not in ("geological", "survey", "bureau", "division",
-                              "department", "geology", "resources", "state",
-                              "university", "mineral", "mines", "natural")]
+        words = [
+            w
+            for w in re.findall(r"[a-z]{4,}", publisher.lower())
+            if w
+            not in (
+                "geological",
+                "survey",
+                "bureau",
+                "division",
+                "department",
+                "geology",
+                "resources",
+                "state",
+                "university",
+                "mineral",
+                "mines",
+                "natural",
+            )
+        ]
         hints = tuple(words[:2]) or (publisher.lower(),)
     return any(h in blob for h in hints)
 
@@ -96,8 +117,15 @@ def scale_class(denominator) -> str | None:
     if not denominator:
         return None
     n = int(denominator)
-    return ("large" if n <= 250_000 else "medium" if n <= 1_000_000
-            else "small" if n <= 5_000_000 else "tiny")
+    return (
+        "large"
+        if n <= 250_000
+        else "medium"
+        if n <= 1_000_000
+        else "small"
+        if n <= 5_000_000
+        else "tiny"
+    )
 
 
 def geom_bbox(geom) -> tuple | None:
@@ -109,10 +137,12 @@ def geom_bbox(geom) -> tuple | None:
         if not c:
             return
         if isinstance(c[0], (int, float)):
-            xs.append(c[0]); ys.append(c[1])
+            xs.append(c[0])
+            ys.append(c[1])
         else:
             for x in c:
                 walk(x)
+
     walk(geom["coordinates"])
     return (min(xs), min(ys), max(xs), max(ys)) if xs else None
 
@@ -123,7 +153,10 @@ def overlap(a, b) -> float:
     h = min(a[3], b[3]) - max(a[1], b[1])
     if w <= 0 or h <= 0:
         return 0.0
-    area = lambda r: (r[2] - r[0]) * (r[3] - r[1])
+
+    def area(r):
+        return (r[2] - r[0]) * (r[3] - r[1])
+
     big = max(area(a), area(b))
     return w * h / big if big else 0.0
 
@@ -132,8 +165,9 @@ def fetch(name: str, refresh: bool) -> Path:
     CACHE.mkdir(exist_ok=True)
     path = CACHE / f"{name}_sources_match.json"
     if refresh or not path.exists():
-        req = urllib.request.Request(SOURCES[name],
-                                     headers={"User-Agent": "coverage-check/0.1"})
+        req = urllib.request.Request(
+            SOURCES[name], headers={"User-Agent": "coverage-check/0.1"}
+        )
         with urllib.request.urlopen(req, timeout=300) as r:
             path.write_bytes(r.read())
     return path
@@ -144,8 +178,14 @@ def macrostrat_sources(refresh: bool) -> list[dict]:
     out = []
     prod = json.loads(fetch("prod", refresh).read_text())
     for f in prod["features"]:
-        s = dict(f["properties"], env="prod", bbox=geom_bbox(f["geometry"]),
-                 is_finalized=True, slug=None, license=None)
+        s = dict(
+            f["properties"],
+            env="prod",
+            bbox=geom_bbox(f["geometry"]),
+            is_finalized=True,
+            slug=None,
+            license=None,
+        )
         out.append(s)
     for s in json.loads(fetch("dev", refresh).read_text()):
         s = dict(s, env="dev", bbox=geom_bbox(s.pop("web_geom", None)))
@@ -175,16 +215,20 @@ def match(r: dict, by_id, by_url, by_title, sources):
     nt = norm_title(r["title"])
     cands = by_title.get(nt, []) if len(nt) > 15 else []
     if cands:
-        good = [s for s in cands
-                if str(s.get("ref_year") or "")[:4] == r["year"][:4]
-                and publisher_agrees(r["publisher"], s)]
+        good = [
+            s
+            for s in cands
+            if str(s.get("ref_year") or "")[:4] == r["year"][:4]
+            and publisher_agrees(r["publisher"], s)
+        ]
         if good:
             return "present", "title+year+publisher", good, ""
         return "review", "title", cands, "same title; year or publisher differs"
 
     if r["bbox_minx"]:
-        box = tuple(float(r[k]) for k in
-                    ("bbox_minx", "bbox_miny", "bbox_maxx", "bbox_maxy"))
+        box = tuple(
+            float(r[k]) for k in ("bbox_minx", "bbox_miny", "bbox_maxx", "bbox_maxy")
+        )
         m = re.search(r"1:([\d,]+)", r["map_scale"] or "")
         sc = scale_class(m.group(1).replace(",", "")) if m else None
         near = []
@@ -195,8 +239,12 @@ def match(r: dict, by_id, by_url, by_title, sources):
                     near.append((o, s))
         if near:
             near.sort(key=lambda t: -t[0])
-            return ("review", "bbox", [s for _, s in near[:5]],
-                    "bbox overlap " + ", ".join(f"{o:.2f}" for o, _ in near[:5]))
+            return (
+                "review",
+                "bbox",
+                [s for _, s in near[:5]],
+                "bbox overlap " + ", ".join(f"{o:.2f}" for o, _ in near[:5]),
+            )
     return "missing", "", [], ""
 
 
@@ -218,29 +266,48 @@ def main():
         status, basis, hits, note = match(r, by_id, by_url, by_title, sources)
         envs = sorted({s["env"] for s in hits})
         dev = [s for s in hits if s["env"] == "dev"]
-        out.append({
-            "ngmdb_id": r["ngmdb_id"], "dataset_id": r["dataset_id"],
-            "publisher": r["publisher"], "title": r["title"], "year": r["year"],
-            "map_scale": r["map_scale"], "schema_family": r["schema_family"],
-            "terms_class": r["terms_class"], "feature_count": r["feature_count"],
-            "status": status, "match_basis": basis,
-            # where Macrostrat holds it: prod = public, dev = dev.macrostrat.org
-            "macrostrat_env": "+".join(envs),
-            "dev_finalized": ("" if not dev else
-                              "yes" if all(s.get("is_finalized") for s in dev)
-                              else "no"),
-            "macrostrat_source_ids": " ".join(
-                f"{s['env']}:{s['source_id']}" for s in hits),
-            "macrostrat_slugs": " ".join(
-                sorted({s["slug"] for s in hits if s.get("slug")})),
-            "macrostrat_title": (hits[0].get("ref_title") or hits[0].get("name")
-                                 or "") if hits else "",
-            "macrostrat_features": " ".join(
-                str(s.get("features") or "") for s in hits),
-            "macrostrat_license": " | ".join(
-                sorted({s["license"] for s in hits if s.get("license")})),
-            "note": note,
-        })
+        out.append(
+            {
+                "ngmdb_id": r["ngmdb_id"],
+                "dataset_id": r["dataset_id"],
+                "publisher": r["publisher"],
+                "title": r["title"],
+                "year": r["year"],
+                "map_scale": r["map_scale"],
+                "schema_family": r["schema_family"],
+                "terms_class": r["terms_class"],
+                "feature_count": r["feature_count"],
+                "status": status,
+                "match_basis": basis,
+                # where Macrostrat holds it: prod = public, dev = dev.macrostrat.org
+                "macrostrat_env": "+".join(envs),
+                "dev_finalized": (
+                    ""
+                    if not dev
+                    else "yes"
+                    if all(s.get("is_finalized") for s in dev)
+                    else "no"
+                ),
+                "macrostrat_source_ids": " ".join(
+                    f"{s['env']}:{s['source_id']}" for s in hits
+                ),
+                "macrostrat_slugs": " ".join(
+                    sorted({s["slug"] for s in hits if s.get("slug")})
+                ),
+                "macrostrat_title": (
+                    hits[0].get("ref_title") or hits[0].get("name") or ""
+                )
+                if hits
+                else "",
+                "macrostrat_features": " ".join(
+                    str(s.get("features") or "") for s in hits
+                ),
+                "macrostrat_license": " | ".join(
+                    sorted({s["license"] for s in hits if s.get("license")})
+                ),
+                "note": note,
+            }
+        )
     dest = HERE / "coverage_match.csv"
     with dest.open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(out[0]))
@@ -248,8 +315,10 @@ def main():
         w.writerows(out)
 
     print(f"{len(out)} datasets -> {dest}")
-    print(f"Macrostrat sources: prod {sum(s['env'] == 'prod' for s in sources)}, "
-          f"dev {sum(s['env'] == 'dev' for s in sources)}")
+    print(
+        f"Macrostrat sources: prod {sum(s['env'] == 'prod' for s in sources)}, "
+        f"dev {sum(s['env'] == 'dev' for s in sources)}"
+    )
     tot = Counter(o["status"] for o in out)
     print("all publishers:", dict(tot))
     print(f"\n{'publisher':50} {'missing':>7} {'present':>7} {'review':>6}")
@@ -263,14 +332,22 @@ def main():
     print(f"\nArizona: {len(az)} GeMS datasets")
     print("  status:", dict(Counter(o["status"] for o in az)))
     print("  basis:", dict(Counter(o["match_basis"] or "-" for o in az)))
-    print("  where:", dict(Counter(
-        (o["macrostrat_env"] or "-") +
-        ("" if o["dev_finalized"] != "no" else " (dev not finalized)")
-        for o in az)))
+    print(
+        "  where:",
+        dict(
+            Counter(
+                (o["macrostrat_env"] or "-")
+                + ("" if o["dev_finalized"] != "no" else " (dev not finalized)")
+                for o in az
+            )
+        ),
+    )
     review = sum(o["status"] == "review" for o in az) / len(az)
     print(f"  review share: {review:.1%}")
-    print("  missing x terms:", dict(Counter(
-        o["terms_class"] for o in az if o["status"] == "missing")))
+    print(
+        "  missing x terms:",
+        dict(Counter(o["terms_class"] for o in az if o["status"] == "missing")),
+    )
 
 
 if __name__ == "__main__":

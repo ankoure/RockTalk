@@ -92,8 +92,10 @@ def main():
     load_dotenv()
     eng = create_engine(
         os.environ["CONNECTION_STRING"],
-        connect_args={"options": "-c default_transaction_read_only=on "
-                                 "-c search_path=rocktalk,public"},
+        connect_args={
+            "options": "-c default_transaction_read_only=on "
+            "-c search_path=rocktalk,public"
+        },
     )
     with eng.connect() as conn:
         rows = [dict(r) for r in conn.execute(text(SQL)).mappings()]
@@ -110,8 +112,11 @@ def main():
 
     print(f"{len(rows)} datasets -> {OUT}")
     by_pub = Counter(r["publisher"] for r in rows)
-    ok = Counter(r["publisher"] for r in rows
-                 if r["terms_class"] in ("public_domain", "attribution"))
+    ok = Counter(
+        r["publisher"]
+        for r in rows
+        if r["terms_class"] in ("public_domain", "attribution")
+    )
     nogdb = Counter(r["publisher"] for r in rows if not r["gdb_s3_key"])
     print(f"{'publisher':55} {'gems':>5} {'terms ok':>8} {'no gdb':>6}")
     for pub, n in by_pub.most_common():

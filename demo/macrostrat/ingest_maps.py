@@ -37,8 +37,12 @@ import psycopg
 HERE = Path(__file__).parent
 LOGS = HERE / "cache" / "logs"
 CONFIG = HERE / "macrostrat.toml"
-MACROSTRAT = Path(os.environ.get(
-    "MACROSTRAT_BIN", HERE.parents[2] / "macrostrat" / ".venv" / "bin" / "macrostrat"))
+MACROSTRAT = Path(
+    os.environ.get(
+        "MACROSTRAT_BIN",
+        HERE.parents[2] / "macrostrat" / ".venv" / "bin" / "macrostrat",
+    )
+)
 
 # Polygon layers in a GeMS database that are not the geologic map itself.
 # Their CLI stages every spatial layer; these are then marked omit.
@@ -50,13 +54,30 @@ MACROSTRAT = Path(os.environ.get(
 MAP_LAYERS = {
     "polygons": ["mapunitpolys"],
     "lines": ["contactsandfaults", "geologiclines", "isovaluelines", "mapunitlines"],
-    "points": ["orientationpoints", "orientationpoint", "genericpoints",
-               "geochronpoints", "fossilpoints", "stations", "genericsamples",
-               "mapunitpoints"],
+    "points": [
+        "orientationpoints",
+        "orientationpoint",
+        "genericpoints",
+        "geochronpoints",
+        "fossilpoints",
+        "stations",
+        "genericsamples",
+        "mapunitpoints",
+    ],
 }
 
-METADATA_COLUMNS = ["slug", "name", "url", "ref_title", "authors", "ref_year",
-                    "ref_source", "isbn_doi", "license", "scale_denominator"]
+METADATA_COLUMNS = [
+    "slug",
+    "name",
+    "url",
+    "ref_title",
+    "authors",
+    "ref_year",
+    "ref_source",
+    "isbn_doi",
+    "license",
+    "scale_denominator",
+]
 
 
 def local_config() -> dict:
@@ -66,29 +87,46 @@ def local_config() -> dict:
     for name, env in envs.items():
         host = env.get("database", {}).get("host")
         if env.get("env_class") != "local" or host not in ("localhost", "127.0.0.1"):
-            raise SystemExit(f"{CONFIG}: environment [{name}] is not a local one "
-                             "(env_class = 'local' on localhost); remove it")
+            raise SystemExit(
+                f"{CONFIG}: environment [{name}] is not a local one "
+                "(env_class = 'local' on localhost); remove it"
+            )
     return cfg["local"]["database"]
 
 
 def dsn(db: dict, database: str | None = None) -> str:
     return psycopg.conninfo.make_conninfo(
-        host=db["host"], port=db["port"], user=db["user"], password=db["password"],
-        dbname=database or db.get("database", "macrostrat"))
+        host=db["host"],
+        port=db["port"],
+        user=db["user"],
+        password=db["password"],
+        dbname=database or db.get("database", "macrostrat"),
+    )
 
 
 def cli(log: Path, *args: str, check: bool = True) -> int:
     """Run the macrostrat CLI against the local environment, appending to a log."""
-    env = dict(os.environ, MACROSTRAT_CONFIG=str(CONFIG), MACROSTRAT_ENV="local",
-               NO_COLOR="1", TERM="dumb", COLUMNS="200")
+    env = dict(
+        os.environ,
+        MACROSTRAT_CONFIG=str(CONFIG),
+        MACROSTRAT_ENV="local",
+        NO_COLOR="1",
+        TERM="dumb",
+        COLUMNS="200",
+    )
     for k in list(env):  # no ambient connection settings from RockTalk's .env
         if k.startswith("PG") or k in ("CONNECTION_STRING", "DATABASE_URL"):
             env.pop(k)
     with log.open("a") as f:
         f.write(f"\n$ macrostrat {' '.join(args)}\n")
         f.flush()
-        code = subprocess.run([str(MACROSTRAT), *args], env=env, stdout=f,
-                              stderr=subprocess.STDOUT, cwd=HERE).returncode
+        code = subprocess.run(
+            [str(MACROSTRAT), *args],
+            env=env,
+            stdout=f,
+            stderr=subprocess.STDOUT,
+            cwd=HERE,
+        ).returncode
     if code and check:
         raise RuntimeError(f"macrostrat {' '.join(args[:3])} exited {code}; see {log}")
     return code
@@ -100,15 +138,20 @@ def glue(conn, p: dict) -> None:
         cur.execute(
             "UPDATE maps.sources SET scale = %s, ingested_by = %s WHERE slug = %s "
             "RETURNING source_id",
-            (p["scale"], "rocktalk-demo", p["slug"]))
+            (p["scale"], "rocktalk-demo", p["slug"]),
+        )
         (source_id,) = cur.fetchone()
         cur.execute(
             """INSERT INTO maps_metadata.ingest_process
                    (state, source_id, ingested_by, ingest_pipeline, comments)
                VALUES ('ingested', %s, 'rocktalk-demo', 'Gems pipeline', %s)
                ON CONFLICT (source_id) DO NOTHING""",
-            (source_id, f"RockTalk demo; NGMDB {p['ngmdb_id']}; "
-                        f"archive sha256 {p['gdb_sha256']}"))
+            (
+                source_id,
+                f"RockTalk demo; NGMDB {p['ngmdb_id']}; "
+                f"archive sha256 {p['gdb_sha256']}",
+            ),
+        )
     conn.commit()
 
 
@@ -158,43 +201,73 @@ def omit_extra_layers(conn, log: Path, p: dict) -> None:
                 continue
             cur.execute(
                 f"SELECT DISTINCT source_layer FROM sources.{prefix}_{kind} "
-                "WHERE NOT (lower(source_layer) = ANY(%s))", (keep,))
+                "WHERE NOT (lower(source_layer) = ANY(%s))",
+                (keep,),
+            )
             layers = [r[0] for r in cur.fetchall()]
         conn.commit()
         if layers:
-            args = ["maps", "staging", "normalize", "--slug", p["slug"],
-                    "--layer", kind, "omit-source-layer"]
+            args = [
+                "maps",
+                "staging",
+                "normalize",
+                "--slug",
+                p["slug"],
+                "--layer",
+                kind,
+                "omit-source-layer",
+            ]
             for layer in layers:
                 args += ["--source-layer", layer]
             cli(log, *args)
 
 
-PROCESS_STEPS = ["bounds", "legend", "strat-names", "units", "liths", "lookup",
-                 "finalize"]
+PROCESS_STEPS = [
+    "bounds",
+    "legend",
+    "strat-names",
+    "units",
+    "liths",
+    "lookup",
+    "finalize",
+]
 
 
 # maps.points CHECK constraints: 0 <= dip <= 90, 0 <= strike <= 360,
 # 0 <= dip_dir <= 360. One row outside them fails a map's whole insert.
-OUT_OF_RANGE = {"dip": "dip < 0 OR dip > 90", "strike": "strike < 0 OR strike > 360",
-                "dip_dir": "dip_dir < 0 OR dip_dir > 360"}
+OUT_OF_RANGE = {
+    "dip": "dip < 0 OR dip > 90",
+    "strike": "strike < 0 OR strike > 360",
+    "dip_dir": "dip_dir < 0 OR dip_dir > 360",
+}
 # varchar widths in maps.* that staged text can exceed (lines.type is 100).
-TOO_LONG = [("lines", "type", 100), ("lines", "name", 255), ("lines", "direction", 40),
-            ("points", "point_type", 100), ("points", "certainty", 100),
-            ("polygons", "age", 255)]
+TOO_LONG = [
+    ("lines", "type", 100),
+    ("lines", "name", 255),
+    ("lines", "direction", 40),
+    ("points", "point_type", 100),
+    ("points", "certainty", 100),
+    ("polygons", "age", 255),
+]
 
 
 def fix_staging(conn, prefix: str, kind: str, conditions: dict, assignment: str) -> int:
     """UPDATE a local staging table where a condition holds, for the columns it has."""
     table = f"{prefix}_{kind}"
     with conn.cursor() as cur:
-        cur.execute("SELECT column_name FROM information_schema.columns "
-                    "WHERE table_schema = 'sources' AND table_name = %s", (table,))
+        cur.execute(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = 'sources' AND table_name = %s",
+            (table,),
+        )
         have = {r[0] for r in cur.fetchall()}
         where = " OR ".join(c for col, c in conditions.items() if col in have)
         if not where:
             return 0
-        cur.execute(f"UPDATE sources.{table} SET {assignment} "
-                    f"WHERE ({where}) AND omit IS NOT TRUE")
+        cur.execute(
+            f"UPDATE sources.{table} SET {assignment} "
+            f"WHERE ({where}) AND omit IS NOT TRUE"
+        )
         n = cur.rowcount
     conn.commit()
     return n
@@ -213,6 +286,7 @@ def process(conn, log: Path, slug: str, result: dict) -> None:
       such row fails the whole insert after polygons and lines went in. Those
       staged points are marked omit, as their omit-source-layer does for layers.
     """
+
     def note(text):
         result["note"] = "; ".join(filter(None, [result["note"], text]))
 
@@ -235,12 +309,21 @@ def process(conn, log: Path, slug: str, result: dict) -> None:
             note(f"no {what} in the DMU; inserted with --allow-unattributed")
         elif re.search(r'constraint "(dip|strike|direction)_', out):
             n = fix_staging(conn, prefix, "points", OUT_OF_RANGE, "omit = true")
-            note(f"{n} points with a dip, strike or direction out of range left "
-                 "out (CHECK constraints on maps.points)")
+            note(
+                f"{n} points with a dip, strike or direction out of range left "
+                "out (CHECK constraints on maps.points)"
+            )
         elif "StringDataRightTruncation" in out:
-            n = sum(fix_staging(conn, prefix, kind, {col: f"length({col}) > {limit}"},
-                                f"{col} = left({col}, {limit})")
-                    for kind, col, limit in TOO_LONG)
+            n = sum(
+                fix_staging(
+                    conn,
+                    prefix,
+                    kind,
+                    {col: f"length({col}) > {limit}"},
+                    f"{col} = left({col}, {limit})",
+                )
+                for kind, col, limit in TOO_LONG
+            )
             note(f"{n} values cut to the width of their maps.* column")
         else:
             raise RuntimeError(f"macrostrat maps process insert failed; see {log}")
@@ -255,8 +338,13 @@ def run_map(conn, p: dict, first_step: int) -> dict:
     if first_step <= 1:
         log.write_text("")
     gdb = str(HERE / p["gdb_path"])
-    result = {"slug": p["slug"], "status": "ok", "failed_step": "", "error": "",
-              "note": ""}
+    result = {
+        "slug": p["slug"],
+        "status": "ok",
+        "failed_step": "",
+        "error": "",
+        "note": "",
+    }
 
     def ingest():
         args = ["--pipeline", "gems", "--meta-path", gdb, "--merge-key", "mapunit"]
@@ -264,18 +352,32 @@ def run_map(conn, p: dict, first_step: int) -> dict:
             return
         if not gdb.endswith(".gdb"):
             raise RuntimeError(f"macrostrat maps ingest exited non-zero; see {log}")
-        result["note"] = ("maps ingest crashed on the geodatabase; ingested "
-                          "from a cleaned copy of its GeMS map layers")
+        result["note"] = (
+            "maps ingest crashed on the geodatabase; ingested "
+            "from a cleaned copy of its GeMS map layers"
+        )
         cli(log, "maps", "ingest", p["slug"], str(clean_copy(Path(gdb))), *args)
 
     steps = [
         (1, "ingest", ingest),
         (2, "glue", lambda: glue(conn, p)),
-        (3, "metadata", lambda: cli(log, "maps", "staging", "normalize",
-                                    "add-metadata-csv",
-                                    str(LOGS / "metadata.csv"))),
-        (4, "normalize", lambda: cli(log, "maps", "sources", "normalize",
-                                     p["slug"], "--yes")),
+        (
+            3,
+            "metadata",
+            lambda: cli(
+                log,
+                "maps",
+                "staging",
+                "normalize",
+                "add-metadata-csv",
+                str(LOGS / "metadata.csv"),
+            ),
+        ),
+        (
+            4,
+            "normalize",
+            lambda: cli(log, "maps", "sources", "normalize", p["slug"], "--yes"),
+        ),
         (5, "omit-layers", lambda: omit_extra_layers(conn, log, p)),
         (6, "process", lambda: process(conn, log, p["slug"], result)),
     ]
@@ -306,10 +408,15 @@ def main():
 
     db = local_config()
     plan = list(csv.DictReader((HERE / "ingest_plan.csv").open()))
-    todo = [p for p in plan
-            if p["slug"] in a.only
-            or ((a.batch == "all" or p["batch"] == a.batch)
-                and a.prefix in (None, p["prefix"]))]
+    todo = [
+        p
+        for p in plan
+        if p["slug"] in a.only
+        or (
+            (a.batch == "all" or p["batch"] == a.batch)
+            and a.prefix in (None, p["prefix"])
+        )
+    ]
     missing = [p["slug"] for p in todo if not p["gdb_path"]]
     if missing:
         print(f"no single geodatabase for {missing}; left out")
@@ -321,10 +428,18 @@ def main():
         w.writeheader()
         # maps.sources is varchar(255) for these (100 for isbn_doi, license);
         # one over-long author list fails add-metadata-csv for the whole file.
-        widths = {"name": 255, "authors": 255, "ref_source": 255, "url": 255,
-                  "isbn_doi": 100, "license": 100}
-        w.writerows({k: (v[:widths[k]] if k in widths else v) for k, v in p.items()}
-                    for p in todo)
+        widths = {
+            "name": 255,
+            "authors": 255,
+            "ref_source": 255,
+            "url": 255,
+            "isbn_doi": 100,
+            "license": 100,
+        }
+        w.writerows(
+            {k: (v[: widths[k]] if k in widths else v) for k, v in p.items()}
+            for p in todo
+        )
 
     results = []
     with psycopg.connect(dsn(db)) as conn:

@@ -61,19 +61,29 @@ def rocktalk_engine():
     load_dotenv(HERE.parents[1] / ".env")
     return create_engine(
         os.environ["CONNECTION_STRING"],
-        connect_args={"options": "-c default_transaction_read_only=on "
-                                 "-c search_path=rocktalk,public"})
+        connect_args={
+            "options": "-c default_transaction_read_only=on "
+            "-c search_path=rocktalk,public"
+        },
+    )
 
 
 def rocktalk_units(conn, dataset_ids: list[str]) -> dict[str, list[dict]]:
     """Per dataset: each unit code's DMU row and its PDF-read row, if any."""
-    rows = conn.execute(text("""
+    rows = (
+        conn.execute(
+            text("""
         SELECT m.dataset_id::text, m.unit_code_raw, m.unit_code_norm, m.name,
                m.description, m.description_source, m.source_locator
           FROM map_unit m
          WHERE m.dataset_id = ANY(CAST(:ids AS uuid[]))
            AND m.description_source IN ('gems_dmu', 'pdf_text', 'pdf_ocr')
-    """), {"ids": dataset_ids}).mappings().all()
+    """),
+            {"ids": dataset_ids},
+        )
+        .mappings()
+        .all()
+    )
     by = defaultdict(lambda: defaultdict(dict))
     for r in rows:
         kind = "dmu" if r["description_source"] == "gems_dmu" else "pdf"
@@ -86,17 +96,21 @@ def addition_row(env, source_id, slug, ds, unit, legend_id, basis) -> dict:
     ok = ds["terms_class"] in OK_TERMS
     loc = pdf["source_locator"] or {}
     return {
-        "macrostrat_env": env, "macrostrat_source_id": source_id,
-        "macrostrat_slug": slug or "", "macrostrat_legend_id": legend_id or "",
-        "ngmdb_id": ds["ngmdb_id"], "rocktalk_dataset_id": ds["dataset_id"],
+        "macrostrat_env": env,
+        "macrostrat_source_id": source_id,
+        "macrostrat_slug": slug or "",
+        "macrostrat_legend_id": legend_id or "",
+        "ngmdb_id": ds["ngmdb_id"],
+        "rocktalk_dataset_id": ds["dataset_id"],
         "title": ds["title"],
         "unit_code": pdf["unit_code_raw"] or pdf["unit_code_norm"],
         "unit_name": (unit.get("dmu") or pdf)["name"] or "",
         "join": basis,
         "description_source": pdf["description_source"],
         "source_page": loc.get("page", "") if isinstance(loc, dict) else "",
-        "source_file": (loc.get("file") or loc.get("member") or ""
-                        if isinstance(loc, dict) else ""),
+        "source_file": (
+            loc.get("file") or loc.get("member") or "" if isinstance(loc, dict) else ""
+        ),
         "description_chars": len(pdf["description"]),
         "terms_class": ds["terms_class"],
         "description": " ".join(pdf["description"].split()) if ok else "",
@@ -110,8 +124,10 @@ def local_side(mconn, rconn, plan, inv):
     units = rocktalk_units(rconn, [p["dataset_id"] for p in plan])
     cur = mconn.cursor()
     for p in plan:
-        cur.execute("SELECT source_id, is_finalized FROM maps.sources WHERE slug = %s",
-                    (p["slug"],))
+        cur.execute(
+            "SELECT source_id, is_finalized FROM maps.sources WHERE slug = %s",
+            (p["slug"],),
+        )
         row = cur.fetchone()
         if row is None:
             continue
@@ -120,12 +136,15 @@ def local_side(mconn, rconn, plan, inv):
         for t in ("polygons", "lines", "points", "legend"):
             cur.execute(f"SELECT count(*) FROM maps.{t} WHERE source_id = %s", (sid,))
             n[t] = cur.fetchone()[0]
-        cur.execute("""
+        cur.execute(
+            """
             SELECT count(*) FILTER (WHERE coalesce(btrim(descrip), '') <> ''),
                    count(*) FILTER (WHERE b_interval IS NOT NULL),
                    count(*) FILTER (WHERE cardinality(lith_ids) > 0),
                    count(*) FILTER (WHERE cardinality(strat_name_ids) > 0)
-              FROM maps.legend WHERE source_id = %s""", (sid,))
+              FROM maps.legend WHERE source_id = %s""",
+            (sid,),
+        )
         described, aged, lith, strat = cur.fetchone()
         staging = f"sources.{p['slug'].replace('-', '_')}_polygons"
         cur.execute(f"""
@@ -136,28 +155,43 @@ def local_side(mconn, rconn, plan, inv):
         cur.execute(f"SELECT count(*) FROM {staging} WHERE omit IS TRUE")
         omitted = cur.fetchone()[0]
         ds = inv[p["dataset_id"]]
-        counts.append({
-            "slug": p["slug"], "ngmdb_id": p["ngmdb_id"], "source_id": sid,
-            "finalized": finalized,
-            "macrostrat_polygons": n["polygons"],
-            "rocktalk_polygons": int(p["rocktalk_polygons"]),
-            "polygons_match": n["polygons"] == int(p["rocktalk_polygons"]),
-            "macrostrat_lines": n["lines"], "macrostrat_points": n["points"],
-            "staged_polygons_omitted": omitted,
-            "macrostrat_map_units": len(staged),
-            "macrostrat_legend_rows": n["legend"],
-            "legend_described": described, "legend_with_age": aged,
-            "legend_with_lith": lith, "legend_with_strat_name": strat,
-            "rocktalk_units": int(p["rocktalk_units"]),
-            "rocktalk_units_described": int(p["rocktalk_units_described"]),
-        })
-        by_code = {norm(u.get("dmu", u.get("pdf"))["unit_code_norm"]): u
-                   for u in units.get(p["dataset_id"], [])}
+        counts.append(
+            {
+                "slug": p["slug"],
+                "ngmdb_id": p["ngmdb_id"],
+                "source_id": sid,
+                "finalized": finalized,
+                "macrostrat_polygons": n["polygons"],
+                "rocktalk_polygons": int(p["rocktalk_polygons"]),
+                "polygons_match": n["polygons"] == int(p["rocktalk_polygons"]),
+                "macrostrat_lines": n["lines"],
+                "macrostrat_points": n["points"],
+                "staged_polygons_omitted": omitted,
+                "macrostrat_map_units": len(staged),
+                "macrostrat_legend_rows": n["legend"],
+                "legend_described": described,
+                "legend_with_age": aged,
+                "legend_with_lith": lith,
+                "legend_with_strat_name": strat,
+                "rocktalk_units": int(p["rocktalk_units"]),
+                "rocktalk_units_described": int(p["rocktalk_units_described"]),
+            }
+        )
+        by_code = {
+            norm(u.get("dmu", u.get("pdf"))["unit_code_norm"]): u
+            for u in units.get(p["dataset_id"], [])
+        }
         for mapunit, name, has_descrip, _ in staged:
             u = by_code.get(norm(mapunit))
-            if u and "pdf" in u and not has_descrip and not empty(u["pdf"]["description"]):
-                additions.append(addition_row("local", sid, p["slug"], ds, u, None,
-                                              "unit code"))
+            if (
+                u
+                and "pdf" in u
+                and not has_descrip
+                and not empty(u["pdf"]["description"])
+            ):
+                additions.append(
+                    addition_row("local", sid, p["slug"], ds, u, None, "unit code")
+                )
     return counts, additions
 
 
@@ -165,8 +199,10 @@ def fetch_legend(env: str, source_id: str) -> list[dict]:
     cache = HERE / "cache" / "legend" / f"{env}_{source_id}.json"
     if not cache.exists():
         cache.parent.mkdir(parents=True, exist_ok=True)
-        req = urllib.request.Request(LEGEND_API[env].format(source_id),
-                                     headers={"User-Agent": "coverage-check/0.1"})
+        req = urllib.request.Request(
+            LEGEND_API[env].format(source_id),
+            headers={"User-Agent": "coverage-check/0.1"},
+        )
         with urllib.request.urlopen(req, timeout=120) as r:
             cache.write_bytes(r.read())
         time.sleep(0.5)
@@ -177,21 +213,30 @@ def fetch_legend(env: str, source_id: str) -> list[dict]:
 def remote_side(rconn, inv, publisher: str):
     """Maps Macrostrat already serves: legend rows with no description that
     RockTalk has a PDF-read description for. Joined on the unit name."""
-    matches = [m for m in csv.DictReader((HERE / "coverage_match.csv").open())
-               if m["publisher"] == publisher and m["status"] == "present"]
+    matches = [
+        m
+        for m in csv.DictReader((HERE / "coverage_match.csv").open())
+        if m["publisher"] == publisher and m["status"] == "present"
+    ]
     units = rocktalk_units(rconn, [m["dataset_id"] for m in matches])
     additions, summary = [], []
     for m in matches:
-        mine = [u for u in units.get(m["dataset_id"], [])
-                if "pdf" in u and not empty(u["pdf"]["description"])]
+        mine = [
+            u
+            for u in units.get(m["dataset_id"], [])
+            if "pdf" in u and not empty(u["pdf"]["description"])
+        ]
         if not mine:
             continue
         ds = inv[m["dataset_id"]]
         ids = dict(s.split(":") for s in m["macrostrat_source_ids"].split()[::-1])
         env = "prod" if "prod" in ids else "dev"
         # several Macrostrat sources can share a publication (plates); take each
-        srcs = [s.split(":")[1] for s in m["macrostrat_source_ids"].split()
-                if s.startswith(env + ":")]
+        srcs = [
+            s.split(":")[1]
+            for s in m["macrostrat_source_ids"].split()
+            if s.startswith(env + ":")
+        ]
         for sid in srcs:
             try:
                 legend = fetch_legend(env, sid)
@@ -206,14 +251,28 @@ def remote_side(rconn, inv, publisher: str):
                 names = {norm((u.get("dmu") or {}).get("name")), norm(u["pdf"]["name"])}
                 rows = [r for nm in names if nm for r in by_name.get(nm, [])]
                 if rows and all(empty(r.get("descrip")) for r in rows):
-                    additions.append(addition_row(
-                        env, sid, m["macrostrat_slugs"].split(" ")[0] if env == "dev"
-                        else "", ds, u, rows[0].get("legend_id"), "unit name"))
+                    additions.append(
+                        addition_row(
+                            env,
+                            sid,
+                            m["macrostrat_slugs"].split(" ")[0] if env == "dev" else "",
+                            ds,
+                            u,
+                            rows[0].get("legend_id"),
+                            "unit name",
+                        )
+                    )
                     n_added += 1
             described = sum(not empty(r.get("descrip")) for r in legend)
-            summary.append((m["ngmdb_id"], env, sid,
-                            f"{len(legend)} legend rows, {described} described; "
-                            f"RockTalk adds {n_added}"))
+            summary.append(
+                (
+                    m["ngmdb_id"],
+                    env,
+                    sid,
+                    f"{len(legend)} legend rows, {described} described; "
+                    f"RockTalk adds {n_added}",
+                )
+            )
     return additions, summary
 
 
@@ -227,12 +286,15 @@ def write(path: Path, rows: list[dict], header: list[str] | None = None):
 def main():
     args = sys.argv[1:]
     database = args[args.index("--database") + 1] if "--database" in args else None
-    inv = {r["dataset_id"]: r
-           for r in csv.DictReader((HERE / "rocktalk_gems.csv").open())}
+    inv = {
+        r["dataset_id"]: r for r in csv.DictReader((HERE / "rocktalk_gems.csv").open())
+    }
     plan = list(csv.DictReader((HERE / "ingest_plan.csv").open()))
 
-    with rocktalk_engine().connect() as rconn, \
-            psycopg.connect(dsn(local_config(), database)) as mconn:
+    with (
+        rocktalk_engine().connect() as rconn,
+        psycopg.connect(dsn(local_config(), database)) as mconn,
+    ):
         counts, additions = local_side(mconn, rconn, plan, inv)
         summary = []
         if "--no-remote" not in args:
@@ -240,23 +302,41 @@ def main():
             additions += more
 
     write(HERE / "ingested_counts.csv", counts)
-    header = ["macrostrat_env", "macrostrat_source_id", "macrostrat_slug",
-              "macrostrat_legend_id", "ngmdb_id", "rocktalk_dataset_id", "title",
-              "unit_code", "unit_name", "join", "description_source", "source_page",
-              "source_file", "description_chars", "terms_class", "description",
-              "text_withheld"]
+    header = [
+        "macrostrat_env",
+        "macrostrat_source_id",
+        "macrostrat_slug",
+        "macrostrat_legend_id",
+        "ngmdb_id",
+        "rocktalk_dataset_id",
+        "title",
+        "unit_code",
+        "unit_name",
+        "join",
+        "description_source",
+        "source_page",
+        "source_file",
+        "description_chars",
+        "terms_class",
+        "description",
+        "text_withheld",
+    ]
     write(HERE / "description_additions.csv", additions, header)
 
-    print(f"{'slug':36} {'polys':>11} {'lines':>6} {'pts':>5} {'legend':>6} "
-          f"{'descr':>5} {'age':>4} {'lith':>4} | RockTalk units/described")
+    print(
+        f"{'slug':36} {'polys':>11} {'lines':>6} {'pts':>5} {'legend':>6} "
+        f"{'descr':>5} {'age':>4} {'lith':>4} | RockTalk units/described"
+    )
     for c in counts:
         polys = f"{c['macrostrat_polygons']}/{c['rocktalk_polygons']}"
-        print(f"{c['slug']:36} {polys:>11} {c['macrostrat_lines']:>6} "
-              f"{c['macrostrat_points']:>5} {c['macrostrat_legend_rows']:>6} "
-              f"{c['legend_described']:>5} {c['legend_with_age']:>4} "
-              f"{c['legend_with_lith']:>4} | {c['rocktalk_units']}/"
-              f"{c['rocktalk_units_described']}"
-              f"{'' if c['polygons_match'] else '   <- polygon counts differ'}")
+        print(
+            f"{c['slug']:36} {polys:>11} {c['macrostrat_lines']:>6} "
+            f"{c['macrostrat_points']:>5} {c['macrostrat_legend_rows']:>6} "
+            f"{c['legend_described']:>5} {c['legend_with_age']:>4} "
+            f"{c['legend_with_lith']:>4} | {c['rocktalk_units']}/"
+            f"{c['rocktalk_units_described']}"
+            f"{'' if c['polygons_match'] else '   <- polygon counts differ'}"
+        )
     print(f"\ndescription additions: {len(additions)} units")
     by = defaultdict(int)
     for a in additions:
