@@ -1,0 +1,5 @@
+cache/
+macrostrat.toml
+*.env
+__pycache__/
+packages/

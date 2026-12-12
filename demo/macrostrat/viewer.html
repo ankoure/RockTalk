@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RockTalk maps in a local Macrostrat</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<style>
+  :root {
+    --ink: #1c1f23; --muted: #626a73; --rule: #dfe3e7; --panel: #fbfbfa;
+    --accent: #1f5f8b; --hover: #eef2f5;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: grid; grid-template-columns: 380px 1fr;
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink);
+  }
+  aside {
+    display: flex; flex-direction: column; min-height: 0;
+    background: var(--panel); border-right: 1px solid var(--rule);
+  }
+  header { padding: 14px 16px 12px; border-bottom: 1px solid var(--rule); }
+  h1 { font-size: 13px; font-weight: 600; margin: 0 0 8px; color: var(--muted); }
+  select {
+    width: 100%; padding: 7px 8px; font: inherit; color: inherit;
+    background: #fff; border: 1px solid #c3c9cf; border-radius: 4px;
+  }
+  #citation { margin: 10px 0 0; font-size: 13px; }
+  #citation a { color: var(--accent); }
+  #counts { margin: 6px 0 0; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  #license { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+  .controls {
+    display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center;
+    padding: 9px 16px; border-bottom: 1px solid var(--rule); font-size: 12px; color: var(--muted);
+  }
+  .controls label { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+  .controls input[type=range] { width: 90px; }
+
+  #detail { padding: 12px 16px; border-bottom: 1px solid var(--rule); max-height: 42%; overflow-y: auto; }
+  #detail[hidden] { display: none; }
+  #detail h2 { font-size: 15px; margin: 0 0 2px; display: flex; gap: 8px; align-items: baseline; }
+  #detail h2 button {
+    margin-left: auto; border: 0; background: none; font: inherit; color: var(--muted);
+    cursor: pointer; padding: 0 2px;
+  }
+  #detail dl { margin: 8px 0 0; display: grid; grid-template-columns: 76px 1fr; gap: 4px 10px; font-size: 13px; }
+  #detail dt { color: var(--muted); }
+  #detail dd { margin: 0; overflow-wrap: anywhere; }
+
+  #legend { list-style: none; margin: 0; padding: 4px 0; overflow-y: auto; flex: 1; min-height: 0; }
+  #legend li {
+    display: grid; grid-template-columns: 22px 1fr; gap: 10px; align-items: start;
+    padding: 6px 16px; cursor: pointer;
+  }
+  #legend li:hover { background: var(--hover); }
+  #legend li.selected { background: #e3ecf3; }
+  .swatch { width: 22px; height: 16px; margin-top: 2px; border: 1px solid rgba(0,0,0,.35); border-radius: 2px; }
+  .unit-name { font-weight: 500; }
+  .unit-age { font-size: 12px; color: var(--muted); }
+  .empty { padding: 16px; color: var(--muted); }
+
+  #map { min-height: 0; }
+  @media (max-width: 760px) {
+    body { grid-template-columns: 1fr; grid-template-rows: 46vh 1fr; }
+    aside { order: 2; border-right: 0; border-top: 1px solid var(--rule); }
+  }
+</style>
+</head>
+<body>
+<aside>
+  <header>
+    <h1>RockTalk maps in a local Macrostrat</h1>
+    <select id="source" aria-label="Map"></select>
+    <p id="citation"></p>
+    <p id="counts"></p>
+    <p id="license"></p>
+  </header>
+  <div class="controls">
+    <label><input type="checkbox" id="show-lines" checked> Lines</label>
+    <label><input type="checkbox" id="show-points" checked> Points</label>
+    <label><input type="checkbox" id="show-base" checked> Basemap</label>
+    <label>Units <input type="range" id="opacity" min="0" max="100" value="80" aria-label="Unit opacity"></label>
+  </div>
+  <section id="detail" hidden></section>
+  <ul id="legend"></ul>
+</aside>
+<div id="map"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const n = (v) => Number(v).toLocaleString("en-US");
+
+const map = new maplibregl.Map({
+  container: "map",
+  center: [-110, 37], zoom: 4,
+  style: {
+    version: 8,
+    sources: {
+      osm: {
+        type: "raster", tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], tileSize: 256,
+        maxzoom: 19, attribution: "© OpenStreetMap contributors",
+      },
+    },
+    layers: [
+      { id: "background", type: "background", paint: { "background-color": "#f1f0ec" } },
+      { id: "osm", type: "raster", source: "osm", paint: { "raster-saturation": -0.7, "raster-opacity": 0.85 } },
+    ],
+  },
+});
+map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+map.addControl(new maplibregl.ScaleControl(), "bottom-right");
+
+let sources = [], legend = new Map(), current = null, selected = null;
+
+const isFault = ["in", "fault", ["downcase", ["get", "type"]]];
+const selectedFilter = () => ["==", ["get", "legend_id"], selected ?? -1];
+
+function showSource(source) {
+  current = source;
+  selected = null;
+  for (const id of ["points", "lines", "selected", "units"]) if (map.getLayer(id)) map.removeLayer(id);
+  if (map.getSource("macrostrat")) map.removeSource("macrostrat");
+
+  map.addSource("macrostrat", {
+    type: "vector",
+    tiles: [`${location.origin}/tiles/${source.source_id}/{z}/{x}/{y}`],
+    bounds: source.bbox, minzoom: 6, maxzoom: 14,
+    attribution: `Tiles: local Macrostrat, source ${source.source_id}`,
+  });
+  map.addLayer({
+    id: "units", type: "fill", source: "macrostrat", "source-layer": "units",
+    paint: {
+      "fill-color": ["to-color", ["get", "color"], "#b9bdc2"],
+      "fill-opacity": $("opacity").value / 100,
+      "fill-outline-color": "rgba(0,0,0,0.25)",
+    },
+  });
+  map.addLayer({
+    id: "selected", type: "line", source: "macrostrat", "source-layer": "units",
+    filter: selectedFilter(),
+    paint: { "line-color": "#0b2f4a", "line-width": 2.5 },
+  });
+  map.addLayer({
+    id: "lines", type: "line", source: "macrostrat", "source-layer": "lines",
+    layout: { visibility: $("show-lines").checked ? "visible" : "none" },
+    paint: {
+      "line-color": ["case", isFault, "#8a1c1c", "#3b3f44"],
+      "line-width": ["interpolate", ["linear"], ["zoom"], 9, ["case", isFault, 0.8, 0.2], 14, ["case", isFault, 2.2, 0.8]],
+    },
+  });
+  map.addLayer({
+    id: "points", type: "circle", source: "macrostrat", "source-layer": "points", minzoom: 11,
+    layout: { visibility: $("show-points").checked ? "visible" : "none" },
+    paint: {
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 1.5, 15, 4],
+      "circle-color": "#1c1f23", "circle-stroke-color": "#fff", "circle-stroke-width": 0.8,
+    },
+  });
+
+  map.fitBounds(source.bbox, { padding: 40, duration: 600 });
+
+  const cite = [source.authors, source.ref_year ? `(${source.ref_year})` : "", source.ref_title || source.name, source.ref_source]
+    .filter(Boolean).map(esc).join(" ");
+  $("citation").innerHTML = cite + (source.url ? ` <a href="${esc(source.url)}" target="_blank" rel="noopener">Source</a>` : "");
+  $("counts").textContent =
+    `${n(source.polygons)} polygons · ${n(source.lines)} lines · ${n(source.points)} points` +
+    (source.scale_denominator ? ` · 1:${n(source.scale_denominator)}` : "");
+  $("license").textContent = source.license ? `Terms: ${source.license}` : "";
+  $("detail").hidden = true;
+  loadLegend(source.source_id);
+}
+
+async function loadLegend(sourceId) {
+  $("legend").innerHTML = "";
+  const rows = await (await fetch(`/legend?source_id=${sourceId}`)).json();
+  if (sourceId !== current.source_id) return;
+  legend = new Map(rows.map((r) => [r.legend_id, r]));
+  $("legend").innerHTML = rows.length
+    ? rows.map((r) => `
+      <li data-id="${r.legend_id}">
+        <span class="swatch" style="background:${esc(r.color || "#b9bdc2")}"></span>
+        <span><span class="unit-name">${esc(r.name || r.strat_name || "Unnamed unit")}</span><br>
+        <span class="unit-age">${esc(r.age || "No age")}</span></span>
+      </li>`).join("")
+    : `<li class="empty">This map has no legend rows.</li>`;
+}
+
+function select(legendId) {
+  selected = legendId;
+  if (map.getLayer("selected")) map.setFilter("selected", selectedFilter());
+  for (const li of $("legend").children) li.classList.toggle("selected", Number(li.dataset.id) === legendId);
+  const unit = legend.get(legendId);
+  const detail = $("detail");
+  if (!unit) { detail.hidden = true; return; }
+  const row = (label, value) => (value ? `<dt>${label}</dt><dd>${esc(value)}</dd>` : "");
+  const age = unit.best_age_bottom != null ? `${unit.age || ""} (${unit.best_age_bottom}–${unit.best_age_top} Ma)` : unit.age;
+  detail.innerHTML = `
+    <h2><span class="swatch" style="background:${esc(unit.color || "#b9bdc2")}"></span>
+      ${esc(unit.name || unit.strat_name || "Unnamed unit")}
+      <button type="button" id="close" aria-label="Close unit details">✕</button></h2>
+    <dl>
+      ${row("Age", age)}
+      ${row("Lithology", unit.lith)}
+      ${row("Strat name", unit.strat_name)}
+      ${row("Description", unit.descrip)}
+      ${row("Comments", unit.comments)}
+      ${row("Area", unit.area ? `${n(Math.round(unit.area))} km²` : "")}
+    </dl>`;
+  detail.hidden = false;
+  detail.scrollTop = 0;
+  $("close").onclick = () => select(null);
+}
+
+map.on("click", (e) => {
+  if (!map.getLayer("units")) return;
+  const [feature] = map.queryRenderedFeatures(e.point, { layers: ["units"] });
+  select(feature ? feature.properties.legend_id : null);
+  if (feature) $("legend").querySelector(`[data-id="${feature.properties.legend_id}"]`)?.scrollIntoView({ block: "nearest" });
+});
+map.on("mousemove", (e) => {
+  if (!map.getLayer("units")) return;
+  map.getCanvas().style.cursor = map.queryRenderedFeatures(e.point, { layers: ["units"] }).length ? "pointer" : "";
+});
+
+$("legend").addEventListener("click", (e) => {
+  const li = e.target.closest("li[data-id]");
+  if (li) select(Number(li.dataset.id) === selected ? null : Number(li.dataset.id));
+});
+$("source").addEventListener("change", (e) => {
+  const source = sources.find((s) => s.source_id === Number(e.target.value));
+  history.replaceState(null, "", `#${source.slug}`);
+  showSource(source);
+});
+$("opacity").addEventListener("input", (e) => map.getLayer("units") && map.setPaintProperty("units", "fill-opacity", e.target.value / 100));
+const toggle = (box, layer) => $(box).addEventListener("change", (e) =>
+  map.getLayer(layer) && map.setLayoutProperty(layer, "visibility", e.target.checked ? "visible" : "none"));
+toggle("show-lines", "lines");
+toggle("show-points", "points");
+toggle("show-base", "osm");
+
+map.on("load", async () => {
+  sources = await (await fetch("/sources")).json();
+  if (!sources.length) {
+    $("legend").innerHTML = `<li class="empty">No maps with polygons in this database.</li>`;
+    return;
+  }
+  $("source").innerHTML = sources.map((s) => `<option value="${s.source_id}">${esc(s.name)} — ${esc(s.slug)}</option>`).join("");
+  const start = sources.find((s) => s.slug === location.hash.slice(1)) || sources[0];
+  $("source").value = start.source_id;
+  showSource(start);
+});
+</script>
+</body>
+</html>
