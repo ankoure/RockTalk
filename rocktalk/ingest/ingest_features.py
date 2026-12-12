@@ -2190,13 +2190,13 @@ SELECT i.themes
 
 
 def record_theme(conn, dataset_id) -> str | None:
-    """The one geologic theme NGMDB tags the dataset's record with
-    ('surficial' or 'bedrock'); None for a record tagged with both, with
-    none known, or that is not an NGMDB entry."""
+    """The one map theme NGMDB tags the dataset's record with ('surficial'
+    or 'bedrock'; its structure, engineering and other tags don't count);
+    None for a record tagged with both, with neither known, or that is not
+    an NGMDB entry."""
     themes = conn.execute(text(RECORD_THEMES_SQL), {"id": dataset_id}).scalar()
-    if themes and len(themes) == 1 and themes[0] in detect_schema.THEMES:
-        return themes[0]
-    return None
+    maps = [t for t in themes or () if t in detect_schema.THEMES]
+    return maps[0] if len(maps) == 1 else None
 
 
 def companion_dataset_id(dataset_id, res: IngestResult) -> str:

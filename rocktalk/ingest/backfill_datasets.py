@@ -43,11 +43,13 @@ BEDROCK_RE = re.compile(
 
 
 def classify(title: str | None, series: str | None, themes=()) -> str:
-    """A dataset's classification. An NGMDB entry tagged with one geologic
-    theme (``ngmdb_item.themes``) is that; one tagged with both, or with
-    none known, goes by the words of its title and series."""
-    if len(themes or ()) == 1 and themes[0] in ("surficial", "bedrock"):
-        return themes[0]
+    """A dataset's classification. An NGMDB entry tagged with one of the
+    two map themes, surficial or bedrock (``ngmdb_item.themes``; its other
+    tags don't count), is that; one tagged with both, or with neither known,
+    goes by the words of its title and series."""
+    maps = [t for t in themes or () if t in ("surficial", "bedrock")]
+    if len(maps) == 1:
+        return maps[0]
     blob = " ".join(x for x in (title, series) if x)
     if not blob:
         return "other"
