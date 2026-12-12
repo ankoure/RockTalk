@@ -19,6 +19,7 @@ everything.
 """
 
 import csv
+import io
 import os
 import re
 import shutil
@@ -35,6 +36,19 @@ OK_TERMS = ("public_domain", "attribution")
 PUBLISHERS = {
     "Arizona Geological Survey": ("azgs", "Arizona"),
     "Colorado Geological Survey": ("cgs", "Colorado"),
+    "Idaho Geological Survey": ("igs", "Idaho"),
+    "U.S. Geological Survey": ("usgs", "USGS"),
+    "Alaska Division of Geological & Geophysical Surveys": ("dggs", "Alaska"),
+    "Oregon Department of Geology and Mineral Industries": ("dogami", "Oregon"),
+    "Oklahoma Geological Survey": ("ogs", "Oklahoma"),
+    "Pennsylvania Geological Survey": ("pags", "Pennsylvania"),
+    "Michigan Geological Survey": ("mgs", "Michigan"),
+    "Wyoming State Geological Survey": ("wsgs", "Wyoming"),
+    "Geological Survey of Alabama": ("gsa", "Alabama"),
+    "Mississippi Department of Environmental Quality": ("mdeq", "Mississippi"),
+    "Virginia Division of Geology and Mineral Resources": ("dgmr", "Virginia"),
+    "Maryland Geological Survey": ("mdgs", "Maryland"),
+    "University of Nebraska Conservation and Survey Division": ("csd", "Nebraska"),
 }
 
 # Short titles for slugs and maps.sources.name, by NGMDB id. A slug over 41
@@ -56,6 +70,24 @@ SHORT = {
     "114201": "Lake County",
     "117233": "Delta 30x60",
     "118469": "Montrose 30x60",
+    "117228": "Craig",
+    "117229": "Meeker",
+    "117230": "Steamboat Springs",
+    "117232": "Grand Junction",
+    "117674": "Eighteen Quadrangles",
+    "115255": "Ottawa County",
+    "115256": "Allegan County",
+    "116276": "St Joseph County",
+    "116379": "Kalamazoo County",
+    "118093": "Cass County",
+    "118898": "Muskegon County",
+    "119888": "Blanca Peak Walsenburg",
+    "111483": "Northern San Luis Valley",
+    "118303": "Madison Valley",
+    "111668": "Lower Crooked River Basin N",
+    "111608": "Dalhart Oklahoma",
+    "112979": "Earth MRI Placer 1-2",
+    "112980": "Earth MRI Placer 3-4",
 }
 # Three 1:24,000 quadrangles, a 1:150,000 county map from 1999 and a
 # 1:100,000 surficial compilation, for Colorado.
@@ -83,7 +115,14 @@ PUBLISHER_LICENSE = {
 # Held back although RockTalk's class allows it: the repository copy this
 # archive was downloaded from says "All rights reserved".
 HOLD = {"119031": "UA repository item says 'All rights reserved'; "
-                  "AZGS library says CC BY-SA 4.0. Ask AZGS."}
+                  "AZGS library says CC BY-SA 4.0. Ask AZGS.",
+        # Not a terms question: the archive doesn't hold one map for this record.
+        "112980": "same archive (OFR_2022_01.zip, one geodatabase) as NGMDB 112979, "
+                  "which is ingested; RockTalk holds it as two datasets",
+        "111564": "three quadrangle geodatabases in one release, merged into one "
+                  "RockTalk dataset; needs three sources",
+        "118245": "three quadrangle geodatabases in one release, merged into one "
+                  "RockTalk dataset; needs three sources"}
 
 
 # Where the archive RockTalk's inventory names is not the map. AZGS's Calderwood
@@ -106,9 +145,22 @@ def slugify(s: str) -> str:
 def short_title(title: str) -> str:
     """'OF-17-03 Geologic Map of the Berthoud Quadrangle, Larimer ...' -> 'Berthoud'."""
     t = re.sub(r"^[A-Z]{2}-\d\d-\d\d[A-Z]?\s+", "", title)
-    m = re.search(r"\bof the (.+?)(?: 7\.5.*?)? (?:Quadrangle|quadrangle|30x60|Area|Map Area)", t)
-    t = m.group(1) if m else re.split(r",| \(", t)[0]
-    return re.sub(r"\s*\(.*?\)", "", t).strip()[:28]
+    t = re.sub(r"[\u2018\u2019\u2032\u00b4]", "'", t)
+    m = re.search(r"\bof (?:the |part of the |parts of the |portions of the )?(.+?)"
+                  r"(?:,? [\d.]+['-]? ?(?:x|by|X) ?[\d.]+.*?| 7[.½]\S*.*?| 15.*?)?,? "
+                  r"(?:[Qq]uadrangles?|30x60|[Aa]rea|[Mm]ap [Aa]rea|[Rr]egion)\b", t)
+    t = m.group(1) if m else re.split(r",| \(|:", re.sub(
+        r"^.*?\b[Mm]aps? (?:and .*? )?(?:of|for) (?:the )?", "", t))[0]
+    return re.sub(r"\s*\(.*?\)", "", t).strip()
+
+
+def fit_slug(prefix: str, nid: str, short: str) -> str:
+    """prefix-id-short-title, cut at a word to the 41 characters their staging
+    index names allow (SETUP_NOTES.md, snag 6)."""
+    words = slugify(short).split("-")
+    while words and len("-".join([prefix, nid, *words])) > 41:
+        words.pop()
+    return "-".join([prefix, nid, *words])
 
 
 def license_text(r: dict) -> str:
@@ -148,9 +200,7 @@ def plan_rows():
             })
             continue
         short = SHORT.get(nid) or short_title(r["title"])
-        slug = f"{prefix}-{nid}-{slugify(short)}"
-        if len(slug) > 41:
-            raise SystemExit(f"slug too long ({len(slug)}): {slug}; add a SHORT entry")
+        slug = fit_slug(prefix, nid, short)
         urls = [u for u in (r["publisher_urls"] or "").split(" | ") if u]
         scale_n = re.search(r"1:([\d,]+)", r["map_scale"] or "")
         scale_n = int(scale_n.group(1).replace(",", "")) if scale_n else None
@@ -190,7 +240,8 @@ def plan_rows():
 # Releases with two GeMS geodatabases (surficial and bedrock). RockTalk's
 # dataset is the surficial one (polygon counts match); the bedrock one is not
 # in RockTalk as a dataset, so it is not ingested here.
-PREFER_GDB = {"117232": "Surficial", "117233": "Surficial", "118469": "Surficial"}
+PREFER_GDB = {"117232": "Surficial", "117233": "Surficial", "118469": "Surficial",
+              "118943": "surficial"}
 
 
 def _gdbs(folder: Path) -> list[Path]:
@@ -250,12 +301,20 @@ def fetch(plan, everything: bool):
         print(f"  {p['slug']}: {p['gdb_path']}")
 
 
-def unpack_gdbs(archive: Path, dest: Path) -> None:
+def unpack_gdbs(archive, dest: Path) -> None:
     """Extract only the file geodatabases in a zip, flattened to dest/<name>.gdb/.
 
     Publisher zips also hold PDFs, shapefile copies and macOS resource forks.
     """
     with zipfile.ZipFile(archive) as zf:
+        names = zf.namelist()
+        if not any(".gdb/" in n.lower() for n in names):
+            # Alaska DGGS and some USGS releases wrap the geodatabase in a
+            # second zip inside the first.
+            for n in names:
+                if n.lower().endswith(".zip") and "__MACOSX" not in n:
+                    unpack_gdbs(io.BytesIO(zf.read(n)), dest)
+            return
         for info in zf.infolist():
             parts = Path(info.filename).parts
             at = next((i for i, part in enumerate(parts)

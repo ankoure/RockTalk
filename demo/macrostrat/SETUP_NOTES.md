@@ -177,8 +177,9 @@ and the `maps_metadata.ingest_process` row.
 14. **Re-running `maps process pipeline` keeps the old features.** "Source
     31 already has data in the maps schema. Aborting. Continuing with
     existing map data", exit code 0. After re-staging a map or changing
-    `omit`, the old polygons stay. `maps process insert --delete-existing`
-    replaces them; `pipeline` has no such flag. I lost a pass over 31 maps
+    `omit`, the old polygons stay. `maps process pipeline --delete-existing`
+    (or `insert --delete-existing`) replaces them. I missed the flag at
+    first; the trap is that the default run reports success. I lost a pass over 31 maps
     to this before reading the log.
 15. **One negative dip fails the insert, part-way.** `maps.points` has
     `CHECK (dip >= 0)`. Agate Mountain has 3 `OrientationPoints` with a
@@ -187,7 +188,40 @@ and the `maps_metadata.ingest_process` row.
     carried on with no points (snag 14). The script marks such staged points
     `omit` and inserts again.
 
-Also met on the RockTalk side: three CGS 30x60 releases (Grand Junction,
+16. **No resolvable age, no legend at all.** In `preprocess_dataframe`
+    (`ingest.py`), when every `b_interval` and `t_interval` from the DMU is
+    NA the function returns the bare polygons with state "failed" and the
+    comment "Both b_interval and t_interval are NA". The DMU's names,
+    descriptions and lithologies are dropped with the ages. `maps ingest`
+    still exits 0 and the polygons stage. Three WSGS surficial maps (the
+    `Age` column holds values like "3") and USGS SIM 3406 (Western Whatcom
+    County) ended with one empty legend row each. The insert then refuses
+    them ("lith, t_interval, b_interval are null on all"), and
+    `--allow-unattributed` lets them in as geometry.
+17. **`maps.points` range checks fail the whole insert.** Beyond snag 15:
+    `strike_lt_360`, `dip_lt_90`, `direction_lt_360`. Six maps had 1 to 3
+    such points (two Idaho maps share one point with strike 383). The script
+    marks them `omit`.
+18. **Text longer than the `maps.*` column fails the insert.**
+    `maps.lines.type` is varchar(100). DOGAMI line types are sentences
+    ("Normal fault- Identity and existence certain, location approximate.
+    Ball and bar on downthrown block"); seven Oregon maps and two USGS maps
+    failed with `StringDataRightTruncation` (2,879 values on the southern
+    Santa Rosa Mountains). The script cuts staged `type`, `name`,
+    `direction`, `point_type`, `certainty` and polygon `age` to the column
+    width.
+19. **`add-metadata-csv` fails the file on one long value.**
+    `maps.sources.authors` is varchar(255). One Alaska author list of 289
+    characters failed the command, and with it the metadata for all 13
+    Alaska maps ingested after it. The script cuts each field to its column
+    width before writing the CSV, so that record's author list is
+    incomplete in `maps.sources`.
+
+Also met on the RockTalk side: 16 Alaska DGGS archives and one USGS archive
+hold the geodatabase in a zip inside the zip. Two DOGAMI releases (Dufur,
+Mill Creek) hold three quadrangle geodatabases that RockTalk merged into
+one dataset; they were not ingested. Virginia's two Earth MRI placer
+records share one archive. And: three CGS 30x60 releases (Grand Junction,
 Delta, Montrose) hold two GeMS geodatabases, surficial and bedrock, and the
 archive for Barnesville holds base-map and "external data" geodatabases
 beside the GeMS one. `plan_ingest.py` picks the geodatabase with

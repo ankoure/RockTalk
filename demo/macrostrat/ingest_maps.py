@@ -26,6 +26,7 @@ import argparse
 import csv
 import json
 import os
+import re
 import subprocess
 import sys
 import tomllib
@@ -172,10 +173,38 @@ PROCESS_STEPS = ["bounds", "legend", "strat-names", "units", "liths", "lookup",
                  "finalize"]
 
 
+# maps.points CHECK constraints: 0 <= dip <= 90, 0 <= strike <= 360,
+# 0 <= dip_dir <= 360. One row outside them fails a map's whole insert.
+OUT_OF_RANGE = {"dip": "dip < 0 OR dip > 90", "strike": "strike < 0 OR strike > 360",
+                "dip_dir": "dip_dir < 0 OR dip_dir > 360"}
+# varchar widths in maps.* that staged text can exceed (lines.type is 100).
+TOO_LONG = [("lines", "type", 100), ("lines", "name", 255), ("lines", "direction", 40),
+            ("points", "point_type", 100), ("points", "certainty", 100),
+            ("polygons", "age", 255)]
+
+
+def fix_staging(conn, prefix: str, kind: str, conditions: dict, assignment: str) -> int:
+    """UPDATE a local staging table where a condition holds, for the columns it has."""
+    table = f"{prefix}_{kind}"
+    with conn.cursor() as cur:
+        cur.execute("SELECT column_name FROM information_schema.columns "
+                    "WHERE table_schema = 'sources' AND table_name = %s", (table,))
+        have = {r[0] for r in cur.fetchall()}
+        where = " OR ".join(c for col, c in conditions.items() if col in have)
+        if not where:
+            return 0
+        cur.execute(f"UPDATE sources.{table} SET {assignment} "
+                    f"WHERE ({where}) AND omit IS NOT TRUE")
+        n = cur.rowcount
+    conn.commit()
+    return n
+
+
 def process(conn, log: Path, slug: str, result: dict) -> None:
     """`maps process pipeline`, or `insert` with flags and then its steps singly.
 
-    `pipeline` takes no flags, and three things need one or a fix first:
+    `pipeline` has no --allow-unattributed, and three things need a flag or a
+    fix first:
     - a re-run: `pipeline` keeps the features already in `maps.*` ("already
       has data in the maps schema"), so `insert --delete-existing` replaces them;
     - no lithology: insert refuses a map whose `lith` is null on every polygon
@@ -193,21 +222,26 @@ def process(conn, log: Path, slug: str, result: dict) -> None:
     if code == 0 and "already has data in the maps schema" not in out:
         return
     flags = ["--delete-existing"]
-    for _ in range(3):
+    prefix = slug.replace("-", "_")
+    for _ in range(5):
         start = log.stat().st_size
         if cli(log, "maps", "process", "insert", slug, *flags, check=False) == 0:
             break
         out = log.read_bytes()[start:].decode(errors="replace")
-        if "Refusing to insert: lith is null on all" in out and len(flags) == 1:
+        refusal = re.search(r"Refusing to insert: (.+?) (?:is|are) null on all", out)
+        if refusal and len(flags) == 1:
             flags.append("--allow-unattributed")
-            note("no lithology in the DMU; inserted with --allow-unattributed")
-        elif "dip_positive" in out or "strike_positive" in out:
-            with conn.cursor() as cur:
-                cur.execute(f"UPDATE sources.{slug.replace('-', '_')}_points "
-                            "SET omit = true WHERE dip < 0 OR strike < 0")
-                note(f"{cur.rowcount} points with a negative dip or strike left "
-                     "out (maps.points CHECK dip >= 0)")
-            conn.commit()
+            what = "lithology" if refusal.group(1) == "lith" else refusal.group(1)
+            note(f"no {what} in the DMU; inserted with --allow-unattributed")
+        elif re.search(r'constraint "(dip|strike|direction)_', out):
+            n = fix_staging(conn, prefix, "points", OUT_OF_RANGE, "omit = true")
+            note(f"{n} points with a dip, strike or direction out of range left "
+                 "out (CHECK constraints on maps.points)")
+        elif "StringDataRightTruncation" in out:
+            n = sum(fix_staging(conn, prefix, kind, {col: f"length({col}) > {limit}"},
+                                f"{col} = left({col}, {limit})")
+                    for kind, col, limit in TOO_LONG)
+            note(f"{n} values cut to the width of their maps.* column")
         else:
             raise RuntimeError(f"macrostrat maps process insert failed; see {log}")
     else:
@@ -278,14 +312,19 @@ def main():
                 and a.prefix in (None, p["prefix"]))]
     missing = [p["slug"] for p in todo if not p["gdb_path"]]
     if missing:
-        raise SystemExit(f"no geodatabase fetched for {missing}; "
-                         "run plan_ingest.py --fetch")
+        print(f"no single geodatabase for {missing}; left out")
+        todo = [p for p in todo if p["gdb_path"]]
 
     LOGS.mkdir(parents=True, exist_ok=True)
     with (LOGS / "metadata.csv").open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=METADATA_COLUMNS, extrasaction="ignore")
         w.writeheader()
-        w.writerows(todo)
+        # maps.sources is varchar(255) for these (100 for isbn_doi, license);
+        # one over-long author list fails add-metadata-csv for the whole file.
+        widths = {"name": 255, "authors": 255, "ref_source": 255, "url": 255,
+                  "isbn_doi": 100, "license": 100}
+        w.writerows({k: (v[:widths[k]] if k in widths else v) for k, v in p.items()}
+                    for p in todo)
 
     results = []
     with psycopg.connect(dsn(db)) as conn:

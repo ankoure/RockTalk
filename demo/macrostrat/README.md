@@ -1,7 +1,8 @@
 # RockTalk GeMS maps in a local Macrostrat
 
-Status on 2026-12-11: **Arizona done (6 maps) and Colorado done (36 maps).**
-Everything ran against a local Macrostrat
+Status on 2026-12-12: **145 maps from 14 publishers are in a local
+Macrostrat**, every missing GeMS dataset with usable terms except three set
+aside (below). Everything ran against a local Macrostrat
 (`env_class = "local"`), built from `UW-Macrostrat/macrostrat` at `98e32b9`
 with no changes to their code. Setup and snags: [SETUP_NOTES.md](SETUP_NOTES.md).
 
@@ -129,6 +130,65 @@ north (217 polygons, already Macrostrat source 783). Calderwood Butte itself
 merged both files into 471 polygons. The demo ingests the GeoPackage, which
 their `--pipeline gems` accepts.
 
+## All fourteen publishers
+
+After Arizona and Colorado, the same script ran on the other twelve
+publishers' missing maps. Totals: 234,633 polygons, 556,352 lines, 87,350
+points, 4,082 legend rows.
+
+| Publisher (slug prefix) | Maps | Polygons | Lines | Points | Legend rows | Package |
+|---|---:|---:|---:|---:|---:|---|
+| Arizona GS (`azgs`) | 6 | 4,249 | 7,521 | 1,832 | 188 | `arizona_gems.gpkg` |
+| Colorado GS (`cgs`) | 36 | 40,815 | 107,693 | 3,521 | 854 | `colorado_gems.gpkg` |
+| Idaho GS (`igs`) | 22 | 9,491 | 31,442 | 10,986 | 412 | `idaho_gems.gpkg` |
+| USGS (`usgs`) | 21 | 77,089 | 171,163 | 16,936 | 1,133 | `usgs_gems.gpkg` |
+| Alaska DGGS (`dggs`) | 16 | 13,037 | 35,749 | 20,466 | 467 | `alaska_gems.gpkg` |
+| Oregon DOGAMI (`dogami`) | 11 | 14,174 | 36,224 | 18,309 | 381 | `oregon_gems.gpkg` |
+| Oklahoma GS (`ogs`) | 10 | 7,036 | 19,443 | 1,058 | 195 | `oklahoma_gems.gpkg` |
+| Pennsylvania GS (`pags`) | 7 | 26,262 | 48,699 | 2,995 | 180 | `pennsylvania_gems.gpkg` |
+| Michigan GS (`mgs`) | 6 | 34,909 | 78,130 | 9,613 | 124 | `michigan_gems.gpkg` |
+| Wyoming SGS (`wsgs`) | 5 | 5,467 | 13,652 | 121 | 56 | `wyoming_gems.gpkg` |
+| Alabama GS (`gsa`) | 2 | 574 | 640 | 350 | 19 | `alabama_gems.gpkg` |
+| Virginia DGMR (`dgmr`) | 1 | 597 | 1,667 | 407 | 30 | `virginia_gems.gpkg` |
+| Maryland GS (`mdgs`) | 1 | 320 | 3,060 | 747 | 22 | `maryland_gems.gpkg` |
+| Nebraska CSD (`csd`) | 1 | 613 | 1,269 | 9 | 21 | `nebraska_gems.gpkg` |
+
+**Polygon counts equal RockTalk's on 143 of the 145.** The two that differ
+are Calderwood Butte (below) and Muskogee, Oklahoma (615 in Macrostrat, 612
+in RockTalk; not traced).
+
+**Only Arizona's "missing" status was checked by hand.** For the other
+thirteen publishers it rests on the automatic match by identifier, URL and
+title. Some of these maps may be in Macrostrat under another title.
+
+**Four maps are in with geometry only.** Western Whatcom County (USGS) and
+three Wyoming surficial maps (Jackson Lake west and east halves, Ramshorn
+west half) have one empty legend row each. Their DMU ages don't resolve to
+Macrostrat intervals (Wyoming's `Age` column holds values like "3"), and
+when no age resolves, `maps ingest` skips the whole DMU join, so unit names
+and descriptions are lost too (SETUP_NOTES.md, snag 16). RockTalk holds 160
+described units for these four. They are in the packages as they came out.
+
+**What the script had to work around**, per map in
+`cache/logs/results-*.json` and in SETUP_NOTES.md:
+
+| Problem in their pipeline | Maps | Workaround |
+|---|---:|---|
+| `maps ingest` crashes on the geodatabase (duplicate or odd field names) | 17 | cleaned copy of the GeMS map layers |
+| insert refuses: no lithology, or no lithology and no age | 12 | `insert --allow-unattributed` |
+| a text value longer than its `maps.*` column (mostly line `type` over 100 characters) | 9 | value cut to the column width |
+| an orientation point outside the dip, strike or direction range fails the map | 6 | those points left out (11 in all) |
+| an author list over 255 characters fails `add-metadata-csv` for every map in the file | 13 | metadata cut to the column width |
+
+**Set aside** (`terms_excluded.csv`): Dufur and Mill Creek, Oregon, where
+one release holds three quadrangle geodatabases that RockTalk merged into
+one dataset; and Virginia's second Earth MRI placer record, which points at
+the same archive as the first. Both are RockTalk-side problems.
+
+**Castle Rock (USGS SIM 3411) shows what RockTalk adds.** Its DMU has no
+descriptions, so all 66 legend rows are undescribed in Macrostrat. RockTalk
+read 65 of them from the pamphlet (`description_additions.csv`).
+
 ## Round trip
 
 `roundtrip.sh` exports a package with `macrostrat maps export`, provisions
@@ -141,10 +201,12 @@ two databases.
 | `packages/arizona_gems.gpkg` (`'azgs-*'`) | 6 | 41 MB | 4,249 | 7,521 | 1,832 | 188 |
 | `packages/colorado_gems.gpkg` (`'cgs-*'`) | 36 | 706 MB | 40,815 | 107,693 | 3,521 | 854 |
 
-For both, the two databases agree for every map on polygon, line, point and
+The other twelve packages (table above, 4.0 GB in all) went through the
+same round trip, one publisher at a time. For all fourteen, the two databases agree for every map on polygon, line, point and
 legend counts, on described, aged and lithology-matched legend rows, on
 polygon area, and on every `maps.sources` citation field. `ogrinfo` reads
-every layer of both files. The Colorado file is large because the export
+every layer of the Arizona and Colorado files; I didn't run it on the
+other twelve. The Colorado file is large because the export
 includes each map's staging tables, omitted layers and all.
 
 For Daven: `macrostrat maps ingest packages/colorado_gems.gpkg`, then
@@ -153,14 +215,15 @@ For Daven: `macrostrat maps ingest packages/colorado_gems.gpkg`, then
 
 ## What RockTalk adds beyond the raw geodatabases
 
-- **Descriptions from the pamphlets** (`description_additions.csv`): 115
-  map units, on 9 Arizona maps Macrostrat already holds, where its legend
+- **Descriptions from the pamphlets** (`description_additions.csv`): 180
+  map units. 65 are on Castle Rock, ingested here. 115 are on 9 Arizona
+  maps Macrostrat already holds, where its legend
   row has no description and RockTalk read one from the PDF. Tin Mountain NW
   (source 869) has 8 of 78 legend rows described; RockTalk adds 41. Gunsight
   Canyon (dev 4917) has 0 of 30; RockTalk adds 21. Wikieup (dev 4944) gets
   42. Text is included for 46 units from `public_domain` datasets; the other
-  69 rows give the unit, page and length only. The 42 ingested maps
-  needed none: their DMUs are complete. Rows for served maps are joined on unit
+  69 rows give the unit, page and length only. The Arizona and Colorado
+  maps ingested here needed none: their DMUs are complete. Rows for served maps are joined on unit
   name, because the legend API has no unit code.
 - **Fixes.** None of the three known Arizona problems is in the missing set
   (Vulture Mountains Plate 2, Casa Grande and the Mohave County quads are
@@ -208,7 +271,12 @@ For Daven: `macrostrat maps ingest packages/colorado_gems.gpkg`, then
 9. **Which layers are the map?** Is there a rule in `data-integration`
    for which GeMS feature classes to keep, or is it per publisher? The demo
    keeps a fixed list of standard classes.
-10. **Colorado terms.** FGDC "Use_Constraints: None" is the only statement
+10. **Maps whose ages don't resolve.** Should a DMU with unreadable ages
+    still give its names and descriptions to the legend? Today it gives
+    nothing (four maps here).
+11. **Constraints that fail a whole map.** One strike over 360 or one
+    101-character line type stops the insert. Reject the row, or the map?
+12. **Colorado terms.** FGDC "Use_Constraints: None" is the only statement
    found. Is that enough for Macrostrat, or does CGS need to confirm?
 
 ## Files
@@ -217,11 +285,11 @@ For Daven: `macrostrat maps ingest packages/colorado_gems.gpkg`, then
 |---|---|
 | `rocktalk_gems.csv` | 611 RockTalk GeMS datasets: citation, bbox, counts, terms, archive key |
 | `coverage_match.csv` | Each one's status in Macrostrat (`missing` / `present` / `review`), basis, and where |
-| `ingest_plan.csv`, `terms_excluded.csv` | The 42 Arizona and Colorado maps ingested; the ones left out and why |
+| `ingest_plan.csv`, `terms_excluded.csv` | The 145 maps ingested; the ones left out and why |
 | `ingested_counts.csv` | Local Macrostrat counts beside RockTalk's |
 | `description_additions.csv` | Units RockTalk can describe that Macrostrat has empty |
-| `packages/arizona_gems.gpkg`, `packages/colorado_gems.gpkg` | The map packages (6 Arizona maps; 36 Colorado maps) |
-| `SETUP_NOTES.md` | Setup steps and 15 snags, for Macrostrat's contributor docs |
+| `packages/<publisher>_gems.gpkg` | Fourteen map packages, 4.0 GB. Not in git (`.gitignore`); regenerate with `roundtrip.sh <prefix> <name>` |
+| `SETUP_NOTES.md` | Setup steps and 19 snags, for Macrostrat's contributor docs |
 | `*.py`, `roundtrip.sh` | The scripts; each file's docstring says how to run it |
 
-Not done yet: any publisher other than Arizona and Colorado.
+Not done yet: the three set-aside maps, a hand check of the non-Arizona matches, and RockTalk's non-GeMS datasets.
