@@ -372,6 +372,7 @@ The API's own `GET /tiles/<release>/features.pmtiles` and `/tiles/features.pmtil
   - CloudFront waits up to 60 s for an answer, its maximum without a quota increase. That's enough for a state-sized `/report`.
   - JSON compression stays with Caddy. CloudFront doesn't compress with caching off, and it passes Caddy's `Content-Encoding` through.
 - **`/tiles/*`:** the data bucket, cached (see [Map tiles](#map-tiles)).
+- **`/rocktalk/*` and `/ngmdb/*`:** the data bucket's raw downloads, for workstation scripts only. A request needs a signed URL; anything else gets 403 (see [Raw downloads through CloudFront](#raw-downloads-through-cloudfront)).
 - **Everything else:** the web app's bucket, cached as each file's `Cache-Control` says, with a CloudFront Function giving every page's path `index.html` (see [Web app](#web-app)).
   - `Managed-SecurityHeadersPolicy` adds HSTS, `X-Content-Type-Options`, `X-Frame-Options: SAMEORIGIN` and a referrer policy.
   - So `/healthz`, `/readyz`, `/docs` and the other old API paths without `/api` are app pages now. Route 53 watches `/api/readyz`.
@@ -395,7 +396,7 @@ month, 1M requests and 100 GB included. Past those it never bills: AWS may
 serve the traffic from fewer edges instead. What was checked on 2026-11-22:
 - **This account can use it.** It isn't on the AWS Free Tier account plan, which the plans exclude, and it has no flat-rate subscriptions yet. An account gets 3 Free plans.
 - **The plan needs a WAF web ACL on the distribution.** The plan includes it; off the plan, a web ACL costs about $5 a month.
-- **The configuration fits what the docs allow:** origin access control, two origins, 2 of the 5 cache behaviors the Free plan allows, and only managed cache and origin request policies (the Free plan has no custom ones). The docs don't say whether a plan accepts price class 100, a custom origin header, or a subdomain: each plan covers "up to one apex domain".
+- **The configuration fits what the docs allow:** origin access control, two origins, 4 of the 5 cache behaviors the Free plan allows (2 until the raw downloads got theirs), and only managed cache and origin request policies (the Free plan has no custom ones). The docs don't say whether a plan accepts price class 100, a custom origin header, or a subdomain: each plan covers "up to one apex domain".
 - **Signed URLs**, which #184 might need, are available on the Free plan.
 
 To try it, set `cloudfront_free_plan = true` in `terraform.tfvars` and apply.
@@ -1219,6 +1220,33 @@ it again, which came to 726 GB on 2026-11-18 and 11-19, about $65.
 uv run python rocktalk/s3_cache.py stats    # egress per day, today's by worktree and script, the cache's size
 uv run python rocktalk/s3_cache.py prune    # evict down to 90% of the cap now
 ```
+
+### Raw downloads through CloudFront
+
+A raw download that isn't in the cache needn't be S3 egress. The site's
+distribution also serves `/rocktalk/*` and `/ngmdb/*` from the bucket
+(`terraform/archives_cdn.tf`), and what CloudFront delivers is free within
+its 1 TB a month; S3 doesn't charge for what it sends CloudFront.
+
+- **Signed URLs only.** Both paths trust one key group. `rocktalk/cdn.py` signs a URL for each request with its private key, and a request without one gets 403. The publishers' files are not ours to hand out, so the paths are for the pipeline's own scripts, not for visitors.
+- **Only the raw downloads.** `s3_cache.py` sends a content-addressed key through CloudFront. Parquets, tiles and everything else are read from S3 as before, and so is everything on the batch runner (`ROCKTALK_IN_AWS`).
+- **Not counted against the daily cap.** The ledger records these bytes in a table of their own, and `stats` shows them per day and for the month.
+- **A monthly cap** of 500 GB (`ROCKTALK_CDN_MONTHLY_GB`), half of the free 1 TB, which the site's visitors share. Past it, reads go to S3 again, under the daily cap.
+- **S3 is the fallback.** If CloudFront answers with anything but the object (a 403 for a bad key, a 5xx), the script logs it and reads the key from S3, charged as usual. A stream CloudFront breaks is resumed with a Range request.
+
+Setting it up, once:
+
+```sh
+terraform -chdir=terraform apply                          # the key pair, key group, two behaviors, bucket policy
+uv run python rocktalk/ops/pull_env.py --profile <profile>   # ROCKTALK_CDN_* into ~/.config/rocktalk/env
+uv run python rocktalk/s3_cache.py stats                  # shows "Through CloudFront this month"
+```
+
+To rotate the key: `terraform apply -replace=tls_private_key.archives`, then
+`pull_env.py` again on each workstation. Until then a workstation's old key
+gets 403 and its reads fall back to S3.
+
+Not checked against the live distribution yet: nothing has been applied.
 
 An API run on a workstation reads parquets and tiles from S3 too. Mirror
 them into the cache first, and point the API at the mirror. `sync` lists the
