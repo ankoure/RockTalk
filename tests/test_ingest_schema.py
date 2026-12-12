@@ -2669,3 +2669,49 @@ def test_companion_gets_a_dataset_row_of_its_own(tmp_path):
     nothing = _RecordingConn()
     ing._write_companions(nothing, did, [])
     assert nothing.calls == []
+
+
+def test_a_bedrock_record_keeps_the_bedrock_map_as_its_own(tmp_path):
+    res = ing.ingest_local([_atlas_zip(tmp_path)], timeout=120, record_theme="bedrock")
+    assert res.theme == "bedrock"
+    assert set(res.features["source_layer"]) == {"Bedrock Geology"}
+    (other,) = res.companions
+    assert (other.theme, other.source_layer) == ("surficial", "theme=surficial")
+    assert set(other.features["source_layer"]) == {"surficial_geology"}
+
+
+@pytest.mark.parametrize(
+    "themes, expected",
+    [
+        (["bedrock"], "bedrock"),
+        (["surficial"], "surficial"),
+        (["bedrock", "surficial"], None),
+        ([], None),  # seeded before the themes were recorded
+        (None, None),  # not an NGMDB record
+    ],
+)
+def test_record_theme(themes, expected):
+    conn = _ScalarConn(themes)
+    assert ing.record_theme(conn, "ds-1") == expected
+    assert "ngmdb_item" in conn.calls[0][0] and conn.calls[0][1] == {"id": "ds-1"}
+
+
+@pytest.mark.parametrize(
+    "title, themes, expected",
+    [
+        # One NGMDB theme decides, whatever the title says.
+        ("Geologic map of the Alpha quadrangle", ["bedrock"], "bedrock"),
+        ("Geologic map of the Alpha quadrangle", ["surficial"], "surficial"),
+        ("Surficial geology of Beta County", ["bedrock"], "bedrock"),
+        # Both, or none known: the words of the title, as before.
+        ("Geologic map of the Alpha quadrangle", ["bedrock", "surficial"], "bedrock"),
+        ("Surficial geology of Beta County", [], "surficial"),
+        ("Surficial and bedrock geology of Gamma", None, "mixed"),
+        ("Atlas of Delta County", ["bedrock", "surficial"], "other"),
+    ],
+)
+def test_classify_goes_by_a_single_ngmdb_theme(title, themes, expected):
+    from ingest.backfill_datasets import classify
+
+    assert classify(title, None, themes) == expected
+    assert classify(title, None) == classify(title, None, [])

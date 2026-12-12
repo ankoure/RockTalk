@@ -2234,6 +2234,26 @@ def _companion(
     return None
 
 
+def with_theme_first(sel: Selection, theme: str | None) -> Selection:
+    """``sel`` with its map of ``theme`` as the selection itself, when that
+    map is its companion: the other map becomes the companion. For a record
+    NGMDB tags as bedrock geology only, whose package also holds the
+    surficial map, the bedrock map is the record's own. Unchanged when
+    ``theme`` is None, already the selection's, or not in the package."""
+    if theme is None or sel.theme == theme:
+        return sel
+    for c in sel.companions:
+        if c.theme == theme:
+            log.info(
+                "the record is tagged %s: %s is its own map, %s the companion",
+                theme,
+                c.polygon_label(),
+                sel.polygon_label(),
+            )
+            return replace(c, companions=(replace(sel, companions=()),))
+    return sel
+
+
 def select(groups: list[Group], with_contacts: bool = False) -> Selection | None:
     """Pick the best group and, within it, one polygon layer (+ unit table).
 
