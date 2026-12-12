@@ -41,7 +41,9 @@ locals {
     # itself keeps the public host, because rocktalk/ops/pull_env.py writes every
     # workstation's .env from it, and workstations are outside the VPC.
     DB_HOST = replace(var.db_host, "/^p\\./", "i.")
-  }, var.extra_batch_env)
+    # ROCKTALK_CDN_URL and ROCKTALK_CDN_KEY_PAIR_ID (archives_cdn.tf): for
+    # pull_env.py to copy to workstations. The runner reads S3 directly.
+  }, local.archives_cdn_settings, var.extra_batch_env)
 }
 
 resource "aws_security_group" "batch" {

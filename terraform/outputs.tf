@@ -12,6 +12,11 @@ output "distribution_id" {
   description = "TILES_DISTRIBUTION_ID: build_tiles.py --upload invalidates the tiles here. /rocktalk-batch/settings has it too."
 }
 
+output "archives_key_pair_id" {
+  description = "CloudFront public key that checks the raw downloads' signed URLs (ROCKTALK_CDN_KEY_PAIR_ID)"
+  value       = aws_cloudfront_public_key.archives.id
+}
+
 output "distribution_domain_name" {
   value       = aws_cloudfront_distribution.site.domain_name
   description = "The distribution's own *.cloudfront.net name, which the site's alias records point at."

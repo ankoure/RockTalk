@@ -19,5 +19,10 @@ def _isolated_s3_cache(tmp_path_factory, monkeypatch):
         "ROCKTALK_S3_DAILY_GB",
         "ROCKTALK_ALLOW_EGRESS",
         "ROCKTALK_IN_AWS",
+        # Never a workstation's CloudFront settings (rocktalk/cdn.py).
+        "ROCKTALK_CDN_URL",
+        "ROCKTALK_CDN_KEY_PAIR_ID",
+        "ROCKTALK_CDN_SIGNING_KEY",
+        "ROCKTALK_CDN_MONTHLY_GB",
     ):
         monkeypatch.delenv(name, raising=False)
