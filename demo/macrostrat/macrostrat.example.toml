@@ -1,0 +1,25 @@
+# Copy to macrostrat.toml (gitignored) and set a password.
+# One environment, env_class = "local"; add no others.
+config_version = 2
+
+[local]
+env_class = "local"
+token_signing_key = "any-local-string"
+
+[local.database]
+host = "localhost"
+port = 54391
+user = "macrostrat-admin"
+password = "choose-a-local-password"
+
+# A second, empty database on the same local server, for the package round trip.
+[local-roundtrip]
+env_class = "local"
+token_signing_key = "any-local-string"
+
+[local-roundtrip.database]
+host = "localhost"
+port = 54391
+user = "macrostrat-admin"
+password = "choose-a-local-password"
+database = "macrostrat_roundtrip"
