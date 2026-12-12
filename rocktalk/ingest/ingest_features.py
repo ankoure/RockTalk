@@ -29,6 +29,15 @@ the container lends that record's dataset the map's DMU rows for the codes
 it has no description of (#17: MP 29's own packages have no DMU). The
 container row itself ends with status 'split'.
 
+A package that names both its surficial and its bedrock geologic map over
+one area (a County Atlas Part A: sgpg.shp beside bgpg.shp) keeps the record's
+dataset row for the layer selected as before, and its other map (the
+selection's companion) gets a dataset row of its own: same source page,
+``source_layer`` 'theme=bedrock' (or 'theme=surficial'), its own parquet,
+map_unit rows and feature_unit_codes. Both rows then take their
+classification from the layer's theme. A multi-map container is never read
+for a companion.
+
 Descriptions the family doesn't provide are then looked for in sidecar
 files in the same archive (sidecars.py, #5): lookup tables (UGS's
 *_GeoUnitsAttributes.csv and kin), plain-text unit descriptions and FGDC
@@ -1349,6 +1358,16 @@ class IngestResult:
     # own result keeps every feature and no units.
     maps: list["IngestResult"] | None = None
     map_info: MapInfo | None = None
+    # 'surficial' or 'bedrock' when the selected layer is named for one, and
+    # the package's map of the other theme, each a result of its own with
+    # its ``theme`` (see detect_schema.select()).
+    theme: str | None = None
+    companions: list["IngestResult"] | None = None
+
+    @property
+    def source_layer(self) -> str:
+        """A companion's dataset.source_layer: unique among its page's rows."""
+        return f"theme={self.theme}"
 
 
 def ingest_sources(
@@ -1410,6 +1429,32 @@ def ingest_sources(
     sel = detect_schema.with_export_unit_table(
         sel, [g for g in groups if _same_service(g.origin, sel.group.origin)]
     )
+    res = _read_selection(sel, groups, roots, sources, metadata_dirs)
+    if res.maps is not None or not sel.companions:
+        return res
+    res.theme, res.companions = sel.theme, []
+    for c in sel.companions:
+        # The record's own map is read: its companion must not sink it.
+        try:
+            other = _read_selection(c, groups, roots, sources, metadata_dirs)
+        except Exception as e:
+            log.warning("%s map %s not read: %s", c.theme, c.polygon_label(), e)
+            continue
+        if other.maps is None:
+            other.theme = c.theme
+            res.companions.append(other)
+    return res
+
+
+def _read_selection(
+    sel: Selection,
+    groups: list,
+    roots: dict[int, Path],
+    sources: list[tuple[object, Path]],
+    metadata_dirs: tuple[Path, ...] = (),
+) -> IngestResult:
+    """Read one selection's features and units (see :func:`ingest_sources`).
+    ``roots`` maps each group (by ``id``) to its expanded root."""
     root = roots[id(sel.group)]
     fam = sel.family
     log.info(
@@ -1789,11 +1834,16 @@ def ingest_sources_budgeted(
         raise IngestTimeout(
             f"{e} reading {', '.join(map(_origin_name, origins))}"
         ) from None
-    res.origin = origins[res.origin.index]
-    for m in res.maps or ():  # a split container's maps (#157)
-        m.origin = origins[m.origin.index]
-    for plate in res.selection.all_plates:  # shared with the maps' selection
-        plate.group.origin = origins[plate.group.origin.index]
+
+    def restore(o):  # a group can be shared: the map's and its companion's
+        return origins[o.index] if isinstance(o, _ChildOrigin) else o
+
+    # A split container's maps (#157) share its selection; a companion has
+    # one of its own.
+    for r in (res, *(res.maps or ()), *(res.companions or ())):
+        r.origin = restore(r.origin)
+        for plate in r.selection.all_plates:
+            plate.group.origin = restore(plate.group.origin)
     return res
 
 
@@ -2118,6 +2168,62 @@ ON CONFLICT (id) DO UPDATE SET
 """
 
 
+def companion_dataset_id(dataset_id, res: IngestResult) -> str:
+    """The id of a companion's dataset row, derived like a map's
+    (:func:`map_dataset_id`) so a re-ingest rewrites the same row."""
+    return str(uuid.uuid5(uuid.UUID(str(dataset_id)), res.source_layer))
+
+
+def _write_companions(conn, dataset_id, companions: list) -> None:
+    """Write the dataset rows of a record's companion maps: each
+    ``(id, result, parquet key)`` gets the record's page, URL, authors,
+    publisher, series, date and scale, its title with the theme added, the
+    theme as its classification, and its own map_unit and
+    feature_unit_codes rows."""
+    if not companions:
+        return
+    parent = (
+        conn.execute(
+            text("""
+        SELECT source_page_id, source_url, title, authors, publisher, series,
+               publication_date, map_scale
+          FROM dataset WHERE id = :id
+    """),
+            {"id": dataset_id},
+        )
+        .mappings()
+        .one()
+    )
+    for cid, c, key in companions:
+        fam = c.selection.family
+        conn.execute(
+            text(UPSERT_MAP_SQL),
+            {
+                "id": cid,
+                "source_page_id": parent["source_page_id"],
+                "source_url": parent["source_url"],
+                "source_layer": c.source_layer,
+                "title": f"{parent['title']} ({c.theme} geology)"[:1024],
+                "authors": parent["authors"],
+                "publisher": parent["publisher"],
+                "series": parent["series"],
+                "publication_date": parent["publication_date"],
+                "map_scale": parent["map_scale"],
+                "classification": c.theme,
+                "schema_family": fam.name if fam else None,
+                **_feature_fields(c, key),
+            },
+        )
+        _write_unit_rows(conn, cid, c)
+        log.info(
+            "dataset=%s is the %s map of dataset=%s (%s)",
+            cid,
+            c.theme,
+            dataset_id,
+            c.selection.polygon_label(),
+        )
+
+
 def _write_split(
     engine, s3, bucket, dataset_id, res: IngestResult, workdir: Path
 ) -> None:
@@ -2239,8 +2345,8 @@ def process_one(
     # take them with their own code. The claim restarts attempts and drops a
     # unit_column chosen for the old layer ('' = reviewed, none, is kept).
     #
-    # The row of one map of a split container (source_layer set, #157) is
-    # never claimed: re-ingesting the container rewrites it.
+    # The row of one map of a split container (source_layer set, #157) or of
+    # a companion map is never claimed: re-ingesting the record rewrites it.
     if reingest and not dataset_ids:
         raise ValueError("reingest needs dataset_ids")
     status_sql = (
@@ -2354,6 +2460,10 @@ def process_one(
             return True
 
         s3_key = _upload_features(s3, bucket, dataset_id, res, workdir)
+        companions = []
+        for c in res.companions or ():
+            cid = companion_dataset_id(dataset_id, c)
+            companions.append((cid, c, _upload_features(s3, bucket, cid, c, workdir)))
         fam = res.selection.family
         with engine.begin() as conn:
             _mark(
@@ -2363,9 +2473,15 @@ def process_one(
                 **_feature_fields(res, s3_key),
                 schema_family=fam.name if fam else None,
                 last_error=res.note,
+                # Beside its companion the map goes by its layer's theme,
+                # not by what its title suggests.
+                **({"classification": res.theme} if companions else {}),
             )
             _write_unit_rows(conn, dataset_id, res)
-            _drop_maps(conn, dataset_id)  # it was split by an earlier run
+            _write_companions(conn, dataset_id, companions)
+            # Rows of an earlier run: the maps it was split into (#157), or
+            # a companion this run did not find.
+            _drop_maps(conn, dataset_id, keep=[cid for cid, _, _ in companions])
         return True
 
     except s3_cache.EgressCapExceeded:
@@ -2479,6 +2595,10 @@ def _print_local(res: IngestResult) -> None:
                 ],
                 "coverage": local_coverage(res),
                 "note": res.note,
+                # The layer's theme and the package's map of the other one,
+                # which process_one writes as a dataset of its own.
+                "theme": res.theme,
+                "companions": [local_companion(c) for c in res.companions or []],
                 # A split container (#157): each map as process_one would write it,
                 # but for the maps that are NGMDB records of their own (that check
                 # needs the database).
@@ -2496,6 +2616,22 @@ def _print_local(res: IngestResult) -> None:
             indent=2,
         )
     )
+
+
+def local_companion(c: IngestResult) -> dict:
+    """A companion map, for the --local report."""
+    sel = c.selection
+    return {
+        "source_layer": c.source_layer,
+        "schema_family": sel.family.name if sel.family else None,
+        "container": f"{sel.group.kind}:{sel.group.path.name}",
+        "polygon_layer": sel.polygon_label(),
+        "unit_column": c.unit_column,
+        "features": len(c.features),
+        "bbox": [round(float(v), 6) for v in c.features.total_bounds],
+        "map_unit_rows": len(local_units(c)),
+        "coverage": local_coverage(c),
+    }
 
 
 def local_map(m: IngestResult) -> dict:
@@ -2563,8 +2699,8 @@ def _parse_shard(value: str) -> tuple[int, int]:
 
 
 def _warn_if_map(engine, dataset_id) -> None:
-    """Say so when ``dataset_id`` is one map of a split container (#157),
-    which is never claimed on its own."""
+    """Say so when ``dataset_id`` is one map of a split container (#157) or
+    a record's companion map, which are never claimed on their own."""
     with engine.connect() as conn:
         container = conn.execute(
             text("""
@@ -2576,8 +2712,8 @@ def _warn_if_map(engine, dataset_id) -> None:
         ).scalar()
     if container:
         log.warning(
-            "dataset %s is one map of the split container %s (#157); "
-            "re-ingest %s instead",
+            "dataset %s is a map the ingest of dataset %s wrote (#157, or its "
+            "companion map); re-ingest %s instead",
             dataset_id,
             container,
             container,
