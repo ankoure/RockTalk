@@ -73,3 +73,13 @@ def test_link_is_added_once_with_a_trimmed_anchor(conn):
     upsert_link(conn, source_page_id=a, destination_page_id=c, anchor_text="")
     rows = conn.execute(text("SELECT destination_page_id, anchor_text FROM link")).all()
     assert sorted(rows, key=lambda r: r[0] == c) == [(b, "x" * 512), (c, None)]
+
+
+def test_spider_can_crawl_only_entries_without_a_seed_page():
+    from rocktalk.spiders import usgs_spider
+
+    assert usgs_spider.items_sql(False) == usgs_spider.ALL_ITEMS_SQL
+    new = usgs_spider.items_sql(True)
+    assert "NOT EXISTS" in new and "p.is_seed" in new and "proddesc_" in new
+    assert usgs_spider.UsgsSpider(new_only=True).new_only
+    assert not usgs_spider.UsgsSpider().new_only
