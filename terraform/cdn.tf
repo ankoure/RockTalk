@@ -10,6 +10,8 @@
 # - /tiles/* -> the data bucket, through origin access control. The map reads
 #   its PMTiles archive with range requests, and CloudFront answers them from
 #   its cache. build_tiles.py --upload invalidates the cached copy.
+# - /rocktalk/* and /ngmdb/* -> the data bucket too: the raw downloads, for
+#   workstation scripts, only with a signed URL (archives_cdn.tf).
 # - Everything else -> the web app's bucket (web.tf), cached. A CloudFront
 #   Function gives every page's path index.html.
 #
@@ -72,7 +74,7 @@ data "aws_s3_bucket" "data" {
 
 resource "aws_cloudfront_origin_access_control" "tiles" {
   name                              = "${local.project}-tiles"
-  description                       = "CloudFront signs its reads of tiles/* in the data bucket"
+  description                       = "CloudFront signs its reads of the data bucket (tiles/*, raw downloads)"
   origin_access_control_origin_type = "s3"
   signing_behavior                  = "always"
   signing_protocol                  = "sigv4"
@@ -202,6 +204,24 @@ resource "aws_cloudfront_distribution" "site" {
     trusted_key_groups = local.tiles_key_group_ids
   }
 
+  # The raw downloads, for workstation scripts (archives_cdn.tf): only with a
+  # URL signed by the archives key group. The keys name their content and
+  # never change, so the edge may keep them; CloudFront leaves the signature's
+  # query strings out of the cache key and doesn't send them to S3.
+  dynamic "ordered_cache_behavior" {
+    for_each = local.archive_prefixes
+    content {
+      path_pattern           = "/${ordered_cache_behavior.value}/*"
+      target_origin_id       = local.tiles_origin_id
+      viewer_protocol_policy = "https-only"
+      allowed_methods        = ["GET", "HEAD"]
+      cached_methods         = ["GET", "HEAD"]
+      cache_policy_id        = data.aws_cloudfront_cache_policy.tiles.id
+      compress               = false
+      trusted_key_groups     = [aws_cloudfront_key_group.archives.id]
+    }
+  }
+
   restrictions {
     geo_restriction {
       restriction_type = "none"
@@ -215,7 +235,7 @@ resource "aws_cloudfront_distribution" "site" {
   }
 }
 
-# --- The bucket lets this distribution read tiles/*, nothing else --------- #
+# --- The bucket lets this distribution read tiles/* and the raw downloads -- #
 #
 # The bucket isn't in Terraform, and it had no policy before this one
 # (2026-11-22). This resource owns the whole policy: add any other statement
@@ -227,6 +247,23 @@ data "aws_iam_policy_document" "data_bucket" {
     sid       = "CloudFrontReadsTiles"
     actions   = ["s3:GetObject"]
     resources = ["arn:aws:s3:::${var.data_bucket}/tiles/*"]
+    principals {
+      type        = "Service"
+      identifiers = ["cloudfront.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "AWS:SourceArn"
+      values   = [aws_cloudfront_distribution.site.arn]
+    }
+  }
+
+  # The raw downloads. The bucket lets the distribution read them; the
+  # distribution only does for a signed URL (archives_cdn.tf).
+  statement {
+    sid       = "CloudFrontReadsRawDownloads"
+    actions   = ["s3:GetObject"]
+    resources = [for p in local.archive_prefixes : "arn:aws:s3:::${var.data_bucket}/${p}/*"]
     principals {
       type        = "Service"
       identifiers = ["cloudfront.amazonaws.com"]
