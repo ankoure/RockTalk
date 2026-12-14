@@ -120,6 +120,7 @@ from rocktalk.resolvers.va_energy_store import VaEnergyStoreResolver
 from rocktalk.resolvers.vermont import VermontCatalogResolver, VermontResolver
 from rocktalk.resolvers.wgnhs import WgnhsResolver
 from rocktalk.resolvers.wsgs import WsgsResolver
+from rocktalk.resolvers.wvgs import WvgsCatalogResolver
 from rocktalk.resolvers.wrappers import is_webmap_only, unwrap_ngmdb_wrapper
 from rocktalk.resolvers.base import FollowUrl
 from rocktalk.triage import Outcome, classify_exception, classify_url
@@ -202,6 +203,9 @@ CATALOG_RESOLVERS = [
     GsaAlabamaCatalogResolver(),
     MnDnrCgaCatalogResolver(),
     VermontCatalogResolver(),
+    # West Virginia GES: GIS data sits behind a request form, so this only
+    # gives each record its status (login_required / no_files).
+    WvgsCatalogResolver(),
     # Colorado GS (#20): one publication per page, checked against each record.
     ColoradoPublicationResolver(),
 ]
