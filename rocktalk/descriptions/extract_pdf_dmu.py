@@ -117,6 +117,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import functools
 import json
 import logging
 import re
@@ -2207,6 +2208,23 @@ def _subsequence(a: str, b: str) -> bool:
     return all(ch in it for ch in a)
 
 
+# A reference's title, not a unit's name: a map's place, or a thesis.
+_US_STATES = (
+    "Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|"
+    "Florida|Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|"
+    "Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|"
+    "Missouri|Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|"
+    "New York|North Carolina|North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania|"
+    "Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|"
+    "Virginia|Washington|West Virginia|Wisconsin|Wyoming"
+)
+_PLACE_TITLE_RE = re.compile(
+    r"\b(?:quadrangles?|count(?:y|ies)|thesis|dissertation|geologic map|map of)\b"
+    rf"|,\s*(?:[a-z-]+\s+)?(?:{_US_STATES})\.?\s*$",
+    re.I,
+)
+
+
 class CodeSet:
     """Feature unit codes (archetype B), with optional unit names.
 
@@ -2436,9 +2454,17 @@ class CodeSet:
         "Winsor Member" under "Carmel Formation", "Straight Cliffs Formation,
         lower part" for "Lower unit" (UGS Kanab 30x60). Rank words don't
         count, and of several the fullest one wins when it holds the others
-        ("Lower member" alone is the Chinle's)."""
+        ("Lower member" alone is the Chinle's). Most of the entry's own words
+        must be in the GIS name or the parent's: a citation under a head
+        ("Doelling, H.H., 1972, Central Utah coal fields, Wasatch Plateau")
+        is not "Wasatch Formation" (UGS Price 30x60), while "Upper red member
+        and Timpoweap Member" still has the Moenkopi's upper red member.
+        A reference's title is no unit's name ("Park City East quadrangle,
+        Summit and Wasatch Counties, Utah", UGS M-190DM)."""
         have = _name_tokens(entry_name)
-        if not have:
+        if not have or _PLACE_TITLE_RE.search(
+            re.sub(r"\([^)]*(\)|$)", " ", entry_name)
+        ):
             return None
         if parent is not None:
             return self._by_parent_name(have, _name_tokens(parent), exclude)
@@ -2462,7 +2488,12 @@ class CodeSet:
         hits: dict[str, frozenset[str]] = {}
         for norm, raw in self.by_norm.items():
             want = _name_tokens(self.raw.get(raw)) - _RANK_WORDS
-            if want and want <= own | parent and want & own - parent:
+            if (
+                want
+                and want <= own | parent
+                and want & own - parent
+                and 2 * len(own - want - parent) <= len(own)
+            ):
                 hits[norm] = frozenset(want)
         if not hits:
             return None
@@ -2631,7 +2662,12 @@ def extract_units(
 
     def described(e: Entry) -> bool:
         desc = parsed[id(e)][2]
-        if _bare_name(desc) or _pointer_only(desc):
+        if (
+            _bare_name(desc)
+            or _pointer_only(desc)
+            or _CITATION_RE.match(desc)
+            or _names_list(desc, codes)
+        ):
             return False
         if strong(e):
             if len(desc.split()) >= 3 and _prose_like(desc, min_lower=2):
@@ -2848,6 +2884,7 @@ def extract_units(
             if own is not a:  # the head's box is a sub-unit's: it shares the text
                 boxes = [b for b in boxes if b is not own] + [a]
             cands.append((own.raw, how, 0.9))
+        desc, runin = _runin_entries(desc, boxes, codes)
         found: list[UnitRow] = []
         for raw, how, conf in cands:
             found = unit_rows(raw, how, conf, e, name, desc)
@@ -2864,6 +2901,12 @@ def extract_units(
                 add(extra)
         # A shared box is weaker evidence: below the review threshold in C.
         for a in boxes:
+            if id(a) in runin:
+                norm, head, text = runin[id(a)]
+                for extra in unit_rows(a.raw, "runin", 0.85, e, head, text):
+                    if extra.unit_code_norm == norm:
+                        add(extra)
+                continue
             for extra in unit_rows(a.raw, "shared", 0.8, e, name, desc):
                 add(extra)
 
@@ -3012,6 +3055,8 @@ def extract_units(
                 labels, box_rows, codes
             )
             report["layout"] = "box_legend"
+            if codes is not None:
+                box_rows = _with_named_children(box_rows, report, codes)
             return box_rows, report
 
     if codes is not None:
@@ -3024,18 +3069,52 @@ def extract_units(
             out, report = _add_llm_units(
                 doc, gmap, codes, llm, out, anchors, used, source
             )
+    if codes is not None:
+        # After the LLM pass: a child's own entry, if the LLM finds one,
+        # beats its parent's text.
+        out = _with_named_children(out, report, codes)
     return out, report
 
 
 MAX_PAGES_WITHOUT_DMU_HEADING = 40
 
 
+def _is_dmu_heading(text: str) -> bool:
+    """A DMU or explanation heading, not a contents line naming it."""
+    t = text.strip()
+    return bool(DMU_HEADING_RE.match(t)) and not _TOC_LEADER_RE.search(t)
+
+
+def dmu_heading(doc: pymupdf.Document) -> str | None:
+    """The document's DMU heading line: the first "Description of map units"
+    one, else the first explanation or correlation heading; None if none."""
+    found = None
+    for page in doc:
+        for line in page.get_text().splitlines():
+            if _is_dmu_heading(line):
+                if _heading_rank(line) == 2:
+                    return line.strip()
+                found = found or line.strip()
+    return found
+
+
+def _heading_rank(heading: str | None) -> int:
+    """2 for a "Description of map units" heading, 1 for an explanation or
+    correlation heading (a GIS attribute explanation has one too), 0 for none."""
+    if not heading:
+        return 0
+    return 2 if heading.strip().upper().startswith("DESCRIPTION") else 1
+
+
 def _llm_line_ids(rows: list[Row], npages: int) -> list[int] | None:
     """Lines to send: the DMU pages of a pamphlet, or every page. None when a
-    long document has no DMU heading (likely a report, not worth the tokens)."""
+    long document has no DMU heading (likely a report, not worth the tokens).
+    A contents line ("DESCRIPTION OF MAP UNITS.....5") is not the heading:
+    it and the "REFERENCES....." line under it would send the contents page
+    alone (UGS M-275DM)."""
     if npages <= 1:
         return list(range(len(rows)))
-    start = next((r for r in rows if DMU_HEADING_RE.match(r.text.strip())), None)
+    start = next((r for r in rows if _is_dmu_heading(r.text)), None)
     if start is None:
         return (
             list(range(len(rows))) if npages <= MAX_PAGES_WITHOUT_DMU_HEADING else None
@@ -3213,6 +3292,53 @@ _POINTER_RE = re.compile(
 )
 
 
+# A reference read as an entry, split at its colon: "Geologic map of the Park
+# City East quadrangle, Summit and Wasatch Counties, Utah" / "U.S. Geological
+# Survey Geologic Quadrangle Map GQ-852, scale 1:24,000." took Tw (Wasatch
+# Formation) by name on UGS M-190DM, whose References head the OCR lost.
+_CITATION_RE = re.compile(
+    r"\s*(?:U\.\s?S\.\s+Geological\s+Survey"
+    r"|(?:[A-Z][a-z]+\s+){1,3}Geological\s+(?:and\s+Mineral\s+)?Survey"
+    r"|Geological\s+Society\s+of\s+America)\b[^.]{0,80}?"
+    r"\b(?:Map|Bulletin|Report|Paper|Circular|Folio|Investigations?|Monograph"
+    r"|Series|Journal|Guidebook)\b"
+)
+
+
+def _names_list(text: str, codes: CodeSet | None) -> bool:
+    """A names-only legend read as one entry's text, its codes taken off as
+    labels: "Undifferentiated sills and dikes Latite breccia with
+    interbedded tuff, sand, and gravel Latite breccia Latite ... Freeman
+    Peak Formation Curry Peak Formation" beside Qal (UGS Copperton
+    M-219DM). Three or more of the sheet's unit names, few words besides
+    them (a name the GIS spells or orders differently is left over:
+    "Hornblende latite porphyryl", "Clipper member of Bingham Mine
+    Formation"), and no sentence."""
+    if codes is None or re.search(r"[.;]", text):
+        return False
+    names = sorted(
+        {n for n in map(codes.name, codes.by_norm) if n and len(n) >= 4},
+        key=len,
+        reverse=True,
+    )
+    words = len(re.findall(r"[A-Za-z]{2,}", text))
+    if words < 6:
+        return False
+    rest, hits = text, 0
+    for n in names:
+        if n.split()[0].lower() not in rest.lower():
+            continue
+        rest, k = _name_phrase_re(n).subn(" ", rest)
+        hits += bool(k)
+    return hits >= 3 and len(re.findall(r"[A-Za-z]{2,}", rest)) <= 0.4 * words
+
+
+@functools.lru_cache(maxsize=4096)
+def _name_phrase_re(name: str) -> re.Pattern:
+    words = r"\s+".join(map(re.escape, name.split()))
+    return re.compile(rf"(?<![A-Za-z]){words}(?![A-Za-z])", re.I)
+
+
 def _pointer_only(text: str) -> bool:
     """Text that describes nothing itself: a pointer to another report."""
     return bool(_POINTER_RE.match(_clean(text)))
@@ -3360,6 +3486,51 @@ def _shared_row(r: UnitRow) -> bool:
     """A row that only shares the description of the entry its box sits
     beside: a sub-unit's own definition beats it."""
     return r.match_method.startswith("shared/")
+
+
+def _runin_entries(
+    desc: str, boxes: list[Anchor], codes: CodeSet | None
+) -> tuple[str, dict[int, tuple[str, str, str]]]:
+    """Entries run on into the one a box is shared with.
+
+    When two legend boxes sit beside one paragraph because the layout read
+    two entries as one, the second entry is still there, headed by its
+    unit's name: "... about 40 feet (12 m) thick. Lacustrine gravel and
+    sand of the Bonneville lake cycle, undivided (upper Pleistocene) –
+    Moderately to well-sorted ..." beside the Qldb and Qlgbp boxes (UGS
+    Copperton M-219DM). A box whose unit's GIS name opens a sentence of the
+    text and runs into an age or a dash gets the text from there to the
+    next such head; the entry keeps what comes before the first. Returns
+    the entry's text and, by box, (code, name, text)."""
+    if codes is None or not boxes:
+        return desc, {}
+    heads = []
+    for a in boxes:
+        own = codes.resolve(normalize_code(a.raw), None)[0]
+        for norm in [own] if own else [c for c, _, _ in codes.expand(a.raw)]:
+            gis = codes.name(norm)
+            if not gis or len(gis.split()) < 2:
+                continue
+            pat = r"\s+".join(map(re.escape, gis.split())) + r"(?=\s*(?:\(|[-–—]))"
+            for m in re.finditer(pat, desc, re.I):
+                if re.search(r"[.;]\s*$", desc[: m.start()]):
+                    heads.append((m.start(), m.end(), id(a), norm))
+                    break
+            else:
+                continue
+            break
+    if not heads:
+        return desc, {}
+    heads.sort()
+    out = {}
+    for i, (start, end, aid, norm) in enumerate(heads):
+        stop = heads[i + 1][0] if i + 1 < len(heads) else len(desc)
+        text = _clean(desc[end:stop])
+        if len(text.split()) >= 3:
+            out[aid] = (norm, _clean(desc[start:end]), text)
+    if not out:
+        return desc, {}
+    return _clean(desc[: heads[0][0]]), out
 
 
 def _subunit_code(raw: str, codes: CodeSet) -> str | None:
@@ -5528,6 +5699,75 @@ def _inherit_members(rows: list[UnitRow], codes: CodeSet) -> list[UnitRow]:
     ] + add
 
 
+def _with_named_children(
+    rows: list[UnitRow], report: dict, codes: CodeSet
+) -> list[UnitRow]:
+    """Rows for feature codes with no entry of their own that their parent's
+    text names: numbered levels ("terraces are numbered Qtg1, Qtg2, Qtg3"
+    under Terrace gravels, Qtg) and lettered lithologies ("quartzite (q)
+    interbedded with shale and siltstone (s)" under Big Cottonwood
+    Formation, Yb, for Ybq and Ybs), both UGS M-190DM. The child takes the
+    parent's whole text, below the review threshold. Parenthesised members
+    inherit again first (:func:`_inherit_members`): the LLM pass can
+    describe their parent ("Large exotic blocks mapped separately: (n) -
+    Nugget Sandstone, ..." in M-190DM's Tkb, for Tkb(n)). ``report``'s
+    counts are brought up to date."""
+    before = {r.unit_code_norm for r in rows if r.description}
+    rows = _inherit_members(rows, codes)
+    best: dict[str, UnitRow] = {}
+    for r in rows:
+        c = r.unit_code_norm
+        if r.description and (
+            c not in best or r.extraction_confidence > best[c].extraction_confidence
+        ):
+            best[c] = r
+    add = []
+    for child in sorted(codes.by_norm):
+        if child in best:
+            continue
+        numbered = re.fullmatch(r"(.+?)\d+", child)
+        if numbered and numbered[1] in best:
+            p = best[numbered[1]]
+            named = re.search(
+                rf"(?<![A-Za-z0-9]){re.escape(child)}(?![A-Za-z0-9])", p.description
+            )
+        elif len(child) > 2 and child[-1].islower() and child[:-1] in best:
+            p = best[child[:-1]]
+            named = re.search(rf"[a-z,]\s\({child[-1]}\)", p.description)
+        else:
+            continue
+        if named:
+            add.append(
+                UnitRow(
+                    p.unit_code_raw,
+                    child,
+                    p.name,
+                    p.age_text,
+                    p.description,
+                    p.page,
+                    p.bbox,
+                    round(min(p.extraction_confidence, 0.85) * 0.8, 2),
+                    f"{p.match_method.split('/')[0]}/named_child",
+                    p.verified,
+                    p.description_source,
+                )
+            )
+    rows = rows + add
+    if {r.unit_code_norm for r in rows if r.description} != before:
+        found = {r.unit_code_norm for r in rows if r.unit_code_norm}
+        expected = set(codes.by_norm)
+        report["units"] = len(rows)
+        report["with_description"] = sum(1 for r in rows if r.description)
+        report["matched"] = len(expected & found)
+        report["coverage"] = (
+            round(report["matched"] / len(expected), 3) if expected else None
+        )
+        report["missing"] = sorted(expected - found)
+    if add:
+        report["named_children"] = [a.unit_code_norm for a in add]
+    return rows
+
+
 # A member or informal unit described inside its formation's entry, its
 # code in brackets at the start of a sentence: a run-in head of its own,
 # "Chelsea Sandstone (IPsnc; c; c,t): Variable sandstone unit ..." (OGQ-64's
@@ -6100,6 +6340,11 @@ def _text_layer_first(path: Path) -> bool:
 
 
 OCR_TIMEOUT = 1800  # seconds; a 100-megapixel map scan takes about a minute
+# Tesseract's limit per page, under OCR_TIMEOUT. ocrmypdf's default (180 s)
+# skips a dense scanned plate without a word: UGS M-243DM's 120-megapixel
+# Plate 2 (its whole DMU) came back with no text layer.
+TESSERACT_TIMEOUT = 1200
+_OCR_SKIPPED_RE = re.compile(r"took too long to OCR - skipping")
 
 
 def ocr_to_pdf(path: Path, workdir: Path, timeout: float = OCR_TIMEOUT) -> Path:
@@ -6107,7 +6352,9 @@ def ocr_to_pdf(path: Path, workdir: Path, timeout: float = OCR_TIMEOUT) -> Path:
 
     ocrmypdf comes from the ``ocr`` dependency group (``uv run --group ocr``)
     and needs the ``tesseract`` binary; Ghostscript is not needed (it
-    rasterises with pypdfium and writes plain PDF, not PDF/A)."""
+    rasterises with pypdfium and writes plain PDF, not PDF/A). A page
+    Tesseract still gives up on is logged: it is in the output with no
+    text."""
     exe = shutil.which("ocrmypdf")
     if exe is None:
         raise RuntimeError(
@@ -6124,12 +6371,17 @@ def ocr_to_pdf(path: Path, workdir: Path, timeout: float = OCR_TIMEOUT) -> Path:
         "pdf",
         "--max-image-mpixels",
         "1000",
+        "--tesseract-timeout",
+        str(min(TESSERACT_TIMEOUT, int(timeout))),
     ]
     if path.suffix.lower() in IMAGE_EXTS:
         cmd += ["--image-dpi", "300"]
     cmd += [str(path), str(out)]
     log.info("OCR: %s", " ".join(cmd))
-    subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=timeout)
+    p = subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=timeout)
+    skipped = len(_OCR_SKIPPED_RE.findall(p.stderr or ""))
+    if skipped:
+        log.warning("OCR of %s: Tesseract timed out on %d page(s)", path, skipped)
     return out
 
 
@@ -6144,7 +6396,11 @@ def extract_file(
     reference: dict[str, tuple[str | None, str | None]] | None = None,
 ) -> tuple[list[UnitRow], dict]:
     """Extract DMU rows from a PDF or image file. With ``ocr_dir``, the OCR
-    output is kept there and reused by a later call on the same file."""
+    output is kept there and reused by a later call on the same file.
+
+    ``report["dmu_heading"]``: the DMU or explanation heading of the text
+    read (the text layer, or the OCR output when it was read), or None; see
+    :func:`dmu_heading` and :func:`_llm_document`."""
     path = Path(path)
     if path.suffix.lower() not in IMAGE_EXTS:
         # A bookmarked DMU needs no layout inference, and no OCR: GRI map
@@ -6158,6 +6414,7 @@ def extract_file(
             report["description_source"] = "pdf_text"
             return rows, report
     rows, report, source = [], {}, "pdf_text"
+    headed = None
     if _text_layer_first(path):
         with pymupdf.open(path) as doc:
             rows, report = extract_units(
@@ -6168,6 +6425,7 @@ def extract_file(
                 llm=llm,
                 allow_ocr=allow_ocr,
             )
+            headed = dmu_heading(doc)
     if not rows and allow_ocr and needs_ocr(path):
         source = "pdf_ocr"
         with tempfile.TemporaryDirectory(prefix="dmu_") as tmp:
@@ -6183,6 +6441,7 @@ def extract_file(
                     llm=llm,
                     allow_ocr=allow_ocr,
                 )
+                headed = dmu_heading(doc)
     elif not report:
         with pymupdf.open(path) as doc:  # no text layer and no OCR
             rows, report = extract_units(
@@ -6194,6 +6453,7 @@ def extract_file(
                 allow_ocr=allow_ocr,
             )
     report["description_source"] = source
+    report["dmu_heading"] = headed
     return rows, report
 
 
@@ -6768,9 +7028,14 @@ def fill_from_documents(
     rows is not a DMU and gives none. Returns ``rows`` without the name-only
     rows a later document describes, and ``(ref, member, rows)`` for each
     document that added any. ``report`` gets the new totals and
-    ``also_from``.
+    ``also_from``. A child with only its parent's text (``named_child``)
+    gives way to its own entry in another document.
     """
-    have = {r.unit_code_norm for r in rows if r.unit_code_norm and r.description}
+
+    def own(r: UnitRow) -> bool:
+        return bool(r.description) and not r.match_method.endswith("/named_child")
+
+    have = {r.unit_code_norm for r in rows if r.unit_code_norm and own(r)}
     extras: list[tuple] = []
     for ref, member, orows in others:
         add: dict[str, UnitRow] = {}
@@ -6795,7 +7060,7 @@ def fill_from_documents(
     if not extras:
         return rows, []
     added = {r.unit_code_norm for _, _, rs in extras for r in rs}
-    rows = [r for r in rows if r.description or r.unit_code_norm not in added]
+    rows = [r for r in rows if own(r) or r.unit_code_norm not in added]
     report["also_from"] = [
         {
             "filereference_id": str(ref["id"]),
@@ -6811,6 +7076,38 @@ def fill_from_documents(
         report["matched"] = report["expected"] - len(report["missing"])
         report["coverage"] = round(report["matched"] / report["expected"], 3)
     return rows, extras
+
+
+def _llm_document(best: tuple, read: list[tuple], llm, codes) -> tuple:
+    """The document the LLM reads, of ``read`` (score, ref, member, local,
+    rows, report): the one the rules read best, unless the rules leave it to
+    the LLM and its text has no DMU heading while another document's does.
+    Then a "Description of map units" heading beats an explanation heading
+    (the GIS zip's "Explanation of attributes"), and the higher rules score,
+    the first on a tie: UGS M-243DM's sheet is a map face with a text layer
+    and a scanned Plate 2 the text pass never OCRs, and the GIS zip's copy
+    of Plate 2, OCR'd, holds the DMU. The other documents still fill the
+    codes it leaves undescribed."""
+    _, _, _, _, rows, report = best
+    if report.get("method") == "outline" or report.get("dmu_heading"):
+        return best
+    if not llm.rules_short(report, codes, len(rows)):
+        return best
+
+    def key(doc: tuple) -> tuple:
+        return _heading_rank(doc[5].get("dmu_heading")), doc[0]
+
+    headed = [doc for doc in read if doc[5].get("dmu_heading")]
+    if not headed:
+        return best
+    pick = max(headed, key=key)  # max() keeps the first of equal keys
+    log.info(
+        "LLM reads %s%s: it has a DMU heading (%r), the best-read document not",
+        pick[1]["id"],
+        f" ({pick[2]})" if pick[2] else "",
+        pick[5]["dmu_heading"][:60],
+    )
+    return pick
 
 
 def run_dataset(
@@ -6873,6 +7170,7 @@ def run_dataset(
 
         tried, best, ocr_skipped = [], None, False
         found: list[tuple] = []  # (score, ref, member, rows) of every document read
+        read: list[tuple] = []  # (score, ref, member, local, rows, report) of each
         for ref, local, member in candidates():
             label = {
                 "filereference_id": str(ref["id"]),
@@ -6910,8 +7208,9 @@ def run_dataset(
                 {**label, "score": score, "source": report["description_source"]}
             )
             found.append((score, ref, member, rows))
+            read.append((score, ref, member, local, rows, report))
             if best is None or score > best[0]:
-                best = (score, ref, member, local, rows, report)
+                best = read[-1]
             if (
                 report.get("method") == "outline"
                 and (report.get("coverage") or 0) >= 0.9
@@ -6925,6 +7224,8 @@ def run_dataset(
                 "reason": "no readable sibling",
                 "tried": tried,
             }
+        if llm is not None:
+            best = _llm_document(best, read, llm, codes)
         _, ref, member, local, rows, report = best
         if llm is not None and report.get("method") != "outline":
             rows, report = extract_file(

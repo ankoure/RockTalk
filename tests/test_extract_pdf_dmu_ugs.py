@@ -778,3 +778,261 @@ def test_members_pair_under_their_formation_head(tmp_path):
     assert got["TRmu"].description.startswith("Dark-brown")
     assert got["Kdcm"].name == "Dakota and Cedar Mountain Formations, undivided"
     assert "Yellowish-brown" in got["Kdcm"].description
+
+
+def test_by_name_under_a_parent_needs_most_of_the_name():
+    # A citation under a head: most of its words aren't the GIS name's.
+    cited = "Doelling, H.H., 1972, Navajo Sandstone of central Utah coal fields"
+    assert KANAB.by_name(cited, set(), "Selected references") is None
+    # A head naming two members still pairs the one the GIS maps.
+    two = "Upper red member and Timpoweap Member"
+    assert KANAB.by_name(two, set(), "Moenkopi Formation") == "TRmu"
+
+
+PRICE = X.CodeSet({"Tw": "Wasatch Formation", "Tc": "Colton Formation"})
+
+
+def _price_sheet(page):
+    """A Wasatch entry, then a citation indented under a references head that
+    names the Wasatch Plateau (UGS Price 30'x60', M-198DM)."""
+    y = 60
+    page.insert_text((72, y), "TERTIARY ROCKS", fontsize=10, fontname="hebo")
+    y += 18
+    _bold_head(
+        page,
+        72,
+        y,
+        "Wasatch Formation (Eocene to Paleocene?)",
+        " - Variegated mudstone",
+    )
+    for i in range(2):
+        y += 12
+        page.insert_text((83, y), BODY[i * 60 : i * 60 + 60], fontsize=10)
+    y += 18
+    _bold_head(
+        page, 72, y, "Colton Formation (Eocene)", " - Dark-reddish-brown mudstone"
+    )
+    y += 12
+    page.insert_text((83, y), BODY[:60], fontsize=10)
+    y += 18
+    page.insert_text((72, y), "Selected references", fontsize=10, fontname="hebo")
+    y += 18
+    _bold_head(
+        page,
+        81,
+        y,
+        "Doelling, H.H., 1972, Central Utah coal fields, Wasatch Plateau",
+        " - Utah Geological and Mineral Survey Monograph 3",
+    )
+    y += 12
+    page.insert_text((90, y), BODY[:60], fontsize=10)
+
+
+def test_a_citation_under_a_head_does_not_take_a_formation(tmp_path):
+    rows, _ = X.extract_file(
+        _sheet(tmp_path, _price_sheet, 612, 792), PRICE, allow_ocr=False
+    )
+    got = {r.unit_code_norm: r for r in rows}
+    assert got["Tw"].description.startswith("Variegated mudstone")
+    assert got["Tw"].match_method == "name"
+    assert got["Tc"].description.startswith("Dark-reddish-brown")
+
+
+COPPERTON = X.CodeSet(
+    {
+        "Qldb": "Deltaic deposits related to the Bonneville (transgressive) phase",
+        "Qlgbp": "Lacustrine gravel and sand of the Bonneville lake cycle, undivided",
+        "Qlgb": "Lacustrine gravel and sand",
+    }
+)
+
+
+def _label(raw):
+    return X.Anchor(1, raw, X.normalize_code(raw), (40, 100, 60, 110), 9, True)
+
+
+def test_a_shared_box_takes_the_entry_run_on_under_its_name():
+    """Two entries read as one paragraph beside two boxes (UGS Copperton
+    M-219DM): the second box's unit is named at a sentence start."""
+    desc = (
+        "(upper Pleistocene) – Pebble and cobble gravel; commonly associated"
+        " with gravel barrier beaches (Qlgb); about 40 feet (12 m) thick."
+        " Lacustrine gravel and sand of the Bonneville lake cycle, undivided"
+        " (upper Pleistocene) – Pebble to cobble gravel and pebbly sand."
+    )
+    box = _label("Qlgbp")
+    rest, runin = X._runin_entries(desc, [box], COPPERTON)
+    assert rest.endswith("about 40 feet (12 m) thick.")
+    code, name, text = runin[id(box)]
+    assert code == "Qlgbp"
+    assert name.startswith("Lacustrine gravel and sand of the Bonneville")
+    assert text == "(upper Pleistocene) – Pebble to cobble gravel and pebbly sand."
+
+
+def test_a_shared_box_named_mid_sentence_still_shares():
+    # Only a name opening a sentence heads an entry of its own.
+    desc = (
+        "Gravel interbedded with lacustrine gravel and sand of the Bonneville"
+        " lake cycle, undivided (Qlgbp), at the range front."
+    )
+    box = _label("Qlgbp")
+    assert X._runin_entries(desc, [box], COPPERTON) == (desc, {})
+
+
+COPPERTON_MINE = X.CodeSet(
+    {
+        "Qal": "Undifferentiated alluvial deposits",
+        "Tvb": "Latite breccia with interbedded tuff, sand, and gravel",
+        "Tvlb": "Latite breccia",
+        "Tvlp": "Latite",
+        "Tvhl": "Hornblende latite porphyryl",
+        "Tva": "Andesite",
+        "Tc": "Conglomerate",
+        "Pfp": "Freeman Peak Formation",
+        "Pcp": "Curry Peak Formation",
+        "IPbmc": "Clipper member of Bingham Mine Formation",
+    }
+)
+
+
+def test_a_names_only_list_is_no_description():
+    """A names-only legend with its codes taken off as labels, read as
+    Qal's text (UGS Copperton M-219DM)."""
+    listed = (
+        "Undifferentiated sills and dikes Latite breccia with interbedded"
+        " tuff, sand, and gravel Latite breccia Latite Hornblende latite"
+        " porphyry Andesite Conglomerate Freeman Peak Formation Curry Peak"
+        " Formation Bingham Mine Formation, Clipper member"
+    )
+    assert X._names_list(listed, COPPERTON_MINE)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # A sentence that names units is text.
+        "Latite breccia, andesite, and conglomerate; overlies the Freeman"
+        " Peak and Curry Peak Formations.",
+        # Unpunctuated prose with a few names in it.
+        "Gray latite breccia and andesite flows with lenses of conglomerate"
+        " deposited on an eroded surface of the Curry Peak Formation",
+    ],
+)
+def test_text_naming_units_is_still_a_description(text):
+    assert not X._names_list(text, COPPERTON_MINE)
+
+
+SLC = X.CodeSet(
+    {
+        "Tw": "Wasatch Formation",
+        "Qtg": "Terrace gravels",
+        "Qtg1": "Terrace gravels 1",
+        "Qtg2": "Terrace gravels 2",
+        "Qtg4": "Terrace gravels 4",
+        "Yb": "Big Cottonwood Formation",
+        "Ybq": "Quartzite of Big Cottonwood Formation",
+        "Ybs": "Shale and siltstone of Big Cottonwood Formation",
+        "Ybx": "Unmentioned of Big Cottonwood Formation",
+    }
+)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Park City East quadrangle, Summit and Wasatch Counties, Utah",
+        "Geologic map of the Wasatch Front",
+        "Stratigraphy of the Wasatch hinterland, northeastern Utah",
+    ],
+)
+def test_a_reference_title_names_no_unit(name):
+    """A reference split at its colon reads as a head (UGS M-190DM)."""
+    assert SLC.by_name(name, set()) is None
+
+
+def test_a_name_with_a_quadrangle_in_brackets_still_pairs():
+    assert SLC.by_name("Wasatch Formation (from Park City quadrangle)", set()) == "Tw"
+
+
+def test_a_citation_is_no_description():
+    assert X._CITATION_RE.match(
+        "U.S. Geological Survey Geologic Quadrangle Map GQ-852, scale 1:24,000."
+    )
+    assert X._CITATION_RE.match(
+        "North Dakota Geological Survey Miscellaneous Series 52"
+    )
+    assert not X._CITATION_RE.match(
+        "Gray sandstone; mapped by the U.S. Geological Survey in 1970."
+    )
+
+
+def _row(code, desc, conf=0.9):
+    return X.UnitRow(code, code, None, None, desc, 1, [0, 0, 1, 1], conf, "name", True)
+
+
+def test_children_named_in_their_parents_text_take_it():
+    """UGS M-190DM: numbered terrace levels and lettered lithologies."""
+    terraces = (
+        "Pebble and cobble gravel. In valleys that have more than one terrace"
+        " level, terraces are numbered Qtg1, Qtg2, Qtg3, and Otg4 from lowest"
+        " to highest"
+    )
+    cottonwood = (
+        "White, green, and gray quartzite (q) interbedded with shale and"
+        " siltstone (s) that are grayish red"
+    )
+    report = {}
+    rows = X._with_named_children(
+        [_row("Qtg", terraces), _row("Yb", cottonwood), _row("Qtg2", "Own text.")],
+        report,
+        SLC,
+    )
+    got = {r.unit_code_norm: r for r in rows}
+    assert got["Qtg1"].description == terraces
+    assert got["Qtg1"].extraction_confidence < 0.7
+    assert got["Qtg2"].description == "Own text."  # its own entry stands
+    assert "Qtg4" not in got  # OCR read it as "Otg4": not named
+    assert got["Ybq"].description == cottonwood
+    assert got["Ybs"].description == cottonwood
+    assert "Ybx" not in got
+    assert report["named_children"] == ["Qtg1", "Ybq", "Ybs"]
+
+
+def test_a_named_child_gives_way_to_its_own_entry_elsewhere():
+    """A child with only its parent's text doesn't block the child's own
+    entry in another document."""
+    child = _row("Qtg1", "Gravel; terraces are numbered Qtg1, Qtg2.", conf=0.47)
+    child.match_method = "name/named_child"
+    plate = [_row("Qtg", "Gravel; terraces are numbered Qtg1, Qtg2."), child]
+    report = {"expected": 3, "matched": 2, "missing": ["Qtg2"], "coverage": 0.667}
+    booklet = [
+        _row("Qtg1", "Lowest terrace: sandy pebble gravel."),
+        _row("Qtg2", "Second terrace: cobble gravel."),
+        _row("Qtg", "Terrace gravels, undivided."),
+    ]
+    rows, extras = X.fill_from_documents(plate, report, [({"id": "b"}, None, booklet)])
+    assert [r.unit_code_norm for r in rows] == ["Qtg"]
+    got = {r.unit_code_norm: r.description for r in extras[0][2]}
+    assert got == {
+        "Qtg1": "Lowest terrace: sandy pebble gravel.",
+        "Qtg2": "Second terrace: cobble gravel.",
+    }
+
+
+def test_members_inherit_a_parent_the_llm_described():
+    """M-190DM's Tkb is described only by the LLM pass, which runs after
+    the rules' member inheritance: its blocks inherit afterwards."""
+    codes = X.CodeSet({"Tkb": "Lahar", "Tkb(n)": "Nugget blocks", "Tkb(ag)": "Gartra"})
+    lahar = _row(
+        "Tkb",
+        "Light-gray lahar. Large exotic blocks mapped separately: (n) - Nugget"
+        " Sandstone, (ag) - Gartra Member",
+    )
+    lahar.description_source = "llm_extracted"
+    report = {"expected": 3, "matched": 1, "missing": ["Tkb(ag)", "Tkb(n)"]}
+    rows = X._with_named_children([lahar], report, codes)
+    got = {r.unit_code_norm: r for r in rows}
+    assert got["Tkb(n)"].description == lahar.description
+    assert got["Tkb(ag)"].description_source == "llm_extracted"
+    assert (report["matched"], report["missing"]) == (3, [])
+    assert "named_children" not in report
