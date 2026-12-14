@@ -963,8 +963,13 @@ def main(argv: list[str] | None = None) -> int:
     geology = workdir / "geology.geojsonl"
     with open(geology, "wb") as dst:
         for r in ok:
-            with open(workdir / "geology" / f"{r.dataset.id}.geojsonl", "rb") as src:
+            part = workdir / "geology" / f"{r.dataset.id}.geojsonl"
+            with open(part, "rb") as src:
                 shutil.copyfileobj(src, dst, 16 * 1024 * 1024)
+            # Free each part as it is appended: keeping them all until the
+            # end needs the whole corpus on disk twice (the runner's 100 GB
+            # disk filled here on 2026-12-13, at 3,000 datasets).
+            part.unlink()
     shutil.rmtree(workdir / "geology")
     outlines = workdir / "datasets.geojsonl"
     with open(outlines, "w") as f:
