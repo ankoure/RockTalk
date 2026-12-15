@@ -6,6 +6,84 @@ aside (below). Everything ran against a local Macrostrat
 (`env_class = "local"`), built from `UW-Macrostrat/macrostrat` at `98e32b9`
 with no changes to their code. Setup and snags: [SETUP_NOTES.md](SETUP_NOTES.md).
 
+## Update, 2026-12-15: 260 maps from 20 publishers
+
+RockTalk's GeMS inventory grew from 611 to 758 datasets (147 more bedrock
+maps), and nine more publisher names were added to the plan. The plan is now
+260 maps, and **all 260 are in the local Macrostrat, finalized**: 346,084
+polygons, 854,227 lines, 210,008 points, 7,611 legend rows (7,151
+described).
+
+| Publisher (slug prefix) | Maps | Polygons | Lines | Points | Legend rows |
+|---|---:|---:|---:|---:|---:|
+| USGS (`usgs`) | 56 | 135,159 | 311,765 | 53,973 | 2,558 |
+| Colorado GS (`cgs`) | 36 | 40,815 | 107,693 | 3,521 | 854 |
+| Idaho GS (`igs`) | 22 | 9,491 | 31,442 | 10,986 | 412 |
+| Wyoming SGS (`wsgs`) | 22 | 24,989 | 62,111 | 8,585 | 736 |
+| Alaska DGGS (`dggs`) | 20 | 16,138 | 45,557 | 36,575 | 553 |
+| Pennsylvania GS (`pags`) | 16 | 27,418 | 57,021 | 46,013 | 354 |
+| Arizona GS (`azgs`) | 14 | 6,189 | 11,094 | 2,933 | 613 |
+| South Carolina GS (`scgs`) | 14 | 11,515 | 21,250 | 2,651 | 176 |
+| Oregon DOGAMI (`dogami`) | 11 | 14,174 | 36,224 | 18,309 | 381 |
+| Oklahoma GS (`ogs`) | 10 | 7,036 | 19,443 | 1,058 | 195 |
+| Virginia DGMR (`dgmr`) | 9 | 1,541 | 4,725 | 9,836 | 182 |
+| New Hampshire GS (`nhgs`) | 7 | 11,281 | 27,917 | 1,716 | 121 |
+| Alabama GS (`gsa`) | 6 | 1,202 | 1,421 | 1,418 | 94 |
+| Michigan GS (`mgs`) | 6 | 34,909 | 78,130 | 9,613 | 124 |
+| Maryland GS (`mdgs`) | 2 | 2,001 | 14,054 | 2,232 | 142 |
+| Nebraska CSD (`csd`) | 1 | 613 | 1,269 | 9 | 21 |
+| Delaware GS (`dgs`) | 1 | 881 | 1,840 | 23 | 36 |
+| Mississippi DEQ (`mdeq`) | 3 | 501 | 1,140 | 17 | 19 |
+| New York SGS (`nysgs`) | 3 | 33 | 19,371 | 471 | 33 |
+| North Dakota GS (`ndgs`) | 1 | 198 | 760 | 69 | 7 |
+
+The last 26 (South Carolina, New Hampshire, and the rest of Mississippi, New
+York and North Dakota) were fetched with `ROCKTALK_S3_DAILY_GB=5`; the
+script's own default of 3 GB a day was used up by one 2.6 GB Pennsylvania
+archive.
+
+**Polygon counts equal RockTalk's on 255 of the 260.** The five that differ:
+Calderwood Butte and Muskogee (as before); Pennsylvania's Northern
+Anthracite release (208 in Macrostrat, 40 in RockTalk: one geodatabase holds
+thirteen quadrangles as `Avoca_MapUnitPolys`, `Scranton_MapUnitPolys`, ...,
+and RockTalk read one of them); and Seminoe Mountains Greenstone (841 / 729)
+and Seminoe Dam NE (419 / 413), not traced.
+
+**New workarounds since 12 December** (SETUP_NOTES.md, snags 20 to 22):
+
+- *Goat Mountain, Wyoming.* The geodatabase's feature classes are in
+  Compressed Data Format, which GDAL cannot read, so `maps ingest` staged
+  only annotation. It went in from the release's GeMS shapefile export,
+  rebuilt as a GeoPackage. Its legend is one empty row (the ages don't
+  resolve, as on the other Wyoming maps).
+- *Central San Juan caldera cluster (USGS I-2799).* Shipped as an ArcGIS map
+  package (`.mpk`, 7-zip); the newest copy of the geodatabase inside is used.
+- *Des Moines (USGS SIM 3384).* A label layer with dip as text made the
+  staged `dip` column text, and the insert into `maps.points` failed on the
+  type. The column is cast to integer.
+- *Northern Anthracite, Pennsylvania.* Layers named `<Quadrangle>_<layer>`
+  are kept as map layers; the thirteen quadrangles are one source.
+
+Across the 260: 26 maps had points outside the dip, strike or direction
+range left out (4,243 points; 3,053 on Springfield, 644 on Keene), 18 went in
+with `--allow-unattributed`, 15 from a cleaned copy, 11 with values cut to a
+column width.
+
+**Sixteen maps have no described legend row in Macrostrat.** Nine have a
+single empty row (no age resolved, so the DMU join was skipped): the four
+named below plus Omilak–Otter Creek, Upper Geyser Basin, Mohave Mountains,
+Turtle Mountains Wilderness and Goat Mountain. Seven have legend rows with
+no text, as Castle Rock does. RockTalk holds described units for 15 of the 16.
+
+**Held, new** (`terms_excluded.csv`): two Connecticut records (NGMDB 113756
+South Coventry, 113757 Stafford Springs) whose archive in RockTalk is the
+Guilford quadrangle, a RockTalk-side error; and Alaska 113416, which has no
+geodatabase archive.
+
+**Not redone:** the packages in `packages/` and the round trip are from
+12 December and hold the first 145 maps only. The sections below describe
+that state and its numbers.
+
 ## What was compared
 
 RockTalk's 611 ingested GeMS datasets (`rocktalk_gems.csv`) against

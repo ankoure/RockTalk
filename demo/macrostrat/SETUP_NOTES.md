@@ -228,6 +228,22 @@ beside the GeMS one. `plan_ingest.py` picks the geodatabase with
 `MapUnitPolys` and `DescriptionOfMapUnits`, and the surficial one where
 there are two.
 
+20. **A text `dip` in one point layer fails the insert.** USGS SIM 3384
+    has `OrientationPointLabels` with dip as text beside `OrientationPoints`
+    with dip as a number; the staged `dip` column comes out text, and
+    `INSERT INTO maps.points` stops with "column dip is of type integer but
+    expression is of type text", even with the label layer omitted. The
+    script casts the staged column.
+
+21. **A geodatabase in Compressed Data Format stages only its annotation.**
+    WSGS Goat Mountain: GDAL's OpenFileGDB driver warns and lists no
+    `MapUnitPolys`; `maps ingest` exits 0 with `MapUnitPolysAnno` as the
+    polygons. The script uses the release's shapefile export instead.
+
+22. **Layers named `<Quadrangle>_MapUnitPolys`.** Pennsylvania OFR 26-01
+    holds thirteen quadrangles in one geodatabase under one DMU. A fixed
+    list of GeMS layer names omits all of them ("no polygons for source").
+
 ## Reference tables
 
 Loaded from the public API with Macrostrat's ids kept

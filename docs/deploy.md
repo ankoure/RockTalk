@@ -129,7 +129,7 @@ Vercel serves its DNS.
 
 ### 2. Database roles
 
-Two login roles sit beside the Crunchy Bridge `postgres` superuser, which is
+Two login roles and a group for read-only logins sit beside the Crunchy Bridge `postgres` superuser, which is
 kept for admin work: creating roles and extensions. Its connection string is
 in the Crunchy Bridge dashboard.
 
@@ -173,6 +173,35 @@ step 3, and run `uv run python rocktalk/ops/pull_env.py pull`. Rotating the
 password is the same two steps. The SQL is safe to re-run. Each table's
 change of owner takes a brief exclusive lock, so run it while no job is
 writing.
+
+**`rocktalk_reader`**, for people outside the project. It is a group role
+that can't log in: each person gets a login of their own that belongs to it
+(`daven_quinn` is the first, made 2026-12-14).
+
+```sh
+psql "$ADMIN_CONNECTION_STRING" -v ON_ERROR_STOP=1 -v login=some_name -f deploy/reader_role.sql
+psql "$ADMIN_CONNECTION_STRING" -c '\password some_name'   # prompts; sends only a SCRAM hash
+```
+
+A member reads the `rocktalk` schema and every data release, but not
+`api_key`, `app_user` or `report`. Its transactions are read-only, a query is
+cancelled after 5 minutes, and it may hold 5 connections. Publishing grants
+the group each new release. A table that a later migration adds to `rocktalk`
+isn't readable until the script is re-run. The person connects by the public
+`p.` host, so their address has to be on the Crunchy Bridge firewall
+([Database network](#database-network)). `DROP ROLE some_name` takes the
+login away.
+
+The AWS side is `terraform/readers.tf`: each name in `reader_users` gets an
+IAM user, `rocktalk-reader-<name>`, that lists and reads the whole data
+bucket, `reports/`, `batch/` and `nlp/` included, and nothing else in the
+account.
+Apply with the admin profile, then make the person's access key by hand, so
+the secret stays out of the state file:
+`aws iam create-access-key --profile admin --user-name rocktalk-reader-<name>`.
+
+Set a password with `\password`, not `ALTER ROLE ... PASSWORD '<plain text>'`:
+the server logs DDL statements (`log_statement = ddl`), plain text included.
 
 If the database predates them, apply `rocktalk/migrations/016_api_key.sql`
 and `022_app_user.sql` too. Fresh databases get `api_key` and `app_user`
