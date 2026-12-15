@@ -44,6 +44,7 @@ Each of these was matched by series and title on the CGS site:
 | 46593, 106265 | RS-37, OF-17-03 | NGMDB links only its own GeMS download (Turnstile: `blocked`) |
 | 115138 | OF-22-11 | NGMDB's `…mount-evans…` page is HTTP 404. The quadrangle was renamed Mount Blue Sky |
 | 41277 | OF-96-01 | its own page (`…cattle-creek…-2/`); the PDF only |
+| 101352, 101353, 101354 | OF-96-01, 96-02, 97-01 | the 2014 updates' DMU is in the older report (added 2026-12-11; [below](#the-dmu-in-another-document-2026-12-11)) |
 
 ### Outcome
 
@@ -174,6 +175,58 @@ uv run python rocktalk/descriptions/extract_pdf_dmu.py --no-ocr \
 
 then steps 7 and 8 of the runbook below. `--no-ocr` is what the dry runs used; OCR adds nothing here and takes one to seven minutes a plate.
 
+### The DMU in another document (2026-12-11)
+
+**Three 2014 maps take their DMU from a 1996–97 report.** Each Plate 1 is "a slightly modified color digital update of" an older open-file report and gives only a list of unit names: "The complete description of map units and references are in …". That report is a CGS publication of its own, with its own page:
+
+| Record | Map | Its DMU | The report |
+|---|---|---|---|
+| 101354 | OF-14-11 Rules Hill | OF-97-01 | a 15-page booklet, "Description of Map Units, Economic Geology, and References" |
+| 101352 | OF-14-14 Cattle Creek | OF-96-01 | the 1996 map sheet (also record `41277`) |
+| 101353 | OF-14-10 Center Mountain | OF-96-02 | the 1996 map sheet |
+
+- **Curated links** (`colorado_gs.csv`, anchor text "Description of map units (OF-…)") link each record to its report's page. The catalog resolver matches the record to it by place (the series differ), and the report's PDF becomes one of the dataset's files.
+- **`resolve_links.py`** never went back to a catalog page that had `catalog_match` rows. The OF-96-01 page had been resolved for `41277`, so `101352` would have got no match row and no file. A catalog page now comes back when a seed linking it has no `catalog_match` row yet. No other page on the live DB was in that state.
+- **`add_curated_links.py --csv colorado_gs.csv`** applies one source's file. Without `--csv` it applies every file in `curated_links/`, other sources' as well.
+- **Old OCR layers.** The reports are scans with an OCR layer from the 1990s. It reads em dashes as hyphens with no spaces (`Upper Member-Light-yellow`) and `Q` as `O` (`Ols`), so the rules pair few box labels: 12, 14 and 6 units. The LLM pass reads 34 of 37, 39 of 40 and 18 of 20. The descriptions keep that layer's OCR errors ("Eagle Villley", "sillstone"). A fresh Tesseract OCR reads the text better but the labels worse (Center Mountain 14 of 20, Cattle Creek 38 of 40), so the extractor keeps the text layer.
+
+**The LLM reads the runner-up too** (`extract_pdf_dmu.llm_runner_up`). The LLM reads the best document by the rules' score, and on Center Mountain that is the plate (7 units against OF-96-02's 6), which gives 14 with the LLM. Now, when a dataset is still under 90% after its best document, the LLM also reads the next document that is a DMU itself (`FILL_MIN_ROWS` described units), and the better of the two becomes the best document. OF-96-02 then gives 18 units, and the plate fills `Kwf`. This holds for every publisher's `--llm` runs: one request more, and only for a dataset still under 90%.
+
+**Breckenridge** gains the most from it. Its plate is an image; OCR'd, it reads cleanly, but the rules pair only 8 units because the box labels are not read. The booklet's text (30 units by the rules, 41 with the LLM) is the best document. The plate is now the runner-up, and the LLM reads 70 of its 73 codes off it. Most of these rows (57) are under the review threshold: the model matched each code to the unit's name, as no label is printed in the text. A spot check of 20 found the pairs right (`Jm` Morrison, `Qtp1`–`Qtp3` Pinedale tills, `Qr`/`Qra` rock glaciers, `mw` mine waste).
+
+**Applied to the live DB, 2026-12-11:**
+1. `add_curated_links.py --csv colorado_gs.csv`.
+2. `resolve_links.py --url-regex` for the three report pages: 101352–101354 `matched` by `place`, two new files.
+3. `download_worker.py --url-regex 'woocommerce_uploads/OF-9[67]-0[12]\.pdf$'`.
+4. `extract_pdf_dmu.py --no-ocr --llm auto --llm-backend claude-code` on Rules Hill, Cattle Creek and Center Mountain, then `uv run --group ocr … --llm auto --llm-backend claude-code` (OCR allowed) on Breckenridge.
+5. `harmonize_units.py run --dataset-id` for each, rules and then `--llm --needs-llm --llm-backend claude-code`.
+6. For the publisher: the triage rollup, `group_units`, `canonical_units` and `borrow_descriptions`.
+
+| | Codes described | Datasets at ≥90% |
+|---|---|---|
+| 2026-12-05 | 2,396 / 2,610 (91.8%) | 76 of 91 |
+| 2026-12-11 | 2,485 / 2,610 (95.2%) | 80 of 91 |
+
+Rules Hill went from 7 to 34 of 37, Cattle Creek from 12 to 39 of 40, Center Mountain from 14 to 19 of 20, and Breckenridge from 41 to 70 of 73. A dry run of `--llm auto` on the five that had not had it (Pikeview, Paonia, Leadville South, Rattlesnake Mesa, Cheyenne Mountain) found no new units, so they were not rerun.
+
+**Still under 90% (11):**
+
+| Map | Described | Not described |
+|---|---|---|
+| Hermosa | 30 / 37 | `PPhm`, `Qaf`, `Qti`, `Qty`, `Unk`, `unk`, `water` |
+| Elsmere | 25 / 30 | `Oay1` (an `O` for `Q` in the GIS), `Qa1`, `Qes`, `unk`, `water` |
+| Keystone | 52 / 62 | `Kh`, `Qa`, `Qpc`, `T`, `Tpqm`, `Tr`, `Xfp`, `dg`, `unknown`, `water` |
+| Monument | 26 / 30 | `Q`, `Qti`, `unk`, `water` |
+| Gowanda | 13 / 15 | `gp`, `water` |
+| Pikeview | 30 / 34 | `QesTKda2`, `Qt31`, `Qt3u`, `water` |
+| Paonia | 31 / 35 | `Qan1b`, `Qan2`, `Ti_wall`, `water` |
+| Rattlesnake Mesa | 25 / 28 | `Kwfc`, `Qaw`, `water` |
+| Antero Reservoir | 39 / 44 | `DOu`, `MDu`, `Ttca`, `g`, `s` |
+| Leadville South | 55 / 62 | `Qdfy`, `Qfp`, `Ql`, `Qoy`, `Qpbty`, `Qpf`, `Qsly` |
+| Cheyenne Mountain | 35 / 39 | `Qg1l`, `Qg2l`, `Qg2u`, `water` |
+
+None of their documents describe these codes. Hermosa, Elsmere and Monument have image plates too. OCR'd, they gave the rules 0 to 3 units on 2026-12-03, too few to be a runner-up, so the LLM has not read them. Leaving `water`, `unk`, `Unk` and `unknown` out of the `unit_join_coverage` view would put Paonia, Cheyenne Mountain, Pikeview, Rattlesnake Mesa, Monument and Gowanda at 90% or more (86 of 91). That changes the metric for every publisher, so it is left for a decision.
+
 ### Provenance
 
 - GeMS rows: `description_source = 'gems_dmu'`, with `source_locator` set by `read_dmu` (as for every GeMS source).
@@ -182,14 +235,14 @@ then steps 7 and 8 of the runbook below. `--no-ocr` is what the dry runs used; O
 ## Acceptance
 
 - **Records:** 93/93 reach a downloaded file once the curated links and the catalog resolver are applied (target ≥95%). 92 are zips; 41277 is a PDF-only publication.
-- **Vector datasets** (2026-11-21 dry runs; see [Coverage follow-up](#coverage-follow-up-2026-12-05) for the current figures)**:** 62 of 89 with unit codes are ≥90% described. All 39 GeMS are. 23 of the 50 tagged legacy datasets are. Pooled, 85.5% of codes are described. **The target is not met for the legacy layouts.** The gap is PDF extraction (#6) and code normalisation (#7), detailed above. OCR was not tried, and `--llm auto` was not run.
+- **Vector datasets** (2026-11-21 dry runs; for the current figures see [Coverage follow-up](#coverage-follow-up-2026-12-05) and [The DMU in another document](#the-dmu-in-another-document-2026-12-11): 80 of 91 at ≥90%, 95.2% of codes)**:** 62 of 89 with unit codes are ≥90% described. All 39 GeMS are. 23 of the 50 tagged legacy datasets are. Pooled, 85.5% of codes are described. **The target is not met for the legacy layouts.** The gap is PDF extraction (#6) and code normalisation (#7), detailed above. OCR was not tried, and `--llm auto` was not run.
 - **Provenance:** every row the pipeline writes for these datasets has `description_source` and `source_locator`.
 
 ## Applying to the live DB
 
 Every step writes to the live DB. Scope each one to CGS rows.
 
-1. `uv run python rocktalk/links/add_curated_links.py` adds the 11 curated links.
+1. `uv run python rocktalk/links/add_curated_links.py --csv colorado_gs.csv` adds the 14 curated links (the last three since 2026-12-11).
 2. Re-resolve the CGS pages through the catalog resolver:
    ```sh
    uv run python rocktalk/links/resolve_links.py --rerun-resolver colorado_gs \
