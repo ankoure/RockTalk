@@ -36,7 +36,7 @@ from urllib.parse import urljoin, urlparse, urlunparse
 
 from bs4 import BeautifulSoup
 
-from rocktalk.resolvers.base import FileCandidate
+from rocktalk.resolvers.base import FileCandidate, on_domain
 from rocktalk.resolvers.catalog import (
     CatalogMatch,
     CatalogResult,
@@ -104,7 +104,7 @@ def county_from_url(url):
 
 def is_catalog_url(url):
     p = urlparse(url)
-    return p.netloc.lower().endswith("in.gov") and _PATH_RE.search(p.path) is not None
+    return on_domain(url, "in.gov") and _PATH_RE.search(p.path) is not None
 
 
 def _canonical(url):
@@ -112,7 +112,7 @@ def _canonical(url):
     # and FileReference.url should be stable across page edits. Legacy
     # `http://www.in.gov/dnr/static/...` zips just 302 to https.
     p = urlparse(url)
-    scheme = "https" if p.netloc.lower().endswith("in.gov") else p.scheme
+    scheme = "https" if on_domain(url, "in.gov") else p.scheme
     return urlunparse(p._replace(scheme=scheme, query="", fragment=""))
 
 
