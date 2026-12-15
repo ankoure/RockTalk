@@ -422,6 +422,27 @@ def _token_principal(state, token: str) -> Principal:
     return state.users.principal_for(claims, lambda: tokens.userinfo(token))
 
 
+def authenticate(state, token: str | None, key: str | None) -> Principal:
+    """Who the credentials belong to, or an HTTPException (401, or 503 when
+    tokens can't be checked). ``token`` is a bearer token and ``key`` an API
+    key; with both, only the token is checked. ``state`` is the app's: its
+    ``tokens`` (None: tokens are refused), ``users`` and ``api_keys``."""
+    if token is not None:
+        return _token_principal(state, token)
+    if key:
+        principal = state.api_keys.principal_for(key)
+        if principal is None:
+            raise HTTPException(401, "invalid or revoked API key")
+        return principal
+    raise HTTPException(
+        401,
+        "missing credentials: send a login token as "
+        "`Authorization: Bearer <token>`, or an API key in the "
+        f"{API_KEY_HEADER} header",
+        headers=_CHALLENGE,
+    )
+
+
 def require_principal(
     request: Request,
     bearer: HTTPAuthorizationCredentials | None = Security(bearer_scheme),
@@ -431,20 +452,9 @@ def require_principal(
     with the TokenVerifier in ``app.state.tokens`` (None: tokens are refused)
     and its users with ``app.state.users``; keys with the ApiKeys in
     ``app.state.api_keys``."""
-    if bearer is not None:
-        principal = _token_principal(request.app.state, bearer.credentials)
-    elif key:
-        principal = request.app.state.api_keys.principal_for(key)
-        if principal is None:
-            raise HTTPException(401, "invalid or revoked API key")
-    else:
-        raise HTTPException(
-            401,
-            "missing credentials: send a login token as "
-            "`Authorization: Bearer <token>`, or an API key in the "
-            f"{API_KEY_HEADER} header",
-            headers=_CHALLENGE,
-        )
+    principal = authenticate(
+        request.app.state, bearer.credentials if bearer is not None else None, key
+    )
     request.state.principal = principal
     return principal
 
