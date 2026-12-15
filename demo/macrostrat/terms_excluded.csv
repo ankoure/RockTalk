@@ -1,29 +1,9 @@
 ngmdb_id,title,year,feature_count,terms_class,terms_basis,azgs_library_license,ua_repository_rights,reason
-118349,"Geologic Map of the Horseshoe Dam 7.5' quadrangle, Maricopa County, Arizona v. 2.0",2024,457,unknown,none,CC BY-SA 4.0,All rights reserved,terms class is unknown
+113416,"Bedrock geologic map of the northern Fairbanks mining district, Circle Quadrangle, Alaska",2022,37,attribution,metadata,,,no geodatabase archive
 119031,"Map of Potential Aggregate Resources in the Tucson – Nogales Area, Pima and Santa Cruz Counties, Arizona",2025,5440,public_domain,metadata,CC BY-SA 4.0,All rights reserved,UA repository item says 'All rights reserved'; AZGS library says CC BY-SA 4.0. Ask AZGS.
-111955,"Geologic Map of the Bracewell Quadrangle, Weld County, Colorado",2020,80,unknown,none,,,terms class is unknown
-111954,"Geologic Map of the Greeley Quadrangle, Weld County, Colorado",2020,116,unknown,none,,,terms class is unknown
-111953,"Geologic Map of the Hardin Quadrangle, Weld County, Colorado",2021,28,unknown,none,,,terms class is unknown
-105955,"Geology of the Hyatt Gap 7.5-Minute Quadrangle, St.Clair, Blount, and Etowah Counties, Alabama",2017,123,unknown,none,,,terms class is unknown
-108054,"Geology of the Steele 7.5-minute quadrangle, St. Clair and Etowah Counties, Alabama",2018,124,unknown,none,,,terms class is unknown
-114024,"Surficial geology of the Edwardsburg 7.5 minute quadrangle, Cass County, Michigan, and St. Joseph and Elkhart Counties, Indiana",2021,233,unknown,none,,,terms class is unknown
+113756,"Preliminary Bedrock Geologic Map of the South Coventry Quadrangle, Tolland County, Connecticut, Connecticut Geological and Natural History Survey, Hartford, CT, Open File 94-584",1977,530,attribution,metadata,,,"the archive RockTalk holds for this record (CGNHSof76-1.zip) is the Guilford quadrangle, Open File 76-1, not this map"
+113757,"Preliminary Bedrock Geologic Map of the Stafford Springs Quadrangle, Tolland County, Connecticut",1977,530,attribution,metadata,,,"the archive RockTalk holds for this record (CGNHSof76-1.zip) is the Guilford quadrangle, Open File 76-1, not this map"
+86375,Surficial geology of Kansas,2008,3385,restricted,publisher,,,no geodatabase archive
 111564,"Geologic Map of the Dufur Area, Wasco County, Oregon",2021,4633,public_domain,publisher,,,"three quadrangle geodatabases in one release, merged into one RockTalk dataset; needs three sources"
 118245,"Geologic map of the Mill Creek Area, Hood River and Wasco Counties, Oregon",2024,2126,public_domain,publisher,,,"three quadrangle geodatabases in one release, merged into one RockTalk dataset; needs three sources"
-118876,"Digital database for the Geologic map of the Mohave Mountains area, Mohave County, western Arizona [ see map ]",2025,3737,,,,,terms class is 
-116182,"Digital database for the geologic map of the Vidal, California, and Parker SW, California-Arizona quadrangles [ see map ]",2023,1118,,,,,terms class is 
-111596,"GIS Data for Geology of the Payette National Forest and Vicinity, West-Central Idaho [see map in Lund, 2004 ]",2021,1526,,,,,terms class is 
-118645,"Preliminary digital data for the Portola 30' X 60' geologic and geophysical map compilation, northern Sierra Nevada, California",2025,2640,,,,,terms class is 
-4107,"Preliminary geologic map of the Erie quadrangle, Boulder, Weld, and Adams Counties, Colorado",1977,165,,,,,terms class is 
-118894,"Surficial geologic map database for the Blanding, Dove Creek, Cortez, and Bluff 30-minute by 60-minute quadrangles, Utah and Colorado",2025,3651,,,,,terms class is 
-118893,"Surficial geologic map database for the Overton, Lake Mead, and Las Vegas 30-minute x 60-minute quadrangles and the Las Vegas Valley, Arizona, California, and Nevada",2025,16731,,,,,terms class is 
-118895,"Surficial geologic map database for the Wheeler Peak, Raton, Springer, and Taos 30-minute by 60-minute quadrangles, New Mexico",2025,6350,,,,,terms class is 
-119042,"Bedrock and Surficial Geologic Map Compilation, Virginia Fall Zone Placer Ti-Zr-REE Focus Area Phase 2",2024,63,,,,,terms class is 
-94331,"Geologic Map of the Radford South quadrangle, Virginia",2010,236,,,,,terms class is 
 112980,"Geologic map of Earth MRI placer project areas three and four, Virginia [see also areas one and two ]",2022,597,attribution,metadata,,,"same archive (OFR_2022_01.zip, one geodatabase) as NGMDB 112979, which is ingested; RockTalk holds it as two datasets"
-109457,"Geologic map of the Callaway quadangle, Virginia",2016,37,unknown,none,,,terms class is unknown
-109458,"Geologic map of the McDonalds Mill quadrangle, Virginia",2016,31,unknown,none,,,terms class is unknown
-87547,Geologic map of the Radford North quadrangle,2009,158,unknown,none,,,terms class is unknown
-109459,"Geologic map of the South Anna quadrangle, Virginia",2016,38,unknown,none,,,terms class is unknown
-109474,"Geology of the Catawba quadrangle, Virginia",2018,32,unknown,none,,,terms class is unknown
-109476,"Geology of the Mineral and Lake Anna West quadrangles, Virginia",2019,519,unknown,none,,,terms class is unknown
-109436,"Interstate 81 Corridor Digital Geologic Compilation: Blacksburg quadrangle, Virginia",2012,356,unknown,none,,,terms class is unknown
