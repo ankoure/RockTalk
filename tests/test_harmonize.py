@@ -241,6 +241,24 @@ def test_code_prior(code, expect, conf):
         assert r.confidence == conf
 
 
+@pytest.mark.parametrize(
+    "code, names, rest",
+    [
+        ("QTg", ["Quaternary", "Tertiary"], "g"),
+        ("PIPm", ["Permian", "Pennsylvanian"], "m"),
+        ("Kgr", ["Cretaceous"], "gr"),
+        ("T", ["Tertiary"], ""),
+        ("QUAT", [], "QUAT"),
+        ("Water", [], "Water"),
+        (None, [], ""),
+    ],
+)
+def test_code_symbols(code, names, rest):
+    found, after = A.code_symbols(code)
+    assert [i.name for i in found] == names
+    assert after == rest
+
+
 def test_harmonize_age_fallbacks_and_conflict():
     assert A.harmonize_age(None, None, "Qal").confidence == A.CONF_CODE_PRIOR_STRONG
     named = A.harmonize_age(None, "Holocene alluvium", "Qal")
