@@ -1,6 +1,6 @@
 # Montana BMG (mbmg.mtech.edu): 60 records (#26)
 
-Publisher: Montana Bureau of Mines and Geology. Resolver: #77 (2026-11-17). Report-PDF descriptions: #139 (2026-11-19). Report label variants: 2026-11-21. Heads set apart from their text: 2026-12-05.
+Publisher: Montana Bureau of Mines and Geology. Resolver: #77 (2026-11-17). Report-PDF descriptions: #139 (2026-11-19). Report label variants: 2026-11-21. Heads set apart from their text: 2026-12-05. Ages under the wrong heading, and description borrowing re-run: 2026-12-11.
 
 ## Summary
 
@@ -93,6 +93,50 @@ Looked at and left:
 - OF 529 `Mm`: a group head whose two members are on either side of a page break.
 - OF 271 `Qal`: the report prints it `Qa1`.
 - OF 511: its name-only composites have no member paragraphs, and the report's Sedan members (`Kseu`, `Ksel`) are not the GIS's (`Ksle`, `Ksls`, `Ksms`, `Ksmu`).
+
+## Ages under the wrong heading (2026-12-11)
+
+A unit whose head prints no age took the nearest age heading above it, and in MBMG reports that is often not the unit's section. The harmoniser trusts the age field over the code, so the served age was wrong:
+
+| Report | Unit | Age it took |
+|---|---|---|
+| OF 537 Lower Jefferson | `Js`, `Ks`, `MDs`, `Єs`, ... (bedrock) | "Oligocene: Arikareean; North of Jefferson River--Late Eocene" |
+| Melstone 30x60 | `Kbf` Belle Fourche, `Kca` Carlile, `Kgr` Greenhorn | "Fort Union Formation (Paleocene)" |
+| OF 561 Radersburg | `Js`, `Ks`, `MDs`, `Ms` | "Proterozoic" |
+| Belt 30x60 | `Je`, `Jsw`, `Kac`, `Ket` | "Precambrian" |
+| Ennis 30x60 | `Qaf`, `Qc`, `Qfp`, `Qrg`, `Qta` | "TERTIARY" |
+| Lower Seymour Lake 7.5' (GeMS, but its DMU rows are the PDF's) | every Q and T unit | "PROTEROZOIC" |
+
+`extract_pdf_dmu.py` now settles every row's age last:
+- The head's own age wins, past notes that close the head. "Alluvial fan deposits (Holocene and upper Pleistocene) (Qf of Kellogg and Williams, 2000)*" (OF 529) is Holocene and upper Pleistocene. Only the closing parenthetical was read before.
+- A heading age is dropped when the unit's name names another period or epoch ("Mississippian sedimentary rock" under "Proterozoic"). It is also dropped when the printed code's symbols reliably give another age: one of Q, T, K, J, TR, Z, IP/PP and the like, or adjacent periods youngest first (`MDs`, `PIPm`). The harmoniser then reads the name or the code.
+
+The guards came from replaying the rule on all 20,350 stored PDF rows, corpus-wide (read-only):
+- MBMG's `^s` and `Єs` give no prior: the caret is Cambrian here.
+- NPS `PNm` is Pennsylvanian, not Permian + Neogene.
+- Vermont's surficial `T` and `KT` are symbols alone.
+- "where no till is present" (ISGS) is not an age.
+
+On a re-extract, 2,626 of the 20,350 rows would change: 2,072 take their head's own age (573 of them move interval), and 554 drop a heading. The 554 drops were read through by hand. One wrong case is known: KGS `No` "Ogallala Formation and undifferentiated overlying [Quaternary] deposits" loses "Neogene System". Counting touching intervals as agreeing would keep it, but would lose about 15 right drops.
+
+Live, 2026-12-11:
+- The 32 non-GeMS datasets and Lower Seymour Lake were re-extracted (`--no-ocr`) and harmonised (`--redo`); all came back `done`.
+- A dry run against the live rows first showed that only ages would change.
+- 105 `pdf_text` rows changed `age_text`. No name, description or GeoMaterial changed, and no code gained or lost a description.
+- PDF rows whose harmonised age contradicts their code went from 57 to 6:
+  - OF 585 `Ym1`-`Ym4` under "(Cambrian)": a single Y is not a reliable symbol.
+  - Belt `Je`: the harmoniser takes "(Pennsylvanian and Mississippian)" from inside its description.
+  - Ramsay `M` "Modified (Holocene)", which is right.
+
+**Upkeep the 12-05 run skipped.** A re-extract deletes and rewrites a dataset's PDF rows. That sets `unit_group.canonical_map_unit_id` to NULL (115 of the 234 groups with an MBMG member were NULL) and drops any borrow that pointed at them. `group_units`, `canonical_units` and `borrow_descriptions` were rerun for the publisher:
+- 0 groups with a NULL canonical row;
+- borrowed codes 5 → **20** (16 by group, 4 across a seam). All 20 were read: each is the same unit (Taft Hill Member, Coberly Formation, Sixmile Creek Formation, Dunbar Creek Formation, ...).
+
+| 53 vector datasets | Before | After |
+|---|---|---|
+| Codes described on their own sheet | 1,653 / 1,874 (88.2%) | 1,653 / 1,874 (88.2%) |
+| With borrowed descriptions | 1,658 (88.5%) | **1,673 (89.3%)** |
+| Datasets at ≥90% (either count) | 40 | 40 |
 
 ## Results (offline, 2026-11-21)
 

@@ -4310,3 +4310,156 @@ def test_lead_name_keeps_an_abbreviated_place_name():
 )
 def test_llm_join_at_a_line_end_hyphen(lines, want):
     assert L._join([SimpleNamespace(text=t) for t in lines]) == want
+
+
+# --- unit ages: the head's own, else a heading that fits (#26) -------------
+
+
+@pytest.mark.parametrize(
+    "name, want",
+    [
+        ("Alluvium (Holocene)", "Holocene"),
+        # MBMG 529: notes after the age close the head.
+        (
+            "Alluvial fan deposits (Holocene and upper Pleistocene) "
+            "(Qf of Kellogg and Williams, 2000)*",
+            "Holocene and upper Pleistocene",
+        ),
+        ("Flood plain deposit (Holocene) (from Hebgen Lake quadrangle)*", "Holocene"),
+        ("Belle Fourche Formation", None),
+        ("Conglomerate (from Hebgen Lake quadrangle)", None),
+        # The age must close the head: text after it is not a note.
+        ("Andesite (Eocene) and dacite", None),
+        (None, None),
+    ],
+)
+def test_own_age(name, want):
+    assert X._own_age(name) == want
+
+
+@pytest.mark.parametrize(
+    "heading, name, raw, want",
+    [
+        # MBMG Melstone: the Cretaceous under "Fort Union Formation (Paleocene)".
+        ("Fort Union Formation (Paleocene)", "Belle Fourche Formation", "Kbf", True),
+        ("Fort Union Formation (Paleocene)", "Tongue River Member", "Tftr", False),
+        # MBMG 537: bedrock read after a Cenozoic heading; the name says.
+        (
+            "Oligocene: Arikareean; North of Jefferson River--Late Eocene",
+            "CAMBRIAN SEDIMENTARY ROCKS, UNDIVIDED",
+            "Єs",
+            True,
+        ),
+        ("Proterozoic", "Mississippian sedimentary rock", "Ms", True),
+        ("TERTIARY", "Colluvium", "Qc", True),
+        ("Ordovician", None, "Kgdp", True),
+        ("Ordovician", "PIEGAN GROUP (MESOPROTEROZOIC) Includes", "Yc", True),
+        # Agreeing, or not enough to say.
+        ("CENOZOIC FAULTS", "Alluvial fan deposit", "Qaf", False),
+        ("HOLOCENE", "Alluvium", "Qal", False),
+        ("Section 3.2", "Alluvium", "Qal", False),  # not an age
+        # A glyph-printed code gives no prior: MBMG's caret is Cambrian.
+        ("CAMBRIAN", "Sedimentary rocks", "^s", False),
+        # Single symbols reused by other conventions: M (Miocene), Y.
+        ("MIOCENE", "Basalt", "Mb", False),
+        ("(Cambrian)", None, "Ym1", False),
+        # A name that disagrees with its own code keeps the heading.
+        ("TERTIARY", "Conglomerate with Cretaceous clasts", "Tcg", False),
+        # Symbols out of order or apart: NPS 'PN' is Pennsylvanian.
+        ("Middle Pennsylvanian", "Minturn Formation", "PNm", False),
+        # Symbols alone: Vermont's surficial 'T' (till), 'KT' (kame terrace).
+        ("PLEISTOCENE", None, "T", False),
+        ("Late Pleistocene", None, "KT", False),
+        # "present" is not an interval name (ISGS Alton).
+        (
+            "Wisconsin Episode (about 10,000 - 75,000 Years B.P.)",
+            "Peoria and Roxana Silts (mapped as a separate unit where no till "
+            "is present)",
+            "Qpr",
+            False,
+        ),
+        # Adjacent periods youngest first are a reliable run.
+        ("Jurassic", "Spearfish Formation", "TRPs", True),
+        ("Pennsylvanian", "Englewood Limestone", "MDe", True),
+    ],
+)
+def test_heading_age_contradicted(heading, name, raw, want):
+    assert X._heading_age_contradicted(heading, name, raw) is want
+
+
+def test_settle_ages():
+    def row(raw, name, age):
+        return X.UnitRow(raw, raw, name, age, "Text.", 1, [0, 0, 1, 1], 0.9, "x", True)
+
+    rows = X._settle_ages(
+        [
+            row(
+                "Qaf",
+                "Alluvial fan deposits (Holocene) (Qf of Smith, 2000)*",
+                "TERTIARY",
+            ),
+            row("Kbf", "Belle Fourche Formation", "Fort Union Formation (Paleocene)"),
+            row("Tftr", "Tongue River Member", "Fort Union Formation (Paleocene)"),
+            row("Qal", "Alluvium", None),
+        ]
+    )
+    # Matched by name: no printed code, so the feature code is checked.
+    by_name = X.UnitRow(
+        None,
+        "Jsw",
+        "Swift Formation",
+        "Precambrian",
+        "Text.",
+        1,
+        [0, 0, 1, 1],
+        0.7,
+        "name",
+        True,
+    )
+    rows += X._settle_ages([by_name])
+    assert [r.age_text for r in rows] == [
+        "Holocene",
+        None,
+        "Fort Union Formation (Paleocene)",
+        None,
+        None,
+    ]
+
+
+def _misplaced_heading(page):
+    # MBMG Melstone: the Cretaceous follows the Fort Union members with no
+    # heading of its own that the reader takes as one.
+    y = 80
+    page.insert_text((200, y), "DESCRIPTION OF MAP UNITS", fontsize=12, fontname="hebo")
+    y += 20
+    page.insert_text(
+        (200, y), "Fort Union Formation (Paleocene)", fontsize=10, fontname="hebo"
+    )
+    y += 16
+    for code, head in [
+        ("Tftr", "Tongue River Member"),
+        ("Kbf", "Belle Fourche Formation"),
+        ("Qaf", "Alluvial fan deposits (Holocene) (Qf of Smith, 2000)*"),
+    ]:
+        page.insert_text((72, y), code, fontsize=10, fontname="helv")
+        page.insert_text(
+            (99, y), head + " - " + LOREM[:40], fontsize=10, fontname="helv"
+        )
+        y += 12
+        page.insert_text((117, y), LOREM[40:], fontsize=10, fontname="helv")
+        y += 14
+
+
+def test_heading_age_kept_only_where_it_fits(tmp_path):
+    codes = X.CodeSet(
+        {"Tftr": "Tongue River", "Kbf": "Belle Fourche", "Qaf": "Alluvial fan"}
+    )
+    rows, _ = X.extract_file(
+        _sheet(tmp_path, _misplaced_heading), codes, allow_ocr=False
+    )
+    got = {r.unit_code_norm: r.age_text for r in rows}
+    assert got == {
+        "Tftr": "Fort Union Formation (Paleocene)",
+        "Kbf": None,
+        "Qaf": "Holocene",
+    }
