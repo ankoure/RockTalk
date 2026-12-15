@@ -147,11 +147,18 @@ def local_side(mconn, rconn, plan, inv):
         )
         described, aged, lith, strat = cur.fetchone()
         staging = f"sources.{p['slug'].replace('-', '_')}_polygons"
-        cur.execute(f"""
-            SELECT mapunit, max(name), bool_or(coalesce(btrim(descrip), '') <> ''),
-                   count(*)
-              FROM {staging} WHERE omit IS NOT TRUE GROUP BY mapunit""")
-        staged = cur.fetchall()
+        cur.execute(
+            "SELECT 1 FROM information_schema.columns WHERE table_schema = 'sources' "
+            "AND table_name = %s AND column_name = 'mapunit'",
+            (staging.split(".")[1],),
+        )
+        staged = []
+        if cur.fetchone():  # Upper Geyser Basin's polygons have no MapUnit field
+            cur.execute(f"""
+                SELECT mapunit, max(name),
+                       bool_or(coalesce(btrim(descrip), '') <> ''), count(*)
+                  FROM {staging} WHERE omit IS NOT TRUE GROUP BY mapunit""")
+            staged = cur.fetchall()
         cur.execute(f"SELECT count(*) FROM {staging} WHERE omit IS TRUE")
         omitted = cur.fetchone()[0]
         ds = inv[p["dataset_id"]]

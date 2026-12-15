@@ -49,7 +49,47 @@ PUBLISHERS = {
     "Virginia Division of Geology and Mineral Resources": ("dgmr", "Virginia"),
     "Maryland Geological Survey": ("mdgs", "Maryland"),
     "University of Nebraska Conservation and Survey Division": ("csd", "Nebraska"),
+    "South Carolina Geological Survey": ("scgs", "South Carolina"),
+    "New Hampshire Geological Survey": ("nhgs", "New Hampshire"),
+    "New York State Geological Survey": ("nysgs", "New York"),
+    "Connecticut Geological and Natural History Survey": ("ctgs", "Connecticut"),
+    "Delaware Geological Survey": ("dgs", "Delaware"),
+    "North Dakota Geological Survey": ("ndgs", "North Dakota"),
+    # the same surveys under the other name NGMDB gives them
+    "Mississippi Department of Environmental Quality, Office of Geology": (
+        "mdeq",
+        "Mississippi",
+    ),
+    "Alabama Geological Survey": ("gsa", "Alabama"),
+    "Virginia Division of Mineral Resources": ("dgmr", "Virginia"),
+    # publishers whose missing maps are all restricted, unknown or review
+    "Illinois State Geological Survey": ("isgs", "Illinois"),
+    "New Mexico Bureau of Geology and Mineral Resources": ("nmbg", "New Mexico"),
+    "New Mexico Bureau of Mines and Mineral Resources": ("nmbg", "New Mexico"),
+    "Wisconsin Geological and Natural History Survey": ("wgnhs", "Wisconsin"),
+    "Montana Bureau of Mines and Geology": ("mbmg", "Montana"),
+    "Utah Geological Survey": ("ugs", "Utah"),
+    "Maine Geological Survey": ("megs", "Maine"),
+    "Indiana Geological and Water Survey": ("igws", "Indiana"),
+    "Vermont Geological Survey": ("vgs", "Vermont"),
+    "Iowa Geological Survey": ("iags", "Iowa"),
+    "Iowa Geological and Water Survey": ("iags", "Iowa"),
+    "University of Texas at Austin, Bureau of Economic Geology": ("beg", "Texas"),
+    "Arkansas Geological Survey": ("ags", "Arkansas"),
+    "Kentucky Geological Survey": ("kgs", "Kentucky"),
+    "California Geological Survey": ("cags", "California"),
+    "Kansas Geological Survey": ("ksgs", "Kansas"),
+    "Ohio Division of Geological Survey": ("odgs", "Ohio"),
+    "Washington Division of Geology and Earth Resources": ("wdger", "Washington"),
+    "Journal of Maps": ("jom", "Journal of Maps"),
 }
+# Since 2026-12-15 the local Macrostrat also takes the missing maps whose terms
+# are restricted or unknown, and the `review` rows (a possible match in
+# Macrostrat, not confirmed). Their slugs start `r-`, `u-` or `v-` before the
+# publisher prefix, so a package glob like 'isgs-*' never picks one up, and
+# their batch is `terms` or `review`. Local use only: not for a package.
+TERMS_SLUG = {"restricted": "r", "unknown": "u"}
+REVIEW_SLUG = "v"
 
 # Short titles for slugs and maps.sources.name, by NGMDB id. A slug over 41
 # characters breaks their staging index name. Without an entry, the short title
@@ -130,6 +170,10 @@ HOLD = {
     # Not a terms question: the archive doesn't hold one map for this record.
     "112980": "same archive (OFR_2022_01.zip, one geodatabase) as NGMDB 112979, "
     "which is ingested; RockTalk holds it as two datasets",
+    "113756": "the archive RockTalk holds for this record (CGNHSof76-1.zip) is the "
+    "Guilford quadrangle, Open File 76-1, not this map",
+    "113757": "the archive RockTalk holds for this record (CGNHSof76-1.zip) is the "
+    "Guilford quadrangle, Open File 76-1, not this map",
     "111564": "three quadrangle geodatabases in one release, merged into one "
     "RockTalk dataset; needs three sources",
     "118245": "three quadrangle geodatabases in one release, merged into one "
@@ -149,7 +193,20 @@ SOURCE_OVERRIDE = {
         "e9583389d6241e9ba9a27a08055e9011b532f8eca1da175cbcc01c2bc3f395c7",
         "6811648",
     ),
+    # WSGS Goat Mountain: the geodatabase's feature classes are stored in
+    # Compressed Data Format, which GDAL's OpenFileGDB driver can't read (only
+    # the annotation classes and tables are listed). The release's GeMS
+    # shapefile export holds the same map, and is what RockTalk ingested.
+    "111469": (
+        "rocktalk/de0401b1-e531-49c4-9463-5d308fbc93b7/"
+        "05e7b772e3c27d3f9b0c8d447597921e31dbfb4b138b4bdb2d224b2d01eecb8b/"
+        "gis-2021-ofr-4.zip",
+        "05e7b772e3c27d3f9b0c8d447597921e31dbfb4b138b4bdb2d224b2d01eecb8b",
+        "1876415",
+    ),
 }
+# Archives in SOURCE_OVERRIDE that are a GeMS shapefile export, not a geodatabase.
+SHAPEFILE_EXPORTS = {"111469"}
 
 
 def slugify(s: str) -> str:
@@ -207,12 +264,17 @@ def plan_rows():
         if m["publisher"] not in PUBLISHERS:
             continue
         prefix, state = PUBLISHERS[m["publisher"]]
-        new = m["status"] == "missing" or m["ngmdb_id"] in REVIEW_AS_NEW
-        if not new:
+        if m["status"] not in ("missing", "review"):
             continue
         r = inv[m["dataset_id"]]
         nid = r["ngmdb_id"]
-        if r["terms_class"] not in OK_TERMS or nid in HOLD or not r["gdb_s3_key"]:
+        batch = "pilot" if nid in PILOT else "rest"
+        if m["status"] == "review" and nid not in REVIEW_AS_NEW:
+            batch, prefix = "review", f"{REVIEW_SLUG}-{prefix}"
+        elif r["terms_class"] not in OK_TERMS:
+            batch = "terms"
+            prefix = f"{TERMS_SLUG.get(r['terms_class'], 'u')}-{prefix}"
+        if nid in HOLD or not r["gdb_s3_key"]:
             lib, repo = PUBLISHER_LICENSE.get(nid, ("", ""))
             excluded.append(
                 {
@@ -225,11 +287,7 @@ def plan_rows():
                     "azgs_library_license": lib,
                     "ua_repository_rights": repo,
                     "reason": HOLD.get(nid)
-                    or (
-                        "no geodatabase archive"
-                        if not r["gdb_s3_key"]
-                        else f"terms class is {r['terms_class']}"
-                    ),
+                    or ("no geodatabase archive" if not r["gdb_s3_key"] else ""),
                 }
             )
             continue
@@ -242,7 +300,8 @@ def plan_rows():
             {
                 "slug": slug,
                 "prefix": prefix,
-                "batch": "pilot" if nid in PILOT else "rest",
+                "batch": batch,
+                "terms_class": r["terms_class"],
                 "ngmdb_id": nid,
                 "dataset_id": r["dataset_id"],
                 # maps.sources
@@ -275,6 +334,7 @@ def plan_rows():
         )
     plan.sort(
         key=lambda p: (
+            p["batch"] in ("terms", "review"),
             p["prefix"],
             p["batch"] != "pilot",
             PILOT.index(p["ngmdb_id"]) if p["ngmdb_id"] in PILOT else 0,
@@ -339,13 +399,34 @@ def fetch(plan, everything: bool):
         if not gdbs:
             dest.mkdir(parents=True, exist_ok=True)
             archive = dest / p["gdb_s3_key"].rsplit("/", 1)[-1]
-            s3_cache.download_file(s3, bucket, p["gdb_s3_key"], archive)
+            try:
+                s3_cache.download_file(s3, bucket, p["gdb_s3_key"], archive)
+            except s3_cache.EgressCapExceeded:
+                # One archive over the day's cap must not stop the rest.
+                dest.rmdir()
+                print(
+                    f"  {p['slug']}: SKIPPED, {int(p['gdb_bytes'] or 0) / 1e9:.2f} GB "
+                    "is past today's S3 egress cap"
+                )
+                p["gdb_path"] = ""
+                continue
             if archive.suffix == ".gpkg":  # used as it is; a copy the CLI may open
                 data = archive.read_bytes()
                 archive.unlink()  # the hard link into the read-only cache
                 archive.write_bytes(data)
+            elif p["ngmdb_id"] in SHAPEFILE_EXPORTS:
+                for stale in _gdbs(dest):  # the unreadable geodatabase
+                    shutil.rmtree(stale)
+                shapefile_export_to_gpkg(archive, dest)
+                archive.unlink()
             else:
-                unpack_gdbs(archive, dest)
+                try:
+                    unpack_gdbs(archive, dest)
+                except zipfile.BadZipFile:
+                    try:
+                        unpack_map_package(archive, dest)
+                    except Exception as e:
+                        print(f"  {p['slug']}: {archive.name} not unpacked: {e}")
                 archive.unlink()
             gdbs = _gdbs(dest)
         if len(gdbs) != 1:
@@ -357,6 +438,75 @@ def fetch(plan, everything: bool):
             continue
         p["gdb_path"] = str(gdbs[0].relative_to(HERE))
         print(f"  {p['slug']}: {p['gdb_path']}")
+
+
+def unpack_map_package(archive: Path, dest: Path) -> None:
+    """Extract the geodatabase of an ArcGIS map package (.mpk, a 7-zip archive).
+
+    A package holds one copy of the geodatabase per ArcGIS version it was
+    saved for (`v10/x.gdb`, `v108/x.gdb`); the newest is taken.
+    """
+    import tempfile
+
+    import py7zr
+
+    with py7zr.SevenZipFile(archive) as z:
+        names = z.getnames()
+        if any(n.startswith("/") or ".." in Path(n).parts for n in names):
+            raise SystemExit(f"unsafe path in {archive}")
+        tops = {Path(n).parts[0] for n in names if ".gdb/" in n.lower()}
+        if not tops:
+            return
+        top = max(tops, key=lambda v: int(re.sub(r"\D", "", v) or 0))
+        members = [n for n in names if Path(n).parts[0] == top and ".gdb" in n.lower()]
+        with tempfile.TemporaryDirectory(dir=dest) as tmp:
+            z.extract(path=tmp, targets=members)
+            for gdb in Path(tmp, top).glob("*.gdb"):
+                shutil.move(str(gdb), dest / gdb.name)
+
+
+# Field names a GeMS shapefile export shortens to fit the 10-character limit.
+SHAPEFILE_FIELDS = {
+    "IdeConf": "IdentityConfidence",
+    "ExiConf": "ExistenceConfidence",
+    "LocConfM": "LocationConfidenceMeters",
+    "IsCon": "IsConcealed",
+    "DatSrcID": "DataSourceID",
+    "Inc": "Inclination",
+    "OriConDeg": "OrientationConfidenceDegrees",
+    "PlotAtSca": "PlotAtScale",
+    "LocSrcID": "LocationSourceID",
+    "OriSrcID": "OrientationSourceID",
+}
+
+
+def shapefile_export_to_gpkg(archive: Path, dest: Path) -> None:
+    """Write a GeMS shapefile export (`XX_MapUnitPolys.shp`, ...,
+    `DescriptionOfMapUnits.csv`) as one GeoPackage with the GeMS layer and
+    field names, which `maps ingest --pipeline gems` takes."""
+    import tempfile
+    import warnings
+
+    import geopandas
+    import pandas
+
+    out = dest / f"{archive.stem}.gpkg"
+    out.unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest) as tmp, zipfile.ZipFile(archive) as zf:
+        for info in zf.infolist():
+            parts = Path(info.filename).parts
+            if ".." in parts or info.filename.startswith("/"):
+                raise SystemExit(f"unsafe path in {archive}: {info.filename}")
+        zf.extractall(tmp)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            for shp in sorted(Path(tmp).rglob("*.shp")):
+                layer = shp.stem.split("_", 1)[-1]  # GM_MapUnitPolys
+                df = geopandas.read_file(shp).rename(columns=SHAPEFILE_FIELDS)
+                df.to_file(out, layer=layer, driver="GPKG")
+            for table in sorted(Path(tmp).rglob("*.csv")):
+                df = pandas.read_csv(table, dtype=str, keep_default_na=False)
+                geopandas.GeoDataFrame(df).to_file(out, layer=table.stem, driver="GPKG")
 
 
 def unpack_gdbs(archive, dest: Path) -> None:
