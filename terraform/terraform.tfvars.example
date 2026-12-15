@@ -28,3 +28,7 @@ cost_alert_email = ""
 # IAM users who run rocktalk/ops/batch_run.py: launching the batch runner passes
 # its role to EC2, which PowerUserAccess alone can't do.
 batch_launch_users = [] # e.g. ["KourePowerUser"]
+
+# People outside the project who get a read-only IAM user for the data bucket
+# (readers.tf): rocktalk-reader-<name>.
+reader_users = [] # e.g. ["daven-quinn"]
