@@ -66,6 +66,21 @@ MAP_LAYERS = {
     ],
 }
 
+
+def is_map_layer(name: str, keep) -> bool:
+    """True for a GeMS map layer, or one named `<Quadrangle>_<layer>`.
+
+    Pennsylvania's Northern Anthracite release holds thirteen quadrangles in
+    one geodatabase (`Avoca_MapUnitPolys`, `Scranton_MapUnitPolys`, ...) over
+    one DMU. A cross-section or correlation prefix is still not the map.
+    """
+    name = name.lower()
+    if name in keep:
+        return True
+    prefix, _, layer = name.rpartition("_")
+    return layer in keep and not re.match(r"(cs|cmu|xs|cross)", prefix)
+
+
 METADATA_COLUMNS = [
     "slug",
     "name",
@@ -177,7 +192,7 @@ def clean_copy(gdb: Path) -> Path:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         for name, geometry_type in pyogrio.list_layers(gdb):
-            if not geometry_type or name.lower() not in keep:
+            if not geometry_type or not is_map_layer(name, keep):
                 continue
             df = geopandas.read_file(gdb, layer=name)
             if df.empty:
@@ -199,12 +214,8 @@ def omit_extra_layers(conn, log: Path, p: dict) -> None:
             cur.execute("SELECT to_regclass(%s)", (f"sources.{prefix}_{kind}",))
             if cur.fetchone()[0] is None:
                 continue
-            cur.execute(
-                f"SELECT DISTINCT source_layer FROM sources.{prefix}_{kind} "
-                "WHERE NOT (lower(source_layer) = ANY(%s))",
-                (keep,),
-            )
-            layers = [r[0] for r in cur.fetchall()]
+            cur.execute(f"SELECT DISTINCT source_layer FROM sources.{prefix}_{kind}")
+            layers = [r[0] for r in cur.fetchall() if not is_map_layer(r[0], keep)]
         conn.commit()
         if layers:
             args = [
@@ -313,6 +324,22 @@ def process(conn, log: Path, slug: str, result: dict) -> None:
                 f"{n} points with a dip, strike or direction out of range left "
                 "out (CHECK constraints on maps.points)"
             )
+        elif m := re.search(
+            r'column "(dip|strike|dip_dir)" is of type integer but expression is '
+            "of type (?:text|character varying)",
+            out,
+        ):
+            # A point layer with the value as text (labels) merged with one
+            # that has it as a number makes the staged column text.
+            col = m.group(1)
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"ALTER TABLE sources.{prefix}_points ALTER COLUMN {col} "
+                    f"TYPE integer USING CASE WHEN {col} ~ '^\\s*-?[0-9.]+\\s*$' "
+                    f"THEN round({col}::numeric)::integer END"
+                )
+            conn.commit()
+            note(f"staged point {col} was text; cast to integer")
         elif "StringDataRightTruncation" in out:
             n = sum(
                 fix_staging(
@@ -397,7 +424,7 @@ def run_map(conn, p: dict, first_step: int) -> dict:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--batch", choices=["pilot", "rest", "all"])
+    ap.add_argument("--batch", choices=["pilot", "rest", "terms", "review", "all"])
     ap.add_argument("--prefix", help="only this publisher's maps, e.g. cgs")
     ap.add_argument("--only", action="append", default=[])
     ap.add_argument("--from", dest="first_step", type=int, default=1)
