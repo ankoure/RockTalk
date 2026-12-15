@@ -138,8 +138,9 @@ COPIED_TABLES = (
 # Functions the API's queries call by name. The release keeps its own copy,
 # so a migration that changes the pipeline's can't change a release's answers.
 COPIED_FUNCTIONS = ("map_unit_source_rank(text)",)
-# Roles that read releases: the deployed API's.
-READER_ROLES = ("rocktalk_api",)
+# Roles that read releases: the deployed API's, and the group that outside
+# people's read-only logins belong to (deploy/reader_role.sql).
+READER_ROLES = ("rocktalk_api", "rocktalk_reader")
 
 # A dataset row that differs in any of these between the snapshot and the
 # end of the publish was re-ingested, or retagged, meanwhile.
