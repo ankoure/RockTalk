@@ -33,7 +33,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from rocktalk.parsers.links import page_links
-from rocktalk.resolvers.base import FileCandidate, Resolver
+from rocktalk.resolvers.base import FileCandidate, Resolver, on_domain
 from rocktalk.resolvers.direct_file import _extension_for
 from rocktalk.resolvers.http import TIMEOUT, session
 
@@ -157,7 +157,7 @@ class KgsResolver(Resolver):
     name = "kgs"
 
     def matches(self, url: str) -> bool:
-        return urlparse(url).netloc.lower().endswith("kgs.ku.edu")
+        return on_domain(url, "kgs.ku.edu")
 
     def resolve(self, url: str):
         url = _https(url)

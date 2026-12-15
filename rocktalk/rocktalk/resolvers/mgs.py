@@ -25,6 +25,7 @@ from rocktalk.parsers.mgs import (
     normalize_version,
     parse_quadrangle_catalog,
 )
+from rocktalk.resolvers.base import on_domain
 from rocktalk.resolvers.catalog import (
     CatalogMatch,
     CatalogResolver,
@@ -107,9 +108,7 @@ class MGSQuadrangleCatalogResolver(CatalogResolver):
 
     def matches(self, url: str) -> bool:
         p = urlparse(url)
-        return (
-            p.netloc.lower().endswith("mgs.md.gov") and p.path.lower() == _CATALOG_PATH
-        )
+        return on_domain(url, "mgs.md.gov") and p.path.lower() == _CATALOG_PATH
 
     def fetch_entries(self, url):
         r = session().get(url, timeout=TIMEOUT, allow_redirects=True)

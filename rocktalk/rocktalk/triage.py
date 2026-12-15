@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import requests
 
-from rocktalk.resolvers.base import Unobtainable
+from rocktalk.resolvers.base import Unobtainable, on_domain
 
 
 STATUSES = (
@@ -302,8 +302,7 @@ _ARCGIS_ITEM_URL = "https://www.arcgis.com/sharing/rest/content/items/{id}"
 def arcgis_item_id(url) -> str | None:
     """The ArcGIS Online item id in an app/item URL, if any."""
     parts = urlsplit(url)
-    host = (parts.hostname or "").lower()
-    if not host.endswith("arcgis.com") or "/rest/services/" in parts.path:
+    if not on_domain(url, "arcgis.com") or "/rest/services/" in parts.path:
         return None
     m = re.search(r"/experience/([0-9a-f]{32})", parts.path, re.I)
     if m:

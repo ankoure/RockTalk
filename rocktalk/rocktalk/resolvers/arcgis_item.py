@@ -41,7 +41,13 @@ from urllib.parse import unquote, urlparse
 import requests
 
 from rocktalk import arcgis_export
-from rocktalk.resolvers.base import FileCandidate, FollowUrl, Resolver, Unobtainable
+from rocktalk.resolvers.base import (
+    FileCandidate,
+    FollowUrl,
+    Resolver,
+    Unobtainable,
+    on_domain,
+)
 from rocktalk.resolvers.direct_file import _extension_for
 from rocktalk.resolvers.http import TIMEOUT, session
 from rocktalk.triage import (
@@ -103,8 +109,7 @@ class ArcGISItemError(Exception):
 def item_id_from_url(url: str):
     """Return the lower-cased item id in an ArcGIS Online item URL, or None."""
     parsed = urlparse(url)
-    host = parsed.netloc.lower()
-    if not host.endswith("arcgis.com") or "/rest/services/" in parsed.path:
+    if not on_domain(url, "arcgis.com") or "/rest/services/" in parsed.path:
         return None
     m = _PATH_ID_RE.search(parsed.path)
     if m:

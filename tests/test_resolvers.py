@@ -865,3 +865,43 @@ def test_page_links_gives_each_link_absolute_with_its_text():
         "https://other.example/c.zip#frag",
         "https://x.example/b.pdf",
     ]
+
+
+# --- on_domain ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "url, expected",
+    [
+        ("https://usgs.gov/x", True),
+        ("https://pubs.usgs.gov/x", True),
+        ("https://PUBS.USGS.GOV:443/x", True),
+        ("https://evilusgs.gov/x", False),
+        ("https://usgs.gov.example.com/x", False),
+        ("https://example.com/usgs.gov", False),
+        ("not a url", False),
+    ],
+)
+def test_on_domain_matches_the_host_and_its_subdomains_only(url, expected):
+    from rocktalk.resolvers.base import on_domain
+
+    assert on_domain(url, "usgs.gov") is expected
+
+
+def test_resolvers_reject_lookalike_hosts():
+    from rocktalk.resolvers import kgs, wrappers
+
+    item = "0123456789abcdef0123456789abcdef"
+    assert arcgis_item.item_id_from_url(
+        f"https://www.arcgis.com/home/item.html?id={item}"
+    )
+    assert not arcgis_item.item_id_from_url(
+        f"https://notarcgis.com/home/item.html?id={item}"
+    )
+    assert kgs.KgsResolver().matches("https://www.kgs.ku.edu/General/Geology/x.html")
+    assert not kgs.KgsResolver().matches(
+        "https://fakekgs.ku.edu/General/Geology/x.html"
+    )
+    wrapped = "/ngm-bin/count_pub_refs.pl?url=https://example.org/a.pdf"
+    assert wrappers.unwrap_ngmdb_wrapper("https://ngmdb.usgs.gov" + wrapped)
+    assert wrappers.unwrap_ngmdb_wrapper("https://xngmdb.usgs.gov" + wrapped) is None

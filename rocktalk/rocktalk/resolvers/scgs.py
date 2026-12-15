@@ -34,6 +34,7 @@ the OFR/GQM publications NGMDB lists.
 import re
 from urllib.parse import urlparse
 
+from rocktalk.resolvers.base import on_domain
 from rocktalk.parsers.scgs import parse_publications_catalog, series_key
 from rocktalk.resolvers.catalog import (
     CatalogMatch,
@@ -196,9 +197,7 @@ class SCGSPublicationsCatalogResolver(CatalogResolver):
 
     def matches(self, url: str) -> bool:
         p = urlparse(url)
-        return (
-            p.netloc.lower().endswith("dnr.sc.gov") and p.path.lower() == _CATALOG_PATH
-        )
+        return on_domain(url, "dnr.sc.gov") and p.path.lower() == _CATALOG_PATH
 
     def fetch_entries(self, url):
         r = session().get(url, timeout=TIMEOUT, allow_redirects=True)
