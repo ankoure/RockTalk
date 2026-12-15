@@ -52,7 +52,7 @@ from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse
 
-from rocktalk.resolvers.base import Resolver
+from rocktalk.resolvers.base import Resolver, on_domain
 from rocktalk.resolvers.http import TIMEOUT, session
 
 
@@ -275,10 +275,9 @@ _FGS_DOI_PREFIX = "/10.35256/"
 def is_fgs_landing(url):
     """True for floridadep.gov pages and FGS DOIs (not direct files)."""
     u = urlparse(url)
-    host = u.netloc.lower()
-    if host.endswith("doi.org"):
+    if on_domain(url, "doi.org"):
         return u.path.startswith(_FGS_DOI_PREFIX)
-    return host == "floridadep.gov" or host.endswith(".floridadep.gov")
+    return on_domain(url, "floridadep.gov")
 
 
 class FgsResolver(Resolver):
@@ -291,7 +290,7 @@ class FgsResolver(Resolver):
         u = urlparse(url)
         if u.path.startswith("/user/login"):
             reason = "login wall"
-        elif u.netloc.lower().endswith("doi.org"):
+        elif on_domain(url, "doi.org"):
             reason = "FGS DOI resolves to the Qlik publication browser"
         else:
             reason = "FGS landing page, not a per-publication page"

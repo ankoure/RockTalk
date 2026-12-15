@@ -14,6 +14,8 @@ import re
 from typing import Optional
 from urllib.parse import parse_qs, urlparse
 
+from rocktalk.resolvers.base import on_domain
+
 
 _WEBMAP_RES = [
     re.compile(
@@ -26,7 +28,7 @@ _WEBMAP_RES = [
 def unwrap_ngmdb_wrapper(url: str) -> Optional[str]:
     """Return the wrapped target URL, or None if `url` isn't a wrapper."""
     p = urlparse(url)
-    if not p.netloc.lower().endswith("ngmdb.usgs.gov"):
+    if not on_domain(url, "ngmdb.usgs.gov"):
         return None
     if not p.path.lower().endswith("/count_pub_refs.pl"):
         return None

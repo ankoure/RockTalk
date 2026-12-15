@@ -63,7 +63,13 @@ import requests
 from bs4 import BeautifulSoup
 
 from rocktalk.parsers.links import NOT_A_LINK, page_links
-from rocktalk.resolvers.base import FileCandidate, FollowUrl, Resolver, Unobtainable
+from rocktalk.resolvers.base import (
+    FileCandidate,
+    FollowUrl,
+    Resolver,
+    Unobtainable,
+    on_domain,
+)
 from rocktalk.resolvers.http import TIMEOUT, file_exists, head_or_get, session
 from rocktalk.resolvers.sciencebase import ScienceBaseResolver
 
@@ -544,7 +550,7 @@ def data_catalog_urls(record):
         if (
             url
             and _link_type(link) == DATASET_TYPE
-            and _host(url).endswith("usgs.gov")
+            and on_domain(url, "usgs.gov")
             and _DATA_CATALOG_RE.search(urlparse(url).path)
             and url not in out
         ):
@@ -1001,7 +1007,7 @@ class UsgsPubsResolver(Resolver):
             if ngmdb_hosted is not None:
                 ngmdb_hosted.append((url, target))
             return 0
-        if _host(target).endswith("usgs.gov") and _DATA_CATALOG_RE.search(
+        if on_domain(target, "usgs.gov") and _DATA_CATALOG_RE.search(
             urlparse(target).path
         ):
             # California State Waters blocks published after DS 781: the DOI

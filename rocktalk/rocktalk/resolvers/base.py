@@ -18,6 +18,7 @@ a #9 status word, e.g. "paywalled: ...".
 
 from dataclasses import dataclass
 from typing import Iterable, Optional
+from urllib.parse import urlsplit
 
 
 @dataclass
@@ -34,6 +35,16 @@ class FileCandidate:
     # with `reason` (stored in filereference.last_error) and left alone.
     status: str = "pending"
     reason: Optional[str] = None
+
+
+def on_domain(url: str, domain: str) -> bool:
+    """True if `url`'s host is `domain` or one of its subdomains.
+
+    A bare `host.endswith("usgs.gov")` also matches `evilusgs.gov`, and
+    `netloc` keeps the port, so `usgs.gov:443` fails it.
+    """
+    host = (urlsplit(url).hostname or "").lower()
+    return host == domain or host.endswith("." + domain)
 
 
 class Unobtainable(Exception):
