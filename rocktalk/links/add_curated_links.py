@@ -15,10 +15,14 @@ shell Page for `url`, exactly as the spider does for NGMDB's own links.
 Idempotent: pages and links are upserted. Rows whose seed page hasn't
 been crawled yet are reported and skipped; re-run after the crawl.
 
+Every CSV is applied unless ``--csv`` names some: a source's run then
+leaves the other sources' rows (perhaps not yet reviewed) alone.
+
 Run (from rocktalk/, like the other workers):
-    uv run python links/add_curated_links.py
+    uv run python links/add_curated_links.py [--csv colorado_gs.csv ...]
 """
 
+import argparse
 import csv
 import logging
 import sys
@@ -46,9 +50,16 @@ CURATED_DIR = Path(__file__).resolve().parent / "curated_links"
 FIELDS = ("ngmdb_id", "url", "anchor_text", "evidence")
 
 
-def load_rows(directory: Path = CURATED_DIR):
-    """Yield validated row dicts from every CSV in `directory`."""
-    for path in sorted(directory.glob("*.csv")):
+def load_rows(directory: Path = CURATED_DIR, names: list[str] | None = None):
+    """Yield validated row dicts from every CSV in `directory`, or only from
+    the files `names` (ValueError when one is not there)."""
+    paths = sorted(directory.glob("*.csv"))
+    if names:
+        missing = sorted(set(names) - {p.name for p in paths})
+        if missing:
+            raise ValueError(f"no such curated link file: {', '.join(missing)}")
+        paths = [p for p in paths if p.name in names]
+    for path in paths:
         # Not csvio.read_rows: the header is checked exactly, and a file with
         # a header and no rows has no first row to check. utf-8-sig, as there:
         # a spreadsheet's byte-order mark is not part of the first column's name.
@@ -69,12 +80,21 @@ def load_rows(directory: Path = CURATED_DIR):
                 }
 
 
-def main():
+def main(argv: list[str] | None = None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument(
+        "--csv",
+        action="append",
+        metavar="NAME",
+        help="apply only this file of curated_links/ (repeatable), e.g. colorado_gs.csv",
+    )
+    args = ap.parse_args(argv)
+    rows = list(load_rows(names=args.csv))  # every file is checked before any write
     engine = connect.engine()
 
     added = missing = 0
     with engine.begin() as conn:
-        for row in load_rows():
+        for row in rows:
             seed_id = conn.execute(
                 text("SELECT id FROM page WHERE url = :u"),
                 {"u": NGMDB_FACTPAGE_URL.format(ngmdb_id=row["ngmdb_id"])},

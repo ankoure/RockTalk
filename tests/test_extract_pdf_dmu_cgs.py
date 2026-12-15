@@ -322,6 +322,73 @@ def test_fill_from_documents_leaves_a_complete_document_alone():
     assert rows == plate and extras == []
 
 
+def _llm_doc(codes, expected=20):
+    rows = [_row(c) for c in codes]
+    return rows, {"expected": expected, "matched": len(codes)}
+
+
+def test_llm_runner_up_takes_the_better_reading():
+    """OF-14-10 (#20): the rules rank the plate's name list (7) over OF-96-02
+    (6); read by the LLM, OF-96-02 describes more."""
+    plate_ref, report_ref = {"id": "zip1"}, {"id": "pdf1"}
+    plate_llm = _llm_doc([f"P{i}" for i in range(14)])
+    found = [
+        ((6, 6), report_ref, None, [_row(f"R{i}") for i in range(6)], "of9602.pdf"),
+        ((7, 7), plate_ref, "Plate 1.pdf", [_row(f"P{i}") for i in range(7)], "p1.pdf"),
+        ((0, 0), plate_ref, "Read_Me.pdf", [], "readme.pdf"),
+    ]
+    reads = []
+
+    def read(path):
+        reads.append(path)
+        return _llm_doc([f"R{i}" for i in range(18)])
+
+    best, found = X.llm_runner_up(
+        (plate_ref, "Plate 1.pdf", "p1.pdf", *plate_llm), found, read
+    )
+    assert reads == ["of9602.pdf"]
+    ref, member, local, rows, report = best
+    assert (ref, member, local, len(rows)) == (report_ref, None, "of9602.pdf", 18)
+    assert report["llm_runner_up"] == {
+        "filereference_id": "zip1",
+        "member": "Plate 1.pdf",
+        "score": [14, 14],
+    }
+    # Both documents' LLM rows are there for fill_from_documents.
+    by_member = {f[2]: f for f in found}
+    assert len(by_member[None][3]) == 18 and len(by_member["Plate 1.pdf"][3]) == 14
+    assert by_member["Read_Me.pdf"][3] == []
+
+
+def test_llm_runner_up_keeps_the_best_when_it_reads_more():
+    best_ref, other_ref = {"id": "a"}, {"id": "b"}
+    found = [
+        ((9, 9), best_ref, None, [], "a.pdf"),
+        ((5, 5), other_ref, None, [], "b.pdf"),
+    ]
+    best = (best_ref, None, "a.pdf", *_llm_doc([f"A{i}" for i in range(12)]))
+    new, _ = X.llm_runner_up(best, found, lambda p: _llm_doc(["B1", "B2"]))
+    assert new[0] is best_ref and new[4]["llm_runner_up"]["filereference_id"] == "b"
+
+
+def test_llm_runner_up_only_when_needed():
+    def read(path):
+        raise AssertionError("no second request")
+
+    ref, other = {"id": "a"}, {"id": "b"}
+    # The best reaches 90%: one request.
+    best = (ref, None, "a.pdf", *_llm_doc([f"A{i}" for i in range(18)]))
+    found = [((9, 9), ref, None, [], "a.pdf"), ((5, 5), other, None, [], "b.pdf")]
+    assert X.llm_runner_up(best, found, read) == (best, found)
+    # No other document is a DMU (a readme matching one or two codes).
+    best = (ref, None, "a.pdf", *_llm_doc(["A1"]))
+    found = [((9, 9), ref, None, [], "a.pdf"), ((2, 2), other, None, [], "b.pdf")]
+    assert X.llm_runner_up(best, found, read) == (best, found)
+    # Archetype C: no code list, nothing to measure against.
+    best = (ref, None, "a.pdf", [_row("A1")], {"units": 1})
+    assert X.llm_runner_up(best, found, read) == (best, found)
+
+
 def test_write_map_units_adds_without_replacing():
     class Conn:
         def __init__(self):

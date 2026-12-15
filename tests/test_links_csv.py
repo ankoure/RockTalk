@@ -50,6 +50,16 @@ def test_curated_links_line_numbers_in_errors(tmp_path):
         _curated(tmp_path, body)
 
 
+def test_curated_links_names_pick_files(tmp_path):
+    (tmp_path / "a.csv").write_text(HEADER + "101,https://example.org/a,a,seen\n")
+    (tmp_path / "b.csv").write_text(HEADER + "102,https://example.org/b,b,seen\n")
+    pick = add_curated_links.load_rows
+    assert [r["ngmdb_id"] for r in pick(tmp_path)] == [101, 102]
+    assert [r["ngmdb_id"] for r in pick(tmp_path, ["b.csv"])] == [102]
+    with pytest.raises(ValueError, match="no such curated link file: c.csv"):
+        list(pick(tmp_path, ["b.csv", "c.csv"]))
+
+
 class _Conn:
     def __init__(self, known):
         self.known, self.params = known, []
