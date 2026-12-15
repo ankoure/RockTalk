@@ -29,7 +29,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from requests.utils import requote_uri
 
-from rocktalk.resolvers.base import FileCandidate, Resolver
+from rocktalk.resolvers.base import FileCandidate, Resolver, on_domain
 from rocktalk.resolvers.direct_file import url_extension
 from rocktalk.resolvers.http import TIMEOUT, session
 
@@ -54,7 +54,7 @@ def pub_id(url: str):
         if path.lower().startswith(UGS_DOI_PREFIX):
             return path[len(UGS_DOI_PREFIX) :].strip("/") or None
         return None
-    if host.endswith("geology.utah.gov") and "publication-details" in p.path:
+    if on_domain(url, "geology.utah.gov") and "publication-details" in p.path:
         values = parse_qs(p.query).get("pub")
         if values and values[0].strip():
             return values[0].strip()

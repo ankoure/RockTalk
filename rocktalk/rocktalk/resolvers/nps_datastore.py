@@ -35,7 +35,7 @@ which the resolver worker logs.
 import re
 from urllib.parse import urlparse
 
-from rocktalk.resolvers.base import FileCandidate, Resolver
+from rocktalk.resolvers.base import FileCandidate, Resolver, on_domain
 from rocktalk.resolvers.direct_file import raw_extension
 from rocktalk.resolvers.http import TIMEOUT, session
 
@@ -85,8 +85,7 @@ class NpsDataStoreResolver(Resolver):
     name = "nps_datastore"
 
     def matches(self, url: str) -> bool:
-        host = urlparse(url).netloc.lower()
-        return host.endswith("irma.nps.gov") and reference_id(url) is not None
+        return on_domain(url, "irma.nps.gov") and reference_id(url) is not None
 
     def _get_json(self, path):
         r = session().get(f"{_API}/{path}", timeout=TIMEOUT)

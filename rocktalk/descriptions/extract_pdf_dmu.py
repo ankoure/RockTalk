@@ -5498,7 +5498,7 @@ _PART_OF_UNIT_RE = re.compile(
 # A run-in all-caps head inside a description: "... 215 meters. STILLWATER
 # FORMATION—Predominantly ...", "SENORA FORMATION (Pennsylvanian) - Complex".
 _INNER_CAPS_HEAD_RE = re.compile(
-    r"(?:^|[.;]\s+)[A-Z][A-Z'’.&-]+(?:,?\s+&?\s*[A-Z][A-Z'’.&-]+)*,?"
+    r"(?:^|[.;]\s+)[A-Z][A-Z'’.&-]+(?:,?\s+(?:&\s*)?[A-Z][A-Z'’.&-]+)*,?"
     r"(?:\s+[Uu]ndiff\w*)?\s*(?:\([^()]{1,60}\))?\s*(?:[—–⎯]|\s-\s)"
 )
 

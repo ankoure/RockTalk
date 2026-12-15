@@ -4463,3 +4463,20 @@ def test_heading_age_kept_only_where_it_fits(tmp_path):
         "Kbf": None,
         "Qaf": "Holocene",
     }
+
+
+def test_inner_caps_head_re_does_not_backtrack_exponentially():
+    """The pattern CodeQL flagged (py/redos) took 2 s at 22 repeats and doubled
+    with each one more; 200 repeats never finished."""
+    import time
+
+    hostile = ". A&" + "  A&" * 200
+    start = time.perf_counter()
+    assert X._INNER_CAPS_HEAD_RE.search(hostile) is None
+    assert time.perf_counter() - start < 1
+    assert X._INNER_CAPS_HEAD_RE.search(
+        "215 meters. STILLWATER FORMATION—Predominantly"
+    )
+    assert X._INNER_CAPS_HEAD_RE.search(
+        "x. SMITH & JONES BEDS, undifferentiated - Complex"
+    )
