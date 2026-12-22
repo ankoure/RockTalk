@@ -9,8 +9,10 @@ From a Label Studio export, the plan, and the batch files imported:
 * **Acceptance per pre-annotator:** the share of suggested spans kept
   unchanged, per label (:func:`nlp.ls_checks.acceptance`).
 * **Checks:** how many labelled tasks each check lists.
-* **Blind re-labels:** span agreement (exact label and offsets, F1) between
-  each re-label and the earlier annotation of the same text.
+* **Blind re-labels:** span agreement between each re-label and the earlier
+  annotation of the same text, exact label and offsets, overall and per
+  label (F1), and the agreement of the per-span choices on matched spans
+  (:class:`nlp.score.Tally`).
 """
 
 from __future__ import annotations
@@ -18,9 +20,11 @@ from __future__ import annotations
 import statistics
 from collections import Counter, defaultdict
 
+from nlp import labelstudio as LS
 from nlp import ls_checks as C
 from nlp import rules as R
-from nlp.ls_export import labelled, parse_result, shown_prediction
+from nlp import score as S
+from nlp.ls_export import labelled, shown_prediction
 from nlp.order import TIERS, length_bucket
 
 MIN_TIMED = 10
@@ -29,6 +33,15 @@ MIN_TIMED = 10
 def _bucket(task: dict) -> str:
     d = task.get("data", task)
     return d.get("length_bucket") or length_bucket(len(d.get("text", "")))
+
+
+def _labelled(task: dict, ann: dict) -> LS.Labelled:
+    """A task's annotation as :class:`nlp.score.Tally` reads it."""
+    d = task["data"]
+    spans, relations, geo, flags = LS.parse_result(d["text"], ann.get("result") or [])
+    return LS.Labelled(
+        str(d.get("text_id")), d["text"], spans, relations, d, geo, flags
+    )
 
 
 def span_f1(a: list, b: list) -> float | None:
@@ -79,18 +92,21 @@ def progress(
 
     findings = C.run_checks(main)
 
-    first = {t["data"]["text_id"]: a for t, a in main}
+    first = {t["data"]["text_id"]: (t, a) for t, a in main}
     f1s = []
+    relabel_tally = S.Tally()
     for t, a in pairs:
-        orig = first.get(t["data"].get("relabel_of") or "")
-        if orig is not None and t["data"].get("relabel_of"):
-            f = span_f1(
-                parse_result(orig.get("result")).regions,
-                parse_result(a.get("result")).regions,
-            )
+        orig_id = t["data"].get("relabel_of")
+        orig = first.get(orig_id or "")
+        if orig_id and orig is not None:
+            og, oa = orig
+            g, p = _labelled(og, oa), _labelled(t, a)
+            relabel_tally.add(g, p)
+            f = span_f1(g.spans, p.spans)
             if f is not None:
                 f1s.append(f)
 
+    t = relabel_tally
     return {
         "labelled": len(main),
         "plan": len(plan),
@@ -115,6 +131,19 @@ def progress(
         "relabel": {
             "tasks": len(f1s),
             "mean_f1": statistics.mean(f1s) if f1s else None,
+            "per_label_f1": {
+                lab: t.prf(t.exact, (lab,))[2]
+                for lab in R.LABELS
+                if t.prf(t.exact, (lab,))[3]
+            },
+            "choices": {
+                name: (
+                    t.choice[name, "right"] / t.choice[name, "total"],
+                    t.choice[name, "total"],
+                )
+                for name, *_ in LS.PER_SPAN
+                if t.choice[name, "total"]
+            },
         },
     }
 
@@ -164,4 +193,10 @@ def format_report(p: dict) -> str:
         lines.append(
             f"blind re-labels: {r['tasks']}, span F1 against the first label {r['mean_f1']:.2f}"
         )
+        per = ", ".join(f"{lab} {v:.2f}" for lab, v in r["per_label_f1"].items())
+        if per:
+            lines.append(f"  by label (exact F1): {per}")
+        ch = ", ".join(f"{name} {v:.0%} ({n})" for name, (v, n) in r["choices"].items())
+        if ch:
+            lines.append(f"  choices on matched spans: {ch}")
     return "\n".join(lines)
