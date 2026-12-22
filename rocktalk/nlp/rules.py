@@ -50,7 +50,15 @@ from harmonize import age as A
 # ("shallow-marine", "melt-water", "glacial-lake"), thicknesses written
 # "12-m-thick" or in words ("several meters thick"), and the keywords
 # nlp/mine_keywords.py found in the descriptions the rules left unmarked.
-VERSION = "rules-v2"
+# v3 (2026-12-22, from mine_keywords.py's n-gram run,
+# review/keywords-ngrams/shortlist.txt): ages carried by correlation keep
+# their span (method named) instead of being dropped; "more than 23 m
+# Flood-plain alluvium" is no longer eaten by the than-relation hand; age
+# suffixes "cal. yr B.P.", "14C yr" and bare "m.y."; the inverted thickness
+# "as thick as 25 m"; bare "proglacial"; size-modifier compounds before a
+# rock noun ("fine sandy", "coarse gravelly"); clasts "eroded from"; HAZARD
+# "stream/sheet flooding" and "lateral erosion"; PART "Sandstone member".
+VERSION = "rules-v3"
 
 LABELS = (
     "AGE",
@@ -166,7 +174,7 @@ ENVIRONMENTS: tuple[tuple[str, str], ...] = (
     (
         "glacial",
         r"glacial(?![- ]lakes?)|glacially|glacier[- ]deposited|drift"
-        r"|glaciers|subglacial|supraglacial|englacial",
+        r"|glaciers|subglacial|supraglacial|englacial|pro-?glacial(?![- ]lakes?)",
     ),
     (
         "colluvial",
@@ -364,6 +372,19 @@ _AGE_NUM_RE = re.compile(
 _AMBIGUOUS = {"present", "modern", "recent", "historical", "historic"}
 _YEAR_QUAL = re.compile(r"b\.?\s?p\.?|ago|old|cal|14c|radiocarbon", re.I)
 
+# v3: absolute-age suffix spellings the first grammar missed, each with its
+# number: "13.5 to 7 cal. yr B.P.", "570 ± 70 14C yr B.P.",
+# "dated at about 18-19 m.y."
+_AGE_SUFFIX_RE = re.compile(
+    rf"(?<![\w.])(?:{_NUM})(?:\s*(?:-|–|—|to|and)\s*{_NUM})?(?:\s*(?:±|\+/-)\s*{_NUM})?\s*"
+    rf"(?:cal\.?\s*|radiocarbon\s*|calendar\s*)?(?:14C\s*)?(?:yr|yrs?|years?)\.?\s*B\.?P\.?(?![\w])",
+    re.I,
+)
+_AGE_CYR_RE = re.compile(r"(?<![\w.])(?:14)?[Cc]\s*yr(?![\w])", re.I)
+_AGE_MY_RE = re.compile(
+    rf"(?<![\w.])(?:{_NUM})(?:\s*(?:-|–|—|to|and)\s*{_NUM})?\s*m\.?y\.?", re.I
+)
+
 _AGE_METHOD_CUES: tuple[tuple[str, str], ...] = (
     ("radiocarbon", r"radiocarbon|\b14\s?C\b|carbon-14|\bAMS\b"),
     ("Ar-Ar", r"40Ar/39Ar|\bAr-Ar\b|\bAr/Ar\b|argon"),
@@ -408,14 +429,28 @@ def _age_spans(text: str) -> list[Span]:
             if max(nums) < 1000:  # "every 5 years"
                 continue
         out.append((m.start(), m.end(), "age-number"))
+    for m in _AGE_SUFFIX_RE.finditer(text):
+        out.append((m.start(), m.end(), "age-number"))
+    for m in _AGE_CYR_RE.finditer(text):
+        out.append((m.start(), m.end(), "age-number"))
+    for m in _AGE_MY_RE.finditer(text):
+        out.append((m.start(), m.end(), "age-number"))
 
     spans = []
     for s, e, rule in sorted(out):
         if spans and s < spans[-1].end:  # name and number overlapping: keep the first
             continue
         ss, se = _sentence(text, s, e)
-        if _RELATION_BEFORE.search(text[max(ss, s - 40) : s]):
-            continue
+        relation = _RELATION_BEFORE.search(text[max(ss, s - 40) : s])
+        method = []
+        if relation is not None:
+            # An age carried by correlating this unit with another's is still
+            # this unit's age ("correlated with Pleistocene strata"): kept,
+            # with the method named. Every other stratigraphic relation
+            # ("overlies the Pleistocene deposits") is the other side's.
+            if not re.search(r"correlat\w+", relation.group(), re.I):
+                continue
+            method = ["correlation"]
         before = text[max(ss, s - 50) : s]
         certainty = (
             "queried"
@@ -424,8 +459,7 @@ def _age_spans(text: str) -> list[Span]:
             if _INFER_CUE.search(before)
             else "stated"
         )
-        method = []
-        if rule == "age-number":
+        if rule == "age-number" and not method:
             window = text[max(ss, s - 80) : min(se, e + 40)]
             method = [
                 next(
@@ -577,10 +611,15 @@ _BED_AFTER = re.compile(
 )
 
 
+# v3: the inverted form, "some beds are as thick as 100 cm".
+_THICK_AS_RE = re.compile(rf"(?<![\w])(?:as\s+)?thick[- ]as\s*{_LEN}", re.I)
+
+
 def _thickness_spans(text: str) -> list[Span]:
     spans: list[Span] = []
     found = [(m, False) for m in _THICK_RE.finditer(text)]
     found += [(m, True) for m in _THICK_WORDS_RE.finditer(text)]
+    found += [(m, False) for m in _THICK_AS_RE.finditer(text)]
     for m, worded in found:
         s, e = m.start(), m.end()
         if any(s < x.end and x.start < e for x in spans):
@@ -605,7 +644,9 @@ def _thickness_spans(text: str) -> list[Span]:
             continue
         ctx = (before[-40:] + body).lower()
         kind = (
-            "total"
+            "maximum"
+            if re.search(r"thick[- ]as\b", body, re.I)
+            else "total"
             if total
             else "exposed"
             if re.search(r"expos|visible|penetrated", ctx)
@@ -654,7 +695,7 @@ _ENV_JOIN = re.compile(
 _RELATION_BEFORE = re.compile(
     r"(?:overl(?:ie|ies|ying|ain by)|underl(?:ie|ies|ying|ain by)|derived from|reworked from"
     r"|eroded from|grades?(?: laterally)? into|interfingers? with|intertongues? with"
-    r"|correlat\w+ with|similar to|unlike|than|adjacent to|bordering|cuts?|cut by|truncat\w+"
+    r"|correlat\w+ with|similar to|unlike|than\s+(?!\d)|adjacent to|bordering|cuts?|cut by|truncat\w+"
     r"|intrud\w+|capped by|caps|mantled by|mantles|covered by|buried by|beneath|above|below"
     r"|inset into|graded? to|grades? to|upon|rests? on|resting on)\s+(?:the\s+|an?\s+)?(?:[\w-]+\s+){0,3}$",
     re.I,
@@ -743,6 +784,8 @@ _LITH_NOUN = rf"(?:{_ROCK}|{_SEDIMENT})"
 _GRAIN = r"(?:very\s+)?(?:fine|medium|coarse)(?:-|\s)?"
 _LITH_MOD = (
     rf"(?:{_GRAIN}(?:\s*(?:to|and)\s*{_GRAIN})*(?:grained|\s)"
+    r"|(?:fine|coarse|medium)[ -](?:sandy|silty|clayey|gravelly|pebbly|cobbly"
+    r"|bouldery)\s+"
     r"|(?:sandy|silty|clayey|gravelly|pebbly|cobbly|bouldery|muddy|calcareous|arkosic"
     r"|lithic|quartzose|micaceous|tuffaceous|carbonaceous|conglomeratic|cherty|dolomitic"
     r"|shaly|marly|gypsiferous|organic(?:-rich)?|feldspathic|volcaniclastic"
@@ -769,11 +812,13 @@ _ROLE_CUES: tuple[tuple[str, str], ...] = (
 )
 
 _CLAST_HEAD = (
-    r"(?:clasts?|pebbles?|cobbles?|boulders?|granules?|(?:rock |lithic )?fragments?)"
+    r"(?:clasts?|pebbles?|cobbles?|boulders?|granules?|(?:rock |lithic )?fragments?"
+    r"|debris)"
 )
 _CLAST_VERB = (
     r"(?:of|include|includes|including|consist(?:s|ing)?\s+(?:\w+\s+)?of"
     r"|(?:are\s+|is\s+)?composed\s+(?:\w+\s+)?of|(?:are\s+|is\s+)?derived\s+(?:\w+\s+)?from"
+    r"|(?:are\s+|is\s+)?eroded\s+(?:\w+\s+)?from"
     r"|(?:are\s+|is\s+)?made\s+up\s+of"
     r"|(?:are|is)\s+(?:mostly|mainly|chiefly|predominantly|largely|dominantly))"
 )
@@ -792,7 +837,9 @@ _CLAUSE_END = re.compile(
     re.I,
 )
 
-_PART_NAMED = re.compile(r"\b(?:[A-Z][a-z]+\s+){1,4}(?:Member|Tongue|Lentil|Beds?)\b")
+_PART_NAMED = re.compile(
+    r"\b(?:[A-Z][a-z]+\s+){1,4}(?:[Mm]embers?|Tongue|Lentil|Beds?)\b"
+)
 _PART_FORMAL = re.compile(
     r"\b(?:[A-Z][a-z]+\s+){1,4}(?:Formation|Sandstone|Shale|Limestone"
     r"|Conglomerate|Siltstone|Mudstone|Tuff|Basalt|Quartzite|Dolomite"
@@ -907,7 +954,9 @@ HAZARD_PATTERNS: tuple[tuple[str, str], ...] = (
         "flooding",
         r"(?:periodic|seasonal|occasional|frequent|annual|subject to|susceptible to|prone to"
         r"|potential for)\s+(?:[\w-]+,?\s+){0,4}flood(?:ing|s|ed)?|flood[- ](?:prone|hazards?"
-        r"|potential)|flash flood(?:s|ing)?|inundat\w+",
+        r"|potential)|flash flood(?:s|ing)?|inundat\w+"
+        # v3: "sheet flooding", "stream flooding", "lateral erosion"
+        r"|(?:stream|sheet) flooding|lateral erosion",
     ),
     (
         "collapse",

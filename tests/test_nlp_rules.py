@@ -289,7 +289,7 @@ def test_mined_rock_names_consolidation_and_hazards():
 
 
 def test_the_version_names_every_rule_prediction():
-    assert R.VERSION == ls_tasks.MODEL_VERSION == "rules-v2"
+    assert R.VERSION == ls_tasks.MODEL_VERSION == "rules-v3"
     assert (
         ls_tasks.make_task(
             [
@@ -317,7 +317,7 @@ def test_the_version_names_every_rule_prediction():
                 }
             ]
         )["predictions"][0]["model_version"]
-        == "rules-v2"
+        == "rules-v3"
     )
 
 
@@ -494,3 +494,116 @@ def test_make_task_says_whether_its_text_is_public_and_shows_a_public_copy():
     )  # the public copy represents it
     assert task["data"]["unit_ids"] == ["u2", "u1"]
     assert ls_tasks.make_task([row])["data"]["public"] is False
+
+
+# ---------------------------------------------------------------------------
+# rules-v3 (the n-gram shortlist, review/keywords-ngrams/shortlist.txt)
+# ---------------------------------------------------------------------------
+
+
+def test_v3_correlation_keeps_the_age_span():
+    for text in (
+        "correlated with Pleistocene strata",
+        "tentatively correlated with late Pleistocene glacial deposits",
+        "deposits correlated with Pleistocene sea levels",
+    ):
+        s = R.suggest(text)
+        age = next(sp for sp in s.spans if sp.label == "AGE")
+        assert age.choices["age_method"] == ["correlation"]
+    # every other stratigraphic relation stays a drop
+    assert not any(
+        sp.label == "AGE" for sp in R.suggest("overlies the Pleistocene deposits").spans
+    )
+
+
+def test_v3_a_comparison_than_is_no_relation():
+    d = R.suggest("Thickness 1-9 m, locally more than 23 m Flood-plain alluvium")
+    assert any(
+        sp.label == "DEPOSITION" and "flood" in sp.text.lower() for sp in d.spans
+    )
+    # an environment word that is a relation's object stays dropped
+    assert not any(
+        sp.label == "DEPOSITION"
+        for sp in R.suggest("deposits 10 feet above the modern floodplain").spans
+    )
+
+
+def test_v3_age_suffix_spellings():
+    def age(text: str) -> R.Span:
+        return next(sp for sp in R.suggest(text).spans if sp.label == "AGE")
+
+    assert age("13.5 to 7 cal. yr B.P.").text == "13.5 to 7 cal. yr B.P."
+    assert age("radiocarbon ages of 2,270 and less than 600 yr B.P.").text == (
+        "600 yr B.P."
+    )
+    assert age("2,076±45 14C yr").text == "2,076±45 14C yr"
+    assert (
+        age("dated at about 18-19 m.y.").text == "about 18-19 m.y."
+    )  # _span keeps the qualifier
+
+
+def test_v3_thick_as():
+    t = next(
+        sp
+        for sp in R.suggest("The unit is as thick as 25 m in the canyon.").spans
+        if sp.label == "THICKNESS"
+    )
+    assert t.text == "as thick as 25 m"
+    assert t.choices["thickness_kind"] == ["maximum"]
+
+
+def test_v3_proglacial():
+    d = next(
+        sp
+        for sp in R.suggest("silty clay deposited in proglacial or lowland lakes").spans
+        if sp.label == "DEPOSITION"
+    )
+    assert "glacial" in d.choices["environment"]
+    # the '-lakes' forms keep their specific environment
+    d = next(
+        sp
+        for sp in R.suggest("bedded proglacial lake sediments").spans
+        if sp.label == "DEPOSITION"
+    )
+    assert d.choices["environment"] == ["glacial: glaciolacustrine"]
+
+
+def test_v3_size_modifier_compounds():
+    assert any(
+        sp.label == "LITHOLOGY" and sp.text.lower().startswith("coarse sandy")
+        for sp in R.suggest("a coarse sandy gravel.").spans
+    )
+    assert any(
+        sp.label == "LITHOLOGY" and "fine sandy gravel" in sp.text.lower()
+        for sp in R.suggest("fine sandy gravel and cobbles.").spans
+    )
+
+
+def test_v3_clasts_eroded_from():
+    assert any(
+        sp.label == "CLAST"
+        for sp in R.suggest("Interpreted as debris eroded from older volcanoes.").spans
+    )
+
+
+def test_v3_hazard_flooding_additions():
+    for text in (
+        "prone to shallow sheet flooding near the fan toe.",
+        "bank failure due to undercutting and lateral erosion during flow events.",
+    ):
+        assert any(
+            sp.label == "HAZARD" and sp.choices.get("hazard_type") == ["flooding"]
+            for sp in R.suggest(text).spans
+        )
+
+
+def test_v3_part_member_spellings():
+    s = R.suggest(
+        "quartzite with limestone rip-up clasts called the Gilman Sandstone member "
+        "of the Chaffee Group."
+    )
+    assert any(
+        sp.label == "PART" and "Gilman Sandstone member" in sp.text for sp in s.spans
+    )
+    s = R.suggest("till of the Wausau and Edgar Members of the Marathon Formation.")
+    assert any(sp.label == "PART" and sp.text == "Edgar Members" for sp in s.spans)
