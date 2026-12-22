@@ -17,6 +17,11 @@ each sibling gets that annotation as a ``sibling-transfer`` prediction:
   about that one row.
 
 The source is the labelled member of the cluster most like the sibling.
+
+:data:`MIN_SIM` is the lowest similarity at which a transfer is worth
+showing: below it the alignment places too little of the annotation for the
+suggestion to save clicks, so :func:`best_source` callers show the sibling
+nothing instead.
 """
 
 from __future__ import annotations
@@ -29,6 +34,7 @@ from dataclasses import dataclass
 from nlp.ls_export import Labels, Region
 
 MODEL_VERSION = "sibling-transfer"
+MIN_SIM = 0.8
 _WS = re.compile(r"\s+")
 
 
@@ -124,7 +130,8 @@ def transfer(src_text: str, src: Labels, dst_text: str) -> Transfer:
 def best_source(
     dst_text: str, candidates: list[tuple[str, str]]
 ) -> tuple[str, float] | None:
-    """The candidate (key, text) most like ``dst_text``, with its similarity."""
+    """The candidate (key, text) most like ``dst_text``, with its similarity.
+    Below :data:`MIN_SIM` the caller shows no suggestion."""
     best = None
     for key, text in candidates:
         sm = difflib.SequenceMatcher(None, text, dst_text, autojunk=False)
