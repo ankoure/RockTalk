@@ -133,3 +133,79 @@ def test_a_partly_covered_window_is_not_evidence():
     partial = [("DEPOSITION", 0, 10, ())]  # "Brow ground"
     rows = M.mine_ngrams(texts, [partial], jobs=1, min_pos=1, share_at=0.5, top=10)
     assert rows == []  # marked 0 (not whole), unmarked 0 (partly covered: skipped)
+
+
+def test_sentence_breaks_and_clast_nests_are_not_evidence():
+    texts = [
+        # harvests "river terrace" inside a span
+        {
+            "id": "h",
+            "text": "The blue river terrace gravels mantle it.",
+            "units": 1,
+            "genesis": None,
+            "source": "gems_dmu",
+        },
+        # "River." then "Terrace after terrace." is two sentences
+        {
+            "id": "s",
+            "text": "Up the Blue River. Terrace after terrace.",
+            "units": 1,
+            "genesis": None,
+            "source": "pdf_text",
+        },
+        # "lava flows" inside a CLAST span: the rules drop AGE, DEPOSITION
+        # and LITHOLOGY there on purpose
+        {
+            "id": "c",
+            "text": "Clasts of lava flows eroded.",
+            "units": 1,
+            "genesis": None,
+            "source": "pdf_text",
+        },
+        {
+            "id": "l",
+            "text": "Lava flows cap the mesa.",
+            "units": 1,
+            "genesis": None,
+            "source": "pdf_text",
+        },
+    ]
+    spans = [
+        _spans(texts[0]["text"], ("DEPOSITION", "river terrace")),
+        [],
+        [("CLAST", 0, 26, ())],
+        _spans(texts[3]["text"], ("DEPOSITION", "Lava flows")),
+    ]
+    rows = M.mine_ngrams(texts, spans, jobs=1, min_pos=1, share_at=0.5, top=10)
+    got = {(r["label"], r["term"]) for r in rows}
+    assert ("DEPOSITION", "river terrace") not in got
+    assert ("DEPOSITION", "lava flows") not in got
+    # what's left is the miner doing its job, not a mis-count: the CLAST
+    # phrase does appear outside clast spans
+    assert got == {("CLAST", "lava flows")}
+    assert rows[0]["method"] == "n-grams: vocabulary gap"
+
+
+def test_a_phrase_marked_everywhere_is_no_candidate():
+    texts = [
+        {
+            "id": "a",
+            "text": "Ground moraine broad",
+            "units": 1,
+            "genesis": None,
+            "source": "doc_text",
+        },
+        {
+            "id": "b",
+            "text": "a ground moraine",
+            "units": 1,
+            "genesis": None,
+            "source": "doc_text",
+        },
+    ]
+    spans = [
+        _spans(texts[0]["text"], ("DEPOSITION", "Ground moraine")),
+        _spans(texts[1]["text"], ("DEPOSITION", "ground moraine")),
+    ]
+    # marked in every text it occurs in, uncovered in none: nothing to win back
+    assert M.mine_ngrams(texts, spans, jobs=1, min_pos=2, share_at=0.5, top=10) == []

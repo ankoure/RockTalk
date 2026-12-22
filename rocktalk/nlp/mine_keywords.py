@@ -554,6 +554,10 @@ def _uncovered_pass_init(index: dict) -> None:
 
 _INDEX: dict[str, set[str]] = {}
 
+# A window that spans a sentence break or a coordination is not a phrase:
+# "River. Terrace" is two sentences, "quartz, and quartzite" a list item.
+_BREAK = re.compile(r"[,;]|(?<=[.;:])\s")
+
 
 def _uncovered_one(arg: tuple) -> dict[str, tuple[int, list[str]]]:
     """For one text: harvested n-grams present with no span of their label
@@ -562,22 +566,27 @@ def _uncovered_one(arg: tuple) -> dict[str, tuple[int, list[str]]]:
     by_label: dict[str, list[tuple[int, int]]] = collections.defaultdict(list)
     for lab, s, e, _ in spans_i:
         by_label[lab].append((s, e))
+    clasts = by_label.get("CLAST", ())
     toks = tokenise(text)
     out: dict[str, tuple[int, list[str]]] = {}
     for n in (2, 3):
         for k in range(len(toks) - n + 1):
             if not _ngram_ok(toks, k, n):
                 continue
+            s, e = toks[k][1], toks[k + n - 1][2]
+            if _BREAK.search(text[s:e]):
+                continue
             labs = _INDEX.get(_ngram_key(toks, k, n))
             if not labs:
                 continue
-            s, e = toks[k][1], toks[k + n - 1][2]
             for lab in labs:
                 ss = by_label.get(lab, ())
                 if any(a <= s and e <= b for a, b in ss):
                     continue
                 if any(s < b and a < e for a, b in ss):
                     continue  # partly covered: a boundary question, not evidence
+                if lab != "CLAST" and any(s < b and a < e for a, b in clasts):
+                    continue  # inside a clast span: dropped by design
                 key = f"{lab}\x1f{_ngram_key(toks, k, n)}"
                 n_seen, ex = out.get(key, (0, []))
                 if len(ex) < 2 and (not ex or n_seen % 5 == 4):
@@ -614,8 +623,12 @@ def mine_ngrams(
       occurrences unmarked in the corpus, so the hand that drops it (a
       nested CLAST, a negation, an overlap trim) is the problem.
 
-    ``texts`` is the distinct texts the marked phrase appears in,
-    ``unmarked`` the distinct texts where it was left uncovered, and
+    Windows don't count as evidence when they span a sentence break or a
+    comma, when a span of the label covers them only partly (a boundary
+    question, not evidence), or when they sit inside a CLAST span — the
+    rules drop AGE, DEPOSITION and LITHOLOGY there on purpose. Phrases the
+    rules leave uncovered nowhere don't appear: nothing to fix. ``texts``
+    is the distinct texts the marked phrase appears in, ``unmarked`` the distinct texts where it was left uncovered, and
     ``share`` the marked rate: ranked by the texts the rules stand to win
     back, among phrases that pass ``share_at`` with at least ``min_pos``
     marked texts."""
@@ -640,6 +653,8 @@ def mine_ngrams(
     rows = []
     for key, pids in cand.items():
         nn = len(neg_texts.get(key, ()))
+        if nn == 0:
+            continue  # already marked in every text it occurs in: nothing to fix
         np_ = len(pids)
         share = np_ / (np_ + nn)
         if share < share_at:
