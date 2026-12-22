@@ -119,6 +119,10 @@ version that `batch` printed. `PATCH /api/projects/<id>` with
   - Choices go with their span. A relation moves when both its ends do.
   - The GeoMaterial is copied. Flags and the note are not.
   - The task records `transfer_from` and `transfer_similarity`.
+  - A sibling whose best match is under 0.8 similarity imports with no
+    suggestions: the alignment would place too little to save the clicks
+    it costs. `progress` measures the transfer's acceptance from the
+    siblings that carry one.
 - **`baseline-<version>`**: the model in the loop (#239). Its suggestions
   and uncertainty pass through `ls_model.py predict` (see the cycle below).
   The batch then takes the most uncertain texts and keeps
@@ -161,8 +165,11 @@ labeller, and they all show as Data Manager columns.
 L="uv run python rocktalk/nlp/ls_tasks.py"
 $L plan --out review/ls_plan.json                      # once; with --export after re-ingests
 $L batch --plan review/ls_plan.json --out review/ls_batches/01.json        # gold
-# ... import into Label Studio, label, then export every task (docs/nlp/labelstudio.md):
+# import and set the pre-annotator in one step (or both by hand, docs/nlp/labelstudio.md):
+$L import --project-id 1 --batch review/ls_batches/01.json   # --dry-run shows the counts first
+# ... label, then export every task (docs/nlp/labelstudio.md):
 $L export --project-id 1 --out ls_export.json
+$L score --export ls_export.json                       # #235: the rules against gold
 $L batch --plan review/ls_plan.json --export ls_export.json --out review/ls_batches/02.json   # core
 $L checks --export ls_export.json --batch 02-core --project-id 1 --post
 $L progress --plan review/ls_plan.json --export ls_export.json --batches review/ls_batches/*.json
@@ -171,6 +178,8 @@ $L pending --plan review/ls_plan.json --export ls_export.json --out review/ls_qu
 <ls_model.py> predict <model> review/ls_queue.json   # #239
 $L batch --plan review/ls_plan.json --export ls_export.json \
     --model-predictions review/ls_queue.json --out review/ls_batches/04.json
+# score a model the same way once it has predictions:
+$L score --export ls_export.json --model-predictions review/ls_queue.json
 # siblings, last (or any time, to measure sibling-transfer early):
 $L batch --plan review/ls_plan.json --export ls_export.json --tier sibling --out review/ls_batches/09.json
 ```
@@ -191,14 +200,22 @@ again:
 |---|---|
 | `age_unparsed` | `AGE` spans `harmonize/age.py` can't parse |
 | `thickness_no_number` | `THICKNESS` spans with no number, in digits or words |
+| `thickness_worded` | `THICKNESS` spans whose number is in words only ("several metres thick"): the worded form the rules suggest on purpose, each needing a decision when the record is built |
+| `thickness_kind_missing` | a `THICKNESS` span with no kind chosen |
 | `no_dominant_lithology` | no `LITHOLOGY` span with role `dominant` |
 | `environment_missing` | a `DEPOSITION` span with no environment chosen |
 | `environment_outside_vocabulary` | an environment not in the vocabulary (from an older config) |
+| `hazard_type_missing` | a `HAZARD` span with no type chosen |
+| `relation_orphan` | a `THICKNESS` span with no `applies_to` relation while the task names a `PART` — an unlinked thickness applies to the whole unit, so only a thickness beside named parts is listed |
 | `genesis_disagrees` | UGS `Genesis` names an environment family that no `DEPOSITION` span has |
 | `geomaterial_disagrees` | the GeMS GeoMaterial and the labelled one are on different branches of the tree |
+| `geomaterial_missing` | the task names no dominant GeoMaterial |
+| `needs_second_look` | the task carries the "needs a second look" flag |
+| `has_note` | the labeller left a note |
 
 - Tasks flagged "not a unit description" or "OCR garbage" are skipped by the
-  lithology, Genesis and GeoMaterial checks.
+  lithology, Genesis and GeoMaterial checks; "several units in one text" is
+  skipped by them too (there needn't be one dominant material).
 - The Genesis crosswalk is the environment patterns, run over the Genesis
   value, plus a few extra terms ("volcanic", "human derived", "gravity
   slide"). 3,083 of the 3,542 texts with a Genesis map to an environment.
@@ -206,8 +223,9 @@ again:
   depositional environment.
 - `--post` creates one Data Manager view per check (`POST /api/dm/views`),
   filtered on task ids. Runs of ids become ranges, and a check needing more
-  than 500 filters is split into parts. `--views` writes the payloads
-  instead.
+  than 500 filters is split into parts. Re-running it with the same
+  `--batch` replaces its earlier views instead of adding another set.
+  `--views` writes the payloads instead.
 - `--post` reads `LABEL_STUDIO_URL` and `LABEL_STUDIO_API_KEY`. The key is a
   personal access token, exchanged at `/api/token/refresh/`; 1.23 turns legacy
   tokens off per organization. A legacy token is still accepted.
@@ -218,13 +236,15 @@ again:
 After the core, `ls_tasks.py progress` gives what the go / no-go decision
 on all 46,057 texts needs:
 
-- texts done and left, per tier;
+- labelled texts done and left, per tier;
 - median seconds per task by length bucket (Label Studio's `lead_time`),
   and the hours left at that pace;
 - the acceptance rate of each pre-annotator: the share of suggested spans
   kept unchanged, per label, plus GeoMaterial outcomes;
 - the failure rate of each check;
-- the span F1 of the blind re-labels against the first labels.
+- the span F1 of the blind re-labels against the first labels, per label,
+  and the agreement of the per-span choices on the spans they matched
+  (spans agreeing but choices differing shows there, not in the F1).
 
 A suggested span counts as `accepted` when the final annotation has the same
 label, offsets and choices. It's `edited` when a span with the same label
@@ -235,5 +255,6 @@ because the export lists predictions by id only.
 ## Not done here
 
 - `split`: #234 assigns it, and its clusters replace `near_dup.py`'s.
-- Gold's self-agreement re-labels (25 tasks, #235) and `score.py`.
+- Gold's self-agreement re-labels (25 tasks, #235); `score.py` scores
+  whatever pre-annotator is named (`ls_tasks.py score`).
 - The Label Studio stack, project settings, export and backups (#244): [labelstudio.md](labelstudio.md).

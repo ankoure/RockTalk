@@ -4,20 +4,35 @@ Run over a Label Studio export after every batch (``ls_tasks.py checks``).
 Each check lists the tasks to look at again:
 
 * ``age_unparsed``: an ``AGE`` span ``harmonize/age.py`` can't parse.
-* ``thickness_no_number``: a ``THICKNESS`` span with no number in it.
+* ``thickness_no_number``: a ``THICKNESS`` span with no number in it, in
+  digits or words.
+* ``thickness_worded``: a ``THICKNESS`` span whose number is in words only
+  ("several meters thick"): the worded form the rules suggest on purpose.
+  Each one needs a decision when the record is built, so they list
+  separately from the real gaps.
+* ``thickness_kind_missing``: a ``THICKNESS`` span with no kind chosen.
 * ``no_dominant_lithology``: no ``LITHOLOGY`` span with the role
-  ``dominant`` (tasks flagged "not a unit description" or "OCR garbage" are
-  skipped).
+  ``dominant`` (tasks flagged "not a unit description", "OCR garbage" or
+  "several units in one text" are skipped: with several units there needn't
+  be one).
 * ``environment_missing``: a ``DEPOSITION`` span with no environment.
 * ``environment_outside_vocabulary``: an environment the vocabulary
   (:data:`nlp.rules.ENVIRONMENTS`) doesn't hold, such as one from an older
   config.
+* ``hazard_type_missing``: a ``HAZARD`` span with no type chosen.
+* ``relation_orphan``: a ``THICKNESS`` span with no ``applies_to`` relation
+  while the task names a ``PART``. An unlinked thickness applies to the
+  whole unit, so this only lists a thickness alongside named parts.
 * ``genesis_disagrees``: the UGS ``Genesis`` field names an environment and
   no ``DEPOSITION`` span has one of the same family ("glacial: till" and
   "glacial" are one family). The crosswalk is the environment patterns
   themselves, run over the Genesis value.
 * ``geomaterial_disagrees``: the source's GeMS GeoMaterial and the labelled
-  dominant GeoMaterial are on different branches of the GeoMaterial tree.
+  dominant GeoMaterial are on different branches of the GeoMaterial tree
+  (skipped for "several units in one text" too).
+* ``geomaterial_missing``: the task names no dominant GeoMaterial.
+* ``needs_second_look``: the task carries the "needs a second look" flag.
+* ``has_note``: the labeller left a note.
 
 :func:`view_payloads` turns each list into a Label Studio Data Manager view
 (a filter on task ids) to fix them in.
@@ -44,18 +59,34 @@ from nlp.ls_export import Labels, Region, parse_result
 CHECKS = (
     "age_unparsed",
     "thickness_no_number",
+    "thickness_worded",
+    "thickness_kind_missing",
     "no_dominant_lithology",
     "environment_missing",
     "environment_outside_vocabulary",
+    "hazard_type_missing",
+    "relation_orphan",
     "genesis_disagrees",
     "geomaterial_disagrees",
+    "geomaterial_missing",
+    "needs_second_look",
+    "has_note",
 )
 SKIP_FLAGS = {"not a unit description", "OCR garbage"}
+# With several units in one text there needn't be one dominant lithology or
+# GeoMaterial, and the source's doesn't have to match the labelled one.
+SKIP_DOM = SKIP_FLAGS | {"several units in one text"}
 MAX_VIEW_FILTERS = 500
-_NUMBER = re.compile(
-    r"\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve"
-    r"|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred"
-    r"|thousand|dozen)\b",
+_DIGIT = re.compile(r"\d")
+# A number in words: the teens the first version missed, and the loose words
+# the rules suggest as worded thicknesses ("a few", "several meters thick",
+# "tens of meters thick").
+_WORDS = re.compile(
+    r"\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve"
+    r"|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen"
+    r"|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
+    r"|hundred|thousand|million|billion|dozens?|couple|few|several|many"
+    r"|tens|hundreds|thousands)\b",
     re.I,
 )
 
@@ -119,16 +150,32 @@ def check_task(task: dict, labels: Labels) -> list[Finding]:
         if parse_age(r.text) is None:
             add("age_unparsed", r.text)
     for r in labels.by_label("THICKNESS"):
-        if not _NUMBER.search(r.text):
+        digit, word = _DIGIT.search(r.text), _WORDS.search(r.text)
+        if not digit and not word:
             add("thickness_no_number", r.text)
+        elif not digit:
+            add("thickness_worded", r.text)
+        if not r.choices.get("thickness_kind"):
+            add("thickness_kind_missing", r.text)
     skipped = bool(SKIP_FLAGS & set(labels.flags))
-    if not skipped and not any(
+    dom_skipped = bool(SKIP_DOM & set(labels.flags))
+    if not dom_skipped and not any(
         "dominant" in r.choices.get("role", ()) for r in labels.by_label("LITHOLOGY")
     ):
         add(
             "no_dominant_lithology",
             f"{len(labels.by_label('LITHOLOGY'))} LITHOLOGY spans",
         )
+    # An unlinked THICKNESS applies to the whole unit (dataset_card.md), so a
+    # thickness only deserves another look when the task names parts.
+    if not skipped and any(r.label == "PART" for r in labels.regions):
+        linked = {a for a, _ in labels.relations}
+        for r in labels.by_label("THICKNESS"):
+            if r.id not in linked:
+                add("relation_orphan", r.text)
+    for r in labels.by_label("HAZARD"):
+        if not r.choices.get("hazard_type"):
+            add("hazard_type_missing", r.text)
     vocab = {env for env, _ in R.ENVIRONMENTS}
     labelled_envs: set[str] = set()
     for r in labels.by_label("DEPOSITION"):
@@ -151,7 +198,7 @@ def check_task(task: dict, labels: Labels) -> list[Finding]:
             f"{', '.join(sorted(labelled_envs)) or 'no DEPOSITION environment'}",
         )
     source_geo = d.get("source_geomaterial")
-    if source_geo and not skipped:
+    if source_geo and not dom_skipped:
         src_path = LS.geomaterial_tree().get(source_geo)
         if src_path and not _geo_related(src_path, labels.geomaterial):
             add(
@@ -159,6 +206,12 @@ def check_task(task: dict, labels: Labels) -> list[Finding]:
                 f"source {source_geo!r} vs "
                 f"{labels.geomaterial[-1] if labels.geomaterial else 'none'!r}",
             )
+    if not dom_skipped and not labels.geomaterial:
+        add("geomaterial_missing", "no dominant GeoMaterial")
+    if "needs a second look" in labels.flags:
+        add("needs_second_look", 'flagged "needs a second look"')
+    if labels.note:
+        add("has_note", labels.note[:120])
     return out
 
 

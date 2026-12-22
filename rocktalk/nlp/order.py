@@ -84,6 +84,8 @@ def region(
     x, y = (minx + maxx) / 2, (miny + maxy) / 2
     if y > 51 and x < -129:
         return "alaska"
+    if y < 24 and x > -85:
+        return "caribbean"  # Puerto Rico and the US Virgin Islands
     if x < -140 or y < 24:
         return "pacific"
     if x < -115:

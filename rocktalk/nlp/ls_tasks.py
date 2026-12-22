@@ -9,6 +9,7 @@ named by its ``model_version``: ``rules-v2`` (:mod:`nlp.rules`),
 model in the loop, #239). The labeller accepts, fixes or deletes them.
 
     uv run python rocktalk/nlp/ls_tasks.py config --out rocktalk/nlp/label_config.xml
+    uv run python rocktalk/nlp/ls_tasks.py config-check --project-id 1
     uv run python rocktalk/nlp/ls_tasks.py build --limit 2000 --seed 1 --out review/ls_tasks.json --report
     uv run python rocktalk/nlp/ls_tasks.py report review/ls_tasks.json --examples 10
     uv run python rocktalk/nlp/ls_tasks.py show "Gravel and sand, as much as 5 m thick."
@@ -18,12 +19,14 @@ The labelling order (:mod:`nlp.order`, docs/nlp/labelling_plan.md):
     uv run python rocktalk/nlp/ls_tasks.py plan --out review/ls_plan.json [--export ls_export.json]
     uv run python rocktalk/nlp/ls_tasks.py batch --plan review/ls_plan.json --export ls_export.json \
         --out review/ls_batches/batch_03.json [--model-predictions review/ls_queue_scored.json]
+    uv run python rocktalk/nlp/ls_tasks.py import --project-id 1 --batch review/ls_batches/batch_03.json
     uv run python rocktalk/nlp/ls_tasks.py pending --plan review/ls_plan.json --export ls_export.json \
         --out review/ls_queue.json   # then: ls_model.py predict <model> review/ls_queue.json
     uv run python rocktalk/nlp/ls_tasks.py export --project-id 1 --out ls_export.json
     uv run python rocktalk/nlp/ls_tasks.py checks --export ls_export.json --out review/ls_checks.json
     uv run python rocktalk/nlp/ls_tasks.py progress --plan review/ls_plan.json --export ls_export.json \
         --batches review/ls_batches/*.json
+    uv run python rocktalk/nlp/ls_tasks.py score --export ls_export.json   # #235: vs the gold tier
 
 ``build`` and ``plan`` only read the database, in a read-only transaction.
 ``batch``, ``checks`` and ``progress`` read files only; ``checks --post``
@@ -464,7 +467,7 @@ def assemble_batch(
         elif tier == "sibling":
             cands = sources.get(d["cluster_id"], [])
             best = transfer.best_source(d["text"], [(k, text) for k, text, _ in cands])
-            if best:
+            if best and best[1] >= transfer.MIN_SIM:
                 key, sim = best
                 _, src_text, src_labels = next(c for c in cands if c[0] == key)
                 tr = transfer.transfer(src_text, src_labels, d["text"])
@@ -478,6 +481,11 @@ def assemble_batch(
                 ]
                 stats["spans transferred"] += tr.kept
                 stats["spans dropped"] += tr.dropped
+            else:
+                # A poorly matching transfer mostly wastes the delete key and
+                # can pull the label: import blind instead.
+                d["preannotator"] = "none"
+                stats["sibling blind"] += 1
         stats[tier] += 1
         out.append(task)
     rng = random.Random(seed)
@@ -594,19 +602,212 @@ def cmd_export(args) -> None:
     for project_id, path in targets:
         path.parent.mkdir(parents=True, exist_ok=True)
         size = download_export(project_id, path)
-        print(f"project {project_id}: {size / 1e6:.1f} MB -> {path}")
+        tasks = X.load_tasks(path)
+        annotated = len(X.labelled(tasks))
+        print(
+            f"project {project_id}: {size / 1e6:.1f} MB -> {path}, "
+            f"{len(tasks)} tasks, {annotated} labelled"
+        )
+
+
+def _dup_views(
+    url: str, headers: dict[str, str], project_id: int, titles: set[str]
+) -> int:
+    """Delete the project's Data Manager views titled like the payloads about
+    to be posted, so re-running ``checks`` replaces them instead of piling up
+    one more view per check per run. Returns how many were deleted."""
+    import requests
+
+    removed = 0
+    page: str | None = f"{url}/api/dm/views?project={project_id}"
+    while page:
+        r = requests.get(page, headers=headers, timeout=30)
+        r.raise_for_status()
+        body = r.json()
+        items = body if isinstance(body, list) else body.get("results") or []
+        for v in items:
+            if (v.get("data") or {}).get("title") in titles:
+                requests.delete(
+                    f"{url}/api/dm/views/{v['id']}", headers=headers, timeout=30
+                ).raise_for_status()
+                removed += 1
+        page = None if isinstance(body, list) else body.get("next")
+    return removed
 
 
 def _post_views(payloads: list[dict]) -> None:
     import requests
 
     url, headers = ls_api()
+    titles = {p["data"]["title"] for p in payloads}
+    for project_id in sorted({p["project"] for p in payloads}):
+        replaced = _dup_views(url, headers, project_id, titles)
+        if replaced:
+            print(f"project {project_id}: replaced {replaced} earlier check view(s)")
     for p in payloads:
         r = requests.post(f"{url}/api/dm/views", json=p, headers=headers, timeout=30)
         r.raise_for_status()
         print(
             f"view {r.json()['id']}: {p['data']['title']} ({len(p['data']['filters']['items'])} tasks)"
         )
+
+
+def batch_version(tasks: list[dict]) -> str | None:
+    """The one ``model_version`` a batch's predictions carry, or None when
+    none do (gold, relabels). A batch holds one pre-annotator only."""
+    versions = {
+        p.get("model_version")
+        for t in tasks
+        for p in (t.get("predictions") or [])
+        if isinstance(p, dict)
+    }
+    if len(versions) > 1:
+        raise SystemExit(f"the batch holds several pre-annotators: {sorted(versions)}")
+    return versions.pop() if versions else None
+
+
+def cmd_import(args) -> None:
+    """Upload a batch file into Label Studio and set the project's
+    pre-annotator to the one its predictions carry, the two manual steps of
+    docs/nlp/labelstudio.md's daily use in one command."""
+    import requests
+
+    tasks = X.load_tasks(args.batch)
+    if not tasks:
+        raise SystemExit(f"{args.batch}: no tasks to import")
+    version = batch_version(tasks)
+    if args.dry_run:
+        print(f"{len(tasks)} tasks, pre-annotator {version or 'none'} (dry run)")
+        return
+    url, headers = ls_api()
+    with open(args.batch, "rb") as fh:
+        r = requests.post(
+            f"{url}/api/projects/{args.project_id}/import",
+            headers=headers,
+            files={"file": (args.batch.name, fh, "application/json")},
+            timeout=(30, 900),
+        )
+    r.raise_for_status()
+    body = r.json()
+    count = (
+        len(body)
+        if isinstance(body, list)
+        else body.get("task_count") or len(body.get("task_ids") or [])
+    )
+    if count != len(tasks):
+        raise SystemExit(
+            f"Label Studio took {count} of the {len(tasks)} tasks in {args.batch}; "
+            "check the Data Manager before labelling"
+        )
+    if version:
+        requests.patch(
+            f"{url}/api/projects/{args.project_id}",
+            json={"model_version": version},
+            headers=headers,
+            timeout=30,
+        ).raise_for_status()
+        print(
+            f"imported {count} tasks into project {args.project_id}; "
+            f"pre-annotator set to {version!r}"
+        )
+    else:
+        print(
+            f"imported {count} tasks into project {args.project_id}; "
+            "no suggestions (labelled blind)"
+        )
+
+
+def config_differs(generated: str, pasted: str) -> str | None:
+    """None when both XMLs mean the same tree, else the first difference."""
+    import xml.etree.ElementTree as ET
+
+    try:
+        a = ET.canonicalize(xml_data=generated, strip_text=True)
+        b = ET.canonicalize(xml_data=pasted, strip_text=True)
+    except ET.ParseError as e:
+        return f"XML doesn't parse: {e}"
+    if a == b:
+        return None
+    alines, blines = a.splitlines(), b.splitlines()
+    for i, (x, y) in enumerate(zip(alines, blines), start=1):
+        if x != y:
+            return f"line {i}: {x.strip()!r} != {y.strip()!r}"
+    return f"one has {len(alines)} lines, the other {len(blines)}"
+
+
+def cmd_config_check(args) -> None:
+    """The project's pasted labelling config against today's generated one,
+    so a vocabulary change that wasn't re-pasted is caught, not discovered
+    after labels are made (ls_checks' environment_outside_vocabulary)."""
+    import requests
+
+    url, headers = ls_api()
+    r = requests.get(
+        f"{url}/api/projects/{args.project_id}", headers=headers, timeout=30
+    )
+    r.raise_for_status()
+    pasted = r.json().get("label_config") or ""
+    diff = config_differs(LS.label_config(), pasted)
+    if diff is None:
+        print(f"project {args.project_id}: the config matches the generated one")
+    else:
+        raise SystemExit(
+            f"project {args.project_id}: the config is not the generated one "
+            f"({diff}). Re-run `ls_tasks.py config` and paste it again "
+            "(docs/nlp/labelstudio.md)."
+        )
+
+
+def _as_labelled(task: dict, result: list[dict]) -> LS.Labelled:
+    """The task's data under a (prediction's) ``result``, as ``nlp.score`` reads it."""
+    d = task["data"]
+    spans, rels, geo, flags = LS.parse_result(d["text"], result)
+    return LS.Labelled(str(d.get("text_id")), d["text"], spans, rels, d, geo, flags)
+
+
+def cmd_score(args) -> None:
+    """Score a pre-annotator's spans and choices against the labelled gold
+    tier (#235): the current rules, or a model's predictions (--model-
+    predictions, ``ls_model.py predict``'s output). ``nlp.score`` does the
+    scoring; this pairs and prints it."""
+    from nlp.score import as_dict, score, table
+
+    exported = X.load_tasks(args.export)
+    gold_tasks = [
+        t
+        for t, _ in X.labelled(exported)
+        if t["data"].get("tier") == "gold" and not t["data"].get("relabel_of")
+    ]
+    if not gold_tasks:
+        raise SystemExit("no labelled gold-tier tasks in the export")
+    if args.model_predictions:
+        preds = load_model_predictions(args.model_predictions)
+        version = next(iter(preds.values()))["model_version"]
+    else:
+        preds = None
+        version = f"rules now ({MODEL_VERSION})"
+    pairs, missing = [], 0
+    for t in gold_tasks:
+        g = LS.labelled(t)
+        if g is None:
+            continue
+        if preds is not None:
+            p = preds.get(t["data"]["text_id"])
+            if p is None:
+                missing += 1
+                continue
+            lab = _as_labelled(t, p["result"])
+        else:
+            lab = _as_labelled(t, rules_prediction(t["data"])["result"])
+        pairs.append((g, lab))
+    result = score((g for g, _ in pairs), (p for _, p in pairs), (args.by,))
+    print(table(result, f"{version} vs gold"))
+    if missing:
+        print(f"{missing} gold texts the prediction file doesn't cover, left out")
+    if args.out:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps(as_dict(result), indent=1), encoding="utf-8")
+        print(f"-> {args.out}")
 
 
 # ---------------------------------------------------------------------------
@@ -740,6 +941,40 @@ def main(argv: list[str] | None = None) -> int:
         "--out/project-<id>.json",
     )
     p.add_argument("--out", type=Path, required=True)
+    p = sub.add_parser(
+        "import",
+        help="upload a batch into Label Studio and set its pre-annotator "
+        "(the two manual steps of daily use in one command)",
+    )
+    p.add_argument("--batch", type=Path, required=True, help="the batch file")
+    p.add_argument("--project-id", type=int, required=True)
+    p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="print the task count and pre-annotator, and touch nothing",
+    )
+    p = sub.add_parser(
+        "config-check",
+        help="compare a project's pasted labelling config with the generated one",
+    )
+    p.add_argument("--project-id", type=int, required=True)
+    p = sub.add_parser(
+        "score",
+        help="span and choice scores against the labelled gold tier (#235)",
+    )
+    p.add_argument("--export", type=Path, required=True)
+    p.add_argument(
+        "--model-predictions",
+        type=Path,
+        help="the model to score (ls_model.py predict's output); "
+        "default: the current rules, computed now over the gold texts",
+    )
+    p.add_argument(
+        "--by",
+        default="description_source",
+        help="score again per value of this task field",
+    )
+    p.add_argument("--out", type=Path, help="write score.as_dict JSON")
     args = ap.parse_args(argv)
 
     if args.cmd == "config":
@@ -804,6 +1039,22 @@ def main(argv: list[str] | None = None) -> int:
             cmd_export(args)
         except requests.RequestException as e:
             raise SystemExit(f"export: {e}") from None
+    elif args.cmd == "import":
+        import requests
+
+        try:
+            cmd_import(args)
+        except requests.RequestException as e:
+            raise SystemExit(f"import: {e}") from None
+    elif args.cmd == "config-check":
+        import requests
+
+        try:
+            cmd_config_check(args)
+        except requests.RequestException as e:
+            raise SystemExit(f"config-check: {e}") from None
+    elif args.cmd == "score":
+        cmd_score(args)
     elif args.cmd == "progress":
         from nlp import ls_progress
 

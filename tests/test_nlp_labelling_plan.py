@@ -7,10 +7,13 @@ import json
 import random
 from collections import Counter
 
+import pytest
+
 from nlp import ls_tasks
 from nlp import labelstudio as LS
 from nlp import ls_checks as C
 from nlp import ls_export as X
+from nlp import ls_progress as P
 from nlp import near_dup, order as O
 from nlp import rules as R
 from nlp import transfer as T
@@ -457,12 +460,82 @@ def test_checks_list_what_does_not_normalise():
     found = Counter(f.check for f in C.check_task(task, labels))
     assert found == {
         "age_unparsed": 1,
-        "thickness_no_number": 1,
+        "thickness_worded": 1,
+        "thickness_kind_missing": 2,
         "no_dominant_lithology": 1,
         "environment_missing": 1,
         "environment_outside_vocabulary": 1,
         "genesis_disagrees": 1,
         "geomaterial_disagrees": 1,
+    }
+
+
+def test_checks_worded_and_teens_thicknesses():
+    # the teens are numbers too
+    teen = X.Labels(regions=[region("1", "THICKNESS", "seventeen meters thick", 0)])
+    assert Counter(f.check for f in C.check_task({"data": {"text_id": "t"}}, teen)) == {
+        "thickness_worded": 1,
+        "thickness_kind_missing": 1,
+        "no_dominant_lithology": 1,
+        "geomaterial_missing": 1,
+    }
+    # and a span with no number at all is the real gap
+    blank = X.Labels(
+        regions=[region("1", "THICKNESS", "very thick", 0)],
+        flags=("not a unit description",),  # only so the document checks stay out
+    )
+    found = Counter(f.check for f in C.check_task({"data": {"text_id": "u"}}, blank))
+    assert found == {"thickness_no_number": 1, "thickness_kind_missing": 1}
+
+
+def test_checks_the_document_level_gaps():
+    tree = LS.geomaterial_tree()
+    task = {"id": 3, "data": {"text_id": "t", "source_geomaterial": "Sandstone"}}
+    # no GeoMaterial, a HAZARD with no type, an unlinked THICKNESS next to a PART
+    labels = X.Labels(
+        regions=[
+            region("1", "THICKNESS", "5 m thick", 0),
+            region("2", "PART", "upper part", 12),
+            region("3", "HAZARD", "collapsible", 30),
+        ],
+        note="check the part code later",
+    )
+    found = Counter(f.check for f in C.check_task(task, labels))
+    assert found == {
+        "thickness_kind_missing": 1,
+        "relation_orphan": 1,
+        "hazard_type_missing": 1,
+        "geomaterial_missing": 1,
+        "has_note": 1,
+        # already covered before: no LITHOLOGY at all, and the source's
+        # GeoMaterial against nothing labelled
+        "no_dominant_lithology": 1,
+        "geomaterial_disagrees": 1,
+    }
+    # the relation linked, a type chosen and a GeoMaterial named: none of it
+    linked = X.Labels(
+        regions=[
+            region("1", "THICKNESS", "5 m thick", 0, {"thickness_kind": ("total",)}),
+            region("2", "PART", "upper part", 12),
+            region("4", "HAZARD", "collapsible", 30, {"hazard_type": ("collapse",)}),
+            region("5", "LITHOLOGY", "sandstone", 40, {"role": ("dominant",)}),
+        ],
+        relations=[("1", "2")],
+        geomaterial=tree["Sandstone"],
+    )
+    assert C.check_task(task, linked) == []
+    # "several units in one text" excuses the dominant-answer checks
+    several = X.Labels(flags=("several units in one text",))
+    assert C.check_task(task, several) == []
+
+
+def test_checks_flags_a_second_look():
+    flagged = X.Labels(flags=("needs a second look",))
+    found = Counter(f.check for f in C.check_task({"data": {"text_id": "v"}}, flagged))
+    assert found == {
+        "geomaterial_missing": 1,
+        "no_dominant_lithology": 1,
+        "needs_second_look": 1,
     }
 
 
@@ -626,3 +699,398 @@ def test_export_every_project_and_refuse_a_cut_off_download(tmp_path, monkeypatc
     # no projects yet: nothing to export, and not an error (the nightly backup)
     monkeypatch.setattr(ls_tasks, "ls_projects", lambda: [])
     assert ls_tasks.main(["export", "--out", str(tmp_path / "none")]) == 0
+
+
+# ---------------------------------------------------------------------------
+# The review additions (#265): regions, the transfer floor, relabel choices,
+# import, config-check, score
+# ---------------------------------------------------------------------------
+
+
+def test_regions_keep_hawaii_and_the_caribbean_apart():
+    assert O.region(-157.8, 19.5, -157.0, 20.3) == "pacific"  # Hawaii
+    assert O.region(-170.0, -14.3, -169.0, -14.0) == "pacific"  # American Samoa
+    assert O.region(-67.3, 17.9, -65.2, 18.5) == "caribbean"  # Puerto Rico
+    assert O.region(-106.0, 39.5, -104.5, 40.2) == "mountain"
+
+
+def test_sibling_below_the_transfer_floor_is_blind():
+    def sibling(text_id: str, text: str) -> dict:
+        return {
+            "data": {
+                "text_id": text_id,
+                "cluster_id": "c1",
+                "tier": "sibling",
+                "description_source": "gems_dmu",
+                "publisher": "P",
+                "text": text,
+            }
+        }
+
+    rep = {
+        "data": {
+            "text_id": "rep",
+            "cluster_id": "c1",
+            "tier": "core",
+            "description_source": "gems_dmu",
+            "publisher": "P",
+            "text": QTDL,
+        },
+        "annotations": [
+            {"id": 1, "result": LS.prediction(R.suggest(QTDL), "rules-v2")["result"]}
+        ],
+    }
+    # a sibling unlike the labelled one: imported blind, recorded as such
+    tasks, version, stats = ls_tasks.assemble_batch(
+        "sibling", [sibling("sib", "Sandstone.")], [], [rep], "01-sibling"
+    )
+    d = tasks[0]["data"]
+    assert "predictions" not in tasks[0]
+    assert d["preannotator"] == "none" and "transfer_from" not in d
+    assert version == "sibling-transfer" and stats["sibling blind"] == 1
+    # a close sibling still gets the transfer
+    close = sibling("csib", QTDL.replace("5 m thick", "6 m thick"))
+    tasks, _, stats = ls_tasks.assemble_batch(
+        "sibling", [close], [], [rep], "01-sibling"
+    )
+    assert tasks[0]["predictions"][0]["model_version"] == "sibling-transfer"
+    assert "sibling blind" not in stats
+
+
+def test_progress_relabel_reports_choices():
+    plan = [
+        {
+            "data": {
+                "text_id": "gold1",
+                "tier": "gold",
+                "priority": 1,
+                "text": QTDL,
+                "length_bucket": O.length_bucket(len(QTDL)),
+            }
+        }
+    ]
+    gold_result = LS.prediction(R.suggest(QTDL), "rules-v2")["result"]
+    relabel_result = json.loads(json.dumps(gold_result))
+    for item in relabel_result:  # the one label's role choice was changed
+        if item.get("from_name") == "role":
+            item["value"]["choices"] = ["subordinate"]
+    exported = [
+        {
+            "id": 1,
+            "data": {**plan[0]["data"], "batch": "01-gold"},
+            "annotations": [{"id": 1, "result": gold_result}],
+        },
+        {
+            "id": 2,
+            "data": {
+                "text_id": "gold1",
+                "tier": "relabel",
+                "relabel_of": "gold1",
+                "text": QTDL,
+                "length_bucket": O.length_bucket(len(QTDL)),
+            },
+            "annotations": [{"id": 1, "result": relabel_result}],
+        },
+    ]
+    r = P.progress(plan, exported)["relabel"]
+    assert r["tasks"] == 1
+    # the spans agree exactly; the changed role shows up in the choices, not the F1
+    assert r["mean_f1"] == 1.0
+    assert r["per_label_f1"] and all(v == 1.0 for v in r["per_label_f1"].values())
+    assert r["choices"]["role"][0] == 0.0 and r["choices"]["role"][1] == 1
+
+
+def test_progress_report_relabel_lines(capsys):
+    plan = [
+        {
+            "data": {
+                "text_id": "gold1",
+                "tier": "gold",
+                "priority": 1,
+                "text": QTDL,
+                "length_bucket": O.length_bucket(len(QTDL)),
+            }
+        }
+    ]
+    result = LS.prediction(R.suggest(QTDL), "rules-v2")["result"]
+    exported = [
+        {
+            "id": 1,
+            "data": {**plan[0]["data"], "batch": "01-gold"},
+            "annotations": [{"id": 1, "result": result}],
+        },
+        {
+            "id": 2,
+            "data": {
+                "text_id": "gold1",
+                "tier": "relabel",
+                "relabel_of": "gold1",
+                "text": QTDL,
+                "length_bucket": O.length_bucket(len(QTDL)),
+            },
+            "annotations": [
+                {"id": 1, "result": [r for r in result if r.get("from_name") != "role"]}
+            ],
+        },
+    ]
+    report = P.format_report(P.progress(plan, exported))
+    assert "blind re-labels: 1" in report
+    assert "by label (exact F1)" in report
+    assert "choices on matched spans" in report
+
+
+def test_import_sends_the_file_and_sets_the_preannotator(tmp_path, monkeypatch):
+    import requests
+
+    batch = tmp_path / "02-core.json"
+    tasks = [
+        {
+            "data": {"text_id": "a"},
+            "predictions": [{"model_version": "rules-v2", "result": []}],
+        },
+        {"data": {"text_id": "b"}},
+    ]
+    batch.write_text(json.dumps(tasks))
+    calls: list[tuple[str, str, dict]] = []
+
+    def post(url, **kw):
+        calls.append(("post", url, kw))
+        return _Resp({"task_count": 2})
+
+    def patch(url, **kw):
+        calls.append(("patch", url, kw))
+        return _Resp({})
+
+    monkeypatch.setattr(ls_tasks, "ls_api", lambda: ("http://ls", {}))
+    monkeypatch.setattr(requests, "post", post)
+    monkeypatch.setattr(requests, "patch", patch)
+
+    assert ls_tasks.main(["import", "--project-id", "5", "--batch", str(batch)]) == 0
+    assert calls[0][1] == "http://ls/api/projects/5/import"
+    assert calls[0][2]["files"]["file"][0] == "02-core.json"
+    assert calls[1][2]["json"] == {"model_version": "rules-v2"}
+
+    # a short import is refused, so it isn't mistaken for a whole batch
+    monkeypatch.setattr(requests, "post", lambda url, **kw: _Resp({"task_count": 1}))
+    with pytest.raises(SystemExit, match="took 1 of the 2"):
+        ls_tasks.main(["import", "--project-id", "5", "--batch", str(batch)])
+
+    # a batch mixing pre-annotators is refused before anything is sent
+    mixed = tmp_path / "03-mixed.json"
+    mixed.write_text(
+        json.dumps(
+            [
+                *tasks,
+                {
+                    "data": {"text_id": "c"},
+                    "predictions": [{"model_version": "rules-v1", "result": []}],
+                },
+            ]
+        )
+    )
+    with pytest.raises(SystemExit, match="several pre-annotators"):
+        ls_tasks.main(["import", "--project-id", "5", "--batch", str(mixed)])
+
+    # a blind batch imports and skips the PATCH
+    blind = tmp_path / "01-gold.json"
+    blind.write_text(json.dumps([{"data": {"text_id": "a"}}]))
+    calls.clear()
+
+    def post_one(url, **kw):
+        calls.append(("post", url, kw))
+        return _Resp({"task_count": 1})
+
+    monkeypatch.setattr(requests, "post", post_one)
+    monkeypatch.setattr(
+        requests,
+        "patch",
+        lambda url, **kw: calls.append(("patch", url, kw)) or _Resp({}),
+    )
+    assert ls_tasks.main(["import", "--project-id", "5", "--batch", str(blind)]) == 0
+    assert [c[0] for c in calls] == ["post"]
+
+
+def test_import_dry_run_touches_nothing(tmp_path, monkeypatch, capsys):
+    batch = tmp_path / "01-gold.json"
+    batch.write_text(json.dumps([{"data": {"text_id": "a"}}]))
+    monkeypatch.setattr(
+        ls_tasks, "ls_api", lambda: (_ for _ in ()).throw(AssertionError("no API"))
+    )
+    assert (
+        ls_tasks.main(
+            ["import", "--project-id", "5", "--batch", str(batch), "--dry-run"]
+        )
+        == 0
+    )
+    assert "1 tasks, pre-annotator none (dry run)" in capsys.readouterr().out
+
+
+def test_config_check_catches_drift(tmp_path, monkeypatch, capsys):
+    import requests
+
+    generated = LS.label_config()
+    monkeypatch.setattr(ls_tasks, "ls_api", lambda: ("http://ls", {}))
+
+    monkeypatch.setattr(
+        requests, "get", lambda url, **kw: _Resp({"label_config": generated})
+    )
+    assert ls_tasks.main(["config-check", "--project-id", "1"]) == 0
+    assert "matches" in capsys.readouterr().out
+
+    # re-pasted with different indentation but the same tree: still matches
+    monkeypatch.setattr(
+        requests, "get", lambda url, **kw: _Resp({"label_config": generated + "\n\n"})
+    )
+    assert ls_tasks.main(["config-check", "--project-id", "1"]) == 0
+    capsys.readouterr()
+
+    # a changed choice is the drift the check is for
+    drift = generated.replace(
+        '<Choice value="collapse"/>', '<Choice value="collapsed"/>'
+    )
+    assert drift != generated
+    monkeypatch.setattr(
+        requests, "get", lambda url, **kw: _Resp({"label_config": drift})
+    )
+    with pytest.raises(SystemExit, match="is not the generated one"):
+        ls_tasks.main(["config-check", "--project-id", "1"])
+
+
+def test_checks_post_replaces_its_earlier_views(monkeypatch, capsys):
+    import requests
+
+    payloads = [
+        {
+            "project": 1,
+            "data": {
+                "title": "check: age_unparsed",
+                "filters": {
+                    "items": [
+                        {
+                            "filter": "filter:tasks:id",
+                            "operator": "equal",
+                            "type": "Number",
+                            "value": 3,
+                        }
+                    ]
+                },
+            },
+        }
+    ]
+    monkeypatch.setattr(ls_tasks, "ls_api", lambda: ("http://ls", {}))
+    calls: list[tuple[str, str]] = []
+
+    def get(url, **kw):
+        return _Resp(
+            {
+                "results": [
+                    {"id": 10, "data": {"title": "check: age_unparsed"}},
+                    {"id": 11, "data": {"title": "check: another, earlier batch"}},
+                ],
+                "next": None,
+            }
+        )
+
+    def delete(url, **kw):
+        calls.append(("delete", url))
+        return _Resp({})
+
+    def post(url, **kw):
+        calls.append(("post", url))
+        return _Resp({"id": 20})
+
+    monkeypatch.setattr(requests, "get", get)
+    monkeypatch.setattr(requests, "delete", delete)
+    monkeypatch.setattr(requests, "post", post)
+
+    ls_tasks._post_views(payloads)
+    assert ("delete", "http://ls/api/dm/views/10") in calls
+    assert not any("11" in c[1] for c in calls if c[0] == "delete")
+    assert ("post", "http://ls/api/dm/views") in calls
+    assert "replaced 1 earlier check view" in capsys.readouterr().out
+
+
+def test_score_against_gold(tmp_path):
+    data = {
+        "text_id": "g1",
+        "tier": "gold",
+        "priority": 1,
+        "description_source": "gems_dmu",
+        "text": QTDL,
+        "geomaterial_prefill": None,
+        "flags_prefill": [],
+    }
+    exported = [
+        {
+            "id": 1,
+            "data": data,
+            "annotations": [
+                {
+                    "id": 1,
+                    "result": LS.prediction(R.suggest(QTDL), "rules-v2")["result"],
+                }
+            ],
+        },
+        # a core task and a relabel: outside the gold tier, so not scored
+        {
+            "id": 2,
+            "data": {**data, "text_id": "c1", "tier": "core"},
+            "annotations": [{"id": 1, "result": []}],
+        },
+        {
+            "id": 3,
+            "data": {
+                **data,
+                "text_id": "g1",
+                "tier": "relabel",
+                "relabel_of": "g1",
+            },
+            "annotations": [{"id": 1, "result": []}],
+        },
+    ]
+    export_path = tmp_path / "ls_export.json"
+    export_path.write_text(json.dumps(exported))
+    out = tmp_path / "score.json"
+    assert (
+        ls_tasks.main(["score", "--export", str(export_path), "--out", str(out)]) == 0
+    )
+    metrics = json.loads(out.read_text())
+    assert metrics["all"]["texts"] == 1
+    assert metrics["all"]["f1_overlap"] == 1.0  # the labels were the rules'
+    assert "description_source" in metrics
+
+    # an export with no labelled gold tier is refused
+    plain = tmp_path / "plain_export.json"
+    plain.write_text(
+        json.dumps(
+            [
+                {
+                    "id": 4,
+                    "data": {"text_id": "z", "tier": "queue"},
+                    "annotations": [{"id": 1, "result": []}],
+                }
+            ]
+        )
+    )
+    with pytest.raises(SystemExit, match="no labelled gold-tier tasks"):
+        ls_tasks.main(["score", "--export", str(plain)])
+
+
+def test_export_prints_task_and_label_counts(tmp_path, monkeypatch, capsys):
+    import requests
+
+    tasks = [
+        {"id": 1, "data": {"text_id": "a"}, "annotations": [{"id": 1, "result": []}]},
+        {"id": 2, "data": {"text_id": "b"}, "annotations": []},
+    ]
+    body = json.dumps(tasks).encode()
+    monkeypatch.setattr(ls_tasks, "ls_api", lambda: ("http://ls", {}))
+    monkeypatch.setattr(
+        requests,
+        "get",
+        lambda url, **kw: _Resp(chunks=[body]) if "/export" in url else None,
+    )
+    out = tmp_path / "one.json"
+    ls_tasks.main(["export", "--project-id", "1", "--out", str(out)])
+    printed = capsys.readouterr().out
+    assert "2 tasks, 1 labelled" in printed

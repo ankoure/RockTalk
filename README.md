@@ -319,6 +319,7 @@ large sample files and are skipped unless you point them at a local copy:
 - [`docs/next_steps.md`](docs/next_steps.md): setup checklist and pipeline runbook
 - [`docs/deploy.md`](docs/deploy.md): deploying and operating the API
 - [`docs/report_outputs.md`](docs/report_outputs.md): report exports (GeoPackage, GeoJSON, shapefile) and the summary page
+- [`docs/nlp/schema.md`](docs/nlp/schema.md): the labelling scheme: the labels, their choices, the relation and the hard cases
 - [`docs/nlp/labelstudio.md`](docs/nlp/labelstudio.md): the Label Studio project for hand labels: setup, daily use, backups and restore
 - [`docs/nlp/models.md`](docs/nlp/models.md): trained models' files, the model pipeline step, write-back and serving records; [`docs/nlp/results.md`](docs/nlp/results.md) logs the runs
 - [`docs/sources/`](docs/sources/): per-publisher notes and runbooks
