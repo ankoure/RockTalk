@@ -206,3 +206,6 @@ terraform/crash.log
 
 # vercel link / vercel build (web/vercel.json)
 .vercel/
+
+# exploratory notebooks (notebooks/*.ipynb): their generated caches
+notebooks/_cache/

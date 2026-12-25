@@ -148,6 +148,24 @@ COLUMN_TIERS: tuple[tuple[str, ...], ...] = (
         "unitlabel",
         "unitlabels",
         "qgeocode",  # MGS statewide Quaternary map (MGSCODE is a number)
+        # The 2026-12 leftover run (notebooks/unit_columns.ipynb): these names
+        # flip 19 more of the 113 untagged datasets into auto there.
+        "orig_label",  # USGS State Geologic Map Compilation ('Om', 'Agd')
+        "sgmc_label",  # ... the same label joined to a suffix ('Om;0')
+        "unit_link",  # ... with a state prefix on it ('MNOm;0')
+        "label_alph",  # the SGMC alphabetic labels ('PZs', 'Ys', 'Nbf')
+        "geo_unit_1",  # USGS GeMS-like layers ('Kkbn', 'Kkd')
+        "unit_id",  # Idaho statewide geodatabase ('Qal', 'Qls')
+        "map_symbol",  # Pennsylvania GS quads ('Dv', 'Dchl')
+        "geol_1",  # Minnesota GS county atlases ('JDM', 'MJS')
+        "type",  # USGS/GSA 'TYPE' ('Ql', 'Qd', 'Km')
+        # Gold names: chosen at tag time by the documented-codes path (the
+        # samples are checked in notebooks/unit_columns.ipynb), so naming them
+        # makes a re-derivation agree with the DB instead of diverging.
+        "mapunitabbrev",  # Maryland GS ('Oss', 'Osu', 'Ccu')
+        "mgs_label",  # Minnesota GS glacial-unit abbreviations ('gl', 'tfd')
+        "showlabel",  # GSA ('Nba', 'Qa2')
+        "unitcode",  # the no-underscore spelling of unit_code
     ),
     # Generic columns that hold codes in most layers but not all. Michigan
     # GS quad map packages store the code as UNIT, Units or Lithology.
@@ -163,6 +181,7 @@ COLUMN_TIERS: tuple[tuple[str, ...], ...] = (
         "lithology",  # Michigan GS quads (elsewhere a rock name)
         "descriptio",
         "descripton",  # Colorado GS / USGS: codes under a cut-off 'description'
+        "lith",  # USGS bedrock quads; prose elsewhere, so it repeats-checks (loose)
     ),
     # Unit names, for layers with no code column.
     (
