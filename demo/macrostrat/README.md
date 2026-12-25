@@ -403,6 +403,7 @@ For Daven: `macrostrat maps ingest packages/colorado_gems.gpkg`, then
 | `ingested_counts.csv` | Local Macrostrat counts beside RockTalk's |
 | `description_additions.csv` | Units RockTalk can describe that Macrostrat has empty |
 | `packages/<publisher>_gems.gpkg` | Fourteen map packages, 4.0 GB. Not in git (`.gitignore`); regenerate with `roundtrip.sh <prefix> <name>` |
+| `triage.csv` | Every RockTalk map Macrostrat probably lacks, GeMS or not: effort, terms, source, S3 and NGMDB links. One row per NGMDB record; columns and rules in `triage.py` |
 | `SETUP_NOTES.md` | Setup steps and 24 snags, for Macrostrat's contributor docs |
 | `*.py`, `roundtrip.sh` | The scripts; each file's docstring says how to run it |
 
