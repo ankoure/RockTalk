@@ -107,6 +107,18 @@ version that `batch` printed. `PATCH /api/projects/<id>` with
   and "wackestone", "welded", "terrace deposits", "erupted", "renewed
   movement"). A worded thickness has no value, so an accepted one shows up
   under `thickness_no_number`.
+- **`rules-v3`** (2026-12-22): from the n-gram mining
+  (`review/keywords-ngrams/shortlist.txt`). Two logic fixes: an age carried
+  by correlation ("correlated with Pleistocene strata") keeps its span with
+  `age_method: correlation` instead of being dropped, and the relation hand
+  no longer eats an environment keyword after a comparison ("more than
+  23 m Flood-plain alluvium"; the object-of-relation drops stay). New
+  keyword forms: age suffixes "cal. yr B.P.", "14C yr" and bare "m.y."; the
+  inverted thickness "as thick as 25 m"; bare "proglacial"; size-modifier
+  compounds before a rock noun ("fine sandy", "coarse gravelly"); clasts
+  "eroded from"; HAZARD "stream/sheet flooding" and "lateral erosion"; PART
+  "Sandstone member" (lowercase and plural rank words). Tasks imported
+  before a version bump keep their earlier prediction.
   Tasks imported earlier keep their `rules-v1` prediction.
 - **`sibling-transfer`** (`nlp/transfer.py`): the labelled text of the cluster
   most like the sibling (`difflib` ratio) is aligned with it character by

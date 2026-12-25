@@ -7,6 +7,11 @@ text they leave unmarked for words that behave like the ones they know:
 * **frames**: a slot next to a fixed cue ("___ deposits", "susceptible to
   ___", "weakly ___", "Capitalised Name ___"), counting the fillers that no
   span of that label covers;
+* **n-grams**: the bigrams and trigrams that live inside the rules' own
+  spans of a label and yet appear with no span of it touching them
+  elsewhere — a *vocabulary gap* (the rules don't mark the phrase alone) or
+  a *context loss* (they mark it alone, so one of the drops in the rules is
+  the problem). Ranked by the unmarked texts the rules stand to win back;
 * **neighbours**: word2vec vectors trained on the descriptions; words whose
   nearest neighbours are the rules' own keywords (the tokens inside each
   label's spans) but which the rules rarely mark;
@@ -486,14 +491,233 @@ def mine_genesis(texts: list[dict], spans: list[list[tuple]], top: int) -> list[
 
 
 # ---------------------------------------------------------------------------
+# N-grams
+# ---------------------------------------------------------------------------
+
+# The n-gram miner harvests the bigrams and trigrams that live inside the
+# rules' own spans, then counts where the same phrases occur with no span of
+# the label touching them (only "no overlap" counts: a partly covered window
+# is a boundary question, not evidence). Words a phrase never sensibly starts
+# or ends with are filtered here.
+_NGRAM_MIN_POS = 8
+
+
+def _ngram_key(tokens: list[tuple[str, int, int]], k: int, n: int) -> str:
+    return " ".join(tokens[j][0] for j in range(k, k + n))
+
+
+def _ngram_ok(tokens: list[tuple[str, int, int]], k: int, n: int) -> bool:
+    ws = [tokens[j][0] for j in range(k, k + n)]
+    if ws[0] in STOP or ws[-1] in STOP:
+        return False
+    return not all(w in STOP for w in ws)
+
+
+def _harvest_one(arg: tuple) -> list[str]:
+    """The n-grams fully inside one text's rule spans, as ``label\\x1fphrase``."""
+    i, text, spans_i = arg
+    by_label: dict[str, list[tuple[int, int]]] = collections.defaultdict(list)
+    for lab, s, e, _ in spans_i:
+        by_label[lab].append((s, e))
+    toks = tokenise(text)
+    out = []
+    for n in (2, 3):
+        for k in range(len(toks) - n + 1):
+            if not _ngram_ok(toks, k, n):
+                continue
+            s, e = toks[k][1], toks[k + n - 1][2]
+            for lab, ss in by_label.items():
+                if any(a <= s and e <= b for a, b in ss):
+                    out.append(f"{lab}\x1f{_ngram_key(toks, k, n)}")
+    return out
+
+
+def harvest_ngram_candidates(
+    texts: list[dict], spans: list[list[tuple]], jobs: int
+) -> dict[str, set[int]]:
+    """``label\\x1fphrase`` -> the texts with it fully inside a rule span."""
+    with multiprocessing.Pool(jobs) as pool:
+        per_text = pool.map(
+            _harvest_one, ((i, t["text"], spans[i]) for i, t in enumerate(texts)), 400
+        )
+    out: dict[str, set[int]] = collections.defaultdict(set)
+    for i, keys in enumerate(per_text):
+        for key in keys:
+            out[key].add(i)
+    return out
+
+
+def _uncovered_pass_init(index: dict) -> None:
+    global _INDEX
+    _INDEX = index
+
+
+_INDEX: dict[str, set[str]] = {}
+
+# A window that spans a sentence break or a coordination is not a phrase:
+# "River. Terrace" is two sentences, "quartz, and quartzite" a list item.
+_BREAK = re.compile(r"[,;]|(?<=[.;:])\s")
+
+
+def _uncovered_one(arg: tuple) -> dict[str, tuple[int, list[str]]]:
+    """For one text: harvested n-grams present with no span of their label
+    overlapping, as ``key -> (occurrences, [kwic])``."""
+    i, text, spans_i = arg
+    by_label: dict[str, list[tuple[int, int]]] = collections.defaultdict(list)
+    for lab, s, e, _ in spans_i:
+        by_label[lab].append((s, e))
+    clasts = by_label.get("CLAST", ())
+    toks = tokenise(text)
+    out: dict[str, tuple[int, list[str]]] = {}
+    for n in (2, 3):
+        for k in range(len(toks) - n + 1):
+            if not _ngram_ok(toks, k, n):
+                continue
+            s, e = toks[k][1], toks[k + n - 1][2]
+            if _BREAK.search(text[s:e]):
+                continue
+            labs = _INDEX.get(_ngram_key(toks, k, n))
+            if not labs:
+                continue
+            for lab in labs:
+                ss = by_label.get(lab, ())
+                if any(a <= s and e <= b for a, b in ss):
+                    continue
+                if any(s < b and a < e for a, b in ss):
+                    continue  # partly covered: a boundary question, not evidence
+                if lab != "CLAST" and any(s < b and a < e for a, b in clasts):
+                    continue  # inside a clast span: dropped by design
+                key = f"{lab}\x1f{_ngram_key(toks, k, n)}"
+                n_seen, ex = out.get(key, (0, []))
+                if len(ex) < 2 and (not ex or n_seen % 5 == 4):
+                    ex = ex + [kwic(text, s, e)]
+                out[key] = (n_seen + 1, ex)
+    return out
+
+
+def _isolated_label(lab: str, phrase: str) -> bool:
+    """Do the rules mark the phrase alone as ``lab``? A probe on a short
+    string, not a run over the corpus."""
+    return any(
+        sp.label == lab and sp.start == 0 and sp.end >= len(phrase)
+        for sp in R.suggest(phrase).spans
+    )
+
+
+def mine_ngrams(
+    texts: list[dict],
+    spans: list[list[tuple]],
+    jobs: int,
+    min_pos: int = _NGRAM_MIN_POS,
+    share_at: float = 0.6,
+    top: int = 60,
+) -> list[dict]:
+    """The bigrams and trigrams that behave like a label's keywords: often
+    fully inside the rules' spans of that label, and yet appearing with no
+    span of it touching them elsewhere. Each row is one of
+
+    * a *vocabulary gap* — the rules don't mark the phrase even alone
+      (``ls_tasks.py show`` on it gives nothing of the label), so a keyword
+      or pattern is missing;
+    * a *context loss* — the rules mark the phrase alone but leave
+      occurrences unmarked in the corpus, so the hand that drops it (a
+      nested CLAST, a negation, an overlap trim) is the problem.
+
+    Windows don't count as evidence when they span a sentence break or a
+    comma, when a span of the label covers them only partly (a boundary
+    question, not evidence), or when they sit inside a CLAST span — the
+    rules drop AGE, DEPOSITION and LITHOLOGY there on purpose. Phrases the
+    rules leave uncovered nowhere don't appear: nothing to fix. ``texts``
+    is the distinct texts the marked phrase appears in, ``unmarked`` the distinct texts where it was left uncovered, and
+    ``share`` the marked rate: ranked by the texts the rules stand to win
+    back, among phrases that pass ``share_at`` with at least ``min_pos``
+    marked texts."""
+    pos = harvest_ngram_candidates(texts, spans, jobs)
+    cand = {key: ids for key, ids in pos.items() if len(ids) >= min_pos}
+    index: dict[str, set[str]] = collections.defaultdict(set)
+    for key in cand:
+        lab, ng = key.split("\x1f")
+        index[ng].add(lab)
+    with multiprocessing.Pool(jobs, _uncovered_pass_init, (index,)) as pool:
+        per_text = pool.map(
+            _uncovered_one, ((i, t["text"], spans[i]) for i, t in enumerate(texts)), 400
+        )
+    neg_texts: dict[str, set[int]] = collections.defaultdict(set)
+    neg_ex: dict[str, list[str]] = collections.defaultdict(list)
+    for i, d in enumerate(per_text):
+        for key, (_, ex) in d.items():
+            neg_texts[key].add(i)
+            if ex:
+                neg_ex[key] = ex
+
+    rows = []
+    for key, pids in cand.items():
+        nn = len(neg_texts.get(key, ()))
+        if nn == 0:
+            continue  # already marked in every text it occurs in: nothing to fix
+        np_ = len(pids)
+        share = np_ / (np_ + nn)
+        if share < share_at:
+            continue
+        lab, ng = key.split("\x1f")
+        rows.append(
+            {
+                "label": lab,
+                "term": ng,
+                "texts": np_,
+                "unmarked": nn,
+                "share": round(share, 3),
+                "examples": neg_ex.get(key, []),
+            }
+        )
+    rows.sort(key=lambda r: (r["label"], -r["unmarked"], -r["texts"]))
+    per_label: dict[str, list[dict]] = collections.defaultdict(list)
+    for r in rows:
+        per_label[r["label"]].append(r)
+    out = []
+    for lab, rs in per_label.items():
+        for r in rs[:top]:
+            known = _isolated_label(lab, r["term"])
+            out.append(
+                {
+                    **r,
+                    "method": f"n-grams: {'context loss' if known else 'vocabulary gap'}",
+                }
+            )
+    out.sort(
+        key=lambda r: (
+            R.LABELS.index(r["label"]),
+            r["method"],
+            -r["unmarked"],
+            -r["texts"],
+        )
+    )
+    return out
+
+
+# ---------------------------------------------------------------------------
 # Report
 # ---------------------------------------------------------------------------
 
 
 def write_report(rows: list[dict], stats: dict, out: Path, per_table: int) -> None:
     out.mkdir(parents=True, exist_ok=True)
-    cols = ["label", "method", "term", "texts", "units", "frame_hits", "score", "sim",
-            "marked", "elsewhere", "nearest", "examples"]  # fmt: skip
+    cols = [
+        "label",
+        "method",
+        "term",
+        "texts",
+        "units",
+        "frame_hits",
+        "unmarked",
+        "share",
+        "score",
+        "sim",
+        "marked",
+        "elsewhere",
+        "nearest",
+        "examples",
+    ]
     with (out / "candidates.csv").open("w", newline="") as f:
         w = csv.DictWriter(f, cols, extrasaction="ignore")
         w.writeheader()
@@ -526,7 +750,7 @@ def write_report(rows: list[dict], stats: dict, out: Path, per_table: int) -> No
             lines += ["", f"### {method}", ""]
             extra = [
                 c
-                for c in ("score", "sim", "marked", "nearest")
+                for c in ("score", "unmarked", "share", "sim", "marked", "nearest")
                 if any(c in r and r[c] is not None for r in rs)
             ]
             lines.append(
@@ -566,6 +790,18 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--per-table", type=int, default=40, help="rows per table in report.md"
     )
+    ap.add_argument(
+        "--min-pos",
+        type=int,
+        default=_NGRAM_MIN_POS,
+        help="n-grams: marked texts a phrase needs",
+    )
+    ap.add_argument(
+        "--share-at",
+        type=float,
+        default=0.6,
+        help="n-grams: the marked rate a phrase needs",
+    )
     ap.add_argument("--dim", type=int, default=100)
     ap.add_argument("--no-vectors", action="store_true")
     args = ap.parse_args(argv)
@@ -598,18 +834,17 @@ def main(argv: list[str] | None = None) -> int:
         nb, sim_to = mine_neighbours(texts, spans, args.dim, 5, args.top)
         for r in rows:
             r["sim"] = sim_to(r["label"], r["term"])
-    rows += nb + mine_genesis(texts, spans, 20)
-    rows.sort(
-        key=lambda r: (
-            R.LABELS.index(r["label"]),
-            r["method"],
-            -(
-                r["score"]
-                if r["method"].startswith(("neigh", "genesis"))
-                else r["texts"]
-            ),
-        )
-    )
+    rows += nb + mine_ngrams(texts, spans, args.jobs, args.min_pos, args.share_at)
+    rows += mine_genesis(texts, spans, 20)
+
+    def rank(r: dict) -> float:
+        if r["method"].startswith(("neigh", "genesis")):
+            return -(r["score"] or 0)
+        if r["method"].startswith("n-grams"):
+            return -(r.get("unmarked") or 0)
+        return -(r["texts"])
+
+    rows.sort(key=lambda r: (R.LABELS.index(r["label"]), r["method"], rank(r)))
     write_report(rows, stats, args.out, args.per_table)
     print(
         f"{len(rows):,} candidates -> {args.out}/report.md, candidates.csv",
