@@ -1,7 +1,10 @@
 # Lints and format-checks the Python code: `ruff check` and
 # `ruff format --check`, the same two commands to run locally before pushing.
 # Ruff takes its target version from pyproject.toml's requires-python and uses
-# its default rules (there is no [tool.ruff] section).
+# its default rules (there is no [tool.ruff] section). Both commands exclude
+# `notebooks/`: the .ipynb files are kernel-state evidence, not scripts —
+# their import cells carry side effects (s3_cache) and per-cell linting
+# cannot see what later cells use.
 #
 # The ruff version is pinned so a new release's rules or formatting can't fail
 # CI on code that hasn't changed. Bump it here when you upgrade ruff locally.
@@ -31,7 +34,7 @@ jobs:
       - uses: astral-sh/ruff-action@v3
         with:
           version: "0.15.0"
-          args: check --output-format github
+          args: check --output-format github --exclude notebooks
       # Runs even when the check step fails, so one run reports both.
       - if: ${{ !cancelled() }}
-        run: ruff format --check --diff
+        run: ruff format --check --diff --exclude notebooks
