@@ -6,6 +6,42 @@ aside (below). Everything ran against a local Macrostrat
 (`env_class = "local"`), built from `UW-Macrostrat/macrostrat` at `98e32b9`
 with no changes to their code. Setup and snags: [SETUP_NOTES.md](SETUP_NOTES.md).
 
+## Update, 2026-12-15 (later): 578 maps, 318 of them not for handing over
+
+The GeMS maps Macrostrat lacks but whose terms are restricted or unknown, and
+those whose match to a Macrostrat map needs review, were ingested too, as a
+local trial. **All 578 maps in the plan are in the local Macrostrat,
+finalized**: 898,503 polygons, 1,977,023 lines, 369,469 points, 21,829 legend
+rows (21,181 described).
+
+| Group | Slug starts | Maps | Polygons | Lines | Points | Legend rows |
+|---|---|---:|---:|---:|---:|---:|
+| Open terms (next section) | publisher | 260 | 346,084 | 854,227 | 210,008 | 7,611 |
+| Restricted terms | `r-` | 148 | 116,425 | 411,763 | 74,471 | 3,124 |
+| Unknown terms | `u-` | 133 | 100,709 | 241,572 | 34,980 | 2,492 |
+| Possible match, needs review | `v-` | 37 | 335,285 | 469,461 | 50,010 | 8,602 |
+
+The `r-`, `u-` and `v-` maps must stay out of any package until their terms
+or their match are settled. `terms_excluded.csv` lists the ten records not
+ingested and why.
+
+**Every map whose polygon count differs from RockTalk's matches its source
+geodatabase.** There are eight: the five below, plus Mountain View (2,391 in
+Macrostrat, 2,390 in RockTalk), Kent County (573 / 572) and Northeastern
+Tanacross (348 / 346).
+
+**Repeated legend codes multiplied polygons.** The GeMS ingest joins polygons
+to the legend on the unit code alone, so a code on several legend rows copies
+its polygons, with no error. Oregon's statewide compilation went in as
+3,639,814 polygons instead of 119,903, and five smaller maps gained 2 to 30.
+All six are corrected (SETUP_NOTES.md, snag 23). Where a code has several
+legend rows, the polygon keeps the row citing its own source, else the one
+with the longest description. On Rincon and Huntsville that choice is a guess.
+On the three Montana maps the polygon's `Symbol` identifies the row, and the
+one kept is that row or has the same description. Reported upstream as
+UW-Macrostrat/macrostrat#477; Selden Canyon's empty point is #475 and the
+Compressed Data Format geodatabases are #476.
+
 ## Update, 2026-12-15: 260 maps from 20 publishers
 
 RockTalk's GeMS inventory grew from 611 to 758 datasets (147 more bedrock
@@ -367,7 +403,8 @@ For Daven: `macrostrat maps ingest packages/colorado_gems.gpkg`, then
 | `ingested_counts.csv` | Local Macrostrat counts beside RockTalk's |
 | `description_additions.csv` | Units RockTalk can describe that Macrostrat has empty |
 | `packages/<publisher>_gems.gpkg` | Fourteen map packages, 4.0 GB. Not in git (`.gitignore`); regenerate with `roundtrip.sh <prefix> <name>` |
-| `SETUP_NOTES.md` | Setup steps and 19 snags, for Macrostrat's contributor docs |
+| `triage.csv` | Every RockTalk map Macrostrat probably lacks, GeMS or not: effort, terms, source, S3 and NGMDB links. One row per NGMDB record; columns and rules in `triage.py` |
+| `SETUP_NOTES.md` | Setup steps and 24 snags, for Macrostrat's contributor docs |
 | `*.py`, `roundtrip.sh` | The scripts; each file's docstring says how to run it |
 
 Not done yet: the three set-aside maps, a hand check of the non-Arizona matches, and RockTalk's non-GeMS datasets.

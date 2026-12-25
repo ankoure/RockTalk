@@ -244,6 +244,21 @@ there are two.
     holds thirteen quadrangles in one geodatabase under one DMU. A fixed
     list of GeMS layer names omits all of them ("no polygons for source").
 
+23. **A repeated legend code multiplies polygons, and nothing reports it.**
+    `merge_metadata_polygons` left-joins polygons to the DMU on `mapunit`
+    alone. A code on n legend rows stages each of its polygons n times, and
+    the ingest, insert and finalize all exit 0. Oregon's statewide
+    compilation (NGMDB 118650) repeats codes once per source map (`Qal` 211
+    times): 119,903 polygons became 3,639,814. Five smaller maps gained 2 to
+    30. `drop_legend_copies` keeps one copy per polygon, the one whose
+    legend row cites the polygon's own `DataSourceID` where there is one,
+    and requires the geodatabase's own polygon count at the end. A check in
+    `maps ingest` that the merge adds no rows would catch it.
+
+24. **A station with no coordinates fails the ingest.** New Mexico's Selden
+    Canyon has a point at (nan, nan, nan), which reads as 3D: "Geometry has
+    Z dimension but column does not". The cleaned copy drops such features.
+
 ## Reference tables
 
 Loaded from the public API with Macrostrat's ids kept

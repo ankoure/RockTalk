@@ -177,7 +177,8 @@ def clean_copy(gdb: Path) -> Path:
     Two crashes seen (SETUP_NOTES.md, snag 13): layers of one geometry type
     whose field names differ only in case (`Type` / `TYPE`), and a field name
     with a percent sign. Field names here get one spelling per name and lose
-    `%` and markup. The DMU is still read from the original geodatabase.
+    `%` and markup. Features without coordinates are dropped and Z values
+    too. The DMU is still read from the original geodatabase.
     """
     import re
     import warnings
@@ -195,8 +196,13 @@ def clean_copy(gdb: Path) -> Path:
             if not geometry_type or not is_map_layer(name, keep):
                 continue
             df = geopandas.read_file(gdb, layer=name)
+            # Selden Canyon has a station at (nan nan nan): it reads as a 3D
+            # point, and the 2D staging column refuses it.
+            df = df[df.geometry.notna() & ~df.geometry.is_empty]
+            df = df[df.geometry.bounds.notna().all(axis=1)]
             if df.empty:
                 continue
+            df = df.set_geometry(df.geometry.force_2d())
             renames = {}
             for col in df.columns:
                 if col == df.geometry.name:
@@ -205,6 +211,73 @@ def clean_copy(gdb: Path) -> Path:
                 renames[col] = spelling.setdefault(tidy.lower(), tidy)
             df.rename(columns=renames).to_file(out, layer=name, driver="GPKG")
     return out
+
+
+def drop_legend_copies(conn, p: dict, result: dict) -> None:
+    """Delete the staged polygon copies a repeated legend code makes.
+
+    `maps ingest --pipeline gems` joins polygons to the DMU on MapUnit alone, so
+    a code with n legend rows stages each of its polygons n times. Oregon's
+    statewide compilation repeats codes once per source map (Qal 211 times):
+    119,903 polygons became 3,639,814. The copy kept is the one whose legend row
+    cites the polygon's own source, then the one with the longest description.
+    Acts only when more polygons are staged than the geodatabase holds, and
+    must end at exactly that number.
+    """
+    import pyogrio
+
+    gdb = HERE / p["gdb_path"]
+    keep = MAP_LAYERS["polygons"]
+    layers = [
+        name
+        for name, geometry_type in pyogrio.list_layers(gdb)
+        if geometry_type and is_map_layer(name, keep)
+    ]
+    expected = sum(
+        pyogrio.read_info(gdb, layer=name, force_feature_count=True)["features"]
+        for name in layers
+    )
+    name = f"{p['slug'].replace('-', '_')}_polygons"
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = 'sources' AND table_name = %s",
+            (name,),
+        )
+        columns = {r[0] for r in cur.fetchall()}
+        if not {"mapunit", "source_layer", "descrip"} <= columns:
+            return
+        count = f"SELECT count(*) FROM sources.{name} WHERE source_layer = ANY(%s)"
+        cur.execute(count, (layers,))
+        staged = cur.fetchone()[0]
+        if staged <= expected:
+            return
+        feature = ["source_layer", "mapunit", "md5(ST_AsBinary(geom))"]
+        feature += [c for c in ("mapunitpolys_id",) if c in columns]
+        order = ["length(coalesce(descrip, '')) DESC", "_pkid"]
+        if {"datasourceid", "descriptionsourceid"} <= columns:
+            order.insert(0, "(descriptionsourceid = datasourceid) IS TRUE DESC")
+        cur.execute(
+            f"""
+            DELETE FROM sources.{name} t USING (
+              SELECT _pkid, row_number() OVER (
+                       PARTITION BY {", ".join(feature)} ORDER BY {", ".join(order)}
+                     ) AS copy
+                FROM sources.{name} WHERE source_layer = ANY(%s)
+            ) c
+            WHERE c._pkid = t._pkid AND c.copy > 1""",
+            (layers,),
+        )
+        cur.execute(count, (layers,))
+        left = cur.fetchone()[0]
+        if left != expected:
+            raise RuntimeError(
+                f"{staged} polygons staged, {left} after dropping legend copies, "
+                f"{expected} in the geodatabase"
+            )
+    conn.commit()
+    text = f"{staged - left} polygon copies from repeated legend codes dropped"
+    result["note"] = "; ".join(filter(None, [result["note"], text]))
 
 
 def omit_extra_layers(conn, log: Path, p: dict) -> None:
@@ -405,6 +478,7 @@ def run_map(conn, p: dict, first_step: int) -> dict:
             "normalize",
             lambda: cli(log, "maps", "sources", "normalize", p["slug"], "--yes"),
         ),
+        (5, "drop-copies", lambda: drop_legend_copies(conn, p, result)),
         (5, "omit-layers", lambda: omit_extra_layers(conn, log, p)),
         (6, "process", lambda: process(conn, log, p["slug"], result)),
     ]

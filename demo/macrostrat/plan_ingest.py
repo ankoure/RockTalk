@@ -178,6 +178,10 @@ HOLD = {
     "RockTalk dataset; needs three sources",
     "118245": "three quadrangle geodatabases in one release, merged into one "
     "RockTalk dataset; needs three sources",
+    "115448": "nine quadrangle geodatabases in one release, merged into one "
+    "RockTalk dataset; needs nine sources",
+    "119452": "a 3D framework model of the San Joaquin Basin: isochores, structure "
+    "contours and wells, no map-unit polygons",
 }
 
 
@@ -206,7 +210,7 @@ SOURCE_OVERRIDE = {
     ),
 }
 # Archives in SOURCE_OVERRIDE that are a GeMS shapefile export, not a geodatabase.
-SHAPEFILE_EXPORTS = {"111469"}
+SHAPEFILE_EXPORTS = {"111469", "111879"}
 
 
 def slugify(s: str) -> str:
@@ -348,6 +352,8 @@ def plan_rows():
 # dataset is the surficial one (polygon counts match); the bedrock one is not
 # in RockTalk as a dataset, so it is not ingested here.
 PREFER_GDB = {
+    # Bedrock and surficial maps of one area; RockTalk's 519 polygons are the surficial.
+    "109476": "surficial",
     "117232": "Surficial",
     "117233": "Surficial",
     "118469": "Surficial",
@@ -361,7 +367,7 @@ def _gdbs(folder: Path) -> list[Path]:
     found = sorted(g for g in folder.rglob("*.gdb") if "__MACOSX" not in g.parts)
     if len(found) > 1:  # base-map and external-data geodatabases ride along
         found = [g for g in found if _is_gems(g)] or found
-    want = PREFER_GDB.get(folder.name.split("-")[1] if "-" in folder.name else "")
+    want = next((w for i, w in PREFER_GDB.items() if f"-{i}-" in folder.name), None)
     if len(found) > 1 and want:
         found = [g for g in found if want in g.name] or found
     return found or sorted(folder.glob("*.gpkg"))
@@ -501,6 +507,8 @@ def shapefile_export_to_gpkg(archive: Path, dest: Path) -> None:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             for shp in sorted(Path(tmp).rglob("*.shp")):
+                if shp.parent.name.endswith("-simple"):
+                    continue  # the same layers again, as the GeMS tool flattens them
                 layer = shp.stem.split("_", 1)[-1]  # GM_MapUnitPolys
                 df = geopandas.read_file(shp).rename(columns=SHAPEFILE_FIELDS)
                 df.to_file(out, layer=layer, driver="GPKG")
